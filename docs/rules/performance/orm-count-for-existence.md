@@ -29,6 +29,10 @@ Not covered: Drizzle `db.$count()`, Knex and Kysely counts (their results are ro
 
 Read one match instead: TypeORM `exists()`/`existsBy()`, Mongoose `Model.exists(filter)`, Sequelize `findOne` with only the primary key selected, MikroORM `find` with `limit: 1` and only the primary key in `fields` (its `findOne` rejects an empty filter), MongoDB `countDocuments(filter, { limit: 1 })` or `findOne` with a key projection. Preserve the condition's polarity. If the original comparison is true at zero matches, test for absence (a false existence boolean, a null result, an empty array or a capped count of zero). If the comparison is true when at least one row matches, test for presence.
 
+With MikroORM's EntityManager, pass the same entity and filter to `em.find(Entity, where, { limit: 1, fields: [primaryKey] })`. A count without a filter can use `em.findAll(Entity, { limit: 1, fields: [primaryKey] })`. Repositories already know the entity and take the filter first.
+
+For EntityManager calls, this also covers inline tuple spreads such as `em.count(...[Entity, where] as const)` when the call supplies only the entity and an optional filter.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

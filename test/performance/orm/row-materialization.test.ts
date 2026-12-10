@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import ts from 'typescript';
+import { analyzeFile } from '../../../lib/performance/analyze.js';
+import { lint, withProgram } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
+import { assertLinearTime } from '../../shared/linear-time.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
   const findings = assertRowFindings(`import { Repository, PrimaryGeneratedColumn, Column } from 'typeorm';
@@ -120,9 +124,16 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
       const book = (await em.find(Book, { title: 'x' }, { orderBy: { rating: 'desc' } }))[0]; // first
       const byKey = (await em.find(Book, { uuid: 'a' }))[0];
       const total = (await books.find({ title })).length; // count
+      const titles = (await books.find({ title }, { fields: ['title'] })).length; // count
+      const allTitles = (await books.findAll({ where: { title }, fields: ['title'] })).length; // count
+      const populated = (await books.find({ title }, { fields: ['title'], populate: ['author'] })).length;
       const best = (await em.find(Book, {})).sort((a, b) => b.rating - a.rating)[0]; // top-k
       if ((await em.count(Book, { title })) > 0) return; // exists
       if ((await books.count({ title })) !== 0) return; // exists
+      if ((await em.count(Book)) === 0) return; // exists
+      const args = [Book, { title }] as const;
+      if ((await em.count(...args)) > 0) return;
+      if ((await em.count()) > 0) return;
     }`);
   const messages = findings.map((finding) => finding.message);
   assert.match(messages[0], /attributes and include/);
@@ -132,8 +143,56 @@ test('Sequelize, Mongoose and MikroORM reads follow the same shapes', () => {
   assert.match(messages[4], /\{ status: value \}/);
   assert.doesNotMatch(messages[4], /\$and/);
   assert.match(messages[6], /limit: 1/);
-  assert.match(messages.at(-2) ?? '', /find\(Entity, where, \{ limit: 1, fields \}\)/);
-  assert.match(messages.at(-1) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-3) ?? '', /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(messages.at(-2) ?? '', /find\(\)` with the same filter, `limit: 1`/);
+  assert.match(messages.at(-1) ?? '', /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+});
+
+test('MikroORM source-only manager counts retain the entity and filter in the advice', () => {
+  const findings = lint(`import type { SqlEntityManager as Manager } from '@mikro-orm/postgresql';
+    class Book {}
+    type LocalManager = Manager;
+    declare const em: LocalManager;
+    export async function reads(title: string, optionalFilter?: { title: string }) {
+      if ((await em.count(Book, { title })) > 0) return;
+      if ((await em.count(Book)) === 0) return;
+      if ((await em.count(Book, undefined)) === 0) return;
+      if ((await em.count(Book, optionalFilter)) === 0) return;
+    }`).filter((finding) => finding.ruleId === 'orm-count-for-existence');
+  assert.equal(findings.length, 4);
+  assert.match(findings[0].message, /find\(Entity, where, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[1].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /use the count's filter as `where`/);
+});
+
+test('MikroORM manager existence advice reads only inline fixed tuple spreads', () => {
+  const findings = assertRowFindings(`import type { EntityManager, EntityRepository } from '@mikro-orm/core';
+    class Book {}
+    declare const em: EntityManager, books: EntityRepository<Book>;
+    export async function reads(where: { title: string } | undefined, filters: [{ title: string }]) {
+      const knownAlias = [Book, where] as const;
+      if ((await em.count(...[Book] as const)) === 0) return; // exists
+      if ((await em.count(...([Book, where] as const))) > 0) return; // exists
+      if ((await em.count(Book, ...[undefined] as const)) > 0) return; // exists
+      if ((await em.count(...[] as const, Book)) === 0) return; // exists
+      if ((await em.count(Book, ...[] as const, where)) > 0) return; // exists
+      if ((await em.count(Book, where, ...[] as const)) > 0) return; // exists
+      if ((await em.count(...[Book, where, { schema: 'catalog' }] as const)) > 0) return;
+      if ((await em.count(Book, ...[where] as const, { schema: 'catalog' })) > 0) return;
+      if ((await em.count(...knownAlias)) > 0) return;
+      if ((await em.count(Book, ...filters)) > 0) return;
+      if ((await em.count(...[Book, ...filters] as const)) > 0) return;
+      if ((await em.count(...[] as const)) > 0) return;
+      if ((await books.count(...[{ title: 'Example' }] as const)) > 0) return;
+    }`);
+  assert.match(findings[0].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[1].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[2].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[3].message, /findAll\(Entity, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[4].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
+  assert.match(findings[5].message, /find\(Entity, where \?\? \{\}, \{ limit: 1, fields: \[primaryKey\] \}\)/);
 });
 
 test('first-row advice preserves Sequelize raw output and top-k requires a subtraction comparator', () => {
@@ -146,6 +205,38 @@ test('first-row advice preserves Sequelize raw output and top-k requires a subtr
     }`);
   assert.match(findings[0].message, /raw: true/);
   assert.match(findings[1].message, /'DESC'/);
+});
+
+test('first-row advice recognizes plain Sequelize column selections', () => {
+  assertRowFindings(`import { Model } from 'sequelize';
+    class Post extends Model { declare status: string; }
+    declare function fn(name: string, column: string): unknown;
+    export async function reads() {
+      const plain = (await Post.findAll({ attributes: ['status'] }))[0]; // first
+      const aggregate = (await Post.findAll({ attributes: [[fn('COUNT', 'id'), 'total']] }))[0];
+      const selected = (await Post.findAll({ attributes: ['status'] })).filter((row) => row.status === 'ready');
+    }`);
+});
+
+test('MikroORM findAll handles manager and repository options without assuming an empty filter', () => {
+  const findings =
+    assertRowFindings(`import { EntityManager, EntityRepository, PrimaryKey, Property } from '@mikro-orm/core';
+    class Book { @PrimaryKey() uuid!: string; @Property() title!: string; @Property() rating!: number; }
+    declare const em: EntityManager, books: EntityRepository<Book>, options: object;
+    export async function reads() {
+      const first = (await books.findAll())[0]; // first
+      const [book] = await em.findAll(Book, { where: { title: 'a' }, orderBy: { rating: 'asc' } }); // first
+      const count = (await books.findAll({ where: { title: 'a' } })).length; // count
+      const top = (await em.findAll(Book)).sort((a, b) => b.rating - a.rating)[0]; // top-k
+      const filtered = (await books.findAll()).filter((book) => book.title === 'a'); // filter
+      const pinned = (await books.findAll({ where: { uuid: 'a' } }))[0];
+      const limited = (await em.findAll(Book, { limit: 5 }))[0];
+      const unreadable = (await books.findAll(options))[0];
+      const populated = (await books.findAll({ populate: ['pages'] })).length;
+      const selected = (await books.findAll({ fields: ['title'] })).filter((book) => book.title === 'a');
+    }`);
+  assert.match(findings[0].message, /`findAll\(\)` options/);
+  assert.match(findings[1].message, /limit: 1/);
 });
 
 test('Knex, Kysely, Drizzle and Objection builder chains', () => {
@@ -195,17 +286,127 @@ test('MongoDB driver and better-sqlite3 reads', () => {
     export async function reads() {
       const order = (await orders.find({ status: 'paid' }).sort({ total: -1 }).toArray())[0]; // first
       const total = (await orders.find({ status: 'paid' }).toArray()).length; // count
+      const statuses = (await orders.find({ status: 'paid' }).project({ status: 1 }).toArray()).length; // count
+      const oneStatus = (await orders.find({ status: 'paid' }).project({ status: 1 }).limit(1).toArray()).length;
       const limited = (await orders.find({}).limit(5).toArray())[0];
       const byId = (await orders.find({ _id: id }).toArray())[0];
       const paid = (await orders.find().toArray()).filter((row) => row.status === 'paid'); // filter
       if ((await orders.countDocuments({ status: 'paid' })) > 0) return; // exists
       if ((await orders.countDocuments({ status: 'paid' }, { limit: 1 })) > 0) return;
       const user = sqlite.prepare('select * from users where status = ?').all('a')[0]; // first
-      const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0];
+      const byKey = sqlite.prepare('select * from users where id = ?').all(1)[0]; // first
+      const commented = sqlite.prepare('select * from users /* limit 1 */ order by id').all()[0]; // first
+      const trailingComment = sqlite.prepare('select * from users /* limit 1').all()[0]; // first
+      const nestedLimit = sqlite.prepare('select * from users where team in (select id from teams limit 1)').all()[0]; // first
+      const quoted = sqlite.prepare("select 'limit' as note, id from users order by id").all()[0]; // first
+      const either = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'active')[0]; // first
+      const nestedKey = sqlite.prepare('select * from users where exists (select id from teams where id = ?)').all(1)[0]; // first
+      const pinned = sqlite.prepare('select * from users where id = ? and (status = ? or status is null)').all(1, 'active')[0]; // first
+      const groupedKey = sqlite.prepare('select * from users where (status = ? and id = ?)').all('active', 1)[0]; // first
+      const caseFilter = sqlite.prepare('select * from users where id = ? and case when status = ? or status is null then 1 else 0 end').all(1, 'active')[0]; // first
+      const groupedEither = sqlite.prepare('select * from users where ((id = ?) or status = ?)').all(1, 'active')[0]; // first
+      const negatedKey = sqlite.prepare('select * from users where not (id = ?)').all(1)[0]; // first
+      const nestedBetween = sqlite.prepare('select * from users where score between 0 and id = id').all()[0]; // first
+      const reversedComparison = sqlite.prepare('select * from users where id = ? is false').all(1)[0]; // first
+      const matchingColumns = sqlite.prepare('select * from users where id = id').all()[0]; // first
+      const unboundedLimit = sqlite.prepare('select * from users limit -1').all()[0]; // first
+      const unknownLimit = sqlite.prepare('select * from users limit ?').all(id)[0]; // first
+      const unboundedOffset = sqlite.prepare('select * from users limit 10, -1').all()[0]; // first
+      const limitedOffset = sqlite.prepare('select * from users limit 10, 5').all()[0];
+      const cappedOffset = sqlite.prepare('select * from users limit 6 offset ?').all(10)[0];
+      const keyedNegative = sqlite.prepare('select * from users where id = ? limit -1').all(1)[0]; // first
+      const keyedDouble = sqlite.prepare('select * from users where id == ?').all(1)[0]; // first
+      const keyedFraction = sqlite.prepare('select * from users where id = 1.5').all()[0]; // first
+      const quotedKey = sqlite.prepare('select * from users where "id" = ?').all(1)[0]; // first
+      const blobKey = sqlite.prepare("select * from users where id = X'AB'").all()[0]; // first
+      const hexLimited = sqlite.prepare('select * from users limit 0x10').all()[0];
+      const hexUnlimited = sqlite.prepare('select * from users limit 0xffffffffffffffff').all()[0]; // first
+      const parenthesizedLimit = sqlite.prepare('select * from users limit (2.0)').all()[0];
+      const unaryLimit = sqlite.prepare('select * from users limit +(2)').all()[0];
+      const disabledLimit = sqlite.prepare('select * from users limit -(2)').all()[0]; // first
+      const trueLimit = sqlite.prepare('select * from users limit TRUE').all()[0];
+      const falseLimit = sqlite.prepare('select * from users limit FALSE').all()[0];
+      const textLimit = sqlite.prepare("select * from users limit ' 1 '").all()[0];
+      const negativeTextLimit = sqlite.prepare("select * from users limit '-1'").all()[0]; // first
+      const negativeExpression = sqlite.prepare('select * from users limit 2 - 4').all()[0]; // first
+      const queryPlan = sqlite.prepare('explain query plan select * from users').all()[0];
+      const instructions = sqlite.prepare('explain select * from users').all()[0];
+      const outerLimit = sqlite.prepare('select * from users where team in (select id from teams) limit 1').all()[0];
+      const scalarAggregate = sqlite.prepare('select count(*) from users where id = ?').all(1)[0];
+      const wrappedAggregate = sqlite.prepare('select coalesce(count(*), 0) from users').all()[0];
+      const mixedAggregate = sqlite.prepare('select id, count(*) from users').all()[0];
+      const singleArgMin = sqlite.prepare('select min(id) from users').all()[0];
+      const multiArgMin = sqlite.prepare('select min(id, score) from users').all()[0]; // first
+      const multiArgMax = sqlite.prepare('select max(id, score) from users').all()[0]; // first
+      const jsonArrayAggregate = sqlite.prepare('select json_group_array(id) from users').all()[0];
+      const jsonObjectAggregate = sqlite.prepare('select json_group_object(id, status) from users').all()[0];
+      const windowAggregate = sqlite.prepare('select count(*) over () from users').all()[0]; // first
+      const wrappedWindowAggregate = sqlite.prepare('select coalesce(count(*) over (), 0) from users').all()[0]; // first
+      const subqueryAggregate = sqlite.prepare('select (select count(*) from teams) from users').all()[0]; // first
+      const literalSelect = sqlite.prepare('select 1').all()[0];
+      const compoundLiteral = sqlite.prepare('select 1 union all select 2').all()[0]; // first
+      const groupedAggregate = sqlite.prepare('select count(*) from users group by status').all()[0]; // first
       const [first] = unbounded.all('a'); // first
       const [one] = limitedStatement.all('a');
       const [unseen] = statement.all();
       const count = statement.all().length;
+    }`);
+});
+
+test('MongoDB counts skip operators unsupported by countDocuments', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    declare const filter: object;
+    declare const nearFilter: object;
+    const inlineNear = { $near: [1, 2] };
+    const safeStatus = 'paid';
+    const statusPattern = /^paid/;
+    const mutatedFilter: Record<string, unknown> = {};
+    mutatedFilter.$where = 'true';
+    const mutatedList: unknown[] = ['paid'];
+    mutatedList.push({ $where: 'true' });
+    export async function reads() {
+      const near = (await orders.find({ place: { $near: [1, 2] } }).project({ status: 1 }).toArray()).length;
+      const nested = (await orders.find({ $or: [{ place: { ['$nearSphere']: [1, 2] } }] }).project({ status: 1 }).toArray()).length;
+      const scripted = (await orders.find({ $where: 'true' }).project({ status: 1 }).toArray()).length;
+      const unprojected = (await orders.find({ place: { $near: [1, 2] } }).toArray()).length;
+      const unknown = (await orders.find(filter).project({ status: 1 }).toArray()).length;
+      const spread = (await orders.find({ ...filter }).project({ status: 1 }).toArray()).length;
+      const accessor = (await orders.find({ get place() { return { $near: [1, 2] }; } }).project({ status: 1 }).toArray()).length;
+      const nestedOpaque = (await orders.find({ place: nearFilter }).project({ status: 1 }).toArray()).length;
+      const nestedConst = (await orders.find({ place: inlineNear }).project({ status: 1 }).toArray()).length;
+      const unprojectedAlias = (await orders.find(inlineNear).toArray()).length;
+      const unprojectedSpread = (await orders.find({ ...inlineNear }).toArray()).length;
+      const unprojectedArraySpread = (await orders.find({ $or: [...[inlineNear]] }).toArray()).length;
+      const mutatedConst = (await orders.find(mutatedFilter, { projection: { status: 1 } }).toArray()).length;
+      const mutatedArray = (await orders.find({ status: { $in: mutatedList } }).project({ status: 1 }).toArray()).length;
+      const safeConst = (await orders.find({ status: safeStatus }).project({ status: 1 }).toArray()).length; // count
+      const safeRegex = (await orders.find({ status: statusPattern }).project({ status: 1 }).toArray()).length; // count
+      const globalUndefined = (await orders.find({ status: undefined }).project({ status: 1 }).toArray()).length; // count
+      const word = (await orders.find({ status: '$near' }).toArray()).length; // count
+    }
+    export async function shadowedUndefined() {
+      const undefined = { $near: [1, 2] };
+      const shadowed = (await orders.find({ place: undefined }).project({ status: 1 }).toArray()).length;
+    }`);
+});
+
+test('MongoDB find options support only projections for row counts', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const included = (await orders.find({ status: 'paid' }, { projection: { status: 1, _id: 0 } }).toArray()).length; // count
+      const excluded = (await orders.find({}, { projection: { total: 0 } }).toArray()).length; // count
+      const appended = (await orders.find({}, { projection: { total: 0 } }).limit(1).toArray()).length;
+      const unsupported = (await orders.find({ place: { $near: [1, 2] } }, { projection: { status: 1 } }).toArray()).length;
+      const paged = (await orders.find({}, { projection: { status: 1 }, skip: 2 }).toArray()).length;
+      const collated = (await orders.find({}, { projection: { status: 1 }, collation: { locale: 'fr' } }).toArray()).length;
+      const mixed = (await orders.find({}, { projection: { status: 1, total: 0 } }).toArray()).length;
+      const mixedId = (await orders.find({}, { projection: { _id: 1, status: 0 } }).toArray()).length; // count
+      const emptyProjection = (await orders.find({}, { projection: {} }).toArray()).length; // count
+      const first = (await orders.find({}, { projection: { status: 1 } }).toArray())[0];
+      const filtered = (await orders.find({}, { projection: { status: 1 } }).toArray()).filter((row) => row.status === 'paid');
+      const top = (await orders.find({}, { projection: { total: 1 } }).toArray()).sort((left, right) => right.total - left.total).slice(0, 3);
     }`);
 });
 
@@ -274,6 +475,146 @@ test('unknown receivers and look-alike methods stay quiet', () => {
     }`);
 });
 
+test('null predicates remain visible as alternate branches but do not imply equality', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { id!: number; status!: string; archivedAt!: string | null; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').whereNull('archivedAt').orWhere('id', id))[0]; // first
+      const knexOther = (await knex('users').whereNotNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'active'); // filter
+      const knexSameField = (await knex('users').whereNotNull('status').orWhere('status', 'active')).filter((user) => user.status === 'active'); // filter
+      const objectionFirst = (await User.query().whereNotNull('archivedAt').orWhere('id', id))[0]; // first
+      const objectionOther = (await User.query().whereNull('archivedAt').orWhere('status', 'pending')).filter((user) => user.status === 'pending'); // filter
+      const leftPinned = (await User.query().where('id', id).whereNull('archivedAt'))[0];
+      const rightPinned = (await knex('users').where('id', id).orWhere('id', id).whereNull('archivedAt'))[0];
+    }`);
+});
+
+test('row materialization keeps alternate builder groups separate', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex;
+    class User extends Model { status!: string; }
+    export async function reads(id: number) {
+      const knexFirst = (await knex('users').where('id', id).orWhere({status: 'active'}))[0]; // first
+      const objection = (await User.query().where('id', id).orWhere('status', 'pending'))[0]; // first
+      const active = (await User.query().where('status', 'active').orWhere('id', id)).filter((user) => user.status === 'active'); // filter
+      const repeated = (await knex('users').where('id', id).orWhere('id', id))[0];
+      const pinnedAcrossGroups = (await User.query().where('id', id).orWhere('status', 'pending').where('id', id))[0];
+      const knexPrecedence = (await knex('users').where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const objectionPrecedence = (await User.query().where('status', 'active').orWhere('id', id).andWhere('id', id))[0]; // first
+      const emptyOr = (await knex('users').where('id', id).orWhere({}))[0];
+      const emptyWhereBeforeOr = (await knex('users').where({}).orWhere('id', id))[0];
+      const emptyWhereOnly = (await knex('users').where({}))[0]; // first
+      const lhsOpaque = (await knex('users').where('id', id).orWhere((query: any) => query.where('status', 'active')))[0];
+    `);
+});
+
+test('TypeORM checks every declared key field before suppressing first-row advice', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, Index } from 'typeorm';
+    @Entity()
+    @Unique(['tenant', 'email'])
+    @Index(['alias'], { unique: true, where: 'active' })
+    class Account {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+      @Column() email!: string;
+      @Column() alias!: string;
+    }
+    declare const accounts: Repository<Account>;
+    export async function reads(tenant: string) {
+      const partition = (await accounts.findBy({ tenant }))[0]; // first
+      const sharedId = (await accounts.findBy({ id: 7 }))[0]; // first
+      const unscopedAlias = (await accounts.findBy({ alias: 'a' }))[0]; // first
+      const composite = (await accounts.findBy({ tenant, key: 7 }))[0];
+      const natural = (await accounts.find({ where: { tenant, email: 'a' } }))[0];
+      const missingKey = (await accounts.findBy({ tenant, key: undefined }))[0]; // first
+      const unknownFilter = (await accounts.findBy({ tenant, key: { value: 7 } }))[0];
+    }`);
+});
+
+test('TypeORM accepts enum, branded, Date and OneToOne keys and stays inconclusive on incomplete tables', () => {
+  assertRowFindings(`import { Repository, Entity, PrimaryColumn, Column, Unique, OneToOne, JoinColumn } from 'typeorm';
+    enum Status { Active = 'active', Inactive = 'inactive' }
+    type TenantId = string & { __brand: 'TenantId' };
+    class Profile { @PrimaryColumn() id!: number; }
+    @Entity()
+    class Session {
+      @PrimaryColumn() status!: Status;
+      @PrimaryColumn() tenantId!: TenantId;
+      @PrimaryColumn() issuedAt!: Date;
+      @OneToOne(() => Profile)
+      @JoinColumn({ name: 'profile_id' })
+      profile!: Profile;
+    }
+    declare const dynamicCols: string[];
+    @Entity()
+    @Unique(dynamicCols)
+    class IncompleteEntity {
+      @PrimaryColumn() tenant!: string;
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    class Base6 { @PrimaryColumn() id!: string; }
+    class Base5 extends Base6 {}
+    class Base4 extends Base5 {}
+    class Base3 extends Base4 {}
+    class Base2 extends Base3 {}
+    class Base1 extends Base2 {}
+    @Entity()
+    class DeepEntity extends Base1 {
+      @Column() name!: string;
+    }
+    declare const sessions: Repository<Session>, incomplete: Repository<IncompleteEntity>, deep: Repository<DeepEntity>;
+    export async function reads(tenantId: TenantId, issuedAt: Date, profileId: number, profile: Profile, id: string) {
+      const byEnumAndBrandAndDate = (await sessions.findBy({ status: Status.Active, tenantId, issuedAt }))[0];
+      const byOneToOneScalar = (await sessions.findBy({ profile: profileId }))[0];
+      const byOneToOneObject = (await sessions.findBy({ profile }))[0];
+      const knownComposite = (await incomplete.findBy({ tenant: 'a', key: 1 }))[0];
+      const incompletePartial = (await incomplete.findBy({ tenant: 'a' }))[0];
+      const incompleteId = (await incomplete.findBy({ id: 7 }))[0];
+      const deepInherited = (await deep.findBy({ id }))[0];
+    }`);
+});
+
+test('TypeORM handles ChildEntity inheritance, composite JoinColumn, and non-standard Date', () => {
+  assertRowFindings(`import { Repository, Entity, ChildEntity, PrimaryColumn, Column, OneToOne, JoinColumn } from 'typeorm';
+    class Date { constructor(public readonly raw: string) {} }
+    class Profile { @PrimaryColumn() tenantId!: string; @PrimaryColumn() id!: number; }
+    @Entity()
+    class Content {
+      @PrimaryColumn() key!: number;
+      @Column() id!: number;
+    }
+    @ChildEntity()
+    class Photo extends Content {
+      @Column() url!: string;
+    }
+    @Entity()
+    class CompositeLink {
+      @PrimaryColumn() id!: number;
+      @OneToOne(() => Profile)
+      @JoinColumn([
+        { name: 'tenant_id', referencedColumnName: 'tenantId' },
+        { name: 'profile_id', referencedColumnName: 'id' },
+      ])
+      profile!: Profile;
+    }
+    @Entity()
+    class CustomDateEntity {
+      @PrimaryColumn() issuedAt!: Date;
+    }
+    declare const photos: Repository<Photo>, links: Repository<CompositeLink>, customDates: Repository<CustomDateEntity>;
+    export async function reads(profileId: number, issuedAt: Date) {
+      const childById = (await photos.findBy({ id: 7 }))[0]; // first
+      const childByKey = (await photos.findBy({ key: 7 }))[0];
+      const compositeRelationScalar = (await links.findBy({ profile: profileId }))[0]; // first
+      const appDateKey = (await customDates.findBy({ issuedAt }))[0];
+    `);
+});
+
 test('TypeORM materialization stays quiet when an existing filter or stored fields cannot be verified', () => {
   assertRowFindings(`import type { Repository } from 'typeorm';
     class User { declare status: string; declare priority: any; }
@@ -329,12 +670,12 @@ test('review fixes: composite keys, class @Unique, non-unique id, multi-value/OR
       const unreadableCol = (await accounts.find()).filter((a) => a.hiddenScore === 1);
       const sqliteOr = sqlite.prepare('select * from users where id = ? or status = ?').all(1, 'a')[0]; // first
       const sqliteJoin = sqlite.prepare('select * from users join orders on orders.user_id = users.id where users.id = ?').all(1)[0]; // first
-      const sqliteQuotedOr = sqlite.prepare("select * from users where id = ? and status = 'or'").all(1)[0];
-      const sqliteQuotedJoin = sqlite.prepare("select * from users where id = ? and status = 'join'").all(1)[0];
+      const sqliteQuotedOr = sqlite.prepare("select * from users where id = ? and status = 'or'").all(1)[0]; // first
+      const sqliteQuotedJoin = sqlite.prepare("select * from users where id = ? and status = 'join'").all(1)[0]; // first
       const sqliteScalarAggregate = sqlite.prepare('select count(*) as total from users where id = ? or status = ?').all(1, 'active')[0];
       return { byUnique, byScalarCall, byNonUniqueId, byIn, byOrKey, byTwoKeys, partialComposite, fullComposite, partialOrFilter, mismatchFilter, bothOrFilter, nonEqKnex, dynamicTopK, unreadableCol, sqliteOr, sqliteJoin, sqliteQuotedOr, sqliteQuotedJoin, sqliteScalarAggregate };
     }`);
-  assert.equal(findings.length, 11);
+  assert.equal(findings.length, 13);
 });
 
 test('sourcery review fixes: comparator validation, transient/virtual fields, nested SQL, filter value matching, projections', () => {
@@ -500,9 +841,9 @@ test('SQLite single-row detection trusts only a real bounded LIMIT and a plain s
       const bounded = sqlite.prepare('select * from users limit 1').all()[0];
       const parenthesized = sqlite.prepare('select * from users limit (1)').all()[0];
       const unaryPlus = sqlite.prepare('select * from users limit +1').all()[0];
-      const expression = sqlite.prepare('select * from users limit abs(1)').all()[0];
+      const expression = sqlite.prepare('select * from users limit abs(1)').all()[0]; // first
       const offset = sqlite.prepare('select * from users limit 1 offset 5').all()[0];
-      const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0];
+      const parameterized = sqlite.prepare('select * from users limit ?').all(5)[0]; // first
       const compound = sqlite.prepare('select count(*) from users union all select id from users').all()[0]; // first
       const windowed = sqlite.prepare('select count(*) over () from users').all()[0]; // first
       const scalar = sqlite.prepare('select count(*) from users').all()[0];
@@ -543,3 +884,373 @@ test('decorator option values wrapped in `as const` keep their boolean meaning',
     }`);
   assert.equal(findings.length, 1);
 });
+
+test('plain-column array, alias tuple, object mapping, qualified and quoted projections keep first-row advice', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model, type Sequelize } from 'sequelize';
+    declare const knex: Knex, sequelize: Sequelize;
+    class User extends Model { declare name: string; }
+    export async function reads() {
+      const a = (await knex('users').select(['id', 'name']))[0]; // first
+      const b = (await knex('users').select({ displayName: 'name' }))[0]; // first
+      const c = (await knex('users').select('schema.users.status'))[0]; // first
+      const d = (await knex('users').select('"users"."name"'))[0]; // first
+      const e = (await User.findAll({ attributes: ['id', ['full_name', 'name']] }))[0]; // first
+      const aggObj = (await knex('users').select({ total: knex.raw('count(*)') }))[0];
+      const aggSeq = (await User.findAll({ attributes: [[sequelize.fn('COUNT', '*'), 'total']] }))[0];
+    }`);
+});
+
+test('MongoDB count filters validate a repeated alias once', () => {
+  // `f(n) = { $and: [f(n-1), f(n-1)] }` names one initializer twice per level, so re-validating every
+  // reference doubles the work per declaration. Completed results are cached, keeping the check linear.
+  const chain = (depth: number) => {
+    const declarations = ["const f0 = { status: 'open' };"];
+    for (let index = 1; index <= depth; index += 1) {
+      declarations.push(`const f${index} = { $and: [f${index - 1}, f${index - 1}] };`);
+    }
+    return `import type { Collection } from 'mongodb';
+    ${declarations.join('\n    ')}
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const rows = (await orders.find(f${depth}).toArray()).length; // count
+    }`;
+  };
+  assertLinearTime((scale) => assertRowFindings(chain(Math.round(20 * scale))), 'MongoDB alias validation');
+});
+
+test('MongoDB count filters stop at a self-referential alias', () => {
+  assertRowFindings(`import type { Collection } from 'mongodb';
+    declare const orders: Collection<{ status: string; total: number }>;
+    const plain = { status: 'open', next: tagged };
+    const tagged = { status: 'paid', next: plain };
+    const unsafe = { status: 'open', next: tagged, near: { $near: [1, 2] } };
+    export async function reads() {
+      const looped = (await orders.find(plain).toArray()).length; // count
+      const rejected = (await orders.find(unsafe).toArray()).length;
+    }`);
+});
+
+test('MongoDB count filters cache shared branches inside cyclic graphs', () => {
+  const chain = (depth: number) => {
+    const declarations = ["const f0 = { status: 'open' };"];
+    for (let index = 1; index <= depth; index += 1) {
+      declarations.push(`const f${index} = { $and: [f${index - 1}, f${index - 1}] };`);
+    }
+    return `import type { Collection } from 'mongodb';
+    ${declarations.join('\n    ')}
+    const cyclicHead = { $and: [cyclicTail, f${depth}] };
+    const cyclicTail = { $and: [cyclicHead, f${depth}] };
+    const root = { $and: [cyclicHead, cyclicHead] };
+    declare const orders: Collection<{ status: string; total: number }>;
+    export async function reads() {
+      const rows = (await orders.find(root).toArray()).length; // count
+    }`;
+  };
+  assertLinearTime((scale) => assertRowFindings(chain(Math.round(20 * scale))), 'MongoDB cyclic alias caching');
+});
+test('does not treat a null id equality as pinning a unique row in Knex', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number | null; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', null))[0]; // first
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-first-materialization');
+});
+
+test('advises grouping OR branches before chaining where in Knex filter advice', () => {
+  const findings = assertRowFindings(`
+    import type { Knex } from 'knex';
+    interface Book { id: number; status: string; title: string; }
+    declare const knex: Knex;
+    export async function load() {
+      return (await knex<Book>('books').where('id', 1).orWhere('id', 2)).filter((b) => b.status === 'active'); // filter
+    }`);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'orm-filter-materialization');
+  assert.match(
+    findings[0].message,
+    /group the existing `orWhere` branches before chaining `\.where\('status', value\)`/,
+  );
+});
+
+test('row filters require the same literal equality before suppressing filter advice', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import type { Kysely } from 'kysely';
+    import type { Repository } from 'typeorm';
+    import type { Collection } from 'mongodb';
+    declare const knex: Knex;
+    declare const kysely: Kysely;
+    declare const users: Repository<{ status: string }>;
+    declare const orders: Collection<{ status: string; tags: string | string[]; meta: unknown }>;
+    export async function reads() {
+      const range = (await knex('scores').where('status', '>', 'a')).filter((row) => row.status === 'active'); // filter
+      const exact = (await knex('scores').where('status', '=', 'active')).filter((row) => row.status === 'active');
+      const sqliteGt = (await kysely.selectFrom('scores').selectAll().where('age', '>', 10).execute()).filter((row) => row.age === 20); // filter
+      const sqliteEq = (await kysely.selectFrom('scores').selectAll().where('age', '==', 20).execute()).filter((row) => row.age === 20);
+      const other = (await users.find({ where: { status: 'pending' } })).filter((row) => row.status === 'active'); // filter
+      const repeat = (await users.find({ where: { status: 'active' } })).filter((row) => 'active' === row.status);
+      const includes = (await orders.find({status: {$in: ['active', 'pending']}}).toArray()).filter((row) => row.status === 'active'); // filter
+      const mongoEq = (await orders.find({ status: { $eq: 'active' } }).toArray()).filter((row) => row.status === 'active');
+      const mongoCombinedEq = (await orders.find({ status: { $eq: 'active', $ne: 'deleted' } }).toArray()).filter((row) => row.status === 'active');
+      const mongoArray = (await orders.find({ tags: 'active' }).toArray()).filter((row) => row.tags === 'active');
+      const mongoArrayEq = (await orders.find({ tags: { $eq: 'active' } }).toArray()).filter((row) => row.tags === 'active');
+      const mongoUnknown = (await orders.find({ meta: 'active' }).toArray()).filter((row) => row.meta === 'active');
+      const allBranches = (await knex('scores').where('status', 'active').orWhere('status', 'active')).filter((row) => row.status === 'active');
+      const oneBranch = (await knex('scores').where('status', 'active').orWhere('status', '>', 'a')).filter((row) => row.status === 'active'); // filter
+      const trailingMatchesAll = (await knex('scores').where('status', 'active').orWhere('status', 'pending').where('status', 'active')).filter((row) => row.status === 'active');
+    }`);
+});
+
+test('first-row advice distinguishes alternate branches pinning different integer keys', () => {
+  assertRowFindings(`import type { Knex } from 'knex';
+    import { Model } from 'objection';
+    declare const knex: Knex, column: string;
+    class User extends Model { id!: number; }
+    export async function reads(currentId: number) {
+      const knexDistinct = (await knex('users').where('id', 1).orWhere('id', 2))[0]; // first
+      const knexObjectDistinct = (await knex('users').where({ id: 1 }).orWhere({ id: 2 }))[0]; // first
+      const objectionDistinct = (await User.query().where('id', '=', 1).orWhere('id', 1).orWhere('id', 2))[0]; // first
+      const objectionObjectDistinct = (await User.query().where({ id: 1 }).orWhere({ id: 2 }))[0]; // first
+      const repeat = (await User.query().where('id', 1).orWhere('id', 1))[0];
+      const objectRepeat = (await knex('users').where({ id: 1 }).orWhere({ id: 1 }))[0];
+      const opaque = (await knex('users').where('id', 1).orWhere('id', currentId))[0];
+      const contradictory = (await knex('users').where('id', 1).where('id', 2).orWhere('id', 3))[0];
+      const differentKeys = (await knex('users').where('id', 1).orWhere('_id', 2))[0];
+      const collationDependent = (await knex('users').where('id', 'Active').orWhere('id', 'active'))[0];
+      const fractional = (await knex('users').where('id', 1.25).orWhere('id', 1.75))[0];
+      const joined = (await knex('users').join('posts', 'users.id', 'posts.userId').where('users.id', 1).orWhere('posts.id', 2))[0];
+      const omittedNullKey = (await knex('users').where('id', 1).whereNull('id').orWhere('id', 2))[0];
+      const omittedNotNullKey = (await knex('users').where('id', 1).whereNotNull('id').orWhere('id', 2))[0]; // first
+      const omittedOtherColumn = (await knex('users').where('id', 1).orWhere('id', 2).whereNull('deleted_at'))[0]; // first
+      const omittedOtherNotNull = (await knex('users').where('id', 1).orWhere('id', 2).whereNotNull('email'))[0]; // first
+      const omittedQualifiedOther = (await knex('users').where('users.id', 1).orWhere('users.id', 2).whereNull('users.deleted_at'))[0]; // first
+      const omittedUnknownColumn = (await knex('users').where('id', 1).orWhere('id', 2).whereNull(column))[0];
+      const omittedNullBranch = (await knex('users').whereNull('email').orWhere('email', 1).orWhere('email', 2))[0]; // first
+      const omittedNullKeyBranch = (await knex('users').whereNull('id').orWhere('id', 1).orWhere('id', 2))[0]; // first
+      const objectionNullKey = (await User.query().where('id', 1).whereNull('id').orWhere('id', 2))[0];
+      const objectionNotNullKey = (await User.query().where('id', 1).whereNotNull('id').orWhere('id', 2))[0]; // first
+      const negativeDistinct = (await knex('users').where('id', -1).orWhere('id', -2))[0]; // first
+      const positiveDistinct = (await knex('users').where('id', +1).orWhere('id', +(2)))[0]; // first
+      const bigintDistinct = (await knex('users').where('id', 1n).orWhere('id', 2n))[0]; // first
+      const bigintNegative = (await knex('users').where('id', -1n).orWhere('id', -2n))[0]; // first
+      const bigintParenUnary = (await knex('users').where('id', -(1n)).orWhere('id', +(2n)))[0]; // first
+      const bigintPositiveRepeat = (await knex('users').where('id', +1n).orWhere('id', +(1n)))[0];
+      const bigintObjectDistinct = (await knex('users').where({ id: 1n }).orWhere({ id: 2n }))[0]; // first
+      const bigintRepeat = (await knex('users').where('id', 1n).orWhere('id', 1n))[0];
+      const numberMatchesBigint = (await knex('users').where('id', 1).orWhere('id', 1n))[0];
+      const nullOnly = (await knex('users').whereNull('email'))[0]; // first
+    }`);
+});
+
+test('ORM top-k recognizes a variable whose possible limits are positive safe integers', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const rows: Repository<{ score: number }>;
+    declare function schedule(callback: () => void): void;
+    const defaultLimit = 3;
+    export async function reads(
+      limit: 2 | 5,
+      maybeZero: 0 | 4,
+      unvalidated: number,
+      mutated: number,
+      opts: { limit: number },
+    ) {
+      const defaultTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, defaultLimit); // top-k
+      const valid = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+      const possiblyEmpty = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, maybeZero);
+      const unchecked = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, unvalidated);
+      schedule(() => {
+        mutated = -1;
+      });
+      if (mutated === 4 && opts.limit === 4) {
+        const mutatedTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, mutated);
+        const propTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, opts.limit);
+      }
+      if (unvalidated !== 4 && unvalidated !== 8) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, unvalidated); // top-k
+    }`);
+});
+
+test(
+  'ORM top-k rejects limits mutated through mapped arguments in sloppy mode',
+  { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' && 'the native fixture compiles every file as a module' },
+  () => {
+    const options = {
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      moduleDetection: ts.ModuleDetectionKind.Auto,
+    };
+    const topKLines = (source: string): number[] =>
+      withProgram(
+        source,
+        { 'node_modules/typeorm/index.d.ts': 'export class Repository<T> { find(options?: object): Promise<T[]>; }' },
+        (program, sourceFile) => analyzeFile(program, sourceFile),
+        options,
+      )
+        .filter((finding) => finding.ruleId === 'orm-top-k-materialization')
+        .flatMap((finding) => (finding.line === undefined ? [] : [finding.line]));
+
+    const sloppyMapped = `declare const rows: import('typeorm').Repository<{ score: number }>;
+declare function schedule(callback: () => void): void;
+async function mappedWrite(limit: number) {
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function canonicalStringWrite(limit: number) {
+  schedule(() => {
+    arguments['0'] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function nonCanonicalStringWrite(limit: number) {
+  schedule(() => {
+    arguments['00'] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 22
+}
+async function otherIndex(limit: number, other: number) {
+  schedule(() => {
+    arguments[1] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 29
+}
+async function nestedFunctionArguments(limit: number) {
+  schedule(function () {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 36
+}
+async function erasedThis(this: object, limit: number) {
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function erasedThisOtherSlot(this: object, limit: number, other: number) {
+  schedule(() => {
+    arguments[1] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 50
+}
+async function argumentsAlias(limit: number) {
+  const args = arguments;
+  schedule(() => {
+    args[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function argumentsLength(limit: number) {
+  if (arguments.length > 2) return;
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 63
+}
+async function strictDirectiveFunction(limit: number) {
+  'use strict';
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 71
+}
+[mappedWrite, canonicalStringWrite, nonCanonicalStringWrite, otherIndex, nestedFunctionArguments, erasedThis, erasedThisOtherSlot, argumentsAlias, argumentsLength, strictDirectiveFunction];`;
+    assert.deepEqual(topKLines(sloppyMapped), [22, 29, 36, 50, 63, 71]);
+
+    const strictScript = `'use strict';
+declare const rows: import('typeorm').Repository<{ score: number }>;
+declare function schedule(callback: () => void): void;
+async function strictFileFunction(limit: number) {
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+strictFileFunction;`;
+    assert.deepEqual(topKLines(strictScript), [9]);
+  },
+);
+
+test('ORM top-k allows unmapped arguments writes in modules and rejects direct eval in scope', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const rows: Repository<{ score: number }>;
+    declare function schedule(callback: () => void): void;
+    export async function moduleArgumentsWrite(limit: number) {
+      schedule(() => {
+        arguments[0] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }
+    export async function directEvalWrite(limit: number) {
+      schedule(() => {
+        eval('limit = -1');
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+    }
+    export async function indirectEval(limit: number) {
+      schedule(() => {
+        (0, eval)('limit = -1');
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }`);
+});
+
+test(
+  'ORM top-k leaves mutable script globals alone while const and function-local limits stay eligible',
+  { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' && 'the native fixture compiles every file as a module' },
+  () => {
+    const options = {
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      moduleDetection: ts.ModuleDetectionKind.Auto,
+    };
+    const topKLines = (source: string): number[] =>
+      withProgram(
+        source,
+        { 'node_modules/typeorm/index.d.ts': 'export class Repository<T> { find(options?: object): Promise<T[]>; }' },
+        (program, sourceFile) => analyzeFile(program, sourceFile),
+        options,
+      )
+        .filter((finding) => finding.ruleId === 'orm-top-k-materialization')
+        .flatMap((finding) => (finding.line === undefined ? [] : [finding.line]));
+    // A script's top-level mutable binding is a global that another script can assign while the
+    // query awaits, which a scan of the declaring file alone cannot see.
+    const script = `declare const rows: import('typeorm').Repository<{ score: number }>;
+let scriptLimit = 4;
+const scriptDefault = 3;
+async function scriptReads() {
+  if (scriptLimit !== 4) return;
+  const globalTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, scriptLimit);
+  const constTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, scriptDefault);
+  let localLimit = 4;
+  if (localLimit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, localLimit);
+}
+scriptReads;`;
+    assert.deepEqual(topKLines(script), [7, 10]);
+    // A module's top-level binding cannot be written from another file, so it stays eligible.
+    const module = `import type { Repository } from 'typeorm';
+declare const rows: Repository<{ score: number }>;
+let moduleLimit = 4;
+export async function moduleReads() {
+  if (moduleLimit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, moduleLimit);
+}`;
+    assert.deepEqual(topKLines(module), [6]);
+  },
+);

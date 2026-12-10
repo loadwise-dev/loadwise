@@ -1,6 +1,5 @@
 // Where a file sits in a Next.js app: an App Router page, the App Router root layout, a Pages Router
 // page or one of the Pages Router document shells. The SEO rules only look at files Next serves as routes.
-import fs from 'node:fs';
 import path from 'node:path';
 import { ts } from '../../engine/compiler.js';
 import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
@@ -8,6 +7,7 @@ import { packageUsesNext } from '../../../shared/analysis/execution-context.js';
 import { normalizeSlashes } from '../../../shared/system/posix-path.js';
 import type { Expression, FunctionLikeDeclaration, SourceFile } from 'typescript';
 import { hasBitFlag } from '../../../shared/analysis/ast-helpers.js';
+import { nearestPackageRoot, packagePath } from './package-inventory.js';
 
 const APP_PAGE = /^((?:src\/)?app)\/(?:(.*)\/)?page\.[cm]?[jt]sx?$/i;
 const APP_ROOT_LAYOUT = /^(?:src\/)?app\/layout\.[cm]?[jt]sx?$/i;
@@ -25,34 +25,6 @@ interface NextRoute {
   segments: string[];
   /** The absolute `app` directory, for App Router pages. */
   appDirectory?: string;
-}
-
-const packageRootByDirectory = new Map<string, string | undefined>();
-
-function nearestPackageRoot(directory: string): string | undefined {
-  if (packageRootByDirectory.has(directory)) return packageRootByDirectory.get(directory);
-  const parent = path.dirname(directory);
-  const root = fs.existsSync(path.join(directory, 'package.json'))
-    ? directory
-    : parent === directory
-      ? undefined
-      : nearestPackageRoot(parent);
-  packageRootByDirectory.set(directory, root);
-  return root;
-}
-
-// The file's path inside its own package, where Next resolves `app/` and `pages/`. Unlike the
-// workspace-scoped path it never carries an enclosing package's folder name.
-// Several route rules ask for the same file in a row, so the last answer is kept.
-let lastPackagePath: { fileName: string; scoped: string } | undefined;
-
-function packagePath(fileName: string): string {
-  if (lastPackagePath?.fileName === fileName) return lastPackagePath.scoped;
-  const resolved = path.resolve(fileName);
-  const root = nearestPackageRoot(path.dirname(resolved));
-  const scoped = normalizeSlashes(root ? path.relative(root, resolved) : path.basename(resolved));
-  lastPackagePath = { fileName, scoped };
-  return scoped;
 }
 
 function nextRoute(sourceFile: SourceFile): NextRoute | undefined {
@@ -125,4 +97,13 @@ function defaultExportedComponent(sourceFile: SourceFile): FunctionLikeDeclarati
   }
 }
 
-export { defaultExportedComponent, hasPrivateSegment, inPrivatePackage, isPrivateRoute, isSiteWideShell, nextRoute };
+export {
+  defaultExportedComponent,
+  hasPrivateSegment,
+  inPrivatePackage,
+  isPrivateRoute,
+  isSiteWideShell,
+  nextRoute,
+  packagePath,
+  topLevelFunction,
+};

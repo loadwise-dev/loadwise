@@ -24,6 +24,8 @@ The rule stays quiet when:
 - the receiver cannot be identified as an `EntityManager` from MikroORM's types or a typed `@mikro-orm/*` import;
 - the result is returned from a function that is not a request handler, since its caller may change and flush the entities.
 
+Calling the built-in `Object.assign` with only fresh object literals holding literal properties does not count as entity persistence.
+
 ## How to review or fix
 
 Pass `disableIdentityMap: true` in the read's options. The entities are then not tracked: changes made to them are not saved by `em.flush()`, and reading the same row twice gives two different objects. Keep the identity map when the read refreshes managed entities or anything later in the request changes or compares these entities.

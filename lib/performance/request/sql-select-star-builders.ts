@@ -100,6 +100,7 @@ const KNEX_ROW_READ_STEPS = new Set([
   'noWait',
 ]);
 const KNEX_TABLE_ENTRY_STEPS = new Set(['from', 'table']);
+const KNEX_NON_PROJECTION_CLAUSES = new Set(['where', 'join', 'group', 'having', 'order', 'limit', 'offset']);
 const PROMISE_STEPS = new Set(['then', 'catch', 'finally']);
 // Writes, aggregates, single-column reads and subqueries are not row reads, and a chain that is
 // only printed or compiled never runs.
@@ -388,6 +389,21 @@ function picksColumns(step: ChainStep): boolean {
   return KNEX_PROJECTION_STEPS.has(step.name) && step.call.arguments.length > 0;
 }
 
+function knexClearClause(step: ChainStep): string | undefined {
+  if (step.name !== 'clear' || step.call.arguments.length !== 1) return;
+  const clause = ts.skipOuterExpressions(step.call.arguments[0]);
+  if (ts.isStringLiteralLike(clause)) return clause.text;
+}
+
+function clearsKnexNonProjectionClause(step: ChainStep): boolean {
+  const clause = knexClearClause(step);
+  return clause !== undefined && KNEX_NON_PROJECTION_CLAUSES.has(clause);
+}
+
+function isUnknownKnexClear(step: ChainStep, checker: CheckerAdapter): boolean {
+  return step.name === 'clear' && !isKnexClearSelect(step, checker) && !clearsKnexNonProjectionClause(step);
+}
+
 function singleRowReason(steps: readonly ChainStep[]): string | undefined {
   return steps.some((step) => SINGLE_ROW_STEPS.has(step.name)) ? SINGLE_ROW_REASON : undefined;
 }
@@ -441,12 +457,16 @@ function checkKnexStarProjection(call: CallExpression, context: PerformanceRuleC
     context.checker,
   );
   if (!chain || isNestedQuery(chain.top, context.checker) || isDeadBuilder(chain.top, context.checker)) return false;
-  if (chain.steps.some((step) => KNEX_NON_ROW_STEPS.has(step.name))) return false;
+  if (chain.steps.some((step) => KNEX_NON_ROW_STEPS.has(step.name) || isUnknownKnexClear(step, context.checker)))
+    return false;
   if (
     hasDownstreamStep(
       chain.top,
       context.checker,
-      (name, nextCall) => KNEX_NON_ROW_STEPS.has(name) || isKnexClearSelect({ call: nextCall, name }, context.checker),
+      (name, nextCall) =>
+        KNEX_NON_ROW_STEPS.has(name) ||
+        isKnexClearSelect({ call: nextCall, name }, context.checker) ||
+        isUnknownKnexClear({ call: nextCall, name }, context.checker),
     )
   ) {
     return false;
@@ -532,20 +552,36 @@ function checkKnexImplicitStar(call: CallExpression, context: PerformanceRuleCon
   const promiseIndex = chain.steps.findIndex((step) => PROMISE_STEPS.has(step.name));
   const querySteps = promiseIndex === -1 ? chain.steps : chain.steps.slice(0, promiseIndex);
   const first = querySteps[0];
-  const tableIndex = first?.name === 'queryBuilder' && first.call.arguments.length === 0 ? 1 : 0;
-  if (!chain.tableCall && !KNEX_TABLE_ENTRY_STEPS.has(querySteps[tableIndex]?.name ?? '')) return;
-  const filterSteps = chain.tableCall ? querySteps : querySteps.slice(tableIndex + 1);
+  const start = first?.name === 'queryBuilder' && first.call.arguments.length === 0 ? 1 : 0;
+  let effectiveSteps = querySteps;
+  if (!chain.tableCall) {
+    const tableIndex = querySteps.findIndex((step, index) => index >= start && KNEX_TABLE_ENTRY_STEPS.has(step.name));
+    if (tableIndex < 0) return;
+    const beforeTable = querySteps.slice(start, tableIndex);
+    if (
+      beforeTable.some(
+        (step) =>
+          !KNEX_PROJECTION_STEPS.has(step.name) &&
+          !isKnexClearSelect(step, context.checker) &&
+          !clearsKnexNonProjectionClause(step),
+      )
+    ) {
+      return;
+    }
+    effectiveSteps = [...beforeTable, ...querySteps.slice(tableIndex + 1)];
+  }
   if (
-    filterSteps.some(
+    effectiveSteps.some(
       (step) =>
         !KNEX_ROW_READ_STEPS.has(step.name) &&
         !KNEX_PROJECTION_STEPS.has(step.name) &&
-        !isKnexClearSelect(step, context.checker),
+        !isKnexClearSelect(step, context.checker) &&
+        !clearsKnexNonProjectionClause(step),
     )
   ) {
     return;
   }
-  const projection = knexProjection(querySteps, context.checker);
+  const projection = knexProjection(effectiveSteps, context.checker);
   if (projection.kind !== 'none') return;
   context.report(
     chain.top,

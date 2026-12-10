@@ -51,6 +51,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: '@Component({ template: \'<li *ngFor="let item of items; trackBy: trackById"></li>\' })\nclass List { trackById(index: number, item: { id: string }) { return item.id; } }',
     note: 'Return a stable identifier from trackBy.',
   },
+  'angular-route-missing-title': {
+    language: 'typescript',
+    before: "const routes: Routes = [{ path: 'pricing', component: PricingComponent }];",
+    code: "const routes: Routes = [{ path: 'pricing', component: PricingComponent, title: 'Pricing' }];",
+    note: 'Every page route needs its own title, or the previous page title stays.',
+  },
   'angular-subscribe-without-cleanup': {
     language: 'typescript',
     before: 'interval(1000).subscribe(tick);',
@@ -475,6 +481,31 @@ const standaloneExamples: Record<string, FixExample> = {
     code: 'await messaging.sendEach(tokens.map((token) => ({ token, notification })));',
     note: 'One request per recipient multiplies latency and rate-limit use. Keep per-recipient sends only when each message is personalised.',
   },
+  'nuxt-client-fetched-page-content': {
+    language: 'typescript',
+    before: "onMounted(async () => { posts.value = await $fetch('/api/posts'); });",
+    code: "const { data: posts } = await useFetch('/api/posts');",
+    note: 'useFetch runs on the server and hands the data to the client.',
+  },
+  'nuxt-fetch-waterfall': {
+    language: 'typescript',
+    before:
+      "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags');",
+    code: "const [{ data: posts }, { data: tags }] = await Promise.all([\n  useFetch('/api/posts'),\n  useFetch('/api/tags'),\n]);",
+    note: 'Start independent requests together. Relative `useFetch` calls keep forwarding SSR request headers and cookies.',
+  },
+  'nuxt-missing-route-metadata': {
+    language: 'typescript',
+    before: "const { data: plans } = await useFetch('/api/plans');",
+    code: "useSeoMeta({ title: 'Pricing', description: 'Plans for teams of every size.' });\nconst { data: plans } = await useFetch('/api/plans');",
+    note: 'Or set app.head.titleTemplate once in nuxt.config.',
+  },
+  'nuxt-sitewide-noindex': {
+    language: 'typescript',
+    before: "export default defineNuxtConfig({ app: { head: { meta: [{ name: 'robots', content: 'noindex' }] } } });",
+    code: "export default defineNuxtConfig({\n  app: {\n    head: { meta: process.env.NUXT_ENV === 'production' ? [] : [{ name: 'robots', content: 'noindex' }] },\n  },\n});",
+    note: 'Keep staging out of search without hiding production. This needs no robots module.',
+  },
   'orm-cartesian-include': {
     language: 'javascript',
     before:
@@ -693,6 +724,12 @@ const standaloneExamples: Record<string, FixExample> = {
     code: "import { pipeline } from 'node:stream/promises';\n\nawait pipeline(fs.createReadStream(file), zlib.createGzip(), res);",
     note: 'pipeline forwards an error from any stage and closes every stream; .pipe() does neither.',
   },
+  'svelte-client-fetched-page-content': {
+    language: 'typescript',
+    before: "onMount(async () => { posts = await (await fetch('/api/posts')).json(); });",
+    code: "export const load = async ({ fetch }) => ({ posts: await (await fetch('/api/posts')).json() });",
+    note: 'Load the data in +page.ts so it is in the server HTML.',
+  },
   'svelte-each-missing-key': {
     language: 'typescript',
     before: '// {#each todos as todo}<TodoRow {todo} />{/each}',
@@ -705,11 +742,23 @@ const standaloneExamples: Record<string, FixExample> = {
     code: '// {#each todos as todo, i (todo.id)}<TodoRow {todo} />{/each}',
     note: 'An index key is the same as no key; use a stable identifier.',
   },
+  'svelte-load-fetch-waterfall': {
+    language: 'typescript',
+    before: "const posts = await fetch('/api/posts');\nconst tags = await fetch('/api/tags');",
+    code: "const [posts, tags] = await Promise.all([fetch('/api/posts'), fetch('/api/tags')]);",
+    note: 'Start independent requests together.',
+  },
   'svelte-missing-cleanup': {
     language: 'typescript',
     before: 'onMount(() => { setInterval(tick, 1000); });',
     code: 'onMount(() => { const timer = setInterval(tick, 1000); return () => clearInterval(timer); });',
     note: 'Return a cleanup function from onMount.',
+  },
+  'svelte-missing-route-metadata': {
+    language: 'typescript',
+    before: "const title = 'Pricing';",
+    code: "const title = 'Pricing'; // and <svelte:head><title>{title}</title></svelte:head>",
+    note: 'Write a title in <svelte:head>, here or in a layout.',
   },
   'typeorm-load-then-save': {
     language: 'javascript',

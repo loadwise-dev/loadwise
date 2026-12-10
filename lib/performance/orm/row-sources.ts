@@ -1,37 +1,32 @@
 import { ts } from '../engine/compiler.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { sqliteSelectMayReadMultipleRows } from '../sql/sqlite-tokens.js';
 import { executedQuery } from './drizzle.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
 import { declaredMikroOrmOwner, declaredTypeormOwner, methodOwner } from './orm-owners.js';
 import { sqlCodeWithIdentifiers } from './sql-statement-text.js';
-import type { CallExpression, Expression, MemberName, PropertyAccessExpression } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  MemberName,
+  ObjectLiteralElementLike,
+  PropertyAccessExpression,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { FilterTerm, RowLibrary, RowSource } from '../types/row-source.js';
 
 const KNEX_PACKAGES = ['knex'];
 const OBJECTION_PACKAGES = ['objection'];
 const MONGODB_PACKAGES = ['mongodb'];
+const mongoCountUnsupportedOperators = new Set(['$where', '$near', '$nearSphere']);
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
-const builderFilters = new Set(['where', 'andWhere', 'whereIn', 'whereNull', 'whereNotNull']);
+const plainIdentifier = /^[a-z_]\w*$/i;
+const builderFilters = new Set(['where', 'andWhere', 'orWhere', 'whereIn', 'whereNull', 'whereNotNull']);
 const builderJoins = new Set(['join', 'innerJoin', 'leftJoin']);
 const mongooseSteps = new Set(['lean', 'exec', 'sort', 'select', 'populate']);
 const drizzleSteps = new Set(['from', 'where', 'orderBy', 'execute', 'all', ...builderJoins]);
 const kyselySteps = new Set(['selectAll', 'select', 'where', 'orderBy', ...builderJoins]);
-const objectionSteps = new Set(['where', 'andWhere', 'whereIn', 'orderBy', 'select', 'withGraphFetched']);
-// A LIMIT, scalar aggregate, or an equality on the conventional key `id` without joins or OR
-// branches keeps the statement to one row. Raw SQL text carries no schema, so uniqueness cannot be
-// proved here; ORM sources prove it from their decorators and metadata instead.
-const joinSql = /\bjoin\b|\bfrom\s+[a-z_][a-z0-9_$]*(?:\s+(?:as\s+)?[a-z_][a-z0-9_$]*)?\s*,/i;
-const orSql = /\bor\b/i;
-const keyEqualitySql = /\b(?:where|and)\s+(?:\w+\.)?id\s*=/i;
-const aggregateCallSql = /\b(?:count|sum|avg|min|max|total|group_concat)\s*\(/i;
-// A window aggregate (`count(*) OVER ()`) returns one row per input row, and a set operation can add
-// rows after the first SELECT, so neither is a scalar aggregate.
-const windowSql = /\bover\b/i;
-const setOperationSql = /\b(?:union|intersect|except)\b/i;
-// The clause after an outer LIMIT. A quoted identifier named `limit` is masked, the comma form
-// (`LIMIT offset, count`) puts the count last, and `LIMIT -1` has no upper bound.
-const limitSql = /\blimit\b([\s\S]*)$/i;
+const objectionSteps = new Set([...builderFilters, 'orderBy', 'select', 'withGraphFetched']);
 
 function maskSqlLiteralsAndComments(sql: string): string {
   // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
@@ -57,47 +52,6 @@ function stripParenthesizedSql(maskedSql: string): string {
 
 function maskOuterSql(sql: string): string {
   return stripParenthesizedSql(maskSqlLiteralsAndComments(sql));
-}
-
-function splitTopLevelCommas(text: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '(') depth++;
-    else if (ch === ')' && depth > 0) depth--;
-    else if (ch === ',' && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts;
-}
-
-function isScalarAggregateSql(maskedSql: string, outerSql: string): boolean {
-  if (/\bgroup\s+by\b/i.test(maskedSql) || setOperationSql.test(outerSql)) return false;
-  const match = /^\s*select\s+(?:all\s+|distinct\s+)?([\s\S]+?)\s+from\b/i.exec(maskedSql);
-  if (!match) return false;
-  const items = splitTopLevelCommas(match[1]);
-  return items.length > 0 && items.every((item) => aggregateCallSql.test(item) && !windowSql.test(item));
-}
-
-function boundedLimitSql(outerSql: string): boolean {
-  const clause = limitSql.exec(outerSql)?.[1];
-  if (clause === undefined) return false;
-  // Anything but a readable negative count is a bound: an opaque expression such as `abs(1)` or a
-  // bound parameter cannot be proved unbounded, so the statement stays quiet.
-  const count = splitTopLevelCommas(clause.split(';')[0]).at(-1)?.trim() ?? '';
-  return !count.startsWith('-');
-}
-
-function isSingleRowSql(sql: string): boolean {
-  const masked = maskSqlLiteralsAndComments(sql);
-  const outer = stripParenthesizedSql(masked);
-  if (isScalarAggregateSql(masked, outer)) return true;
-  return boundedLimitSql(outer) || (!joinSql.test(outer) && !orSql.test(outer) && keyEqualitySql.test(outer));
 }
 
 interface ChainState {
@@ -179,29 +133,6 @@ function typeormSource(call: CallExpression, access: PropertyAccessExpression, c
     projected: options.has('select'),
     joined: options.has('relations'),
   });
-}
-
-const plainColumnPattern = /^(?:\*|[a-z_][a-z0-9_$.]*(?:\s+as\s+[a-z_][a-z0-9_$]*)?)$/i;
-
-function isPlainColumnString(expression: Expression): boolean {
-  const value = ts.skipOuterExpressions(expression);
-  return ts.isStringLiteralLike(value) && plainColumnPattern.test(value.text.trim());
-}
-
-function isPlainSequelizeAttributes(expression: Expression): boolean {
-  const value = ts.skipOuterExpressions(expression);
-  return ts.isArrayLiteralExpression(value) && value.elements.every(isPlainColumnString);
-}
-
-function isPlainBuilderSelect(args: readonly Expression[]): boolean {
-  return (
-    args.length > 0 &&
-    args.every((arg) => {
-      const value = ts.skipOuterExpressions(arg);
-      if (isPlainColumnString(value)) return true;
-      return ts.isArrayLiteralExpression(value) && value.elements.every(isPlainColumnString);
-    })
-  );
 }
 
 const DRIZZLE_COLUMN_TYPES = /(?:^|Pg|MySql|SQLite|Any|AnyPg|AnyMySql|AnySQLite)Column$/;
@@ -287,7 +218,7 @@ function sequelizeSource(call: CallExpression, access: PropertyAccessExpression,
   return source('Sequelize', access.name, {
     filters: where ? [filterTerm(where)] : [],
     projected: !!attributes,
-    aggregated: !!attributes && !isPlainSequelizeAttributes(attributes),
+    aggregated: selectionMayAggregate(attributes),
     joined: options.has('include'),
   });
 }
@@ -315,17 +246,22 @@ function mongooseSource(call: CallExpression, checker: CheckerAdapter) {
   }
 }
 
-// `em.find(Entity, where, options)` or `repository.find(where, options)`.
+// EntityManager takes an entity first. findAll carries its optional filter inside the options.
 function mikroOrmSource(call: CallExpression, access: PropertyAccessExpression, checker: CheckerAdapter) {
-  if (access.name.text !== 'find' || ormOwner(access, checker) !== 'MikroORM') return;
+  const name = access.name.text;
+  if ((name !== 'find' && name !== 'findAll') || ormOwner(access, checker) !== 'MikroORM') return;
   const owner = declaringType(access.name, checker) ?? '';
-  const whereIndex = owner.endsWith('EntityManager') ? 1 : owner.endsWith('EntityRepository') ? 0 : -1;
-  const where = call.arguments[whereIndex];
-  if (!where || call.arguments.length > whereIndex + 2) return;
-  const options = optionsOf(call.arguments[whereIndex + 1], ['orderBy', 'populate', 'fields']);
+  const entityArguments = owner.endsWith('EntityManager') ? 1 : owner.endsWith('EntityRepository') ? 0 : -1;
+  if (entityArguments < 0) return;
+  const optionsIndex = entityArguments + (name === 'find' ? 1 : 0);
+  if (call.arguments.length < optionsIndex || call.arguments.length > optionsIndex + 1) return;
+  const allowed = ['orderBy', 'populate', 'fields'];
+  if (name === 'findAll') allowed.push('where');
+  const options = optionsOf(call.arguments[optionsIndex], allowed);
   if (!options) return;
+  const where = name === 'findAll' ? options.get('where') : call.arguments[entityArguments];
   return source('MikroORM', access.name, {
-    filters: [filterTerm(where)],
+    filters: where ? [filterTerm(where)] : [],
     projected: options.has('fields'),
     joined: options.has('populate'),
   });
@@ -336,16 +272,87 @@ function literalText(argument: Expression | undefined): string | undefined {
   return value && ts.isStringLiteralLike(value) ? value.text : undefined;
 }
 
+// The last segment of a literal column name, or undefined when the source cannot read it.
+function columnSegment(argument: Expression | undefined): string | undefined {
+  return literalText(argument)?.split('.').at(-1);
+}
+
+function isPlainColumnSegment(segment: string, allowWildcard: boolean): boolean {
+  if (allowWildcard && segment === '*') return true;
+  const unquoted =
+    (segment.startsWith('"') && segment.endsWith('"')) || (segment.startsWith('`') && segment.endsWith('`'))
+      ? segment.slice(1, -1)
+      : segment;
+  return plainIdentifier.test(unquoted);
+}
+
+function isPlainColumnText(text: string): boolean {
+  const trimmed = text.trim();
+  const aliasMatch = /\s+as\s+([^\s]+)$/i.exec(trimmed);
+  if (aliasMatch && !isPlainColumnSegment(aliasMatch[1], false)) return false;
+  const target = aliasMatch ? trimmed.slice(0, aliasMatch.index).trim() : trimmed;
+  const parts = target.split('.');
+  return parts.length > 0 && parts.every((part, index) => isPlainColumnSegment(part, index === parts.length - 1));
+}
+
+function isPlainColumn(expression: Expression): boolean {
+  const column = literalText(expression);
+  return column !== undefined && isPlainColumnText(column);
+}
+
+function isPlainColumnTuple(expression: Expression): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (!ts.isArrayLiteralExpression(value) || value.elements.length !== 2) return false;
+  const [column, alias] = value.elements;
+  const aliasName = literalText(alias);
+  return (
+    !ts.isSpreadElement(column) &&
+    isPlainColumn(column) &&
+    aliasName !== undefined &&
+    isPlainColumnSegment(aliasName, false)
+  );
+}
+
+function selectionMayAggregate(expression: Expression | undefined): boolean {
+  if (!expression) return false;
+  const value = ts.skipOuterExpressions(expression);
+  return (
+    !ts.isArrayLiteralExpression(value) ||
+    !value.elements.every(
+      (element) => !ts.isSpreadElement(element) && (isPlainColumn(element) || isPlainColumnTuple(element)),
+    )
+  );
+}
+
+function isPlainSelectArgument(argument: Expression): boolean {
+  if (isPlainColumn(argument)) return true;
+  const value = ts.skipOuterExpressions(argument);
+  if (ts.isArrayLiteralExpression(value)) {
+    return value.elements.every((element) => !ts.isSpreadElement(element) && isPlainColumn(element));
+  }
+  if (ts.isObjectLiteralExpression(value)) {
+    return value.properties.every(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        !ts.isComputedPropertyName(property.name) &&
+        isPlainColumn(property.initializer),
+    );
+  }
+  return false;
+}
+
 // A `where` call of Knex, Objection or Kysely: an object filter, `(column, value)`, or `(column, op,
 // value)`.
-function builderFilter(where: CallExpression, name: string): FilterTerm | undefined {
-  if (name === 'whereNull' || name === 'whereNotNull') return;
+function builderFilter(where: CallExpression, name: string): FilterTerm {
+  if (name === 'whereNull' || name === 'whereNotNull') {
+    return { kind: 'null-predicate', column: columnSegment(where.arguments[0]), notNull: name === 'whereNotNull' };
+  }
   const [first] = where.arguments;
   const column = literalText(first);
   if (column === undefined)
     return first && name === 'where' && where.arguments.length === 1 ? filterTerm(first) : { kind: 'opaque' };
   const operator = where.arguments.length === 3 ? literalText(where.arguments[1]) : '=';
-  const equality = name !== 'whereIn' && operator === '=';
+  const equality = name !== 'whereIn' && (operator === '=' || operator === '==');
   const value = equality ? (where.arguments.length === 3 ? where.arguments[2] : where.arguments[1]) : undefined;
   return { kind: 'column', name: column.split('.').at(-1) ?? column, equality, value };
 }
@@ -353,12 +360,17 @@ function builderFilter(where: CallExpression, name: string): FilterTerm | undefi
 // Records one builder step; false when the step may change cardinality or the step is unknown.
 function recordBuilderStep(state: ChainState, step: CallExpression, name: string): boolean {
   if (builderFilters.has(name)) {
-    const term = builderFilter(step, name);
-    if (term) state.filters.push(term);
+    const alternative = name === 'orWhere';
+    const term = builderFilter(step, alternative ? 'where' : name);
+    if (alternative && term.kind === 'opaque') return false;
+    if (term.kind === 'object' && !term.node.properties.length) return true;
+    state.filters.push(term);
+    // Call chains are walked backwards. This separates the current group from earlier conditions.
+    if (alternative) state.filters.push({ kind: 'or' });
   } else if (name === 'select') {
     const selectsColumns = step.arguments.some((argument) => literalText(argument) !== '*');
     state.projected ||= selectsColumns;
-    if (selectsColumns && !isPlainBuilderSelect(step.arguments)) state.aggregated = true;
+    if (selectsColumns && step.arguments.some((argument) => !isPlainSelectArgument(argument))) state.aggregated = true;
   } else if (builderJoins.has(name) || name === 'withGraphFetched') state.joined = true;
   else if (name !== 'orderBy' && name !== 'selectAll' && name !== 'from' && name !== 'table' && name !== 'execute')
     return false;
@@ -469,16 +481,141 @@ function objectionSource(call: CallExpression, context: PerformanceRuleContext) 
 }
 
 // `collection.find(filter).sort(...).toArray()`.
-function mongodbSource(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
+function mongoCountProjection(options: Expression): boolean {
+  const projection = optionsOf(options, ['projection'])?.get('projection');
+  if (!projection) return false;
+  const literal = ts.skipOuterExpressions(projection);
+  if (!ts.isObjectLiteralExpression(literal)) return false;
+  const modes = new Set<string>();
+  for (const property of literal.properties) {
+    if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return false;
+    const flag = ts.skipOuterExpressions(property.initializer);
+    if (!ts.isNumericLiteral(flag) || (flag.text !== '0' && flag.text !== '1')) return false;
+    if (property.name.text !== '_id') modes.add(flag.text);
+  }
+  return modes.size <= 1;
+}
+
+// A filter can name the same alias twice (`{ $and: [f0, f0] }`) and each name would otherwise walk
+// that initializer again, so completed results are cached; `active` still tracks the current path so
+// a self-referential alias cannot recurse forever.
+interface MongoCountScan {
+  active: Map<Expression, number>;
+  results: Map<Expression, boolean>;
+  cycleDepth: number;
+}
+
+function isSafeMongoCountProperty(
+  property: ObjectLiteralElementLike,
+  projected: boolean,
+  checker: CheckerAdapter,
+  scan: MongoCountScan,
+): boolean {
+  if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
+    const name = staticPropertyName(property.name);
+    if (name === undefined ? projected : mongoCountUnsupportedOperators.has(name)) return false;
+    const next = ts.isPropertyAssignment(property) ? property.initializer : property.name;
+    return isSafeMongoCountValue(next, projected, checker, scan);
+  }
+  if (ts.isSpreadAssignment(property)) {
+    return !projected && isSafeMongoCountValue(property.expression, projected, checker, scan);
+  }
+  if (projected) return false;
+  const name = staticPropertyName(property.name);
+  return name === undefined || !mongoCountUnsupportedOperators.has(name);
+}
+
+function isSafeMongoCountPrimitive(value: Expression): boolean {
+  return (
+    ts.isStringLiteral(value) ||
+    ts.isNoSubstitutionTemplateLiteral(value) ||
+    ts.isTemplateExpression(value) ||
+    ts.isNumericLiteral(value) ||
+    ts.isBigIntLiteral(value) ||
+    ts.isRegularExpressionLiteral(value) ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    value.kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
+function isSafeMongoCountValue(
+  expression: Expression,
+  projected: boolean,
+  checker: CheckerAdapter,
+  scan: MongoCountScan,
+  fromAlias = false,
+): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isObjectLiteralExpression(value)) {
+    return (
+      (!fromAlias || !projected) &&
+      value.properties.every((property) => isSafeMongoCountProperty(property, projected, checker, scan))
+    );
+  }
+  if (ts.isArrayLiteralExpression(value)) {
+    return (
+      (!fromAlias || !projected) &&
+      value.elements.every((element) =>
+        ts.isSpreadElement(element)
+          ? !projected && isSafeMongoCountValue(element.expression, projected, checker, scan)
+          : isSafeMongoCountValue(element, projected, checker, scan),
+      )
+    );
+  }
+  if (ts.isIdentifier(value)) {
+    if (isUnshadowedGlobal(value, 'undefined', checker)) return true;
+    const initializer = constInitializer(value, checker);
+    if (!initializer) return !projected;
+    const activeDepth = scan.active.get(initializer);
+    if (activeDepth !== undefined) {
+      scan.cycleDepth = Math.min(scan.cycleDepth, activeDepth);
+      return !projected;
+    }
+    const completed = scan.results.get(initializer);
+    if (completed !== undefined) return completed;
+    const myDepth = scan.active.size;
+    const savedCycleDepth = scan.cycleDepth;
+    scan.cycleDepth = Number.POSITIVE_INFINITY;
+    scan.active.set(initializer, myDepth);
+    const safe = isSafeMongoCountValue(initializer, projected, checker, scan, true);
+    scan.active.delete(initializer);
+    const subtreeCycleDepth = scan.cycleDepth;
+    scan.cycleDepth = Math.min(savedCycleDepth, subtreeCycleDepth);
+    // Cache results unless this node's traversal depended on a strict ancestor in `scan.active`.
+    if (subtreeCycleDepth >= myDepth) scan.results.set(initializer, safe);
+    return safe;
+  }
+  if (!projected) return true;
+  if (isSafeMongoCountPrimitive(value)) return true;
+  if (ts.isPrefixUnaryExpression(value)) {
+    return isSafeMongoCountValue(value.operand, projected, checker, scan, fromAlias);
+  }
+  return false;
+}
+
+function mongoCountFilter(filter: Expression, projected: boolean, checker: CheckerAdapter): boolean {
+  const scan: MongoCountScan = { active: new Map(), results: new Map(), cycleDepth: Number.POSITIVE_INFINITY };
+  return isSafeMongoCountValue(filter, projected, checker, scan);
+}
+
+function mongodbSource(
+  call: CallExpression,
+  access: PropertyAccessExpression,
+  context: PerformanceRuleContext,
+  countOnly: boolean,
+) {
   if (access.name.text !== 'toArray' || call.arguments.length) return;
   let projected = false;
   let current = ts.skipOuterExpressions(access.expression);
   while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
     const step = current.expression;
     if (step.name.text === 'find') {
-      if (current.arguments.length > 1 || !context.isPackageType(step.expression, MONGODB_PACKAGES, ['Collection']))
-        return;
-      const [filter] = current.arguments;
+      if (!context.isPackageType(step.expression, MONGODB_PACKAGES, ['Collection'])) return;
+      const [filter, options] = current.arguments;
+      if (current.arguments.length > 2 || (options && (!countOnly || !mongoCountProjection(options)))) return;
+      projected ||= options !== undefined;
+      if (countOnly && filter && !mongoCountFilter(filter, projected, context.checker)) return;
       return source('MongoDB', step.name, { filters: filter ? [filterTerm(filter)] : [], projected });
     }
     if (step.name.text === 'project') projected = true;
@@ -487,8 +624,9 @@ function mongodbSource(call: CallExpression, access: PropertyAccessExpression, c
   }
 }
 
-// `statement.all(...)` whose `prepare(sql)` is inline or a const binding; a LIMIT or an id equality
-// already reads one row, and a statement whose SQL is not visible stays quiet.
+// `statement.all(...)` whose `prepare(sql)` is inline or a const binding; a statically bounded
+// outer LIMIT or scalar aggregate already reads at most one row, and a statement whose SQL is not
+// visible stays quiet.
 function sqliteSource(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   if (access.name.text !== 'all' || !context.isPackageType(access.expression, SQLITE_PACKAGES, ['Statement'])) return;
   const receiver = ts.skipOuterExpressions(access.expression);
@@ -497,11 +635,11 @@ function sqliteSource(call: CallExpression, access: PropertyAccessExpression, co
     statement && ts.isCallExpression(statement) && ts.isPropertyAccessExpression(statement.expression)
       ? literalText(statement.arguments[0])
       : undefined;
-  if (sql === undefined || isSingleRowSql(sql)) return;
+  if (sql === undefined || !sqliteSelectMayReadMultipleRows(sql)) return;
   return source('better-sqlite3', access.name);
 }
 
-function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSource | undefined {
+function rowSource(call: CallExpression, context: PerformanceRuleContext, countOnly: boolean): RowSource | undefined {
   const { checker } = context;
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return ts.isIdentifier(access) ? knexSource(call, context) : undefined;
@@ -511,7 +649,7 @@ function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSo
     mikroOrmSource(call, access, checker) ??
     mongooseSource(call, checker) ??
     kyselySource(call, access, checker) ??
-    mongodbSource(call, access, context) ??
+    mongodbSource(call, access, context, countOnly) ??
     sqliteSource(call, access, context) ??
     drizzleSource(call, checker) ??
     knexSource(call, context) ??
@@ -519,4 +657,4 @@ function rowSource(call: CallExpression, context: PerformanceRuleContext): RowSo
   );
 }
 
-export { declaringType, maskOuterSql, onlyOptionKeys, rowSource };
+export { declaringType, maskOuterSql, maskSqlLiteralsAndComments, onlyOptionKeys, rowSource };

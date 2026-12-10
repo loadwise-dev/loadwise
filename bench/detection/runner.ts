@@ -164,7 +164,8 @@ function scriptCommentRanges(file: string, text: string, offset = 0): TextRange[
   return [...ranges.values()];
 }
 
-const TAG_NAME = /^<([A-Za-z][\w-]*)/;
+// `svelte:head` and `svelte:window` are one tag name, closed by `</svelte:head>`.
+const TAG_NAME = /^<([A-Za-z][\w:.-]*)/;
 // One attribute of an opening tag, with its quoted or bare value, so text inside another value is never read as `lang`.
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const SCRIPT_LANGUAGES = new Set(['ts', 'tsx', 'js', 'jsx']);

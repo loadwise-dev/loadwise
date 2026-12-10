@@ -3,6 +3,15 @@
 // bundled and the native compiler.
 import { ts } from '../../performance/engine/compiler.js';
 import { importedFrom, moduleName } from '../../security/bindings.js';
+import {
+  constInitializer,
+  identifiersByName,
+  isPropertyNamePosition,
+  outermostExpression,
+  singleUseConstValue,
+  symbolOf,
+  unwrapExpression,
+} from './ast-const-references.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -22,24 +31,6 @@ import type { CheckerAdapter, ModuleBinding } from '../types.js';
 const maxAliasDepth = 8;
 const maxMemberDepth = 8;
 const maxSpreadDepth = 8;
-
-// Parentheses, `as`, `satisfies`, `!` and `<T>x`. `await` stays: it changes the value.
-function unwrapExpression(expression: Expression): Expression;
-function unwrapExpression(expression: Expression | undefined): Expression | undefined;
-function unwrapExpression(expression: Node): Node;
-function unwrapExpression(expression: Node | undefined): Node | undefined;
-function unwrapExpression(expression: Node | undefined): Node | undefined {
-  return expression && ts.skipOuterExpressions(expression);
-}
-
-function outermostExpression(expression: Expression): Expression;
-function outermostExpression(expression: Node): Node;
-function outermostExpression(expression: Node): Node {
-  while (ts.isOuterExpression(expression.parent) && expression.parent.expression === expression) {
-    expression = expression.parent;
-  }
-  return expression;
-}
 
 // The property key a numeric literal stands for: `1_000`, `1e3` and `0x3e8` are all '1000'.
 function numericKey(text: string): string {
@@ -96,40 +87,12 @@ function memberAccess(node: Node): { receiver: Expression; name: string } | unde
   return name === undefined ? undefined : { receiver: node.expression, name };
 }
 
-// The identifier names a property here, not a variable, so it never refers to a global.
-function isPropertyNamePosition(node: Identifier): boolean {
-  const parent = node.parent;
-  return (
-    (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
-    (ts.isQualifiedName(parent) && parent.right === node) ||
-    (ts.isBindingElement(parent) && parent.propertyName === node)
-  );
-}
-
-function symbolOf(identifier: Identifier, checker: CheckerAdapter) {
-  const parent = identifier.parent;
-  return ts.isShorthandPropertyAssignment(parent) && parent.name === identifier
-    ? checker.getShorthandAssignmentValueSymbol(parent)
-    : checker.getSymbolAtLocation(identifier);
-}
-
 // A local `const process`, a parameter `window` or `import Number from ...` shadows the global. Lib
 // globals and names the program never declares (`undefined`, `process` without @types/node) do not.
 function isUnshadowedGlobal(node: Node, name: string, checker: CheckerAdapter): node is Identifier {
   if (!ts.isIdentifier(node) || node.text !== name || isPropertyNamePosition(node)) return false;
   const declarations = symbolOf(node, checker)?.declarations ?? [];
   return declarations.every((declaration) => declaration.getSourceFile().isDeclarationFile);
-}
-
-function constInitializer(identifier: Identifier, checker: CheckerAdapter): Expression | undefined {
-  const declaration = symbolOf(identifier, checker)?.declarations?.[0];
-  if (
-    declaration &&
-    ts.isVariableDeclaration(declaration) &&
-    declaration.parent.flags & ts.NodeFlags.Const &&
-    declaration.initializer
-  )
-    return unwrapExpression(declaration.initializer);
 }
 
 function directGetterValue(property: ObjectLiteralElementLike): Expression | undefined {
@@ -510,7 +473,8 @@ function effectiveProperty(
   key: string,
   options?: {
     guardSpreadGetters?: boolean;
-    resolveSpread?: (expression: Expression) => ObjectLiteralExpression | undefined;
+    // Callers may return any expression; the loop validates that it is an object literal.
+    resolveSpread?: (expression: Expression) => Expression | undefined;
     checker?: CheckerAdapter;
   },
   spreadDepth = 0,
@@ -521,7 +485,7 @@ function effectiveProperty(
       if (spreadDepth >= maxSpreadDepth) return 'unknown';
       const expression = unwrapExpression(property.expression);
       const spread = ts.isObjectLiteralExpression(expression) ? expression : options?.resolveSpread?.(expression);
-      if (!spread) return 'unknown';
+      if (!spread || !ts.isObjectLiteralExpression(spread)) return 'unknown';
       // Spreading reads getters, which can change a different property before its value is copied. Callers that guard
       // spread getters treat any getter this way, including one for the requested key.
       if (
@@ -674,9 +638,11 @@ export {
   directGetterValue,
   effectiveProperty,
   forEachExecutedNode,
+  identifiersByName,
   immediateInvocation,
   importedMember,
   isEffectivelySet,
+  isImmutableVariable,
   isPrimitiveGetter,
   isUnshadowedGlobal,
   literalKey,
@@ -687,6 +653,7 @@ export {
   resolveDynamicImport,
   resolveImportedBinding,
   resolveRequiredModule,
+  singleUseConstValue,
   staticFalsy,
   staticMemberName,
   staticNullish,

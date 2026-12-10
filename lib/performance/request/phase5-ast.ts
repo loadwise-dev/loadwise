@@ -2,11 +2,12 @@ import { ts } from '../engine/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import {
   effectiveProperty,
+  identifiersByName,
   isUnshadowedGlobal,
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { Block, CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import { hasBitMask, isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 
@@ -69,26 +70,6 @@ function constSource(identifier: Identifier, checker: CheckerAdapter): Expressio
   if (!hasBitMask(variable.parent.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const)) return;
   const initializer = unwrapExpression(variable.initializer);
   return initializer && !ts.isFunctionLike(initializer) ? initializer : undefined;
-}
-
-// Cache syntax only so a watch build that reuses the tree with a new checker sees current symbols.
-const scopeIdentifiers = new WeakMap<Block | SourceFile, Map<string, Identifier[]>>();
-
-function identifiersByName(scope: Block | SourceFile): Map<string, Identifier[]> {
-  const known = scopeIdentifiers.get(scope);
-  if (known) return known;
-  const byName = new Map<string, Identifier[]>();
-  function visit(node: Node): void {
-    if (ts.isIdentifier(node)) {
-      const sameName = byName.get(node.text);
-      if (sameName) sameName.push(node);
-      else byName.set(node.text, [node]);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(scope);
-  scopeIdentifiers.set(scope, byName);
-  return byName;
 }
 
 function valueSymbol(identifier: Identifier, checker: CheckerAdapter) {

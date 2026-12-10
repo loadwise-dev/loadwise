@@ -1,5 +1,6 @@
 import { containsPlaceholder, createOperation } from './operations.js';
 import { sqliteStatementEnd } from '../sql/local-statements.js';
+import { sqliteTokens } from '../sql/sqlite-tokens.js';
 import type { OffsetMapper, SqlExtraction } from '../types/migration-extraction.js';
 import type { MigrationOperation, OperationInit } from '../types/migration-operations.js';
 
@@ -14,8 +15,6 @@ interface Token {
 type StatementFields = Omit<OperationInit, 'file' | 'line' | 'column'>;
 
 const identifierWord = /^[\p{L}_][\p{L}\p{N}_$]*$/u;
-const sqlTokens =
-  /(--[^\r\n]*|\/\*[\s\S]*?\*\/|\s+)|("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])|('(?:[^']|'')*')|([\p{L}\p{N}_$]+)|([\s\S])/gu;
 const recognizedPragmas = new Set(['FOREIGN_KEYS', 'DEFER_FOREIGN_KEYS', 'FOREIGN_KEY_CHECK']);
 
 function sqlitePragma(tokens: Token[]): StatementFields | undefined {
@@ -265,7 +264,7 @@ function extractSqlite(sql: string, file: string, mapOffset: OffsetMapper): SqlE
     invalid = false;
     endsStatement = sqliteStatementEnd();
   };
-  for (const match of sql.matchAll(sqlTokens)) {
+  for (const match of sql.matchAll(sqliteTokens)) {
     const [text, trivia, identifier, literal, rawWord, punctuation] = match;
     if (trivia) continue;
     const offset = match.index;
