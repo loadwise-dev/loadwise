@@ -6,7 +6,7 @@ This project follows the [Code of Conduct](CODE_OF_CONDUCT.md). By participating
 
 ## Prerequisites
 
-- **Node.js 22.13+** and **npm**
+- **Node.js 22.24+** and **npm**
 - Install dependencies including optional native packages (`@ast-grep/cli` and the `@typescript/typescript-*` native compiler binaries):
 
 ```sh
