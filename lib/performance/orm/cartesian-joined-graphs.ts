@@ -31,6 +31,7 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const RULE_ID = 'orm-cartesian-include';
 const MIN_SIBLING_COLLECTIONS = 2;
@@ -238,7 +239,7 @@ function unchangedAliasInitializer(node: Identifier, checker: CheckerAdapter): E
     const symbol = resolvedSymbol(current, checker);
     const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
     if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
-    if (!(declaration.parent.flags & ts.NodeFlags.Const) || isExportedDeclaration(declaration)) return;
+    if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) || isExportedDeclaration(declaration)) return;
     if (!bindingUses(declaration, checker).every((use) => isSafeAliasUse(use, current))) return;
     const value = ts.skipOuterExpressions(declaration.initializer);
     if (!ts.isIdentifier(value)) return value;
@@ -370,7 +371,7 @@ function relationMappings(declaration: ClassLikeDeclaration): Expression | undef
 
 // `pets: { relation: Model.HasManyRelation, modelClass: Animal }` in the model's own mappings.
 function objectionRelation(classSymbol: SymbolAdapter | undefined, name: string, checker: CheckerAdapter) {
-  for (const declaration of (classSymbol?.declarations ?? []).filter(ts.isClassLike)) {
+  for (const declaration of (classSymbol?.declarations ?? []).filter((node) => ts.isClassLike(node))) {
     const mapping = effectivePropertyValue(relationMappings(declaration), name);
     const relation = effectivePropertyValue(mapping, 'relation');
     const kind = relation && ts.isPropertyAccessExpression(relation) ? relation.name : relation;

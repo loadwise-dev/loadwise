@@ -152,7 +152,10 @@ function redundantIndexes<Index extends ComparableIndex>(indexes: readonly Index
         candidatePosition !== position && isCoveredBy(index, position, candidate, candidatePosition),
     );
     if (!coverings.length) return;
-    const covering = coverings.reduce((best, candidate) => (keepRank(candidate) > keepRank(best) ? candidate : best));
+    const covering = coverings.reduce(
+      (best, candidate) => (keepRank(candidate) > keepRank(best) ? candidate : best),
+      coverings[0],
+    );
     found.push({ index, covering });
   });
   return found;

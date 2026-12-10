@@ -12,6 +12,7 @@ import { strip, isResponseReceiver, hopReason, isContainedPath, isProjectValidat
 import { isContainedByHelper } from './contained-helper.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const ruleId = 'path-traversal';
 const message = (label: string) =>
@@ -181,7 +182,7 @@ function localPathCopySource(argument: Expression, sink: CallExpression, checker
     !binding ||
     !declaration ||
     !ts.isVariableDeclaration(declaration) ||
-    !(declaration.parent.flags & ts.NodeFlags.Const) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ||
     declaration.end > target.pos
   )
     return argument;

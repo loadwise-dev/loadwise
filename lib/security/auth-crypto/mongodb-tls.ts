@@ -22,6 +22,7 @@ import type {
   TemplateLiteralLikeNode,
 } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 // Options that turn verification off when true; `sslValidate` is the driver 4 name, off when false.
 const insecureWhenTrue = new Set(['tlsAllowInvalidCertificates', 'tlsAllowInvalidHostnames', 'tlsInsecure']);
@@ -185,7 +186,7 @@ function clientOptions(argument: Expression, context: SecurityRuleContext) {
   if (!ts.isIdentifier(value)) return;
   const declaration = variableDeclarationOf(value, context.checker);
   if (!declaration?.initializer || !ts.isIdentifier(declaration.name)) return;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return;
   const statement = declaration.parent.parent;
   if (
     ts.isVariableStatement(statement) &&

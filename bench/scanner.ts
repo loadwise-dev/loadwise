@@ -97,7 +97,7 @@ for (let modelIndex = 0; modelIndex < modelModuleCount; modelIndex++) {
   files[`model-${modelIndex}.ts`] = ['export interface RecordModel {', ...properties, '}'].join('\n');
 }
 
-expected.sort();
+expected.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 const appModuleCount = routeModuleCount + modelModuleCount;
 const sourceLines = Object.values(files).reduce((total, source) => total + source.split('\n').length, 0);
 
@@ -112,7 +112,7 @@ function measure(modules: LoadedScannerModules): Timing {
     const finished = performance.now();
     const signature = findings
       .map(({ file, line, column, ruleId }) => [path.basename(file ?? ''), line, column, ruleId].join('|'))
-      .sort();
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     assert.deepEqual(signature, expected);
     return { setup: bound - started, analysis: finished - bound, total: finished - started };
   });
@@ -135,7 +135,9 @@ function benchmarkCli(): void {
     jsLine,
     '};',
   ].join('\n');
-  const signature = [...expected, ['service.cjs', 3, jsLine.indexOf('query') + 1, 'pg-query-in-loop'].join('|')].sort();
+  const signature = [...expected, ['service.cjs', 3, jsLine.indexOf('query') + 1, 'pg-query-in-loop'].join('|')].sort(
+    (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+  );
   const rootFiles = Object.keys(artifacts).filter((name) => !name.includes('/'));
   const compilerOptions = { target: 'ES2022', module: 'NodeNext', allowJs: true, skipLibCheck: true, types: [] };
   const references = Array.from({ length: 6 }, (_, index) => ({ path: `./service-${index}.json` }));
@@ -168,7 +170,9 @@ function benchmarkCli(): void {
         const { findings, scannedFiles }: { findings: CliFinding[]; scannedFiles: number } = JSON.parse(result.stdout);
         assert.equal(scannedFiles, rootFiles.length);
         assert.deepEqual(
-          findings.map(({ file, line, column, ruleId }) => [file, line, column, ruleId].join('|')).sort(),
+          findings
+            .map(({ file, line, column, ruleId }) => [file, line, column, ruleId].join('|'))
+            .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
           signature,
         );
       }

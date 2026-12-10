@@ -32,7 +32,7 @@ function archivedCopies(files: readonly string[]): Set<string> {
 // Findings in these rules describe request-path code, so tests, seeds and operator scripts are
 // context only.
 const setupSourceRules = new Set(['high-branch-complexity', 'deep-control-flow', 'query-mutates-state']);
-const seedSourcePattern = /(?:^|\/)(?:seeds?|seeders?|scripts?)\/|(?:^|[/.-])seed\.[cm]?[jt]sx?$/i;
+const seedSourcePattern = /(?:(?:^|\/)(?:seeds?|seeders?|scripts?)\/)|(?:(?:^|[/.-])seed\.[cm]?[jt]sx?$)/i;
 
 function setupSourceContext(file: string, root?: string): string | undefined {
   if (testPathKindInProject(root ? path.resolve(root, file) : file, () => file))

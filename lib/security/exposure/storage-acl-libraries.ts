@@ -9,6 +9,7 @@ import { isFalse, isFullyLiteral, nameText, objectLiteralOf, unwrap } from './li
 import { publicAssetsPattern, publicAssetsReason, publicS3Acls, readWriteAcls } from './storage-acl.js';
 import type { CallExpression, Expression, Identifier, NewExpression, Node, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const ruleId = 'storage-object-public-acl';
 const publicMessage =
@@ -160,7 +161,7 @@ function constDeclaration(identifier: Identifier, context: SecurityRuleContext) 
     : context.checker.getSymbolAtLocation(identifier);
   const declaration = symbol?.valueDeclaration;
   if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
-  return declaration.parent.flags & ts.NodeFlags.Const ? declaration : undefined;
+  return hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ? declaration : undefined;
 }
 
 // True when a reference only hands the whole value on: inside literals that end up as an argument

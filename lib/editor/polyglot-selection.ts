@@ -150,7 +150,7 @@ async function polyglotSelectionStamp(root: string, signal: AbortSignal): Promis
     const content = createHash('sha256');
     const generation = createHash('sha256');
     const budget = { bytes: maxTotalBytes };
-    for (const filename of [...new Set([...sources, ...policy])].sort()) {
+    for (const filename of [...new Set([...sources, ...policy])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
       const file = await selectionFile(
         filename,
         policy.has(filename) ? maxPolicyBytes : maxSourceBytes,

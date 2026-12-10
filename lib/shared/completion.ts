@@ -68,8 +68,8 @@ function scopeFromHelp(command: string, help: string, subcommands: readonly stri
       : '';
   const checkerOptions = command === 'check' ? ['--only', '--skip'] : command === 'fix' ? ['--only'] : [];
   return {
-    options: [...options].sort(),
-    paths: [...paths].sort(),
+    options: [...options].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    paths: [...paths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     subcommands,
     operands,
     checkerOptions,
@@ -80,7 +80,7 @@ function scopeFromHelp(command: string, help: string, subcommands: readonly stri
 function discoverSubcommands(command: string, help: string): string[] {
   if (!subcommandParents.has(command)) return [];
   const layout = new RegExp(`^\\s*(?:Usage:\\s*)?loadwise ${command} ([a-z][a-z0-9-]*)(?=\\s|$)`, 'gm');
-  return [...new Set([...help.matchAll(layout)].map((match) => match[1]))].sort();
+  return [...new Set([...help.matchAll(layout)].map((match) => match[1]))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function runCompletion(
@@ -95,13 +95,15 @@ function runCompletion(
   }
   const [shell] = args;
   if (args.length !== 1 || !shells.some((supported) => supported === shell)) throw new Error(usage);
-  const commands = [...recognized].filter((command) => /^[a-z][a-z0-9-]*$/.test(command)).sort();
+  const commands = [...recognized]
+    .filter((command) => /^[a-z][a-z0-9-]*$/.test(command))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const check = scopeFromHelp('check', checkUsage);
   const rootOptions = [...recognized].filter((option) => option.startsWith('-'));
   const scopes: Record<string, CompletionScope> = {
     '': {
       ...check,
-      options: [...new Set([...rootOptions, crashFlag, ...check.options])].sort(),
+      options: [...new Set([...rootOptions, crashFlag, ...check.options])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       subcommands: commands,
     },
     check,

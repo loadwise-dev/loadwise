@@ -35,7 +35,7 @@ function distinctFields(property: ObjectLiteralElementLike): string[] | undefine
   const value = propertyValue(property);
   if (!value) return;
   const elements: readonly Expression[] = ts.isArrayLiteralExpression(value) ? value.elements : [value];
-  const literals = elements.filter(ts.isStringLiteralLike);
+  const literals = elements.filter((node) => ts.isStringLiteralLike(node));
   if (!elements.length || literals.length !== elements.length) return;
   return literals.map((element) => element.text);
 }

@@ -14,6 +14,7 @@ import { isAccess, withoutParentheses } from './source-helpers.js';
 import type { AccessExpression } from './source-helpers.js';
 import type { Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
+import { hasBitMask } from '../shared/analysis/ast-helpers.js';
 
 // Kept per file so each state does not walk the whole file again.
 const identifiersByFile = new WeakMap<SourceFile, Map<string, Identifier[]>>();
@@ -156,7 +157,7 @@ function provesSkip(binding: Node, member: string, operator: number, checker: Ch
   const declaration = pattern.parent;
   // A module-level binding could be exported, so only one inside a function has all its uses in view.
   if (!ts.isVariableDeclaration(declaration) || !ts.findAncestor(declaration, ts.isFunctionLike)) return false;
-  if ((declaration.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
+  if (!hasBitMask(declaration.parent.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const)) return false;
   const initializer = declaration.initializer && withoutParentheses(declaration.initializer);
   if (!initializer || !ts.isCallExpression(initializer)) return false;
   if (importedName(initializer.expression, checker, REACT_MODULES) !== 'useState') return false;

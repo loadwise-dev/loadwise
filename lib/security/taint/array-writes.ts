@@ -12,6 +12,7 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const appendingMethods = new Set(['push', 'unshift']);
 // Methods that remove elements, which may be the appended ones.
@@ -51,7 +52,7 @@ function provablyEmpty(receiver: Expression, checker: CheckerAdapter): boolean {
   if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
   const initializer = strip(declaration.initializer);
   if (!initializer || !ts.isArrayLiteralExpression(initializer) || initializer.elements.length > 0) return false;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return false;
   let onlyIterated = true;
   (function visit(child: Node): void {
     if (!onlyIterated) return;

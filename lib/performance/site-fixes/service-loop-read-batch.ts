@@ -19,6 +19,7 @@ import type { PlainProperty } from '../types/plain-property.js';
 import type { CalleeHelper } from '../types/callee-helper.js';
 import type { ReadBatch } from '../types/batch-plan.js';
 import type { TextEdit } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 /** The read statement of a helper and what surrounds it. */
 interface SplitRead {
@@ -82,7 +83,7 @@ function splitAroundRead(statements: readonly Statement[], family: ClientFamily)
   if (
     !before.every(
       (statement: Statement) =>
-        ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const,
+        ts.isVariableStatement(statement) && hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const),
     )
   )
     return;

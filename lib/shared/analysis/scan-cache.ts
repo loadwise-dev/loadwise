@@ -120,7 +120,7 @@ function loadwiseFingerprint(): string {
     ...listSources(packagePath('dist/polyglot')),
     ...listSources(packagePath('polyglot'), true),
     ...listSources(packagePath('lib/performance/vendor')),
-  ].sort();
+  ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   // Loadwise's TypeScript can be installed apart from it, and its library files are read as sources.
   const hash = crypto.createHash('sha1').update(`${packageManifest.version}\0${ts.version}\n`);
   // The source watch trusts reads inside Loadwise's dependencies, so their versions belong in the key too.
@@ -245,7 +245,7 @@ function hashUnindexedDirectoryInputs(hash: crypto.Hash, directories: Iterable<s
       if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) unindexedConfigs.add(candidate);
     }
   }
-  for (const filename of [...unindexedConfigs].sort()) {
+  for (const filename of [...unindexedConfigs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const entry = configFileEntry(filename);
     if (entry.unfingerprintable) return undefined;
     if (entry.entry) hash.update(`\0config\0${entry.entry}`);
@@ -524,7 +524,7 @@ function cacheKey(
   if (registryConfig === undefined) return undefined;
   const environment = Object.keys(process.env)
     .filter((name) => name.startsWith('LOADWISE_') && !cacheEnvironment.has(name))
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .map((name) => `${name}=${process.env[name]}`);
   // A config file named in the args may live outside the repository.
   const namedFiles: string[] = [];

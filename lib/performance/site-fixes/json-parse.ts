@@ -10,6 +10,7 @@ import type {
   VariableStatement,
 } from 'typescript';
 import type { FixResult, SiteFixInput } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const BAD_REQUEST_STATUS = 400;
 const INVALID_JSON_MESSAGE = 'Invalid JSON';
@@ -69,7 +70,7 @@ function blockConstStatement(declaration: VariableDeclaration): VariableStatemen
   const list = declaration.parent;
   if (!ts.isVariableDeclarationList(list)) return;
   const statement = list.parent;
-  if (list.declarations.length !== 1 || !(list.flags & ts.NodeFlags.Const)) return;
+  if (list.declarations.length !== 1 || !hasBitFlag(list.flags, ts.NodeFlags.Const)) return;
   if (!ts.isVariableStatement(statement) || statement.modifiers || !ts.isBlock(statement.parent)) return;
   return statement;
 }

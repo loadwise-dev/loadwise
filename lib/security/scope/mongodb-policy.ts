@@ -9,6 +9,7 @@ import { mongoEvidence, mongoOperations } from './mongo-operations.js';
 import type { CallExpression, Expression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const { plain } = scopeEvidence();
 const ruleId = 'mongodb-scope-unverified';
@@ -21,7 +22,7 @@ function collectionName(receiver: Expression, checker: CheckerAdapter): string |
     if (
       !declaration ||
       !ts.isVariableDeclaration(declaration) ||
-      !(declaration.parent.flags & ts.NodeFlags.Const) ||
+      !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ||
       !declaration.initializer
     )
       return;

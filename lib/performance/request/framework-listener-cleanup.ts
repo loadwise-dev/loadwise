@@ -5,6 +5,7 @@ import { frameworkMountHook, svelteEffectRune } from '../frontend/lifecycle-fram
 import { containsMatchingNode, valueSymbol } from './phase5-ast.js';
 import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
+import { hasBitMask } from '../../shared/analysis/ast-helpers.js';
 
 // React Native and Expo emitters return a subscription, so `const subscription =
 // AppState.addEventListener(...)` is released by `subscription.remove()`.
@@ -39,7 +40,7 @@ function isNonEscapingLocalTarget(callee: PropertyAccessExpression, hook: Node, 
     !ts.isVariableDeclaration(declaration) ||
     !declaration.initializer ||
     !ts.isNewExpression(ts.skipOuterExpressions(declaration.initializer)) ||
-    (declaration.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const ||
+    !hasBitMask(declaration.parent.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const) ||
     ts.findAncestor(declaration, ts.isFunctionLike) !== hook
   )
     return false;

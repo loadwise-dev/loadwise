@@ -3,6 +3,7 @@ import * as bundled from 'typescript';
 import { parse as parseYaml } from 'yaml';
 import { ts, withSyntax } from '../../engine/compiler.js';
 import { effectiveProperty, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
+import { hasBitFlag } from '../../../shared/analysis/ast-helpers.js';
 import type { Expression, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { readTextOutcome } from './component-pages.js';
 import { configObject } from './nuxt-sitewide-noindex.js';
@@ -423,7 +424,7 @@ function effectiveConfigProperty(config: ObjectLiteralExpression, name: string) 
 function constInitializer(name: string, sourceFile: SourceFile): Expression | undefined {
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
-    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
+    if (!hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const)) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (ts.isIdentifier(declaration.name) && declaration.name.text === name && declaration.initializer) {
         return unwrapExpression(declaration.initializer);

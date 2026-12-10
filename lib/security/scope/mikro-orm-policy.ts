@@ -54,7 +54,7 @@ function repositoryEntity(type: TypeAdapter, checker: CheckerAdapter, depth = 0)
   if (!symbol || depth > 3) return;
   if (repositories.has(symbol.name) && declarations.length && declarations.every(inMikroOrm))
     return checker.getTypeArguments(type)[0]?.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-  if (!declarations.some(ts.isClassDeclaration)) return;
+  if (!declarations.some((node) => ts.isClassDeclaration(node))) return;
   for (const base of checker.getBaseTypes(type)) {
     const entity = repositoryEntity(base, checker, depth + 1);
     if (entity) return entity;

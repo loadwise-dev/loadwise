@@ -28,6 +28,7 @@ import {
   isAssignmentTarget,
 } from './collection-helpers.js';
 import { skipParentheses } from '../analysis/call-syntax.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 interface AccumulatorDeclaration {
   declaration: VariableDeclaration;
@@ -259,7 +260,7 @@ function accumulatorDeclaration(
   })(scope);
   const declaration = declarations.at(-1);
   if (!valid || declarations.length > 1 || !declaration || !ts.isVariableDeclarationList(declaration.parent)) return;
-  if (nearestFunctionOrFile(declaration) !== scope || declaration.parent.flags & ts.NodeFlags.Const) return;
+  if (nearestFunctionOrFile(declaration) !== scope || hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return;
   const initial = declaration.initializer && skipOuterExpressionsOf(declaration.initializer);
   if (!initial || !(wantsObject ? plainObjectLiteral(initial) : ts.isArrayLiteralExpression(initial))) return;
   // An inferred `{}` type accepts the spread copy but rejects a keyed assignment.

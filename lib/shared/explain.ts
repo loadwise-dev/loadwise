@@ -49,7 +49,7 @@ function listRules(checker?: string, search?: string): string {
     const { name } = explainedPillars[pillar];
     const { impactByRule, descriptionByRule } = rulesByPillar[pillar];
     return Object.keys(impactByRule)
-      .sort()
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .filter((rule) => `${rule} ${descriptionByRule[rule] ?? ''}`.toLowerCase().includes(query))
       .map((rule) => `${rule} (${name}, default impact ${impactByRule[rule]})`);
   });

@@ -8,6 +8,7 @@ import type { CallExpression, Expression, Node, Statement } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { CountedCall, PageCountKind, PageCountMatch, PageCountPair } from '../types/page-count-pair.js';
 import type * as TypeScriptModule from 'typescript';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type Syntax = typeof TypeScriptModule;
 
@@ -49,7 +50,7 @@ function createPairMatcher(ts: Syntax) {
 
   // `const name = await receiver.method(args)` as { name, call, method, receiver }.
   function awaitedConstCall(statement: Statement): CountedCall | undefined {
-    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) return;
+    if (!ts.isVariableStatement(statement) || !hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const)) return;
     if (statement.declarationList.declarations.length !== 1) return;
     const [declaration] = statement.declarationList.declarations;
     if (!ts.isIdentifier(declaration.name)) return;

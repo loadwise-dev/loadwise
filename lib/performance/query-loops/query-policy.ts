@@ -80,7 +80,9 @@ function validateQueryPolicy(policy: unknown): PerformancePolicy {
       if (
         !(NAME.test(name) || (section === 'knexScopes' && QUALIFIED_KNEX_NAME.test(name))) ||
         !isRecord(scope) ||
-        Object.keys(scope).sort().join(',') !== (drizzle ? 'export,field,from,tableFrom' : 'export,field,from') ||
+        Object.keys(scope)
+          .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+          .join(',') !== (drizzle ? 'export,field,from,tableFrom' : 'export,field,from') ||
         typeof scope.field !== 'string' ||
         !scope.field.length ||
         scope.field === '__proto__' ||

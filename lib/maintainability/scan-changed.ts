@@ -55,7 +55,7 @@ async function scanChangedFiles(
   const inventory = listFiles(root, policy.exclude, policy.isIgnored, undefined, coverage);
   const sourceFiles = inventory.filter(isAnalyzableSource);
   const known = new Set(sourceFiles);
-  const targets = changedFiles.filter((file) => known.has(file)).sort();
+  const targets = changedFiles.filter((file) => known.has(file)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const changed = new Set(changedFiles);
   const polyglotTargets = inventory.filter((file) => changed.has(file) && isOtherSource(file));
   const resolve = createResolver(root, known);

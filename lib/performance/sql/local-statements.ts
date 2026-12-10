@@ -2,7 +2,7 @@ import { sqlServerControl } from './sqlserver-control.js';
 
 // Split plain SQLite/T-SQL statements without treating quoted semicolons as boundaries.
 const parts =
-  /--[^\r\n]*|\/\*|'(?:(?:'')|[^'])*(?:'|$)|"(?:(?:"")|[^"])*(?:"|$)|\[(?:(?:\]\])|[^\]])*(?:\]|$)|`(?:(?:``)|[^`])*(?:`|$)|;|[^\s"'[`;/-]+|[^\s]/gy;
+  /--[^\r\n]*|\/\*|'(?:(?:'')|[^'])*(?:'|$)|"(?:(?:"")|[^"])*(?:"|$)|\[(?:(?:\]\])|[^\]])*(?:\]|$)|`(?:(?:``)|[^`])*(?:`|$)|;|[^\s"'[`;/-]+|[^\s]/y;
 
 function commentEnd(text: string, start: number, nested: boolean): number {
   let depth = 1;

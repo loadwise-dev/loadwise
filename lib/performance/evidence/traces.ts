@@ -155,7 +155,7 @@ function resourceIdentity(resource: unknown): string {
   if (resource !== undefined && !isRecord(resource)) throw new TypeError('Invalid OTLP resource.');
   const attributes = readAttributes(isRecord(resource) ? resource.attributes : undefined, 'resource.attributes');
   const ordered = [...attributes.keys()]
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .map((key) => [key, canonicalizeAttributeValue(attributes.get(key) ?? {})]);
   return digest(JSON.stringify(ordered));
 }

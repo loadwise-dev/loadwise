@@ -14,7 +14,9 @@ function validateParallelReads(raw: unknown): ParallelReadGroups {
   for (const entry of entries) {
     if (
       !isRecord(entry) ||
-      Object.keys(entry).sort().join(',') !== 'exports,from' ||
+      Object.keys(entry)
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        .join(',') !== 'exports,from' ||
       !isStableModuleName(entry.from) ||
       !Array.isArray(entry.exports) ||
       entry.exports.length < 2 ||

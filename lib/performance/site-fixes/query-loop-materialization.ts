@@ -25,6 +25,7 @@ import {
 import type { MethodCall } from '../types/method-call.js';
 import type { PlainProperty } from '../types/plain-property.js';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 /** `(await db.model.findMany(args)).method(...)`. */
 interface ChainedFindMany {
@@ -108,7 +109,7 @@ function nullSafeUse(identifier: Identifier): boolean {
 }
 
 function onlyNullSafeUses(declaration: VariableDeclaration): boolean {
-  if (!ts.isIdentifier(declaration.name) || !(declaration.parent.flags & ts.NodeFlags.Const)) return false;
+  if (!ts.isIdentifier(declaration.name) || !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return false;
   const scope = ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
   if (!scope) return false;
   const name = declaration.name;

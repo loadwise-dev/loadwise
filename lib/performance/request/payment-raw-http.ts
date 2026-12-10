@@ -18,6 +18,7 @@ import { isDefaultAxios } from './axios-timeout-defaults.js';
 import { isGlobalFetch } from './http-timeouts.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const RULE_ID = 'payment-missing-idempotency-key';
 // The endpoints behind the SDK calls the rule checks: creating a payment intent, charge, refund,
@@ -41,7 +42,7 @@ function constantValue(expression: Expression, checker: CheckerAdapter): Express
     const symbol = resolvedSymbol(value, checker);
     const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
     if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return value;
-    if (!(declaration.parent.flags & ts.NodeFlags.Const)) return value;
+    if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return value;
     value = ts.skipOuterExpressions(declaration.initializer);
   }
   return value;

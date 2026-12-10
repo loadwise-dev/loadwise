@@ -25,6 +25,7 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 interface NameField {
   field: string;
@@ -170,7 +171,7 @@ function isNameBinding(element: BindingElement, context: SecurityRuleContext): b
       (key === 'originalFilename' && isFormidablePart(owner, context)) ||
       isTypedNameContainer(owner.type ?? owner.name, key, context)
     );
-  if (!ts.isVariableDeclaration(owner) || !owner.initializer || !(owner.parent.flags & ts.NodeFlags.Const))
+  if (!ts.isVariableDeclaration(owner) || !owner.initializer || !hasBitFlag(owner.parent.flags, ts.NodeFlags.Const))
     return false;
   return isNameContainer(owner.initializer, key, context);
 }

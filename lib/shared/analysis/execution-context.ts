@@ -59,7 +59,7 @@ const CREATE_PACKAGE_PATTERN = /^(?:packages\/(?:@[^/]+\/)?)?create-[\w-]+\//i;
 const BROWSER_PATH_PATTERN =
   /(?:^|\/)(?:client-only|frontend|components|hooks|composables|views|apps\/(?:admin|dashboard)[^/]*)\//i;
 const SERVER_ROUTE_PATTERN = /(?:^|\/)(?:app\/.*\/route|pages\/api\/.*)\.[cm]?[jt]s$/i;
-const VENDORED_MINIFIED_PATTERN = /(?:^|\/)vendor\/|[.-]min\.[cm]?js$/i;
+const VENDORED_MINIFIED_PATTERN = /(?:(?:^|\/)vendor\/)|(?:[.-]min\.[cm]?js$)/i;
 
 const UI_FRAMEWORK_IMPORTS = new Set([
   'react',

@@ -5,6 +5,7 @@ import { typeormImportOf } from './orm-owners.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const MAX_FILTER_DEPTH = 3;
 
@@ -47,7 +48,11 @@ function hasInBatchInConst(
   checker: CheckerAdapter,
   depth: number,
 ): boolean {
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  )
     return false;
   const initializer = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
   return (

@@ -131,11 +131,11 @@ async function chooseEditor(available: string[]): Promise<string> {
   try {
     const choices = available.map((product, index) => `${index + 1}) ${product}`).join('  ');
     process.stdout.write(`Install Loadwise in which editor? ${choices}\nEnter a name or number: `);
-    for await (const line of input) {
+    const { value: line, done } = await input[Symbol.asyncIterator]().next();
+    if (!done) {
       const answer = line.trim().toLowerCase();
       const selected = available.find((product, index) => answer === product || answer === String(index + 1));
       if (selected) return selected;
-      break;
     }
     throw new Error(`Invalid editor selection. Use --editor with one of: ${names}.`);
   } finally {

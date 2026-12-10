@@ -237,7 +237,9 @@ function packageDirectories(
     for (const directory of expandPattern(root, pattern.slice(1), target, resolvePath)) included.delete(directory);
   }
   included.delete(root);
-  return [...included].filter((directory) => isFile(resolvePath(path.join(directory, 'package.json')))).sort();
+  return [...included]
+    .filter((directory) => isFile(resolvePath(path.join(directory, 'package.json'))))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function declaredWorkspaceDirectories(root: string, resolvePath = declaredPath): string[] {

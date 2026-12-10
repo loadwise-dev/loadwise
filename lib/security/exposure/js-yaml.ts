@@ -186,7 +186,7 @@ function schemaOption(
   context: SecurityRuleContext,
 ): ObjectLiteralElementLike | 'unknown' | undefined {
   const args = positionalArguments(call.arguments);
-  if (args.some(ts.isSpreadElement)) return 'unknown';
+  if (args.some((node) => ts.isSpreadElement(node))) return 'unknown';
   const option = optionsArgument(args, name, context);
   // A dynamic second argument to loadAll may be an iterator or options. It cannot prove a default.
   const second = stripExpression(args[1]);

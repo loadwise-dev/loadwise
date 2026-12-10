@@ -5,7 +5,7 @@ import { ts } from '../engine/compiler.js';
 import { importedClient } from '../models/client-imports.js';
 import { knexDatabaseTypes } from '../orm/knex-loop-operations.js';
 import { symbolDeclarations } from '../schema/ts-helpers.js';
-import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { hasBitFlag, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { memberAccess, outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
 import { callbackClearsOrReplacesProjection } from './sql-select-star-callbacks.js';
@@ -280,7 +280,7 @@ function constantText(expression: Expression, checker: CheckerAdapter): string |
   for (const declaration of symbolDeclarations(value, checker)) {
     if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
       const list = declaration.parent;
-      if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const)) continue;
+      if (!ts.isVariableDeclarationList(list) || !hasBitFlag(list.flags, ts.NodeFlags.Const)) continue;
       const initializer = ts.skipOuterExpressions(declaration.initializer);
       if (ts.isStringLiteralLike(initializer)) return initializer.text;
     }

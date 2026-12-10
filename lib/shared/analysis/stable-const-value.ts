@@ -2,6 +2,7 @@ import { ts } from '../../performance/engine/compiler.js';
 import { constInitializer, isUnshadowedGlobal, referencesOf, symbolOf, unwrapExpression } from './ast-semantics.js';
 import type { Expression, Identifier } from 'typescript';
 import type { CheckerAdapter } from '../types.js';
+import { hasBitFlag } from './ast-helpers.js';
 
 const maxAliasDepth = 6;
 
@@ -38,7 +39,7 @@ function stableConstValue(
       !ts.isVariableDeclaration(declaration) ||
       !ts.isIdentifier(declaration.name) ||
       declaration.getSourceFile() !== value.getSourceFile() ||
-      (Boolean(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) &&
+      (hasBitFlag(ts.getCombinedModifierFlags(declaration), ts.ModifierFlags.Export) &&
         !isImmutableLiteral(initializer, checker)) ||
       referencesOf(declaration.name, value.getSourceFile(), checker).some(
         (reference) => reference !== value && !isRead(reference) && !isKnownRead?.(reference),

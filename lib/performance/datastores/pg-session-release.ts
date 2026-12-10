@@ -11,6 +11,7 @@ import type {
   VariableStatement,
 } from 'typescript';
 import type { RuleContext, SymbolAdapter } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 interface SessionReleaseContext {
   context: RuleContext;
@@ -30,7 +31,7 @@ function checkoutDeclaration(
   declaration: VariableDeclaration,
   probe: SessionReleaseContext,
 ): VariableStatement | undefined {
-  if (!declaration.initializer || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  if (!declaration.initializer || !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return;
   const acquisition = ts.skipOuterExpressions(declaration.initializer);
   if (!ts.isAwaitExpression(acquisition)) return;
   const call = ts.skipOuterExpressions(acquisition.expression);

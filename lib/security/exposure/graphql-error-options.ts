@@ -16,6 +16,7 @@ import type {
   SignatureDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const stackRuleId = 'error-stack-in-response';
 const stackMessage =
@@ -106,7 +107,7 @@ function namedFormatter(reference: Node, context: SecurityRuleContext): Node | u
   const declaration = symbol?.valueDeclaration;
   if (!declaration || declaration.getSourceFile() !== context.sourceFile) return;
   if (ts.isFunctionDeclaration(declaration)) return declaration;
-  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
+  if (ts.isVariableDeclaration(declaration) && hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const))
     return unwrap(declaration.initializer);
 }
 

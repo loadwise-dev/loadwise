@@ -4,7 +4,7 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 // Third-party code and sample material that the project does not own, so its style is not the
 // project's to fix.
 const VENDORED_OR_SAMPLE_PATH =
-  /(?:^|\/)(?:vendor|vendors|third[-_]party|assets|__fixtures__|__testfixtures__|fixtures?|docs?|documentation|examples?|\.github)\/|\.(?:input|output)\.[cm]?[jt]sx?$/i;
+  /(?:(?:^|\/)(?:vendor|vendors|third[-_]party|assets|__fixtures__|__testfixtures__|fixtures?|docs?|documentation|examples?|\.github)\/)|(?:\.(?:input|output)\.[cm]?[jt]sx?$)/i;
 const LARGE_FILE_CHARACTERS = 200_000;
 const LARGE_LICENSED_FILE_CHARACTERS = 50_000;
 const LICENSE_HEADER_CHARACTERS = 2048;

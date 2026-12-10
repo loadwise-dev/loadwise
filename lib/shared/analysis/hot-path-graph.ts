@@ -37,7 +37,7 @@ const MAX_CALL_SITES = 20;
 
 const SCRIPT_PATH = /[\\/](?:scripts?|seeds?|seeders?|migrations?|migrate|commands|bin)[\\/]/i;
 const BACKGROUND_PATH =
-  /[\\/](?:cron|jobs?|workers?|queues?|processors?|consumers?|schedulers?)[\\/]|[.-](?:cron|job|worker|processor|consumer|scheduler)\.[cm]?[jt]sx?$/i;
+  /(?:[\\/](?:cron|jobs?|workers?|queues?|processors?|consumers?|schedulers?)[\\/])|(?:[.-](?:cron|job|worker|processor|consumer|scheduler)\.[cm]?[jt]sx?$)/i;
 const BACKGROUND_DECORATORS = new Set([
   'Cron',
   'Interval',
@@ -90,7 +90,7 @@ function decoratorNames(node: MethodDeclaration | ClassDeclaration): string[] {
   return modifiers
     .filter((modifier): modifier is Decorator => ts.isDecorator(modifier))
     .map(({ expression }) => (ts.isCallExpression(expression) ? expression.expression : expression))
-    .filter(ts.isIdentifier)
+    .filter((node) => ts.isIdentifier(node))
     .map(({ text }) => text);
 }
 

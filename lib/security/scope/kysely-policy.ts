@@ -5,6 +5,7 @@ import { declaredInPackage, stringValue } from '../../performance/schema/ts-help
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 import type { SecurityCheckModule } from '../types/security-check.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const { plain, scalar, trustedValue } = scopeEvidence();
 const ruleId = 'kysely-scope-unverified';
@@ -45,7 +46,7 @@ function readChain(receiver: Expression, checker: CheckerAdapter) {
     if (ts.isIdentifier(current)) {
       const declaration: Node | undefined = checker.getSymbolAtLocation(current)?.valueDeclaration;
       if (!declaration || !ts.isVariableDeclaration(declaration)) break;
-      if (!(declaration.parent.flags & ts.NodeFlags.Const)) break;
+      if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) break;
       opaque = true;
       current = plain(declaration.initializer);
       continue;

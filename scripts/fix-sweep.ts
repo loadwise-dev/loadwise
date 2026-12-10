@@ -406,7 +406,8 @@ function formatSweeps(sweeps: readonly RepoSweep[]): string {
     for (const [rule, count] of Object.entries(sweep.applied)) appliedTotals[rule] = (appliedTotals[rule] ?? 0) + count;
   }
   lines.push('', 'Fixes applied per rule:');
-  for (const rule of Object.keys(appliedTotals).sort()) lines.push(`  ${rule}: ${appliedTotals[rule]}`);
+  for (const rule of Object.keys(appliedTotals).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)))
+    lines.push(`  ${rule}: ${appliedTotals[rule]}`);
   return lines.join('\n');
 }
 
@@ -489,9 +490,15 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
-  main(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
-  });
+  main(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      const text = error instanceof Error ? error.message : String(error);
+      console.error(text.replaceAll(/[\r\n]+/g, ' '));
+      process.exitCode = 1;
+    });
 
 export {
   checkFindings,

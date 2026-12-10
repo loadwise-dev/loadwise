@@ -3,6 +3,7 @@ import type { Node, SourceFile } from 'typescript';
 import { isPackageToolingEntry } from '../../shared/analysis/execution-context.js';
 import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from './modifiers.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const buildHooks = new Set(['buildStart', 'buildEnd', 'generateBundle', 'writeBundle', 'closeBundle']);
 
@@ -86,7 +87,8 @@ export function toolingConsoleContext(source: SourceFile): (node: Node) => boole
         callers: [],
         escapes: false,
       });
-    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    if (!ts.isVariableStatement(statement) || !hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const))
+      continue;
     for (const decl of statement.declarationList.declarations)
       if (
         ts.isIdentifier(decl.name) &&

@@ -76,11 +76,21 @@ function ancestor(node: Node, predicate: (candidate: Node) => boolean): Node | u
   for (let current: Node | undefined = node; current; current = current.parent) if (predicate(current)) return current;
 }
 
+function hasBitFlag(flags: number, flag: number): boolean {
+  const masked = flags & flag;
+  return masked !== 0;
+}
+
+function hasBitMask(flags: number, mask: number, expected: number): boolean {
+  const masked = flags & mask;
+  return masked === expected;
+}
+
 // `await using` carries the const flag too.
 function isConstDeclaration(declaration: VariableDeclaration): boolean {
   return (
     ts.isVariableDeclarationList(declaration.parent) &&
-    (declaration.parent.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const
+    hasBitMask(declaration.parent.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const)
   );
 }
 
@@ -111,6 +121,8 @@ export {
   ancestor,
   bindingElementKey,
   enclosingFunction,
+  hasBitFlag,
+  hasBitMask,
   isAsyncFunction,
   isConstDeclaration,
   isGlobalIdentifier,

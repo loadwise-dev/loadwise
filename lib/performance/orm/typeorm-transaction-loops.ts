@@ -16,7 +16,7 @@ import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.
 import type { MethodCall } from '../types/method-call.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
-import { isMemberCall } from '../../shared/analysis/ast-helpers.js';
+import { hasBitFlag, isMemberCall } from '../../shared/analysis/ast-helpers.js';
 import { libraryLoopMessage, libraryTransactionName, spanTransactionName } from './library-transaction-loops.js';
 
 type MethodWithBody = MethodDeclaration & { body: Block };
@@ -153,7 +153,11 @@ function transactionLoopTarget(call: CallExpression, checker: CheckerAdapter): T
     return;
   const method = checker.getSymbolAtLocation(access.name)?.valueDeclaration;
   if (!method || !isMethodWithBody(method) || method.asteriskToken) return;
-  if (!(ts.getCombinedModifierFlags(method) & ts.ModifierFlags.Private) && !ts.isPrivateIdentifier(method.name)) return;
+  if (
+    !hasBitFlag(ts.getCombinedModifierFlags(method), ts.ModifierFlags.Private) &&
+    !ts.isPrivateIdentifier(method.name)
+  )
+    return;
   if (method.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.Decorator)) return;
   if (method.parent !== ts.findAncestor(call, ts.isClassLike)) return;
   if (!transactionWrappers.has(method)) transactionWrappers.set(method, executedTransaction(method, checker));

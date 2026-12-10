@@ -30,6 +30,7 @@ import type {
   Statement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type FunctionNode = FunctionDeclaration | ArrowFunction | FunctionExpression;
 
@@ -89,7 +90,7 @@ function isDefaultReactDestructure(identifier: Identifier, checker: CheckerAdapt
   if (
     !ts.isVariableDeclaration(variable) ||
     !ts.isVariableDeclarationList(variable.parent) ||
-    !(variable.parent.flags & ts.NodeFlags.Const) ||
+    !hasBitFlag(variable.parent.flags, ts.NodeFlags.Const) ||
     !variable.initializer
   )
     return false;

@@ -3,6 +3,7 @@ import { walkNodes } from '../analysis/walk.js';
 import { declaresName, isBufferConstruction } from '../quality/deprecated-apis.js';
 import type { Expression, Node, SourceFile } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const urlModules: readonly string[] = ['url', 'node:url'];
 
@@ -144,7 +145,7 @@ function urlBindingsOf(sourceFile: SourceFile): UrlBindings | undefined {
       if (urlModules.includes(node.moduleSpecifier.text)) addUrlImport(node, imported);
     } else if (ts.isVariableDeclaration(node) && node.initializer && isUrlModuleRequire(node.initializer)) {
       if (ts.isIdentifier(node.name)) requiredModuleNames.add(node.name.text);
-      if (node.parent.flags & ts.NodeFlags.Const) addUrlRequire(node.name, required);
+      if (hasBitFlag(node.parent.flags, ts.NodeFlags.Const)) addUrlRequire(node.name, required);
     }
   });
   if (declarationCounts.has('URL') || written.has('URL')) return;

@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import type { Expression, Identifier, Node, SourceFile } from 'typescript';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type BindingIndex = Map<string, Identifier | undefined>;
 const bindingsByFile = new WeakMap<SourceFile, BindingIndex>();
@@ -75,7 +76,7 @@ function isFastifyRequire(expression: Expression, bindings: BindingIndex): boole
 function constantInitializer(identifier: Identifier, bindings: BindingIndex): Expression | undefined {
   const declaration = bindings.get(identifier.text)?.parent;
   if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return;
-  if (!(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return;
   return ts.skipOuterExpressions(declaration.initializer);
 }
 

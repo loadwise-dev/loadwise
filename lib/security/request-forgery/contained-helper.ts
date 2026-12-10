@@ -6,6 +6,7 @@ import { isGuardedByCondition } from '../taint/guards.js';
 import { isContainedPath, strip } from './shared.js';
 import type { CallExpression, Expression, FunctionLikeDeclaration, Node, ReturnStatement } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 function helperDeclaration(call: CallExpression, context: SecurityRuleContext): FunctionLikeDeclaration | undefined {
   const callee = strip(call.expression);
@@ -65,7 +66,11 @@ function isContainedByHelper(sink: Node, argument: Expression, context: Security
   const variable = strip(argument);
   if (!ts.isIdentifier(variable)) return false;
   const declaration = context.checker.getSymbolAtLocation(variable)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  )
     return false;
   const initializer = strip(declaration.initializer);
   if (!initializer || !ts.isCallExpression(initializer)) return false;

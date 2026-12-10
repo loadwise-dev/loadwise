@@ -212,7 +212,12 @@ function createWriteTracker(): WriteTracker {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === presentationScript) {
   const input: FormatRequest = JSON.parse(readFileSync(0, 'utf8'));
-  formatInChild(input, { projectPrettier, loadTs }).then((output) => process.stdout.write(JSON.stringify(output)));
+  formatInChild(input, { projectPrettier, loadTs })
+    .then((output) => process.stdout.write(JSON.stringify(output)))
+    .catch((error: unknown) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
 }
 
 export {

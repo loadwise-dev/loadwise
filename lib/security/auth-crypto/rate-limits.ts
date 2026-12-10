@@ -20,6 +20,7 @@ import type {
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { frameworkMiddlewareLimited } from './rate-limit-middleware.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const ruleId = 'auth-route-without-rate-limit';
 const message =
@@ -240,7 +241,7 @@ function receiverDeclaration(expression: Expression, checker: CheckerAdapter): N
   const node = unwrap(expression);
   const name = ts.isIdentifier(node) ? node : ts.isPropertyAccessExpression(node) ? node.name : undefined;
   let symbol = name && checker.getSymbolAtLocation(name);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  if (symbol && hasBitFlag(symbol.flags, ts.SymbolFlags.Alias)) symbol = checker.getAliasedSymbol(symbol);
   return symbol?.valueDeclaration ?? symbol?.declarations?.[0];
 }
 

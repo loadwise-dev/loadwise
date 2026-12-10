@@ -26,6 +26,7 @@ import type {
   VariableStatement,
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const { plain } = scopeEvidence();
 
@@ -230,7 +231,7 @@ function localModelSchema(compilation: CallExpression, checker: CheckerAdapter):
     !ts.isVariableDeclaration(declaration) ||
     declaration.getSourceFile() !== source ||
     !statement ||
-    !(statement.declarationList.flags & ts.NodeFlags.Const) ||
+    !hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const) ||
     !block ||
     (!ts.isSourceFile(block) && !ts.isBlock(block)) ||
     ts.findAncestor(declaration, ts.isVariableStatement)?.parent !== block

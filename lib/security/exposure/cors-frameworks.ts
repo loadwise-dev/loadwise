@@ -8,6 +8,7 @@ import { checkOriginOption } from './cors-origin-regex.js';
 import { ruleId, message, underDevelopmentGuard, isAllowlistedOrigin } from './cors.js';
 import type { CallExpression, Expression, NewExpression, Node, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 type OriginTest = (origin: Expression) => boolean;
 
@@ -146,7 +147,11 @@ function headersLiteral(options: ObjectLiteralExpression, context: SecurityRuleC
   if (!headers || !ts.isShorthandPropertyAssignment(headers.property))
     return objectLiteralOf(headers?.value, context.checker);
   const declaration = context.checker.getShorthandAssignmentValueSymbol(headers.property)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  )
     return;
   const initializer = unwrap(declaration.initializer);
   return initializer && ts.isObjectLiteralExpression(initializer) ? initializer : undefined;

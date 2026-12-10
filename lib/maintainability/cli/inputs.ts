@@ -137,7 +137,7 @@ function listFiles(
     }
   }
   if (!exclusions.has('.')) scan('.', true);
-  return [...files].sort();
+  return [...files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 // `declarationFiles` are .d.ts files that are never import targets but still resolve their own
@@ -197,8 +197,9 @@ function createResolver(
     // A scanned folder inside a package resolves its aliases with the ancestor config that covers
     // it.
     const config =
-      ['tsconfig.json', 'jsconfig.json'].map((name) => path.join(folder, name)).find(host.fileExists) ??
-      (isRoot ? coveringConfig(directory) : undefined);
+      ['tsconfig.json', 'jsconfig.json']
+        .map((name) => path.join(folder, name))
+        .find((filePath) => host.fileExists(filePath)) ?? (isRoot ? coveringConfig(directory) : undefined);
     let context: ResolutionSettings;
     if (config || isRoot) {
       let options: CompilerOptions = {

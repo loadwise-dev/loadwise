@@ -2,6 +2,7 @@
 // identity atomically and give up when the delivery is a duplicate.
 import { ts } from '../engine/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { enclosingWebhookHandler, fileRouteWebhooks, reportWebhookInsert } from './webhook-frameworks.js';
 import { claimKeyDerivesFromRequest, REQUEST_DATA_ACCESSORS } from './webhook-claim-origin.js';
 import { checkWebhookIdempotency } from './webhook-route-prefixes.js';
@@ -154,7 +155,7 @@ function constVariableInitializer(symbol: SymbolAdapter): Expression | undefined
     !declaration ||
     !ts.isVariableDeclaration(declaration) ||
     !declaration.initializer ||
-    !(declaration.parent.flags & ts.NodeFlags.Const)
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
   )
     return;
   return ts.skipOuterExpressions(declaration.initializer);

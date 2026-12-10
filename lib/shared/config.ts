@@ -84,7 +84,7 @@ function parseConfigSource(filename: string, source: string) {
     (typeof requested !== 'string' ||
       !requested ||
       requested !== requested.trim() ||
-      /^(?:[\w+.-]+:|[/\\])|\0/.test(requested))
+      /(?:^(?:[\w+.-]+:|[/\\]))|\0/.test(requested))
   ) {
     throw new Error(`Invalid ${filename}: extends must name a relative local configuration file.`);
   }

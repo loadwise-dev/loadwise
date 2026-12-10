@@ -33,7 +33,7 @@ import type {
 import { isMethodCall } from './method-calls.js';
 import type { MethodCall } from '../types/method-call.js';
 import type { Finding, FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
-import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { hasBitFlag, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 
 /** A relation an include can name: a `hasMany(...)` call or a decorated property. */
 interface Association {
@@ -355,7 +355,7 @@ function assignedCounterFix(statement: Statement, counter: MethodCall, sourceFil
     return;
   const expire = adjacentExpire(statement, counter);
   if (!expire) return;
-  const keyword = statement.declarationList.flags & ts.NodeFlags.Const ? 'const' : 'let';
+  const keyword = hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const) ? 'const' : 'let';
   const edit: TextEdit = {
     start: statement.declarationList.getStart(),
     end: expire.statement.end,

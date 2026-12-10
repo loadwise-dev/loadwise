@@ -422,7 +422,7 @@ function evaluateRule(rule: RuleEntry, markers: Marker[], findings: Map<string, 
     ruleMarkers
       .filter((marker) => marker.kind === kind)
       .map(({ project, file, line }) => `${project}/${file}:${line}`)
-      .sort();
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return {
     ruleId: rule.ruleId,
     pillar: rule.pillar,

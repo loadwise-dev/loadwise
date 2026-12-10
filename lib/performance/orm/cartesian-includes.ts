@@ -135,7 +135,7 @@ function decoratorTarget(
 
 function classProperties(classSymbol: SymbolAdapter | undefined): PropertyDeclaration[] {
   return (classSymbol?.declarations ?? [])
-    .filter(ts.isClassLike)
+    .filter((node) => ts.isClassLike(node))
     .flatMap((declaration) => declaration.members.filter(ts.isPropertyDeclaration));
 }
 

@@ -16,6 +16,7 @@ import {
 import type { CallExpression, CompilerOptions, Expression, Node, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const CONSOLE_METHODS = new Set<string>(strayConsoleMethods);
 // Output of these methods goes to stderr; the rest goes to stdout.
@@ -74,7 +75,7 @@ function declaresHoistedVar(scope: Node, target: string): boolean {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isVariableDeclarationList(node.parent) &&
-      !(node.parent.flags & ts.NodeFlags.BlockScoped) &&
+      !hasBitFlag(node.parent.flags, ts.NodeFlags.BlockScoped) &&
       bindingHasName(node.name, target)
     ) {
       return true;

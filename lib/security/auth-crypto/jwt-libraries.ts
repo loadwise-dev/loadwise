@@ -5,6 +5,7 @@ import { importedFrom } from '../bindings.js';
 import { fileMentions, libraryFunction } from './shared.js';
 import type { CallExpression, Expression, NewExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const jose = 'jose';
 const fastJwt = 'fast-jwt';
@@ -75,7 +76,7 @@ function fastJwtFactoryCall(
     if (
       !declaration ||
       !ts.isVariableDeclaration(declaration) ||
-      !(declaration.parent.flags & ts.NodeFlags.Const) ||
+      !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ||
       !declaration.initializer
     )
       return;

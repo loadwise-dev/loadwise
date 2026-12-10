@@ -23,6 +23,7 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, ScopePolicy } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const { plain, scalar, trustedValue } = scopeEvidence();
 const mongoosePackages = ['mongoose'];
@@ -442,7 +443,7 @@ function cloneExecutes(
 
 function isReassignedIn(declaration: VariableDeclaration, scope: Node, checker: CheckerAdapter): boolean {
   if (!ts.isVariableDeclarationList(declaration.parent)) return true;
-  if (declaration.parent.flags & ts.NodeFlags.Const) return false;
+  if (hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return false;
   let reassigned = false;
   const visit = (node: Node): void => {
     if (reassigned) return;

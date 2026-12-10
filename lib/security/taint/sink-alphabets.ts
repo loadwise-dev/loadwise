@@ -9,6 +9,7 @@ import { isClosedAnchoredRegex, isValidation } from '../pg-identifier-guards.js'
 import { onlyRegexCalls } from './filename-guard.js';
 import type { Expression, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, SinkKind } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 // Shell metacharacters, quotes, globs, whitespace (argument splitting) and cmd.exe's `^`.
 const shellSyntax = ' \t\r\n\v\f;&|`$()<>\\\'"*?[]{}~!#^';
@@ -151,7 +152,7 @@ function immutableRegexLiteral(node: Expression, checker: CheckerAdapter): Expre
   const declaration: VariableDeclaration | undefined = checker
     .getSymbolAtLocation(pattern)
     ?.declarations?.find(ts.isVariableDeclaration);
-  if (!declaration || !(declaration.parent.flags & ts.NodeFlags.Const) || !onlyRegexCalls(declaration)) return;
+  if (!declaration || !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) || !onlyRegexCalls(declaration)) return;
   pattern = constInitializer(pattern, checker) ?? pattern;
   return ts.isRegularExpressionLiteral(pattern) ? pattern : undefined;
 }

@@ -90,7 +90,7 @@ function schemaWithRule(text: string, id: string): string {
         header +
         newline +
         [...ids, id]
-          .sort()
+          .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
           .map((key) => indent + JSON.stringify(key))
           .join(',' + newline) +
         newline +

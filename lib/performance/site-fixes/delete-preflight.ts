@@ -3,6 +3,7 @@ import { preflightDigest } from '../orm/drizzle-write-preflight.js';
 import path from 'node:path';
 import type { Node, SourceFile } from 'typescript';
 import type { FixResult, SiteFixInput } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 // A conventional service test can supply a void-returning DELETE even with mysql2 installed.
 // Keep the read-dependent error contract visible until that mock supplies an affected-row count.
@@ -61,7 +62,7 @@ function deletePreflight({ finding, node, sourceFile, text, load }: SiteFixInput
   if (!finding.mysql2DeletePreflight || !node || !sourceFile || text === undefined) return;
   if (incompatibleDeleteMock(sourceFile, load)) return;
   const read = enclosingStatement(node);
-  if (!read || !ts.isVariableStatement(read) || !(read.declarationList.flags & ts.NodeFlags.Const)) return;
+  if (!read || !ts.isVariableStatement(read) || !hasBitFlag(read.declarationList.flags, ts.NodeFlags.Const)) return;
   const declaration = read.declarationList.declarations[0];
   if (declaration.type || !ts.isArrayBindingPattern(declaration.name)) return;
   if (!ts.isBlock(read.parent) && !ts.isSourceFile(read.parent)) return;

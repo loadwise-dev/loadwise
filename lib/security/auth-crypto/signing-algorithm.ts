@@ -4,6 +4,7 @@ import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { libraryFunction } from './shared.js';
 import type { CallExpression, Expression, Node, SourceFile } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const defaultSigningAlgorithm = 'HS256';
 
@@ -32,7 +33,8 @@ function keyBinding(argument: Expression, context: SecurityRuleContext): Node | 
   const [declaration] = context.checker.getSymbolAtLocation(key)?.declarations ?? [];
   if (!declaration) return;
   if (ts.isImportSpecifier(declaration) || ts.isImportClause(declaration)) return declaration;
-  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const) return declaration;
+  if (ts.isVariableDeclaration(declaration) && hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const))
+    return declaration;
 }
 
 const sourceHashes = new WeakMap<SourceFile, string>();

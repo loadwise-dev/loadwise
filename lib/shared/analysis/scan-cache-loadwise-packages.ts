@@ -52,7 +52,7 @@ function loadwisePackages(loadwiseRoot: string): string[] {
 function loadwisePackageVersions(loadwiseRoot: string): string {
   return loadwisePackages(loadwiseRoot)
     .map((folder) => `${folder}\0${String(manifestOf(folder)?.version)}`)
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .join('\n');
 }
 

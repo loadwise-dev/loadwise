@@ -1,6 +1,7 @@
 import { ts } from '../engine/compiler.js';
 import { isDiscardedValue, outsideWrappers } from '../query-loops/query-results.js';
 import type { AwaitExpression, Block, CallExpression, Expression, MemberName, Node, SyntaxKind } from 'typescript';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const logicalOperators = (): readonly SyntaxKind[] => [
   ts.SyntaxKind.AmpersandAmpersandToken,
@@ -46,7 +47,7 @@ function usedOnlyInNextCondition(declaration: Node) {
     !ts.isVariableDeclaration(declaration) ||
     !ts.isIdentifier(declaration.name) ||
     declaration.type ||
-    !(declaration.parent.flags & ts.NodeFlags.Const)
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
   )
     return false;
   const statement = declaration.parent.parent;

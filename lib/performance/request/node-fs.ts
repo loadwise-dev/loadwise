@@ -5,7 +5,7 @@ import { hasFunctionBody } from '../analysis/function-kinds.js';
 import type { CallExpression, MethodDeclaration, Node, SignatureDeclaration } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
-import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { hasBitFlag, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 // A built-in module whose synchronous methods block the event loop, with the rule that reports
@@ -169,7 +169,7 @@ function builtinBinding(symbol: SymbolAdapter | undefined, checker: CheckerAdapt
 
   const destructured = ts.isBindingElement(declaration) && ts.isObjectBindingPattern(declaration.parent);
   const variable = destructured ? declaration.parent.parent : declaration;
-  if (!ts.isVariableDeclaration(variable) || !(variable.parent.flags & ts.NodeFlags.Const)) return undefined;
+  if (!ts.isVariableDeclaration(variable) || !hasBitFlag(variable.parent.flags, ts.NodeFlags.Const)) return undefined;
   const moduleName = requiredBuiltin(variable.initializer, checker);
   if (!moduleName) return;
   if (!destructured) return { moduleName };

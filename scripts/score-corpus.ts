@@ -222,7 +222,7 @@ function labelStates(labelResults: readonly LabelResult[]): Record<string, boole
 function countDeltas(current: Pick<ScoreResult, 'rules'>, baseline: Pick<StoredScores, 'rules'>): CountDelta[] {
   const deltas: CountDelta[] = [];
   const keys = new Set([...Object.keys(current.rules), ...Object.keys(baseline.rules)]);
-  for (const key of [...keys].sort()) {
+  for (const key of [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const before = baseline.rules[key]?.findings ?? 0;
     const after = current.rules[key]?.findings ?? 0;
     if (before !== after) deltas.push({ rule: key, before, after, delta: after - before });
@@ -334,7 +334,7 @@ function formatRuleTable(rules: StatsByRule): string {
   const line = (name: string, cells: readonly (string | number)[]) =>
     name.padEnd(RULE_COLUMN_WIDTH) + cells.map((cell) => String(cell).padStart(NUMBER_COLUMN_WIDTH)).join('');
   const rows = Object.keys(rules)
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .map((key) => {
       const stats = rules[key];
       const { tp, fp, missed, unlabelled, contextual, precision, recall } = stats;
@@ -355,7 +355,7 @@ function countLabels(labels: readonly Label[]): Record<string, LabelCounts> {
 function computeLabelDigest(labelsByRepo: Record<string, Label[]>, repoNames: readonly string[]): string {
   const entries = repoNames
     .flatMap((repo) => (labelsByRepo[repo] ?? []).map((entry) => `${labelKey(repo, entry)}:${entry.verdict}`))
-    .sort();
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return createHash('sha256').update(entries.join('\n')).digest('hex');
 }
 
@@ -365,8 +365,8 @@ function findStaleLabelKeys(
 ): { missing: string[]; extra: string[] } {
   const onDisk = new Set(diskKeys);
   const inScores = new Set(Object.keys(storedLabels));
-  const missing = [...onDisk].filter((key) => !inScores.has(key)).sort();
-  const extra = [...inScores].filter((key) => !onDisk.has(key)).sort();
+  const missing = [...onDisk].filter((key) => !inScores.has(key)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const extra = [...inScores].filter((key) => !onDisk.has(key)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return { missing, extra };
 }
 
@@ -416,7 +416,7 @@ async function writeScorecard(): Promise<number> {
 function findBelowFloor(rules: StatsByRule, exceptions: readonly { rule: string }[]): string[] {
   const excepted = new Set(exceptions.map((exception) => exception.rule));
   return Object.keys(rules)
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .filter((key) => {
       const { tp, fp, precision } = rules[key];
       return tp + fp >= MINIMUM_LABELS_FOR_FLOOR && (precision ?? 0) < PRECISION_FLOOR && !excepted.has(key);
@@ -451,7 +451,7 @@ function overallPrecision(rules: StatsByRule): number | null {
 
 function findBelowMinPrecision(rules: StatsByRule, minPrecision: number): string[] {
   const below = Object.keys(rules)
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .filter((key) => {
       const { precision } = rules[key];
       return precision !== null && precision < minPrecision;
@@ -485,7 +485,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const repos = manifest.repos.filter((repo) => !wanted || wanted.has(repo.name));
   const { units, skipped, timings } = await collectUnits(options, repos);
   const current = scoreUnits(units, readLabels(repos.map((repo) => repo.name)));
-  const scanned = units.map((unit) => `${unit.repo}.${unit.pillar}`).sort();
+  const scanned = units.map((unit) => `${unit.repo}.${unit.pillar}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const { belowMinPrecision, insufficientPrecisionEvidence } = precisionGate(current.rules, minPrecision);
   const precisionFailed = insufficientPrecisionEvidence || belowMinPrecision.length > 0;
 
@@ -560,9 +560,15 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
-  main(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
-  });
+  main(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      const text = error instanceof Error ? error.message : String(error);
+      console.error(text.replaceAll(/[\r\n]+/g, ' '));
+      process.exitCode = 1;
+    });
 
 export {
   normalizeFile,

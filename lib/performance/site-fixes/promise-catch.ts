@@ -3,6 +3,7 @@ import { calleeName } from '../analysis/call-syntax.js';
 import { catchRepeatsEscapedCall, hasDownstreamRecovery } from '../async/promise-return-escapes-catch.js';
 import type { ArrowFunction, FunctionExpression, Node, SignatureDeclaration } from 'typescript';
 import type { FixResult, SiteFixInput } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 // Helpers named like events, telemetry or cache warm-ups are often meant to run in the background.
 const backgroundWorkName =
@@ -69,7 +70,7 @@ function returnAwait({ node }: SiteFixInput): FixResult | undefined {
     if (
       ts.isBlock(parent) &&
       parent.statements.some(
-        (sibling) => ts.isVariableStatement(sibling) && sibling.declarationList.flags & ts.NodeFlags.Using,
+        (sibling) => ts.isVariableStatement(sibling) && hasBitFlag(sibling.declarationList.flags, ts.NodeFlags.Using),
       )
     )
       return;

@@ -337,7 +337,7 @@ async function inspectMongo(gateway: MongoGateway, { now = Date.now() }: { now?:
   const collections = firstBatch(listed)
     .map((entry) => entry.name)
     .filter((name) => !name.startsWith('system.'))
-    .sort();
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const findings: DbFinding[] = [];
   const tables: SnapshotTables = {};
   for (const collection of collections) {

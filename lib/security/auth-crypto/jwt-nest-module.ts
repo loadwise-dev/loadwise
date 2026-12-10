@@ -74,7 +74,7 @@ function registrationOptions(
   context: SecurityRuleContext,
 ): ObjectLiteralExpression | undefined {
   const imports = moduleArray(metadata, 'imports', context.checker);
-  if (imports.some(ts.isSpreadElement) || providers.some(ts.isSpreadElement)) return;
+  if (imports.some((node) => ts.isSpreadElement(node)) || providers.some((node) => ts.isSpreadElement(node))) return;
   for (const provider of providers) {
     const token = ts.isObjectLiteralExpression(provider)
       ? propertyValue(provider, 'provide', context.checker)
@@ -147,7 +147,7 @@ function recordModuleOptions(
   const providers = moduleArray(metadata, 'providers', context.checker);
   const controllers = moduleArray(metadata, 'controllers', context.checker);
   const options = moduleJwtOptions(metadata, providers, context);
-  for (const provider of [...providers, ...controllers].filter(ts.isIdentifier)) {
+  for (const provider of [...providers, ...controllers].filter((node) => ts.isIdentifier(node))) {
     const symbol = context.checker.getSymbolAtLocation(provider);
     if (!symbol) continue;
     const original = symbol.flags & ts.SymbolFlags.Alias ? context.checker.getAliasedSymbol(symbol) : symbol;

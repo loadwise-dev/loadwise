@@ -21,7 +21,7 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
-import { isLoopStatement } from '../../shared/analysis/ast-helpers.js';
+import { hasBitFlag, isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 
 /** The loops that have a single test condition. */
 type ConditionalLoop = ForStatement | WhileStatement | DoStatement;
@@ -370,7 +370,7 @@ function localValue(expression: Expression | undefined, checker: CheckerAdapter)
   if (
     declaration &&
     ts.isVariableDeclaration(declaration) &&
-    declaration.parent.flags & ts.NodeFlags.Const &&
+    hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) &&
     declaration.initializer
   )
     return ts.skipOuterExpressions(declaration.initializer);

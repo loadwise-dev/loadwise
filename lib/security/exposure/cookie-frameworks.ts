@@ -7,6 +7,7 @@ import { declaredTypeImport, importedFrom } from '../bindings.js';
 import { unwrap, unwrapAwaited, objectLiteralOf, findProperty, isFullyLiteral } from './literals.js';
 import type { CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 interface CookieDefaults {
   httpOnlyDefault: boolean;
@@ -76,7 +77,11 @@ function chainRootIdentifier(expression: Expression): Identifier | undefined {
 // Only a `const` is followed: a reassigned binding may hold something else at the call.
 function constantInitializer(identifier: Identifier, context: SecurityRuleContext) {
   const declaration = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  )
     return;
   return unwrap(declaration.initializer);
 }
