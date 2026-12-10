@@ -74,19 +74,38 @@ function mikroCountFilter(
   return 'where';
 }
 
+function mikroManagerCountArguments(args: readonly Expression[]): readonly Expression[] | undefined {
+  // The third position may change which rows the count checks through options such as schema and filters.
+  const maximumArguments = 2;
+  const resolved: Expression[] = [];
+  for (const argument of args) {
+    if (!ts.isSpreadElement(argument)) {
+      resolved.push(argument);
+    } else {
+      const tuple = ts.skipOuterExpressions(argument.expression);
+      if (!ts.isArrayLiteralExpression(tuple)) return;
+      if (resolved.length + tuple.elements.length > maximumArguments) return;
+      if (tuple.elements.some((element) => ts.isSpreadElement(element) || ts.isOmittedExpression(element))) return;
+      resolved.push(...tuple.elements);
+    }
+    if (resolved.length > maximumArguments) return;
+  }
+  return resolved.length ? resolved : undefined;
+}
+
 function mikroCountAdvice(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const { checker } = context;
   const args = call.arguments;
-  if (args.some(ts.isSpreadElement)) return;
   const receiver = declaringType(access.name, checker) ?? declaredMikroOrmReceiverName(access.expression, checker);
   if (receiver?.endsWith('EntityManager')) {
-    if (!args.length || args.length > 2) return;
-    const filter = mikroCountFilter(args[1], checker);
+    const resolved = mikroManagerCountArguments(args);
+    if (!resolved) return;
+    const filter = mikroCountFilter(resolved[1], checker);
     if (!filter)
       return 'Use `em.findAll(Entity, { limit: 1, fields: [primaryKey] })` with the same entity, then test for an empty result.';
     return `Use \`em.find(Entity, ${filter}, { limit: 1, fields: [primaryKey] })\` with the same entity and use the count's filter as \`where\`, then test for an empty result.`;
   }
-  if (args.length > 1) return;
+  if (args.length > 1 || args.some(ts.isSpreadElement)) return;
   return 'Use `find()` with the same filter, `limit: 1` and `fields` set to the primary key, then test for an empty result; it stops at the first match.';
 }
 

@@ -50,7 +50,7 @@ const rowLibraryFiles: Record<string, string> = {
     findAll<T>(entity: new () => T, options?: object): Promise<T[]>;
     find<T>(entity: new () => T, where: object, options?: object): Promise<T[]>;
     findAll<T>(entity: new () => T, options?: object): Promise<T[]>;
-    count<T>(entity: new () => T, where?: object): Promise<number>;
+    count<T>(entity: new () => T, where?: object, options?: object): Promise<number>;
   }
   export class EntityRepository<T> {
     find(where: object, options?: object): Promise<T[]>;
