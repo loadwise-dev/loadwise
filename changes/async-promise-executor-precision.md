@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-Reliability rule `async-promise-executor` no longer reports an executor that forwards every failure to the outer promise: an empty body, or one whose code outside a try whose catch calls `reject` first only calls `resolve` or `reject` with plain values, including inside loops over arrays. An executor that has no unforwarded await or throw, or that arms a settling timer before its first await, is now reported as contextual. Awaiting `setTimeout` from `node:timers/promises` without an abort signal no longer counts as an await that can reject.
+Reliability rule `async-promise-executor` distinguishes discarded rejections that can leave callers pending from contextual cases. It recognizes returned thenables, catches that forward failures and then do more work, and timers that can still settle callers. Awaiting a plain `node:timers/promises` delay is contextual when the delay is numeric, the result is primitive or omitted, and the options cannot abort it.

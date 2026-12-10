@@ -12,7 +12,11 @@ fixable: manual
 
 `new Promise(async (resolve) => ...)` starts an async executor. The constructor discards the executor's returned promise. The caller's `.catch()` observes the outer promise. If the executor rejects without forwarding the error through `reject`, the outer promise can remain pending and the caller's handler never runs.
 
-The rule skips an executor whose whole body is one `try` whose `catch` calls the executor's `reject` parameter on every path before anything else, and whose `catch` and `finally` blocks do not await.
+The rule reports an escaping await, throw, or returned thenable when its failure can leave callers pending. Returning a thenable from inside a `try` lets the async executor adopt it after leaving that handler. Using `return await` sends its rejection through the local `catch`.
+
+Use `loadwise rel --include-contextual` to see cases where an unexpected synchronous failure could reject the ignored executor promise, a catch already settled the outer promise before later work failed, or an armed timer can still settle callers after a failure. A plain, non-abortable `node:timers/promises` delay with a numeric delay and a primitive result also does not by itself imply an escaping rejection.
+
+The rule leaves quiet code whose failures are forwarded, such as an executor that awaits work in a `try` and calls the original `reject` first in its `catch`. The rule examines discarded rejections. It does not verify that every successful path settles the outer promise.
 
 ## How to review or fix
 

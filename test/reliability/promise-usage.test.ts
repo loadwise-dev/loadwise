@@ -9,6 +9,68 @@ import { withProgram } from '../performance/helpers.js';
 const nativeFixture =
   process.env.PERF_CHECK_TEST_NATIVE === '1' ? await import('../performance/native-fixture.js') : undefined;
 
+test('async executor rejection can escape through returned thenables, unsafe catches, and delay arguments', () => {
+  const lines = [
+    "import { setTimeout as delay } from 'node:timers/promises';",
+    'declare function work(): Promise<void>;',
+    'declare const raw: string;',
+    'declare const Constructor: any;',
+    'const overridden = [1];',
+    'overridden[Symbol.iterator] = () => { throw new Error(); };',
+    'new Promise<void>(async (resolve) => { await delay(100, work()); resolve(); });',
+    'new Promise<void>(async (resolve) => { await delay(raw as unknown as number); resolve(); });',
+    'new Promise<void>(async (resolve) => { await delay(100, 1); resolve(); });',
+    'new Promise<void>(async (resolve) => work());',
+    'new Promise<void>(async (resolve, reject) => { try { return work(); } catch (error) { reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { return await work(); } catch (error) { reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch ({ message }) { reject(message); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { reject(error); await work(); } resolve(); });',
+    'new Promise<void>(async (resolve, reject, value = JSON.parse(raw)) => resolve(value));',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { if (error instanceof Constructor) reject(error); else reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { for (const item of overridden) { try { await work(); } catch (error) { reject(error); } } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { reject = () => {}; try { await work(); } catch (error) { reject(error); } resolve(); });',
+    'new Promise<string>(async (resolve) => resolve(notInitialized));',
+    'const notInitialized = "later";',
+    'const message = { toString() { throw new Error("message"); } };',
+    'new Promise<Error>(async (resolve) => resolve(new Error(message as unknown as string)));',
+    'new Promise<void>(async (resolve) => { await delay(100, undefined, { ref: false }); resolve(); });',
+    'function timeout(seconds: number) { return new Promise<void>(async (resolve) => { await delay(seconds * 1_000); resolve(); }); }',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { await work(); reject(error); } resolve(); });',
+    'new Promise<void>(async (resolve, reject) => { try { await work(); } catch (error) { if (raw) reject(error); } resolve(); });',
+  ];
+  const findings = scan(lines.join('\n')).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    [
+      [7, false],
+      [8, false],
+      [9, true],
+      [10, false],
+      [11, false],
+      [13, false],
+      [14, true],
+      [15, true],
+      [16, true],
+      [17, true],
+      [18, false],
+      [19, true],
+      [22, true],
+      [23, true],
+      [24, true],
+      [25, false],
+      [26, false],
+    ],
+  );
+  assert.match(findings.find(({ line }) => line === 14)?.contextualReason ?? '', /after.*settled/);
+});
+
+test('async executor failure scanning is stack-safe on long operator chains', () => {
+  const operators = Array.from({ length: 6_000 }, () => 'value').join(' + ');
+  const source = `declare const value: number; new Promise<number>(async (resolve) => resolve(${operators}));`;
+  const findings = scan(source, (program, file) => checkPromiseUsage(file, 'main.ts', program.getTypeChecker(), true));
+  assert.equal(findings.filter(({ ruleId }) => ruleId === 'async-promise-executor').length, 1);
+});
+
 function scan(source: string, analyze = analyzeFile) {
   if (nativeFixture) return nativeFixture.withNativeFixture('main.ts', { 'main.ts': source }, analyze);
   return withProgram(source, {}, analyze);
@@ -385,7 +447,7 @@ test('async executors that forward every failure are quiet and only lose unexpec
     new Promise((resolve, reject) => {});
     new Promise(async () => {});
     new Promise<string>(async (resolve) => resolve('done'));
-    new Promise<void>(async (resolve, reject) => { if (raw) { resolve(); } else { reject(new Error('empty')); } });
+    new Promise<void>(async (resolve, reject) => { if (true) { resolve(); } else { reject(new Error('empty')); } });
     new Promise(async (resolve) => { resolve(JSON.parse(raw)); });
     new Promise(async (resolve, reject) => {
       const timer = setTimeout(async () => reject(new Error(await cleanUp().then(() => 'timed out'))), 60000);
@@ -419,22 +481,23 @@ test('async executors that forward every failure are quiet and only lose unexpec
     [
       [12, true],
       [13, true],
+      [17, true],
       [23, false],
       [26, true],
       [30, true],
       [34, false],
     ],
   );
-  assert.equal(findings[2].contextualReason, undefined);
-  assert.equal(findings[5].contextualReason, undefined);
+  assert.equal(findings[3].contextualReason, undefined);
+  assert.equal(findings[6].contextualReason, undefined);
 });
 
 test('async executors that arm a settling timer first are contextual', () => {
   const findings = scan(`
     declare function isEmpty(): Promise<boolean>;
     declare const condition: boolean;
-    new Promise<void>(async (resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Timed out')), 15000);
+    const waitForQueue = (ms = 15000) => new Promise<void>(async (resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Timed out')), ms);
       while (!(await isEmpty())) {}
       clearTimeout(timeout);
       resolve();
@@ -468,6 +531,61 @@ test('async executors that arm a settling timer first are contextual', () => {
       [15, false],
       [20, false],
       [24, false],
+    ],
+  );
+});
+
+test('a fallback timer must register, settle, and survive failure before it makes a warning contextual', () => {
+  const findings = scan(`
+    declare function work(): Promise<void>;
+    declare function getDelay(): number;
+    declare const raw: string;
+    new Promise<void>(async (resolve) => {
+      setTimeout(() => resolve(), getDelay());
+      await work();
+    });
+    new Promise<unknown>(async (resolve) => {
+      setTimeout(() => resolve(JSON.parse(raw)), 100);
+      await work();
+    });
+    new Promise<void>(async (resolve) => {
+      setTimeout(() => { if (raw) return; resolve(); }, 100);
+      await work();
+    });
+    new Promise<void>(async (resolve) => {
+      const preparation = JSON.parse(raw);
+      setTimeout(() => resolve(), 100);
+      await work();
+    });
+    new Promise<void>(async (resolve) => {
+      const timer = setTimeout(() => resolve(), 100);
+      try { await work(); } finally { clearTimeout(timer); }
+      resolve();
+    });
+    new Promise<void>(async (resolve) => {
+      const timer = setTimeout(() => resolve(), 100);
+      clearTimeout(timer);
+      await work();
+      resolve();
+    });
+    new Promise<void>(async (resolve) => {
+      const timer = setTimeout(() => resolve(), 100);
+      await work();
+      clearTimeout(timer);
+      resolve();
+    });
+  `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    [
+      [5, false],
+      [9, false],
+      [13, false],
+      [17, false],
+      [22, false],
+      [27, false],
+      [33, true],
     ],
   );
 });
@@ -513,6 +631,7 @@ test('async executors only forward failures through a finally and reject call th
       [17, false],
       [20, true],
       [23, true],
+      [27, true],
     ],
   );
 });
