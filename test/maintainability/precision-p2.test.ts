@@ -121,3 +121,21 @@ test('mocha specs with Windows path separators, brackets, braces and exclusions 
     assert.equal(isEntryPoint(file), false, file);
   }
 });
+
+test('pnpm-workspace.yaml with indented blank lines and trailing keys parses linearly without leaking later lists', (context) => {
+  const root = tempDirectory(context, 'p2-pnpm-');
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  const blanks = Array.from({ length: 40 }, () => '    ').join('\n');
+  write('pnpm-workspace.yaml', `packages:\n  - 'apps/*'\n${blanks}\ncatalog:\n  - 'ignored/*'\n`);
+  write('apps/web/package.json', '{"name":"web","main":"src/index.ts"}');
+  write('apps/web/src/index.ts', 'export const web = 1;');
+  write('ignored/pkg/package.json', '{"name":"ignored","main":"src/index.ts"}');
+  write('ignored/pkg/src/index.ts', 'export const ignored = 1;');
+  const files = ['apps/web/src/index.ts', 'ignored/pkg/src/index.ts'];
+  const { isEntryPoint } = createEntryPoints(path.join(root, 'apps/web'), ['apps/web/package.json', ...files], files);
+  assert.ok(isEntryPoint('apps/web/src/index.ts'));
+  assert.equal(isEntryPoint('ignored/pkg/src/index.ts'), false);
+});

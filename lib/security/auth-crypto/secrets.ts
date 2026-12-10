@@ -374,8 +374,8 @@ function checkNamedSecret(literal: StringLiteralLike, context: SecurityRuleConte
   context.report(literal, 'hardcoded-secret', message, lowEntropyReason);
 }
 
-// `postgres://app:Pa55-word@db.internal/app`: the password in a URL's user information. In a
-// template head such as `postgres://app:Pa55-word@${host}`, the host is interpolated after the `@`.
+// `postgres://app:<password>@db.internal/app`: the password in a URL's user information. In a
+// template head such as `postgres://app:<password>@${host}`, the host is interpolated after the `@`.
 const urlPassword = /^[a-z][a-z0-9+.-]*:\/\/[^\s:/?#@]*:([^\s/?#@]+)@[^\s/?#@]/i;
 const templateHeadUrlPassword = /^[a-z][a-z0-9+.-]*:\/\/[^\s:/?#@]*:([^\s/?#@]+)@$/i;
 const shortestUrlPassword = 8;
