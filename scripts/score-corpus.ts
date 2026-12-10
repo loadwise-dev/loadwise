@@ -40,6 +40,7 @@ import {
   formatScorecardFile,
 } from './scorecard.js';
 import type { LabelCounts } from './scorecard.js';
+import { normalizeSlashes } from '../lib/shared/system/posix-path.js';
 import { parseArgs } from './score-corpus-args.js';
 import type { ScoreOptions } from './score-corpus-args.js';
 import { findSlowdowns, formatTimings, timingBaseline } from './score-corpus-timings.js';
@@ -75,6 +76,8 @@ interface ScanUnit {
   repo: string;
   pillar: string;
   findings: ScoredFinding[];
+  resolveFile?: (file: string) => string | undefined;
+  unparsedFiles?: ReadonlySet<string>;
 }
 
 interface RuleStats {
@@ -105,6 +108,7 @@ interface ScoreResult {
 /** bench/corpus/scores.json. */
 interface StoredScores {
   scanned?: string[];
+  partial?: Record<string, string[]>;
   rules: StatsByRule;
   labels?: Record<string, boolean>;
   labelDigest?: string;
@@ -121,10 +125,40 @@ interface CountDelta {
 // Findings carry paths relative to the scan's working directory; labels are relative to the repo
 // root.
 function normalizeFile(file: string, repo: string): string {
-  const slashed = file.replaceAll('\\', '/');
+  const slashed = normalizeSlashes(file);
   const marker = `${CORPUS_PATH_MARKER}${repo}/`;
   const markerIndex = slashed.indexOf(marker);
   return markerIndex === -1 ? slashed : slashed.slice(markerIndex + marker.length);
+}
+
+function isRepositoryFile(file: string): boolean {
+  return Boolean(
+    file.trim() &&
+    !file.includes('\0') &&
+    !path.win32.isAbsolute(file) &&
+    !/^[a-z]:/i.test(file) &&
+    file.split('/').every((part) => part && part !== '.' && part !== '..'),
+  );
+}
+
+function resolveUnitFile(
+  file: string,
+  repo: string,
+  pillar: string,
+  workingDir: string,
+  repoDir: string,
+  replay: boolean,
+) {
+  const slashed = normalizeSlashes(file);
+  // Maintainability emits repo-relative paths. Reliability uses the child process working directory.
+  if (pillar === 'maint' && isRepositoryFile(slashed)) return slashed;
+  const relative = normalizeSlashes(path.relative(repoDir, path.resolve(workingDir, slashed)));
+  if (isRepositoryFile(relative)) return relative;
+  if (replay) {
+    // Historical reports were portable when their paths contained the default corpus folder.
+    const legacy = normalizeFile(slashed, repo);
+    if (isRepositoryFile(legacy)) return legacy;
+  }
 }
 
 const locationKey = ({ ruleId, file, line }: Pick<ScoredFinding, 'ruleId' | 'file' | 'line'>): string =>
@@ -150,18 +184,23 @@ function scoreUnits(units: readonly ScanUnit[], labelsByRepo: Record<string, Lab
   const statsFor = (pillar: string, ruleId: string) => (rules[ruleKey(pillar, ruleId)] ??= emptyRuleStats());
 
   for (const unit of units) {
-    const labels = (labelsByRepo[unit.repo] ?? []).filter((label) => label.pillar === unit.pillar);
+    const labels = (labelsByRepo[unit.repo] ?? []).filter(
+      (label) => label.pillar === unit.pillar && !unit.unparsedFiles?.has(label.file),
+    );
     const labelledKeys = new Set(labels.map(locationKey));
     const defaultKeys = new Set<string>();
 
     for (const finding of unit.findings) {
+      const resolved = unit.resolveFile?.(finding.file);
+      if (resolved && unit.unparsedFiles?.has(resolved)) continue;
       const stats = statsFor(unit.pillar, finding.ruleId);
       if (finding.contextualReason) {
         stats.contextual++;
         continue;
       }
       stats.findings++;
-      const key = locationKey({ ...finding, file: normalizeFile(finding.file, unit.repo) });
+      const file = resolved ?? (unit.resolveFile ? finding.file : normalizeFile(finding.file, unit.repo));
+      const key = locationKey({ ...finding, file });
       defaultKeys.add(key);
       if (!labelledKeys.has(key)) stats.unlabelled++;
     }
@@ -329,9 +368,24 @@ async function collectUnits(
   }
 
   for (const { name, pillar, scan } of outputs) {
-    if (!scan) skipped.push(`${name}.${pillar}: no scan output`);
-    else if (scan.incompleteReason) skipped.push(`${name}.${pillar}: ${scan.incompleteReason}`);
-    else units.push({ repo: name, pillar, findings: scan.findings });
+    if (!scan || scan.incompleteReason) {
+      skipped.push(`${name}.${pillar}: ${scan?.incompleteReason ?? 'no scan output'}`);
+      continue;
+    }
+    const unit: ScanUnit = { repo: name, pillar, findings: scan.findings };
+    if (!scan.unparsedFiles) {
+      units.push(unit);
+      continue;
+    }
+    const repoDir = path.join(corpusDir, name);
+    const resolveFile = (file: string) =>
+      resolveUnitFile(file, name, pillar, loadwiseDir, repoDir, Boolean(options.from));
+    const unparsed = scan.unparsedFiles.map(resolveFile);
+    if (!unparsed.every((file) => file !== undefined)) {
+      skipped.push(`${name}.${pillar}: incomplete scan (cannot identify every skipped file in the repository)`);
+      continue;
+    }
+    units.push({ ...unit, resolveFile, unparsedFiles: new Set(unparsed) });
   }
   return { units, skipped, timings, schedule };
 }
@@ -398,7 +452,10 @@ async function writeScorecard(): Promise<number> {
   const scannedUnits = stored.scanned ? new Set(stored.scanned) : undefined;
   const diskKeys = repoNames.flatMap((repo) =>
     (labelsByRepo[repo] ?? [])
-      .filter((entry) => !scannedUnits || scannedUnits.has(`${repo}.${entry.pillar}`))
+      .filter((entry) => {
+        const unit = `${repo}.${entry.pillar}`;
+        return (!scannedUnits || scannedUnits.has(unit)) && !stored.partial?.[unit]?.includes(entry.file);
+      })
       .map((entry) => labelKey(repo, entry)),
   );
   const { missing, extra } = findStaleLabelKeys(diskKeys, stored.labels);
@@ -417,7 +474,7 @@ async function writeScorecard(): Promise<number> {
   const scanned = stored.scanned ?? [];
   const manifestLabels = repoNames.flatMap((repo) => labelsByRepo[repo] ?? []);
   const scorecard = buildScorecard(registry, countLabels(manifestLabels), stored.rules, fixIdsByPillar, scanned);
-  fs.writeFileSync(SCORECARD_PATH, formatScorecard(scorecard, { repoNames, scanned }));
+  fs.writeFileSync(SCORECARD_PATH, formatScorecard(scorecard, { repoNames, scanned, partial: stored.partial }));
   // The project's own Prettier aligns the tables, so a fresh scorecard passes `npm run
   // format:check`.
   formatScorecardFile(SCORECARD_PATH);
@@ -516,25 +573,40 @@ async function main(argv: readonly string[]): Promise<number> {
   const scored = scoreUnits(units, readLabels(repos.map((repo) => repo.name)));
   // A targeted run reports only the requested rules; the other rules saw a fraction of the corpus.
   const current = targets ? { ...scored, rules: pickRules(scored.rules, targets.ruleKeys) } : scored;
-  const scanned = units.map((unit) => `${unit.repo}.${unit.pillar}`).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const unitsByName = new Map(units.map((unit) => [`${unit.repo}.${unit.pillar}`, unit]));
+  const scanned = [...unitsByName.keys()].sort();
+  const partial = Object.fromEntries(
+    scanned.flatMap((name) => {
+      const files = unitsByName.get(name)?.unparsedFiles;
+      return files ? [[name, [...files].sort()]] : [];
+    }),
+  );
+  const partialNotes = Object.entries(partial).map(
+    ([unit, files]) => `partial ${unit}: skipped files ${files.join(', ')}`,
+  );
   const { belowMinPrecision, insufficientPrecisionEvidence } = precisionGate(current.rules, minPrecision);
   const precisionFailed = insufficientPrecisionEvidence || belowMinPrecision.length > 0;
 
   if (options['write-scores']) {
     for (const note of skipped) console.error(`skipped ${note}`);
+    for (const note of partialNotes) console.error(note);
     const expectedUnits = manifest.repos.length * Object.keys(PILLARS).length;
     if (!scanned.length || precisionFailed) {
       const reason = !scanned.length ? 'no corpus units were scanned' : 'the requested precision gate did not pass';
       console.error(`Cannot write scores: ${reason}.`);
       return 1;
     }
-    if ((skipped.length > 0 || scanned.length < expectedUnits) && !options['allow-partial']) {
+    if (
+      (partialNotes.length > 0 || skipped.length > 0 || scanned.length < expectedUnits) &&
+      !options['allow-partial']
+    ) {
+      const partialCount = partialNotes.length ? `, ${partialNotes.length} partial` : '';
       console.error(
-        `Cannot write scores: partial scan (${scanned.length}/${expectedUnits} units scanned, ${skipped.length} skipped). Pass --allow-partial to override.`,
+        `Cannot write scores: partial scan (${scanned.length}/${expectedUnits} units scanned, ${skipped.length} skipped${partialCount}). Pass --allow-partial to override.`,
       );
       return 1;
     }
-    const repoNames = repos.map((repo) => repo.name);
+    const repoNames = manifest.repos.map((repo) => repo.name);
     const labelDigest = computeLabelDigest(readLabels(repoNames), repoNames);
     const storedTimings = fs.existsSync(SCORES_PATH) ? parseJsonFile<StoredScores>(SCORES_PATH).timings : undefined;
     const timingBaselineToStore = timingBaseline(timings, schedule, storedTimings);
@@ -543,6 +615,7 @@ async function main(argv: readonly string[]): Promise<number> {
       `${JSON.stringify(
         {
           scanned,
+          ...(partialNotes.length ? { partial } : {}),
           rules: current.rules,
           labels: labelStates(current.labelResults),
           labelDigest,
@@ -559,10 +632,11 @@ async function main(argv: readonly string[]): Promise<number> {
   const baseline: StoredScores = fs.existsSync(SCORES_PATH)
     ? parseJsonFile<StoredScores>(SCORES_PATH)
     : { scanned: [], rules: {} };
-  const compareMetrics = JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
+  const sameFileCoverage = JSON.stringify(partial) === JSON.stringify(baseline.partial ?? {});
+  const compareMetrics = sameFileCoverage && JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
   const regressions = findRegressions(current, baseline, { compareMetrics });
   // Finding counts from a few repositories say nothing against the full-corpus baseline.
-  const deltas = targets ? [] : countDeltas(current, baseline);
+  const deltas = targets || !sameFileCoverage ? [] : countDeltas(current, baseline);
   // Only a full run has every repository's timing to compare; slowdowns warn without failing the run.
   const slowdowns = targets || wanted ? [] : findSlowdowns(timings, baseline.timings, schedule);
   const belowFloor = findBelowFloor(current.rules, readFloorExceptions());
@@ -573,6 +647,7 @@ async function main(argv: readonly string[]): Promise<number> {
       JSON.stringify(
         {
           scanned,
+          partial,
           skipped,
           timings,
           slowdowns,
@@ -593,8 +668,8 @@ async function main(argv: readonly string[]): Promise<number> {
   if (timings.length > 0) console.log(formatTimings(timings));
   for (const warning of slowdowns) console.log(`SLOWER ${warning}`);
   for (const note of skipped) console.log(`skipped ${note}`);
-  if (!compareMetrics)
-    console.log('Scanned set differs from the baseline: rule metrics not compared, label checks apply.');
+  for (const note of partialNotes) console.log(note);
+  if (!compareMetrics) console.log('Scan coverage differs from the baseline. Label checks apply where available.');
   for (const { rule, before, after } of deltas) console.log(`count delta ${rule}: ${before} -> ${after}`);
   for (const regression of regressions) console.log(`REGRESSION ${regression}`);
   if (belowFloor.length > 0) console.log(`Below precision floor (${PRECISION_FLOOR}):`);

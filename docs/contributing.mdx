@@ -182,6 +182,8 @@ In the pinned Immich checkout, [`session.service.ts:59`](https://github.com/immi
 
 The scorer joins review labels to default-level findings by checker, rule ID, repository-relative file and line. A matching `tp` counts toward precision and recall. A matching `fp` records a warning the reviewer judged incorrect. A `missed` label records an independently identified location that remains a recall miss until the checker reports it. A detection without an exact label stays unreviewed and contributes to neither precision nor recall.
 
+When maintainability or reliability reports specific parser skips and the rest of the scan completes, the scorer excludes only the findings and labels for those files. The report lists those files under `partial`, and saving these scores requires `--allow-partial`. Failed scans with unknown coverage are excluded entirely.
+
 With the Immich checkout at the manifest pin, run `npm run bench:corpus -- --repos immich --concurrency 1` to scan just that repository and compare its results. Run `npm run bench:scorecard` to render saved measurements and current labels without scanning the checkout.
 
 ## Docs site

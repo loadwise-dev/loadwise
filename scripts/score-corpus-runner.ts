@@ -16,6 +16,7 @@ export interface ScoredFinding {
 export interface ParsedScan {
   findings: ScoredFinding[];
   skippedFiles: number;
+  unparsedFiles?: string[];
   incompleteReason?: string;
 }
 
@@ -65,11 +66,33 @@ export async function runTiered<Result>(
   return [...lightResults, ...heavyResults];
 }
 
+const incompleteExitCode = 2;
+const skippedFilesExitReason = `incomplete scan (exit status ${incompleteExitCode})`;
+
 function incompleteExitReason(status: number | null, combined: boolean): string | undefined {
   // Combined check exit code 2 aggregates failures already represented in each pillar's coverage.
-  const combinedIncompleteExitCode = 2;
-  if (status === 0 || status === 1 || (combined && status === combinedIncompleteExitCode)) return;
+  if (status === 0 || status === 1 || (combined && status === incompleteExitCode)) return;
   return `incomplete scan (exit status ${status ?? 'signal'})`;
+}
+
+// These reporters identify file-local parser failures separately from an aborted checker.
+function unparsedSourceFiles(pillar: string, skipped: unknown, scannedFiles: unknown): string[] | undefined {
+  if ((pillar !== 'maint' && pillar !== 'rel') || !Array.isArray(skipped) || !skipped.length) return;
+  if (typeof scannedFiles !== 'number' || scannedFiles <= 0) return;
+  const files: string[] = [];
+  for (const entry of skipped) {
+    if (typeof entry?.file !== 'string' || typeof entry?.reason !== 'string') return;
+    const reason = entry.reason.trim();
+    const parserFailure =
+      pillar === 'maint'
+        ? /^\d+:\d+\s+\S|^The file exceeds the \w+ parser size limit\.$|^Could not verify this file with the \w+ parser\.$/.test(
+            reason,
+          )
+        : /\(\d+,\d+\)\s+\S/.test(reason);
+    if (!parserFailure) return;
+    files.push(entry.file);
+  }
+  return files;
 }
 
 export function parseScan(
@@ -78,18 +101,20 @@ export function parseScan(
   status: number | null = 0,
   combined = false,
 ): ParsedScan | null {
-  const scan: Record<string, { findings?: ScoredFinding[]; skippedFiles?: unknown } | undefined> | null = text.trim()
-    ? JSON.parse(text)
-    : null;
+  const scan: Record<
+    string,
+    { findings?: ScoredFinding[]; skippedFiles?: unknown; scannedFiles?: unknown } | undefined
+  > | null = text.trim() ? JSON.parse(text) : null;
   const report: {
-    _coverage?: Record<string, { status?: unknown } | undefined>;
+    _coverage?: Record<string, { status?: unknown; exitCode?: unknown } | undefined>;
     _corpusIncompleteReason?: unknown;
   } | null = scan;
   const section = scan?.[PILLARS[pillar]];
-  if (!section?.findings) return null;
+  if (!Array.isArray(section?.findings)) return null;
   const skipped = section.skippedFiles;
   const skippedFiles = Array.isArray(skipped) ? skipped.length : typeof skipped === 'number' ? skipped : 0;
-  const pillarStatus = report?._coverage?.[PILLARS[pillar]]?.status;
+  const coverage = report?._coverage?.[PILLARS[pillar]];
+  const skippedFilesCoverage = coverage?.status === 'incomplete' && coverage.exitCode === incompleteExitCode;
   const savedExit = report?._corpusIncompleteReason;
   const savedExitReason =
     savedExit === undefined
@@ -97,12 +122,22 @@ export function parseScan(
       : typeof savedExit === 'string' && savedExit.trim()
         ? savedExit
         : 'incomplete scan (invalid saved exit evidence)';
+  const exitReason = incompleteExitReason(status, combined);
+  const unparsedFiles = unparsedSourceFiles(pillar, skipped, section.scannedFiles);
+  const recoverable =
+    unparsedFiles &&
+    (!coverage || skippedFilesCoverage) &&
+    (!exitReason || (skippedFilesCoverage && exitReason === skippedFilesExitReason)) &&
+    (!savedExitReason || (skippedFilesCoverage && savedExitReason === skippedFilesExitReason));
+  if (recoverable) return { findings: section.findings, skippedFiles, unparsedFiles };
+
+  const fileNote =
+    skippedFiles > 0 ? `incomplete scan (${skippedFiles} skipped file${skippedFiles === 1 ? '' : 's'})` : undefined;
   const incompleteReason =
-    skippedFiles > 0
-      ? `incomplete scan (${skippedFiles} skipped file${skippedFiles === 1 ? '' : 's'})`
-      : pillarStatus === 'incomplete'
-        ? 'incomplete scan (coverage marked incomplete)'
-        : (incompleteExitReason(status, combined) ?? savedExitReason);
+    (exitReason !== skippedFilesExitReason ? exitReason : undefined) ??
+    (savedExitReason !== skippedFilesExitReason ? savedExitReason : undefined) ??
+    fileNote ??
+    (coverage ? 'incomplete scan (coverage marked incomplete)' : (exitReason ?? savedExitReason));
   return { findings: section.findings, skippedFiles, incompleteReason };
 }
 
