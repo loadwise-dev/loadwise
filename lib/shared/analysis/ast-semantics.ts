@@ -642,6 +642,7 @@ export {
   immediateInvocation,
   importedMember,
   isEffectivelySet,
+  isImmutableVariable,
   isPrimitiveGetter,
   isUnshadowedGlobal,
   literalKey,

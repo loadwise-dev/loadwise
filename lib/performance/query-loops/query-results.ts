@@ -1,17 +1,27 @@
 import { ts } from '../engine/compiler.js';
-import { constInitializer, outermostExpression as outsideWrappers } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  isImmutableVariable,
+  outermostExpression as outsideWrappers,
+  symbolOf,
+} from '../../shared/analysis/ast-semantics.js';
 import { isStandardArrayCall, standardInterface } from '../collections/repeated.js';
 import type {
   AwaitExpression,
   CallExpression,
   ElementAccessExpression,
   Expression,
+  Identifier,
   MemberName,
+  Node,
   PropertyAccessExpression,
+  SourceFile,
+  Statement,
 } from 'typescript';
-import type { CheckerAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
 const promiseConsumers = new Set(['all', 'allSettled', 'any', 'race']);
+const canonicalArrayIndex = /^(?:0|[1-9]\d*)$/;
 
 /**
  * The `receiver.method` name of a chained call that filters or sorts a query result, the field it
@@ -211,30 +221,185 @@ function equalityFilter(call: CallExpression): { field: string; value: string | 
   }
 }
 
+function positiveSafeInteger(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function hasUseStrictDirective(statements: readonly Statement[]): boolean {
+  for (const statement of statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) return false;
+    if (statement.expression.text === 'use strict') return true;
+  }
+  return false;
+}
+
+// Strict-mode functions leave `arguments` unmapped, so writes to `arguments[i]` cannot mutate parameters.
+function isStrictScope(scope: Node): boolean {
+  const sourceFile = scope.getSourceFile();
+  if (ts.isExternalModule(sourceFile) || /\.m[jt]s$/i.test(sourceFile.fileName)) return true;
+  if (hasUseStrictDirective(sourceFile.statements)) return true;
+  let current: Node | undefined = scope;
+  while (current) {
+    if (ts.isClassLike(current)) return true;
+    if (
+      ts.isFunctionLike(current) &&
+      'body' in current &&
+      current.body &&
+      ts.isBlock(current.body) &&
+      hasUseStrictDirective(current.body.statements)
+    ) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
+function mappedParameterIndex(binding: Node, scope: Node): number | undefined {
+  if (!ts.isParameter(binding) || !ts.isFunctionLike(scope) || ts.isArrowFunction(scope)) return;
+  if (isStrictScope(scope)) return;
+  const simple = scope.parameters.every(
+    (parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer && !parameter.dotDotDotToken,
+  );
+  if (!simple) return;
+  // A `this` parameter is erased from the emitted function, so it takes no runtime argument slot.
+  let index = 0;
+  for (const parameter of scope.parameters) {
+    if (parameter === binding) return index;
+    if (!(ts.isIdentifier(parameter.name) && parameter.name.text === 'this')) index += 1;
+  }
+}
+
+// The function's own `arguments` object, rather than a shadowing binding or a member name.
+function isOwnArguments(target: Node, sourceFile: SourceFile, checker: CheckerAdapter): target is Identifier {
+  return (
+    ts.isIdentifier(target) &&
+    target.text === 'arguments' &&
+    !(ts.isPropertyAccessExpression(target.parent) && target.parent.name === target) &&
+    !symbolOf(target, checker)?.declarations?.some((decl) => decl.getSourceFile() === sourceFile)
+  );
+}
+
+function isMappedArgumentsWrite(
+  node: Node,
+  paramIndex: number,
+  sourceFile: SourceFile,
+  checker: CheckerAdapter,
+): boolean {
+  if (!ts.isElementAccessExpression(node)) return false;
+  if (!isOwnArguments(ts.skipOuterExpressions(node.expression), sourceFile, checker)) return false;
+  if (!ts.isAssignmentTarget(outsideWrappers(node))) return false;
+  const index = node.argumentExpression && ts.skipOuterExpressions(node.argumentExpression);
+  if (index && ts.isNumericLiteral(index)) return Number(index.text) === paramIndex;
+  if (index && ts.isStringLiteralLike(index)) {
+    return canonicalArrayIndex.test(index.text) && Number(index.text) === paramIndex;
+  }
+  return true;
+}
+
+function isDirectEval(node: Node, sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = ts.skipOuterExpressions(node.expression);
+  return (
+    ts.isIdentifier(callee) &&
+    callee.text === 'eval' &&
+    !symbolOf(callee, checker)?.declarations?.some((decl) => decl.getSourceFile() === sourceFile)
+  );
+}
+
+// An `arguments` object used anywhere else can be aliased and written after the limit check, which
+// the direct index scan above cannot see.
+function escapesArguments(node: Node, sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  if (!isOwnArguments(node, sourceFile, checker)) return false;
+  const use = outsideWrappers(node);
+  const parent = use.parent;
+  return !(
+    (ts.isElementAccessExpression(parent) && parent.expression === use) ||
+    (ts.isPropertyAccessExpression(parent) && parent.expression === use && parent.name.text === 'length')
+  );
+}
+
+function hasAssignment(
+  scope: Node,
+  symbol: SymbolAdapter,
+  name: string,
+  checker: CheckerAdapter,
+  paramIndex?: number,
+): boolean {
+  let assigned = false;
+  const sourceFile = scope.getSourceFile();
+  function visit(node: Node, inOwnArgumentsScope: boolean): void {
+    if (assigned) return;
+    if (isDirectEval(node, sourceFile, checker)) {
+      assigned = true;
+      return;
+    }
+    if (
+      ts.isIdentifier(node) &&
+      node.text === name &&
+      symbolOf(node, checker) === symbol &&
+      ts.isAssignmentTarget(outsideWrappers(node))
+    ) {
+      assigned = true;
+      return;
+    }
+    if (
+      inOwnArgumentsScope &&
+      paramIndex !== undefined &&
+      (isMappedArgumentsWrite(node, paramIndex, sourceFile, checker) || escapesArguments(node, sourceFile, checker))
+    ) {
+      assigned = true;
+      return;
+    }
+    const childArgumentsScope = inOwnArgumentsScope && (!ts.isFunctionLike(node) || ts.isArrowFunction(node));
+    ts.forEachChild(node, (child) => visit(child, childArgumentsScope));
+  }
+  ts.forEachChild(scope, (child) => visit(child, true));
+  return assigned;
+}
+
+// A narrowed mutable binding can be changed by a closure while an async query awaits.
+function isImmutableBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const declarations = symbol?.declarations;
+  if (!symbol || !declarations || declarations.length !== 1) return false;
+  let binding: Node = declarations[0];
+  while (
+    ts.isBindingElement(binding) &&
+    (ts.isObjectBindingPattern(binding.parent) || ts.isArrayBindingPattern(binding.parent))
+  ) {
+    binding = binding.parent.parent;
+  }
+  if (ts.isVariableDeclaration(binding) && isImmutableVariable(binding)) return true;
+  if (
+    (!ts.isVariableDeclaration(binding) && !ts.isParameter(binding)) ||
+    binding.getSourceFile() !== identifier.getSourceFile()
+  )
+    return false;
+  const flags = ts.getCombinedModifierFlags(binding);
+  const sourceFile = binding.getSourceFile();
+  // A module keeps its top-level bindings file-local, so scanning its file covers every write. A
+  // script shares its globals with the other scripts in the program, and those writes are not here.
+  const fileLocal = ts.isExternalModule(sourceFile) && !(flags & (ts.ModifierFlags.Export | ts.ModifierFlags.Ambient));
+  const scope = ts.findAncestor(binding, ts.isFunctionLike) ?? (fileLocal ? sourceFile : undefined);
+  return Boolean(
+    scope && !hasAssignment(scope, symbol, identifier.text, checker, mappedParameterIndex(binding, scope)),
+  );
+}
+
 function isPositiveIntegerLiteral(node: Expression): boolean {
-  return ts.isNumericLiteral(node) && Number.isSafeInteger(Number(node.text)) && Number(node.text) > 0;
+  return ts.isNumericLiteral(node) && positiveSafeInteger(Number(node.text));
 }
 
 function positiveLimit(bound: Expression, checker?: CheckerAdapter): boolean {
   const value = ts.skipOuterExpressions(bound);
   if (isPositiveIntegerLiteral(value)) return true;
-  if (!checker) return false;
-  if (ts.isIdentifier(value)) {
-    const initialized = constInitializer(value, checker);
-    if (initialized && isPositiveIntegerLiteral(initialized)) return true;
-  }
+  if (!checker || !ts.isIdentifier(value) || !isImmutableBinding(value, checker)) return false;
+  const initialized = constInitializer(value, checker);
+  if (initialized && isPositiveIntegerLiteral(initialized)) return true;
   const type = checker.getTypeAtLocation(value);
   const members = type.isUnion() ? (type.types ?? [type]) : [type];
-  return (
-    members.length > 0 &&
-    members.every(
-      (member) =>
-        member.isNumberLiteral() &&
-        typeof member.value === 'number' &&
-        Number.isSafeInteger(member.value) &&
-        member.value > 0,
-    )
-  );
+  return members.length > 0 && members.every((member) => member.isNumberLiteral() && positiveSafeInteger(member.value));
 }
 
 interface SortedField {

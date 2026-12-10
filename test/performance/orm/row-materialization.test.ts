@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lint } from '../helpers.js';
+import ts from 'typescript';
+import { analyzeFile } from '../../../lib/performance/analyze.js';
+import { lint, withProgram } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
 import { assertLinearTime } from '../../shared/linear-time.js';
 
@@ -1002,3 +1004,212 @@ test('row filters require the same literal equality before suppressing filter ad
       const trailingMatchesAll = (await knex('scores').where('status', 'active').orWhere('status', 'pending').where('status', 'active')).filter((row) => row.status === 'active');
     }`);
 });
+
+test('ORM top-k recognizes a variable whose possible limits are positive safe integers', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const rows: Repository<{ score: number }>;
+    declare function schedule(callback: () => void): void;
+    const defaultLimit = 3;
+    export async function reads(
+      limit: 2 | 5,
+      maybeZero: 0 | 4,
+      unvalidated: number,
+      mutated: number,
+      opts: { limit: number },
+    ) {
+      const defaultTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, defaultLimit); // top-k
+      const valid = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+      const possiblyEmpty = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, maybeZero);
+      const unchecked = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, unvalidated);
+      schedule(() => {
+        mutated = -1;
+      });
+      if (mutated === 4 && opts.limit === 4) {
+        const mutatedTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, mutated);
+        const propTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, opts.limit);
+      }
+      if (unvalidated !== 4 && unvalidated !== 8) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, unvalidated); // top-k
+    }`);
+});
+
+test(
+  'ORM top-k rejects limits mutated through mapped arguments in sloppy mode',
+  { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' && 'the native fixture compiles every file as a module' },
+  () => {
+    const options = {
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      moduleDetection: ts.ModuleDetectionKind.Auto,
+    };
+    const topKLines = (source: string): number[] =>
+      withProgram(
+        source,
+        { 'node_modules/typeorm/index.d.ts': 'export class Repository<T> { find(options?: object): Promise<T[]>; }' },
+        (program, sourceFile) => analyzeFile(program, sourceFile),
+        options,
+      )
+        .filter((finding) => finding.ruleId === 'orm-top-k-materialization')
+        .flatMap((finding) => (finding.line === undefined ? [] : [finding.line]));
+
+    const sloppyMapped = `declare const rows: import('typeorm').Repository<{ score: number }>;
+declare function schedule(callback: () => void): void;
+async function mappedWrite(limit: number) {
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function canonicalStringWrite(limit: number) {
+  schedule(() => {
+    arguments['0'] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function nonCanonicalStringWrite(limit: number) {
+  schedule(() => {
+    arguments['00'] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 22
+}
+async function otherIndex(limit: number, other: number) {
+  schedule(() => {
+    arguments[1] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 29
+}
+async function nestedFunctionArguments(limit: number) {
+  schedule(function () {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 36
+}
+async function erasedThis(this: object, limit: number) {
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function erasedThisOtherSlot(this: object, limit: number, other: number) {
+  schedule(() => {
+    arguments[1] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 50
+}
+async function argumentsAlias(limit: number) {
+  const args = arguments;
+  schedule(() => {
+    args[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+async function argumentsLength(limit: number) {
+  if (arguments.length > 2) return;
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 63
+}
+async function strictDirectiveFunction(limit: number) {
+  'use strict';
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // line 71
+}
+[mappedWrite, canonicalStringWrite, nonCanonicalStringWrite, otherIndex, nestedFunctionArguments, erasedThis, erasedThisOtherSlot, argumentsAlias, argumentsLength, strictDirectiveFunction];`;
+    assert.deepEqual(topKLines(sloppyMapped), [22, 29, 36, 50, 63, 71]);
+
+    const strictScript = `'use strict';
+declare const rows: import('typeorm').Repository<{ score: number }>;
+declare function schedule(callback: () => void): void;
+async function strictFileFunction(limit: number) {
+  schedule(() => {
+    arguments[0] = -1;
+  });
+  if (limit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+}
+strictFileFunction;`;
+    assert.deepEqual(topKLines(strictScript), [9]);
+  },
+);
+
+test('ORM top-k allows unmapped arguments writes in modules and rejects direct eval in scope', () => {
+  assertRowFindings(`import type { Repository } from 'typeorm';
+    declare const rows: Repository<{ score: number }>;
+    declare function schedule(callback: () => void): void;
+    export async function moduleArgumentsWrite(limit: number) {
+      schedule(() => {
+        arguments[0] = -1;
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }
+    export async function directEvalWrite(limit: number) {
+      schedule(() => {
+        eval('limit = -1');
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit);
+    }
+    export async function indirectEval(limit: number) {
+      schedule(() => {
+        (0, eval)('limit = -1');
+      });
+      if (limit !== 4) return;
+      return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, limit); // top-k
+    }`);
+});
+
+test(
+  'ORM top-k leaves mutable script globals alone while const and function-local limits stay eligible',
+  { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' && 'the native fixture compiles every file as a module' },
+  () => {
+    const options = {
+      module: ts.ModuleKind.CommonJS,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      moduleDetection: ts.ModuleDetectionKind.Auto,
+    };
+    const topKLines = (source: string): number[] =>
+      withProgram(
+        source,
+        { 'node_modules/typeorm/index.d.ts': 'export class Repository<T> { find(options?: object): Promise<T[]>; }' },
+        (program, sourceFile) => analyzeFile(program, sourceFile),
+        options,
+      )
+        .filter((finding) => finding.ruleId === 'orm-top-k-materialization')
+        .flatMap((finding) => (finding.line === undefined ? [] : [finding.line]));
+    // A script's top-level mutable binding is a global that another script can assign while the
+    // query awaits, which a scan of the declaring file alone cannot see.
+    const script = `declare const rows: import('typeorm').Repository<{ score: number }>;
+let scriptLimit = 4;
+const scriptDefault = 3;
+async function scriptReads() {
+  if (scriptLimit !== 4) return;
+  const globalTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, scriptLimit);
+  const constTop = (await rows.find()).sort((left, right) => right.score - left.score).slice(0, scriptDefault);
+  let localLimit = 4;
+  if (localLimit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, localLimit);
+}
+scriptReads;`;
+    assert.deepEqual(topKLines(script), [7, 10]);
+    // A module's top-level binding cannot be written from another file, so it stays eligible.
+    const module = `import type { Repository } from 'typeorm';
+declare const rows: Repository<{ score: number }>;
+let moduleLimit = 4;
+export async function moduleReads() {
+  if (moduleLimit !== 4) return;
+  return (await rows.find()).sort((left, right) => right.score - left.score).slice(0, moduleLimit);
+}`;
+    assert.deepEqual(topKLines(module), [6]);
+  },
+);
