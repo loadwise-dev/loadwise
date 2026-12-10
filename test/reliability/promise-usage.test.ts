@@ -574,6 +574,10 @@ test('a fallback timer must register, settle, and survive failure before it make
       clearTimeout(timer);
       resolve();
     });
+    new Promise<void>(async (resolve, reject, input = JSON.parse(raw)) => {
+      setTimeout(() => resolve(), 100);
+      await work();
+    });
   `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
 
   assert.deepEqual(
@@ -586,6 +590,7 @@ test('a fallback timer must register, settle, and survive failure before it make
       [22, false],
       [27, false],
       [33, true],
+      [39, false],
     ],
   );
 });

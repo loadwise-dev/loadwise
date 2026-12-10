@@ -496,22 +496,25 @@ function forwardsEveryFailure(body: Node, scan: FailureScan): boolean {
   return true;
 }
 
+function executorParametersAreSafe(executor: ExecutorFunction, checker: CheckerAdapter): boolean {
+  const constructorArgumentCount = 2;
+  // Promise supplies resolve and reject. Destructuring can fail before the body begins, and later defaults do run.
+  return executor.parameters.every(
+    (parameter, index) =>
+      ts.isIdentifier(parameter.name) &&
+      (index < constructorArgumentCount ||
+        parameter.initializer === undefined ||
+        primitiveValue(parameter.initializer, checker)),
+  );
+}
+
 function executorForwardsEveryFailure(executor: ExecutorFunction, scan: FailureScan): boolean {
   const body = executor.body;
   if (!body) return true;
-  const constructorArgumentCount = 2;
-  // Promise supplies resolve and reject. Destructuring can fail before the body begins, and later defaults do run.
-  if (
-    executor.parameters.some(
-      (parameter, index) =>
-        !ts.isIdentifier(parameter.name) ||
-        (index >= constructorArgumentCount &&
-          parameter.initializer !== undefined &&
-          !primitiveValue(parameter.initializer, scan.checker)),
-    )
-  )
-    return false;
-  return ts.isBlock(body) ? forwardsEveryFailure(body, scan) : settlesSafely(body, scan);
+  return (
+    executorParametersAreSafe(executor, scan.checker) &&
+    (ts.isBlock(body) ? forwardsEveryFailure(body, scan) : settlesSafely(body, scan))
+  );
 }
 
 function safeTimerDelay(expression: Expression | undefined, checker: CheckerAdapter): boolean {
@@ -586,7 +589,7 @@ function timerSurvivesFailure(name: Node, statements: readonly Statement[], scan
 // fail before it is armed, and a statement on a rejection path cannot cancel it without settling.
 function armsSettlingTimer(executor: ExecutorFunction, scan: FailureScan): boolean {
   const body = executor.body;
-  if (!body || !ts.isBlock(body)) return false;
+  if (!body || !ts.isBlock(body) || !executorParametersAreSafe(executor, scan.checker)) return false;
   const statements = body.statements.filter((statement) => !ts.isEmptyStatement(statement));
   const [first, ...remaining] = statements;
   if (!first) return false;
