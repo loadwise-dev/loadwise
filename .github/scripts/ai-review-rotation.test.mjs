@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import {
   REVIEWERS,
+  REREVIEW_LABEL,
   createClient,
   enabledReviewers,
   evaluateReviewer,
@@ -403,6 +404,7 @@ function simulate({
   author = { login: 'author', type: 'User' },
   failingDeletes = false,
   failingMinimize = false,
+  initialLabels = [],
 }) {
   let clock = START;
   let pullCalls = 0;
@@ -411,7 +413,7 @@ function simulate({
   // Every write with the PR head at that moment, to prove a superseded run writes nothing.
   const writes = [];
   const record = (kind) => writes.push({ kind, head: headAt(clock, pullCalls) });
-  const labels = new Set();
+  const labels = new Set(initialLabels);
   const comments = [...existing];
   const deleted = [];
   const minimized = [];
@@ -465,6 +467,7 @@ function simulate({
         draft: false,
         user: author,
         head: { sha: headAt(clock, pullCalls) },
+        labels: [...labels].map((name) => ({ name })),
         created_at: isoAfter(pullCreatedAtMs),
       };
     },
@@ -1095,7 +1098,7 @@ test('(a) the first push of a pull request gets a review keyed by its head commi
   assert.match(world.comments.at(-1).body, /AI review of commit aaaaaaa: reviewed by Qodo/);
 });
 
-test('(b) a push after a completed review gets a new review of the new commit', async () => {
+test('(b) a follow-up push after a completed review skips without asking a reviewer or sleeping', async () => {
   const reviewed = {
     sha: SHA,
     startedAt: isoAfter(-30 * 60_000),
@@ -1107,6 +1110,32 @@ test('(b) a push after a completed review gets a new review of the new commit', 
     prNumber: 1201,
     behaviours: { qodo: succeeds('qodo') },
     headAt: () => NEXT_SHA,
+    existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
+  });
+  const state = await world.run({ headSha: NEXT_SHA });
+  assert.equal(state.status, 'already-reviewed');
+  assert.equal(state.sha, NEXT_SHA);
+  assert.equal(state.reviewedSha, SHA);
+  assert.equal(state.reviewedBy, 'qodo');
+  assert.equal(exitCodeFor(state), 0);
+  assert.match(statusLine(state), /skipping follow-up commit bbbbbbb/i);
+  assert.deepEqual(world.requested, []);
+  assert.deepEqual(world.writes, []);
+});
+
+test('(b) a push after a completed review with the ai-review label removes the label and gets a new review', async () => {
+  const reviewed = {
+    sha: SHA,
+    startedAt: isoAfter(-30 * 60_000),
+    status: 'reviewed',
+    reviewedBy: 'qodo',
+    attempts: [{ id: 'qodo', since: isoAfter(-30 * 60_000), outcome: 'success', triggered: true }],
+  };
+  const world = simulate({
+    prNumber: 1201,
+    behaviours: { qodo: succeeds('qodo') },
+    headAt: () => NEXT_SHA,
+    initialLabels: [REREVIEW_LABEL],
     existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
     // A late review of the earlier commit must not count for the new one.
     extraReviews: [
@@ -1122,6 +1151,7 @@ test('(b) a push after a completed review gets a new review of the new commit', 
   const state = await world.run({ headSha: NEXT_SHA });
   assert.equal(state.sha, NEXT_SHA);
   assert.equal(state.reviewedBy, 'qodo');
+  assert.equal(world.labels.has(REREVIEW_LABEL), false);
   assert.deepEqual(
     world.requested.map((request) => request.id),
     ['qodo'],
@@ -1253,6 +1283,7 @@ test('reviewers that failed or timed out on the previous commit are asked last',
     prNumber: 1201,
     behaviours: { sourcery: rateLimited('sourcery'), coderabbit: rateLimited('coderabbit'), qodo: succeeds('qodo') },
     headAt: () => NEXT_SHA,
+    initialLabels: [REREVIEW_LABEL],
     existing: [{ id: 7, body: renderState(previous), user: { login: 'github-actions[bot]' } }],
   });
   const state = await world.run({ headSha: NEXT_SHA });

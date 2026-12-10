@@ -53,29 +53,20 @@ function workflowJob(source, name) {
   return lines.slice(start, end < 0 ? undefined : end).join('\n');
 }
 
-test('tag release retains full checks and waits for every test shard before staging', () => {
+test('tag release retains release verification and gates on main CI instead of repeating test shards', () => {
   const { jobs } = parse(workflow);
-  const suites = jobs.test;
-  assert.equal(suites.if, "github.event_name == 'push'");
-  assert.equal(suites['runs-on'], 'ubuntu-latest');
-  assert.equal(suites.steps.find((step) => step.uses?.startsWith('actions/setup-node@'))?.with['node-version'], 24);
-  assert.equal(suites.strategy['fail-fast'], false);
-  assert.deepEqual(suites.strategy.matrix.shard, [1, 2, 3, 4]);
+  assert.equal(jobs.test, undefined);
+  assert.equal(jobs['main-ci-green'].if, "github.event_name == 'push'");
   assert.equal(jobs.verify.if, "github.event_name == 'push'");
-  for (const [job, commands] of [
-    [suites, ['npm ci', 'npm run build', 'node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/4']],
-    [jobs.verify, ['npm ci', 'npm run format:check', 'npm run lint', 'npm run build', 'npm run bench:recall']],
-  ]) {
-    assert.equal(job['continue-on-error'], undefined);
-    for (const command of commands) {
-      const step = job.steps.find((candidate) => candidate.run === command);
-      assert.ok(step, `Missing release command: ${command}`);
-      assert.equal(step.if, undefined, `Conditional release command: ${command}`);
-      assert.equal(step['continue-on-error'], undefined, `Optional release command: ${command}`);
-    }
+  assert.equal(jobs.verify['continue-on-error'], undefined);
+  for (const command of ['npm ci', 'npm run format:check', 'npm run lint', 'npm run build', 'npm run bench:recall']) {
+    const step = jobs.verify.steps.find((candidate) => candidate.run === command);
+    assert.ok(step, `Missing release command: ${command}`);
+    assert.equal(step.if, undefined, `Conditional release command: ${command}`);
+    assert.equal(step['continue-on-error'], undefined, `Optional release command: ${command}`);
   }
   assert.ok(jobs.verify.steps.every((step) => !['npm run check', 'npm test'].includes(step.run)));
-  assert.deepEqual(jobs.release.needs, ['pack-smoke', 'editor-package', 'verify', 'test', 'main-ci-green']);
+  assert.deepEqual(jobs.release.needs, ['pack-smoke', 'editor-package', 'verify', 'main-ci-green']);
 });
 
 test('manual release resumption requires the exact default branch before verifying the original run', () => {
@@ -209,7 +200,7 @@ test('tag pushes require exact registry bytes before GitHub release finalization
 test('map preparation stays outside npm staging and resumes only from the original tag run', () => {
   const maps = workflowJob(workflow, 'sentry-maps');
   assert.match(maps, /if: github\.event_name == 'push'/);
-  assert.match(maps, /needs: \[verify, test\]/);
+  assert.match(maps, /needs: \[verify\]/);
   assert.match(maps, /permissions:\n      contents: read/);
   assert.match(maps, /persist-credentials: false/);
   assert.match(maps, /npm run build:sentry/);

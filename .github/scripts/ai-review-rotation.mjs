@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
+export const REREVIEW_LABEL = 'ai-review';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
 const GITHUB_READ_TIMEOUT_MS = 20_000;
@@ -256,6 +257,10 @@ export function statusLine(state, reviewers = REVIEWERS) {
   const commit = `commit ${String(state.sha).slice(0, SHORT_SHA_LENGTH)}`;
   if (state.status === 'duplicate')
     return `AI review: ${commit} was already handled; this duplicate run posted nothing.`;
+  if (state.status === 'already-reviewed') {
+    const reviewedCommit = String(state.reviewedSha).slice(0, SHORT_SHA_LENGTH);
+    return `AI review: PR already reviewed at ${reviewedCommit} by ${nameOf(state.reviewedBy)}; skipping follow-up ${commit} (add the '${REREVIEW_LABEL}' label or mention a reviewer to re-review).`;
+  }
   if (state.status === 'superseded') {
     return `AI review: ${commit} is no longer the PR head; the run for the newer commit reviews it. Nothing posted.`;
   }
@@ -483,7 +488,7 @@ export async function runRotation({
   }
 
   async function rotate() {
-    await headPull();
+    const pull = await headPull();
     const comments = await client.listIssueComments(prNumber);
     const stateComment = comments.find(
       (comment) => comment.user?.login === GITHUB_ACTIONS_LOGIN && comment.body?.includes(MARKER_PREFIX),
@@ -499,6 +504,17 @@ export async function runRotation({
     if (stored?.sha === headSha && !staleRunning) {
       if (stored.status === 'running') return drive(stored, stateComment);
       if (!retry || stored.status === 'reviewed') return { status: 'duplicate', sha: headSha, handled: stored.status };
+    }
+    if (stored?.status === 'reviewed' && stored.sha !== headSha && !retry) {
+      const hasRereviewLabel = pull.labels?.some((label) => label.name === REREVIEW_LABEL);
+      if (!hasRereviewLabel) {
+        return { status: 'already-reviewed', sha: headSha, reviewedSha: stored.sha, reviewedBy: stored.reviewedBy };
+      }
+      try {
+        await triggerClient.removeLabel(prNumber, REREVIEW_LABEL);
+      } catch (error) {
+        log(`Removing the ${REREVIEW_LABEL} label failed: ${error.message}`);
+      }
     }
     if (!retry) {
       // A newer push during the wait makes headPull throw, so that push's run asks the reviewer instead.

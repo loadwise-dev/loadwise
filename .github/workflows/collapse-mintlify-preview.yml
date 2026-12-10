@@ -16,7 +16,7 @@ jobs:
       github.event.issue.pull_request &&
       github.event.comment.user.login == 'mintlify[bot]' &&
       contains(github.event.comment.body, 'mintlify-preview-comment')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Mark the preview comment outdated
@@ -24,6 +24,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMENT_NODE_ID: ${{ github.event.comment.node_id }}
         run: |
-          gh api graphql \
-            -f query='mutation($subjectId: ID!) { minimizeComment(input: { subjectId: $subjectId, classifier: OUTDATED }) { clientMutationId } }' \
-            -f subjectId="$COMMENT_NODE_ID"
+          node -e '
+            const query = "mutation($subjectId: ID!) { minimizeComment(input: { subjectId: $subjectId, classifier: OUTDATED }) { clientMutationId } }";
+            fetch("https://api.github.com/graphql", {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${process.env.GH_TOKEN}`,
+                "content-type": "application/json",
+                accept: "application/vnd.github+json",
+              },
+              body: JSON.stringify({ query, variables: { subjectId: process.env.COMMENT_NODE_ID } }),
+            })
+              .then(async (res) => {
+                const payload = await res.json();
+                if (!res.ok || payload.errors?.length) {
+                  console.error(JSON.stringify(payload));
+                  process.exit(1);
+                }
+              })
+              .catch((error) => {
+                console.error(error);
+                process.exit(1);
+              });
+          '
