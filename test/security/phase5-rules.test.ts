@@ -565,6 +565,10 @@ test('project middleware between the cookie parser and a mounted router keeps CS
     'export function delegatingGuard(req: any, res: any, next: any) { return verifyRequest(req) ? next() : res.sendStatus(403); }',
     'export function destructuredGuard({ path }: any, _res: any, next: any) { next(); }',
     "export function responseRequestGuard(_req: any, response: any, next: any) { return verifyRequest(response['req']) ? next() : response.sendStatus(403); }",
+    'export const readCredentials = (req: any, _res: any, next: any) => { req.token = req.headers.authorization ?? req.cookies[sessionName]; next(); };',
+    'const wrap = (handler: any) => (req: any, res: any, next: any) => Promise.resolve(handler(req, res, next)).catch(next);',
+    'export const wrappedPath = wrap((req: any, _res: any, next: any) => { if (!ready) throw new Error(req.path); next(); });',
+    'export const wrappedGuard = wrap((req: any, res: any, next: any) => req.body._csrf === req.cookies.csrf ? next() : res.sendStatus(403));',
     "export const optionalOrigin = (options: any) => (options.disabled ? (_req: any, _res: any, next: any) => next() : (req: any, res: any, next: any) => (req.get('origin') === process.env.APP_ORIGIN ? next() : res.sendStatus(403)));",
     'export const makeGuard = sameOrigin;',
     'function buildFactory(): any { return sameOrigin; }',
@@ -576,7 +580,7 @@ test('project middleware between the cookie parser and a mounted router keeps CS
       {
         'app.ts': [
           "import express from 'express'; import cookies from 'cookie-parser'; import rateLimit from 'express-rate-limit';",
-          "import mounted from './main.js'; import { requireSameOrigin, sameOrigin, sameOriginFactory, oauthScopeGuard, createLogger, delegatingGuard, destructuredGuard, responseRequestGuard, optionalOrigin, makeGuard, builtGuard } from './guards.js';",
+          "import mounted from './main.js'; import { requireSameOrigin, sameOrigin, sameOriginFactory, oauthScopeGuard, createLogger, delegatingGuard, destructuredGuard, responseRequestGuard, readCredentials, wrappedPath, wrappedGuard, optionalOrigin, makeGuard, builtGuard } from './guards.js';",
           'const app = express();',
           'const guard = sameOrigin();',
           'const limiter = rateLimit();',
@@ -605,7 +609,9 @@ test('project middleware between the cookie parser and a mounted router keeps CS
     'app.use(delegatingGuard);',
     'app.use(destructuredGuard);',
     'app.use(responseRequestGuard);',
+    'app.use(wrappedGuard);',
     'app.use([cookies(), delegatingGuard]);',
+    "app.use((req, res, next) => req.get('origin') === process.env.APP_ORIGIN ? next() : res.sendStatus(403));",
     // A returned conditional is not followed, so either branch may be the check.
     'app.use(optionalOrigin({ disabled: false }));',
     // A called alias resolves to the factory; a factory built at runtime cannot be read.
@@ -616,9 +622,12 @@ test('project middleware between the cookie parser and a mounted router keeps CS
   }
   for (const middleware of [
     'app.use(express.json());',
+    'app.use((req, res, next) => express.json({ verify: (parsed, _res, buffer) => { parsed.rawBody = buffer; } })(req, res, next));',
     'app.use(limiter);',
     "app.use('/other', requireSameOrigin);",
     'app.use(oauthScopeGuard);',
+    'app.use(readCredentials);',
+    'app.use(wrappedPath);',
     'app.use(createLogger());',
     "if (process.env.SERVE_APP) { const sendHtml = (_req: any, res: any) => res.send('<html>'); app.use('/admin/*', sendHtml); }",
   ]) {

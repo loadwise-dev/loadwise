@@ -1,6 +1,8 @@
 // Recognizes what middleware mounted ahead of a cookie-authenticated route does: package cookie, session and CSRF
 // middleware by import, and project middleware by what it reads from the request or what its factory returns.
 import { importedFrom } from './bindings.js';
+import { constantText, memberKeyText } from './constant-text.js';
+import { forwardedHandler } from './cookie-credentials.js';
 import { returnedRouter } from './express-router-factories.js';
 import { returnedValues } from './request-forgery/upload-client-names.js';
 import { constantDeclaration } from './request-forgery/shared.js';
@@ -16,6 +18,7 @@ import type {
   Identifier,
   Node,
   ObjectLiteralExpression,
+  ParameterDeclaration,
 } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 
@@ -155,53 +158,88 @@ const maxMiddlewareFollowDepth = 4;
 
 type MiddlewareFunction = FunctionDeclaration | ArrowFunction | FunctionExpression;
 
-// Request fields that route or identify a request but cannot show which site sent it.
-const nonOriginRequestFields = new Set([
-  'path',
-  'method',
-  'url',
-  'originalUrl',
-  'baseUrl',
-  'params',
-  'accountability',
-  'user',
-  'ip',
-]);
+const requestInputStores = new Set(['headers', 'body', 'query', 'cookies', 'signedCookies']);
+const originInputName = /^(?:origin|refer(?:er|rer)|sec-fetch-site|(?:x[-_])?_?[cx]srf(?:[-_]?token)?)$/i;
 
-// A handler can tell a cross-site request apart only through its headers, body, query or cookies, or by passing the
-// whole request on. One that reads only routing fields or derived identity, such as an OAuth scope gate, cannot.
-// A missing body or a destructured request parameter is not read, so it stays a possible check.
+const expressBodyParsers = new Set(['json', 'raw', 'text', 'urlencoded']);
+
+function feedsExpressBodyParser(request: Expression, context: SecurityRuleContext): boolean {
+  const call = request.parent;
+  if (!ts.isCallExpression(call) || call.arguments[0] !== request) return false;
+  const factory = unwrapExpression(call.expression);
+  if (!ts.isCallExpression(factory)) return false;
+  const binding = context.libraryCall(factory);
+  return binding?.module === 'express' && expressBodyParsers.has(binding.method ?? binding.exported ?? '');
+}
+
+function originInputRead(request: Expression, context: SecurityRuleContext): boolean {
+  const access = request.parent;
+  if (!(ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) || access.expression !== request)
+    return false;
+  const field = memberKeyText(access, context.checker);
+  if (!field) return false;
+  if (originInputName.test(field)) return true;
+  const consumer = access.parent;
+  if ((field === 'get' || field === 'header') && ts.isCallExpression(consumer) && consumer.expression === access)
+    return originInputName.test(constantText(consumer.arguments[0], context.checker) ?? '');
+  return requestInputStores.has(field) && originInputName.test(memberKeyText(consumer, context.checker) ?? '');
+}
+
+function requestExpression(
+  node: Identifier,
+  request: ParameterDeclaration,
+  response: ParameterDeclaration | undefined,
+  context: SecurityRuleContext,
+) {
+  const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
+  if (declaration === request) return node;
+  if (!response || declaration !== response) return;
+  const access = node.parent;
+  if (
+    (ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) &&
+    access.expression === node &&
+    memberKeyText(access, context.checker) === 'req'
+  )
+    return access;
+}
+
+function deniesRequest(call: Node, response: ParameterDeclaration | undefined, context: SecurityRuleContext): boolean {
+  if (!response || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return false;
+  const { expression: receiver, name } = call.expression;
+  if (name.text !== 'sendStatus' && name.text !== 'status') return false;
+  const [code] = call.arguments;
+  if (!code || !ts.isNumericLiteral(code)) return false;
+  return (
+    (code.text === '401' || code.text === '403') &&
+    context.checker.getSymbolAtLocation(receiver)?.valueDeclaration === response
+  );
+}
+
+// Authentication and decoration also read request data. Contextualize a proven cookie scope only when the
+// middleware reads verification input or delegates the request to a check that may reject it.
 function mayVerifyOrigin(handler: MiddlewareFunction, context: SecurityRuleContext): boolean {
   const request = handler.parameters[0];
   if (!handler.body || !request || !ts.isIdentifier(request.name)) return true;
   const response = handler.parameters[1];
   const requestName = request.name.text;
   const responseName = response && ts.isIdentifier(response.name) ? response.name.text : undefined;
-  let verifies = false;
+  let readsInput = false;
+  let delegates = false;
+  let rejects = false;
   walkNodes(handler.body, (node) => {
+    if (deniesRequest(node, response, context)) rejects = true;
     if (!ts.isIdentifier(node) || (node.text !== requestName && node.text !== responseName)) return;
-    const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
-    const access = node.parent;
-    const requestViaResponse =
-      response &&
-      declaration === response &&
-      ((ts.isPropertyAccessExpression(access) && access.expression === node && access.name.text === 'req') ||
-        (ts.isElementAccessExpression(access) &&
-          access.expression === node &&
-          ts.isStringLiteralLike(access.argumentExpression) &&
-          access.argumentExpression.text === 'req'));
-    if (declaration !== request && !requestViaResponse) return;
-    const requestValue = requestViaResponse ? access : node;
-    const parent = requestValue.parent;
-    if (ts.isPropertyAccessExpression(parent) && parent.name === requestValue) return;
-    verifies = !(
-      ts.isPropertyAccessExpression(parent) &&
-      parent.expression === requestValue &&
-      nonOriginRequestFields.has(parent.name.text)
-    );
-    return verifies;
+    const value = requestExpression(node, request, response, context);
+    if (!value) return;
+    if (originInputRead(value, context)) {
+      readsInput = true;
+      return true;
+    }
+    const parent = value.parent;
+    if (ts.isCallExpression(parent) && parent.arguments.includes(value) && !feedsExpressBodyParser(value, context))
+      delegates = true;
   });
-  return verifies;
+  return readsInput || (delegates && rejects);
 }
 
 // Packages whose middleware parses, logs, compresses or routes requests but never rejects a cross-site one.
@@ -253,6 +291,11 @@ function middlewareVerdict(argument: Expression, context: SecurityRuleContext, d
   const value = unwrapExpression(argument);
   const recognized = middlewareFactory(value, context);
   if (recognized) return recognized;
+  // Use the guarded callback when the wrapper demonstrably forwards the request to it.
+  if (ts.isCallExpression(value) && value.arguments.length === 1) {
+    const callback = forwardedHandler(value, context.checker);
+    if (callback) return functionVerdict(callback, false, context, depth);
+  }
   if (ts.isArrayLiteralExpression(value)) {
     const verdicts = [...reachableMiddleware(value.elements)].map((element) =>
       middlewareVerdict(element, context, depth),
@@ -293,21 +336,31 @@ function referenceVerdict(
   if (!declaration || !isProjectSource(declaration.getSourceFile())) return 'unknown';
   if (ts.isVariableDeclaration(declaration)) {
     if (!declaration.initializer) return 'unknown';
-    if (!(declaration.parent.flags & ts.NodeFlags.Const)) return 'custom';
-    const initializer = unwrapExpression(declaration.initializer);
-    if (!called) return middlewareVerdict(initializer, context, depth + 1);
-    if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
-      return functionVerdict(initializer, true, context, depth);
-    // `const makeGuard = sameOrigin;` calls the aliased factory.
-    if (ts.isIdentifier(initializer)) return referenceVerdict(initializer, true, context, depth + 1);
-    // A factory built at runtime, such as `const makeGuard = buildFactory();`, cannot be read, so it may verify.
-    return 'custom';
+    const verdict = variableMiddlewareVerdict(declaration.initializer, called, context, depth);
+    if (declaration.parent.flags & ts.NodeFlags.Const) return verdict;
+    // A mutable initializer is evidence of possible protection only when its value could verify requests.
+    return csrfVerdict(verdict) || verdict === 'custom' ? 'custom' : 'unknown';
   }
   if (!ts.isFunctionDeclaration(declaration)) return 'unknown';
   // A factory that returns a router mounts routes, which `mountedFactories` follows instead.
   const router = returnedRouter(declaration, context.checker);
   if (router && isRouterDeclaration(router, context)) return 'passive';
   return functionVerdict(declaration, called, context, depth);
+}
+
+function variableMiddlewareVerdict(
+  value: Expression,
+  called: boolean,
+  context: SecurityRuleContext,
+  depth: number,
+): MiddlewareVerdict {
+  const initializer = unwrapExpression(value);
+  if (!called) return middlewareVerdict(initializer, context, depth + 1);
+  if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
+    return functionVerdict(initializer, true, context, depth);
+  if (ts.isIdentifier(initializer)) return referenceVerdict(initializer, true, context, depth + 1);
+  // A factory built at runtime, such as `const makeGuard = buildFactory();`, cannot be read.
+  return 'custom';
 }
 
 // An inline handler without a `next` parameter cannot pass control to later middleware.

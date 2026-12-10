@@ -241,4 +241,10 @@ function guardsOnCookieIdentity(handlerArg: Expression | undefined, checker: Che
   return ['cookies', 'signedCookies'].includes(store.name.text) && credentialCookiePattern.test(name);
 }
 
-export { consumesCookieCredential, credentialCookiePattern, guardsOnCookieIdentity, sessionIdentityPattern };
+export {
+  consumesCookieCredential,
+  credentialCookiePattern,
+  forwardedHandler,
+  guardsOnCookieIdentity,
+  sessionIdentityPattern,
+};

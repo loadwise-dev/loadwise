@@ -407,25 +407,33 @@ function mountedMiddleware(call: CallExpression, method: string, router: Node, c
       ? [{ prefix: '/', kind: 'csrf' }]
       : [];
   }
-  if (method === 'register') {
-    const module = importedFrom(first, context.checker)?.module;
-    if (module === '@fastify/csrf-protection' || module === 'fastify-csrf')
-      return [{ prefix: '/', kind: 'csrf-plugin' }];
-    if (module !== '@fastify/session' && module !== '@fastify/cookie') return [];
-    if (module === '@fastify/session' && strictCookie(call.arguments[1], module))
-      return [{ prefix: '/', kind: 'strict' }];
-    return [{ prefix: '/', kind: 'cookie' }];
-  }
+  if (method === 'register') return registeredFastifyMiddleware(first, call.arguments[1], context);
+  return expressUseMounts(call.arguments, first, context);
+}
+
+function registeredFastifyMiddleware(
+  plugin: Expression,
+  options: Expression | undefined,
+  context: SecurityRuleContext,
+): Mount[] {
+  const module = importedFrom(plugin, context.checker)?.module;
+  if (module === '@fastify/csrf-protection' || module === 'fastify-csrf') return [{ prefix: '/', kind: 'csrf-plugin' }];
+  if (module !== '@fastify/session' && module !== '@fastify/cookie') return [];
+  const kind = module === '@fastify/session' && strictCookie(options, module) ? 'strict' : 'cookie';
+  return [{ prefix: '/', kind }];
+}
+
+function expressUseMounts(args: readonly Expression[], first: Expression, context: SecurityRuleContext): Mount[] {
   const firstValue = unwrapExpression(first);
   const scoped = ts.isStringLiteralLike(firstValue);
   const prefix = scoped ? firstValue.text.replace(/\/$/, '') || '/' : '/';
-  const middleware = [...reachableMiddleware(call.arguments.slice(scoped ? 1 : 0))];
+  const middleware = [...reachableMiddleware(args.slice(scoped ? 1 : 0))];
   const verdicts = middleware.map((argument) => middlewareVerdict(argument, context));
   const initial = verdicts[0];
   // Only a known handler distinguishes a pathless multi-argument mount from an unresolved scope.
   const pathUnknown =
     !scoped &&
-    call.arguments.length > 1 &&
+    args.length > 1 &&
     initial !== 'cookie' &&
     initial !== 'strict' &&
     !csrfVerdict(initial) &&
