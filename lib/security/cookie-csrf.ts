@@ -1,13 +1,16 @@
 import { consumesCookieCredential, guardsOnCookieIdentity } from './cookie-credentials.js';
 import {
+  coversMethod,
+  csrfVerdict,
   endsChain,
   importedRouter,
   middlewareKinds,
   middlewareVerdict,
   ownValue,
+  reachableMiddleware,
   strictCookie,
 } from './cookie-csrf-middleware.js';
-import type { MiddlewareKind } from './cookie-csrf-middleware.js';
+import type { CsrfCoverage, MiddlewareKind } from './cookie-csrf-middleware.js';
 import { mountedFactories, returnedRouter } from './express-router-factories.js';
 import { importedFrom } from './bindings.js';
 import { isTestSource } from './file-context.js';
@@ -68,6 +71,8 @@ interface Mount {
   kind: MiddlewareKind | 'csrf-plugin' | 'terminal' | 'custom';
   /** A route handler answers only its own path, not the paths below it. */
   exact?: boolean;
+  csrf?: CsrfCoverage;
+  unknownScope?: boolean;
 }
 
 interface ApplicationMiddleware {
@@ -105,6 +110,7 @@ function isOrderedMount(call: CallExpression, app: VariableDeclaration): boolean
 
 function recordRouteMount(
   call: CallExpression,
+  method: string,
   application: ApplicationMiddleware,
   isOrdered: boolean,
   context: SecurityRuleContext,
@@ -112,7 +118,7 @@ function recordRouteMount(
   // A route-level check can run before a mounted router's matching handler, so its order is unknown.
   application.unorderedProtection ||= call.arguments
     .slice(1)
-    .some((argument) => middlewareKinds(argument, context).some((kind) => kind !== 'cookie'));
+    .some((argument) => middlewareKinds(argument, context, method).some((kind) => kind !== 'cookie'));
   if (!call.arguments.slice(1).some(endsChain)) return;
   // A terminal handler answers its path before any router mounted after it. Its method is not compared, so a
   // different method keeps the contextual note instead of a default-level finding.
@@ -172,7 +178,7 @@ function registerMount(
   const { app, method } = found;
   const application = apps.get(app) ?? { middleware: [], unorderedProtection: false };
   apps.set(app, application);
-  if (method !== 'use') recordRouteMount(call, application, isOrderedMount(call, app), context);
+  if (method !== 'use') recordRouteMount(call, method, application, isOrderedMount(call, app), context);
   else recordUseMount(call, app, application, index, context);
 }
 
@@ -258,7 +264,7 @@ function factoryRouterProtected(
     let hasProtection = false;
     for (const arg of node.arguments.slice(1)) {
       if (
-        middlewareKinds(arg, context).some((kind) => kind !== 'cookie') ||
+        middlewareKinds(arg, context, method).some((kind) => kind !== 'cookie') ||
         (parameters.size > 0 && usesInjectedMiddleware(arg, parameters, context))
       ) {
         hasProtection = true;
@@ -314,7 +320,7 @@ function factoryCookieScope(childRouter: VariableDeclaration, context: SecurityR
           routes.has(method) &&
           node.arguments
             .slice(1)
-            .some((argument) => middlewareKinds(argument, context).some((kind) => kind !== 'cookie'))
+            .some((argument) => middlewareKinds(argument, context, method).some((kind) => kind !== 'cookie'))
         )
           protectedRouter = true;
         return;
@@ -341,7 +347,12 @@ function factoryCookieScope(childRouter: VariableDeclaration, context: SecurityR
   return routers.has(childRouter);
 }
 
-function parentCookieScope(router: VariableDeclaration, route: string, context: SecurityRuleContext): boolean {
+function parentCookieScope(
+  router: VariableDeclaration,
+  route: string,
+  method: string,
+  context: SecurityRuleContext,
+): boolean {
   if (!plainPath.test(route)) return false;
   const exported = router
     .getSourceFile()
@@ -362,6 +373,7 @@ function parentCookieScope(router: VariableDeclaration, route: string, context: 
     let cookie = false;
     for (let index = 0; index < preceding; index++) {
       const mount = application.middleware[index];
+      if (mount.csrf && !coversMethod(mount.csrf, method)) continue;
       if (mount.kind === 'cookie') cookie ||= matchesPrefix(fullPath, mount.prefix);
       else if (
         !plainPath.test(mount.prefix) ||
@@ -404,18 +416,31 @@ function mountedMiddleware(call: CallExpression, method: string, router: Node, c
       return [{ prefix: '/', kind: 'strict' }];
     return [{ prefix: '/', kind: 'cookie' }];
   }
-  const scoped = ts.isStringLiteralLike(first);
-  const prefix = scoped ? first.text.replace(/\/$/, '') || '/' : '/';
-  // A mount path that is not a string literal cannot be matched, so it adds no cookie scope.
-  const pathUnknown = !scoped && middlewareKinds(first, context).length === 0;
-  return call.arguments.slice(scoped ? 1 : 0).flatMap((argument): Mount[] => {
-    const kinds = middlewareKinds(argument, context);
-    if (!kinds.length) {
-      const verdict = middlewareVerdict(argument, context);
-      if (verdict === 'csrf' || verdict === 'custom') return [{ kind: verdict, prefix }];
+  const firstValue = unwrapExpression(first);
+  const scoped = ts.isStringLiteralLike(firstValue);
+  const prefix = scoped ? firstValue.text.replace(/\/$/, '') || '/' : '/';
+  const middleware = [...reachableMiddleware(call.arguments.slice(scoped ? 1 : 0))];
+  const verdicts = middleware.map((argument) => middlewareVerdict(argument, context));
+  const initial = verdicts[0];
+  // Only a known handler distinguishes a pathless multi-argument mount from an unresolved scope.
+  const pathUnknown =
+    !scoped &&
+    call.arguments.length > 1 &&
+    initial !== 'cookie' &&
+    initial !== 'strict' &&
+    !csrfVerdict(initial) &&
+    !(middleware[0] && context.checker.getTypeAtLocation(middleware[0]).getCallSignatures().length);
+  const mounts: Mount[] = [];
+  for (const verdict of verdicts) {
+    if (csrfVerdict(verdict)) {
+      mounts.push({ prefix, kind: pathUnknown ? 'custom' : 'csrf', csrf: verdict, unknownScope: pathUnknown });
+    } else if (verdict === 'custom') {
+      mounts.push({ prefix, kind: 'custom', unknownScope: pathUnknown });
+    } else if (!pathUnknown && (verdict === 'cookie' || verdict === 'strict')) {
+      mounts.push({ prefix, kind: verdict });
     }
-    return kinds.filter((kind) => kind === 'csrf' || !pathUnknown).map((kind) => ({ kind, prefix }));
-  });
+  }
+  return mounts;
 }
 
 function fastifyHook(call: CallExpression, router: Node, context: SecurityRuleContext) {
@@ -444,14 +469,15 @@ function checkRegistration(call: CallExpression, apps: Map<Node, Mount[]>, conte
   const path = call.arguments[0];
   if (!path || !ts.isStringLiteralLike(path)) return;
   const applicable = existing.filter(
-    ({ prefix }) => prefix === '/' || path.text === prefix || path.text.startsWith(prefix + '/'),
+    ({ prefix, csrf }) => (!csrf || coversMethod(csrf, method)) && matchesPrefix(path.text, prefix),
   );
   // Project middleware keeps a route contextual, as before cross-file mounts were followed, without
   // changing what the recognized middleware in the same file proves.
   const customMiddleware = applicable.some(({ kind }) => kind === 'custom');
+  const uncertainScope = applicable.some(({ unknownScope }) => unknownScope);
   const kinds = new Set(applicable.filter(({ kind }) => kind !== 'custom').map(({ kind }) => kind));
   for (const argument of call.arguments.slice(1)) {
-    for (const kind of middlewareKinds(argument, context)) kinds.add(kind);
+    for (const kind of middlewareKinds(argument, context, method)) kinds.add(kind);
     if (endsChain(argument)) break;
   }
   if (
@@ -469,8 +495,9 @@ function checkRegistration(call: CallExpression, apps: Map<Node, Mount[]>, conte
       'express-cookie-auth-missing-csrf',
       'This state-changing route can use an incoming cookie credential or session identity. Check for CSRF protection before the handler changes state.',
       // A router with no recognized mount may be protected by the app that mounts it.
-      kinds.size === 0 &&
-        (customMiddleware || !ts.isVariableDeclaration(app) || !parentCookieScope(app, path.text, context))
+      uncertainScope ||
+        (kinds.size === 0 &&
+          (customMiddleware || !ts.isVariableDeclaration(app) || !parentCookieScope(app, path.text, method, context)))
         ? 'A parent app, gateway or custom middleware may verify requests before this route.'
         : undefined,
     );

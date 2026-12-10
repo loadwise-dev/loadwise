@@ -14,6 +14,7 @@ import type {
   FunctionDeclaration,
   FunctionExpression,
   Identifier,
+  Node,
   ObjectLiteralExpression,
 } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
@@ -37,33 +38,66 @@ function strictCookie(options: Expression | undefined, sessionModule: string) {
 // csrf-csrf and csrf-sync return their protection middleware inside a destructured result.
 function destructuredProtection(identifier: Identifier, context: SecurityRuleContext) {
   const element = context.checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-  if (!element || !ts.isBindingElement(element)) return;
+  if (!element || !ts.isBindingElement(element) || element.dotDotDotToken) return;
   const declaration = element.parent.parent;
-  const factory = ts.isVariableDeclaration(declaration) && declaration.initializer;
+  const factory =
+    ts.isObjectBindingPattern(element.parent) &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.parent.flags & ts.NodeFlags.Const &&
+    declaration.initializer;
   if (!factory) return;
   const call = unwrapExpression(factory);
   if (!ts.isCallExpression(call)) return;
-  const module = context.libraryCall(call)?.module;
-  return module === 'csrf-csrf' || module === 'csrf-sync' ? 'csrf' : undefined;
+  const binding = context.libraryCall(call);
+  const method = binding?.method ?? binding?.exported;
+  const property = element.propertyName ?? element.name;
+  const key = ts.isIdentifier(property) || ts.isStringLiteralLike(property) ? property.text : undefined;
+  if (binding?.module === 'csrf-csrf' && method === 'doubleCsrf')
+    return key === 'doubleCsrfProtection' ? 'csrf' : 'passive';
+  if (binding?.module === 'csrf-sync' && method === 'csrfSync')
+    return key === 'csrfSynchronisedProtection' ? 'csrf' : 'passive';
 }
 
-// Middleware may be passed directly or inside array literals.
-function middlewareKinds(argument: Expression, context: SecurityRuleContext): MiddlewareKind[] {
-  const value = unwrapExpression(argument);
-  if (ts.isArrayLiteralExpression(value)) {
-    const kinds: MiddlewareKind[] = [];
-    for (const element of value.elements) {
-      kinds.push(...middlewareKinds(element, context));
-      if (endsChain(element)) break;
-    }
-    return kinds;
+// Middleware in nested arrays shares the same chain and stops at the first terminal handler.
+function* reachableMiddleware(argumentsList: readonly Expression[]): Iterable<Expression> {
+  for (const argument of argumentsList) {
+    const value = unwrapExpression(argument);
+    if (ts.isArrayLiteralExpression(value)) yield* reachableMiddleware(value.elements);
+    else yield value;
+    if (endsChain(value)) break;
   }
-  const kind = middlewareFactory(value, context);
-  return kind ? [kind] : [];
+}
+
+function middlewareKinds(argument: Expression, context: SecurityRuleContext, method?: string): MiddlewareKind[] {
+  const kinds: MiddlewareKind[] = [];
+  for (const value of reachableMiddleware([argument])) {
+    const verdict = middlewareFactory(value, context);
+    if (verdict === 'cookie' || verdict === 'strict') kinds.push(verdict);
+    if (csrfVerdict(verdict) && (!method || coversMethod(verdict, method))) kinds.push('csrf');
+  }
+  return kinds;
+}
+
+// csurf's default exclusions apply only to read methods. A supplied dynamic list may also exclude writes.
+function csurfVerdict(option: Expression | undefined): MiddlewareVerdict {
+  if (!option) return 'csrf';
+  const options = unwrapExpression(option);
+  if (!ts.isObjectLiteralExpression(options)) return 'custom';
+  const property = effectiveProperty(options, 'ignoreMethods', { guardSpreadGetters: true });
+  if (!property) return 'csrf';
+  if (property === 'unknown' || !ts.isPropertyAssignment(property)) return 'custom';
+  const ignored = unwrapExpression(property.initializer);
+  if (!ts.isArrayLiteralExpression(ignored)) return 'custom';
+  const excluded: string[] = [];
+  for (const method of ignored.elements) {
+    if (!ts.isStringLiteralLike(method)) return 'custom';
+    excluded.push(method.text.toLowerCase());
+  }
+  return { excludedMethods: excluded };
 }
 
 // Recognize middleware factories by import and follow a local immutable middleware alias once.
-function middlewareFactory(argument: Expression, context: SecurityRuleContext) {
+function middlewareFactory(argument: Expression, context: SecurityRuleContext): MiddlewareVerdict | undefined {
   let value = unwrapExpression(argument);
   if (ts.isIdentifier(value)) {
     const initializer = constantDeclaration(value, context.checker)?.initializer;
@@ -74,17 +108,36 @@ function middlewareFactory(argument: Expression, context: SecurityRuleContext) {
   const binding = context.libraryCall(value);
   const method = binding?.method ?? binding?.exported;
   if (!binding?.module) return;
-  if (
-    (binding.module === 'csurf' && ['default', '*'].includes(method ?? '')) ||
-    (binding.module === 'lusca' && method === 'csrf')
-  )
-    return 'csrf';
+  if (binding.module === 'csurf' && ['default', '*'].includes(method ?? '')) return csurfVerdict(value.arguments[0]);
+  if (binding.module === 'lusca' && method === 'csrf') return 'csrf';
   if (!cookies.has(binding.module) || !['*', 'default'].includes(method ?? '')) return;
   if (binding.module !== 'cookie-parser' && strictCookie(value.arguments[0], binding.module)) return 'strict';
   return 'cookie';
 }
 
 type MiddlewareKind = 'cookie' | 'csrf' | 'strict';
+
+type CsrfCoverage = 'csrf' | { excludedMethods: readonly string[] };
+
+function csrfVerdict(verdict: MiddlewareVerdict | undefined): verdict is CsrfCoverage {
+  return verdict === 'csrf' || typeof verdict === 'object';
+}
+
+function excludedMethods(verdict: CsrfCoverage): readonly string[] {
+  return verdict === 'csrf' ? [] : verdict.excludedMethods;
+}
+
+function coversMethod(verdict: CsrfCoverage, method: string): boolean {
+  return !excludedMethods(verdict).includes(method);
+}
+
+function isRouterDeclaration(declaration: Node, context: SecurityRuleContext): boolean {
+  const initializer = ts.isVariableDeclaration(declaration) && declaration.initializer;
+  const call = initializer && unwrapExpression(initializer);
+  if (!call || !ts.isCallExpression(call)) return false;
+  const binding = context.libraryCall(call);
+  return binding?.module === 'express' && ['default', '*', 'Router'].includes(binding.method ?? binding.exported ?? '');
+}
 
 function importedRouter(argument: Expression, context: SecurityRuleContext) {
   if (!ts.isIdentifier(argument)) return;
@@ -94,7 +147,7 @@ function importedRouter(argument: Expression, context: SecurityRuleContext) {
   const module = binding.parent.moduleSpecifier;
   if (!ts.isStringLiteralLike(module) || !module.text.startsWith('.')) return;
   const target = context.checker.getAliasedSymbol(symbol).valueDeclaration;
-  return target && ts.isVariableDeclaration(target) ? target : undefined;
+  return target && ts.isVariableDeclaration(target) && isRouterDeclaration(target, context) ? target : undefined;
 }
 
 // Bounds aliases and factories followed from a mounted middleware; a deeper chain counts as a possible check.
@@ -118,18 +171,32 @@ const nonOriginRequestFields = new Set([
 // A handler can tell a cross-site request apart only through its headers, body, query or cookies, or by passing the
 // whole request on. One that reads only routing fields or derived identity, such as an OAuth scope gate, cannot.
 // A missing body or a destructured request parameter is not read, so it stays a possible check.
-function mayVerifyOrigin(handler: MiddlewareFunction): boolean {
+function mayVerifyOrigin(handler: MiddlewareFunction, context: SecurityRuleContext): boolean {
   const request = handler.parameters[0];
   if (!handler.body || !request || !ts.isIdentifier(request.name)) return true;
+  const response = handler.parameters[1];
   const requestName = request.name.text;
+  const responseName = response && ts.isIdentifier(response.name) ? response.name.text : undefined;
   let verifies = false;
   walkNodes(handler.body, (node) => {
-    if (!ts.isIdentifier(node) || node.text !== requestName) return;
-    const parent = node.parent;
-    if (ts.isPropertyAccessExpression(parent) && parent.name === node) return;
+    if (!ts.isIdentifier(node) || (node.text !== requestName && node.text !== responseName)) return;
+    const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
+    const access = node.parent;
+    const requestViaResponse =
+      response &&
+      declaration === response &&
+      ((ts.isPropertyAccessExpression(access) && access.expression === node && access.name.text === 'req') ||
+        (ts.isElementAccessExpression(access) &&
+          access.expression === node &&
+          ts.isStringLiteralLike(access.argumentExpression) &&
+          access.argumentExpression.text === 'req'));
+    if (declaration !== request && !requestViaResponse) return;
+    const requestValue = requestViaResponse ? access : node;
+    const parent = requestValue.parent;
+    if (ts.isPropertyAccessExpression(parent) && parent.name === requestValue) return;
     verifies = !(
       ts.isPropertyAccessExpression(parent) &&
-      parent.expression === node &&
+      parent.expression === requestValue &&
       nonOriginRequestFields.has(parent.name.text)
     );
     return verifies;
@@ -152,7 +219,7 @@ const nonVerifyingPackages = new Set([
  * What a mounted middleware is known to do. `custom` may verify requests, `passive` was read and cannot, and
  * `unknown` is package middleware or a shape that is not followed.
  */
-type MiddlewareVerdict = 'csrf' | 'custom' | 'passive' | 'unknown';
+type MiddlewareVerdict = CsrfCoverage | 'cookie' | 'strict' | 'custom' | 'passive' | 'unknown';
 
 // Every path of a factory has to return CSRF protection to count as one; one that may verify keeps it possible.
 function returnedVerdict(values: Expression[], context: SecurityRuleContext, depth: number): MiddlewareVerdict {
@@ -163,7 +230,7 @@ function returnedVerdict(values: Expression[], context: SecurityRuleContext, dep
     // A returned conditional, `.bind()`, binding element or other package call cannot be read, so it may verify.
     return verdict === 'unknown' ? 'custom' : verdict;
   });
-  if (verdicts.every((verdict) => verdict === 'csrf')) return 'csrf';
+  if (verdicts.every(csrfVerdict)) return { excludedMethods: verdicts.flatMap(excludedMethods) };
   return verdicts.every((verdict) => verdict === 'passive') ? 'passive' : 'custom';
 }
 
@@ -171,7 +238,7 @@ function returnedVerdict(values: Expression[], context: SecurityRuleContext, dep
 // returning `csurf()` is CSRF protection. Any other function is the handler itself.
 function functionVerdict(fn: MiddlewareFunction, called: boolean, context: SecurityRuleContext, depth: number) {
   if (called) return returnedVerdict(returnedValues(fn), context, depth + 1);
-  return mayVerifyOrigin(fn) ? 'custom' : 'passive';
+  return mayVerifyOrigin(fn, context) ? 'custom' : 'passive';
 }
 
 function packageModule(value: Expression, context: SecurityRuleContext) {
@@ -184,19 +251,22 @@ function packageModule(value: Expression, context: SecurityRuleContext) {
 function middlewareVerdict(argument: Expression, context: SecurityRuleContext, depth = 0): MiddlewareVerdict {
   if (depth > maxMiddlewareFollowDepth) return 'custom';
   const value = unwrapExpression(argument);
-  // The mount itself already matched recognized middleware; an alias or returned value has not been.
-  if (depth > 0 && middlewareKinds(value, context).includes('csrf')) return 'csrf';
+  const recognized = middlewareFactory(value, context);
+  if (recognized) return recognized;
   if (ts.isArrayLiteralExpression(value)) {
-    const verdicts: MiddlewareVerdict[] = [];
-    for (const element of value.elements) {
-      verdicts.push(middlewareVerdict(element, context, depth));
-      // Middleware after a handler that cannot call `next` never runs.
-      if (endsChain(element)) break;
-    }
-    return (['csrf', 'custom', 'unknown'] as const).find((verdict) => verdicts.includes(verdict)) ?? 'passive';
+    const verdicts = [...reachableMiddleware(value.elements)].map((element) =>
+      middlewareVerdict(element, context, depth),
+    );
+    const protections = verdicts.filter(csrfVerdict);
+    if (protections.length)
+      return {
+        excludedMethods: excludedMethods(protections[0]).filter((method) =>
+          protections.every((coverage) => !coversMethod(coverage, method)),
+        ),
+      };
+    return (['custom', 'unknown'] as const).find((verdict) => verdicts.includes(verdict)) ?? 'passive';
   }
-  if (depth > 0 && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)))
-    return functionVerdict(value, false, context, depth);
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return functionVerdict(value, false, context, depth);
   const module = packageModule(value, context);
   if (module && nonVerifyingPackages.has(module)) return 'passive';
   const called = ts.isCallExpression(value);
@@ -223,6 +293,7 @@ function referenceVerdict(
   if (!declaration || !isProjectSource(declaration.getSourceFile())) return 'unknown';
   if (ts.isVariableDeclaration(declaration)) {
     if (!declaration.initializer) return 'unknown';
+    if (!(declaration.parent.flags & ts.NodeFlags.Const)) return 'custom';
     const initializer = unwrapExpression(declaration.initializer);
     if (!called) return middlewareVerdict(initializer, context, depth + 1);
     if (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
@@ -234,7 +305,8 @@ function referenceVerdict(
   }
   if (!ts.isFunctionDeclaration(declaration)) return 'unknown';
   // A factory that returns a router mounts routes, which `mountedFactories` follows instead.
-  if (returnedRouter(declaration, context.checker)) return 'passive';
+  const router = returnedRouter(declaration, context.checker);
+  if (router && isRouterDeclaration(router, context)) return 'passive';
   return functionVerdict(declaration, called, context, depth);
 }
 
@@ -255,5 +327,15 @@ function endsChain(argument: Expression): boolean {
   return ts.isArrayLiteralExpression(value) ? value.elements.some(endsChain) : cannotContinueChain(value);
 }
 
-export { endsChain, importedRouter, middlewareKinds, middlewareVerdict, ownValue, strictCookie };
-export type { MiddlewareKind };
+export {
+  coversMethod,
+  csrfVerdict,
+  endsChain,
+  importedRouter,
+  middlewareKinds,
+  middlewareVerdict,
+  ownValue,
+  reachableMiddleware,
+  strictCookie,
+};
+export type { CsrfCoverage, MiddlewareKind };
