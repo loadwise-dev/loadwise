@@ -57,7 +57,6 @@ import {
 } from '../analysis/source-pillars.js';
 import type { EngineCommand } from '../analysis/source-pillars.js';
 import type { SourceCommand } from '../types/source-command.js';
-import { version as tsVersion } from 'typescript';
 import { errorMessage, parseCommand, showHelp } from './cli-arguments.js';
 import { reliabilityUsage } from '../../reliability/usage.js';
 import { accessibilityUsage } from '../../accessibility/usage.js';
@@ -80,7 +79,6 @@ import {
   workspaceTarget,
 } from './cli-policy.js';
 import type {
-  AnalyzedSource,
   CheckWithPillarsInput,
   ExitCodeReporter,
   FindingsReporter,
@@ -245,7 +243,7 @@ export async function checkCode(
   if (values.watch) return watchSource(values, policyFilename, policyForSettings, policy);
   const markupInput = { values, workspace, scope, markupFiles, hasNamedSources: positionals.length > 0 };
   const markup = markupForSourceScan(markupInput, pillar.command, isEditorScan());
-  const scanned = await scanSource({
+  const result = await scanSource({
     values,
     positionals,
     workspace,
@@ -265,7 +263,6 @@ export async function checkCode(
       inferredFiles,
     }),
   });
-  const { result } = scanned;
   if (markup) appendMarkupFindings(result, markup);
   if (workspace && workspace.packages.length > 1) result.packages = workspace.packages;
   noteEmptyIgnoredScan(result, values, scope);
@@ -279,7 +276,7 @@ export async function checkCode(
   // The editor runs accessibility's markup pass after template changes, separately from the TS watcher.
   if (pillar.command === 'a11y' && isEditorScan()) appendMarkupFindings(result, markupScan(markupInput, 'perf'));
   const code = await reportSourceResult({
-    ...scanned,
+    result,
     values,
     project,
     baselineOptions,
@@ -381,8 +378,8 @@ async function scanSource({
   analyzers,
   skipProgram,
   allowNoSourceFiles,
-}: ScanSourceInput): Promise<AnalyzedSource> {
-  if (skipProgram) return { result: { scannedFiles: 0, findings: [], engine: 'js' }, usedFallback: false };
+}: ScanSourceInput): Promise<PerformanceScanResult> {
+  if (skipProgram) return { scannedFiles: 0, findings: [], engine: 'js' };
   // The editor watcher checks repeatedly in one process, which keeps it on the JS compiler. It
   // shows the reliability and security findings too, from the same Program.
   const editor = report !== printResult;
@@ -620,37 +617,17 @@ function loadSchemaSnapshot(filename: string | undefined): void {
   useSnapshot(filename === undefined ? undefined : loadSnapshot(path.resolve(filename)));
 }
 
-// Only the first sentence: the full TypeScript 7 diagnostic list repeats itself and buries the
-// findings.
-function firstReason(reason: string): string {
-  return reason.split(/(?<=\.)\s+/)[0].replace(/\.$/, '');
-}
-
 // Loading the JS engine binds the shared rules to TypeScript 6, so it is required only once native
 // is ruled out.
-async function analyzeSourceCode(options: SourceCodeOptions, engine: string): Promise<AnalyzedSource> {
-  if (engine === 'js') {
+async function analyzeSourceCode(options: SourceCodeOptions, engine: string): Promise<PerformanceScanResult> {
+  if (engine !== 'native') {
     const preRead = await preReadSources(options);
-    return { result: { ...analyzeSources({ ...options, preRead }), engine }, usedFallback: false };
+    return { ...analyzeSources({ ...options, preRead }), engine: 'js' };
   }
   const { analyzeNative } = await import('../engine/native.js');
-  const result = analyzeNative({
-    ...options,
-    fallback: engine === 'auto',
-  });
-  if (!result.fallback) return { result: { ...result, engine: 'native' }, usedFallback: false };
-  const preRead = await preReadSources(options);
-  const fallbackResult = analyzeSources({ ...options, preRead });
-  if (result.reason) {
-    console.error(
-      terminalSafe(
-        `Note: TypeScript 7 cannot load this project (${firstReason(result.reason)}); used TypeScript ${tsVersion}.`,
-      ),
-    );
-  } else {
-    console.error('Note: the TypeScript 7 native compiler is not available; used the JS engine.');
-  }
-  return { result: { ...fallbackResult, engine: 'js' }, usedFallback: true };
+  const result = analyzeNative(options);
+  if (result.fallback) throw new Error(result.reason ?? 'The native engine is unavailable.');
+  return { ...result, engine: 'native' };
 }
 
 // Raw SQL index rules parse synchronously during the scan, and the WASM parser can only load

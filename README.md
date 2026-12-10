@@ -325,7 +325,7 @@ examples/slow.ts:7:48 [array-repeated-find #9ab891a8b8f7] medium: Each item can 
 
 ## Source checks
 
-Run it where `tsconfig.json` or `jsconfig.json` lives, pass `-p path/to/config.json`, or give explicit JS/TS files. One-shot checks use the TypeScript 7 native engine when its optional package is installed and fall back to TypeScript 6.0.3; `--engine js` or `--engine native` (alias `--native`) picks one, and `--watch` rescans after saves. Project discovery, engines and installs without optional packages are in [Source checks](https://loadwise.mintlify.app/checkers/performance#source-checks).
+Run it where `tsconfig.json` or `jsconfig.json` lives, pass `-p path/to/config.json`, or give explicit JS/TS files. The default `--engine auto` and explicit `--engine js` use TypeScript 6.0.3. Select the TypeScript 7 native engine with `--engine native` (alias `--native`). `--watch` rescans after saves. Project discovery, engines and installs without optional packages are in [Source checks](https://loadwise.mintlify.app/checkers/performance#source-checks).
 
 <!-- loadwise:rules:start checker=performance group=source-checks -->
 

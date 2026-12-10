@@ -394,9 +394,13 @@ test('native CLI covers clean and flagged files, overlapping configs, and invali
     spawnSync(process.execPath, [bin, 'perf', ...args, '--json'], { cwd: directory, encoding: 'utf8' });
   const native = run(['--native', '-p', '.']);
   assert.equal(native.status, 1, native.stderr);
-  assert.deepEqual(JSON.parse(native.stdout), JSON.parse(run(['-p', '.']).stdout));
-  assert.equal(JSON.parse(native.stdout).scannedFiles, 2);
-  assert.equal(JSON.parse(native.stdout).findings.length, 1);
+  const { engine, ...nativeReport } = JSON.parse(native.stdout);
+  const { engine: defaultEngine, ...defaultReport } = JSON.parse(run(['-p', '.']).stdout);
+  assert.equal(engine, 'native');
+  assert.equal(defaultEngine, 'js');
+  assert.deepEqual(nativeReport, defaultReport);
+  assert.equal(nativeReport.scannedFiles, 2);
+  assert.equal(nativeReport.findings.length, 1);
   assert.equal(run(['--native', 'clean.ts']).status, 0);
   assert.equal(run(['--native', 'flag.ts']).status, 1);
   for (const args of [['bad.ts'], ['missing.ts'], ['-p', 'removed.json'], ['-p', 'missing.json']]) {
@@ -427,9 +431,12 @@ test(
     const run = (checker: string, args: readonly string[]) =>
       spawnSync(process.execPath, [bin, checker, ...args, '--json'], { cwd: directory, encoding: 'utf8' });
     const fixedRules = ['perf', 'rel'].flatMap((checker) => {
-      const native = JSON.parse(run(checker, ['--native', '-p', '.']).stdout);
-      assert.deepEqual(native, JSON.parse(run(checker, ['-p', '.']).stdout));
-      return native.findings.filter((finding: Finding) => finding.fix).map((finding: Finding) => finding.ruleId);
+      const { engine, ...nativeReport } = JSON.parse(run(checker, ['--native', '-p', '.']).stdout);
+      const { engine: defaultEngine, ...defaultReport } = JSON.parse(run(checker, ['-p', '.']).stdout);
+      assert.equal(engine, 'native');
+      assert.equal(defaultEngine, 'js');
+      assert.deepEqual(nativeReport, defaultReport);
+      return nativeReport.findings.filter((finding: Finding) => finding.fix).map((finding: Finding) => finding.ruleId);
     });
     assert.deepEqual(fixedRules.sort(), ['http-call-without-timeout', 'serial-awaits-in-literal']);
   },

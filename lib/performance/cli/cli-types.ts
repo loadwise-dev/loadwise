@@ -82,11 +82,6 @@ export interface SourceCodeOptions {
   analyzers?: SourceAnalyzer[];
 }
 
-export interface AnalyzedSource {
-  result: PerformanceScanResult;
-  usedFallback: boolean;
-}
-
 export type FindingsReporter = (result: PerformanceScanResult, values: PrintValues) => Finding[];
 
 export type ExitCodeReporter = (result: PerformanceScanResult, values: PrintValues) => number | Promise<number>;

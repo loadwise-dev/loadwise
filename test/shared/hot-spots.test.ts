@@ -17,7 +17,7 @@ try {
   skip = 'optional native compiler is absent';
 }
 
-test('a missing package base is dropped by the native engine instead of falling back', { skip }, (context) => {
+test('both engines check a project whose package config base is missing', { skip }, (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-native-missing-base-'));
   context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const config = {
@@ -40,7 +40,6 @@ test('a missing package base is dropped by the native engine instead of falling 
   const native = run('native');
   assert.match(native.stderr, baseNote);
   const auto = run('auto');
-  assert.doesNotMatch(auto.stderr, /TypeScript 7 cannot load this project/);
   const javascript = run('js');
   // The report names its engine, so the engines are compared on everything else.
   const withoutEngine = (engineRun: SpawnSyncReturns<string>) => ({
@@ -48,7 +47,7 @@ test('a missing package base is dropped by the native engine instead of falling 
     engine: undefined,
   });
   assert.deepEqual(withoutEngine(native), withoutEngine(javascript));
-  assert.deepEqual(withoutEngine(auto), withoutEngine(javascript));
-  assert.equal(JSON.parse(auto.stdout).engine, 'native');
+  assert.deepEqual(JSON.parse(auto.stdout), JSON.parse(javascript.stdout));
+  assert.equal(auto.stderr, javascript.stderr);
   assert.equal(JSON.parse(native.stdout).scannedFiles, 1);
 });
