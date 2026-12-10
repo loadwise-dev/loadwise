@@ -4,7 +4,8 @@ import type { ObjectLiteralExpression, SourceFile } from 'typescript';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../../../shared/types.js';
 import { ts } from '../../engine/compiler.js';
-import { effectiveConfigProperty, nuxtConfigValue } from './nuxt-config.js';
+import { effectiveConfigProperty, nestedConfigExpression, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
+import { routeRuleSsrSetting } from './nuxt-route-rules.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
 
 const STATIC_ROUTE_SEGMENT = /^[\p{L}\p{N}_.-]+$/u;
@@ -12,29 +13,6 @@ const ROUTE_GROUP_SEGMENT = /^\([\p{L}\p{N}_-]+\)$/u;
 
 function isStaticRouteSegment(segment: string): boolean {
   return segment !== '.' && segment !== '..' && STATIC_ROUTE_SEGMENT.test(segment);
-}
-
-function routeRuleMatches(pattern: string, routePath: string): boolean {
-  if (pattern === '/**' || pattern === '/*' || pattern === routePath) return true;
-  if (pattern.endsWith('/**')) {
-    const prefix = pattern.slice(0, -3);
-    return routePath === prefix || routePath.startsWith(`${prefix}/`);
-  }
-  return false;
-}
-
-function configDisablesSsr(configFile: string | undefined): boolean {
-  return (
-    nuxtConfigValue(configFile, (config) => {
-      const option = effectiveConfigProperty(config, 'ssr');
-      return (
-        option !== undefined &&
-        option !== 'unknown' &&
-        ts.isPropertyAssignment(option) &&
-        unwrapExpression(option.initializer).kind === ts.SyntaxKind.FalseKeyword
-      );
-    }) === true
-  );
 }
 
 function couldContainChildPages(directory: string, visited = new Set<string>()): boolean {
@@ -111,7 +89,7 @@ function configMayOverrideRouteRendering(config: ObjectLiteralExpression): boole
     config.properties.some((property) => {
       if (ts.isSpreadAssignment(property)) return true;
       const name = staticPropertyName(property.name);
-      return name === undefined || name.startsWith('$');
+      return name === undefined || (name.startsWith('$') && name !== '$production' && name !== '$env');
     })
   )
     return true;
@@ -120,30 +98,6 @@ function configMayOverrideRouteRendering(config: ObjectLiteralExpression): boole
   const list =
     modules !== 'unknown' && ts.isPropertyAssignment(modules) ? unwrapExpression(modules.initializer) : undefined;
   return list === undefined || !ts.isArrayLiteralExpression(list) || list.elements.length > 0;
-}
-
-function routeRulesDisableRoute(config: ObjectLiteralExpression, route: string): boolean | undefined {
-  const rulesProperty = effectiveConfigProperty(config, 'routeRules');
-  if (rulesProperty === undefined) return undefined;
-  if (rulesProperty === 'unknown' || !ts.isPropertyAssignment(rulesProperty)) return false;
-  const rules = unwrapExpression(rulesProperty.initializer);
-  if (!rules || !ts.isObjectLiteralExpression(rules)) return false;
-  let disabled = false;
-  for (const property of rules.properties) {
-    if (ts.isSpreadAssignment(property)) return false;
-    const key = staticPropertyName(property.name);
-    if (key === undefined) return false;
-    if (!routeRuleMatches(key, route)) continue;
-    if (!ts.isPropertyAssignment(property)) return false;
-    const rule = unwrapExpression(property.initializer);
-    if (!rule || !ts.isObjectLiteralExpression(rule)) return false;
-    const ssr = effectiveConfigProperty(rule, 'ssr');
-    if (ssr === undefined) continue;
-    if (ssr === 'unknown' || !ts.isPropertyAssignment(ssr)) return false;
-    if (unwrapExpression(ssr.initializer).kind !== ts.SyntaxKind.FalseKeyword) return false;
-    disabled = true;
-  }
-  return disabled ? true : undefined;
 }
 
 function routeDisablesServerRendering(
@@ -155,13 +109,20 @@ function routeDisablesServerRendering(
   const inlineDisabled = inlineRouteDisablesSsr(sourceFile, checker);
   if (!configFile) return inlineDisabled;
   return (
-    nuxtConfigValue(configFile, (config) => {
+    nuxtConfigValue(configFile, (config, configSourceFile) => {
       if (configMayOverrideRouteRendering(config)) return false;
-      const fromRules = routeRulesDisableRoute(config, route);
-      if (fromRules !== undefined) return fromRules;
+      const envName = propertyExpression(config, 'envName', configSourceFile);
+      if (envName === 'unknown') return false;
+      const environment = envName && ts.isStringLiteralLike(envName) ? envName.text : 'production';
+      const layers = [['routeRules'], [`$${environment}`, 'routeRules'], ['$env', environment, 'routeRules']].map(
+        (pathKeys) => nestedConfigExpression(config, pathKeys, configSourceFile),
+      );
+      const setting = routeRuleSsrSetting(layers, route, configSourceFile);
+      if (setting === 'unknown') return false;
+      if (setting !== undefined) return setting === false;
       return inlineDisabled;
     }) === true
   );
 }
 
-export { configDisablesSsr, leafPageRoute, routeDisablesServerRendering };
+export { leafPageRoute, routeDisablesServerRendering };

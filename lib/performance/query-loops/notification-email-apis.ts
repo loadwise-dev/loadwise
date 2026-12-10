@@ -27,5 +27,7 @@ export const EMAIL_API_PROVIDERS: readonly Provider[] = [
     owners: new Set(['MessagesClient', 'IMessagesClient']),
     batch: 'one message to up to 1,000 recipients, with `recipient-variables` for the values that differ per recipient',
     level: 'contextual',
+    contextualReason:
+      'Mailgun messages.create batches one message to many recipients, so it replaces the loop only when the per-recipient differences fit in `recipient-variables`; messages whose content differs in other ways still need one call each.',
   },
 ];

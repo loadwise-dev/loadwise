@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { startPerfWatch } from './perf-watch.js';
 import { markupSuffixes, probeWorkspaceFiles, sourceSuffixes, type FolderInputs } from './workspace-files.js';
 import { isMarkupFile } from '../accessibility/markup-files.js';
-import { listenForEditorRefresh } from '../performance/cli/editor-signal.js';
+import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
 import { hasInfrastructureFiles } from '../security/files/index.js';
 import { createProjectCheckerReader } from './project-policy.js';
 import { createPolyglotSelectionReader } from './polyglot-selection.js';

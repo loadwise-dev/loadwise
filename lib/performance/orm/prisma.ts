@@ -16,6 +16,7 @@ import { findRepeatOwner, UNTYPED_COLLECTION_REASON, untypedIterationCallback } 
 import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { awaitedWriteConstraint } from '../query-loops/query-write-context.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
+import { comparesCountWithNone } from './count-existence.js';
 import type {
   AwaitExpression,
   CallExpression,
@@ -24,6 +25,7 @@ import type {
   MemberName,
   Node,
   ObjectLiteralElementLike,
+  PropertyAccessExpression,
   PropertyAssignment,
   SourceFile,
   StringLiteral,
@@ -47,20 +49,6 @@ const SINGLE_ROW_WRITES = new Set(['create', 'update', 'delete', 'upsert']);
 const RAW_TEMPLATE_TAGS = new Set(['$queryRaw', '$executeRaw']);
 const promiseMethods = new Set(['then', 'catch', 'finally']);
 const COUNT_OPTIONS = new Set(['where']);
-const zeroComparisons = () =>
-  new Set([
-    ts.SyntaxKind.EqualsEqualsEqualsToken,
-    ts.SyntaxKind.ExclamationEqualsEqualsToken,
-    ts.SyntaxKind.EqualsEqualsToken,
-    ts.SyntaxKind.ExclamationEqualsToken,
-  ]);
-const existenceThresholds = () =>
-  new Map([
-    [ts.SyntaxKind.GreaterThanToken, { left: 0, right: 1 }],
-    [ts.SyntaxKind.LessThanEqualsToken, { left: 0, right: 1 }],
-    [ts.SyntaxKind.GreaterThanEqualsToken, { left: 1, right: 0 }],
-    [ts.SyntaxKind.LessThanToken, { left: 1, right: 0 }],
-  ]);
 const FIRST_OPTIONS = new Set(['where', 'orderBy', 'select', 'include', 'omit']);
 const FILTER_SORT_OPTIONS = new Set(['where', 'orderBy', 'select']);
 const PRISMA_PACKAGE_PATH = /\/node_modules\/(?:@prisma\/client|\.prisma\/client)\//;
@@ -230,20 +218,7 @@ function hasOnlyOptions(call: CallExpression, allowed: ReadonlySet<string>): boo
 function countForExistence(call: CallExpression) {
   if (ts.isOptionalChain(call)) return false;
   const awaited = awaitedResult(call);
-  if (!awaited) return false;
-  const count = outsideWrappers(awaited);
-  const comparison = count.parent;
-  if (!ts.isBinaryExpression(comparison)) return false;
-
-  const countOnLeft = comparison.left === count;
-  let threshold = countOnLeft ? comparison.right : comparison.left;
-  while (ts.isParenthesizedExpression(threshold)) threshold = threshold.expression;
-  if (!ts.isNumericLiteral(threshold)) return false;
-
-  const operator = comparison.operatorToken.kind;
-  const thresholds = existenceThresholds().get(operator);
-  const expected = zeroComparisons().has(operator) ? 0 : thresholds?.[countOnLeft ? 'left' : 'right'];
-  return Number(threshold.text) === expected && hasOnlyOptions(call, COUNT_OPTIONS);
+  return !!awaited && comparesCountWithNone(awaited) && hasOnlyOptions(call, COUNT_OPTIONS);
 }
 
 function isKeyedAssignment(property: ObjectLiteralElementLike): property is KeyedAssignment {
@@ -281,6 +256,12 @@ function repeatedOperationAdvice(operation: string) {
   return 'Fetch all keys in one query, for example `findMany({ where: { id: { in: ids } } })`, or use `include`/`groupBy`, then index the rows in a Map.';
 }
 
+// The comparator decides the order, so an ascending sort must not be told to use 'desc'.
+function topKQueryAdvice(direction: 'ASC' | 'DESC' | undefined): string {
+  const order = direction ? `'${direction.toLowerCase()}'` : "'asc' or 'desc'";
+  return `orderBy: { field: ${order} }, take: limit`;
+}
+
 function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
@@ -291,7 +272,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
   const readsCount = awaited && readsResultLength(awaited) && hasOnlyOptions(call, COUNT_OPTIONS);
   const readsFirst = awaited && firstElementRead(awaited) && hasOnlyOptions(call, FIRST_OPTIONS);
   const testsExistence = operation === 'count' && countForExistence(call);
-  const clientSide = awaited && clientSideQuery(awaited);
+  const clientSide = awaited && clientSideQuery(awaited, context.checker);
   const canPushDown = clientSide && projectsField(call, clientSide.field);
   const typedOwner = findRepeatOwner(call, context.checker);
   const untypedOwner = !typedOwner && untypedIterationCallback(call, context.checker);
@@ -345,7 +326,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
       context.report(
         clientSide.method,
         'prisma-top-k-materialization',
-        "findMany() loads all rows that JavaScript then sorts and truncates. Use `orderBy: { field: 'desc' }, take: limit` in the query; keep NULL ordering and tie behavior.",
+        `findMany() loads all rows that JavaScript then sorts and truncates. Use \`${topKQueryAdvice(clientSide.direction)}\` in the query; keep NULL ordering and tie behavior.`,
       );
     }
   }
@@ -389,10 +370,23 @@ function checkPrismaRawTemplate(node: TaggedTemplateExpression, context: Perform
   );
 }
 
+function hasStrictUndefinedChecks(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  for (const owner of schemaOwnerDirectories(path.dirname(access.getSourceFile().fileName))) {
+    if (loadPrismaSchema(owner)?.strictUndefinedChecks) return true;
+  }
+  const declarationFile = checker.getSymbolAtLocation(access.name)?.declarations?.[0]?.getSourceFile();
+  return (
+    !!declarationFile &&
+    isGeneratedPrismaFile(declarationFile) &&
+    declarationFile.text.includes('"strictUndefinedChecks"')
+  );
+}
+
 export {
   checkPrismaCall,
   checkPrismaRawTemplate,
   consumesPrismaQuery,
+  hasStrictUndefinedChecks,
   isGeneratedPrismaFile,
   prismaModelName,
   prismaModelNameFromReceiver,

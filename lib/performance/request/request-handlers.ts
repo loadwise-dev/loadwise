@@ -2,6 +2,14 @@
 // request handler, and whether a value ends up in its response.
 import { ts } from '../engine/compiler.js';
 import { isProvenFastifyReceiver } from './fastify-receivers.js';
+import {
+  frameworkHandlerKind,
+  hasNamedExportModifier,
+  isAdonisResponseCall,
+  isFrameworkResponseCall,
+  isH3SendCall,
+  isKoaBodyWrite,
+} from './framework-request-handlers.js';
 import type {
   BindingName,
   CallExpression,
@@ -242,7 +250,7 @@ function isDefaultExported(node: FunctionLikeDeclaration): boolean {
 
 // The name `fn` is exported under: `export function GET() {}` or `export const GET = () => {}`.
 function exportedName(fn: FunctionLikeDeclaration): string | undefined {
-  if (ts.isFunctionDeclaration(fn)) return isExported(fn) ? fn.name?.text : undefined;
+  if (ts.isFunctionDeclaration(fn)) return hasNamedExportModifier(fn) ? fn.name?.text : undefined;
   const declaration = fn.parent;
   if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return undefined;
   const statement = declaration.parent.parent;
@@ -412,7 +420,8 @@ function isFrameworkHandler(node: FunctionLikeDeclaration): boolean {
     isHonoHandler(node) ||
     isFastifyHandler(node) ||
     isTrpcResolver(node) ||
-    hasTypedRequestParameter(node)
+    hasTypedRequestParameter(node) ||
+    frameworkHandlerKind(node) !== undefined
   );
 }
 
@@ -421,13 +430,17 @@ const requestHandlerCache = new WeakMap<Node, boolean>();
 function computeIsRequestHandler(node: FunctionLikeDeclaration): boolean {
   if (!node.body) return false;
   if (ts.isMethodDeclaration(node))
-    return node.modifiers?.some(isRouteDecorator) === true || fastifyRouteOption(node) !== undefined;
+    return (
+      node.modifiers?.some(isRouteDecorator) === true ||
+      fastifyRouteOption(node) !== undefined ||
+      frameworkHandlerKind(node) !== undefined
+    );
   const [first, second] = node.parameters.map(parameterName);
   if (first && REQUEST_PARAMETER.test(first)) {
     if (second && RESPONSE_PARAMETER.test(second)) return true;
     if (
       ts.isFunctionDeclaration(node) &&
-      isExported(node) &&
+      hasNamedExportModifier(node) &&
       node.name !== undefined &&
       HTTP_VERB_EXPORTS.has(node.name.text)
     )
@@ -474,8 +487,10 @@ function identifiersNamed(root: Node, name: string, declaration: Node): Identifi
   return found;
 }
 
-function isTransparent(node: Node): boolean {
-  return TRANSPARENT_KINDS.some((kind) => ts[kind](node));
+function passesResponseValue(parent: Node, value: Node): boolean {
+  if (TRANSPARENT_KINDS.some((kind) => ts[kind](parent))) return true;
+  if (ts.isConditionalExpression(parent)) return parent.condition !== value;
+  return ts.isBinaryExpression(parent) && (parent.left === value || isFallbackOperator(parent.operatorToken.kind));
 }
 
 function returnsFromHandler(parent: Node, value: Node, handler: RequestHandlerFunction): boolean {
@@ -487,8 +502,27 @@ function reachesResponse(value: Node, handler: RequestHandlerFunction): boolean 
   const fastify = fastifyRouteOption(handler) ?? fastifyHook(handler);
   if (fastify && FASTIFY_HOOKS_WITHOUT_REPLY.has(fastify)) return false;
   // Ordinary hooks continue the lifecycle on return. Only payload hooks forward a returned value.
-  const sendsReturnValue = !fastify || fastify === 'handler' || FASTIFY_RESPONSE_TRANSFORMS.has(fastify);
+  // Koa ignores what a middleware returns: it answers with `ctx.body`.
+  const sendsReturnValue =
+    (!fastify || fastify === 'handler' || FASTIFY_RESPONSE_TRANSFORMS.has(fastify)) &&
+    frameworkHandlerKind(handler) !== 'koa';
   return followsResponse(value, handler, sendsReturnValue, 0);
+}
+
+function responseCallUse(
+  call: CallExpression,
+  value: Node,
+  handler: RequestHandlerFunction,
+): 'wrapped' | 'sent' | undefined {
+  if (isFrameworkResponseCall(call)) {
+    return call.arguments[0] === value ? 'wrapped' : undefined;
+  }
+  // A sender that runs inside a closure the handler never invokes does not send this value.
+  const direct = ts.findAncestor(call, ts.isFunctionLike) === handler;
+  if (isH3SendCall(call, value)) return direct ? 'sent' : undefined;
+  const hasValue = call.arguments.some((argument) => argument === value);
+  if (hasValue && (isResponseCall(call) || (direct && isAdonisResponseCall(call, handler)) || isExportHelperCall(call)))
+    return 'sent';
 }
 
 // True when `value` is returned from `handler` or passed to a response call, possibly after being
@@ -504,15 +538,12 @@ function followsResponse(
   for (let parent = current.parent; parent; current = parent, parent = parent.parent) {
     if (returnsFromHandler(parent, current, handler)) return sendsReturnValue;
     if (ts.isFunctionLike(parent)) return false;
-    if (isTransparent(parent)) continue;
-    if (ts.isConditionalExpression(parent) && parent.condition !== current) continue;
-    if (ts.isBinaryExpression(parent) && parent.left === current) continue;
-    if (ts.isBinaryExpression(parent) && isFallbackOperator(parent.operatorToken.kind)) continue;
+    if (ts.isBinaryExpression(parent) && isKoaBodyWrite(parent, current, handler)) return true;
+    if (passesResponseValue(parent, current)) continue;
     if (ts.isCallExpression(parent)) {
-      return (
-        parent.arguments.some((argument) => argument === current) &&
-        (isResponseCall(parent) || isExportHelperCall(parent))
-      );
+      const response = responseCallUse(parent, current, handler);
+      if (response === 'wrapped') continue;
+      return response === 'sent';
     }
     if (ts.isPropertyAccessExpression(parent) && parent.expression === current) {
       const call = parent.parent;
@@ -609,6 +640,7 @@ export {
   isRequestHandler,
   parameterName,
   isHonoHandler,
+  isNextRouteHandler,
   isFastifyHandler,
   isPagesApiHandler,
   isServerAction,

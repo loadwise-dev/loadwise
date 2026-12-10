@@ -13,6 +13,8 @@ related: [prisma-first-materialization]
 
 Reading only index zero from an unbounded result.
 
+Covers node-postgres `query()` results and postgres.js tagged queries (``(await sql`...`)[0]``, or `` const [row] = await sql`...` `` with an ORDER BY) whose SQL text is literal apart from interpolated values. This includes a scalar array bound by `= ANY(...)`. An `id =` comparison does not bound a postgres.js read when a simple alternate `OR` branch can match other rows. The entire parameterized filter may be wrapped in one pair of parentheses. Queries built with fragments, opaque arrays, or helpers such as `sql(table)` stay quiet.
+
 ## How to review or fix
 
 Preserve ordering and empty-result behavior when limiting the query.

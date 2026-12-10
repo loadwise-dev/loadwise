@@ -1,8 +1,12 @@
 // secret-in-url-query: a credential is read from, or sent in, a URL query string.
 import { ts } from '../../performance/engine/compiler.js';
 import { enclosingRequestHandler } from '../../performance/request/request-handlers.js';
+import { frameworkHandlerKind } from '../../performance/request/framework-request-handlers.js';
+import { inputPath, isFrameworkRequestInput } from '../../performance/request/request-input-frameworks.js';
+import { bindingScopeOf } from '../lexical-declaration.js';
 import { unwrap, nameText, methodName, objectLiteralOf, findProperty } from './literals.js';
-import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import type { BindingElement, CallExpression, Expression, Node, ParameterDeclaration } from 'typescript';
+import type { RequestHandlerFunction } from '../../performance/types/request-handler.js';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'secret-in-url-query';
@@ -62,15 +66,88 @@ function handlerPurposeText(handler: Node) {
   return parts.join(' ');
 }
 
+function queryField(node: Node): { name: string; receiver: Expression } | undefined {
+  if (ts.isPropertyAccessExpression(node)) return { name: node.name.text, receiver: node.expression };
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
+    return { name: node.argumentExpression.text, receiver: node.expression };
+}
+
+type AdonisSource = 'context' | 'request';
+
+function adonisRequestSource(
+  expression: Expression,
+  parameter: ParameterDeclaration,
+  checker: CheckerAdapter,
+  seen = new Set<Node>(),
+): AdonisSource | undefined {
+  const value = unwrap(expression);
+  if (ts.isPropertyAccessExpression(value) && value.name.text === 'request') {
+    if (adonisRequestSource(value.expression, parameter, checker, seen) === 'context') return 'request';
+    return;
+  }
+  if (!ts.isIdentifier(value)) return;
+  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (declaration === parameter) return 'context';
+  if (!declaration || seen.has(declaration)) return;
+  seen.add(declaration);
+  if (ts.isBindingElement(declaration)) return adonisRequestFromBinding(declaration, parameter, checker, seen);
+  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const && declaration.initializer)
+    return adonisRequestSource(declaration.initializer, parameter, checker, seen);
+}
+
+function adonisRequestFromBinding(
+  declaration: BindingElement,
+  parameter: ParameterDeclaration,
+  checker: CheckerAdapter,
+  seen: Set<Node>,
+): AdonisSource | undefined {
+  if (!ts.isObjectBindingPattern(declaration.parent) || declaration.initializer || declaration.dotDotDotToken) return;
+  if (nameText(declaration.propertyName ?? declaration.name) !== 'request') return;
+  const owner = declaration.parent.parent;
+  if (owner === parameter) return 'request';
+  if (seen.has(owner)) return;
+  seen.add(owner);
+  if (
+    ts.isVariableDeclaration(owner) &&
+    owner.parent.flags & ts.NodeFlags.Const &&
+    owner.initializer &&
+    adonisRequestSource(owner.initializer, parameter, checker, seen) === 'context'
+  )
+    return 'request';
+}
+
+function isAdonisQuery(call: CallExpression, parameter: ParameterDeclaration, checker: CheckerAdapter): boolean {
+  const callee = unwrap(call.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === 'qs' &&
+    adonisRequestSource(callee.expression, parameter, checker) === 'request'
+  );
+}
+
+function isH3Query(call: CallExpression, handler: RequestHandlerFunction, parameter: ParameterDeclaration): boolean {
+  const path = inputPath(call);
+  return (
+    path?.segments.join('.') === 'getQuery()' &&
+    bindingScopeOf(path.root) === handler &&
+    isFrameworkRequestInput(handler, parameter, call)
+  );
+}
+
+function isQueryObject(expression: Expression, handler: RequestHandlerFunction, checker: CheckerAdapter): boolean {
+  const value = unwrap(expression);
+  const kind = frameworkHandlerKind(handler);
+  if (kind !== 'h3' && kind !== 'adonis') return ts.isPropertyAccessExpression(value) && value.name.text === 'query';
+  const parameter = handler.parameters[0];
+  if (!parameter || !ts.isCallExpression(value)) return false;
+  return kind === 'h3' ? isH3Query(value, handler, parameter) : isAdonisQuery(value, parameter, checker);
+}
+
 // True when the handler reads an expiry query value: `@Query('expires')`, `searchParams.get('exp')`,
 // `req.query.expires` or `req.query['expiry']`. Other mentions of the word do not count.
-function readsExpiryQuery(handler: Node) {
+function readsExpiryQuery(handler: RequestHandlerFunction, checker: CheckerAdapter) {
   const isExpiryLiteral = (node: Node | undefined) =>
     node !== undefined && ts.isStringLiteralLike(node) && expiryNames.has(node.text);
-  const isQueryObject = (node: Expression) => {
-    const target = unwrap(node);
-    return ts.isPropertyAccessExpression(target) && target.name.text === 'query';
-  };
   const visit = (node: Node): boolean => {
     // A nested function reads its own request, not the handler's, so its expiry reads do not count.
     if (node !== handler && ts.isFunctionLike(node)) return false;
@@ -83,36 +160,36 @@ function readsExpiryQuery(handler: Node) {
         unwrap(callee.expression).getText().endsWith('searchParams');
       if ((isQueryDecorator || isSearchParamsRead) && isExpiryLiteral(node.arguments[0])) return true;
     }
-    if (ts.isPropertyAccessExpression(node) && expiryNames.has(node.name.text) && isQueryObject(node.expression))
-      return true;
-    if (
-      ts.isElementAccessExpression(node) &&
-      isExpiryLiteral(node.argumentExpression) &&
-      isQueryObject(node.expression)
-    )
-      return true;
+    const field = queryField(node);
+    if (field && expiryNames.has(field.name) && isQueryObject(field.receiver, handler, checker)) return true;
     return ts.forEachChild(node, visit) ?? false;
   };
   return visit(handler);
 }
 
 // A token read beside an expiry is a presigned-URL token, not a long-lived credential.
-function incomingReason(handler: Node, credentialName: string) {
+function incomingReason(handler: RequestHandlerFunction, credentialName: string, checker: CheckerAdapter) {
   if (normalize(credentialName) !== 'token') return;
-  if (linkTokenHandlerPattern.test(handlerPurposeText(handler)) || readsExpiryQuery(handler)) return linkTokenReason;
+  if (linkTokenHandlerPattern.test(handlerPurposeText(handler)) || readsExpiryQuery(handler, checker))
+    return linkTokenReason;
 }
 
-function reportIncoming(node: Node, credentialName: string, context: SecurityRuleContext) {
-  const handler = enclosingRequestHandler(node);
+function reportIncoming(
+  node: Node,
+  credentialName: string,
+  context: SecurityRuleContext,
+  handler = enclosingRequestHandler(node),
+) {
   if (!isCredentialName(credentialName) || !handler) return;
-  context.report(node, ruleId, message, incomingReason(handler, credentialName));
+  context.report(node, ruleId, message, incomingReason(handler, credentialName, context.checker));
 }
 
-// `req.query.password`
-function checkPropertyAccess(node: PropertyAccessExpression, context: SecurityRuleContext) {
-  const receiver = unwrap(node.expression);
-  if (!ts.isPropertyAccessExpression(receiver) || receiver.name.text !== 'query') return;
-  reportIncoming(node, node.name.text, context);
+function checkFieldAccess(node: Node, context: SecurityRuleContext) {
+  const field = queryField(node);
+  if (!field || !isCredentialName(field.name)) return;
+  const handler = enclosingRequestHandler(node);
+  if (handler && isQueryObject(field.receiver, handler, context.checker))
+    reportIncoming(node, field.name, context, handler);
 }
 
 // `@Query('password') password: string` on a controller parameter.
@@ -218,4 +295,4 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
   checkOutgoingRequest(call, context);
 }
 
-export { checkCall, checkPropertyAccess };
+export { checkCall, checkFieldAccess };

@@ -4,8 +4,9 @@
 // variable is public wherever it is read; only its name is reported, never a value.
 import { ts } from '../../performance/engine/compiler.js';
 import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { noteOnce } from '../../shared/reporting/coverage-notes.js';
 import { projectDeclares } from './package-manifest.js';
-import { ngxEnvEmbeds } from './ngx-env-prefix.js';
+import { ngxEnvPrefixMatch } from './ngx-env-prefix.js';
 import type { ElementAccessExpression, Expression, ImportSpecifier, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
@@ -110,18 +111,32 @@ function checkEnvRead(node: PropertyAccessExpression | ElementAccessExpression, 
   if (name.startsWith(ngxEnvPrefix)) {
     const isEnv = isProcessEnv(receiver, context.checker) || isImportMetaEnv(receiver);
     const fileName = context.sourceFile.fileName;
-    if (isEnv && projectDeclares(fileName, '@ngx-env/builder') && ngxEnvEmbeds(fileName, name))
-      report(node, name, ngxEnvPrefix, context);
+    if (!isEnv || !projectDeclares(fileName, '@ngx-env/builder')) return;
+    const match = ngxEnvPrefixMatch(fileName, name);
+    if (match === 'matches') report(node, name, ngxEnvPrefix, context);
+    if (match === 'unknown')
+      noteOnce(
+        `ngx-env-prefix:${fileName}`,
+        `Note: Could not determine Angular client environment exposure in ${fileName} from the configured build prefix.`,
+      );
     return;
   }
   const prefixes = prefixesFor(receiver, context);
   const prefix = prefixes && exposedPrefix(name, prefixes);
   if (!prefix) return;
-  // Expo inlines only the dot form; `process.env['EXPO_PUBLIC_X']` stays undefined in the app.
-  if (prefix === expoPrefix && ts.isElementAccessExpression(node)) return;
+  if (prefix === expoPrefix && !expoInlines(node)) return;
   if (prefixes === importMetaEnvPrefixes && !exposedByBuildTool(prefix, context)) return;
   if (prefixes === processEnvPrefixes && !inlinedOutsideVite(prefix, context)) return;
   report(node, name, prefix, context);
+}
+
+// babel-preset-expo inlines `process.env.EXPO_PUBLIC_X` and `process.env['EXPO_PUBLIC_X']`, but not a
+// template key, which stays undefined in the app.
+function expoInlines(node: PropertyAccessExpression | ElementAccessExpression) {
+  if (ts.isPropertyAccessExpression(node)) return true;
+  let key = node.argumentExpression;
+  while (ts.isParenthesizedExpression(key)) key = key.expression;
+  return ts.isStringLiteral(key);
 }
 
 function inlinedOutsideVite(prefix: string, context: SecurityRuleContext) {

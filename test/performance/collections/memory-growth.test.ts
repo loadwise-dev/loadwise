@@ -137,6 +137,27 @@ export async function job(name: string) { return readFile(name); }`),
   );
 });
 
+test('preserves property-level provenance when destructuring around request params', () => {
+  assert.deepEqual(
+    payloadFindings(`${fsImports}
+export async function download(req: { params: { name: string } }, res: { send(value: unknown): void }) {
+  const { filePath, requestParams } = {
+    filePath: '/srv/banner.bin',
+    requestParams: req.params,
+  };
+  void requestParams;
+  res.send(await readFile(filePath));
+}`),
+    [],
+  );
+  const direct = payloadFindings(`${fsImports}
+export async function download(req: { params: { name: string } }, res: { send(value: unknown): void }) {
+  const { name } = req.params;
+  res.send(await readFile(name));
+}`);
+  assert.equal(direct.length, 1);
+});
+
 test('reports a downloaded body buffered only to be written out', () => {
   const found = payloadFindings(`${fetchTypes}
 export async function save(url: string) {

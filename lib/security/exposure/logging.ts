@@ -1,14 +1,17 @@
 // secret-in-log: a credential-like value passed to a logger call.
 import { ts } from '../../performance/engine/compiler.js';
-import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
+import { directGetterValue, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { createdWithOption, loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
+import { loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';
+import { optionObject } from '../../shared/analysis/logger-options.js';
 import { unwrap, nameText, chainRootName } from './literals.js';
+import { redactionCovers, type BindingPath } from './pino-redaction.js';
 import type {
   CallExpression,
   Expression,
   Node,
   ObjectLiteralElementLike,
+  ObjectLiteralExpression,
   PropertyAssignment,
   ShorthandPropertyAssignment,
   SourceFile,
@@ -32,20 +35,18 @@ const commandSource = /\.command\.[cm]?[jt]s$/i;
 const commandPackages = new Set(['commander', 'nest-commander']);
 const credentialFactory = /^(?:generate|create|issue|mint)(?:[A-Z]\w*)?(?:Token|Key|Secret|Password)$/;
 
-// A logger named like one, or any receiver whose method a logging library declares. A library
-// logger's `child(bindings)` writes the bindings into every later line; a second argument may
-// carry pino's `redact` option, so only the one-argument form counts, and not on a logger created
-// here with a `redact` option, which the child inherits.
+// A library logger's `child(bindings)` writes the bindings into every later line.
+function childLibrary(call: CallExpression, checker: CheckerAdapter): string | undefined {
+  const callee = unwrap(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'child' || !call.arguments.length) return;
+  return loggerLibraryOf(callee, checker);
+}
+
+// A logger named like one, or any receiver whose method a logging library declares.
 function isLoggerCall(call: CallExpression, checker: CheckerAdapter) {
   const callee = unwrap(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return false;
   const method = callee.name.text;
-  if (method === 'child')
-    return (
-      call.arguments.length === 1 &&
-      loggerLibraryOf(callee, checker) !== undefined &&
-      !createdWithOption(callee.expression, 'redact', checker)
-    );
   if (!logMethods.has(method)) return false;
   const receiver = unwrap(callee.expression);
   const name = ts.isIdentifier(receiver)
@@ -113,6 +114,9 @@ type SecretNode = Expression | PropertyAssignment | ShorthandPropertyAssignment;
 interface SecretSite {
   node: SecretNode;
   name: string;
+  /** Where to report a secret read through a `const` alias or spread rather than written in place. */
+  at?: Node;
+  path?: BindingPath;
 }
 
 function isNullishArgument(argument: Expression | undefined, checker: CheckerAdapter): boolean {
@@ -194,6 +198,119 @@ function collectProperty(
   else collectSecrets(value, secrets, checker, serialized);
 }
 
+// Child bindings stay on every later line, so a `const` object or a spread handed to `child(...)` is
+// read too; its secrets are reported at the reference in the call.
+const maxBindingDepth = 3;
+
+function childBindingPath(path: BindingPath | undefined, key: string | undefined): BindingPath | undefined {
+  return path && [...path, key];
+}
+
+function collectBindingSecrets(argument: Expression, secrets: SecretSite[], checker: CheckerAdapter): void {
+  const groups: SecretSite[][] = [];
+
+  function record(found: SecretSite[], path: BindingPath | undefined, at?: Node): void {
+    if (found.length) groups.push(found.map((site) => ({ ...site, at, path })));
+  }
+
+  function collect(
+    value: Expression,
+    path: BindingPath | undefined,
+    at?: Node,
+    depth = 0,
+    {
+      writtenKeys = new Set<string>(),
+      spreadIndices = false,
+    }: { writtenKeys?: Set<string>; spreadIndices?: boolean } = {},
+  ): boolean {
+    const bindings = unwrap(value);
+    const aliased = ts.isIdentifier(bindings) && depth < maxBindingDepth ? optionObject(bindings, checker) : undefined;
+    if (
+      aliased &&
+      (ts.isObjectLiteralExpression(aliased) || ts.isArrayLiteralExpression(aliased) || ts.isIdentifier(aliased))
+    )
+      return collect(aliased, path, at ?? bindings, depth + 1, { writtenKeys, spreadIndices });
+
+    if (ts.isArrayLiteralExpression(bindings)) {
+      const firstSpread = bindings.elements.findIndex(ts.isSpreadElement);
+      for (let index = bindings.elements.length - 1; index >= 0; index--) {
+        const element = bindings.elements[index];
+        const key = !spreadIndices && (firstSpread === -1 || index < firstSpread) ? String(index) : undefined;
+        if (ts.isSpreadElement(element))
+          collect(element.expression, path, at ?? element, depth + 1, { spreadIndices: true });
+        else collect(element, childBindingPath(path, key), at, depth);
+      }
+      return false;
+    }
+
+    if (!ts.isObjectLiteralExpression(bindings)) {
+      const found: SecretSite[] = [];
+      collectSecrets(bindings, found, checker);
+      record(found, spreadIndices ? childBindingPath(path, undefined) : path, at);
+      return false;
+    }
+
+    return collectProperties(bindings, spreadIndices ? undefined : path, at, depth, writtenKeys);
+  }
+
+  function collectProperties(
+    bindings: ObjectLiteralExpression,
+    path: BindingPath | undefined,
+    at: Node | undefined,
+    depth: number,
+    writtenKeys: Set<string>,
+  ): boolean {
+    // Visit the last writer of a known key first, including keys supplied by readable spreads.
+    for (const property of bindings.properties.toReversed()) {
+      if (ts.isSpreadAssignment(property)) {
+        collect(property.expression, path, at ?? property.expression, depth + 1, { writtenKeys });
+        continue;
+      }
+      const key = staticPropertyName(property.name, checker);
+      if (key !== undefined && writtenKeys.has(key)) continue;
+      if (
+        key !== undefined &&
+        (ts.isPropertyAssignment(property) ||
+          ts.isShorthandPropertyAssignment(property) ||
+          ts.isGetAccessorDeclaration(property))
+      )
+        writtenKeys.add(key);
+      checkPropertyValue(property, childBindingPath(path, key), at, depth);
+      // An unresolved computed property name cannot be shown to overwrite earlier known properties.
+    }
+    return true;
+  }
+
+  function checkPropertyValue(
+    property: ObjectLiteralElementLike,
+    nestedPath: BindingPath | undefined,
+    at: Node | undefined,
+    depth: number,
+  ) {
+    if (ts.isGetAccessorDeclaration(property)) {
+      const value = directGetterValue(property);
+      if (value) collect(value, nestedPath, at, depth);
+      return;
+    }
+    const initializer = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
+    if (initializer && (ts.isObjectLiteralExpression(initializer) || ts.isArrayLiteralExpression(initializer))) {
+      collect(initializer, nestedPath, at, depth);
+      return;
+    }
+    const found: SecretSite[] = [];
+    collectProperty(property, found, checker, false);
+    if (!found.length && initializer && ts.isIdentifier(initializer)) {
+      const literal = depth < maxBindingDepth ? optionObject(initializer, checker) : undefined;
+      if (literal && (ts.isObjectLiteralExpression(literal) || ts.isArrayLiteralExpression(literal)))
+        collect(literal, nestedPath, at ?? initializer, depth + 1);
+    }
+    record(found, nestedPath, at);
+  }
+
+  collect(argument, []);
+  for (const group of groups.reverse()) secrets.push(...group);
+}
+
 function requestObjectText(argument: Expression) {
   const expression = unwrap(argument);
   return ts.isCallExpression(expression) ? unwrap(expression.arguments[0]).getText() : expression.getText();
@@ -228,26 +345,42 @@ function isNewCredential(node: SecretNode, call: CallExpression, checker: Checke
   return Boolean(factory && credentialFactory.test(factory));
 }
 
+// The arguments a call writes to the log, and for a child logger the library that created it.
+function loggedArguments(call: CallExpression, checker: CheckerAdapter) {
+  const library = childLibrary(call, checker);
+  if (library !== undefined) return { library, logged: call.arguments.slice(0, 1) };
+  return isLoggerCall(call, checker) ? { library, logged: call.arguments } : undefined;
+}
+
+// pino censors the paths of a `redact` option set on the child or a logger it descends from.
+function isRedacted(site: SecretSite, call: CallExpression, library: string | undefined, checker: CheckerAdapter) {
+  return library === 'pino' && redactionCovers(call, site.path, checker);
+}
+
 function check(call: CallExpression, context: SecurityRuleContext) {
-  if (!isLoggerCall(call, context.checker)) return;
+  const target = loggedArguments(call, context.checker);
+  if (!target) return;
   const commandOutput = isCommandOutput(call, context.sourceFile);
   const runtime = classifyExecutionContext(context.sourceFile).runtime;
   const cliOrTestReason =
     runtime === 'cli-tooling' || runtime === 'test-fixture'
       ? 'Runs in CLI or test tooling rather than a server request path.'
       : undefined;
-  for (const argument of call.arguments) {
+  for (const argument of target.logged) {
     if (isWholeRequest(argument, context.checker)) {
       const name = requestObjectText(argument);
       context.report(argument, ruleId, messageFor(name), cliOrTestReason ?? wholeRequestReason);
       continue;
     }
     const secrets: SecretSite[] = [];
-    collectSecrets(argument, secrets, context.checker);
-    for (const { node, name } of secrets) {
+    if (target.library === undefined) collectSecrets(argument, secrets, context.checker);
+    else collectBindingSecrets(argument, secrets, context.checker);
+    for (const site of secrets) {
+      const { node, name } = site;
       if (commandOutput && isNewCredential(node, call, context.checker)) continue;
+      if (isRedacted(site, call, target.library, context.checker)) continue;
       if (!isScalarType(ts.isShorthandPropertyAssignment(node) ? node.name : node, context.checker))
-        context.report(node, ruleId, messageFor(name), cliOrTestReason);
+        context.report(site.at ?? node, ruleId, messageFor(name), cliOrTestReason);
     }
   }
 }

@@ -12,13 +12,14 @@ import { ts, withSyntax } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../../shared/types.js';
 import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
-import { importedName, isVueImport, walkAll } from '../frontend-helpers.js';
-import { CLIENT_FETCH_REASON, componentWrite, contentFetch, isCredentialName } from './client-fetched-content.js';
+import { importedName, isVueImport } from '../frontend-helpers.js';
+import { CLIENT_FETCH_REASON, componentWrite, isCredentialName } from './client-fetched-content.js';
 import {
   componentMarkup,
   componentMarkupOutcome,
   excludeSetupPopulated,
   firstScriptStatement,
+  forEachClientFetch,
   hookCallbackBody,
   markupReads,
   packageDependsOn,
@@ -27,10 +28,13 @@ import {
   rendersHeadComponent,
   scriptComponent,
   startsEmpty,
+  stripHtmlTags,
+  stripMarkupRanges,
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
-import { CONFIG_EXTENSIONS, effectiveConfigProperty, nuxtConfigValue } from './nuxt-config.js';
-import { configDisablesSsr, leafPageRoute, routeDisablesServerRendering } from './nuxt-route-ssr.js';
+import { CONFIG_EXTENSIONS, envOverrideExpression, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
+import { configDisablesSsr } from './nuxt-route-rules.js';
+import { leafPageRoute, routeDisablesServerRendering } from './nuxt-route-ssr.js';
 import { isNuxtGlobal, NUXT_MODULES } from './nuxt-globals.js';
 import { propertyValue } from './sitewide-noindex.js';
 
@@ -45,11 +49,13 @@ const HEAD_CALLS = new Set([
   'useServerSeoMeta',
   'useContentHead',
 ]);
+const NUXT_PAGE_HOST = /<NuxtPage[\s>/]/;
 const TITLE_COMPONENT = /<(?:Title|Head)[\s>/]/;
 // Modules that give every route a title from the site config.
 const SEO_MODULES = new Set(['@nuxtjs/seo', 'nuxt-seo-utils', 'nuxt-seo-kit', '@nuxtjs/seo-kit']);
 const CLIENT_PLUGIN = /\.client\.[cm]?[jt]sx?$/i;
 const SCRIPT_EXTENSIONS = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'];
+const ROOT_ALIAS_PREFIX = /^(?:~~|@@)\//;
 const ALIAS_PREFIX = /^(?:~~|@@|~|@)\//;
 const sourcesByProgram = new WeakMap<ProgramAdapter, Map<string, SourceFile>>();
 
@@ -86,6 +92,7 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   const sourceDirectory = configuredSourceDirectory(root, configFile);
   if (sourceDirectory === null) return undefined;
   const configuredPages = configuredDirectoryOption(configFile, 'pages');
+  if (configuredPages === null) return undefined;
   const relativeTarget = sourceDirectory
     ? normalizeSlashes(path.relative(sourceDirectory, page.component))
     : page.scoped;
@@ -104,12 +111,11 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
 
 function configuredSourceDirectory(root: string, configFile: string | undefined): string | null | undefined {
   if (!configFile) return undefined;
-  const name = nuxtConfigValue(configFile, (config) => {
-    const option = effectiveConfigProperty(config, 'srcDir');
-    if (!option) return false;
-    if (option === 'unknown' || !ts.isPropertyAssignment(option)) return undefined;
-    const value = unwrapExpression(option.initializer);
-    if (ts.isStringLiteralLike(value)) return value.text;
+  const name = nuxtConfigValue(configFile, (config, sourceFile) => {
+    const value = propertyExpression(config, 'srcDir', sourceFile);
+    if (value === undefined) return false;
+    if (value === 'unknown' || !ts.isStringLiteralLike(value)) return undefined;
+    return value.text;
   });
   if (name === false) return undefined;
   if (typeof name !== 'string') return null;
@@ -121,17 +127,16 @@ function configuredSourceDirectory(root: string, configFile: string | undefined)
 function configuredDirectoryOption(
   configFile: string | undefined,
   key: 'pages' | 'plugins' | 'layouts',
-): string | undefined {
-  return nuxtConfigValue(configFile, (config) => {
-    const dirProperty = effectiveConfigProperty(config, 'dir');
-    if (!dirProperty || dirProperty === 'unknown' || !ts.isPropertyAssignment(dirProperty)) return undefined;
-    const dirValue = unwrapExpression(dirProperty.initializer);
-    if (!dirValue || !ts.isObjectLiteralExpression(dirValue)) return undefined;
-    const target = effectiveConfigProperty(dirValue, key);
-    if (!target || target === 'unknown' || !ts.isPropertyAssignment(target)) return undefined;
-    const literal = unwrapExpression(target.initializer);
-    return literal && ts.isStringLiteralLike(literal) ? normalizeRelativeSubdir(literal.text) : undefined;
+): string | null | undefined {
+  if (!configFile) return undefined;
+  const result = nuxtConfigValue(configFile, (config, sourceFile) => {
+    const literal = envOverrideExpression(config, ['dir', key], sourceFile);
+    if (literal === undefined) return false;
+    if (literal === 'unknown' || !ts.isStringLiteralLike(literal)) return null;
+    return normalizeRelativeSubdir(literal.text) ?? null;
   });
+  if (result === false) return undefined;
+  return result === undefined ? null : result;
 }
 
 function importedDefaultModule(name: string, sourceFile: SourceFile): string | undefined {
@@ -154,10 +159,8 @@ function importedDefaultModule(name: string, sourceFile: SourceFile): string | u
 }
 
 function configuredSeoModule(config: ObjectLiteralExpression, sourceFile: SourceFile): boolean {
-  const property = effectiveConfigProperty(config, 'modules');
-  if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return false;
-  const modules = unwrapExpression(property.initializer);
-  if (!ts.isArrayLiteralExpression(modules)) return false;
+  const modules = envOverrideExpression(config, ['modules'], sourceFile);
+  if (!modules || modules === 'unknown' || !ts.isArrayLiteralExpression(modules)) return false;
   return modules.elements.some((entry) => {
     const value = unwrapExpression(entry);
     const name = ts.isArrayLiteralExpression(value) ? unwrapExpression(value.elements[0]) : value;
@@ -171,8 +174,10 @@ function configuredSeoModule(config: ObjectLiteralExpression, sourceFile: Source
 function configWritesTitle(configFile: string | undefined): boolean {
   return (
     nuxtConfigValue(configFile, (config, sourceFile) => {
-      const app = propertyValue(config, 'app');
-      const head = app && propertyValue(app, 'head');
+      const app = envOverrideExpression(config, ['app'], sourceFile);
+      // A mutated `app` object cannot be proven titleless, so do not report a missing title for it.
+      if (app === 'unknown') return true;
+      const head = app ? propertyValue(app, 'head') : undefined;
       return (head !== undefined && canWriteTitle(head)) || configuredSeoModule(config, sourceFile);
     }) === true
   );
@@ -204,24 +209,30 @@ function stripScriptExtension(filePath: string): string {
   return SCRIPT_EXTENSIONS.includes(extension) ? filePath.slice(0, -extension.length) : filePath;
 }
 
-function resolvePluginCandidates(src: string, roots: readonly string[]): string[] {
+function pluginRootsForSource(src: string, root: string, sourceRoots: readonly string[]): readonly string[] {
+  return ROOT_ALIAS_PREFIX.test(src.trim()) ? [root] : sourceRoots;
+}
+
+function resolvePluginCandidates(src: string, root: string, sourceRoots: readonly string[]): string[] {
   const normalized = normalizeSlashes(src.trim())
     .replace(ALIAS_PREFIX, '')
     .replace(/^(?:\.\/)+/, '')
     .replace(/^\/+/, '');
   if (!normalized) return [];
-  return roots.map((root) => stripScriptExtension(path.resolve(root, normalized)));
+  return pluginRootsForSource(src, root, sourceRoots).map((base) =>
+    stripScriptExtension(path.resolve(base, normalized)),
+  );
 }
 
-function resolvePluginFiles(src: string, roots: readonly string[]): string[] {
+function resolvePluginFiles(src: string, root: string, sourceRoots: readonly string[]): string[] {
   const normalized = normalizeSlashes(src.trim())
     .replace(ALIAS_PREFIX, '')
     .replace(/^(?:\.\/)+/, '')
     .replace(/^\/+/, '');
   if (!normalized) return [];
   const hasExtension = SCRIPT_EXTENSIONS.includes(path.extname(normalized).toLowerCase());
-  return roots.flatMap((root) => {
-    const candidate = path.resolve(root, normalized);
+  return pluginRootsForSource(src, root, sourceRoots).flatMap((base) => {
+    const candidate = path.resolve(base, normalized);
     if (hasExtension) return [candidate];
     return SCRIPT_EXTENSIONS.map((extension) => `${candidate}${extension}`).filter((file) => fs.existsSync(file));
   });
@@ -229,22 +240,21 @@ function resolvePluginFiles(src: string, roots: readonly string[]): string[] {
 
 function configuredPlugins(
   configFile: string | undefined,
+  root: string,
   roots: readonly string[],
 ): { clientOnly: Set<string>; registered: string[] } {
   const clientOnly = new Set<string>();
   const nonClient = new Set<string>();
   const registered: string[] = [];
-  nuxtConfigValue(configFile, (config) => {
-    const property = effectiveConfigProperty(config, 'plugins');
-    if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) return;
-    const plugins = unwrapExpression(property.initializer);
-    if (!ts.isArrayLiteralExpression(plugins)) return;
+  nuxtConfigValue(configFile, (config, sourceFile) => {
+    const plugins = propertyExpression(config, 'plugins', sourceFile);
+    if (!plugins || plugins === 'unknown' || !ts.isArrayLiteralExpression(plugins)) return;
     for (const element of plugins.elements) {
       const value = unwrapExpression(element);
       if (!value) continue;
       if (ts.isStringLiteralLike(value)) {
-        for (const resolved of resolvePluginCandidates(value.text, roots)) nonClient.add(resolved);
-        registered.push(...resolvePluginFiles(value.text, roots));
+        for (const resolved of resolvePluginCandidates(value.text, root, roots)) nonClient.add(resolved);
+        registered.push(...resolvePluginFiles(value.text, root, roots));
         continue;
       }
       if (!ts.isObjectLiteralExpression(value)) continue;
@@ -253,8 +263,8 @@ function configuredPlugins(
       const modeNode = propertyValue(value, 'mode');
       const isClient = modeNode && ts.isStringLiteralLike(modeNode) && modeNode.text === 'client';
       const target = isClient ? clientOnly : nonClient;
-      for (const resolved of resolvePluginCandidates(srcNode.text, roots)) target.add(resolved);
-      if (!isClient) registered.push(...resolvePluginFiles(srcNode.text, roots));
+      for (const resolved of resolvePluginCandidates(srcNode.text, root, roots)) target.add(resolved);
+      if (!isClient) registered.push(...resolvePluginFiles(srcNode.text, root, roots));
     }
   });
   for (const active of nonClient) clientOnly.delete(active);
@@ -268,10 +278,13 @@ function setsHeadSiteWide(
   context: PerformanceRuleContext,
 ): boolean {
   if (configWritesTitle(configFile)) return true;
+  const configuredPluginsDir = configuredDirectoryOption(configFile, 'plugins');
+  const configuredLayoutsDir = configuredDirectoryOption(configFile, 'layouts');
+  if (configuredPluginsDir === null || (layout !== undefined && configuredLayoutsDir === null)) return true;
+  const pluginsDir = configuredPluginsDir ?? 'plugins';
+  const layoutsDir = configuredLayoutsDir ?? 'layouts';
   const roots = sourceDirectory ? [sourceDirectory] : [root, path.join(root, 'app')];
-  const pluginsDir = configuredDirectoryOption(configFile, 'plugins') ?? 'plugins';
-  const layoutsDir = configuredDirectoryOption(configFile, 'layouts') ?? 'layouts';
-  const { clientOnly, registered } = configuredPlugins(configFile, roots);
+  const { clientOnly, registered } = configuredPlugins(configFile, root, roots);
   const pluginFiles = [
     ...roots.flatMap((directory) => folderFiles(path.join(directory, pluginsDir))),
     ...registered,
@@ -282,6 +295,7 @@ function setsHeadSiteWide(
       path.join(directory, 'app.vue'),
       ...(layout ? [path.join(directory, layoutsDir, `${layout}.vue`)] : []),
     ]),
+    ...(sourceDirectory ? [path.join(sourceDirectory, 'app', 'app.vue')] : []),
     ...uniquePluginFiles,
   ];
   return files.some((file) => writesHead(file, context));
@@ -329,12 +343,15 @@ function parentPageWritesHead({ pagesDirectory, segments }: NuxtPage, context: P
     .some((_, index) => writesHead(`${path.join(pagesDirectory, ...segments.slice(0, index + 1))}.vue`, context));
 }
 
-function isNonEmptyTitleValue(value: Expression | undefined, checker?: CheckerAdapter): boolean {
+function isNonEmptyTitleValue(value: Expression | undefined, checker?: CheckerAdapter, template = false): boolean {
   const unwrapped = unwrapExpression(value);
   if (!unwrapped || ts.isVoidExpression(unwrapped) || unwrapped.kind === ts.SyntaxKind.NullKeyword) return false;
   if (checker && isUnshadowedGlobal(unwrapped, 'undefined', checker)) return false;
   if (!checker && ts.isIdentifier(unwrapped) && unwrapped.text === 'undefined') return false;
-  if (ts.isStringLiteralLike(unwrapped) && unwrapped.text.trim() === '') return false;
+  if (ts.isStringLiteralLike(unwrapped)) {
+    const text = template ? unwrapped.text.replaceAll(/%(?:s|separator)\b/gi, '') : unwrapped.text;
+    if (text.trim() === '') return false;
+  }
   return true;
 }
 
@@ -346,7 +363,9 @@ function canWriteTitle(options: Expression | undefined, checker?: CheckerAdapter
     const name = property.name && staticPropertyName(property.name);
     if (name === undefined) return true;
     if (name !== 'title' && name !== 'titleTemplate') return false;
-    return ts.isPropertyAssignment(property) ? isNonEmptyTitleValue(property.initializer, checker) : true;
+    return ts.isPropertyAssignment(property)
+      ? isNonEmptyTitleValue(property.initializer, checker, name === 'titleTemplate')
+      : true;
   });
 }
 
@@ -372,10 +391,8 @@ function executableTitleCalls(sourceFile: SourceFile, matchesHeadCall: (node: No
   }
   const visitedFunctions = new Set<string>();
   const visit = (node: Node): boolean => {
-    if (ts.isFunctionDeclaration(node)) return false;
-    if ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && ts.isVariableDeclaration(node.parent)) {
-      return false;
-    }
+    // A head call inside any callback runs when that callback runs, not during setup, so it is not a page title.
+    if (ts.isFunctionLike(node)) return false;
     if (ts.isIfStatement(node) && unwrapExpression(node.expression)?.kind === ts.SyntaxKind.FalseKeyword) {
       return Boolean(node.elseStatement && visit(node.elseStatement));
     }
@@ -418,10 +435,31 @@ function setsPageTitle(sourceFile: SourceFile, checker: CheckerAdapter): boolean
   });
 }
 
+function nuxtPageHostEnd(markup: string, start: number): number {
+  const closing = '</NuxtPage';
+  if (markup.startsWith(closing, start)) {
+    let cursor = start + closing.length;
+    while (cursor < markup.length && /\s/.test(markup[cursor])) cursor++;
+    return markup[cursor] === '>' ? cursor + 1 : -1;
+  }
+  const opening = '<NuxtPage';
+  if (!markup.startsWith(opening, start)) return -1;
+  const after = start + opening.length;
+  if (after < markup.length && /[A-Za-z0-9_]/.test(markup[after])) return -1;
+  const end = markup.indexOf('>', after);
+  return end === -1 ? -1 : end + 1;
+}
+
+function onlyHostsNestedPages(markup: string): boolean {
+  if (!NUXT_PAGE_HOST.test(markup)) return false;
+  const withoutHosts = stripMarkupRanges(markup, (start) => nuxtPageHostEnd(markup, start));
+  return stripHtmlTags(withoutHosts).trim() === '';
+}
+
 function checkNuxtRouteMetadata(sourceFile: SourceFile, page: NuxtPage, context: PerformanceRuleContext) {
   const markup = componentMarkup(page.component);
   // A page that only hosts `<NuxtPage>` hands the route to its child pages.
-  if (!markup?.trim() || /<NuxtPage[\s>/]/.test(markup) || TITLE_COMPONENT.test(markup) || rendersHeadComponent(markup))
+  if (!markup?.trim() || onlyHostsNestedPages(markup) || TITLE_COMPONENT.test(markup) || rendersHeadComponent(markup))
     return;
   if (
     setsPageTitle(sourceFile, context.checker) ||
@@ -477,13 +515,15 @@ function onMountedBody(node: Node, checker: CheckerAdapter) {
   if (!ts.isCallExpression(node)) return undefined;
   if (!isVueImport(node.expression, checker, 'onMounted') && !isNuxtGlobal(node.expression, checker, 'onMounted'))
     return undefined;
-  return hookCallbackBody(node);
+  return hookCallbackBody(node, checker);
 }
 
 function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker, report }: PerformanceRuleContext) {
   const { refs: refKinds, symbols } = refNames(sourceFile, checker);
   const refs = new Set(refKinds.keys());
-  if (!refs.size || configDisablesSsr(page.configFile)) return;
+  // Report only when server rendering is known to be on: an unknown SSR setting cannot prove the content is
+  // client-only, so it must not silence or produce this finding.
+  if (!refs.size || configDisablesSsr({ configFile: page.configFile }) !== false) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
   const route = leafPageRoute(page.pagesDirectory, page.segments, sourceFile, checker);
@@ -507,16 +547,21 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
     isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch');
   excludeSetupPopulated(refs, sourceFile, refWrite);
   if (!refs.size) return;
-  walkAll(sourceFile, (node) => {
-    const body = onMountedBody(node, checker);
-    const found = body && contentFetch(body, refWrite, isFetch, checker);
-    if (!found || ![...found.filledStates].some((state) => markupReads(markup, 'vue', state))) return;
-    report(
-      found.fetchCall,
-      'nuxt-client-fetched-page-content',
-      'This Nuxt page fetches the content it renders inside `onMounted`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Load it with `useFetch` or `useAsyncData` in the page setup instead, which fetch on the server and hand the data to the client.',
-      CLIENT_FETCH_REASON,
-    );
+  forEachClientFetch({
+    sourceFile,
+    mountBody: (call) => onMountedBody(call, checker),
+    stateWrite: refWrite,
+    isFetch,
+    checker,
+    visit: (found) => {
+      if (![...found.filledStates].some((state) => markupReads(markup, 'vue', state))) return;
+      report(
+        found.fetchCall,
+        'nuxt-client-fetched-page-content',
+        'This Nuxt page fetches the content it renders inside `onMounted`, which runs only in the browser, so the server HTML that crawlers and link previews read has none of it. Load it with `useFetch` or `useAsyncData` in the page setup instead, which fetch on the server and hand the data to the client.',
+        CLIENT_FETCH_REASON,
+      );
+    },
   });
 }
 
@@ -527,4 +572,12 @@ function checkNuxtPage(sourceFile: SourceFile, context: PerformanceRuleContext):
   checkNuxtClientFetch(sourceFile, page, context);
 }
 
-export { checkNuxtPage };
+// Another Nuxt rule may only know the project root, so it resolves the active config itself.
+function nuxtSsrDisabled(root: string, segments?: readonly string[]): boolean {
+  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find(
+    fs.existsSync,
+  );
+  return configDisablesSsr({ configFile, segments }) === true;
+}
+
+export { checkNuxtPage, nuxtPage, nuxtSsrDisabled };

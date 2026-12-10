@@ -6,7 +6,7 @@ import * as bundled from 'typescript';
 import { ts, withSyntax } from '../../engine/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
-import type { Block, Declaration, Expression, FunctionLikeDeclaration, SourceFile } from 'typescript';
+import type { Block, Declaration, Expression, FunctionLikeDeclaration, Node, SourceFile } from 'typescript';
 import { checkSequentialFetches } from '../next-fetch-waterfall.js';
 import { packageDependsOn, readText } from './component-pages.js';
 import { packagePath, topLevelFunction } from './next-routes.js';
@@ -33,17 +33,18 @@ function isExported(node: Declaration): boolean {
 }
 
 // SvelteKit calls only the module's exported `load`; a top-level helper of the same name never runs as one.
-function exportedLoadName(sourceFile: SourceFile, includeReexports = false): string | undefined {
+function exportedLoadName(sourceFile: SourceFile, includeReexports = false, exportName = 'load'): string | undefined {
   for (const statement of sourceFile.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === 'load' && isExported(statement)) return 'load';
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === exportName && isExported(statement))
+      return exportName;
     if (
       ts.isVariableStatement(statement) &&
       statement.declarationList.declarations.some(
         (declaration) =>
-          ts.isIdentifier(declaration.name) && declaration.name.text === 'load' && isExported(declaration),
+          ts.isIdentifier(declaration.name) && declaration.name.text === exportName && isExported(declaration),
       )
     )
-      return 'load';
+      return exportName;
     if (
       ts.isExportDeclaration(statement) &&
       !statement.isTypeOnly &&
@@ -52,7 +53,7 @@ function exportedLoadName(sourceFile: SourceFile, includeReexports = false): str
       ts.isNamedExports(statement.exportClause)
     ) {
       const exported = statement.exportClause.elements.find(
-        (element) => element.name.text === 'load' && !element.isTypeOnly,
+        (element) => element.name.text === exportName && !element.isTypeOnly,
       );
       if (exported) return (exported.propertyName ?? exported.name).text;
     }
@@ -66,7 +67,13 @@ function resolveReexportSource(fromFile: string, specifier: string, program: Pro
     base,
     ...['.ts', '.mts', '.js', '.mjs', '/index.ts', '/index.js'].map((suffix) => `${base}${suffix}`),
   ];
-  const target = candidates.find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+  const target = candidates.find((candidate) => {
+    try {
+      return fs.statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  });
   if (!target) return;
   const targetKey = process.platform === 'win32' ? target.toLowerCase() : target;
   const sourceFiles = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
@@ -80,9 +87,20 @@ function resolveReexportSource(fromFile: string, specifier: string, program: Pro
   return withSyntax(bundled, () => bundled.createSourceFile(target, text, bundled.ScriptTarget.Latest, true));
 }
 
-function exportedLoadFunction(sourceFile: SourceFile, program: ProgramAdapter): FunctionLikeDeclaration | undefined {
-  const localName = exportedLoadName(sourceFile, false);
-  if (localName) return topLevelFunction(sourceFile, localName);
+function exportedLoadFunction(
+  sourceFile: SourceFile,
+  program: ProgramAdapter,
+  exportName = 'load',
+  visited = new Set<string>(),
+): { fn: FunctionLikeDeclaration; anchor?: Node } | undefined {
+  const key = `${path.resolve(sourceFile.fileName)}:${exportName}`;
+  if (visited.has(key)) return;
+  visited.add(key);
+  const localName = exportedLoadName(sourceFile, false, exportName);
+  if (localName) {
+    const fn = topLevelFunction(sourceFile, localName);
+    return fn ? { fn } : undefined;
+  }
   for (const statement of sourceFile.statements) {
     if (
       !ts.isExportDeclaration(statement) ||
@@ -94,22 +112,34 @@ function exportedLoadFunction(sourceFile: SourceFile, program: ProgramAdapter): 
     )
       continue;
     const exported = statement.exportClause.elements.find(
-      (element) => element.name.text === 'load' && !element.isTypeOnly,
+      (element) => element.name.text === exportName && !element.isTypeOnly,
     );
     if (!exported) continue;
     const target = resolveReexportSource(sourceFile.fileName, statement.moduleSpecifier.text, program);
     if (!target) continue;
-    return topLevelFunction(target, (exported.propertyName ?? exported.name).text);
+    const resolved = exportedLoadFunction(target, program, (exported.propertyName ?? exported.name).text, visited);
+    if (resolved) return { fn: resolved.fn, anchor: statement };
   }
 }
 
 function checkSvelteLoadWaterfall(sourceFile: SourceFile, context: PerformanceRuleContext): void {
   if (!LOAD_FILE.test(packagePath(sourceFile.fileName)) || !packageDependsOn(sourceFile.fileName, '@sveltejs/kit'))
     return;
-  const load = exportedLoadFunction(sourceFile, context.program);
+  const resolved = exportedLoadFunction(sourceFile, context.program);
+  const load = resolved?.fn;
   if (!load?.body || !ts.isBlock(load.body)) return;
   const body: Block = load.body;
-  checkSequentialFetches('This `load` function', body, context, {
+  const anchor = resolved?.anchor;
+  const reportContext: PerformanceRuleContext =
+    anchor && load.getSourceFile() !== sourceFile
+      ? {
+          ...context,
+          report(_node, ruleId, message, contextualReason, details) {
+            context.report(anchor, ruleId, message, contextualReason, details);
+          },
+        }
+      : context;
+  checkSequentialFetches('This `load` function', body, reportContext, {
     ruleId: 'svelte-load-fetch-waterfall',
     isFetch: (callee) => isLoadFetch(callee, load, context.checker),
     rootRelative: true,

@@ -28,6 +28,11 @@ interface NextRoute {
 
 const packageRootByDirectory = new Map<string, string | undefined>();
 
+function clearPackageRootCache(): void {
+  packageRootByDirectory.clear();
+  lastPackagePath = undefined;
+}
+
 function nearestPackageRoot(directory: string): string | undefined {
   if (packageRootByDirectory.has(directory)) return packageRootByDirectory.get(directory);
   const parent = path.dirname(directory);
@@ -129,6 +134,7 @@ function defaultExportedComponent(sourceFile: SourceFile): FunctionLikeDeclarati
 }
 
 export {
+  clearPackageRootCache,
   defaultExportedComponent,
   hasPrivateSegment,
   inPrivatePackage,

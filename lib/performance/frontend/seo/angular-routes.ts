@@ -133,6 +133,8 @@ function collectRoutes(array: ArrayLiteralExpression, tree: RouteTree, checker: 
     const properties = routeProperties(entry);
     const segments = properties && pathSegments(properties);
     if (!properties || !segments) continue;
+    // Secondary outlets have their own router subtree; their title and children are not part of primary-outlet page titles.
+    if (properties.has('outlet')) continue;
     const titled = setsTitle(properties.get('title'), checker);
     const privateRoute = branch.inheritedPrivate || hasPrivateSegment(segments);
     const children = properties.get('children');

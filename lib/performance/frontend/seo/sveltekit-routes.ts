@@ -31,7 +31,7 @@ import { exportedLoadName } from './sveltekit-load.js';
 
 const PAGE = /^(src\/routes)\/(?:(.*)\/)?\+page(?:@([^/]*))?\.svelte$/i;
 const LAYOUT_FILE = /^\+layout(?:@([^/]*))?\.svelte$/i;
-const HEAD_TAGS = /<(\/?svelte:head|title)(?=[\s/>])/gi;
+const SVELTE_HEAD_BLOCK = /<svelte:head\b[^>]*>([\s\S]*?)<\/svelte:head>/gi;
 const SCRIPT_EXTENSIONS = ['ts', 'js'];
 const SVELTE_MODULES = ['svelte'];
 const TEMPLATE_TITLE = /<title\b[^>]*>\s*[^<\s]/i;
@@ -113,21 +113,9 @@ function effectiveLayoutDirectories({ directory, routesDirectory, resetTarget }:
 
 function writesTitle(markup: string | undefined): boolean {
   if (markup === undefined) return false;
-  let insideHead = false;
-  let hasTitle = false;
-  for (const [, tag] of markup.matchAll(HEAD_TAGS)) {
-    switch (tag.toLowerCase()) {
-      case 'svelte:head':
-        insideHead = true;
-        hasTitle = false;
-        break;
-      case 'title':
-        hasTitle ||= insideHead;
-        break;
-      case '/svelte:head':
-        if (hasTitle) return true;
-        insideHead = false;
-    }
+  const cleaned = stripHtmlComments(markup);
+  for (const [, headBody] of cleaned.matchAll(SVELTE_HEAD_BLOCK)) {
+    if (TEMPLATE_TITLE.test(headBody)) return true;
   }
   return rendersHeadComponent(markup);
 }
@@ -184,9 +172,114 @@ function ssrOptionFromInitializer(initializer: bundled.Expression | undefined): 
   }
 }
 
+function bindingNames(name: bundled.BindingName): string[] {
+  if (bundled.isIdentifier(name)) return [name.text];
+  const names: string[] = [];
+  for (const element of name.elements) {
+    if (bundled.isBindingElement(element)) names.push(...bindingNames(element.name));
+  }
+  return names;
+}
+
+// Names the statements bind in their own scope, without descending into nested functions and blocks.
+function blockDeclares(statements: readonly bundled.Statement[], name: string): boolean {
+  return statements.some((statement) => {
+    if (bundled.isVariableStatement(statement))
+      return statement.declarationList.declarations.some((declaration) =>
+        bindingNames(declaration.name).includes(name),
+      );
+    if (bundled.isFunctionDeclaration(statement) || bundled.isClassDeclaration(statement))
+      return statement.name?.text === name;
+    return false;
+  });
+}
+
+// A write reaches the file-scope binding only when no enclosing parameter or declaration shadows that name first.
+function shadowsName(identifier: bundled.Identifier, source: bundled.SourceFile): boolean {
+  for (
+    let current: bundled.Node | undefined = identifier.parent;
+    current && current !== source;
+    current = current.parent
+  ) {
+    if (
+      bundled.isFunctionLike(current) &&
+      current.parameters.some((p) => bindingNames(p.name).includes(identifier.text))
+    )
+      return true;
+    if (
+      (bundled.isBlock(current) || bundled.isSourceFile(current)) &&
+      blockDeclares(current.statements, identifier.text)
+    )
+      return true;
+    if (bundled.isCatchClause(current) && current.variableDeclaration)
+      if (bindingNames(current.variableDeclaration.name).includes(identifier.text)) return true;
+  }
+  return false;
+}
+
+function recordObjectDestructuring(
+  objectNode: bundled.ObjectLiteralExpression,
+  record: (target: bundled.Expression) => void,
+  reassigned: Set<string>,
+  source: bundled.SourceFile,
+): void {
+  for (const property of objectNode.properties) {
+    if (bundled.isShorthandPropertyAssignment(property)) {
+      if (!shadowsName(property.name, source)) reassigned.add(property.name.text);
+    } else if (bundled.isPropertyAssignment(property)) {
+      record(property.initializer);
+    } else if (bundled.isSpreadAssignment(property)) {
+      record(property.expression);
+    }
+  }
+}
+
+function reassignedIdentifiers(source: bundled.SourceFile): Set<string> {
+  const reassigned = new Set<string>();
+  function record(target: bundled.Expression) {
+    const node = bundled.skipOuterExpressions(target);
+    if (bundled.isIdentifier(node)) {
+      if (!shadowsName(node, source)) reassigned.add(node.text);
+      return;
+    }
+    if (bundled.isArrayLiteralExpression(node)) {
+      for (const element of node.elements) {
+        if (bundled.isSpreadElement(element)) record(element.expression);
+        else if (!bundled.isOmittedExpression(element)) record(element);
+      }
+      return;
+    }
+    if (bundled.isObjectLiteralExpression(node)) {
+      recordObjectDestructuring(node, record, reassigned, source);
+      return;
+    }
+    if (bundled.isBinaryExpression(node) && node.operatorToken.kind === bundled.SyntaxKind.EqualsToken) {
+      record(node.left);
+    }
+  }
+  function visit(node: bundled.Node) {
+    if (
+      bundled.isBinaryExpression(node) &&
+      node.operatorToken.kind >= bundled.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= bundled.SyntaxKind.LastAssignment
+    ) {
+      record(node.left);
+    } else if (
+      (bundled.isPrefixUnaryExpression(node) || bundled.isPostfixUnaryExpression(node)) &&
+      (node.operator === bundled.SyntaxKind.PlusPlusToken || node.operator === bundled.SyntaxKind.MinusMinusToken)
+    ) {
+      record(node.operand);
+    }
+    bundled.forEachChild(node, visit);
+  }
+  visit(source);
+  return reassigned;
+}
+
 function exportedSsr(file: string, text: string): SsrOption | undefined {
   return withSyntax(bundled, () => {
     const source = bundled.createSourceFile(file, text, bundled.ScriptTarget.Latest, true);
+    const reassigned = reassignedIdentifiers(source);
     const localValues = new Map<string, SsrOption>();
     for (const statement of source.statements) {
       if (!bundled.isVariableStatement(statement)) continue;
@@ -195,7 +288,9 @@ function exportedSsr(file: string, text: string): SsrOption | undefined {
       );
       for (const declaration of statement.declarationList.declarations) {
         if (!bundled.isIdentifier(declaration.name)) continue;
-        const option = ssrOptionFromInitializer(declaration.initializer);
+        const option = reassigned.has(declaration.name.text)
+          ? 'dynamic'
+          : ssrOptionFromInitializer(declaration.initializer);
         if (isExported && declaration.name.text === 'ssr') return option;
         localValues.set(declaration.name.text, option);
       }
@@ -211,6 +306,7 @@ function exportedSsr(file: string, text: string): SsrOption | undefined {
       const specifier = statement.exportClause.elements.find((element) => element.name.text === 'ssr');
       if (!specifier) continue;
       const localName = (specifier.propertyName ?? specifier.name).text;
+      if (reassigned.has(localName)) return 'dynamic';
       return localValues.get(localName) ?? 'dynamic';
     }
     return undefined;
@@ -231,12 +327,12 @@ function routeModuleSsr(directory: string, moduleName: string): SsrOption | unde
 }
 
 // The page overrides its nearest layout, and the universal module takes priority within each pair.
-function skipsServer(page: SvelteKitPage): boolean {
+function skipsServer(page: SvelteKitPage): boolean | 'unknown' {
   const pageOption = routeModuleSsr(page.directory, '+page');
-  if (pageOption !== undefined) return pageOption === false;
+  if (pageOption !== undefined) return pageOption === 'dynamic' ? 'unknown' : pageOption === false;
   for (const directory of effectiveLayoutDirectories(page)) {
     const option = routeModuleSsr(directory, '+layout');
-    if (option !== undefined) return option === false;
+    if (option !== undefined) return option === 'dynamic' ? 'unknown' : option === false;
   }
   return false;
 }
@@ -271,7 +367,7 @@ function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
 
 function onMountBody(node: Node, checker: CheckerAdapter) {
   if (!ts.isCallExpression(node) || importedName(node.expression, checker, SVELTE_MODULES) !== 'onMount') return;
-  return hookCallbackBody(node);
+  return hookCallbackBody(node, checker);
 }
 
 // SvelteKit passes its load result through a legacy export or a Svelte 5 props binding.
@@ -330,7 +426,7 @@ function checkSvelteClientFetch(
   { checker, report }: PerformanceRuleContext,
 ) {
   const { names: states, arrays, symbols } = stateNames(sourceFile, checker);
-  if (!states.size || skipsServer(page)) return;
+  if (!states.size || skipsServer(page) !== false) return;
   const markup = componentMarkup(page.component);
   if (!markup) return;
   // A page that renders server data can also show a live count without serving that count in its document.

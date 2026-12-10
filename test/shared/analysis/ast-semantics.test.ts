@@ -11,6 +11,9 @@ import nativeSyntax from '../../../lib/performance/engine/native-syntax.js';
 import { walkNodes } from '../../../lib/reliability/walk.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import {
+  declaresGetter,
+  declaresIterator,
+  declaresSetter,
   effectiveProperty,
   forEachExecutedNode,
   isEffectivelySet,
@@ -664,4 +667,28 @@ test('effectiveProperty treats the prototype setter as a non-property', () => {
   ]);
   assert.deepEqual(settings('const __proto__ = 1;\nexport const value = { __proto__ };', '__proto__'), [true, 'other']);
   assert.deepEqual(settings('export const value = { __proto__() {} };', '__proto__'), [true, 'other']);
+});
+
+test('declaresGetter, declaresSetter and declaresIterator follow an explicit __proto__ literal', () => {
+  const expected: [string, boolean, boolean, boolean][] = [
+    ['export const value = { get timeout() { return 1; } };', true, false, false],
+    ['export const value = { set timeout(milliseconds: number) {} };', false, true, false],
+    ['export const value = { __proto__: { get timeout() { return 1; } } };', true, false, false],
+    ['export const value = { __proto__: { set timeout(milliseconds: number) {} } };', false, true, false],
+    [
+      'export const value = { __proto__: { [Symbol.iterator]() { return [][Symbol.iterator](); } } };',
+      false,
+      false,
+      true,
+    ],
+    ["export const value = { ['__proto__']: { get timeout() { return 1; } } };", false, false, false],
+    ['export const value = { __proto__: null };', false, false, false],
+  ];
+  for (const [source, getter, setter, iterator] of expected) {
+    const found = analyze(source, (sourceFile, checker) => {
+      const object = valueObject(sourceFile);
+      return [declaresGetter(object), declaresSetter(object), declaresIterator(object, checker)];
+    });
+    assert.deepEqual(found, [getter, setter, iterator], source);
+  }
 });

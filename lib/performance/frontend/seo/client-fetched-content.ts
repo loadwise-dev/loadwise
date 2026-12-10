@@ -18,6 +18,7 @@ import type {
   Expression,
   FunctionExpression,
   ArrowFunction,
+  Identifier,
   Node,
   ObjectLiteralElementLike,
   ParameterDeclaration,
@@ -96,12 +97,14 @@ function renderedInJsx(component: Node, name: string): boolean {
   return found;
 }
 
+// A literal value, or a sign applied to one. `-1` is a literal, but `+response.total` derives its value from the
+// response and therefore fills rendered content.
 function isLiteralValue(expression: Node): boolean {
   const value = unwrapExpression(expression);
   return (
     ts.isLiteralExpression(value) ||
     ts.isNoSubstitutionTemplateLiteral(value) ||
-    ts.isPrefixUnaryExpression(value) ||
+    (ts.isPrefixUnaryExpression(value) && isLiteralValue(value.operand)) ||
     [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(value.kind) ||
     (ts.isIdentifier(value) && value.text === 'undefined')
   );
@@ -116,9 +119,14 @@ function emptyRequestBody(property: ObjectLiteralElementLike, checker: CheckerAd
   return value.kind === ts.SyntaxKind.NullKeyword || isUnshadowedGlobal(value, 'undefined', checker);
 }
 
-function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boolean {
-  const options = unwrapExpression(fetchCall.arguments[1]);
-  if (!options) return true;
+// A `fetch(new Request(url, { method: 'POST' }))` carries its method on the Request, so the fetch arguments and the
+// Request arguments are read alike. A Request built elsewhere stays unknown.
+function requestIsGet(args: readonly Expression[], checker: CheckerAdapter): boolean {
+  const options = unwrapExpression(args[1]);
+  if (!options) {
+    const input = unwrapExpression(args[0]);
+    return input && ts.isNewExpression(input) && input.arguments ? requestIsGet([...input.arguments], checker) : true;
+  }
   if (!ts.isObjectLiteralExpression(options)) return false;
   const methodUnknown = options.properties.some(
     (property) =>
@@ -139,6 +147,31 @@ function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boole
   return ts.isStringLiteralLike(value) && value.text.toUpperCase() === 'GET';
 }
 
+function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boolean {
+  return requestIsGet(fetchCall.arguments, checker);
+}
+
+// The value a callback hands to the next step: the last returned expression, or an expression body.
+function returnedValue(callback: ArrowFunction | FunctionExpression): Expression | undefined {
+  const body = callback.body;
+  return ts.isBlock(body) ? body.statements.findLast(ts.isReturnStatement)?.expression : body;
+}
+
+// A promise-chain callback that drops the response ends the chain even when a later receiver derives from it:
+// `fetch(url).then((r) => r.json().then(() => cachedItems))` stores `cachedItems`, not the response.
+function chainedCallbackPreserves(
+  call: CallExpression,
+  parameter: ParameterDeclaration,
+  checker: CheckerAdapter,
+): boolean {
+  const callback = call.arguments[0] && unwrapExpression(call.arguments[0]);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return true;
+  const [inner] = callback.parameters;
+  if (inner && ts.isIdentifier(inner.name)) return preservesResponse(callback, inner, checker);
+  const returned = returnedValue(callback);
+  return returned !== undefined && isResponseChain(returned, parameter, checker);
+}
+
 function isResponseChain(
   value: Expression,
   parameter: ParameterDeclaration,
@@ -154,6 +187,10 @@ function isResponseChain(
     if (ts.isCallExpression(current)) {
       const callee: Expression | undefined = unwrapExpression(current.expression);
       if (!callee || !ts.isPropertyAccessExpression(callee)) return false;
+      if (visited.has(current)) return false;
+      visited.add(current);
+      if (PROMISE_CHAIN_METHODS.has(callee.name.text) && !chainedCallbackPreserves(current, parameter, checker))
+        return false;
       current = unwrapExpression(callee.expression);
       continue;
     }
@@ -181,8 +218,7 @@ function preservesResponse(
   parameter: ParameterDeclaration,
   checker: CheckerAdapter,
 ): boolean {
-  const body = callback.body;
-  const returned = ts.isBlock(body) ? body.statements.findLast(ts.isReturnStatement)?.expression : body;
+  const returned = returnedValue(callback);
   return returned !== undefined && isResponseChain(returned, parameter, checker);
 }
 
@@ -207,8 +243,18 @@ function chainedResponseParameters(fetchCall: CallExpression, checker: CheckerAd
   return parameters;
 }
 
+function preservesChainedResponse(parent: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isPropertyAccessExpression(parent) || parent.name.text !== 'then') return true;
+  const call = parent.parent;
+  if (!ts.isCallExpression(call)) return false;
+  const callback = unwrapExpression(call.arguments[0]);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+  const parameter = callback.parameters[0];
+  return Boolean(parameter && ts.isIdentifier(parameter.name) && preservesResponse(callback, parameter, checker));
+}
+
 // The `await` this fetch is read through, such as `await fetch(url)` or `(await fetch(url)).json()`.
-function awaitOf(fetchCall: CallExpression): AwaitExpression | undefined {
+function awaitOf(fetchCall: CallExpression, checker: CheckerAdapter): AwaitExpression | undefined {
   let current: Node = fetchCall;
   for (let parent = current.parent; parent && !ts.isBlock(parent) && !ts.isFunctionLike(parent);) {
     if (ts.isAwaitExpression(parent) && parent.expression === current) return parent;
@@ -230,6 +276,7 @@ function awaitOf(fetchCall: CallExpression): AwaitExpression | undefined {
       ts.isCallExpression(parent.parent) &&
       parent.parent.expression === parent
     ) {
+      if (!preservesChainedResponse(parent, checker)) break;
       current = parent.parent;
       parent = current.parent;
       continue;
@@ -277,11 +324,20 @@ function readsResponse(
     const initializer = ts.isIdentifier(node) ? constInitializer(node, checker) : undefined;
     if (initializer && initializer.end <= node.pos && enclosingFunction(initializer) === scope)
       pending.push(initializer);
-    // A test can depend on the response while neither selected value contains it.
+    // A test can depend on the response while neither selected value contains it. A logical left operand is a test
+    // too: `response && cached` stores `cached`, while `response || cached` can store the response itself.
     if (ts.isConditionalExpression(node)) pending.push(node.whenTrue, node.whenFalse);
-    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.CommaToken)
-      pending.push(node.right);
-    else
+    else if (ts.isBinaryExpression(node)) {
+      const operator = node.operatorToken.kind;
+      if (operator === ts.SyntaxKind.CommaToken || operator === ts.SyntaxKind.AmpersandAmpersandToken)
+        pending.push(node.right);
+      else if (operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken)
+        pending.push(node.left, node.right);
+      else
+        ts.forEachChild(node, (child) => {
+          pending.push(child);
+        });
+    } else
       ts.forEachChild(node, (child) => {
         pending.push(child);
       });
@@ -326,6 +382,9 @@ function runsAfterResponse(
 // A write that stores `value` into component state: a React setter call, a Svelte `let` assignment, a Vue ref's `.value`.
 type StateWrite = (node: Node) => { state: string; value: Expression } | undefined;
 
+// The fetch a mount callback reaches, and the rendered states its response fills.
+type ClientFetch = NonNullable<ReturnType<typeof contentFetch>>;
+
 // Both framework reactivity checks use the receiver and added value of a single array push.
 function componentWrite(node: Node) {
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
@@ -361,6 +420,21 @@ function insideUnreferencedFunction(
   return false;
 }
 
+function isCallee(node: Identifier): boolean {
+  let current: Node = node;
+  while (
+    current.parent &&
+    (ts.isParenthesizedExpression(current.parent) ||
+      ts.isAsExpression(current.parent) ||
+      ts.isNonNullExpression(current.parent) ||
+      ts.isSatisfiesExpression(current.parent) ||
+      ts.isTypeAssertionExpression(current.parent))
+  ) {
+    current = current.parent;
+  }
+  return Boolean(current.parent && ts.isCallExpression(current.parent) && current.parent.expression === current);
+}
+
 // The GET fetch inside an effect or mount callback whose response is stored into rendered component state.
 function contentFetch(
   effectBody: Block | Expression,
@@ -370,14 +444,18 @@ function contentFetch(
 ) {
   const fetchCalls: CallExpression[] = [];
   const writes: RenderedWrite[] = [];
-  const references = new Set<SymbolAdapter>();
+  const calledFunctions = new Set<SymbolAdapter>();
   walkAll(effectBody, (node) => {
     if (
       ts.isIdentifier(node) &&
-      !((ts.isFunctionDeclaration(node.parent) || ts.isVariableDeclaration(node.parent)) && node.parent.name === node)
+      !(
+        (ts.isFunctionDeclaration(node.parent) || ts.isVariableDeclaration(node.parent)) &&
+        node.parent.name === node
+      ) &&
+      isCallee(node)
     ) {
       const symbol = symbolOf(node, checker);
-      if (symbol) references.add(symbol);
+      if (symbol) calledFunctions.add(symbol);
     }
     if (ts.isCallExpression(node) && isFetch(unwrapExpression(node.expression))) {
       if (isGetRequest(node, checker)) fetchCalls.push(node);
@@ -388,9 +466,9 @@ function contentFetch(
     if (write && !isLiteralValue(write.value) && !inErrorHandler(node, effectBody)) writes.push({ node, ...write });
   });
   for (const fetchCall of fetchCalls) {
-    if (insideUnreferencedFunction(fetchCall, effectBody.parent, references, checker)) continue;
+    if (insideUnreferencedFunction(fetchCall, effectBody.parent, calledFunctions, checker)) continue;
     const parameters = chainedResponseParameters(fetchCall, checker);
-    const awaited = awaitOf(fetchCall);
+    const awaited = awaitOf(fetchCall, checker);
     const filledStates = new Set(
       writes.filter((write) => runsAfterResponse(write, parameters, awaited, checker)).map(({ state }) => state),
     );
@@ -436,3 +514,4 @@ export {
   isGetRequest,
   isLiteralValue,
 };
+export type { ClientFetch, StateWrite };
