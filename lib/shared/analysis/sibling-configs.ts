@@ -155,7 +155,8 @@ function discoverSiblingConfigPaths(root: string, ownConfigKey: string | undefin
 
 // Every config under the repository with its non-test, non-declaration sources, in discovery order.
 function siblingConfigListings(repoRoot: string): SiblingConfigListing[] {
-  const rootKey = fileKey(repoRoot);
+  // Distinct filesystem paths can fold to the same fileKey on Windows.
+  const rootKey = path.resolve(repoRoot);
   const known = scanInventory?.listingsByRoot.get(rootKey);
   if (known) return known;
   const listings: SiblingConfigListing[] = [];
@@ -186,7 +187,8 @@ function siblingConfigListings(repoRoot: string): SiblingConfigListing[] {
   return listings;
 }
 
-function siblingFileRecord(fileName: string, key: string): SiblingFileRecord | null {
+function siblingFileRecord(fileName: string): SiblingFileRecord | null {
+  const key = path.resolve(fileName);
   const known = scanInventory?.recordsByFile.get(key);
   if (known !== undefined) return known;
   let record: SiblingFileRecord | null = null;
@@ -221,7 +223,7 @@ function siblingConfigs(program: ProgramAdapter, anchor?: Node): SiblingConfigEn
       const key = fileKey(fileName);
       if (seenFileKeys.has(key)) continue;
       seenFileKeys.add(key);
-      const record = siblingFileRecord(fileName, key);
+      const record = siblingFileRecord(fileName);
       if (record) files.push(record);
     }
     if (files.length > 0) {
