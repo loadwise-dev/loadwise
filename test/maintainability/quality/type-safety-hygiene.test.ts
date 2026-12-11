@@ -246,6 +246,13 @@ test('tsconfig-strict-disabled skips test, fixture and template configs', (conte
   assert.deepEqual(found, []);
 });
 
+test('double-type-assertion skips setup in a dedicated end-to-end test directory', () => {
+  const source = 'const database = (globalThis as unknown as { testDb: Database }).testDb;';
+  assert.deepEqual(lines('backend/src/setup/database.ts', source, 'double-type-assertion'), [1]);
+  assert.deepEqual(lines('backend/e2e-testing/setup/database.ts', source, 'double-type-assertion'), [1]);
+  assert.deepEqual(lines('backend/e2e-test/setup/database.ts', source, 'double-type-assertion'), []);
+});
+
 test('double-type-assertion skips tests and generated code', () => {
   const source = 'const a = value as unknown as User;';
   assert.deepEqual(lines('src/a.test.ts', source, 'double-type-assertion'), []);

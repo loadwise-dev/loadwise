@@ -59,7 +59,7 @@ type CheckRun = ChildRun | undefined;
 const invalidInputCode = 2;
 const thresholdMetCode = 1;
 const missingBaseNote =
-  /^Note: (?:[^\r\n]+\(\d+,\d+\) )?(File '[^\r\n]+' not found\. Checked with this config's own settings until it is installed\.)\r?(?:\n|$)/gm;
+  /^Note: (?:[^\r\n]+\(\d+,\d+\) )?File '([^'\r\n]+)' not found\. Checked with this config's own settings( and JSX enabled)? until it is installed\.\r?(?:\n|$)/gm;
 const perCheckerBulkFix =
   /^Fix all: npx loadwise (?:perf|rel|maint|sec|a11y) [^\r\n]*--fix --only [0-9a-f]{12}(?:-\d+)?(?:,[0-9a-f]{12}(?:-\d+)?)*\r?\n/gm;
 
@@ -291,13 +291,20 @@ async function runInSequence(
 
 // The source and maintainability checks can warn about the same base, with different locations.
 function dedupeMissingBaseNotes(runs: readonly CheckRun[]): CheckRun[] {
+  const preferred = new Map<string, string>();
+  for (const run of runs) {
+    if (!run?.stderr) continue;
+    for (const [note, base, jsxEnabled] of run.stderr.matchAll(missingBaseNote)) {
+      if (jsxEnabled || !preferred.has(base)) preferred.set(base, note);
+    }
+  }
   const reported = new Set<string>();
   return runs.map((run) => {
     if (!run?.stderr) return run;
-    const stderr = run.stderr.replaceAll(missingBaseNote, (note: string, message: string) => {
-      if (reported.has(message)) return '';
-      reported.add(message);
-      return note;
+    const stderr = run.stderr.replaceAll(missingBaseNote, (note: string, base: string) => {
+      if (reported.has(base)) return '';
+      reported.add(base);
+      return preferred.get(base) ?? note;
     });
     return stderr === run.stderr ? run : { ...run, stderr };
   });

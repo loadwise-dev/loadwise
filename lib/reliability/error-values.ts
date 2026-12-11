@@ -2,6 +2,7 @@
 // value that is not an Error, and a log line that keeps the message but loses the stack.
 import { ts } from '../performance/engine/compiler.js';
 import { walkNodes } from './walk.js';
+import { isProcess } from './error-process-binding.js';
 import { findingAt, isIgnoredSource } from './source-helpers.js';
 import { insideNestedFunction, outermostWrapper } from './resource-leaks.js';
 import { errorCausePlan, planErrorCause } from './error-cause-plan.js';
@@ -12,9 +13,7 @@ import {
   constInitializer,
   directGetterValue,
   effectiveProperty,
-  isUnshadowedGlobal,
   outermostExpression,
-  resolveImportedBinding,
   staticMemberName,
   staticPropertyName,
   symbolOf,
@@ -329,26 +328,13 @@ function enclosingFailureLog(reference: Node, block: Block, checker: CheckerAdap
     if (isFailureLog(current, checker)) return current;
 }
 
-// The global `process` or the `process` module (`import proc from 'node:process'`); a local `process` is another object.
-function isProcess(node: Node, checker: CheckerAdapter | undefined): boolean {
-  if (!ts.isIdentifier(node)) return false;
-  if (!checker) return node.text === 'process';
-  if (isUnshadowedGlobal(node, 'process', checker)) return true;
-  const binding = resolveImportedBinding(node, checker);
-  return (
-    binding?.module === 'process' &&
-    (binding.exported === '*' ||
-      (binding.exported === 'default' && resolveImportedBinding(node, checker, { allowRequire: false }) !== undefined))
-  );
-}
-
 function isProcessExit(node: Node, checker: CheckerAdapter | undefined): boolean {
   if (!ts.isCallExpression(node)) return false;
   const callee = unwrapExpression(node.expression);
   return (
     (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
     staticMemberName(callee) === 'exit' &&
-    isProcess(unwrapExpression(callee.expression), checker)
+    isProcess(unwrapExpression(callee.expression), checker, 'exit')
   );
 }
 
@@ -374,7 +360,7 @@ function nextExitCodeFailure(
   if (
     !(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) ||
     staticMemberName(node) !== 'exitCode' ||
-    !isProcess(unwrapExpression(node.expression), checker)
+    !isProcess(unwrapExpression(node.expression), checker, 'exitCode')
   ) {
     return;
   }

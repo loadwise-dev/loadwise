@@ -513,3 +513,82 @@ test('async callbacks report a lookup per item unless findUnique starts in the s
   );
   assert.ok(!findings.some((finding: Finding) => lineOf('batched').includes(lineOfFinding(finding))));
 });
+
+test('a source-only tRPC input validated as an unbounded Zod array proves per-recipient Prisma writes', () => {
+  const source = (procedureImport: string, schemaImport: string, beforeMap = '', saveResult = true) => `
+    import type { PrismaClient } from '@prisma/client';
+    import { procedure } from '${procedureImport}';
+    import { schema } from '${schemaImport}';
+    declare const prisma: PrismaClient;
+    export const create = procedure.input(schema).output(schema).mutation(async ({ input }) => {
+      const { recipients: rows } = input;
+      ${beforeMap}
+      await Promise.all(rows.map(async (recipient) => {
+        const created = await prisma.user.create({ data: { email: recipient.email } });
+        ${saveResult ? 'const fields = ' : ''}await prisma.user.createMany({ data: [{ recipientId: created.id }] });
+        return { created${saveResult ? ', fields' : ''} };
+      }));
+    });`;
+  const schema = (from: string, bound = '') => `import { z } from '${from}';
+    export const schema = z.object({ recipients: z.array(z.object({ email: z.string() }))${bound} });`;
+  const files = {
+    ...legacyFiles,
+    'procedure.ts': `import { initTRPC as factory } from '@trpc/server';
+      const trpc = factory.meta<object>().context<object>().create({});
+      export const procedure = trpc.procedure.use((context: any) => context.next());`,
+    'plain-procedure.ts': `import { initTRPC } from '@trpc/server';
+      const trpc = initTRPC.create();
+      export const procedure = trpc.procedure;`,
+    'limited-procedure.ts': `import { initTRPC } from '@trpc/server';
+      const trpc = initTRPC.create();
+      const middleware = trpc.middleware(async ({ getRawInput, next }) => {
+        if ((await getRawInput()).recipients.length > 1) throw new Error('too many');
+        return next();
+      });
+      export const procedure = trpc.procedure.use(middleware);`,
+    'in-memory-procedure.ts': 'export declare const procedure: any;',
+    'schema.ts': schema('zod'),
+    'bounded.ts': schema('zod', '.max(3)'),
+    'lookalike.ts': schema('./in-memory-validator.js'),
+    'in-memory-validator.ts': 'export declare const z: any;',
+  };
+  const reports = (procedureImport: string, schemaImport: string, beforeMap = '', saveResult = true) =>
+    lint(source(procedureImport, schemaImport, beforeMap, saveResult), files).filter(
+      ({ ruleId }) => ruleId === 'prisma-query-in-loop',
+    );
+
+  const [write] = reports('./procedure.js', './schema.js');
+  assert.ok(write);
+  assert.equal(write.contextualReason, undefined);
+  assert.doesNotMatch(write.message, /Use `createMany`/);
+  assert.match(write.message, /later.*returned row/);
+  for (const [procedureImport, schemaImport] of [
+    ['./in-memory-procedure.js', './schema.js'],
+    ['./procedure.js', './bounded.js'],
+    ['./procedure.js', './lookalike.js'],
+    ['./limited-procedure.js', './schema.js'],
+  ]) {
+    const [control] = reports(procedureImport, schemaImport);
+    assert.ok(control?.contextualReason);
+  }
+  for (const beforeMap of [
+    'if (rows.length > 3) throw new Error("too many");',
+    'if (3 <= rows.length) return;',
+    'trim(input);',
+    'const view = rows; view.length = 0;',
+    'const selected = rows; selected.splice(1);',
+  ]) {
+    const [control] = reports('./procedure.js', './schema.js', beforeMap);
+    assert.ok(control?.contextualReason, beforeMap);
+  }
+  for (const [procedureImport, beforeMap, saveResult] of [
+    ['./plain-procedure.js', '', true],
+    ['./procedure.js', '', false],
+    ['./procedure.js', 'if (rows.length < 1) return;', true],
+  ] as const) {
+    const [control] = reports(procedureImport, './schema.js', beforeMap, saveResult);
+    assert.ok(control);
+    assert.equal(control.contextualReason, undefined);
+    assert.match(control.message, /later.*returned row/);
+  }
+});

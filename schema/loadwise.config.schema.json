@@ -1974,7 +1974,14 @@
           "type": "array"
         },
         "dataAccess": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "typescriptExecution": {
+              "enum": ["emit", "node"],
+              "default": "emit",
+              "description": "How the data-access boundary interprets TypeScript import elision. Use node for direct Node.js execution."
+            }
+          }
         },
         "limits": {
           "type": "object"

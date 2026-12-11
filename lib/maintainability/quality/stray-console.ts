@@ -15,6 +15,7 @@ import {
 } from '../analysis/source-exclusions.js';
 import type { CallExpression, CompilerOptions, Expression, Node, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';
+import type { SpecifierResolver } from '../types/module-resolver.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
@@ -458,6 +459,7 @@ function checkStrayConsole(
   file: string,
   options: CompilerOptions,
   allowedMethods: readonly string[] = [],
+  scanResolver?: SpecifierResolver,
 ): Finding[] {
   const normalized = normalizeSlashes(file);
   if (
@@ -490,7 +492,7 @@ function checkStrayConsole(
       message: messageFor(method),
     });
   });
-  if (findings.length > 0 && isCliOnlyReachableHelper(sourceFile)) return [];
+  if (findings.length > 0 && isCliOnlyReachableHelper(sourceFile, scanResolver)) return [];
   return findings;
 }
 

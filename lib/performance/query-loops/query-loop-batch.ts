@@ -6,8 +6,10 @@ import type { CallExpression, Expression, Node, VariableDeclaration } from 'type
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { singleUseConstValue } from '../../shared/analysis/ast-const-references.js';
 
 const elementMutators = new Set(['push', 'unshift', 'splice', 'fill', 'copyWithin']);
+const maximumCompoundSelectorDepth = 4;
 
 // Whether `body` grows or rewrites the array bound to `name` (chunk.push(x), chunk[0] = x).
 function mutatesElement(body: Node, name: string): boolean {
@@ -269,17 +271,50 @@ function isTypeormInProperty(value: Expression, owner: RepeatOwner, checker: Che
   );
 }
 
+function isMedusaBatchProperty(
+  name: string,
+  value: Expression,
+  owner: RepeatOwner,
+  checker: CheckerAdapter,
+  compoundDepth: number,
+): boolean {
+  if (
+    compoundDepth < maximumCompoundSelectorDepth &&
+    (name === '$and' || name === '$or') &&
+    ts.isArrayLiteralExpression(value) &&
+    value.elements.length > 0
+  ) {
+    const armBatches = (arm: Expression) =>
+      ts.isObjectLiteralExpression(arm) && batchPredicate(arm, owner, checker, 'Medusa', compoundDepth + 1);
+    return name === '$and' ? value.elements.some(armBatches) : value.elements.every(armBatches);
+  }
+  return (
+    !name.startsWith('$') &&
+    (isBatchCollection(value, owner, checker) || isBatchCollection(readProperty(value, '$in'), owner, checker))
+  );
+}
+
 function batchPredicate(
   predicate: Expression | undefined,
   owner: RepeatOwner,
   checker: CheckerAdapter,
   family: string | undefined,
+  compoundDepth = 0,
 ): boolean {
   if (!predicate) return false;
+  if (family === 'Medusa' && ts.isIdentifier(predicate)) {
+    const selector = singleUseConstValue(predicate, checker);
+    return (
+      !!selector &&
+      ts.isObjectLiteralExpression(selector) &&
+      batchPredicate(selector, owner, checker, family, compoundDepth)
+    );
+  }
   // TypeORM WHERE arrays are disjunctions. One unrestricted arm broadens the entire match.
   if (ts.isArrayLiteralExpression(predicate))
     return (
-      predicate.elements.length > 0 && predicate.elements.every((item) => batchPredicate(item, owner, checker, family))
+      predicate.elements.length > 0 &&
+      predicate.elements.every((item) => batchPredicate(item, owner, checker, family, compoundDepth))
     );
   if (!ts.isObjectLiteralExpression(predicate)) return false;
   const seen = new Set<string>();
@@ -289,10 +324,15 @@ function batchPredicate(
     const name = property.name.text;
     if (seen.has(name)) continue;
     seen.add(name);
+    if (family === 'Medusa' && ts.isShorthandPropertyAssignment(property) && !property.objectAssignmentInitializer) {
+      if (!name.startsWith('$') && isBatchCollection(property.name, owner, checker)) return true;
+      continue;
+    }
     if (!ts.isPropertyAssignment(property)) continue;
     const value = property.initializer;
     if (family === 'Prisma' && isPrismaBatchProperty(name, value, owner, checker)) return true;
     if (family === 'TypeORM' && isTypeormInProperty(value, owner, checker)) return true;
+    if (family === 'Medusa' && isMedusaBatchProperty(name, value, owner, checker, compoundDepth)) return true;
   }
   return false;
 }

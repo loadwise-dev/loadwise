@@ -66,6 +66,23 @@ test('eager selector loads close cycles while conditional branch loads remain de
   }
 });
 
+test('loads in the first do-while iteration can close a dependency cycle', () => {
+  const backEdge = "require('./settings');";
+  const firstIteration = fixture({
+    'settings.js': "do { require('./startup'); } while (false);",
+    'startup.js': backEdge,
+  });
+  assert.equal(firstIteration.findings[0]?.ruleId, 'dependency-cycle');
+
+  for (const source of [
+    "while (enabled) { require('./startup'); }",
+    "do { if (enabled) break; require('./startup'); } while (false);",
+    "do { if (enabled) break; } while (require('./startup'));",
+  ]) {
+    assert.deepEqual(fixture({ 'settings.js': source, 'startup.js': backEdge }).findings, [], source);
+  }
+});
+
 test('top-level try blocks and immediately invoked functions read imports at load time', () => {
   for (const source of [
     "import { b } from './b';\ntry { b.start(); } catch {}",

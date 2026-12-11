@@ -201,6 +201,7 @@ export interface CheckerAdapter {
 export interface ProgramAdapter {
   getTypeChecker(): CheckerAdapter;
   getCompilerOptions(): ts.CompilerOptions;
+  getSourceFile?(fileName: string): ts.SourceFile | undefined;
   /** TypeScript 6 only. */
   getSourceFiles?(): readonly ts.SourceFile[];
   /** Native only. */

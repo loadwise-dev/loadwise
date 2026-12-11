@@ -31,6 +31,7 @@ export interface DataAccessPolicy {
   modules: ReadonlySet<string>;
   localPaths: readonly string[];
   allowedPaths: readonly string[];
+  typescriptExecution: 'emit' | 'node';
 }
 
 /** The project policy the scan modes read. */

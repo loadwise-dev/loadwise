@@ -6,14 +6,20 @@ import type { Finding } from '../shared/types.js';
 import { closestAttributeName, closestRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { jinjaHtmlFile } from './jinja-template.js';
-import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
+import {
+  attributeNamed,
+  isOpaqueWrapper,
+  keyboardHandlerNames,
+  serverTemplateMarker,
+  staticAttributeText,
+} from './markup.js';
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 
 import { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId } from './form-context.js';
 import type { FormContext } from './form-context.js';
 import { buttonMissingName, nestedInteractive } from './native-interactive.js';
-import { hasPageScriptingOrStyles, mediaAutoplay, videoCaptionsReview } from './media-rules.js';
+import { hasInlineEventHandlers, hasPageScriptingOrStyles, mediaAutoplay, videoCaptionsReview } from './media-rules.js';
 import { placeholderLinkAction, roleMissingChecked } from './interaction-semantics.js';
 import {
   indexCompleteDocumentIds,
@@ -42,6 +48,7 @@ interface RuleContext extends FormContext, DocumentReferenceContext {
   includesOtherTemplates: boolean;
   isJinja: boolean;
   staticMediaDocument: boolean;
+  mediaDocumentIds: DocumentReferenceContext['documentIds'];
   isStaticHtml: boolean;
   hiddenLinkAncestors: WeakMap<MarkupElement, boolean>;
   svgLinkScopes: WeakMap<MarkupElement, boolean>;
@@ -74,7 +81,6 @@ const nonInteractiveTags: ReadonlySet<string> = new Set([
   'h5',
   'h6',
 ]);
-const keyHandlerNames = ['onkeydown', 'onkeyup', 'onkeypress'];
 const unlabelledInputTypes: ReadonlySet<string> = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 const labelledControlTags: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
 const minimumZoomLimit = 2;
@@ -123,10 +129,14 @@ const exclusiveBranchMarker = /\{:(?:else|then|catch)\b|\}\s*@else\b/;
 
 const tabbableControls = new Set(['button', 'select', 'textarea', 'input']);
 
+function hasNonnegativeTabindex(text: string): boolean {
+  return /^[\t\n\f\r ]*(?:\+?\d+|-0+)[\t\n\f\r ]*$/.test(text);
+}
+
 function isKnownTabStop(element: MarkupElement): boolean {
   const tabindex = attributeNamed(element, 'tabindex');
-  if (tabindex && (tabindex.value.kind !== 'static' || !/^\+?\d+$/.test(tabindex.value.text.trim()))) return false;
-  if (nonInteractiveTags.has(element.tagName)) return tabindex !== undefined;
+  if (tabindex && (tabindex.value.kind !== 'static' || !hasNonnegativeTabindex(tabindex.value.text))) return false;
+  if (nonInteractiveTags.has(element.tagName) || element.tagName === 'canvas') return tabindex !== undefined;
   if (element.tagName === 'a') return tabindex !== undefined || staticAttributeText(element, 'href') !== undefined;
   if (!tabbableControls.has(element.tagName) || hasAttribute(element, 'disabled')) return false;
   if (element.tagName !== 'input') return true;
@@ -166,14 +176,16 @@ function isImageWithoutAlt(element: MarkupElement): boolean {
 }
 
 const imgMissingAlt: ElementRule = (element, context) => {
-  const { document, ancestors } = context;
+  const { document, ancestors, mediaDocumentIds } = context;
   if (!element.isIntrinsic || element.hasSpreadAttributes || !isImageWithoutAlt(element)) return [];
   if (isHiddenFromAssistiveTechnology(element)) return [];
+  if (maySupplyName(element, 'aria-label') || labelledByMaySupplyName(element, mediaDocumentIds)) return [];
+  if (element.tagName === 'img' && maySupplyName(element, 'title')) return [];
   if (element.tagName === 'input') {
     if (hasAttribute(element, 'hidden') || ancestors.some(isPossiblyHidden)) return [];
     const id = attributeNamed(element, 'id');
     if (
-      ['aria-label', 'aria-labelledby', 'title'].some((name) => maySupplyName(element, name)) ||
+      maySupplyName(element, 'title') ||
       ancestors.some((ancestor) => !ancestor.isIntrinsic || ancestor.tagName === 'label') ||
       (id && labelMayTargetId(id, context))
     )
@@ -187,7 +199,7 @@ const imgMissingAlt: ElementRule = (element, context) => {
       ),
     ];
   }
-  if (hasAccessibleNameAttribute(element) || isPresentationalRole(element)) return [];
+  if (isPresentationalRole(element)) return [];
   const message =
     element.tagName === 'area'
       ? 'This image-map link has no alternative text. Add alt text that describes its destination.'
@@ -217,9 +229,10 @@ const buttonMissingType: ElementRule = (element, { document, ancestors }) => {
 
 const clickableNonInteractive: ElementRule = (element, { document, ancestors }) => {
   if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
-  if (!hasAttribute(element, 'onclick') || isPossiblyHidden(element)) return [];
+  if (!element.attributes.some(({ name, nonActivating }) => name === 'onclick' && !nonActivating)) return [];
+  if (isPossiblyHidden(element)) return [];
   const role = attributeNamed(element, 'role');
-  const hasKeyHandler = keyHandlerNames.some((name) => hasAttribute(element, name));
+  const hasKeyHandler = element.attributes.some(({ name }) => keyboardHandlerNames.has(name));
   if (role) {
     if (!isStaticValue(element, 'role', 'button')) return [];
     if (
@@ -228,9 +241,9 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
       return [];
     const focus = attributeNamed(element, 'tabindex');
     if (focus?.value.kind === 'dynamic' || hasAttribute(element, 'contenteditable')) return [];
-    const hasTabStop = focus?.value.kind === 'static' && /^\+?\d+$/.test(focus.value.text.trim());
+    const hasTabStop = focus?.value.kind === 'static' && hasNonnegativeTabindex(focus.value.text);
     // A negative tabindex may be intentional for a roving focus pattern.
-    if (focus?.value.kind === 'static' && /^-\d+$/.test(focus.value.text.trim())) return [];
+    if (!hasTabStop && focus?.value.kind === 'static' && /^-\d+$/.test(focus.value.text.trim())) return [];
     if (hasTabStop && hasKeyHandler) return [];
     const missing = [!hasTabStop && 'a Tab stop', !hasKeyHandler && 'a keyboard activation handler']
       .filter(Boolean)
@@ -396,16 +409,31 @@ const htmlInvalidLang: ElementRule = (element, { document }) => {
   ];
 };
 
-const iframeMissingTitle: ElementRule = (element, { document, ancestors, staticMediaDocument }) => {
+function isHiddenInStaticHtml(element: MarkupElement): boolean {
+  if (hasStaticAriaHidden(element)) return true;
+  const hidden = staticAttributeText(element, 'hidden');
+  // Hidden Until Found can be revealed without script. An entity in the raw attribute can encode that keyword.
+  return (
+    hidden !== undefined &&
+    !hidden.includes('&') &&
+    hidden.trim().toLowerCase() !== 'until-found' &&
+    !hasAttribute(element, 'style')
+  );
+}
+
+const iframeMissingTitle: ElementRule = (
+  element,
+  { document, ancestors, documentIds, mediaDocumentIds, staticMediaDocument },
+) => {
   if (element.tagName !== 'iframe' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
-  const title = attributeNamed(element, 'title');
   const hiddenInNoscript =
     ancestors.some((ancestor) => ancestor.tagName === 'noscript') && hasHiddenInlineStyle(element, false);
   if (
-    title?.value.kind === 'dynamic' ||
-    Boolean(title?.value.text.trim()) ||
-    hasAccessibleNameAttribute(element) ||
+    maySupplyName(element, 'title') ||
+    maySupplyName(element, 'aria-label') ||
+    labelledByMaySupplyName(element, mediaDocumentIds) ||
     isHiddenFromAssistiveTechnology(element) ||
+    (staticMediaDocument && documentIds && (isHiddenInStaticHtml(element) || ancestors.some(isHiddenInStaticHtml))) ||
     // A stylesheet's !important rules can override normal inline declarations, except in hidden <noscript> trackers.
     hasHiddenInlineStyle(element, !staticMediaDocument) ||
     hiddenInNoscript
@@ -591,6 +619,9 @@ function includesOtherTemplates(document: MarkupDocument): boolean {
 function checkMarkup(document: MarkupDocument): Finding[] {
   const stack: MarkupElement[] = [];
   const hasIncludedTemplates = includesOtherTemplates(document);
+  const documentIds = plainHtmlFile.test(document.file)
+    ? indexCompleteDocumentIds(document, hasIncludedTemplates)
+    : undefined;
   const context: RuleContext = {
     document,
     ancestors: stack,
@@ -598,9 +629,8 @@ function checkMarkup(document: MarkupDocument): Finding[] {
     includesOtherTemplates: hasIncludedTemplates,
     isJinja: jinjaHtmlFile.test(document.file),
     svgVisibility: new WeakMap(),
-    documentIds: plainHtmlFile.test(document.file)
-      ? indexCompleteDocumentIds(document, hasIncludedTemplates)
-      : undefined,
+    documentIds,
+    mediaDocumentIds: documentIds && !hasInlineEventHandlers(document) ? documentIds : undefined,
     isStaticHtml: plainHtmlFile.test(document.file) && !htmlScript.test(document.text),
     staticMediaDocument:
       document.standaloneHtml === true &&

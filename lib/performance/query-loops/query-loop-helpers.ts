@@ -1,4 +1,5 @@
 import { ts } from '../engine/compiler.js';
+import { symbolOf } from '../../shared/analysis/ast-const-references.js';
 import type { Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
@@ -13,12 +14,12 @@ function readProperty(object: Expression | undefined, name: string): Expression 
 
 function sameBinding(left: Node, right: Node, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(left) || !ts.isIdentifier(right) || left.text !== right.text) return false;
-  const declaration = checker.getSymbolAtLocation(left)?.valueDeclaration;
-  return !!declaration && declaration === checker.getSymbolAtLocation(right)?.valueDeclaration;
+  const declaration = symbolOf(left, checker)?.valueDeclaration;
+  return !!declaration && declaration === symbolOf(right, checker)?.valueDeclaration;
 }
 
 function localInitializer(identifier: Identifier, owner: Node, checker: CheckerAdapter): Expression | undefined {
-  const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+  const declaration = symbolOf(identifier, checker)?.valueDeclaration;
   if (
     declaration &&
     ts.isVariableDeclaration(declaration) &&

@@ -704,6 +704,69 @@ try { work(); } catch (err) { console.error(err.message); proc.exitCode = 1; }`;
   assert.deepEqual(errorRules(local), logged);
 });
 
+test('error-logged-without-stack recognises Node process despite sibling JavaScript property writes', () => {
+  const sibling = { 'startup.mjs': 'process.env.LOG_LEVEL = "fatal";' };
+  const terminal = 'try { work(); } catch (err) { console.error(err.message); process.exitCode = 1; }';
+  const rules = (source: string, companions: Record<string, string> = sibling) =>
+    withProgram('', { ...companions, 'cli.mjs': source }, (program) => {
+      const file = program.getSourceFiles?.().find(({ fileName }) => fileName.endsWith('/cli.mjs'));
+      assert.ok(file);
+      return checkErrorValues(file, 'cli.mjs', program.getTypeChecker())
+        .filter(({ ruleId }) => ruleId === 'error-logged-without-stack')
+        .map(({ ruleId }) => ruleId);
+    });
+
+  assert.deepEqual(rules(terminal), []);
+  assert.deepEqual(rules(terminal.replace('process.exitCode = 1', 'read(process.exitCode)')), logged);
+  assert.deepEqual(rules('const process = { exitCode: 0 }; ' + terminal), logged);
+  assert.deepEqual(rules('process = { exitCode: 0 }; ' + terminal), logged);
+  assert.deepEqual(rules('globalThis.process = { exitCode: 0 }; ' + terminal), logged);
+  assert.deepEqual(rules("globalThis['process'] = { exitCode: 0 }; " + terminal), logged);
+  assert.deepEqual(rules("global['process'] = { exitCode: 0 }; " + terminal), logged);
+  assert.deepEqual(rules("const global = {}; global['process'] = {}; " + terminal), []);
+  assert.deepEqual(
+    rules("import nodeProcess from 'node:process'; globalThis.process ??= nodeProcess; " + terminal),
+    [],
+  );
+  assert.deepEqual(rules('function local(process) { process = {}; } ' + terminal), []);
+  assert.deepEqual(rules('function unused() { globalThis.process = {}; } ' + terminal), []);
+  assert.deepEqual(rules('function replace() { globalThis.process = {}; } replace(); ' + terminal), logged);
+  assert.deepEqual(rules(terminal, { 'startup.mjs': sibling['startup.mjs'] + ' process = { exitCode: 0 };' }), logged);
+  assert.deepEqual(rules(terminal, { 'globals.d.ts': 'declare const process: { exitCode: number };' }), logged);
+  assert.deepEqual(
+    rules(terminal, {
+      'vendor/node/globals.d.ts': `declare namespace NodeJS {
+    interface Process { env: Record<string, string>; versions: Record<string, string>; exit(code?: number): never; exitCode?: number; }
+  }
+  declare var process: NodeJS.Process;`,
+    }),
+    [],
+  );
+
+  const exiting = terminal.replace('process.exitCode = 1;', 'process.exit(1);');
+  assert.deepEqual(rules(exiting.replace('process.exit(1);', 'process.exit(1); globalThis.process = {};')), []);
+  assert.deepEqual(
+    rules(
+      exiting.replace(
+        'process.exit(1);',
+        'replace(); process.exit(1); function replace() { globalThis.process = {}; }',
+      ),
+    ),
+    logged,
+  );
+  for (const target of ['process.exit', "process['exit']", "global['process']['exit']"]) {
+    assert.deepEqual(
+      rules("import './patch.mjs'; " + exiting, { ...sibling, 'patch.mjs': `${target} = () => {};` }),
+      logged,
+      target,
+    );
+  }
+  assert.deepEqual(
+    rules("import './patch.js'; " + terminal, { ...sibling, 'patch.ts': 'globalThis.process = { exitCode: 0 };' }),
+    logged,
+  );
+});
+
 test('throw-non-error accepts cloned error objects that preserve stack', () => {
   const prefix = 'declare const error: Error;';
   assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: error.stack };`), []);

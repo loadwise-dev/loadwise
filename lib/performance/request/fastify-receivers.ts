@@ -96,5 +96,15 @@ export function isProvenFastifyReceiver(expression: Expression): boolean {
   if (!ts.isIdentifier(receiver) && !ts.isCallExpression(receiver)) return false;
   const bindings = bindingsOf(receiver.getSourceFile());
   const value = ts.isIdentifier(receiver) ? constantInitializer(receiver, bindings) : receiver;
-  return value !== undefined && createsFastifyInstance(value, bindings);
+  if (!value || !ts.isCallExpression(value)) return false;
+  const method = ts.skipOuterExpressions(value.expression);
+  if (ts.isPropertyAccessExpression(method) && method.name.text === 'withTypeProvider') {
+    // Fastify returns the same server. Calling through an alias could invoke a replacement method.
+    return (
+      value.arguments.length === 0 &&
+      !ts.isOptionalChain(value) &&
+      createsFastifyInstance(ts.skipOuterExpressions(method.expression), bindings)
+    );
+  }
+  return createsFastifyInstance(value, bindings);
 }

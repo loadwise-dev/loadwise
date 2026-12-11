@@ -307,19 +307,18 @@ test('one checker with invalid configuration makes check exit 2 and its JSON rep
 test('combined check reports each uninstalled TypeScript base once per scan', (context) => {
   const bases = ['@example/missing-base', '@example/missing-other'];
   const root = project(context, {
-    'tsconfig.json': JSON.stringify({ extends: bases, include: ['*.ts'] }),
+    'tsconfig.json': JSON.stringify({ extends: bases, include: ['*.ts', '*.tsx'] }),
     'a.ts': "import { double } from './b';\nexport const result = double(2);\n",
     'b.ts': quietSource,
+    'view.tsx': 'export const view = <main />;',
   });
   for (const format of [[], ['--json']]) {
     const result = loadwise(root, 'check', '--only', 'perf,maint', ...format);
     assert.notEqual(result.code, 2, result.stderr);
     for (const base of bases) {
-      assert.equal(
-        result.stderr.split('\n').filter((line) => line.includes(`File '${base}' not found`)).length,
-        1,
-        result.stderr,
-      );
+      const notes = result.stderr.split('\n').filter((line) => line.includes(`File '${base}' not found`));
+      assert.equal(notes.length, 1, result.stderr);
+      assert.match(notes[0], /and JSX enabled/);
     }
   }
 });

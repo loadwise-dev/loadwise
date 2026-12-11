@@ -16,12 +16,18 @@ import {
   passesCollection,
 } from './service-loop-collections.js';
 import { isMemoised, shouldReportLoopQuery } from './query-loops.js';
+import { batchPredicate } from './query-loop-batch.js';
 import { consumesLazyQuery, outsideWrappers } from './query-results.js';
 import { transactionLoopTarget } from '../orm/typeorm-transaction-loops.js';
 import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
-import { provenSourcePrismaRead, provenSourceSequelizeScopeRead } from './service-loop-source.js';
+import {
+  hasMedusaListAnnotation,
+  provenSourcePrismaRead,
+  provenSourceSequelizeScopeRead,
+} from './service-loop-source.js';
 import { provenSourceMongoOperation } from './service-loop-mongo.js';
+import { legacyMongoServiceLoop } from './service-loop-mongo-entry.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import {
   isSequentialByDesign,
@@ -607,13 +613,70 @@ function perItemCost(owner: RepeatOwner): string {
     : 'Calling it in the loop can repeat this work for multiple items.';
 }
 
+function reportLegacyMongoLoop(node: CallExpression, context: PerformanceRuleContext): boolean {
+  const callee = node.expression;
+  if (ts.isPropertyAccessExpression(callee)) {
+    const legacyMongo = legacyMongoServiceLoop(node, context.program);
+    if (
+      !legacyMongo ||
+      insideCatch(node, legacyMongo.owner) ||
+      shouldSkipLoop(node, legacyMongo.owner, context.checker)
+    )
+      return false;
+    const operation = legacyMongo.operation;
+    const label = calleeLabel(node);
+    const receiver = receiverLabel(operation.expression);
+    const { file, line, column } = operationAt(operation.getSourceFile(), operation.name, 'mongodb', receiver);
+    context.report(
+      callee.name,
+      RULE_ID,
+      `\`${label}()\` can run a MongoDB query while processing each cursor row (\`${receiver}.findOne\`). Consider fetching matching rows together if the application can preserve error handling and ordering.`,
+      undefined,
+      {
+        related: [
+          {
+            file: relativeToWorkingDirectory(file),
+            line,
+            column,
+            message: `The MongoDB query can run here when the cursor loop calls \`${label}()\`.`,
+          },
+        ],
+      },
+    );
+    return true;
+  }
+  return false;
+}
+
+function checkMedusaList(node: CallExpression, context: PerformanceRuleContext): void {
+  const access = node.expression;
+  const { checker } = context;
+  if (!ts.isPropertyAccessExpression(access) || access.name.text !== 'list' || !consumesLazyQuery(node, checker))
+    return;
+  const owner = findRepeatOwner(node, checker);
+  if (!owner || !iteratedCollection(owner) || !hasMedusaListAnnotation(access, checker)) return;
+  if (shouldSkipLoop(node, owner, checker) || batchPredicate(node.arguments[0], owner, checker, 'Medusa')) return;
+  context.report(
+    access.name,
+    RULE_ID,
+    `\`${calleeLabel(node)}()\` can query the database separately for each item. If the service reads from the database, fetch matching rows together where the selectors can be batched and preserve matching, order and transaction scope.`,
+    'An imported Medusa internal service annotation identifies the interface. Check which implementation is registered at runtime.',
+  );
+}
+
 function check(node: CallExpression, context: PerformanceRuleContext): void {
   const { checker } = context;
   const callee = node.expression;
   const loopCall = loopCallOf(node, checker);
-  if (!loopCall) return;
+  if (!loopCall) {
+    if (!reportLegacyMongoLoop(node, context)) checkMedusaList(node, context);
+    return;
+  }
   const { operations, primaryOperations, deep, complete } = reachedOperations(node, loopCall.declaration, context);
-  if (!operations.length) return;
+  if (!operations.length) {
+    reportLegacyMongoLoop(node, context);
+    return;
+  }
   if (isReportedElsewhere(node, loopCall, primaryOperations, context)) return;
   const label = calleeLabel(node);
   const count = operations.length;

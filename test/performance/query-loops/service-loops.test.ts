@@ -725,3 +725,46 @@ test('advises a batch read for a read-only loop, a bulk write for a write-only l
   assert.match(writes.message, /\(one bulk write over `In\(ids\)`\) and call it once/);
   assert.match(unclear.message, /\(one batched query\) and call it once/);
 });
+
+test('versioned predefined migrations keep per-item queries visible with operator context', (context) => {
+  const migration = 'predefinedMigrations/v2-v3/resave.ts';
+  const runtime = 'runtime/v2-v3/resave.ts';
+  const unversioned = 'predefinedMigrations/runtime/resave.ts';
+  const source = `import type { ContentService } from '../../services.js';
+    export async function resave(ids: string[], service: ContentService) {
+      for (const id of ids) {
+        try { await service.approve(id); } catch (error) { throw error; }
+      }
+    }`;
+  const fixture = {
+    ...packages,
+    'services.ts': services,
+    [migration]: source,
+    [runtime]: source,
+    [unversioned]: source,
+  };
+  for (const isolate of [true, false]) {
+    const root = tempProject(context, fixture, { isolate });
+    const cwd = process.cwd();
+    const files = [migration, runtime, unversioned].map((file) => path.join(root, file));
+    const program = ts.createProgram(files, { module: ts.ModuleKind.NodeNext, types: [] });
+    const reasons = () =>
+      files.map((file) => {
+        const parsed = program.getSourceFile(file);
+        assert.ok(parsed);
+        const findings = analyzeFile(program, parsed).filter(({ ruleId }) => ruleId === RULE_ID);
+        assert.equal(findings.length, 1);
+        return findings[0].contextualReason;
+      });
+    if (!isolate) assert.deepEqual(reasons(), [undefined, undefined, undefined]);
+    process.chdir(root);
+    try {
+      const [migrationReason, runtimeReason, unversionedReason] = reasons();
+      assert.match(migrationReason ?? '', /in operator tooling/);
+      assert.equal(runtimeReason, undefined);
+      assert.equal(unversionedReason, undefined);
+    } finally {
+      process.chdir(cwd);
+    }
+  }
+});
