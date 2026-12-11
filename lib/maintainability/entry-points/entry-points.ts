@@ -61,7 +61,8 @@ const routeFrameworks = /^(?:next|nuxt|@remix-run\/.+|react-router|@react-router
 // Files that tools, frameworks or people run directly, or that are discovered by folder or file
 // name instead of an import.
 const conventionalFolder =
-  /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|cypress|playwright|\.storybook|scripts?|bin|[\w-]*migrations?[\w-]*|seeds?|seeders?|prisma|pages|routes|examples?|docs|benchmarks?|fixtures|public|static)\//i;
+  /(?:^|\/)(?:__tests__|__mocks__|tests?|e2e|cypress|playwright|\.storybook|scripts?|bin|[\w-]*migrations?[\w-]*|seeds?|seeders?|prisma|pages|routes|examples?|docs|benchmarks?|fixtures)\//i;
+const staticAssetFolder = /(?:^|\/)(?:public|static)\//i;
 const conventionalName =
   /(?:[.-](?:config|entity|migration|subscriber|seed|seeder|stories|story|global-?setup)\.[cm]?[jt]sx?$|(?:^|\/)\.?[\w-]*rc\.[cm]?[jt]s$|(?:^|\/)\d{10,}[\w-]*\.[jt]s$|(?:^|\/)(?:gulpfile|gruntfile|main|middleware|instrumentation|global-?setup)\.[cm]?[jt]sx?$|(?:^|\/)(?:jest|vitest)\.(?:setup|global-?setup)|(?:^|\/)app\/(?:entry\.client|entry\.server|root|routes)\.[cm]?[jt]sx?$)/i;
 const packageRootEntry = /^(?:src\/)?(?:index|server|app|worker|cli|handler)\.[cm]?[jt]sx?$/;
@@ -587,7 +588,7 @@ function createEntryPoints(
 
   // Tests, scripts, configuration and migrations are run by tools, so what they load says nothing
   // about the application.
-  function isToolingFile(file: string): boolean {
+  function isExecutableToolingFile(file: string): boolean {
     // Files beside package.json are scripts run by hand, a Dockerfile or CI.
     return (
       Boolean(testPathKindInProject(path.resolve(root, file), () => file)) ||
@@ -595,6 +596,9 @@ function createEntryPoints(
       conventionalName.test(file) ||
       !packageRelative(file).includes('/')
     );
+  }
+  function isToolingFile(file: string): boolean {
+    return staticAssetFolder.test(file) || isExecutableToolingFile(file);
   }
 
   // A file holding only comments, kept on purpose so that a build or tool finds the path it
@@ -612,20 +616,19 @@ function createEntryPoints(
     return placeholder;
   }
 
-  function isEntryPoint(file: string): boolean {
+  function isExecutableEntryPoint(file: string): boolean {
     if (
       explicit.has(file) ||
-      runtimeEntries.has(file) ||
       isPlaceholder(file) ||
-      isToolingFile(file) ||
+      isExecutableToolingFile(file) ||
       packageRootEntry.test(packageRelative(file))
     )
       return true;
     return /(?:^|\/)app\//.test(file) && packageDirectories.get(nearestPackage(file)) === true;
   }
   return {
-    isEntryPoint,
-    isDeclaredEntryPoint: (file) => explicit.has(file),
+    isEntryPoint: (file) => runtimeEntries.has(file) || staticAssetFolder.test(file) || isExecutableEntryPoint(file),
+    isExecutableEntryPoint,
     operatorScripts: operatorReferences(root, inventory, known),
     siblingUsages,
     isToolingFile,

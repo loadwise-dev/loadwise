@@ -3,23 +3,33 @@ import ts from 'typescript';
 import { parse } from 'yaml';
 import { introducesBinding } from '../architecture/architecture.js';
 import { resolvedPath } from '../unused/module-usage-dynamic.js';
+import { createWorkspaceResolver } from '../unused/unused-modules.js';
+import { compilerRoots, readInside } from './exercise-compiler-context.js';
 import { walkNodes } from './walk.js';
+import { realDirectory } from '../../shared/project-root.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
-import { readBoundedSource } from '../../shared/system/component-source.js';
-import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
+import { fileKey } from '../../shared/system/file-key.js';
 import { isRecord } from '../../shared/system/is-record.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
-import type { CallExpression, Expression, ForOfStatement, Identifier, SourceFile } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  ForOfStatement,
+  Identifier,
+  Node,
+  SignatureDeclaration,
+  SourceFile,
+} from 'typescript';
 import type { Finding, SkippedFile } from '../../shared/types.js';
 import type { EntryPoints } from '../types/entry-points.js';
 import type { DeclarationUsage, DynamicLoadSite, ModuleUsage } from '../types/module-usage.js';
 import type { SourceFacts } from '../types/source-facts.js';
 
 const variantPattern = /^([\w-]+)_([1-9]\d{0,2})(_correct)?\.[cm]?[jt]sx?$/;
-const configPattern = /(?:^|\/)(?:tsconfig|jsconfig)(?:\.[^/]+)?\.json$/i;
 const maxFiles = 5000;
-const maxConfigs = 12;
-const noInputs = 18003;
+const filesystemModules = new Set(['fs', 'node:fs']);
+const utf8Encodings = new Set(['utf8', 'utf-8']);
+const quotedExplanation = /^([ ]+)explanation:[ ]*"(?:\\[^\r\n]|[^"\\])*"(?=[ \t]*(?:#.*)?\r?$)/gm;
+const plainContinuation = /(\r?\n)([A-Za-z][^\r\n]*)/g;
 
 interface ExerciseEvidence {
   readonly completeScope: boolean;
@@ -39,12 +49,19 @@ function memberCall(expression: Expression, owner: Identifier, method: string): 
   if (ts.isIdentifier(receiver) && receiver.text === owner.text && name.text === method) return expression;
 }
 
-function nodeImport(source: SourceFile, module: string, exported?: string): Identifier | undefined {
+function nodeImport(
+  source: SourceFile,
+  module: string,
+  exported?: string,
+  allowNamespace = false,
+): Identifier | undefined {
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     const clause = statement.importClause;
     if (statement.moduleSpecifier.text !== module || !clause || clause.isTypeOnly) continue;
     if (!exported && clause.name) return clause.name;
+    if (allowNamespace && clause.namedBindings && ts.isNamespaceImport(clause.namedBindings))
+      return clause.namedBindings.name;
     if (!clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) continue;
     const named = clause.namedBindings.elements.find(
       (item) => !item.isTypeOnly && (item.propertyName ?? item.name).text === exported,
@@ -53,10 +70,22 @@ function nodeImport(source: SourceFile, module: string, exported?: string): Iden
   }
 }
 
+function isUtf8(encoding: Expression): boolean {
+  return ts.isStringLiteralLike(encoding) && utf8Encodings.has(encoding.text.toLowerCase());
+}
+
+function readsText(call: CallExpression, fsBinding: Identifier): CallExpression | undefined {
+  const direct = memberCall(call, fsBinding, 'readFileSync');
+  if (direct?.arguments.length === 2 && isUtf8(direct.arguments[1])) return direct;
+  if (call.arguments.length && !(call.arguments.length === 1 && isUtf8(call.arguments[0]))) return;
+  const receiver = memberCallReceiver(call, 'toString');
+  const buffer = receiver && memberCall(receiver, fsBinding, 'readFileSync');
+  if (buffer?.arguments.length === 1) return buffer;
+}
+
 function collectsAsText(call: CallExpression, fsBinding: Identifier, item: Identifier, directory: string): boolean {
-  const read = call.arguments.length === 0 && memberCallReceiver(call, 'toString');
-  const filesystemRead = read && memberCall(read, fsBinding, 'readFileSync');
-  if (!filesystemRead || filesystemRead.arguments.length !== 1) return false;
+  const filesystemRead = readsText(call, fsBinding);
+  if (!filesystemRead) return false;
   const file = filesystemRead.arguments[0];
   if (!ts.isTemplateExpression(file) || file.head.text || file.templateSpans.length !== 2) return false;
   const [folder, name] = file.templateSpans;
@@ -92,9 +121,110 @@ function loopItem(loop: ForOfStatement): Identifier | undefined {
   if (isConstDeclaration(declaration) && ts.isIdentifier(declaration.name)) return declaration.name;
 }
 
-function readsDirectoryAsText(source: SourceFile, directory: string): boolean {
-  const fsBinding = nodeImport(source, 'node:fs');
-  if (!fsBinding) return false;
+function filesystemImport(source: SourceFile): Identifier | undefined {
+  for (const module of filesystemModules) {
+    const binding = nodeImport(source, module, undefined, true);
+    if (binding) return binding;
+  }
+}
+
+function enclosingReader(loop: ForOfStatement): SignatureDeclaration | undefined {
+  for (let owner: Node = loop.parent; owner; owner = owner.parent) {
+    if (ts.isFunctionLike(owner)) return owner;
+  }
+}
+
+function readerName(owner: SignatureDeclaration): string | undefined {
+  if (ts.isFunctionDeclaration(owner) && ts.isSourceFile(owner.parent)) {
+    if (ts.getModifiers(owner)?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword)) return owner.name?.text;
+  } else if (ts.isArrowFunction(owner) && ts.isVariableDeclaration(owner.parent)) {
+    const declaration = owner.parent;
+    const statement = declaration.parent.parent;
+    if (!ts.isVariableStatement(statement) || !ts.isSourceFile(statement.parent)) return;
+    if (!isConstDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
+    if (ts.getModifiers(statement)?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword))
+      return declaration.name.text;
+  }
+}
+
+function parameterIsUnshadowed(owner: SignatureDeclaration, use: Identifier): boolean {
+  const parameter = owner.parameters.find(
+    ({ name, initializer, dotDotDotToken }) =>
+      ts.isIdentifier(name) && name.text === use.text && !initializer && !dotDotDotToken,
+  );
+  if (!parameter) return false;
+  let shadowed = false;
+  walkNodes(owner, (node) => {
+    if (ts.isIdentifier(node) && node.text === use.text && node !== parameter.name && introducesBinding(node))
+      shadowed = true;
+  });
+  return !shadowed;
+}
+
+function prefixGuard(condition: Expression, item: Identifier, owner: SignatureDeclaration): string | undefined {
+  const match = memberCall(ts.skipOuterExpressions(condition), item, 'startsWith');
+  if (!match || match.arguments.length !== 1) return;
+  const [prefix] = match.arguments;
+  if (ts.isStringLiteralLike(prefix)) return prefix.text;
+  // A caller-selected lesson key can select any manifest stem, followed by the variant separator.
+  if (!ts.isTemplateExpression(prefix) || prefix.head.text || prefix.templateSpans.length !== 1) return;
+  const [{ expression, literal }] = prefix.templateSpans;
+  if (literal.text === '_' && ts.isIdentifier(expression) && parameterIsUnshadowed(owner, expression)) return '';
+}
+
+function applicablePrefix(
+  call: CallExpression,
+  loop: ForOfStatement,
+  item: Identifier,
+  owner: SignatureDeclaration,
+): string | undefined {
+  let prefix = '';
+  for (let branch: Node = call; branch !== loop; branch = branch.parent) {
+    if (ts.isFunctionLike(branch)) return;
+    const parent = branch.parent;
+    if (ts.isIfStatement(parent)) {
+      if (parent.thenStatement !== branch) return;
+      const guard = prefixGuard(parent.expression, item, owner);
+      if (guard === undefined) return;
+      if (guard.startsWith(prefix)) prefix = guard;
+      else if (!prefix.startsWith(guard)) return;
+    } else if (ts.isConditionalExpression(parent) || ts.isSwitchStatement(parent)) return;
+  }
+  return prefix;
+}
+
+function directLoopRead(node: Node, loop: ForOfStatement): boolean {
+  for (let current: Node | undefined = node; current; current = current.parent) {
+    if (current === loop) return true;
+    if (ts.isFunctionLike(current)) return false;
+    if (current.parent && ts.isIfStatement(current.parent) && current.parent.thenStatement === current) {
+      if (ts.skipOuterExpressions(current.parent.expression).kind === ts.SyntaxKind.FalseKeyword) return false;
+    }
+  }
+  return false;
+}
+
+function textResultUsed(call: CallExpression, loop: ForOfStatement): boolean {
+  const parent = call.parent;
+  if (ts.isCallExpression(parent)) return parent.arguments.some((argument) => argument === call);
+  if (!ts.isVariableDeclaration(parent) || parent.initializer !== call || !ts.isIdentifier(parent.name)) return false;
+  if (!isConstDeclaration(parent)) return false;
+  const statement = parent.parent.parent;
+  if (!ts.isVariableStatement(statement) || !ts.isBlock(statement.parent)) return false;
+  const name = parent.name.text;
+  let used = false;
+  let shadowed = false;
+  walkNodes(statement.parent, (node) => {
+    if (!ts.isIdentifier(node) || node.text !== name || node === parent.name) return;
+    if (introducesBinding(node)) shadowed = true;
+    else if (node.getStart() > parent.end && directLoopRead(node, loop)) used = true;
+  });
+  return used && !shadowed;
+}
+
+function readsDirectoryAsText(source: SourceFile, directory: string, imported: ReadonlySet<string>): string[] {
+  const fsBinding = filesystemImport(source);
+  if (!fsBinding) return [];
   let shadowedFs = false;
   const loops: ForOfStatement[] = [];
   let escaped = false;
@@ -111,42 +241,49 @@ function readsDirectoryAsText(source: SourceFile, directory: string): boolean {
     }
     if (!ts.isCallExpression(access.parent) || access.parent.expression !== access) escaped = true;
   });
-  if (escaped || shadowedFs) return false;
-  return loops.some((loop) => {
+  if (escaped || shadowedFs) return [];
+  return loops.flatMap((loop) => {
+    const owner = enclosingReader(loop);
+    const name = owner && readerName(owner);
+    if (!owner || !name || !imported.has(name)) return [];
     const item = loopItem(loop);
-    if (!item || !enumeratesFolder(loop, fsBinding, directory)) return false;
+    if (!item || !enumeratesFolder(loop, fsBinding, directory)) return [];
     let shadowedItem = false;
-    let found = false;
+    const prefixes: string[] = [];
     walkNodes(loop.statement, (node) => {
       if (ts.isIdentifier(node) && node.text === item.text && introducesBinding(node)) shadowedItem = true;
-      if (!found && ts.isCallExpression(node)) found = collectsAsText(node, fsBinding, item, directory);
+      if (!ts.isCallExpression(node) || !collectsAsText(node, fsBinding, item, directory)) return;
+      const prefix = applicablePrefix(node, loop, item, owner);
+      if (prefix !== undefined && textResultUsed(node, loop)) prefixes.push(prefix);
     });
-    return found && !shadowedItem;
+    return shadowedItem ? [] : prefixes;
   });
 }
 
-function readInside(root: string, file: string, description: string): string | undefined {
-  try {
-    if (!isPathInsideOrEqual(root, path.resolve(file))) return;
-    if (!isPathInsideOrEqual(root, ts.sys.realpath?.(file) ?? file)) return;
-    return readBoundedSource(file, description);
-  } catch {
-    // Missing, linked outside the project, or non-regular evidence cannot justify contextual review.
-  }
-}
-
-function hasTextReader(root: string, directory: string, facts: ReadonlyMap<string, SourceFacts>): boolean {
+function textReaderPrefixes(
+  root: string,
+  directory: string,
+  facts: ReadonlyMap<string, SourceFacts>,
+  usages: readonly ModuleUsage[],
+): string[] {
+  const prefixes: string[] = [];
   for (const [file, sourceFacts] of facts) {
     if (!sourceFacts.runtimeFolders.includes(directory)) continue;
+    const imported = new Set(
+      usages.flatMap(({ imports }) =>
+        imports.flatMap(({ to, names }) => (to === file && names !== 'all' ? names : [])),
+      ),
+    );
+    if (!imported.size) continue;
     const text = readInside(root, path.join(root, file), 'Exercise reader');
     if (!text) continue;
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-    if (readsDirectoryAsText(source, directory)) return true;
+    prefixes.push(...readsDirectoryAsText(source, directory, imported));
   }
-  return false;
+  return prefixes;
 }
 
-function manifestIds(text: string): Set<number> {
+function manifestIds(text: string): Set<number> | undefined {
   try {
     const manifest: unknown = parse(text, { maxAliasCount: 0 });
     if (!isRecord(manifest) || !Array.isArray(manifest.fixes)) return new Set();
@@ -161,8 +298,18 @@ function manifestIds(text: string): Set<number> {
       ),
     );
   } catch {
-    return new Set();
+    // A parser error must never count as evidence that an ID is listed.
   }
+}
+
+function alignedExplanations(text: string): string {
+  // Some YAML readers accept a quoted explanation wrapped at column one. Limit compatibility
+  // to prose inside an otherwise closed explanation and still require a complete YAML parse.
+  return text.replaceAll(quotedExplanation, (explanation, indentation: string) =>
+    explanation.replaceAll(plainContinuation, (line, newline: string, prose: string) =>
+      /:[ \t]/.test(prose) ? line : newline + indentation + '  ' + prose,
+    ),
+  );
 }
 
 function manifestFor(file: string) {
@@ -175,47 +322,17 @@ function manifestFor(file: string) {
   };
 }
 
-function compilerRoots(root: string, inventory: readonly string[]): Set<string> | undefined {
-  const configs = inventory.filter((file) => configPattern.test(file));
-  if (!configs.includes('tsconfig.json') || configs.length > maxConfigs) return;
-  const known = new Set(configs.map((file) => path.resolve(root, file)));
-  const files = new Set<string>();
-  let complete = true;
-  const host: ts.ParseConfigFileHost = {
-    ...ts.sys,
-    readFile: (file) => readInside(root, file, 'Exercise compiler configuration'),
-    readDirectory(directory, extensions, excludes, includes, depth) {
-      const staysInside = [directory, ...(includes ?? []).map((entry) => path.resolve(directory, entry))].every(
-        (entry) => isPathInsideOrEqual(root, entry),
-      );
-      if (!staysInside) {
-        complete = false;
-        return [];
-      }
-      return ts.sys.readDirectory(directory, extensions, excludes, includes, depth);
-    },
-    onUnRecoverableConfigFileDiagnostic() {
-      complete = false;
-    },
-  };
-  for (const config of known) {
-    const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, host);
-    if (!complete || !parsed || parsed.errors.some((diagnostic) => diagnostic.code !== noInputs)) return;
-    if (
-      parsed.projectReferences?.some((reference) => !known.has(path.resolve(ts.resolveProjectReferencePath(reference))))
-    )
-      return;
-    for (const filename of parsed.fileNames) files.add(normalizeSlashes(path.relative(root, filename)));
-  }
-  return files;
-}
-
 function consumedSources({ sourceFiles, usages, declarations, entryPoints }: ExerciseEvidence) {
   const consumed = new Set(entryPoints.operatorScripts.commands);
+  const workspace = createWorkspaceResolver(new Set(sourceFiles), entryPoints.workspacePackages);
   for (const { to } of entryPoints.siblingUsages) consumed.add(to);
-  for (const { imports, reexports } of [...usages, ...declarations]) {
+  for (const { imports, reexports, unresolved } of [...usages, ...declarations]) {
     for (const { to } of imports) consumed.add(to);
     for (const { to } of reexports) consumed.add(to);
+    for (const { specifier } of unresolved) {
+      const target = workspace.resolveSpecifier(specifier);
+      if (target) consumed.add(target);
+    }
   }
   for (const [index, usage] of usages.entries())
     if (usage.executable || usage.exportEquals) consumed.add(sourceFiles[index]);
@@ -286,21 +403,43 @@ function duplicateSites(finding: Finding): readonly Finding[] {
   return [finding, ...related];
 }
 
-function manifestedExerciseSources(groups: readonly Finding[], { root, inventory, entryPoints }: ExerciseEvidence) {
+function exerciseManifestLookup(root: string, inventory: readonly string[]) {
   const known = new Set(inventory);
+  const strict = new Map<string, Set<number> | undefined>();
+  const compatible = new Map<string, Set<number> | undefined>();
+  return (file: string, allowQuotedContinuation = false) => {
+    const variant = manifestFor(file);
+    if (!variant || !known.has(variant.manifest)) return;
+    const filename = path.join(root, variant.manifest);
+    if (!strict.has(filename)) {
+      const text = readInside(root, filename, 'Exercise metadata');
+      strict.set(filename, text === undefined ? undefined : manifestIds(text));
+    }
+    let ids = strict.get(filename);
+    if (!ids && allowQuotedContinuation) {
+      if (!compatible.has(filename)) {
+        const text = readInside(root, filename, 'Exercise metadata');
+        const aligned = text === undefined ? undefined : alignedExplanations(text);
+        compatible.set(filename, aligned === undefined || aligned === text ? undefined : manifestIds(aligned));
+      }
+      ids = compatible.get(filename);
+    }
+    if (ids?.has(variant.id)) return { directory: variant.directory, lessonSize: ids.size };
+  };
+}
+
+function manifestedExerciseSources(
+  groups: readonly Finding[],
+  lookup: ReturnType<typeof exerciseManifestLookup>,
+  entryPoints: EntryPoints,
+) {
   const manifested = new Map<string, string>();
-  const manifestCache = new Map<string, Set<number>>();
   const files = new Set(groups.flatMap((finding) => duplicateSites(finding).map(({ file }) => file)));
   for (const file of files) {
-    if (!file || !entryPoints.isPrivateApplication(file)) continue;
-    const candidate = manifestFor(file);
-    if (!candidate || !known.has(candidate.manifest)) continue;
-    let ids = manifestCache.get(candidate.manifest);
-    if (!ids) {
-      ids = manifestIds(readInside(root, path.join(root, candidate.manifest), 'Exercise metadata') ?? '');
-      manifestCache.set(candidate.manifest, ids);
-    }
-    if (ids.size >= 2 && ids.has(candidate.id)) manifested.set(file, candidate.directory);
+    if (!file) continue;
+    const candidate = lookup(file);
+    if (candidate && candidate.lessonSize >= 2 && entryPoints.isPrivateApplication(file))
+      manifested.set(file, candidate.directory);
   }
   return manifested;
 }
@@ -308,48 +447,48 @@ function manifestedExerciseSources(groups: readonly Finding[], { root, inventory
 function skippedOutsideExercises(
   skipped: readonly SkippedFile[],
   directory: string,
-  known: ReadonlySet<string>,
+  lookup: ReturnType<typeof exerciseManifestLookup>,
 ): boolean {
-  return skipped.some(({ file }) => {
-    const variant = manifestFor(file);
-    return !variant || variant.directory !== directory || !known.has(variant.manifest);
-  });
+  return skipped.some(({ file }) => lookup(file, true)?.directory !== directory);
 }
 
 function contextualizeExerciseDuplicates(findings: Finding[], evidence: ExerciseEvidence): void {
-  const { root, facts, inventory, skipped, entryPoints } = evidence;
+  const { facts, inventory, skipped, entryPoints } = evidence;
   if (!evidence.completeScope || inventory.length > maxFiles) return;
   const groups = findings.filter(
     (finding) => finding.ruleId === 'duplicate-implementation' && !finding.contextualReason,
   );
-  const manifested = manifestedExerciseSources(groups, evidence);
+  if (!groups.length) return;
+  const root = realDirectory(evidence.root);
+  const lookup = exerciseManifestLookup(root, inventory);
+  const manifested = manifestedExerciseSources(groups, lookup, entryPoints);
   if (!manifested.size) return;
-  const known = new Set(inventory);
-  const readers = new Set<string>();
+  const readers = new Map<string, string[]>();
   for (const directory of new Set(manifested.values())) {
-    if (skippedOutsideExercises(skipped, directory, known)) continue;
-    if (hasTextReader(root, directory, facts)) readers.add(directory);
+    if (skippedOutsideExercises(skipped, directory, lookup)) continue;
+    const prefixes = textReaderPrefixes(root, directory, facts, evidence.usages);
+    if (prefixes.length) readers.set(directory, prefixes);
   }
   if (!readers.size) return;
   const roots = compilerRoots(root, inventory);
   if (!roots) return;
   const consumed = consumedSources(evidence);
-  const dynamics = projectDynamicLoads(evidence);
+  const dynamics = projectDynamicLoads({ ...evidence, root });
   function isExercise(file: string): boolean {
     const directory = manifested.get(file);
     return (
       directory !== undefined &&
-      readers.has(directory) &&
-      !roots?.has(file) &&
+      readers.get(directory)?.some((prefix) => path.posix.basename(file).startsWith(prefix)) === true &&
+      !roots?.has(fileKey(path.join(root, file))) &&
       !consumed.has(file) &&
-      !entryPoints.isDeclaredEntryPoint(file) &&
+      !entryPoints.isExecutableEntryPoint(file) &&
       !dynamics.some((site) => !site.directory || site.directory === '.' || file.startsWith(site.directory + '/'))
     );
   }
   for (const finding of groups) {
     const sites = duplicateSites(finding);
-    const exercises = sites.filter(({ file }) => file !== undefined && isExercise(file)).length;
-    if (exercises >= 2 && sites.length - exercises <= 1) {
+    const exercises = sites.flatMap(({ file }) => (file !== undefined && isExercise(file) ? [file] : []));
+    if (new Set(exercises).size >= 2 && sites.length - exercises.length <= 1) {
       finding.contextualReason = 'Documented exercise variants account for this duplicate group.';
     }
   }

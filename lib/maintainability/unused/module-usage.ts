@@ -5,6 +5,7 @@ import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
 import {
   isShadowed,
+  isImportMetaUrl,
   metaUrlLoad,
   nodeWorkerModule,
   numericConstant,
@@ -495,7 +496,7 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
       if (node.parent !== sourceFile) recordStatement(node);
     } else if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name)) addImport(node.name, 'all', true);
   }
-  if (sourceFile.isDeclarationFile) addReferencedFileImports(sourceFile, file, resolve, usage);
+  addReferencedFileImports(sourceFile, file, resolve, usage);
 
   // A relative head limits the load to one folder; with no head it could reach any file, and an
   // external or aliased head is not a project path.
@@ -504,11 +505,37 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     if (ts.isStringLiteralLike(target)) return addImport(target, 'all', false, true);
     if (startsInTemporaryDirectory(target)) return;
     const head = specifierHead(target);
-    if (head && !head.startsWith('.')) return;
-    const directory = head ? path.posix.dirname(path.posix.join(path.posix.dirname(file), head + 'x')) : undefined;
+    const relative = head.startsWith('.');
+    const absolute = head.startsWith('file:') || path.posix.isAbsolute(head) || path.win32.isAbsolute(head);
+    if (head && !relative && !absolute) return;
+    const directory = relative ? path.posix.dirname(path.posix.join(path.posix.dirname(file), head + 'x')) : undefined;
     usage.dynamicUnresolved.push({ ...position(call), directory });
   }
 
+  const requireFactories = new Set<string>();
+  if (sourceFile.text.includes('createRequire')) {
+    for (const statement of sourceFile.statements) {
+      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+      if (!['node:module', 'module'].includes(statement.moduleSpecifier.text)) continue;
+      const clause = statement.importClause;
+      const bindings = clause?.namedBindings;
+      if (!clause || clause.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
+      for (const item of bindings.elements) {
+        if (!item.isTypeOnly && (item.propertyName ?? item.name).text === 'createRequire')
+          requireFactories.add(item.name.text);
+      }
+    }
+  }
+  function createdRequire(callee: Expression): CallExpression | undefined {
+    if (!requireFactories.size || !ts.isIdentifier(callee)) return;
+    const initializer = resolvedPath(callee);
+    if (
+      ts.isCallExpression(initializer) &&
+      ts.isIdentifier(initializer.expression) &&
+      requireFactories.has(initializer.expression.text)
+    )
+      return initializer;
+  }
   const urls: UrlModule[] = [];
   function recordWorker(node: NewExpression): void {
     const url = urlModule(node);
@@ -524,8 +551,21 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     const loaded = metaUrlLoad(node);
     if (loaded) return addImport(loaded, 'all', false, true);
     const callee = node.expression;
+    const factory = createdRequire(callee);
+    if (factory && (!factory.arguments[0] || !isImportMetaUrl(factory.arguments[0]))) {
+      if (node.arguments.length) usage.dynamicUnresolved.push(position(node));
+      return;
+    }
+    const moduleRequire =
+      ts.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'require' &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === 'module';
     const loader =
-      callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require');
+      callee.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(callee) && callee.text === 'require') ||
+      moduleRequire ||
+      factory;
     const resolver =
       ts.isPropertyAccessExpression(callee) &&
       ts.isIdentifier(callee.expression) &&

@@ -342,4 +342,4 @@ function markPotentialTypeConsumers(
   }
 }
 
-export { checkUnusedModules, shareListRemovals };
+export { checkUnusedModules, createWorkspaceResolver, shareListRemovals };

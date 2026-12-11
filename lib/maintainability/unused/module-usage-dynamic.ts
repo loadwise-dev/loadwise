@@ -80,7 +80,7 @@ export function specifierHead(argument: Expression): string {
 
 const workerBindingNames = new Set(['URL']);
 
-function isImportMetaUrl(expression: Expression): boolean {
+export function isImportMetaUrl(expression: Expression): boolean {
   return (
     ts.isPropertyAccessExpression(expression) &&
     expression.name.text === 'url' &&
