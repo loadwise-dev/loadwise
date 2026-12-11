@@ -676,3 +676,34 @@ test('advises a batch read for a read-only loop, a bulk write for a write-only l
   assert.match(writes.message, /\(one bulk write over `In\(ids\)`\) and call it once/);
   assert.match(unclear.message, /\(one batched query\) and call it once/);
 });
+
+test('versioned predefined migrations keep per-item queries visible with operator context', (context) => {
+  const migration = 'predefinedMigrations/v2-v3/resave.ts';
+  const runtime = 'runtime/v2-v3/resave.ts';
+  const unversioned = 'predefinedMigrations/runtime/resave.ts';
+  const source = `import type { ContentService } from '../../services.js';
+    export async function resave(ids: string[], service: ContentService) {
+      for (const id of ids) {
+        try { await service.approve(id); } catch (error) { throw error; }
+      }
+    }`;
+  const root = tempProject(context, {
+    ...packages,
+    'services.ts': services,
+    [migration]: source,
+    [runtime]: source,
+    [unversioned]: source,
+  });
+  const files = [migration, runtime, unversioned].map((file) => path.join(root, file));
+  const program = ts.createProgram(files, { module: ts.ModuleKind.NodeNext, types: [] });
+  const reasons = files.map((file) => {
+    const parsed = program.getSourceFile(file);
+    assert.ok(parsed);
+    const findings = analyzeFile(program, parsed).filter(({ ruleId }) => ruleId === RULE_ID);
+    assert.equal(findings.length, 1);
+    return findings[0].contextualReason;
+  });
+  assert.match(reasons[0] ?? '', /in operator tooling/);
+  assert.equal(reasons[1], undefined);
+  assert.equal(reasons[2], undefined);
+});

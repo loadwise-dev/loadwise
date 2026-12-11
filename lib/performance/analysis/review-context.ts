@@ -161,6 +161,7 @@ const seedSourcePattern =
 const benchmarkSourcePattern = /(?:^|[/\\.-])bench(?:mark)?[.-][^/\\]*$|[/\\](?:bench|benchmarks)[/\\]/i;
 const toolingDirectoryPattern =
   /(?:^|[/\\])(?:scripts?|deploy|migrations?|seeds?|seeders?|database[/\\]commands)[/\\]/i;
+const predefinedMigrationPattern = /(?:^|[/\\])predefined[-_]?migrations[/\\]v\d+-v\d+[/\\]/i;
 // A runnable script under a database folder, such as `database/run-backfill.ts` or
 // `database/seed.cli.ts`.
 const databaseScriptPattern = /(?:^|[/\\])database[/\\](?:[^/\\]+[/\\])*(?:run-[^/\\]+|[^/\\]+\.cli)\.[cm]?[jt]s$/i;
@@ -354,7 +355,7 @@ function perItemQueryContext(ruleId: string, source: SourceFile): string | undef
   if (isTestSource(file)) return subject + ' in a test source rather than a request path. ' + advice;
   if (isSeedSource(file)) return subject + ' in seed or demo-data setup rather than a request path. ' + advice;
   if (benchmarkSourcePattern.test(file)) return subject + ' in a benchmark rather than a request path. ' + advice;
-  if (isToolingSource(source))
+  if (isToolingSource(source) || (!dynamicText && predefinedMigrationPattern.test(relativeToProject(file))))
     return (
       subject +
       ' in operator tooling (scripts, standalone entry points, deployment, migrations or commands) rather than a request path. ' +
