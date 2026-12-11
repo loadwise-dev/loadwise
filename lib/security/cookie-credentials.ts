@@ -1,14 +1,30 @@
 import { ts } from '../performance/engine/compiler.js';
 import { memberKeyText } from './constant-text.js';
+import { hasBitMask, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
-import type { CallExpression, Expression, Node, ParameterDeclaration } from 'typescript';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  FunctionExpression,
+  Node,
+  ParameterDeclaration,
+} from 'typescript';
+
+const maximumCallbackAliases = 4;
 
 function inlineHandler(expression: Expression) {
   const value = unwrapExpression(expression);
-  return ts.isArrowFunction(value) || ts.isFunctionExpression(value) ? value : undefined;
+  return ts.isArrowFunction(value) || (ts.isFunctionExpression(value) && !value.asteriskToken) ? value : undefined;
 }
 
+function runtimeParameters(handler: ArrowFunction | FunctionExpression): readonly ParameterDeclaration[] {
+  const [first] = handler.parameters;
+  return first && ts.isIdentifier(first.name) && first.name.text === 'this'
+    ? handler.parameters.slice(1)
+    : handler.parameters;
+}
 function returnedInlineHandler(declaration: Node | undefined) {
   if (
     !declaration ||
@@ -29,6 +45,28 @@ function resolveCallback(expression: Expression, checker: CheckerAdapter) {
   return returnedInlineHandler(checker.getResolvedSignature(call)?.declaration);
 }
 
+function immutableFunctionValue(expression: Expression, checker: CheckerAdapter) {
+  let value = unwrapExpression(expression);
+  for (let depth = 0; depth < maximumCallbackAliases && ts.isIdentifier(value); depth++) {
+    const binding = checker.getSymbolAtLocation(value);
+    if (!binding) return;
+    const target = hasBitMask(binding.flags, ts.SymbolFlags.Alias, ts.SymbolFlags.Alias)
+      ? checker.getAliasedSymbol(binding)
+      : binding;
+    const declaration = target.valueDeclaration;
+    if (
+      !declaration ||
+      !ts.isVariableDeclaration(declaration) ||
+      !isConstDeclaration(declaration) ||
+      !declaration.initializer ||
+      declaration.getSourceFile().isDeclarationFile
+    )
+      return;
+    value = unwrapExpression(declaration.initializer);
+  }
+  return inlineHandler(value);
+}
+
 function forwardedWrapperBody(factory: Node) {
   if (!(ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))) return;
   if (!ts.isBlock(factory.body)) return factory.body;
@@ -45,14 +83,23 @@ function forwardedHandler(argument: Expression, checker: CheckerAdapter) {
   const direct = resolveCallback(argument, checker);
   if (direct) return direct;
   if (!ts.isCallExpression(argument) || argument.arguments.length !== 1) return;
-  const callback = resolveCallback(argument.arguments[0], checker);
-  const factory = checker.getResolvedSignature(argument)?.declaration;
-  if (!callback || !factory || !(ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))) return;
+  const wrapped = unwrapExpression(argument.arguments[0]);
+  const callback = resolveCallback(wrapped, checker);
+  if (!callback && !ts.isIdentifier(wrapped)) return;
+  const factory = immutableFunctionValue(argument.expression, checker);
+  if (!factory) return;
   const body = forwardedWrapperBody(factory);
   const middleware = body && inlineHandler(body);
   if (!middleware) return;
-  const request = middleware.parameters[0];
-  if (!request) return;
+  const parameters = runtimeParameters(middleware);
+  const [request] = parameters;
+  // Express uses a separate dispatch path for four-argument error middleware.
+  if (
+    !request ||
+    (parameters.length >= 4 &&
+      parameters.slice(0, 4).every((parameter) => !parameter.initializer && !parameter.dotDotDotToken))
+  )
+    return;
   const inner = forwardedWrapperBody(middleware);
   if (!inner) return;
   let value = unwrapExpression(inner);
@@ -75,11 +122,11 @@ function forwardedHandler(argument: Expression, checker: CheckerAdapter) {
   }
   if (!ts.isCallExpression(value) || !ts.isIdentifier(value.expression) || !value.arguments.length) return;
   if (
-    checker.getSymbolAtLocation(value.expression)?.valueDeclaration !== factory.parameters[0] ||
+    checker.getSymbolAtLocation(value.expression)?.valueDeclaration !== runtimeParameters(factory)[0] ||
     checker.getSymbolAtLocation(value.arguments[0])?.valueDeclaration !== request
   )
     return;
-  return callback;
+  return callback ?? (ts.isIdentifier(wrapped) ? immutableFunctionValue(wrapped, checker) : undefined);
 }
 
 function requestCookie(value: Expression, request: ParameterDeclaration, checker: CheckerAdapter) {
@@ -130,7 +177,7 @@ function credentialSource(expression: Expression, request: ParameterDeclaration,
 
 function consumesCookieCredential(argument: Expression, checker: CheckerAdapter) {
   const handler = forwardedHandler(argument, checker);
-  const request = handler?.parameters[0];
+  const request = handler && runtimeParameters(handler)[0];
   if (!handler || !request) return false;
   function consumes(call: CallExpression, request: ParameterDeclaration) {
     const callee = call.expression;
@@ -202,7 +249,7 @@ function derivesFromCredentialCookie(
 function guardsOnCookieIdentity(handlerArg: Expression | undefined, checker: CheckerAdapter) {
   const handler = handlerArg && forwardedHandler(handlerArg, checker);
   if (!handler || !ts.isBlock(handler.body)) return false;
-  const request = handler.parameters[0];
+  const request = runtimeParameters(handler)[0];
   if (!request || !ts.isIdentifier(request.name)) return false;
   const [first, second] = handler.body.statements;
   if (
