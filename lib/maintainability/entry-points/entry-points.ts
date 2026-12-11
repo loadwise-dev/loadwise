@@ -354,6 +354,7 @@ function createEntryPoints(
 ): EntryPoints {
   const known = new Set(sourceFiles);
   const explicit = new Set<string>();
+  const runtimeEntries = new Set<string>();
   const packageDirectories = new Map<string, boolean>();
   const privateApplications = new Set<string>();
   const workspacePackages = new Map<string, string>();
@@ -522,7 +523,7 @@ function createEntryPoints(
   // nothing imports.
   const runtimeFolders = [...collectRuntimeFolders(known, root, fileFacts)];
   if (runtimeFolders.length) {
-    for (const file of known) if (runtimeFolders.some((folder) => isInside(file, folder))) explicit.add(file);
+    for (const file of known) if (runtimeFolders.some((folder) => isInside(file, folder))) runtimeEntries.add(file);
   }
 
   // Drizzle configs often sit above the scanned folder, at the package or repository root.
@@ -614,6 +615,7 @@ function createEntryPoints(
   function isEntryPoint(file: string): boolean {
     if (
       explicit.has(file) ||
+      runtimeEntries.has(file) ||
       isPlaceholder(file) ||
       isToolingFile(file) ||
       packageRootEntry.test(packageRelative(file))
@@ -623,6 +625,7 @@ function createEntryPoints(
   }
   return {
     isEntryPoint,
+    isDeclaredEntryPoint: (file) => explicit.has(file),
     operatorScripts: operatorReferences(root, inventory, known),
     siblingUsages,
     isToolingFile,

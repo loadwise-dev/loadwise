@@ -5,6 +5,7 @@ import { Worker } from 'node:worker_threads';
 import { listFiles, createResolver } from './cli/inputs.js';
 import { createDuplicateIndex } from './quality/duplicates.js';
 import { archivedCopies, sourceContext } from './analysis/snapshot-context.js';
+import { contextualizeExerciseDuplicates } from './analysis/exercise-source-context.js';
 import { checkGraph } from './architecture/architecture.js';
 import { createEntryPoints } from './entry-points/entry-points.js';
 import { checkUnusedModules } from './unused/unused-modules.js';
@@ -251,6 +252,14 @@ function detectIgnoredAllSources(
   );
 }
 
+function completeRootScope(
+  skippedLink: boolean,
+  inScope: ScanOptions['inScope'],
+  policy: MaintainabilityPolicy,
+): boolean {
+  return !skippedLink && !inScope && !policy.isIgnored && !policy.exclude.length;
+}
+
 async function scan(
   root: string,
   policy: MaintainabilityPolicy,
@@ -303,28 +312,27 @@ async function scan(
   for (const finding of duplicates.findings()) findings.push(finding);
   for (const finding of checkGraph({ files: jsFiles, edges, boundaries: policy.boundaries, constEnums }))
     findings.push(finding);
-  const { isEntryPoint, isToolingFile, workspacePackages, isPrivateApplication, operatorScripts, siblingUsages } =
-    createEntryPoints(root, inventory, jsFiles, fileFacts);
+  const entryPoints = createEntryPoints(root, inventory, jsFiles, fileFacts);
   const declarations = await declarationUsages(root, inventory, jsFiles, identifierIndex);
-  if (
-    !coverage.skippedLink &&
-    !inScope &&
-    !policy.isIgnored &&
-    !policy.exclude.length &&
-    jsFiles.length &&
-    !skippedFiles.length
-  )
+  const completeScope = completeRootScope(coverage.skippedLink, inScope, policy);
+  contextualizeExerciseDuplicates(findings, {
+    root,
+    inventory,
+    sourceFiles: jsFiles,
+    facts: fileFacts,
+    usages,
+    declarations,
+    entryPoints,
+    skipped: skippedFiles,
+    completeScope,
+  });
+  if (completeScope && jsFiles.length && !skippedFiles.length)
     findings.push(...checkUnusedDependencies(root, { inventory, usages, declarations }));
   for (const finding of checkUnusedModules({
     files: jsFiles,
     usages,
     declarations,
-    isEntryPoint,
-    isToolingFile,
-    isPrivateApplication,
-    workspacePackages,
-    operatorScripts,
-    siblingUsages,
+    ...entryPoints,
   }))
     findings.push(finding);
   const snapshots = archivedCopies([...jsFiles, ...otherSources]);

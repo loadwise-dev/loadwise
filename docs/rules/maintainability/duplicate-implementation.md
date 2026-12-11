@@ -12,6 +12,8 @@ fixable: inline
 
 Substantial functions share a verified implementation. The report groups matching sites so a reviewer can compare their contracts before introducing a shared abstraction. JS/TS compares syntax while preserving identifiers, literals and operations. Python, Go, Java, C# and Rust compare exact body text of named functions selected by the parser. This deliberately misses reformatted or renamed copies.
 
+In a completely scanned private JavaScript or TypeScript application, documented exercise variants read as source text can make a group contextual when at most one maintained copy remains. Loadwise checks compiler roots, imports, executable entry points and unresolved loaders before treating a variant as exercise text.
+
 ## Inline fix
 
 Keeps one top-level function and makes each other copy delegate to it, adding an import where needed. Applied only when every name the copies use resolves to the same binding.
