@@ -1,8 +1,9 @@
 import { ts } from '../performance/engine/compiler.js';
 import { memberKeyText } from './constant-text.js';
+import { hasBitMask, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
-import type { CallExpression, Expression, Node, ParameterDeclaration } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, ParameterDeclaration } from 'typescript';
 
 function inlineHandler(expression: Expression) {
   const value = unwrapExpression(expression);
@@ -29,6 +30,24 @@ function resolveCallback(expression: Expression, checker: CheckerAdapter) {
   return returnedInlineHandler(checker.getResolvedSignature(call)?.declaration);
 }
 
+function namedCallback(identifier: Identifier, checker: CheckerAdapter) {
+  const binding = checker.getSymbolAtLocation(identifier);
+  if (!binding) return;
+  const target = hasBitMask(binding.flags, ts.SymbolFlags.Alias, ts.SymbolFlags.Alias)
+    ? checker.getAliasedSymbol(binding)
+    : binding;
+  const declaration = target.valueDeclaration;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !isConstDeclaration(declaration) ||
+    !declaration.initializer ||
+    declaration.getSourceFile().isDeclarationFile
+  )
+    return;
+  return inlineHandler(declaration.initializer);
+}
+
 function forwardedWrapperBody(factory: Node) {
   if (!(ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))) return;
   if (!ts.isBlock(factory.body)) return factory.body;
@@ -45,9 +64,11 @@ function forwardedHandler(argument: Expression, checker: CheckerAdapter) {
   const direct = resolveCallback(argument, checker);
   if (direct) return direct;
   if (!ts.isCallExpression(argument) || argument.arguments.length !== 1) return;
-  const callback = resolveCallback(argument.arguments[0], checker);
+  const wrapped = unwrapExpression(argument.arguments[0]);
+  const callback = resolveCallback(wrapped, checker);
+  if (!callback && !ts.isIdentifier(wrapped)) return;
   const factory = checker.getResolvedSignature(argument)?.declaration;
-  if (!callback || !factory || !(ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))) return;
+  if (!factory || !(ts.isArrowFunction(factory) || ts.isFunctionExpression(factory))) return;
   const body = forwardedWrapperBody(factory);
   const middleware = body && inlineHandler(body);
   if (!middleware) return;
@@ -79,7 +100,7 @@ function forwardedHandler(argument: Expression, checker: CheckerAdapter) {
     checker.getSymbolAtLocation(value.arguments[0])?.valueDeclaration !== request
   )
     return;
-  return callback;
+  return callback ?? (ts.isIdentifier(wrapped) ? namedCallback(wrapped, checker) : undefined);
 }
 
 function requestCookie(value: Expression, request: ParameterDeclaration, checker: CheckerAdapter) {

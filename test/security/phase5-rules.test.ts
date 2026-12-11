@@ -490,6 +490,49 @@ test('credential-consuming handlers follow transparent wrappers and direct cooki
   );
 });
 
+test('transparent wrappers follow immutable named credential callbacks by binding', async () => {
+  const source = [
+    "import { Router } from 'express';",
+    "import { callback as imported } from './handlers.js';",
+    'const app = Router();',
+    'const wrap = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);',
+    'const replaceRequest = (handler) => (req, res, next) => Promise.resolve(handler({}, res, next)).catch(next);',
+    'const local = async (req) => { const service = new AuthenticationService(); await service.logout(req.cookies.session); };',
+    'let mutable = async (req) => { const service = new AuthenticationService(); await service.logout(req.cookies.session); };',
+    'mutable = async (req) => { const service = new AuthenticationService(); await service.logout(req.body.session); };',
+    "app.post('/local', wrap(local));",
+    "app.post('/imported', wrap(imported));",
+    "app.post('/mutable', wrap(mutable));",
+    "app.post('/different-request', replaceRequest(local));",
+    '{',
+    '  const local = async (req) => { const service = new AuthenticationService(); await service.logout(req.body.session); };',
+    "  app.post('/shadowed', wrap(local));",
+    '}',
+  ].join('\n');
+  const handlers = [
+    'export const callback = async (req) => {',
+    '  const service = new AuthenticationService();',
+    '  await service.logout(req.cookies.session);',
+    '};',
+  ].join('\n');
+  const verify = (program: ProgramAdapter, file: SourceFile) => {
+    const found = collectPhase5SecurityFindings(program, file).filter(
+      ({ ruleId }) => ruleId === 'express-cookie-auth-missing-csrf',
+    );
+    assert.deepEqual(
+      found.map(({ line }) => line),
+      [9, 10],
+    );
+    assert.ok(found.every(({ contextualReason }) => contextualReason));
+  };
+  if (process.env.PERF_CHECK_TEST_NATIVE === '1') {
+    const { withNativeFixture } = await import('../performance/native-fixture.js');
+    withNativeFixture('main.ts', { 'main.ts': source, 'handlers.ts': handlers }, verify);
+    return;
+  }
+  withProgram(source, { 'handlers.ts': handlers }, verify);
+});
+
 test('CSRF credential consumers use only ordered middleware on the application mounting their imported router', () => {
   const source = [
     "import { Router } from 'express';",
