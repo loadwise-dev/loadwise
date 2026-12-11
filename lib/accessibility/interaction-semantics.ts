@@ -63,7 +63,8 @@ const placeholderLinkAction: ElementRule = (
 ) => {
   if (element.tagName !== 'a' || !element.isIntrinsic || element.hasSpreadAttributes || includesOtherTemplates)
     return [];
-  const click = attributeNamed(element, 'onclick')?.value;
+  const handler = attributeNamed(element, 'onclick');
+  const click = handler?.nonActivating ? undefined : handler?.value;
   if (!click || (click.kind === 'static' && !click.text.trim())) return [];
   if (linkDestinationDirectives.some((name) => hasAttribute(element, name)) || isPossiblyHidden(element)) return [];
   if (ancestors.some((ancestor) => isHiddenLinkAncestor(ancestor, hiddenLinkAncestors))) return [];

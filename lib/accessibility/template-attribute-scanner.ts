@@ -2,6 +2,7 @@
 // model: plain attributes, spreads, conditional directives and the names a binding element introduces.
 import { normalizeAttribute } from './template-attributes.js';
 import type { TemplateDialect } from './template-attributes.js';
+import type { MarkupAttribute } from './markup.js';
 import { bindingNames, decodeVueExpression, vueScopeNames } from './template-binding-scope.js';
 import type { ParsedAttributes } from './template-element-model.js';
 import { isWhitespace } from './template-source.js';
@@ -23,6 +24,7 @@ class AttributeScanner {
     // `<li v-for="item in items">` is recorded only when the caller consumes the per-loop scopes.
     private readonly collectVueLoops: boolean,
     private readonly onAttribute?: (name: string, start: number, end: number, tagName?: string) => void,
+    private readonly onSvelteUndefinedClick?: (attribute: MarkupAttribute) => void,
   ) {}
 
   /** Reads the attributes from `from` to the end of the tag, or to the region end when the tag never closes. */
@@ -165,9 +167,20 @@ class AttributeScanner {
         const position = this.source.lineAndColumn(nameOffset);
         parsed.attributes.push({ name: normalized.visibilityDirective, value: { kind: 'dynamic' }, ...position });
       }
-    } else if (normalized.kind === 'attribute') {
+    } else if (normalized.kind === 'attribute' || normalized.kind === 'svelte-undefined-click') {
       const { line, column } = this.source.lineAndColumn(nameOffset);
-      parsed.attributes.push({ name: normalized.name, value: normalized.value, line, column });
+      const attribute: MarkupAttribute =
+        normalized.kind === 'attribute'
+          ? {
+              name: normalized.name,
+              value: normalized.value,
+              ...(normalized.nonActivating && { nonActivating: true }),
+              line,
+              column,
+            }
+          : { name: 'onclick', value: { kind: 'dynamic' }, line, column };
+      parsed.attributes.push(attribute);
+      if (normalized.kind === 'svelte-undefined-click') this.onSvelteUndefinedClick?.(attribute);
     }
   }
 }

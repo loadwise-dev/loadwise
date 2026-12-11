@@ -37,6 +37,20 @@ function assertSilent(samples: readonly string[]): void {
   for (const sample of samples) assert.deepEqual(ruleIds(sample), [], sample);
 }
 
+function checkTypedJsx(lines: readonly string[]): Finding[] {
+  const name = 'Subject.tsx';
+  return withProgram(
+    '',
+    { [name]: lines.join('\n') },
+    (program) => {
+      const sourceFile = program.getSourceFiles?.().find((file) => path.basename(file.fileName) === name);
+      assert.ok(sourceFile);
+      return analyzeFile(program, sourceFile);
+    },
+    { jsx: ts.JsxEmit.Preserve },
+  );
+}
+
 test('findings carry the document file and a 1-based position', () => {
   const [finding] = check('<img src="a.png" />');
   assert.equal(finding.file, 'src/App.tsx');
@@ -382,28 +396,17 @@ test('iframe-missing-title keeps findings when stylesheet priority can override 
 });
 
 test('the JSX analyzer distinguishes the global undefined from a local binding', () => {
-  withProgram(
-    '',
-    {
-      'App.tsx': [
-        'export const globalImage = <img alt={undefined} />;',
-        'export const globalFrame = <iframe title={undefined} />;',
-        'export function localImage(undefined: string) { return <img alt={undefined} />; }',
-      ].join('\n'),
-    },
-    (program) => {
-      const sourceFile = program.getSourceFiles?.().find((file) => path.basename(file.fileName) === 'App.tsx');
-      assert.ok(sourceFile);
-      const findings = analyzeFile(program, sourceFile);
-      assert.deepEqual(
-        findings.map(({ ruleId, line }) => [ruleId, line]),
-        [
-          ['a11y-img-missing-alt', 1],
-          ['a11y-iframe-missing-title', 2],
-        ],
-      );
-    },
-    { jsx: ts.JsxEmit.Preserve },
+  const findings = checkTypedJsx([
+    'export const globalImage = <img alt={undefined} />;',
+    'export const globalFrame = <iframe title={undefined} />;',
+    'export function localImage(undefined: string) { return <img alt={undefined} />; }',
+  ]);
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [
+      ['a11y-img-missing-alt', 1],
+      ['a11y-iframe-missing-title', 2],
+    ],
   );
 });
 
@@ -522,6 +525,42 @@ test('aria-hidden-focus locates exposed native keyboard stops inside hidden subt
   assert.ok(!ruleIds('<button aria-hidden={state}>Save</button>').includes(target));
 });
 
+test('canvas only acts as a known tab stop with an explicit nonnegative tabindex', () => {
+  const focusRule = 'a11y-aria-hidden-focus';
+  const source = [
+    '<section aria-hidden="true">',
+    '  <canvas tabindex="0"></canvas>',
+    '  <canvas tabindex="-1"></canvas>',
+    '  <canvas></canvas>',
+    '  <canvas tabindex="0" inert></canvas>',
+    '  <chart-canvas tabindex="0"></chart-canvas>',
+    '  <button>Close</button>',
+    '</section>',
+    '<canvas tabindex="0"></canvas>',
+  ].join('\n');
+  const findings = checkTemplateFile('charts.html', source).filter(({ ruleId }) => ruleId === focusRule);
+  assert.deepEqual(
+    findings.map(({ line, column }) => [line, column]),
+    [
+      [2, 3],
+      [7, 3],
+    ],
+  );
+  assertFlags(focusRule, ['<canvas aria-hidden={true} tabIndex={0} />']);
+  assertSilent(['<canvas aria-hidden={true} tabIndex={value} />', '<Canvas aria-hidden={true} tabIndex={0} />']);
+});
+
+test('hidden canvas focus recognizes signed zero and markup character references', () => {
+  const source =
+    '<section aria-hidden="true"><canvas tabindex="-0"></canvas><canvas tabindex="&#x30;"></canvas><canvas tabindex="&#45;0"></canvas><canvas tabindex="&#45;1"></canvas><canvas tabindex="&amp;#48;"></canvas></section>';
+  const findings = checkTemplateFile('charts.html', source);
+  assert.equal(findings.filter(({ ruleId }) => ruleId === 'a11y-aria-hidden-focus').length, 3);
+  assertFlags('a11y-aria-hidden-focus', [
+    '<canvas aria-hidden tabIndex={-0} />',
+    '<canvas aria-hidden tabIndex="&#48;" />',
+  ]);
+  assertSilent(['<canvas aria-hidden tabIndex={"&#48;"} />']);
+});
 test('image-map alt applies to links and image submit alt identifies its action', () => {
   for (const markup of [
     '<area shape="rect" coords="1,2,3,4" />',
@@ -556,6 +595,44 @@ test('custom button diagnostics identify missing focus and keyboard activation i
   assert.match(neither.message, /Tab stop and a keyboard activation handler/);
 });
 
+test('custom JSX buttons require an active keyboard handler', () => {
+  const findings = checkTypedJsx([
+    'declare function openSettings(): void;',
+    'declare function handleKey(): void;',
+    'export const noKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>;',
+    'export const nullKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={null}>Settings</div>;',
+    'export const emptyKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyPress={() => {}}>Settings</div>;',
+    'export const activeKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") openSettings(); }}>Settings</div>;',
+    'export const unknownKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={handleKey}>Settings</div>;',
+    'export const parameterKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={({ action = openSettings() }) => {}}>Settings</div>;',
+    'export function localKey(undefined: () => void) { return <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>; }',
+    'export const native = <button type="button" onClick={openSettings} onKeyDown={undefined}>Settings</button>;',
+  ]);
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [3, 4, 5].map((line) => ['a11y-clickable-non-interactive', line]),
+  );
+});
+
+test('custom JSX buttons need more than a no-op keyboard handler and support capture', () => {
+  const findings = checkTypedJsx([
+    'declare function activate(): void;',
+    'const literal = <div role="button" tabIndex={0} onClick={activate} onKeyDown={() => undefined} />;',
+    'const voidZero = <div role="button" tabIndex={0} onClick={activate} onKeyDown={() => void 0} />;',
+    'const stop = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => event.stopPropagation()} />;',
+    'const prevent = <div role="button" tabIndex={0} onClick={activate} onKeyUp={event => { event.preventDefault(); }} />;',
+    'const emptyCapture = <div role="button" tabIndex={0} onClick={activate} onKeyDownCapture={() => {}} />;',
+    'const capture = <div role="button" tabIndex={0} onClick={activate} onKeyDown={undefined} onKeyDownCapture={activate} />;',
+    'const effectInVoid = <div role="button" tabIndex={0} onClick={activate} onKeyDown={() => void activate()} />;',
+    'const effectInArgument = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => event.stopPropagation(activate())} />;',
+    'declare const other: { preventDefault: () => void };',
+    'const differentReceiver = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => other.preventDefault()} />;',
+  ]);
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [2, 3, 4, 5, 6].map((line) => ['a11y-clickable-non-interactive', line]),
+  );
+});
 test('iframe-missing-title skips hidden noscript tracking iframes while flagging visible noscript fallback iframes', () => {
   const source = [
     '<!doctype html><html lang="en"><head><script>window.x = 1;</script></head><body>',

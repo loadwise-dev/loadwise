@@ -6,7 +6,13 @@ import type { Finding } from '../shared/types.js';
 import { closestAttributeName, closestRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { jinjaHtmlFile } from './jinja-template.js';
-import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
+import {
+  attributeNamed,
+  isOpaqueWrapper,
+  keyboardHandlerNames,
+  serverTemplateMarker,
+  staticAttributeText,
+} from './markup.js';
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 
@@ -75,7 +81,6 @@ const nonInteractiveTags: ReadonlySet<string> = new Set([
   'h5',
   'h6',
 ]);
-const keyHandlerNames = ['onkeydown', 'onkeyup', 'onkeypress'];
 const unlabelledInputTypes: ReadonlySet<string> = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 const labelledControlTags: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
 const minimumZoomLimit = 2;
@@ -124,10 +129,14 @@ const exclusiveBranchMarker = /\{:(?:else|then|catch)\b|\}\s*@else\b/;
 
 const tabbableControls = new Set(['button', 'select', 'textarea', 'input']);
 
+function hasNonnegativeTabindex(text: string): boolean {
+  return /^[\t\n\f\r ]*(?:\+?\d+|-0+)[\t\n\f\r ]*$/.test(text);
+}
+
 function isKnownTabStop(element: MarkupElement): boolean {
   const tabindex = attributeNamed(element, 'tabindex');
-  if (tabindex && (tabindex.value.kind !== 'static' || !/^\+?\d+$/.test(tabindex.value.text.trim()))) return false;
-  if (nonInteractiveTags.has(element.tagName)) return tabindex !== undefined;
+  if (tabindex && (tabindex.value.kind !== 'static' || !hasNonnegativeTabindex(tabindex.value.text))) return false;
+  if (nonInteractiveTags.has(element.tagName) || element.tagName === 'canvas') return tabindex !== undefined;
   if (element.tagName === 'a') return tabindex !== undefined || staticAttributeText(element, 'href') !== undefined;
   if (!tabbableControls.has(element.tagName) || hasAttribute(element, 'disabled')) return false;
   if (element.tagName !== 'input') return true;
@@ -218,9 +227,10 @@ const buttonMissingType: ElementRule = (element, { document, ancestors }) => {
 
 const clickableNonInteractive: ElementRule = (element, { document, ancestors }) => {
   if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
-  if (!hasAttribute(element, 'onclick') || isPossiblyHidden(element)) return [];
+  if (!element.attributes.some(({ name, nonActivating }) => name === 'onclick' && !nonActivating)) return [];
+  if (isPossiblyHidden(element)) return [];
   const role = attributeNamed(element, 'role');
-  const hasKeyHandler = keyHandlerNames.some((name) => hasAttribute(element, name));
+  const hasKeyHandler = element.attributes.some(({ name }) => keyboardHandlerNames.has(name));
   if (role) {
     if (!isStaticValue(element, 'role', 'button')) return [];
     if (
@@ -229,9 +239,9 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
       return [];
     const focus = attributeNamed(element, 'tabindex');
     if (focus?.value.kind === 'dynamic' || hasAttribute(element, 'contenteditable')) return [];
-    const hasTabStop = focus?.value.kind === 'static' && /^\+?\d+$/.test(focus.value.text.trim());
+    const hasTabStop = focus?.value.kind === 'static' && hasNonnegativeTabindex(focus.value.text);
     // A negative tabindex may be intentional for a roving focus pattern.
-    if (focus?.value.kind === 'static' && /^-\d+$/.test(focus.value.text.trim())) return [];
+    if (!hasTabStop && focus?.value.kind === 'static' && /^-\d+$/.test(focus.value.text.trim())) return [];
     if (hasTabStop && hasKeyHandler) return [];
     const missing = [!hasTabStop && 'a Tab stop', !hasKeyHandler && 'a keyboard activation handler']
       .filter(Boolean)

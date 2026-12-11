@@ -9,6 +9,7 @@ import type { Node, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';
 
 const TYPESCRIPT_FILE = /\.[cm]?tsx?$/i;
+const E2E_TEST_DIRECTORY = /(?:^|[/\\])e2e-test[/\\]/i;
 const FOCUSABLE_RUNNERS = new Set(['describe', 'it', 'test', 'suite']);
 const BENCHMARK_FILE = /\.bench\.[cm]?[jt]sx?$/i;
 // Jasmine's focused forms, which are plain functions rather than `.only` members.
@@ -648,15 +649,13 @@ function isTypeAssertion(node: Node): node is ts.AsExpression | ts.TypeAssertion
 function isDoubleAssertion(node: Node): boolean {
   if (!isTypeAssertion(node)) return false;
   const inner = unwrapParentheses(node.expression);
-  return (
-    isTypeAssertion(inner) &&
-    (inner.type.kind === ts.SyntaxKind.UnknownKeyword || inner.type.kind === ts.SyntaxKind.AnyKeyword)
-  );
+  const innerType = isTypeAssertion(inner) ? inner.type.kind : undefined;
+  return innerType === ts.SyntaxKind.UnknownKeyword || innerType === ts.SyntaxKind.AnyKeyword;
 }
 
 function checkDoubleTypeAssertions(sourceFile: SourceFile, file: string): Finding[] {
   // Tests cast through `unknown` to build partial mocks, which is the accepted way to do it there.
-  if (!TYPESCRIPT_FILE.test(file) || isTestFile(sourceFile, file)) return [];
+  if (!TYPESCRIPT_FILE.test(file) || E2E_TEST_DIRECTORY.test(file) || isTestFile(sourceFile, file)) return [];
   // A comment may sit between `as` and the type, so the cheap prefilter only looks for both words.
   if (!/\bas\b|<[^>]*>/.test(sourceFile.text) || !/\b(?:unknown|any)\b/.test(sourceFile.text)) return [];
   const findings: Finding[] = [];

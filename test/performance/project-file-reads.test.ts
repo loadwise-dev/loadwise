@@ -5,6 +5,7 @@ import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import ts from 'typescript';
 import { analyzeSources, preReadSources } from '../../lib/performance/projects.js';
+import { excludedBy } from '../../lib/performance/analysis/unscanned-javascript.js';
 
 test('a file loaded by several configs is read from disk once per run', (context) => {
   const root = tempDirectory(context, 'loadwise-reads-');
@@ -98,4 +99,32 @@ test('scoped pre-read omits unchanged roots while the compiler still resolves im
   assert.equal(reads.get(changed), undefined);
   assert.equal(reads.get(dependency), 1);
   assert.equal(reads.get(unrelated), undefined);
+});
+
+test('left-out JavaScript applies inherited exclusions with one directory walk', (context) => {
+  const root = tempDirectory(context, 'loadwise-javascript-listing-');
+  const project = path.join(root, 'tsconfig.json');
+  fs.writeFileSync(project, JSON.stringify({ extends: './base.json', include: ['src/**/*.ts'] }));
+  fs.writeFileSync(path.join(root, 'base.json'), JSON.stringify({ exclude: ['ignored/**/*'] }));
+  fs.mkdirSync(path.join(root, 'ignored'));
+  fs.mkdirSync(path.join(root, 'src'));
+  for (const extension of ['.js', '.jsx', '.cjs', '.mjs', '.d.ts']) {
+    fs.writeFileSync(path.join(root, 'src', 'entry' + extension), '');
+    fs.writeFileSync(path.join(root, 'ignored', 'entry' + extension), '');
+  }
+
+  const readDirectory = ts.sys.readDirectory;
+  let projectListings = 0;
+  ts.sys.readDirectory = (directory, ...args) => {
+    if (path.resolve(directory) === root) projectListings += 1;
+    return readDirectory(directory, ...args);
+  };
+  context.after(() => (ts.sys.readDirectory = readDirectory));
+
+  const excluded = excludedBy(project);
+  for (const extension of ['.js', '.jsx', '.cjs', '.mjs']) {
+    assert.equal(excluded(path.join(root, 'src', 'entry' + extension)), false);
+    assert.equal(excluded(path.join(root, 'ignored', 'entry' + extension)), true);
+  }
+  assert.equal(projectListings, 1);
 });

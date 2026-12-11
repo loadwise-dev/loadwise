@@ -1,7 +1,7 @@
 // The tolerant tokenizer that reads HTML files and Vue, Svelte and Angular templates into the element model: it never
 // throws, ignores end tags that match nothing and closes elements left open at the end of the region.
-import { intrinsicTagPattern } from './markup.js';
-import type { MarkupDocument, MarkupElement } from './markup.js';
+import { intrinsicTagPattern, walkElements } from './markup.js';
+import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 import { AttributeScanner } from './template-attribute-scanner.js';
 import type { TemplateDialect } from './template-attributes.js';
 import { TemplateBraceBudgetError, svelteBraceEnd } from './template-braces.js';
@@ -92,6 +92,8 @@ class TemplateParser {
   private deepScopesRetained = false;
   private braceWorkLeft: number;
   private truncatedVueScopes = false;
+  private svelteUndefinedClicks?: Set<MarkupAttribute>;
+  private svelteMayShadowUndefined = false;
 
   constructor(
     text: string,
@@ -122,6 +124,7 @@ class TemplateParser {
       Boolean(observers?.rawHtml),
       Boolean(observers?.vueLoopScope),
       observers?.attribute,
+      (attribute) => (this.svelteUndefinedClicks ??= new Set()).add(attribute),
     );
     this.braceContext = { stack: this.stack, lineAndColumn: (offset) => this.source.lineAndColumn(offset), observers };
   }
@@ -136,7 +139,18 @@ class TemplateParser {
       if (singleRoot && this.stack.length === 1) break;
     }
     this.closeDownTo(1);
-    return this.stack[0].children;
+    const roots = this.stack[0].children;
+    const undefinedClicks = this.svelteUndefinedClicks;
+    if (undefinedClicks && !this.svelteMayShadowUndefined) {
+      for (const element of walkElements(roots)) {
+        if (
+          !element.scopedNames?.has('undefined') &&
+          element.attributes.some((attribute) => undefinedClicks.has(attribute))
+        )
+          element.attributes = element.attributes.filter((attribute) => !undefinedClicks.has(attribute));
+      }
+    }
+    return roots;
   }
 
   private top(): OpenElement {
@@ -228,6 +242,8 @@ class TemplateParser {
       const end = this.closingBrace(at);
       if (end !== -1) {
         const content = this.source.text.slice(at + 1, end - 1);
+        // A snippet declaration binds its name in the containing scope, including earlier markup.
+        if (/^\s*#snippet\s+(?:undefined\b|\\u)/.test(content)) this.svelteMayShadowUndefined = true;
         this.scopes.trackConditional(content);
         this.observers?.svelteTag?.({ content, start: at, end });
         this.scopes.observeBrace(at, content, this.braceContext);
@@ -474,8 +490,14 @@ class TemplateParser {
     endTag.lastIndex = bodyStart;
     const match = endTag.exec(this.source.text);
     const bodyEnd = match && match.index < this.source.end ? match.index : this.source.end;
-    if (frame.tagName === 'script' && this.stack.length === 1 && match)
-      this.observers?.script?.(this.source.text.slice(bodyStart, bodyEnd), frame.attributes);
+    if (frame.tagName === 'script' && this.stack.length === 1 && match) {
+      if (this.dialect === 'svelte' || this.observers?.script) {
+        const script = this.source.text.slice(bodyStart, bodyEnd);
+        // An escaped identifier can also shadow the global. Keep the handler when script scope is uncertain.
+        if (this.dialect === 'svelte' && /\bundefined\b|\\u/.test(script)) this.svelteMayShadowUndefined = true;
+        this.observers?.script?.(script, frame.attributes);
+      }
+    }
     this.stack.push(frame);
     if (frame.tagName === 'title') {
       const text = this.source.text.slice(bodyStart, bodyEnd);
