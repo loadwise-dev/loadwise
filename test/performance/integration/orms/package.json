@@ -8,7 +8,7 @@
     "@sequelize/core": "7.0.0-alpha.48",
     "knex": "3.3.0",
     "kysely": "0.29.9",
-    "mongoose": "9.13.1",
+    "mongoose": "9.13.2",
     "sequelize": "6.37.8",
     "typeorm": "1.1.3"
   }
