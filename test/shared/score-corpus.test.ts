@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -605,6 +606,31 @@ test('a known parse skip does not make an interrupted scan scoreable', () => {
   assert.equal(parseCombinedScan(JSON.stringify(report), 2).rel?.unparsedFiles, undefined);
 });
 
+test('a failed corpus child preserves evidence and does not reject the pool', async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-failed-corpus-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cli = path.join(root, 'dist', 'bin', 'loadwise.js');
+  const reports = path.join(root, 'reports');
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, 'process.stderr.write("fixture scan failed"); process.exitCode = 2;');
+  const { outputs, timing } = await runLoadwiseCombinedAsync({
+    loadwiseDir: root,
+    repoDir: root,
+    repoName: 'example',
+    pillars: ['perf', 'rel'],
+    saveReportsDir: reports,
+  });
+  assert.equal(timing.pillar, 'combined');
+  assert.deepEqual(
+    outputs.map(({ pillar }) => pillar),
+    ['perf', 'rel'],
+  );
+  for (const { pillar, scan } of outputs) {
+    assert.match(scan?.incompleteReason ?? '', /fixture scan failed/);
+    assert.deepEqual(readFromDirectory(reports, 'example', pillar), scan);
+  }
+});
+
 test('a maintainability inventory with only unparsed inputs provides no scoring evidence', () => {
   const report = {
     maintainability: {
@@ -652,6 +678,26 @@ test('per-pillar corpus scans preserve file-local parser coverage when replayed'
     ...output.scan,
     savedPaths: { workingDir: root, repoDir: path.join(root, 'repo') },
   });
+});
+
+test('saved complete scans score labels from custom corpus roots', async (context) => {
+  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-complete-reports-'));
+  context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
+  const repo = 'cal.com';
+  const labels: Label[] = JSON.parse(fs.readFileSync(packagePath(`bench/corpus/labels/${repo}.json`), 'utf8'));
+  const measured = labels.find(({ pillar, verdict }) => pillar === 'perf' && verdict === 'tp');
+  assert.ok(measured);
+  const workingDir = 'Z:/original/loadwise';
+  const repoDir = 'Z:/original/custom-checkouts/cal.com';
+  const finding = { ...measured, file: '../custom-checkouts/cal.com/' + measured.file };
+  writeSavedReports(reports, repo, JSON.stringify({ performance: { findings: [finding] } }), {
+    onlyPillar: 'perf',
+    paths: { workingDir, repoDir },
+  });
+  const output = context.mock.method(console, 'log', () => {});
+  await main(['--from', reports, '--repos', repo, '--json']);
+  const result = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
+  assert.equal(result.rules[`perf/${measured.ruleId}`].tp, 1);
 });
 
 test('saved standalone reliability coverage survives changes to custom roots', async (context) => {
@@ -857,6 +903,77 @@ test('replaying saved corpus reports preserves aborted and per-pillar scan outco
 
   fs.writeFileSync(path.join(reports, 'historical.perf.json'), report);
   assert.deepEqual(readFromDirectory(reports, 'historical', 'perf'), parseScan(report, 'perf'));
+});
+
+test('a malformed child report is journaled separately and never replays stale successful findings', async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-malformed-report-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cli = path.join(root, 'dist', 'bin', 'loadwise.js');
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, "process.stdout.write('{invalid report'); process.exitCode = 2;");
+  const previous = JSON.stringify({ performance: { findings: [{ ruleId: 'p1', file: 'src/main.ts', line: 2 }] } });
+  writeSavedReports(root, 'demo', previous, { onlyPillar: 'perf' });
+  const oldFile = path.join(root, 'demo.perf.json');
+  const earlierBytes = fs.readFileSync(oldFile, 'utf8');
+  const { outputs } = await runLoadwiseCombinedAsync({
+    loadwiseDir: root,
+    repoDir: root,
+    repoName: 'demo',
+    saveReportsDir: root,
+    pillars: ['perf'],
+  });
+  assert.match(outputs[0]?.scan?.incompleteReason ?? '', /JSON|property name/);
+  assert.equal(fs.readFileSync(oldFile, 'utf8'), earlierBytes);
+  assert.deepEqual(readFromDirectory(root, 'demo', 'perf'), outputs[0]?.scan);
+  writeSavedReports(root, 'demo', previous, { onlyPillar: 'perf' });
+  assert.equal(fs.existsSync(path.join(root, 'demo.perf.failed.json')), false);
+  assert.deepEqual(readFromDirectory(root, 'demo', 'perf')?.findings, JSON.parse(previous).performance.findings);
+});
+
+test('a saved exit status survives even when a crashed checker omitted its findings array', () => {
+  assert.match(parseScan(JSON.stringify({ performance: {} }), 'perf', 3)?.incompleteReason ?? '', /exit status 3/);
+  assert.match(parseCombinedScan('{}', 2).perf?.incompleteReason ?? '', /exit status 2/);
+  assert.equal(parseCombinedScan('{}', 0).perf, null);
+});
+
+test('a fresh corpus validation exits nonzero when an attempted checker fails', async (context) => {
+  const corpus = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-fresh-incomplete-'));
+  context.after(() => fs.rmSync(corpus, { recursive: true, force: true }));
+  const repo = 'cal.com';
+  const checkout = path.join(corpus, repo);
+  fs.mkdirSync(checkout);
+  execFileSync('git', ['init', '--quiet'], { cwd: checkout });
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.com',
+      'commit',
+      '--quiet',
+      '--allow-empty',
+      '-m',
+      'Fixture',
+    ],
+    { cwd: checkout },
+  );
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: checkout, encoding: 'utf8' }).trim();
+  const reader = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (filename: fs.PathOrFileDescriptor, options: Parameters<typeof reader>[1]) =>
+    filename === packagePath('bench/corpus/manifest.json')
+      ? JSON.stringify({ repos: [{ name: repo, commit }] })
+      : reader(filename, options),
+  );
+  const cli = path.join(corpus, 'dist', 'bin', 'loadwise.js');
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, 'process.exitCode = 3;');
+  const output = context.mock.method(console, 'log', () => {});
+  context.mock.method(console, 'error', () => {});
+  const options = ['--corpus', corpus, '--loadwise', corpus, '--repos', repo, '--json'];
+  assert.equal(await main(options), 1);
+  assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /exited with code 3/);
+  assert.equal(await main([...options, '--allow-partial']), 0);
 });
 
 test('--rules selects only the repositories and checkers that hold labels for the rules', () => {

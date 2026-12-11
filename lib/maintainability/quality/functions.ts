@@ -2,7 +2,7 @@ import ts from 'typescript';
 import { childBuffer, bufferChildren } from './child-buffer.js';
 import { nestingAdvice, sectionAdvice, loopGuardComparison } from '../cli/branch-advice.js';
 import { traversalLeaf } from '../analysis/traversal-context.js';
-import { checklistContext } from '../analysis/checklist-context.js';
+import { checklistContext, routeTableContext } from '../analysis/checklist-context.js';
 import { textChoiceContext, loopGuard, patchMappingContext } from '../analysis/advisory-context.js';
 import type { Block, ConciseBody, Node, SignatureDeclaration, SourceFile, Statement } from 'typescript';
 import type { Finding } from '../../shared/types.js';
@@ -221,7 +221,8 @@ function analyzeFunctions(
         },
         textChoiceContext(body, inner.complexity, branchComplexityLimit) ||
           patchMappingContext(body, inner.complexity, branchComplexityLimit) ||
-          checklistContext(body, inner.complexity, branchComplexityLimit),
+          checklistContext(body, inner.complexity, branchComplexityLimit) ||
+          routeTableContext(body, inner.complexity),
         sectionAdvice(inner.busiestStatement, sourceFile) ??
           (ts.isBlock(body)
             ? 'Group related decisions that share an outcome. A change should simplify more than one independent guard.'
