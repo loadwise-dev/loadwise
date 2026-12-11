@@ -31,6 +31,30 @@ test('whitelist that strips unknown fields without rejecting them is contextual'
     const findings = findingsOf(ruleId, withPipe(expression), pipeStub);
     assert.equal(findings.length, 1, expression);
     assert.match(findings[0].contextualReason ?? '', /stripped but not rejected/, expression);
+    assert.match(findings[0].message, /strips undeclared properties/);
+  }
+});
+
+test('namespace pipe options use the effective key and leave mutable or accessor values unknown', () => {
+  const source = [
+    "import * as nest from '@nestjs/common';",
+    'new nest.ValidationPipe({ get whitelist() { return true; } });',
+    'new nest.ValidationPipe({ whitelist: true, get forbidNonWhitelisted() { return true; } });',
+    'new nest.ValidationPipe({ whitelist: false, whitelist: true, forbidNonWhitelisted: true });',
+    'new nest.ValidationPipe({ whitelist: true, forbidNonWhitelisted: false, forbidNonWhitelisted: true });',
+    'const changed = { whitelist: false };',
+    'changed.whitelist = true;',
+    'new nest.ValidationPipe(changed);',
+    'const singleUse = { whitelist: false };',
+    'new nest.ValidationPipe(singleUse);',
+    'new nest.ValidationPipe({ get whitelist() { return true; }, whitelist: false });',
+  ].join('\n');
+  const { typed, untyped } = lintBothWays(source, pipeStub);
+  for (const findings of [typed, untyped]) {
+    assert.deepEqual(
+      findings.filter((finding) => finding.ruleId === ruleId).map(({ line }) => line),
+      [10, 11],
+    );
   }
 });
 
