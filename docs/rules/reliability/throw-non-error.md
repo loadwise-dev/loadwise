@@ -12,6 +12,8 @@ fixable: inline
 
 `throw` of a string, template, number, object literal, array, boolean, `null` or global `undefined` gives no stack trace and fails `instanceof Error` checks in callers. Throw an `Error` or a subclass. Thrown variables and call results are not judged. An object literal that spreads an error and copies its `stack`, such as `{ ...error, stack: error.stack }` with no later property that may replace `stack`, keeps the trace and is not reported, although it still fails `instanceof Error` checks.
 
+When a checked result's `error` property is destructured into a constant typed as `any` and the thrown clone explicitly copies its stack, Loadwise keeps a contextual finding. Check the original error type and whether callers need an `Error` instance. A different source, a missing stack on a known type, or an overwrite keeps the normal warning.
+
 A parser can use a private sentinel when the nearest catch consumes the thrown value and returns a fallback. A catch that passes the value on or rethrows it keeps the diagnostic.
 
 ## How to review or fix

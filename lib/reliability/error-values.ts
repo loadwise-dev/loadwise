@@ -33,6 +33,7 @@ import type {
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { isGlobalNamed } from '../shared/analysis/ast-helpers.js';
+import { copiesUnresolvedError, preservesStackOnClonedObject } from './cloned-error-stack.js';
 import { loggerLibraryOf } from '../shared/analysis/logger-libraries.js';
 import { createdWithOption } from '../shared/analysis/logger-options.js';
 import { stableConstValue } from '../shared/analysis/stable-const-value.js';
@@ -164,58 +165,6 @@ function checkRethrowWithoutCause(
   return finding;
 }
 
-// `{ ...error, stack: error.stack }` keeps the trace only when the final `stack` reads, in place,
-// the stack of a spread value. Spread sources must be plain references, so equal text in the same
-// literal names the same binding, and with a checker their type must declare `stack`.
-function preservesStackOnClonedObject(node: ObjectLiteralExpression, checker: CheckerAdapter | undefined): boolean {
-  const spreadSources = new Set<string>();
-  for (const property of node.properties) {
-    if (!ts.isSpreadAssignment(property)) continue;
-    const source = unwrapExpression(property.expression);
-    if (isPlainReference(source) && declaresStack(source, checker)) spreadSources.add(source.getText());
-  }
-  let preserved = false;
-  for (const property of node.properties) {
-    if (ts.isPropertyAssignment(property) && staticPropertyName(property.name) === 'stack')
-      preserved = isSpreadStackRead(unwrapExpression(property.initializer), spreadSources);
-    else if (mayDefineStack(property)) preserved = false;
-  }
-  return preserved;
-}
-
-// Spreads, accessors, methods and unresolved computed keys can all replace a copied `stack`; a
-// spread object literal cannot when none of its own properties can.
-function mayDefineStack(property: ObjectLiteralElementLike): boolean {
-  if (ts.isSpreadAssignment(property)) {
-    const source = unwrapExpression(property.expression);
-    return !ts.isObjectLiteralExpression(source) || source.properties.some(mayDefineStack);
-  }
-  const name = staticPropertyName(property.name);
-  return name === undefined || name === 'stack';
-}
-
-function isPlainReference(expression: Expression): boolean {
-  if (ts.isIdentifier(expression) || expression.kind === ts.SyntaxKind.ThisKeyword) return true;
-  return (
-    ts.isPropertyAccessExpression(expression) &&
-    !expression.questionDotToken &&
-    isPlainReference(unwrapExpression(expression.expression))
-  );
-}
-
-function declaresStack(source: Expression, checker: CheckerAdapter | undefined): boolean {
-  return !checker || checker.getPropertyOfType(checker.getTypeAtLocation(source), 'stack') !== undefined;
-}
-
-function isSpreadStackRead(value: Expression, spreadSources: Set<string>): boolean {
-  return (
-    (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) &&
-    !value.questionDotToken &&
-    staticMemberName(value) === 'stack' &&
-    spreadSources.has(unwrapExpression(value.expression).getText())
-  );
-}
-
 function nonErrorValueKind(expression: Expression, checker: CheckerAdapter | undefined): string | undefined {
   const value = unwrapExpression(expression);
   if (ts.isStringLiteralLike(value) || ts.isTemplateExpression(value)) return 'a string';
@@ -278,13 +227,19 @@ function checkThrowNonError(
   const expression = node.expression && unwrapExpression(node.expression);
   const kind = expression && nonErrorValueKind(expression, checker);
   if (!kind || returnsLocalFallback(node, checker, fallbackByCatch)) return;
+  const uncertain = checker && ts.isObjectLiteralExpression(expression) && copiesUnresolvedError(expression, checker);
   const finding: ThrowStringFinding = findingAt(
     sourceFile,
     file,
     node,
     'throw-non-error',
-    `This throws ${kind}, which has no stack trace and fails \`instanceof Error\` checks. Throw an Error (or a subclass) instead.`,
+    uncertain
+      ? 'This object copies the original stack property but fails `instanceof Error` checks. Throw an Error if callers rely on its prototype.'
+      : `This throws ${kind}, which has no stack trace and fails \`instanceof Error\` checks. Throw an Error (or a subclass) instead.`,
   );
+  if (uncertain)
+    finding.contextualReason =
+      'The guarded error is typed as any. Check whether the source provides a stack and whether callers need an Error instance.';
   if (checker && program && expression && ts.isStringLiteralLike(expression)) {
     const plan = planThrownString(expression, checker, program);
     if (plan) finding[throwStringPlan] = plan;
