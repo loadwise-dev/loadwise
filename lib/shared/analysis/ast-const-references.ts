@@ -1,6 +1,6 @@
 // Reference and single-use local-const resolution shared across rules.
 import { ts } from '../../performance/engine/compiler.js';
-import type { Block, Expression, Identifier, Node, SourceFile, VariableDeclaration } from 'typescript';
+import type { Expression, Identifier, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../types.js';
 
 const maxSingleUseDepth = 8;
@@ -52,9 +52,9 @@ function constInitializer(identifier: Identifier, checker: CheckerAdapter): Expr
 }
 
 // Cache syntax only so a watch build that reuses the tree with a new checker sees current symbols.
-const scopeIdentifiers = new WeakMap<Block | SourceFile, Map<string, Identifier[]>>();
+const scopeIdentifiers = new WeakMap<Node, Map<string, Identifier[]>>();
 
-function identifiersByName(scope: Block | SourceFile): Map<string, Identifier[]> {
+function identifiersByName(scope: Node): Map<string, Identifier[]> {
   const known = scopeIdentifiers.get(scope);
   if (known) return known;
   const byName = new Map<string, Identifier[]>();

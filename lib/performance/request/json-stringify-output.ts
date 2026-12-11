@@ -1,5 +1,12 @@
 import { ts } from '../engine/compiler.js';
-import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { typeFromPackage } from '../analysis/package-types.js';
+import {
+  effectiveProperty,
+  isUnshadowedGlobal,
+  resolveImportedBinding,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import { identifiersByName, isGlobalMethodCall, valueSymbol } from './phase5-ast.js';
 import type {
   Block,
@@ -135,6 +142,10 @@ function isOutputArgument(value: Node, checker: CheckerAdapter, allowWrappedCall
 }
 
 const queryParameterMethods = new Set(['query', 'execute']);
+const graphqlClientPackages = ['@urql/core', 'urql'];
+const graphqlClientTypes = ['Client'];
+const maxGraphqlWrapperHops = 2;
+const maxGraphqlWrapperSpan = 4096;
 
 // `manager.query(sql, [row.line, JSON.stringify(outcome)])`: the value is one bound parameter of this
 // row's statement, so it cannot be serialized once for the whole loop.
@@ -222,6 +233,72 @@ function isFetchBody(value: Node, checker: CheckerAdapter): boolean {
     isUnshadowedGlobal(unwrapExpression(send.expression), 'fetch', checker) &&
     effectiveProperty(property.parent, 'body', { guardSpreadGetters: true }) === property
   );
+}
+
+function isGraphqlClient(receiver: Node, checker: CheckerAdapter): boolean {
+  const value = unwrapExpression(receiver);
+  const type = checker.getTypeAtLocation(value);
+  if (typeFromPackage(type, graphqlClientPackages, graphqlClientTypes)) return true;
+  // A source-only workspace can still resolve both imports when the package types are absent.
+  if (!(type.flags & ts.TypeFlags.Any) || !ts.isPropertyAccessExpression(value) || value.name.text !== 'value')
+    return false;
+  const ref = unwrapExpression(value.expression);
+  if (!ts.isIdentifier(ref)) return false;
+  const declaration = valueSymbol(ref, checker)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+    return false;
+  const initializer = declaration.initializer && unwrapExpression(declaration.initializer);
+  if (!initializer || !ts.isCallExpression(initializer)) return false;
+  const factory = resolveImportedBinding(unwrapExpression(initializer.expression), checker);
+  const clientType = initializer.typeArguments?.[0];
+  if (factory?.module !== 'vue' || factory.exported !== 'ref' || !clientType || !ts.isTypeReferenceNode(clientType))
+    return false;
+  const client = resolveImportedBinding(clientType.typeName, checker);
+  return client?.exported === 'Client' && graphqlClientPackages.includes(client.module);
+}
+
+// Only follow properties that survive in the output object. A later duplicate or spread can replace a field.
+function enclosingGraphqlValue(node: Node): Node {
+  let value = outermostTypeWrapper(node);
+  while (true) {
+    const property = value.parent;
+    if (
+      !(
+        (ts.isPropertyAssignment(property) && property.initializer === value) ||
+        (ts.isShorthandPropertyAssignment(property) && property.name === value)
+      ) ||
+      !ts.isObjectLiteralExpression(property.parent)
+    )
+      return value;
+    const name = staticPropertyName(property.name);
+    if (name === undefined || effectiveProperty(property.parent, name, { guardSpreadGetters: true }) !== property)
+      return value;
+    value = outermostTypeWrapper(property.parent);
+  }
+}
+
+function isGraphqlVariablesOutput(value: Node, checker: CheckerAdapter, hops = 0): boolean {
+  const input = enclosingGraphqlValue(value);
+  const receiver = receivingCall(input, true);
+  if (!receiver) return false;
+  const { call, callee } = receiver;
+  const argumentIndex = call.arguments.findIndex((argument) => argument === input);
+  if (call.arguments.slice(0, argumentIndex).some(ts.isSpreadElement)) return false;
+  if (ts.isPropertyAccessExpression(callee))
+    return argumentIndex === 1 && callee.name.text === 'mutation' && isGraphqlClient(callee.expression, checker);
+  if (hops === maxGraphqlWrapperHops || !ts.isIdentifier(callee)) return false;
+  const helper = projectHelper(callee, checker);
+  if (!helper?.body || helper.body.end - helper.body.pos > maxGraphqlWrapperSpan) return false;
+  const parameter = helper.parameters.filter(({ name }) => !ts.isIdentifier(name) || name.text !== 'this')[
+    argumentIndex
+  ];
+  if (!parameter || parameter.dotDotDotToken || !ts.isIdentifier(parameter.name)) return false;
+  const binding = valueSymbol(parameter.name, checker);
+  if (!binding) return false;
+  const references = (identifiersByName(helper.body).get(parameter.name.text) ?? []).filter(
+    (reference) => valueSymbol(reference, checker) === binding,
+  );
+  return references.length === 1 && isGraphqlVariablesOutput(references[0], checker, hops + 1);
 }
 
 function consoleDiagnosticCall(call: CallExpression, checker: CheckerAdapter): CallExpression | undefined {
@@ -312,7 +389,7 @@ function isPerItemOutput(
     isFetchBody(value, checker) ||
     isOutputArgument(output, checker, true) ||
     (ts.isVariableDeclaration(parent) && parent.initializer === output && isSavedForOutput(parent, checker, true));
-  if (isAdditionalOutput && isDirectItemValue()) return true;
+  if (isDirectItemValue() && (isAdditionalOutput || isGraphqlVariablesOutput(value, checker))) return true;
   if (!ts.isCallExpression(loop) || !ts.isPropertyAccessExpression(loop.expression)) return false;
   if (!MAPPING_METHODS.has(loop.expression.name.text)) return false;
   const callback = loop.arguments[0];

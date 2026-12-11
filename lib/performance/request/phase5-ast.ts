@@ -7,12 +7,13 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Identifier, Node } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import { hasBitMask, isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 
 const ARRAY_LOOP_METHODS = new Set(['forEach', 'map', 'reduce', 'flatMap', 'filter']);
 const MAX_SOURCE_DEPTH = 3;
+const MAX_BRANCH_SCOPE_SPAN = 4096;
 
 // `Promise.all(...)`, `Promise['all'](...)` or `(JSON).stringify(...)` on the unshadowed global.
 function isGlobalMethodCall(call: CallExpression, global: string, method: string, checker: CheckerAdapter): boolean {
@@ -79,6 +80,63 @@ function valueSymbol(identifier: Identifier, checker: CheckerAdapter) {
     : checker.getSymbolAtLocation(identifier);
 }
 
+function soleAssignment(branch: Statement | undefined) {
+  const statement = branch && ts.isBlock(branch) && branch.statements.length === 1 ? branch.statements[0] : branch;
+  if (!statement || !ts.isExpressionStatement(statement)) return;
+  const expression = unwrapExpression(statement.expression);
+  if (
+    ts.isBinaryExpression(expression) &&
+    expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isIdentifier(expression.left)
+  )
+    return { target: expression.left, value: expression.right };
+}
+
+// A loop-local let initialized on each branch and read immediately afterward cannot carry a previous item's value.
+function conditionalAssignments(identifier: Identifier, loop: Node, checker: CheckerAdapter): readonly Expression[] {
+  const binding = valueSymbol(identifier, checker);
+  const declaration = binding?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.initializer) return [];
+  const list = declaration.parent;
+  if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Let) || list.declarations.length !== 1)
+    return [];
+  const declarationStatement = list.parent;
+  const block = declarationStatement.parent;
+  if (
+    !ts.isVariableStatement(declarationStatement) ||
+    !ts.isBlock(block) ||
+    block.pos < loop.pos ||
+    block.end > loop.end ||
+    block.end - block.pos > MAX_BRANCH_SCOPE_SPAN
+  )
+    return [];
+  const index = block.statements.indexOf(declarationStatement);
+  const choice = block.statements[index + 1];
+  const use = ts.findAncestor(identifier, (ancestor) => ancestor.parent === block);
+  if (!choice || !ts.isIfStatement(choice) || !use || block.statements[index + 2] !== use) return [];
+  const first = soleAssignment(choice.thenStatement);
+  const second = soleAssignment(choice.elseStatement);
+  if (
+    !first ||
+    !second ||
+    valueSymbol(first.target, checker) !== binding ||
+    valueSymbol(second.target, checker) !== binding
+  )
+    return [];
+  const references = identifiersByName(block).get(identifier.text) ?? [];
+  if (
+    references.some(
+      (reference) =>
+        reference !== first.target &&
+        reference !== second.target &&
+        valueSymbol(reference, checker) === binding &&
+        ts.isAssignmentTarget(reference),
+    )
+  )
+    return [];
+  return [first.value, second.value];
+}
+
 function isDirectSerializationOutput(statement: Node, serialize: CallExpression, checker: CheckerAdapter): boolean {
   if (ts.isReturnStatement(statement)) return unwrapExpression(statement.expression) === serialize;
   if (!ts.isExpressionStatement(statement)) return false;
@@ -122,6 +180,7 @@ function freshSelectedProperty(
 export {
   ARRAY_LOOP_METHODS,
   MAX_SOURCE_DEPTH,
+  conditionalAssignments,
   freshSelectedProperty,
   constSource,
   containsMatchingNode,

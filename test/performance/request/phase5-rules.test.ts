@@ -1257,6 +1257,112 @@ test('json-stringify-in-loop ignores per-item mapping, push and write output', (
   assert.equal(lint(source).filter((finding) => finding.ruleId === 'json-stringify-in-loop').length, 0);
 });
 
+test('json-stringify-in-loop distinguishes per-request GraphQL variables from repeated serialization', () => {
+  const source = `
+import { createGqlRequest, createTeamRequest, auditRequest, rememberRequest } from './requests.js';
+declare const requests: readonly { name: string; content: unknown }[];
+declare const commonRequest: object;
+declare const overrides: { request: string };
+async function sync() {
+  for (const request of requests) {
+    await createGqlRequest(request.name, JSON.stringify(request));
+    await createTeamRequest({ request: JSON.stringify(request), title: request.name })();
+    await createGqlRequest(request.name, JSON.stringify(commonRequest));
+    await rememberRequest(request.name, JSON.stringify(request));
+    await auditRequest(request.name, JSON.stringify(request));
+    await createTeamRequest({ request: JSON.stringify(request), title: request.name, ...overrides })();
+  }
+}`;
+  const files: FileMap = {
+    'requests.ts': `
+import { runMutation } from './transport.js';
+declare const document: unknown;
+export const createGqlRequest = (title: string, request: string) => runMutation(document, { title, request })();
+export const createTeamRequest = (data: { request: string; title: string }) => runMutation(document, { data });
+declare const memory: { mutation(title: string, request: string): Promise<void> };
+export const rememberRequest = (title: string, request: string) => memory.mutation(title, request);
+export const auditRequest = (title: string, request: string) => {
+  memory.mutation(title, request);
+  return runMutation(document, { title, request })();
+};`,
+    'transport.ts': `
+import type { Client } from '@urql/core';
+import { ref } from 'vue';
+import { tryCatch } from 'fp-ts/TaskEither';
+const client = ref<Client>();
+export const runMutation = (document: unknown, variables: object) => tryCatch(async () => {
+  return client.value!.mutation(document, variables).toPromise();
+}, (error) => error);`,
+  };
+  assert.deepEqual(
+    lint(source, files)
+      .filter(({ ruleId }) => ruleId === 'json-stringify-in-loop')
+      .map(({ line }) => line),
+    [10, 11, 12, 13],
+  );
+});
+
+test('json-stringify-in-loop keeps per-item output quiet when either selected branch supplies the value', () => {
+  const source = `
+declare const rows: { first: unknown; second: unknown }[];
+declare const useFirst: boolean;
+declare const fallback: object;
+declare function buildExample(value: unknown): object;
+const output: Record<number, { body: string }> = {};
+const growing: unknown[] = [];
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  const selected = useFirst ? row.first : row.second;
+  body = typeof selected === 'string' ? selected : JSON.stringify(selected);
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  let selected: object;
+  if (useFirst) {
+    selected = buildExample(row.first);
+  } else {
+    selected = buildExample(row.second);
+  }
+  if (selected !== undefined) {
+    body = typeof selected === 'string' ? selected : JSON.stringify(selected);
+  }
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  const selected = useFirst ? row.first : fallback;
+  body = typeof selected === 'string' ? selected : JSON.stringify(selected); // expect
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  let selected: object;
+  if (useFirst) {
+    selected = buildExample(row.first);
+  } else {
+    selected = fallback;
+  }
+  if (selected !== undefined) {
+    body = typeof selected === 'string' ? selected : JSON.stringify(selected); // expect
+  }
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  growing.push(row);
+  const selected = useFirst ? growing : fallback;
+  body = JSON.stringify(selected); // expect
+  output[key] = { body: body };
+}`;
+  assert.deepEqual(
+    lint(source)
+      .filter(({ ruleId }) => ruleId === 'json-stringify-in-loop')
+      .map(({ line }) => line),
+    source.split('\n').flatMap((line, index) => (line.includes('// expect') ? [index + 1] : [])),
+  );
+});
+
 test('json-stringify-in-loop ignores a per-row value bound as a query parameter but keeps a loop-invariant one', () => {
   const perRow = `export async function record(
     rows: { line: number }[],

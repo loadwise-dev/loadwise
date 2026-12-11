@@ -22,6 +22,7 @@ import { staticMemberName, staticPropertyName, unwrapExpression } from '../../sh
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import {
   MAX_SOURCE_DEPTH,
+  conditionalAssignments,
   freshSelectedProperty,
   constSource,
   containsMatchingNode,
@@ -400,6 +401,15 @@ function dependsOnIteration(
   const selected = freshSelectedProperty(value, serialize, checker);
   if (selected && resolvesToIteration(selected, 0, true)) return true;
   if (resolvesToIteration(value, 0, true)) return true;
+  const binding = unwrapExpression(value);
+  if (ts.isIdentifier(binding)) {
+    const initializer = constSource(binding, checker);
+    const alternatives =
+      initializer && ts.isConditionalExpression(initializer)
+        ? [initializer.whenTrue, initializer.whenFalse]
+        : conditionalAssignments(binding, loop, checker);
+    if (alternatives.length && alternatives.every((branch) => resolvesToIteration(branch, 0, true))) return true;
+  }
   return containsMatchingNode(value, (node) => ts.isIdentifier(node) && resolvesToIteration(node), false);
 }
 
