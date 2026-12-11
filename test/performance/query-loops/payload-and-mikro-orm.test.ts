@@ -87,6 +87,7 @@ test('service-query-in-loop: Payload Local API findByID -> BaseDatabaseAdapter.f
     export async function validateHierarchy(payload: BasePayload, ids: string[]) {
       for (const id of ids) {
         await payload.findByID({ id, collection: 'pages' });
+        await payload.findByID({ id, collection: 'skip' });
       }
     }
   `;
@@ -94,8 +95,12 @@ test('service-query-in-loop: Payload Local API findByID -> BaseDatabaseAdapter.f
     analyzeInTempProject(context, { ...payloadPackageFiles('payload'), 'src/hierarchy/resolve.ts': source }),
     'service-query-in-loop',
   );
-  assert.equal(findings.length, 1);
-  assert.match(findings[0].message, /db\.findOne/);
+  assert.equal(findings.length, 2);
+  for (const finding of findings) {
+    assert.match(finding.message, /can run.*db\.findOne/);
+    assert.match(finding.contextualReason ?? '', /deeper than the callee/);
+    assert.doesNotMatch(finding.message, /round trips?/);
+  }
 });
 
 test('service-query-in-loop: Payload connect() and chunked find() stay quiet, and non-payload BaseDatabaseAdapter stays quiet', (context) => {

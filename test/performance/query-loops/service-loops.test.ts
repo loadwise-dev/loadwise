@@ -677,7 +677,7 @@ test('advises a batch read for a read-only loop, a bulk write for a write-only l
   assert.match(unclear.message, /\(one batched query\) and call it once/);
 });
 
-test('a deep Local API lookup is firm only for the Payload package owner and does not duplicate installed ORM findings', (context) => {
+test('a direct deep Local API lookup needs Payload ownership and no preloaded row', (context) => {
   const lookup = `import type { Repository } from 'typeorm';
     function runLookup(repository: Repository<{ id: string }>, id: string) {
       return repository.findOne({ where: { id } });
@@ -700,6 +700,11 @@ test('a deep Local API lookup is firm only for the Payload package owner and doe
       for (const id of ids.slice(0, 2)) await source.findByID({ id });
       for (const id of ids) await source.findByID({ id, data: { id } });
       for (const id of ids) await installed.findByID({ id });
+      for (const id of ids) await source.findByID({ id, data: undefined });
+      for (const id of ids) await source.findByID({ id, __proto__: { data: { id } } });
+      async function withShadowedUndefined(undefined: object) {
+        for (const id of ids) await source.findByID({ id, data: undefined });
+      }
     }`;
   const root = tempProject(context, {
     ...packages,
@@ -733,6 +738,9 @@ test('a deep Local API lookup is firm only for the Payload package owner and doe
       [7, RULE_ID, true],
       [10, RULE_ID, true],
       [11, 'orm-query-in-loop', false],
+      [12, RULE_ID, false],
+      [13, RULE_ID, true],
+      [15, RULE_ID, true],
     ],
   );
   assert.match(findings[0].message, /repository\.findOne/);
