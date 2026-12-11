@@ -546,6 +546,66 @@ test('transparent wrappers follow immutable named credential callbacks by bindin
   withProgram(source, { 'handlers.ts': handlers }, verify);
 });
 
+test('CSRF guards follow an immutable wrapper exported directly through a namespace import', async () => {
+  const source = [
+    "import express from 'express';",
+    "import cookies from 'cookie-parser';",
+    "import * as wrappers from './wrappers.js';",
+    "import * as bridge from './bridge.js';",
+    "import type * as types from './wrappers.js';",
+    "import * as typeBridge from './type-bridge.js';",
+    'const app = express();',
+    'app.use(cookies());',
+    'function makeHandler() {',
+    '  return (req, res, next) => {',
+    '    const user = sessions.get(req.cookies.token);',
+    '    if (!user) return next(new Error());',
+    '    return res.sendStatus(204);',
+    '  };',
+    '}',
+    "app.post('/namespace', wrappers.wrap(makeHandler()));",
+    "app.post('/mutable', wrappers.mutable(makeHandler()));",
+    'const lookalike = { wrap: wrappers.wrap };',
+    'lookalike.wrap = (_handler) => (_req, res) => res.sendStatus(204);',
+    "app.post('/lookalike', lookalike.wrap(makeHandler()));",
+    "app.post('/other-request', wrappers.otherRequest(makeHandler()));",
+    "app.post('/re-export', bridge.wrap(makeHandler()));",
+    "app.post('/type-only', types.wrap(makeHandler()));",
+    "app.post('/type-only-re-export', typeBridge.wrap(makeHandler()));",
+  ].join('\n');
+  const files = {
+    'wrappers.ts': [
+      'export const wrap = (handler) => (req, res, next) => {',
+      '  void Promise.resolve(handler(req, res, next)).catch(next);',
+      '};',
+      'export let mutable = wrap;',
+      'mutable = (_handler) => (_req, res) => res.sendStatus(204);',
+      'export const otherRequest = (handler) => (req, res, next) => handler({}, res, next);',
+    ].join('\n'),
+    'bridge.ts': "export { wrap } from './wrappers.js';",
+    'type-bridge.ts': "export type { wrap } from './wrappers.js';",
+  };
+  const verify = (program: ProgramAdapter, file: SourceFile) => {
+    const found = collectPhase5SecurityFindings(program, file).filter(
+      ({ ruleId }) => ruleId === 'express-cookie-auth-missing-csrf',
+    );
+    assert.deepEqual(
+      found.filter(({ contextualReason }) => !contextualReason).map(({ line }) => line),
+      [16],
+    );
+    assert.deepEqual(
+      found.filter(({ contextualReason }) => contextualReason).map(({ line }) => line),
+      [17, 20, 21, 22, 23, 24],
+    );
+  };
+  if (process.env.PERF_CHECK_TEST_NATIVE === '1') {
+    const { withNativeFixture } = await import('../performance/native-fixture.js');
+    withNativeFixture('main.ts', { 'main.ts': source, ...files }, verify);
+    return;
+  }
+  withProgram(source, files, verify);
+});
+
 test('CSRF credential consumers use only ordered middleware on the application mounting their imported router', () => {
   const source = [
     "import { Router } from 'express';",
