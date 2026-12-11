@@ -12,9 +12,11 @@ import type {
   SourceFile,
   SyntaxKind,
 } from 'typescript';
-import { intrinsicTagPattern } from './markup.js';
+import { intrinsicTagPattern, keyboardHandlerNames } from './markup.js';
 import type { MarkupAttribute, MarkupAttributeValue, MarkupDocument, MarkupElement } from './markup.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
+import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
+import { decodeCharacterReferences } from './template-binding-scope.js';
 
 const htmlNameByJsxProp: Readonly<Record<string, string>> = { htmlFor: 'for', className: 'class' };
 // Buttons, and the icon elements whose emptiness decides a button's name.
@@ -27,7 +29,9 @@ function isElementNode(node: Node): node is JsxElementNode {
 }
 
 function htmlAttributeName(jsxName: string): string {
-  return htmlNameByJsxProp[jsxName] ?? jsxName.toLowerCase();
+  const name = htmlNameByJsxProp[jsxName] ?? jsxName.toLowerCase();
+  const bubbling = name.endsWith('capture') ? name.slice(0, -'capture'.length) : name;
+  return keyboardHandlerNames.has(bubbling) ? bubbling : name;
 }
 
 function unwrapExpression(expression: Expression): Expression {
@@ -53,7 +57,13 @@ function attributeValue(attribute: JsxAttribute, name: string): MarkupAttributeV
   // A valueless JSX attribute is `true`; React writes an ARIA one out as "true". Native booleans keep the empty
   // string, which the rules already read as present.
   if (!initializer) return { kind: 'static', text: name.startsWith('aria-') ? 'true' : '' };
-  if (ts.isStringLiteral(initializer)) return { kind: 'static', text: initializer.text };
+  if (ts.isStringLiteral(initializer)) {
+    const text =
+      name === 'tabindex' && initializer.text.includes('&')
+        ? decodeCharacterReferences(initializer.text)
+        : initializer.text;
+    return { kind: 'static', text };
+  }
   if (!ts.isJsxExpression(initializer) || !initializer.expression) return { kind: 'dynamic' };
   // Native boolean false is omitted below; ARIA booleans are serialized as explicit tokens.
   if (unwrapExpression(initializer.expression).kind === ts.SyntaxKind.TrueKeyword) {
@@ -89,17 +99,65 @@ function isPropagationOnlyCall(statement: Node): boolean {
   );
 }
 
+function inlineHandler(attribute: JsxAttribute) {
+  const initializer = attribute.initializer;
+  if (!initializer || !ts.isJsxExpression(initializer) || !initializer.expression) return;
+  const handler = unwrapExpression(initializer.expression);
+  if (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) return handler;
+}
+
 // `onClick={(event) => event.stopPropagation()}` keeps a click inside a panel from reaching a backdrop, and an empty
 // `onClick={() => {}}` does nothing; neither is a way to activate the element, so both are left out of the model like a
 // missing handler.
 function isPropagationOnlyHandler(attribute: JsxAttribute): boolean {
-  const initializer = attribute.initializer;
-  if (!initializer || !ts.isJsxExpression(initializer) || !initializer.expression) return false;
-  const handler = unwrapExpression(initializer.expression);
-  if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return false;
+  const handler = inlineHandler(attribute);
+  if (!handler) return false;
   if (!ts.isBlock(handler.body)) return isPropagationOnlyCall(handler.body);
   const { statements } = handler.body;
   return statements.every(isPropagationOnlyCall);
+}
+
+function isNonActivatingKeyExpression(
+  expression: Expression,
+  event: string | undefined,
+  checker: CheckerAdapter | undefined,
+): boolean {
+  let value = ts.skipOuterExpressions(expression);
+  while (ts.isVoidExpression(value)) value = ts.skipOuterExpressions(value.expression);
+  if (
+    staticExpressionText(value) !== undefined ||
+    ts.isBigIntLiteral(value) ||
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    (checker && isUnshadowedGlobal(value, 'undefined', checker))
+  )
+    return true;
+  if (!event || !ts.isCallExpression(value) || value.arguments.length !== 0) return false;
+  const method = value.expression;
+  return (
+    ts.isPropertyAccessExpression(method) &&
+    ts.isIdentifier(method.expression) &&
+    method.expression.text === event &&
+    propagationOnlyCalls.has(method.name.text)
+  );
+}
+
+function isNonActivatingKeyboardHandler(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {
+  const handler = inlineHandler(attribute);
+  // Parameter defaults and destructuring can do work even with an empty body.
+  if (!handler?.parameters.every((parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer))
+    return false;
+  const first = handler.parameters[0];
+  const event = first && !first.dotDotDotToken && ts.isIdentifier(first.name) ? first.name.text : undefined;
+  if (!ts.isBlock(handler.body)) return isNonActivatingKeyExpression(handler.body, event, checker);
+  return handler.body.statements.every(
+    (statement) =>
+      ts.isEmptyStatement(statement) ||
+      (ts.isExpressionStatement(statement) && isNonActivatingKeyExpression(statement.expression, event, checker)) ||
+      (ts.isReturnStatement(statement) &&
+        (!statement.expression || isNonActivatingKeyExpression(statement.expression, event, checker))),
+  );
 }
 
 function isOmittedJsxAttribute(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {
@@ -149,6 +207,11 @@ function translateAttributes(
     )
       continue;
     if (name === 'onclick' && (isOmittedJsxAttribute(attribute, checker) || isPropagationOnlyHandler(attribute)))
+      continue;
+    if (
+      keyboardHandlerNames.has(name) &&
+      (isOmittedJsxAttribute(attribute, checker) || isNonActivatingKeyboardHandler(attribute, checker))
+    )
       continue;
     if (name === 'autoplay' && isFalsyAutoplay(attribute)) continue;
     if ((name === 'alt' || name === 'title') && isOmittedJsxAttribute(attribute, checker)) continue;

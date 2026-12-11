@@ -50,6 +50,22 @@ function findProperty(literal: ObjectLiteralExpression, name: string): FoundProp
   }
 }
 
+// Undefined means absent. Null means the effective value (or inherited value) is unknown.
+function effectiveDataProperty(literal: ObjectLiteralExpression, name: string): FoundProperty | null | undefined {
+  let hasPrototypeInitializer = false;
+  for (let index = literal.properties.length - 1; index >= 0; index--) {
+    const property = literal.properties[index];
+    if (ts.isSpreadAssignment(property) || ts.isComputedPropertyName(property.name)) return null;
+    const key = nameText(property.name);
+    if (key === '__proto__' && ts.isPropertyAssignment(property)) hasPrototypeInitializer = true;
+    if (key !== name) continue;
+    if (ts.isPropertyAssignment(property)) return { property, value: unwrap(property.initializer) };
+    if (ts.isShorthandPropertyAssignment(property)) return { property, value: property.name };
+    return null;
+  }
+  if (hasPrototypeInitializer) return null;
+}
+
 // A spread or computed key means the literal does not state every option, so a missing one proves
 // nothing.
 function isFullyLiteral(literal: ObjectLiteralExpression): boolean {
@@ -231,6 +247,7 @@ export {
   nameText,
   objectLiteralOf,
   findProperty,
+  effectiveDataProperty,
   isFullyLiteral,
   isTrue,
   isFalse,

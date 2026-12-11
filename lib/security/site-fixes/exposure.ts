@@ -11,7 +11,7 @@ import {
 } from '../../performance/site-fixes/helpers.js';
 import { buildFix as corsOriginRegexFix } from '../exposure/cors-origin-regex.js';
 import { isScriptReadableCookieName } from '../exposure/cookies.js';
-import { unwrap, findProperty, isFullyLiteral, isFalse, isTrue } from '../exposure/literals.js';
+import { unwrap, findProperty, effectiveDataProperty, isFullyLiteral, isFalse, isTrue } from '../exposure/literals.js';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
 
 const cookieMethods = new Set(['cookie', 'setCookie']);
@@ -44,9 +44,9 @@ function validationPipeFix({ node, text }: SiteFixInput): FixResult | undefined 
   }
   const options = unwrap(pipe.arguments[0]);
   if (!ts.isObjectLiteralExpression(options) || !isFullyLiteral(options)) return;
-  const whitelist = findProperty(options, 'whitelist');
-  if (!whitelist) return { edits: [addProperty(options, 'whitelist: true', text)], ...whitelistReview };
-  if (!isFalse(whitelist.value)) return;
+  const whitelist = effectiveDataProperty(options, 'whitelist');
+  if (whitelist === undefined) return { edits: [addProperty(options, 'whitelist: true', text)], ...whitelistReview };
+  if (!whitelist || !isFalse(whitelist.value)) return;
   return { edits: [replaceNode(whitelist.value, 'true')], ...whitelistReview };
 }
 
