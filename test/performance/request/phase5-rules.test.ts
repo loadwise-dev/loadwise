@@ -1228,6 +1228,12 @@ test('node-event-listener-leak recognizes a registry forwarding its caller-suppl
 
 // --- 6. json-stringify-in-loop -------------------------------------------------------------------
 
+function assertStringifyReports(source: string) {
+  const expectedLines = source.split('\n').flatMap((line, index) => (line.endsWith('// report') ? [index + 1] : []));
+  const reportedLines = findingsFor(source, 'json-stringify-in-loop').map(({ line }) => line);
+  assert.deepEqual(reportedLines, expectedLines);
+}
+
 test('json-stringify-in-loop flags JSON.stringify inside statement and array loops', () => {
   const forLoop = `export function logAll(items: unknown[], log: (s: string) => void) {
     for (const item of items) {
@@ -1256,6 +1262,274 @@ test('json-stringify-in-loop ignores per-item mapping, push and write output', (
   }`;
   assert.equal(lint(source).filter((finding) => finding.ruleId === 'json-stringify-in-loop').length, 0);
 });
+
+test('json-stringify-in-loop distinguishes per-request GraphQL variables from repeated serialization', () => {
+  const source = `
+import { createGqlRequest, createTeamRequest, auditRequest, rememberRequest } from './requests.js';
+declare const requests: readonly { name: string; content: unknown }[];
+declare const commonRequest: object;
+declare const overrides: { request: string };
+async function sync() {
+  for (const request of requests) {
+    await createGqlRequest(request.name, JSON.stringify(request));
+    await createTeamRequest({ request: JSON.stringify(request), title: request.name })();
+    await createGqlRequest(request.name, JSON.stringify(commonRequest));
+    await rememberRequest(request.name, JSON.stringify(request));
+    await auditRequest(request.name, JSON.stringify(request));
+    await createTeamRequest({ request: JSON.stringify(request), title: request.name, ...overrides })();
+  }
+}`;
+  const files: FileMap = {
+    'requests.ts': `
+import { runMutation } from './transport.js';
+declare const document: unknown;
+export const createGqlRequest = (title: string, request: string) => runMutation(document, { title, request })();
+export const createTeamRequest = (data: { request: string; title: string }) => runMutation(document, { data });
+declare const memory: { mutation(title: string, request: string): Promise<void> };
+export const rememberRequest = (title: string, request: string) => memory.mutation(title, request);
+export const auditRequest = (title: string, request: string) => {
+  memory.mutation(title, request);
+  return runMutation(document, { title, request })();
+};`,
+    'transport.ts': `
+import type { Client } from '@urql/core';
+import { ref } from 'vue';
+import { tryCatch } from 'fp-ts/TaskEither';
+const client = ref<Client>();
+export const runMutation = (document: unknown, variables: object) => tryCatch(async () => {
+  return client.value!.mutation(document, variables).toPromise();
+}, (error) => error);`,
+  };
+  assert.deepEqual(
+    lint(source, files)
+      .filter(({ ruleId }) => ruleId === 'json-stringify-in-loop')
+      .map(({ line }) => line),
+    [10, 11, 12, 13],
+  );
+});
+
+test('json-stringify-in-loop requires both selected branches to supply a per-item value', () => {
+  const source = `
+declare const rows: { first: unknown; second: unknown }[];
+declare const useFirst: boolean;
+declare const fallback: object;
+declare function buildExample(value: unknown): object;
+const output: Record<number, { body: string }> = {};
+const growing: unknown[] = [];
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  const selected = useFirst ? row.first : row.second;
+  body = typeof selected === 'string' ? selected : JSON.stringify(selected);
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  let selected: object;
+  if (useFirst) {
+    selected = { value: row.first };
+  } else {
+    selected = { value: row.second };
+  }
+  if (selected !== undefined) {
+    body = typeof selected === 'string' ? selected : JSON.stringify(selected);
+  }
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  const selected = useFirst ? row.first : fallback;
+  body = typeof selected === 'string' ? selected : JSON.stringify(selected); // report
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  let selected: object;
+  if (useFirst) {
+    selected = buildExample(row.first);
+  } else {
+    selected = fallback;
+  }
+  if (selected !== undefined) {
+    body = typeof selected === 'string' ? selected : JSON.stringify(selected); // report
+  }
+  output[key] = { body: body };
+}
+for (const [key, row] of rows.entries()) {
+  let body = '';
+  growing.push(row);
+  const selected = useFirst ? growing : fallback;
+  body = JSON.stringify(selected); // report
+  output[key] = { body: body };
+}`;
+  assertStringifyReports(source);
+});
+
+const stringifyRows = 'declare const rows: { value: string; other: string }[], choose: boolean;';
+
+test('json-stringify-in-loop follows each arm of an immutable example through the response aliases', () => {
+  const source = `
+    function responseBodies(
+      responses: Record<string, { content: { examples: Record<string, { value: object }> } }>,
+      shared: object,
+    ) {
+      const output: Record<string, { body: string }> = {};
+      for (const [name, entry] of Object.entries(responses)) {
+        const response = entry;
+        const media = response.content;
+        const firstExample = media.examples[Object.keys(media.examples)[0]];
+        const example = firstExample && 'value' in firstExample ? firstExample.value : firstExample;
+        let responseBody = '';
+        try { responseBody = typeof example === 'string' ? example : JSON.stringify(example, null, 2); }
+        catch { responseBody = ''; }
+        output[name] = { body: responseBody };
+        const mixed = firstExample && 'value' in firstExample ? firstExample.value : shared;
+        let mixedBody = '';
+        try { mixedBody = JSON.stringify(mixed); } catch { mixedBody = ''; } // report
+        output[name] = { body: mixedBody };
+      }
+      return output;
+    }`;
+  assertStringifyReports(source);
+});
+
+test('json-stringify-in-loop recognizes sorted item tuples without hiding shared buffers', () => {
+  const source = `
+    export function verify(
+      { email, members }: { email: any; members: any },
+      rows: { id: string; address: string; name?: string }[],
+      shared: string[],
+    ) {
+      const stored = rows.map(row => JSON.stringify([row.id, row.address, row.name ?? null])).sort();
+      const intended = members.map(member =>
+        JSON.stringify([email.id, member.id, member.address, member.name ?? null]) // note
+      ).sort();
+      const repeated = rows.map(() => JSON.stringify([shared[0], shared[1]])).sort(); // report
+      const growing = rows.map(row => JSON.stringify([...shared, row.id])).sort(); // report
+      const nested = rows.map(row => JSON.stringify([row.id, shared])).sort(); // report
+      return JSON.stringify(stored) === JSON.stringify(intended) && !!repeated.length && !!growing.length && !!nested.length;
+    }`;
+  const findings = findingsFor(source, 'json-stringify-in-loop');
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    source
+      .split('\n')
+      .flatMap((line, index) =>
+        line.endsWith('// note') ? [[index + 1, true]] : line.endsWith('// report') ? [[index + 1, false]] : [],
+      ),
+  );
+});
+
+test('json-stringify-in-loop recognizes fresh frames in streamed event output', () => {
+  const source = [
+    'async function stream(events: AsyncIterable<any>, res: { write(value: string): void }, shared: object[]) {',
+    '  for await (const event of events) {',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: event.text } }] })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ type: "function", function: {',
+    '      name: event.toolName, arguments: JSON.stringify(event.input) // report',
+    '    } }] } }] })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ finish_reason: event.finishReason }] })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ error: `LLM error: ${event.error}` })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ event: event.text, shared }] })}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [...shared, { event: event.text }] })}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ event: collect(event.text) }] })}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ event: event.text }] }, replacer)}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ shared }] })}\\n\\n`); // report',
+    '  }',
+    '}',
+  ].join('\n');
+  assertStringifyReports(source);
+});
+
+test('json-stringify-in-loop allows cheap fallbacks only for proven item outputs', () => {
+  const source = [
+    'declare const rows: { id: string; fields?: object; payload: { args?: object } }[];',
+    'declare const jobs: { data?: object }[];',
+    'declare const shared: object | null, left: Record<string, object>, right: Record<string, object>;',
+    'declare function cached(id: string): object | null;',
+    'declare function audit(value: string): void;',
+    'const growing: object[] = [];',
+    'const output: string[] = [];',
+    'const descriptions = rows.map(row => `Fields: ${JSON.stringify(row.fields ?? "N/A")}`).join("\\n");',
+    'const approvals = rows.map(({ payload }) => ({ arguments: JSON.stringify(payload.args ?? {}) }));',
+    'const messages = jobs.map((job, index) => {',
+    '  const id = String(index);',
+    '  return { id, body: JSON.stringify(job.data || {}) };',
+    '});',
+    'const repeat = jobs.map(job => ({ body: JSON.stringify(job.data || shared) })); // report',
+    'const opaque = jobs.map((job, index) => ({ body: JSON.stringify(cached(String(index)) || {}) })); // report',
+    'const conditional = jobs.map(job => ({ body: JSON.stringify(job.data && {}) })); // report',
+    'const formatted = rows.map(row => JSON.stringify({ title: row.id ?? "", fields: row.fields ?? {} })).join(",");',
+    'for (const key of Object.keys(left)) {',
+    '  const first = left[key], second = right[key];',
+    '  if (JSON.stringify(first ?? null) !== JSON.stringify(second ?? null)) break;',
+    '}',
+    'for (const row of rows) {',
+    '  growing.push(row);',
+    '  output.push(JSON.stringify(row.fields ?? null));',
+    '  output.push(JSON.stringify(row.fields ?? []));',
+    '  output.push(JSON.stringify(row.fields ?? shared)); // report',
+    '  output.push(JSON.stringify(row.fields ?? [...growing])); // report',
+    '  output.push(JSON.stringify(row.fields ?? { fallback: cached(row.id) })); // report',
+    '  output.push(JSON.stringify(cached(row.id) ?? null)); // report',
+    '  output.push(JSON.stringify(shared ?? row.fields)); // report',
+    '  audit(JSON.stringify(row.fields ?? null)); // report',
+    '}',
+  ].join('\n');
+  assertStringifyReports(source);
+});
+
+for (const [description, source] of [
+  [
+    'keeps shared results, destructured fields and overwritten values visible',
+    `
+    ${stringifyRows}
+    const shared = { value: 'fixed' };
+    const cached = (_input: string) => shared;
+    const output: Record<number, { body: string }> = {};
+    for (const [key, row] of rows.entries()) {
+      const selected = choose ? cached(row.value) : cached(row.other);
+      output[key] = { body: JSON.stringify(selected) }; // report
+      const { stable } = choose ? { stable: shared, changing: row.value } : { stable: shared, changing: row.other };
+      output[key] = { body: JSON.stringify(stable) }; // report
+      let overwritten: { value: string };
+      if (choose) overwritten = { value: row.value };
+      else overwritten = { value: row.other };
+      if ((overwritten.value = 'fixed')) {
+        output[key] = { body: JSON.stringify(overwritten) }; // report
+      }
+    }`,
+  ],
+  [
+    'recognizes executed GraphQL requests with field values and fresh request bodies',
+    `
+    import type { Client } from '@urql/core';
+    import { ref } from 'vue';
+    import { pipe } from 'fp-ts/function';
+    import * as TE from 'fp-ts/TaskEither';
+    const client = ref<Client>();
+    ${stringifyRows}
+    declare const document: unknown;
+    declare const common: object;
+    const run = (variables: object) => pipe(TE.tryCatch(async () =>
+      client.value!.mutation(document, variables).toPromise(), (error) => error), TE.chainEitherK((value) => value));
+    const lazy = (value: string) => () => client.value!.mutation(document, { value }).toPromise();
+    for (const row of rows) {
+      await client.value!.query(document, { payload: JSON.stringify({ value: row.value }) }).toPromise();
+      await client.value!.mutation(document, { payload: JSON.stringify(choose ? row.value : row.other) }).toPromise();
+      await client.value!.mutation(document, { payload: JSON.stringify(choose ? row.value : common) }).toPromise(); // report
+      await client.value!.mutation(document, { payload: JSON.stringify({ value: common }) }).toPromise(); // report
+      client.value!.mutation(document, { payload: JSON.stringify(row.value) }); // report
+      await client.value!.mutation(document, JSON.stringify(row.value)).toPromise(); // report
+      lazy(JSON.stringify(row.value)); // report
+      await lazy(JSON.stringify(row.value))();
+      await pipe(run({ payload: JSON.stringify({ value: row.value }) }), TE.match(() => null, (value) => value))();
+      run({ payload: JSON.stringify(row.value) }); // report
+      await fetch('/endpoint', { body: JSON.stringify({ value: row.value, enabled: true }) });
+    }`,
+  ],
+]) {
+  test(`json-stringify-in-loop ${description}`, () => assertStringifyReports(source));
+}
 
 test('json-stringify-in-loop ignores a per-row value bound as a query parameter but keeps a loop-invariant one', () => {
   const perRow = `export async function record(

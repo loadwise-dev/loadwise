@@ -7,12 +7,20 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Identifier, Node } from 'typescript';
+import type { BindingName, CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import { hasBitMask, isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 
 const ARRAY_LOOP_METHODS = new Set(['forEach', 'map', 'reduce', 'flatMap', 'filter']);
 const MAX_SOURCE_DEPTH = 3;
+const MAX_BRANCH_SCOPE_SPAN = 4096;
+
+function bindingIdentifiers(name: BindingName, into: Identifier[]): Identifier[] {
+  if (ts.isIdentifier(name)) into.push(name);
+  else
+    for (const element of name.elements) if (!ts.isOmittedExpression(element)) bindingIdentifiers(element.name, into);
+  return into;
+}
 
 // `Promise.all(...)`, `Promise['all'](...)` or `(JSON).stringify(...)` on the unshadowed global.
 function isGlobalMethodCall(call: CallExpression, global: string, method: string, checker: CheckerAdapter): boolean {
@@ -79,6 +87,88 @@ function valueSymbol(identifier: Identifier, checker: CheckerAdapter) {
     : checker.getSymbolAtLocation(identifier);
 }
 
+function soleAssignment(branch: Statement | undefined) {
+  const statement = branch && ts.isBlock(branch) && branch.statements.length === 1 ? branch.statements[0] : branch;
+  if (!statement || !ts.isExpressionStatement(statement)) return;
+  const expression = unwrapExpression(statement.expression);
+  if (
+    ts.isBinaryExpression(expression) &&
+    expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isIdentifier(expression.left)
+  )
+    return { target: expression.left, value: expression.right };
+}
+
+// A loop-local let initialized on each branch and read immediately afterward cannot carry a previous item's value.
+function conditionalAssignments(identifier: Identifier, loop: Node, checker: CheckerAdapter): readonly Expression[] {
+  const binding = valueSymbol(identifier, checker);
+  const declaration = binding?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.initializer) return [];
+  const list = declaration.parent;
+  if (
+    !ts.isVariableDeclarationList(list) ||
+    !hasBitMask(list.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Let) ||
+    list.declarations.length !== 1
+  )
+    return [];
+  const declarationStatement = list.parent;
+  const block = declarationStatement.parent;
+  if (
+    !ts.isVariableStatement(declarationStatement) ||
+    !ts.isBlock(block) ||
+    block.pos < loop.pos ||
+    block.end > loop.end ||
+    block.end - block.pos > MAX_BRANCH_SCOPE_SPAN
+  )
+    return [];
+  const index = block.statements.indexOf(declarationStatement);
+  const choice = block.statements[index + 1];
+  const use = ts.findAncestor(identifier, (ancestor) => ancestor.parent === block);
+  if (!choice || !ts.isIfStatement(choice) || !use || block.statements[index + 2] !== use) return [];
+  const first = soleAssignment(choice.thenStatement);
+  const second = soleAssignment(choice.elseStatement);
+  if (
+    !first ||
+    !second ||
+    valueSymbol(first.target, checker) !== binding ||
+    valueSymbol(second.target, checker) !== binding
+  )
+    return [];
+  const references = identifiersByName(block).get(identifier.text) ?? [];
+  // A read before serialization could hand the object to a mutator, even without rebinding it.
+  function nonMutatingRead(reference: Identifier): boolean {
+    const parent = reference.parent;
+    if (ts.isTypeOfExpression(parent)) return true;
+    if (ts.isConditionalExpression(parent)) {
+      const alternate =
+        reference === parent.whenTrue ? parent.whenFalse : reference === parent.whenFalse ? parent.whenTrue : undefined;
+      if (alternate && alternate.pos <= identifier.pos && alternate.end >= identifier.end) return true;
+    }
+    return (
+      ts.isBinaryExpression(parent) &&
+      (parent.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        parent.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken) &&
+      reference === parent.left &&
+      (ts.isStringLiteralLike(parent.right) ||
+        (ts.isIdentifier(parent.right) &&
+          parent.right.text === 'undefined' &&
+          isUnshadowedGlobal(parent.right, 'undefined', checker)))
+    );
+  }
+  if (
+    references.some(
+      (reference) =>
+        reference !== declaration.name &&
+        reference !== first.target &&
+        reference !== second.target &&
+        valueSymbol(reference, checker) === binding &&
+        (ts.isAssignmentTarget(reference) || (reference.pos < identifier.pos && !nonMutatingRead(reference))),
+    )
+  )
+    return [];
+  return [first.value, second.value];
+}
+
 function isDirectSerializationOutput(statement: Node, serialize: CallExpression, checker: CheckerAdapter): boolean {
   if (ts.isReturnStatement(statement)) return unwrapExpression(statement.expression) === serialize;
   if (!ts.isExpressionStatement(statement)) return false;
@@ -122,6 +212,8 @@ function freshSelectedProperty(
 export {
   ARRAY_LOOP_METHODS,
   MAX_SOURCE_DEPTH,
+  bindingIdentifiers,
+  conditionalAssignments,
   freshSelectedProperty,
   constSource,
   containsMatchingNode,

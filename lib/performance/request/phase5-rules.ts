@@ -18,26 +18,15 @@ import { dependsOnSymbols, forwardsKeyToQuery, listParent } from './graphql-list
 import { isTestSource } from '../analysis/review-context.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { staticMemberName, staticPropertyName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
-import {
-  MAX_SOURCE_DEPTH,
-  freshSelectedProperty,
-  constSource,
-  containsMatchingNode,
-  enclosingLoop,
-  isGlobalMethodCall,
-  valueSymbol,
-} from './phase5-ast.js';
-import { consoleDiagnosticCall, enclosingText, isPerItemOutput } from './json-stringify-output.js';
+import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { bindingIdentifiers, constSource, containsMatchingNode, valueSymbol } from './phase5-ast.js';
+import { checkJsonStringifyInLoop } from './json-stringify-rule.js';
 import { checkUnboundedPromiseAll } from './unbounded-promise-all.js';
 import type {
   ArrowFunction,
-  BindingName,
   CallExpression,
   Expression,
   FunctionExpression,
-  Identifier,
   JsxOpeningElement,
   JsxSelfClosingElement,
   MethodDeclaration,
@@ -46,7 +35,7 @@ import type {
   ParameterDeclaration,
   SourceFile,
 } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
+import type { PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 
 const GQL_ROOT_TYPES = new Set(['Query', 'Mutation', 'Subscription']);
 const GQL_DECORATORS = new Set(['ResolveField', 'ResolveProperty']);
@@ -320,148 +309,6 @@ function checkReactContextValueRecreated(
     valueAttr,
     'react-context-value-recreated',
     'Inline object or array literal in Context.Provider value creates a new reference on every render; wrap it in useMemo.',
-  );
-}
-
-// --- Rule 6: json-stringify-in-loop --------------------------------------------------------------
-
-function bindingIdentifiers(name: BindingName, into: Identifier[]): Identifier[] {
-  if (ts.isIdentifier(name)) into.push(name);
-  else
-    for (const element of name.elements) if (!ts.isOmittedExpression(element)) bindingIdentifiers(element.name, into);
-  return into;
-}
-
-// The names that take a new value on each pass: the item and index parameters of an array callback
-// (not a reduce accumulator or the array itself) and the variables a `for` statement declares.
-function iterationBindings(loop: Node): Identifier[] {
-  if (ts.isCallExpression(loop)) {
-    const callback = loop.arguments[0];
-    if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return [];
-    const first = ts.isPropertyAccessExpression(loop.expression) && loop.expression.name.text === 'reduce' ? 1 : 0;
-    return callback.parameters.slice(first, first + 2).flatMap((parameter) => bindingIdentifiers(parameter.name, []));
-  }
-  const initializer =
-    ts.isForStatement(loop) || ts.isForOfStatement(loop) || ts.isForInStatement(loop) ? loop.initializer : undefined;
-  if (!initializer) return [];
-  if (ts.isIdentifier(initializer) && (ts.isForOfStatement(loop) || ts.isForInStatement(loop))) return [initializer];
-  if (!ts.isVariableDeclarationList(initializer)) return [];
-  if (ts.isForStatement(loop) && (initializer.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const) return [];
-  return initializer.declarations.flatMap((declaration) => bindingIdentifiers(declaration.name, []));
-}
-
-// Broader output wrappers require a direct reference to the item or one of its fields.
-function isDirectIterationValue(value: Expression, loop: Node, checker: CheckerAdapter): boolean {
-  let binding = unwrapExpression(value);
-  while (ts.isPropertyAccessExpression(binding) || ts.isElementAccessExpression(binding)) {
-    if (staticMemberName(binding) === undefined) return false;
-    binding = unwrapExpression(binding.expression);
-  }
-  if (!ts.isIdentifier(binding)) return false;
-  const symbol = valueSymbol(binding, checker);
-  return !!symbol && iterationBindings(loop).some((item) => valueSymbol(item, checker) === symbol);
-}
-
-function dependsOnIteration(
-  value: Expression,
-  serialize: CallExpression,
-  loop: Node,
-  checker: CheckerAdapter,
-): boolean {
-  const symbols = new Set(iterationBindings(loop).map((name) => checker.getSymbolAtLocation(name)));
-  symbols.delete(undefined);
-  if (symbols.size === 0) return false;
-  function resolvesToIteration(expression: Expression, depth = 0, allowObjectLiteral = false): boolean {
-    const origin = unwrapExpression(expression);
-    if (ts.isAwaitExpression(origin)) return resolvesToIteration(origin.expression, depth, allowObjectLiteral);
-    if (ts.isPropertyAccessExpression(origin)) return resolvesToIteration(origin.expression, depth);
-    if (ts.isElementAccessExpression(origin))
-      return resolvesToIteration(origin.expression, depth) || resolvesToIteration(origin.argumentExpression, depth);
-    if (ts.isCallExpression(origin))
-      return (
-        resolvesToIteration(origin.expression, depth) ||
-        origin.arguments.some((argument) => resolvesToIteration(argument, depth))
-      );
-    if (allowObjectLiteral && ts.isObjectLiteralExpression(origin)) {
-      const names = origin.properties.map((property) => staticPropertyName(property.name));
-      if (names.includes(undefined) || new Set(names).size !== names.length) return false;
-      return origin.properties.some((property) => {
-        if (ts.isPropertyAssignment(property)) return resolvesToIteration(property.initializer, depth, true);
-        return ts.isShorthandPropertyAssignment(property) && resolvesToIteration(property.name, depth, true);
-      });
-    }
-    if (!ts.isIdentifier(origin)) return false;
-    if (symbols.has(valueSymbol(origin, checker))) return true;
-    const source = depth < MAX_SOURCE_DEPTH ? constSource(origin, checker) : undefined;
-    return source !== undefined && resolvesToIteration(source, depth + 1, allowObjectLiteral);
-  }
-
-  // Whole-object output can depend on any field. A selected member cannot inherit proof from siblings.
-  const selected = freshSelectedProperty(value, serialize, checker);
-  if (selected && resolvesToIteration(selected, 0, true)) return true;
-  if (resolvesToIteration(value, 0, true)) return true;
-  return containsMatchingNode(value, (node) => ts.isIdentifier(node) && resolvesToIteration(node), false);
-}
-
-// A `for` initializer and a `for...of` iterable are evaluated once, before the first pass.
-function runsOncePerLoop(node: Node, loop: Node): boolean {
-  const setup = ts.isForStatement(loop) ? loop.initializer : ts.isForOfStatement(loop) ? loop.expression : undefined;
-  return setup !== undefined && node.pos >= setup.pos && node.end <= setup.end;
-}
-
-function isEscapingThrow(node: Node, loop: Node): boolean {
-  // A throw ends a synchronous array callback's whole iteration; an async callback only rejects that item.
-  if (ts.isCallExpression(loop) && isAsyncFunction(loop.arguments[0])) return false;
-  const statement = ts.findAncestor(node, (ancestor) => ts.isThrowStatement(ancestor) || ts.isFunctionLike(ancestor));
-  if (!statement || !ts.isThrowStatement(statement)) return false;
-  for (let child: Node = statement; child.parent && !ts.isFunctionLike(child); child = child.parent) {
-    const parent = child.parent;
-    if (!ts.isTryStatement(parent)) continue;
-    if ((parent.tryBlock === child && parent.catchClause) || (parent.finallyBlock && parent.finallyBlock !== child))
-      return false;
-  }
-  return true;
-}
-
-function diagnosticPrecedesEscapingThrow(call: CallExpression, loop: Node, checker: CheckerAdapter): boolean {
-  const statement = consoleDiagnosticCall(call, checker)?.parent;
-  if (!statement || !ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return false;
-  const siblings = statement.parent.statements;
-  const next = siblings[siblings.indexOf(statement) + 1];
-  return next !== undefined && ts.isThrowStatement(next) && isEscapingThrow(next, loop);
-}
-
-function isJsonEquality(call: CallExpression): boolean {
-  const parent = enclosingText(call).parent;
-  return (
-    ts.isBinaryExpression(parent) &&
-    [
-      ts.SyntaxKind.EqualsEqualsEqualsToken,
-      ts.SyntaxKind.ExclamationEqualsEqualsToken,
-      ts.SyntaxKind.EqualsEqualsToken,
-      ts.SyntaxKind.ExclamationEqualsToken,
-    ].includes(parent.operatorToken.kind)
-  );
-}
-
-function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRuleContext, cliReason?: string): void {
-  if (!isGlobalMethodCall(call, 'JSON', 'stringify', context.checker)) return;
-  let loop = enclosingLoop(call);
-  while (loop && runsOncePerLoop(call, loop)) loop = enclosingLoop(loop);
-  if (!loop || isEscapingThrow(call, loop) || diagnosticPrecedesEscapingThrow(call, loop, context.checker)) return;
-  const [value] = call.arguments;
-  if (
-    value &&
-    (isPerItemOutput(call, loop, context.checker, () => isDirectIterationValue(value, loop, context.checker)) ||
-      isJsonEquality(call)) &&
-    dependsOnIteration(value, call, loop, context.checker)
-  )
-    return;
-  context.report(
-    call,
-    'json-stringify-in-loop',
-    'JSON.stringify runs inside a loop; serialize once outside the loop or stream the output.',
-    cliReason,
   );
 }
 
