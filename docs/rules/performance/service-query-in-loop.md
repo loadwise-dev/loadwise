@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A call in a loop reaches several database operations through a project function, so the loop pays round trips for every item.
+A project function called in a loop can run database, cache, or queue operations while processing an item. The diagnostic lists operations it can reach. The branches taken at runtime determine which calls actually run.
 
 The operations are recognized from the package that declares the method: Prisma, TypeORM, Sequelize, Mongoose, Drizzle, MikroORM, Payload, Knex, Kysely, Objection, pg, postgres.js tagged templates, mysql2, the MongoDB driver, Redis (ioredis and node-redis) and BullMQ queues. A Knex or Objection chain counts once, at the step that ends it, so a builder that is only turned into SQL (`toSQL()`) is not an operation. A MongoDB `find()` or `aggregate()` costs its round trip when the cursor is read with `toArray()`. better-sqlite3 is left out because it runs in process and synchronously, with no round trip to save.
 
@@ -18,7 +18,7 @@ Without driver typings, the rule also follows a constant initialized with `db.co
 
 ## How to review or fix
 
-Add a batch variant. Test, seed, benchmark and script sources get a softer note.
+Consider a batch variant when it preserves per-item validation, input order, failure handling and transaction scope. Test, seed, benchmark and script sources get a softer note.
 
 ## Configuration
 

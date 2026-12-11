@@ -159,7 +159,7 @@ ${model('CommonJsCatalog', 'Base')}`;
   );
 });
 
-test('a followed wrapper’s unproven nested scope read leaves the round-trip count incomplete', () => {
+test('a followed wrapper reports only its proven scope read and makes no round-trip count claim', () => {
   const source = `import { Catalog } from './catalog.js';
 async function run(ids: string[]) {
   for (const id of ids) {
@@ -185,5 +185,13 @@ export class Catalog extends Model {
     findings.map(({ line }) => line),
     [4],
   );
-  assert.match(findings[0].message, /at least one round trip/);
+  const [finding] = findings;
+  assert.match(finding.message, /can run a database call while processing an item/);
+  assert.doesNotMatch(finding.message, /round trips?|at least|at most|up to/);
+  const related = relatedOf(finding);
+  assert.equal(related.length, 1);
+  const [relatedSite] = related;
+  assert.ok('message' in relatedSite && typeof relatedSite.message === 'string');
+  assert.match(relatedSite.message, /`db\.findOne`/);
+  assert.equal(relatedSite.line, 4);
 });
