@@ -1478,6 +1478,29 @@ test('json-stringify-in-loop allows cheap fallbacks only for proven item outputs
   assertStringifyReports(source);
 });
 
+test('json-stringify-in-loop keeps opaque fallback and receiver-only results reported', () => {
+  const source = `
+    declare const inputs: { options?: object }[], shared: object;
+    declare const lookup: { child(index: number): object };
+    const cached = (_options: object) => shared;
+    declare function project(value: object): object;
+    const rows = inputs.map((input) => ({ ...input, cached }));
+    const output: string[] = [];
+    for (const [index, row] of rows.entries()) {
+      const fallback = row.options || {};
+      const previous = cached(row.options ?? {});
+      const current = cached(project(fallback));
+      if (JSON.stringify(previous) // report
+        !== JSON.stringify(current)) break; // report
+      output.push(JSON.stringify(row.cached(row.options ?? {}))); // report
+      output.push(JSON.stringify(row.cached(fallback))); // report
+      output.push(JSON.stringify(lookup.child(index)));
+      output.push(JSON.stringify(row.options ?? {}));
+      output.push(JSON.stringify(fallback));
+    }`;
+  assertStringifyReports(source);
+});
+
 for (const [description, source] of [
   [
     'keeps shared results, destructured fields and overwritten values visible',
