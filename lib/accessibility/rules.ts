@@ -6,7 +6,13 @@ import type { Finding } from '../shared/types.js';
 import { closestAttributeName, closestRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { jinjaHtmlFile } from './jinja-template.js';
-import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
+import {
+  attributeNamed,
+  isOpaqueWrapper,
+  keyboardHandlerNames,
+  serverTemplateMarker,
+  staticAttributeText,
+} from './markup.js';
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 
@@ -74,7 +80,6 @@ const nonInteractiveTags: ReadonlySet<string> = new Set([
   'h5',
   'h6',
 ]);
-const keyHandlerNames = ['onkeydown', 'onkeyup', 'onkeypress'];
 const unlabelledInputTypes: ReadonlySet<string> = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 const labelledControlTags: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
 const minimumZoomLimit = 2;
@@ -126,7 +131,7 @@ const tabbableControls = new Set(['button', 'select', 'textarea', 'input']);
 function isKnownTabStop(element: MarkupElement): boolean {
   const tabindex = attributeNamed(element, 'tabindex');
   if (tabindex && (tabindex.value.kind !== 'static' || !/^\+?\d+$/.test(tabindex.value.text.trim()))) return false;
-  if (nonInteractiveTags.has(element.tagName)) return tabindex !== undefined;
+  if (nonInteractiveTags.has(element.tagName) || element.tagName === 'canvas') return tabindex !== undefined;
   if (element.tagName === 'a') return tabindex !== undefined || staticAttributeText(element, 'href') !== undefined;
   if (!tabbableControls.has(element.tagName) || hasAttribute(element, 'disabled')) return false;
   if (element.tagName !== 'input') return true;
@@ -219,7 +224,7 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
   if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
   if (!hasAttribute(element, 'onclick') || isPossiblyHidden(element)) return [];
   const role = attributeNamed(element, 'role');
-  const hasKeyHandler = keyHandlerNames.some((name) => hasAttribute(element, name));
+  const hasKeyHandler = element.attributes.some(({ name }) => keyboardHandlerNames.has(name));
   if (role) {
     if (!isStaticValue(element, 'role', 'button')) return [];
     if (

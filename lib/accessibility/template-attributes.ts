@@ -140,10 +140,12 @@ function angularAttribute(
 function svelteAttribute(
   name: string,
   rawValue: string | undefined,
+  isBraced: boolean,
   plain: () => NormalizedAttribute,
 ): NormalizedAttribute {
   // A bare `on:click` forwards the event to the component's parent, which makes the element clickable all the same.
   if (name.startsWith('on:')) return eventAttribute(name.slice(3).split('|')[0], rawValue, false);
+  if (name === 'onclick' && isBraced) return eventAttribute('click', rawValue, true);
   if (name.startsWith('bind:')) {
     const bound = name.slice(5);
     return bound === 'this' ? ignored : dynamicAttribute(bound);
@@ -182,7 +184,7 @@ function normalizeAttribute(
   const plain = () => plainAttribute(dialect, name, rawValue, isBraced);
   if (dialect === 'vue') return vueAttribute(name, rawValue, plain);
   if (dialect === 'angular') return angularAttribute(name, rawValue, plain);
-  if (dialect === 'svelte') return svelteAttribute(name, rawValue, plain);
+  if (dialect === 'svelte') return svelteAttribute(name, rawValue, isBraced, plain);
   return htmlAttribute(name, rawValue, plain);
 }
 

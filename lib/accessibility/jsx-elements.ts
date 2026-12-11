@@ -12,7 +12,7 @@ import type {
   SourceFile,
   SyntaxKind,
 } from 'typescript';
-import { intrinsicTagPattern } from './markup.js';
+import { intrinsicTagPattern, keyboardHandlerNames } from './markup.js';
 import type { MarkupAttribute, MarkupAttributeValue, MarkupDocument, MarkupElement } from './markup.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 
@@ -89,17 +89,33 @@ function isPropagationOnlyCall(statement: Node): boolean {
   );
 }
 
+function inlineHandler(attribute: JsxAttribute) {
+  const initializer = attribute.initializer;
+  if (!initializer || !ts.isJsxExpression(initializer) || !initializer.expression) return;
+  const handler = unwrapExpression(initializer.expression);
+  if (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) return handler;
+}
+
 // `onClick={(event) => event.stopPropagation()}` keeps a click inside a panel from reaching a backdrop, and an empty
 // `onClick={() => {}}` does nothing; neither is a way to activate the element, so both are left out of the model like a
 // missing handler.
 function isPropagationOnlyHandler(attribute: JsxAttribute): boolean {
-  const initializer = attribute.initializer;
-  if (!initializer || !ts.isJsxExpression(initializer) || !initializer.expression) return false;
-  const handler = unwrapExpression(initializer.expression);
-  if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return false;
+  const handler = inlineHandler(attribute);
+  if (!handler) return false;
   if (!ts.isBlock(handler.body)) return isPropagationOnlyCall(handler.body);
   const { statements } = handler.body;
   return statements.every(isPropagationOnlyCall);
+}
+
+function isEmptyKeyboardHandler(attribute: JsxAttribute): boolean {
+  const handler = inlineHandler(attribute);
+  return (
+    !!handler &&
+    ts.isBlock(handler.body) &&
+    handler.body.statements.length === 0 &&
+    // Parameter defaults and destructuring can do work even with an empty body.
+    handler.parameters.every((parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer)
+  );
 }
 
 function isOmittedJsxAttribute(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {
@@ -149,6 +165,11 @@ function translateAttributes(
     )
       continue;
     if (name === 'onclick' && (isOmittedJsxAttribute(attribute, checker) || isPropagationOnlyHandler(attribute)))
+      continue;
+    if (
+      keyboardHandlerNames.has(name) &&
+      (isOmittedJsxAttribute(attribute, checker) || isEmptyKeyboardHandler(attribute))
+    )
       continue;
     if (name === 'autoplay' && isFalsyAutoplay(attribute)) continue;
     if ((name === 'alt' || name === 'title') && isOmittedJsxAttribute(attribute, checker)) continue;

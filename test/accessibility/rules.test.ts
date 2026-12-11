@@ -457,6 +457,30 @@ test('aria-hidden-focus locates exposed native keyboard stops inside hidden subt
   assert.ok(!ruleIds('<button aria-hidden={state}>Save</button>').includes(target));
 });
 
+test('canvas only acts as a known tab stop with an explicit nonnegative tabindex', () => {
+  const focusRule = 'a11y-aria-hidden-focus';
+  const source = [
+    '<section aria-hidden="true">',
+    '  <canvas tabindex="0"></canvas>',
+    '  <canvas tabindex="-1"></canvas>',
+    '  <canvas></canvas>',
+    '  <canvas tabindex="0" inert></canvas>',
+    '  <chart-canvas tabindex="0"></chart-canvas>',
+    '  <button>Close</button>',
+    '</section>',
+    '<canvas tabindex="0"></canvas>',
+  ].join('\n');
+  const findings = checkTemplateFile('charts.html', source).filter(({ ruleId }) => ruleId === focusRule);
+  assert.deepEqual(
+    findings.map(({ line, column }) => [line, column]),
+    [
+      [2, 3],
+      [7, 3],
+    ],
+  );
+  assertFlags(focusRule, ['<canvas aria-hidden={true} tabIndex={0} />']);
+  assertSilent(['<canvas aria-hidden={true} tabIndex={value} />', '<Canvas aria-hidden={true} tabIndex={0} />']);
+});
 test('image-map alt applies to links and image submit alt identifies its action', () => {
   for (const markup of [
     '<area shape="rect" coords="1,2,3,4" />',
@@ -491,6 +515,35 @@ test('custom button diagnostics identify missing focus and keyboard activation i
   assert.match(neither.message, /Tab stop and a keyboard activation handler/);
 });
 
+test('custom JSX buttons require an active keyboard handler', () => {
+  withProgram(
+    '',
+    {
+      'Controls.tsx': [
+        'declare function openSettings(): void;',
+        'declare function handleKey(): void;',
+        'export const noKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>;',
+        'export const nullKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={null}>Settings</div>;',
+        'export const emptyKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyPress={() => {}}>Settings</div>;',
+        'export const activeKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") openSettings(); }}>Settings</div>;',
+        'export const unknownKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={handleKey}>Settings</div>;',
+        'export const parameterKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={({ action = openSettings() }) => {}}>Settings</div>;',
+        'export function localKey(undefined: () => void) { return <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>; }',
+        'export const native = <button type="button" onClick={openSettings} onKeyDown={undefined}>Settings</button>;',
+      ].join('\n'),
+    },
+    (program) => {
+      const sourceFile = program.getSourceFiles?.().find((file) => path.basename(file.fileName) === 'Controls.tsx');
+      assert.ok(sourceFile);
+      const findings = analyzeFile(program, sourceFile);
+      assert.deepEqual(
+        findings.map(({ ruleId, line }) => [ruleId, line]),
+        [3, 4, 5].map((line) => ['a11y-clickable-non-interactive', line]),
+      );
+    },
+    { jsx: ts.JsxEmit.Preserve },
+  );
+});
 test('iframe-missing-title skips hidden noscript tracking iframes while flagging visible noscript fallback iframes', () => {
   const source = [
     '<!doctype html><html lang="en"><head><script>window.x = 1;</script></head><body>',

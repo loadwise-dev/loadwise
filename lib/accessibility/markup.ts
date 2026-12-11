@@ -105,6 +105,7 @@ export interface TemplateObservers {
 
 /** Lower-case tag names without a dot or dash: the elements whose semantics the rules know. */
 const intrinsicTagPattern = /^[a-z][a-z0-9]*$/;
+const keyboardHandlerNames: ReadonlySet<string> = new Set(['onkeydown', 'onkeyup', 'onkeypress']);
 
 // Server-side template markers an .html file can carry: Jinja/Liquid/Handlebars/Go `{{ }}`, `{% %}`, `{# #}`, EJS/ERB
 // `<% %>` and PHP `<?`. A value holding one is computed before the browser sees it, and a file holding one may be
@@ -149,6 +150,7 @@ export {
   conditionalDirectiveNames,
   intrinsicTagPattern,
   isOpaqueWrapper,
+  keyboardHandlerNames,
   serverTemplateMarker,
   staticAttributeText,
   walkElements,

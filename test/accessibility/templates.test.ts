@@ -467,6 +467,8 @@ test('click bindings that only stop propagation are not activation handlers', ()
     ['angular', '<div (click)="$event.stopPropagation()">x</div>'],
     ['svelte', '<div on:click={(event) => event.stopPropagation()}>x</div>'],
     ['svelte', '<div on:click={(event) => { event.stopPropagation(); }}>x</div>'],
+    ['svelte', '<div onclick={(event) => event.stopPropagation()}>x</div>'],
+    ['svelte', '<div onclick={() => {}}>x</div>'],
   ];
   for (const [dialect, markup] of silent) assert.deepEqual(clickableRuleIds(dialect, markup), [], markup);
   const flagged: [TemplateDialect, string][] = [
@@ -475,6 +477,8 @@ test('click bindings that only stop propagation are not activation handlers', ()
     ['svelte', '<div on:click={open}>x</div>'],
     ['svelte', '<div on:click={(event) => { event.stopPropagation(); update(); }}>x</div>'],
     ['svelte', '<div on:click>x</div>'],
+    ['svelte', '<div onclick={open}>x</div>'],
+    ['svelte', '<div onclick={(event) => { event.stopPropagation(); update(); }}>x</div>'],
   ];
   for (const [dialect, markup] of flagged) {
     const findings = checkMarkup(templateDocument(`panel.${dialect}`, '\n  ' + markup, dialect));
