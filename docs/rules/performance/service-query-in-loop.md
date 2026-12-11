@@ -1,7 +1,7 @@
 ---
 id: service-query-in-loop
 title: service-query-in-loop
-description: "A loop calls a project function that runs several database operations per item."
+description: "A function called in a loop can reach database, cache, or queue operations while processing an item."
 checker: performance
 group: "Source checks"
 impact: high
@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A call in a loop reaches several database operations through a project function, so the loop pays round trips for every item.
+A project function called in a loop can run database, cache, or queue operations while processing an item. The diagnostic lists operations it can verify and flags incomplete inspection. The branches taken at runtime determine which calls actually run.
 
 The operations are recognized from the package that declares the method: Prisma, TypeORM, Sequelize, Mongoose, Drizzle, MikroORM, Payload, Knex, Kysely, Objection, pg, postgres.js tagged templates, mysql2, the MongoDB driver, Redis (ioredis and node-redis) and BullMQ queues. A Knex or Objection chain counts once, at the step that ends it, so a builder that is only turned into SQL (`toSQL()`) is not an operation. A MongoDB `find()` or `aggregate()` costs its round trip when the cursor is read with `toArray()`. better-sqlite3 is left out because it runs in process and synchronously, with no round trip to save.
 
@@ -22,7 +22,7 @@ The rule can flag a consumed Medusa internal service list through an `IMedusaInt
 
 ## How to review or fix
 
-Add a batch variant. Test, seed, benchmark and script sources get a softer note.
+Consider a batch variant when it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the items that would take each operation's branch. Test, seed, benchmark and script sources get a softer note.
 
 ## Configuration
 

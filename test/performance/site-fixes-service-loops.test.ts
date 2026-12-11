@@ -246,6 +246,30 @@ export class Expirer {
   for (const finding of findings) assert.equal(finding.fix, undefined);
 });
 
+test('a Redis helper with an incomplete operation summary gets no concurrency fix', (context) => {
+  const findings = scan(context, {
+    'main.ts': `import Redis from 'ioredis';
+declare const redis: Redis;
+declare function persist(key: string): Promise<void>;
+
+async function record(key: string) { await persist(key); }
+async function forward(key: string) { await record(key); }
+async function invalidate(key: string) {
+  await redis.del(key);
+  await forward(key);
+}
+export async function run(keys: string[]) {
+  for (const key of keys) await invalidate(key);
+}
+`,
+  });
+  assert.equal(findings.length, 1);
+  const [finding] = findings;
+  assert.match(finding.message, /can run a Redis command/);
+  assert.match(finding.message, /listed operations may be incomplete/);
+  assert.equal(finding.fix, undefined);
+});
+
 const auditWithVariants = (variants: string) => `import { PrismaClient } from '@prisma/client';
 export interface Entry { action: string }
 function toRow(entry: Entry) {

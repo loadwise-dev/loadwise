@@ -141,11 +141,12 @@ Checkers: perf
 
 == Performance ==
 report.ts:6:43 [service-query-in-loop #683b1ea79177] high
-  Why: `loadOrder()` makes a database call per item (pool.query in orders.ts:4), so the loop pays a
-       round trip for every item it handles. Add a batch variant that takes all ids (one batched
-       query) and call it once outside the loop. Keep per-item validation, error isolation, ordering
-       and transaction needs.
-  Impact: N round trips estimated -> ~1 round trip estimated; method: query count model.
+  Why: `loadOrder()` can run a database call while processing an item (pool.query in orders.ts:4).
+       Calling it in the loop can repeat this work for multiple items. Consider a batch variant (one
+       batched query) and call it once outside the loop only if it preserves branch conditions,
+       per-item validation, input order, failure handling and transaction scope. Batch only the ids
+       that would take each operation's branch. Check whether later items must remain unattempted
+       after a failure.
 ...
 ```
 
@@ -302,7 +303,7 @@ See [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIB
 
 # Performance checker
 
-`loadwise perf` finds repeated backend work and avoidable React, Vue and Angular rendering work in source code, OpenTelemetry traces and executed database plans. Findings for loops and repeated spans carry an **Impact:** line that says which side is measured and which is estimated (`~`); a millisecond figure is never printed without a measurement behind it.
+`loadwise perf` finds repeated backend work and avoidable React, Vue and Angular rendering work in source code, OpenTelemetry traces and executed database plans. An **Impact:** line says which side is measured and which is estimated (`~`); a millisecond figure is never printed without a measurement behind it.
 
 Sample text finding with its fix diff:
 

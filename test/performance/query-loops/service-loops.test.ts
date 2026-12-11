@@ -71,6 +71,52 @@ function reportedLines(source: string) {
   return source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : []));
 }
 
+test('describes possible service operations without counting mutually exclusive or skipped branches as round trips', () => {
+  const source = `import { Repository } from 'typeorm';
+    declare const items: Repository<{ id: string }>, ids: string[];
+    async function load(id: string) {
+      if (id === 'cached') return;
+      if (id.startsWith('draft:')) return await items.findOne({ where: { id } });
+      return await items.save({ id });
+    }
+    async function run() {
+      for (const id of ids) await load(id);
+    }`;
+  const findings = findingsFor(source);
+  assert.equal(findings.length, 1);
+  const [finding] = findings;
+  assert.match(finding.message, /can run database calls/);
+  assert.doesNotMatch(finding.message, /at least|up to|round trips/);
+  assert.match(finding.message, /preserves branch conditions/);
+  assert.match(finding.message, /Batch only the ids that would take each operation's branch/);
+  assert.equal(finding.impact, undefined);
+  assert.deepEqual(
+    relatedOf(finding).map((location) => ('message' in location ? location.message : undefined)),
+    [
+      '`items.findOne` can run here when the loop calls `load()`.',
+      '`items.save` can run here when the loop calls `load()`.',
+    ],
+  );
+});
+
+test('includes deeper operations alongside a direct read', () => {
+  const source = `import { Repository } from 'typeorm';
+    declare const items: Repository<{ id: string }>, ids: string[];
+    async function store(id: string) { return items.save({ id }); }
+    async function forward(id: string) { return store(id); }
+    async function load(id: string) {
+      await items.findOne({ where: { id } });
+      return forward(id);
+    }
+    async function run() { for (const id of ids) await load(id); }`;
+  const [finding] = findingsFor(source);
+  assert.ok(finding);
+  assert.match(finding.message, /items\.findOne/);
+  assert.match(finding.message, /items\.save/);
+  assert.match(finding.message, /listed operations may be incomplete/);
+  assert.equal(relatedOf(finding).length, 2);
+});
+
 test('a Drizzle helper executing a predicate over a slice batch already makes one trip per batch', () => {
   const source = `import { inArray as includesAny, and, sql, Database, SQL } from 'drizzle-orm';
     declare const db: Database, ids: number[], scope: SQL;
@@ -129,7 +175,7 @@ test('reports project calls in loops whose callee queries, one or two levels dee
   const [approve, dispatch, invalidate, stamp] = findings;
   assert.match(
     approve.message,
-    /^`this\.approve\(\)` makes up to 2 database calls per item \(items\.findOne, items\.save in services\.ts:7\)/,
+    /^`this\.approve\(\)` can run database calls while processing an item \(items\.findOne, items\.save in services\.ts:7\)/,
   );
   assert.match(approve.message, /`In\(ids\)` read/);
   assert.deepEqual(
@@ -142,9 +188,9 @@ test('reports project calls in loops whose callee queries, one or two levels dee
   assert.match(dispatch.message, /posts\.findOne, queue\.add/);
   assert.match(dispatch.message, /database and Redis calls/);
   assert.match(dispatch.message, /`addBulk\(\)`/);
-  assert.match(invalidate.message, /makes a Redis command per item \(redis\.del/);
+  assert.match(invalidate.message, /can run a Redis command while processing an item \(redis\.del/);
   // A query builder chain is one statement, not one per step.
-  assert.match(stamp.message, /makes a database call per item \(posts\.execute/);
+  assert.match(stamp.message, /can run a database call while processing an item \(posts\.execute/);
 });
 
 test('skips bounded loops, batches, transactions, failure paths and calls without database work', () => {
@@ -256,7 +302,7 @@ test('skips memoised, cached, failure-only, small constructed and key-set calls'
   assert.deepEqual(extraFindings(source), []);
 });
 
-test('reports output-list arguments, transaction callees and raw templates, and words partial counts as a floor', () => {
+test('reports known operations for output-list arguments, transaction callees and raw templates', () => {
   const source = `import { Reader } from './extra.js';
     declare const ids: string[];
     class Runner {
@@ -277,11 +323,14 @@ test('reports output-list arguments, transaction callees and raw templates, and 
   const [, importRow, bump, longFlow] = findings;
   assert.match(
     importRow.message,
-    /makes up to 3 database calls per item \(items\.findOne, db\.transaction, items\.save/,
+    /can run database calls while processing an item \(items\.findOne, db\.transaction, items\.save/,
   );
-  assert.match(bump.message, /makes a database call per item \(prisma\.\$executeRaw/);
-  assert.match(longFlow.message, /makes at least one database call per item/);
-  assert.match(longFlow.message, /pays at least one round trip/);
+  assert.match(bump.message, /can run a database call while processing an item \(prisma\.\$executeRaw/);
+  assert.match(
+    longFlow.message,
+    /can run database calls while processing an item \(items\.findOne, db\.transaction, items\.save/,
+  );
+  assert.doesNotMatch(longFlow.message, /at least|up to|round trips/);
 });
 
 test('words Promise.all fan-out as concurrent and gives per-item transaction steps an ordering or lease context', () => {
@@ -331,11 +380,8 @@ test('words Promise.all fan-out as concurrent and gives per-item transaction ste
   assert.equal(requireEntry(byMarker, 'default').contextualReason, undefined);
   assert.match(requireEntry(byMarker, 'lease').contextualReason ?? '', /lease is lost/);
   assert.equal(requireEntry(byMarker, 'concurrent').contextualReason, undefined);
-  assert.match(
-    requireEntry(byMarker, 'concurrent').message,
-    /`Promise\.all` starts every item at once, so the waits overlap/,
-  );
-  assert.match(requireEntry(byMarker, 'default').message, /so the loop pays/);
+  assert.match(requireEntry(byMarker, 'concurrent').message, /`Promise\.all` can overlap and increase concurrent load/);
+  assert.match(requireEntry(byMarker, 'default').message, /the loop can repeat this work/);
 });
 
 test('skips calls on the injected stores a service walks and keeps wording accurate for ordered loops', () => {
@@ -356,8 +402,11 @@ test('skips calls on the injected stores a service walks and keeps wording accur
     reportedLines(source),
   );
   assert.doesNotMatch(findings[1].message, /grows with the list/);
-  assert.match(findings[1].message, /for every item it handles/);
-  assert.match(findings[1].message, /ordering and transaction needs/);
+  assert.match(findings[1].message, /the loop can repeat this work/);
+  assert.match(
+    findings[1].message,
+    /only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope/,
+  );
 });
 test('cold generated Prisma clients prove per-item repository reads through direct and immutable delegate bindings', (context) => {
   const source = [
