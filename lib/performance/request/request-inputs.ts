@@ -4,6 +4,7 @@ import { ts } from '../engine/compiler.js';
 import { initializerOf, propertyName, resolvedSymbol, symbolDeclarations } from '../schema/ts-helpers.js';
 import { isFunctionLikeDeclaration, parameterName } from './request-handlers.js';
 import { mayChangeBefore } from '../collections/collection-bindings.js';
+import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingScopeOf } from '../../security/lexical-declaration.js';
 import { inputPath, isInputRead, inputKey, isFrameworkRequestInput } from './request-input-frameworks.js';
@@ -492,7 +493,7 @@ function isUnboundedTrpcArray(collection: Expression, context: PerformanceRuleCo
   const fieldName = bindingFieldName(field);
   const local = field.parent.parent;
   if (!fieldName || !ts.isObjectBindingPattern(field.parent) || !ts.isVariableDeclaration(local)) return false;
-  if (!(local.parent.flags & ts.NodeFlags.Const)) return false;
+  if (!isConstDeclaration(local)) return false;
   const input = unwrapExpression(local.initializer);
   if (!input || !ts.isIdentifier(input)) return false;
   const inputBinding = resolvedSymbol(input, checker);
