@@ -692,6 +692,15 @@ test('reports loop-exiting catches while retaining context for handlers that con
       main: for (const outerId of ids) {
         for (const id of ids) { try { await service.approve(id); } catch { continue main; } } // firm
       }
+      for (const id of ids) { try { await service.approve(id); } catch { if (id) return; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { if (id) throw id; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { if (false) return; } } // isolated
+      for (const id of ids) { try { try { await service.approve(id); } catch { throw id; return; } } catch {} } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { if (id) return; else break; } } // firm
+      for (const id of ids) { try { await service.approve(id); } catch { return; } finally { continue; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { break; } finally { if (id) continue; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { continue; } finally { break; } } // firm
+      for (const id of ids) { try { await service.approve(id); } catch { try { return; } finally { continue; } } } // isolated
       await Promise.all(ids.map(async (id) => { try { await service.approve(id); } catch { return; } })); // isolated
     }`;
   const findings = findingsFor(source);
@@ -708,6 +717,15 @@ test('reports loop-exiting catches while retaining context for handlers that con
       ['isolated', true],
       ['isolated', true],
       ['firm', false],
+      ['isolated', true],
+      ['isolated', true],
+      ['isolated', true],
+      ['isolated', true],
+      ['firm', false],
+      ['isolated', true],
+      ['isolated', true],
+      ['firm', false],
+      ['isolated', true],
       ['isolated', true],
     ],
   );

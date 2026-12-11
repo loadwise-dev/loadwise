@@ -1,7 +1,7 @@
 import { ts, isDefaultLibrary } from '../engine/compiler.js';
 import { findRepeatOwner, outerExpression } from '../collections/repeated.js';
 import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
-import { isolatesEachItem } from '../query-loops/sequential-loops.js';
+import { catchesItemFailure } from '../query-loops/sequential-loops.js';
 import type {
   Block,
   CallExpression,
@@ -191,7 +191,7 @@ function createTransactionLoopCheck(
     const target = transactionLoopTarget(call, checker);
     if (!target) return;
     const name = target.access.name.text;
-    const isolated = isolatesEachItem(call, target.owner);
+    const isolated = catchesItemFailure(call, target.owner);
     if (target.library !== 'TypeORM') {
       context.report(target.access.name, 'orm-transaction-in-loop', libraryLoopMessage(name, target.library, isolated));
       return;

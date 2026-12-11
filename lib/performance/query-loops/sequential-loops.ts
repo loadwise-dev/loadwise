@@ -1,4 +1,5 @@
 import { ts } from '../engine/compiler.js';
+import { breaksOutOf, catchesItemFailure, isBreakTarget, isolatesEachItem } from './query-loop-item-failure.js';
 import { findRepeatOwner, outerExpression, promiseCombinatorOf } from '../collections/repeated.js';
 import {
   assignmentTargetNames,
@@ -7,9 +8,7 @@ import {
   writeFeedsRead,
 } from '../../shared/analysis/binding-names.js';
 import type {
-  BreakStatement,
   CallExpression,
-  ContinueStatement,
   Expression,
   ForStatement,
   Identifier,
@@ -70,20 +69,6 @@ function resultNames(call: Node): CursorTargets {
   if (ts.isVariableDeclaration(declaration) && declaration.initializer === expression)
     return { names: bindingNames(declaration.name), cursors: new Set() };
   return assignedCursor(declaration, expression, call) ?? { names: new Set(), cursors: new Set() };
-}
-
-function isBreakTarget(node: Node): boolean {
-  return isLoopStatement(node) || ts.isSwitchStatement(node);
-}
-
-// A break leaves the scanned loop unless its lexical target sits inside it.
-function breaksOutOf(statement: BreakStatement, owner: Node): boolean {
-  const label = statement.label?.text;
-  for (let node = statement.parent; node && node !== owner; node = node.parent) {
-    const isTarget = label ? ts.isLabeledStatement(node) && node.label.text === label : isBreakTarget(node);
-    if (isTarget) return false;
-  }
-  return true;
 }
 
 // A statement that ends the loop: return/throw anywhere, or an unlabelled break that targets this
@@ -334,41 +319,6 @@ function isSequentialByDesign(
   owner: RepeatOwner | undefined,
 ): boolean {
   return !!owner && !ts.isFunctionLike(owner) && (resultDrivesLoop(call, owner) || retriesAfterFailure(call, owner));
-}
-
-function continuesOutside(statement: ContinueStatement, owner: RepeatOwner): boolean {
-  const label = statement.label?.text;
-  if (!label) return false;
-  let inside = true;
-  for (let node = statement.parent; node && !ts.isFunctionLike(node); node = node.parent) {
-    if (node === owner) inside = false;
-    if (!ts.isLabeledStatement(node) || node.label.text !== label) continue;
-    let target = node.statement;
-    while (ts.isLabeledStatement(target)) target = target.statement;
-    return !inside && target !== owner;
-  }
-  return false;
-}
-
-// A per-item try/catch may fail the item without ending the iteration.
-function isolatesEachItem(call: CallExpression, owner: RepeatOwner): boolean {
-  for (let node: Node | undefined = call; node && node !== owner; node = node.parent) {
-    const statement: Node | undefined = node.parent;
-    if (!statement || !ts.isTryStatement(statement) || statement.tryBlock !== node || !statement.catchClause) continue;
-    let rethrows = false;
-    let stopsLoop = false;
-    (function visit(child: Node): void {
-      if (stopsLoop || ts.isFunctionLike(child)) return;
-      if (ts.isThrowStatement(child)) rethrows = true;
-      else if (ts.isReturnStatement(child)) stopsLoop = !ts.isFunctionLike(owner);
-      else if (ts.isBreakStatement(child)) stopsLoop = breaksOutOf(child, owner);
-      else if (ts.isContinueStatement(child)) stopsLoop = continuesOutside(child, owner);
-      else ts.forEachChild(child, visit);
-    })(statement.catchClause.block);
-    if (stopsLoop) return false;
-    if (!rethrows) return true;
-  }
-  return false;
 }
 
 // The collection a per-item loop walks: `for (x of list)`, `for (i = 0; i < list.length; ...)` or
@@ -659,7 +609,7 @@ function loopReviewReason(
   if (ruleId === 'orm-query-in-loop' && rewritesPositions(call, owner))
     return 'Each row is written to a position derived from its place in the loop or its current position (a renumber or shift). Under a unique index the order of these writes matters, so a set-based rewrite must keep the same phases, for example one `UPDATE ... FROM (VALUES ...)` per phase.';
   if (isolatesEachItem(call, owner))
-    return `Each item runs in its own try/catch that handles the failure and moves on, so one bad item does not stop the rest. A batched version must keep that per-item error isolation, for example by validating in bulk first or using a savepoint per item. ${reviewAdvice}`;
+    return `The loop can handle a failure for one item and move on. A batched version must preserve which failures let processing continue, for example by validating in bulk first or using a savepoint per item. ${reviewAdvice}`;
   if (promiseCombinatorOf(owner) === 'allSettled')
     return `\`Promise.allSettled\` runs the items at once and keeps each failure separate, so one bad item does not stop the rest. A batched version must keep that per-item error isolation. ${reviewAdvice}`;
   if (scheduledBatch(owner, checker))
@@ -685,6 +635,8 @@ function iteratesArrayLiteral(owner: RepeatOwner): boolean {
 
 export {
   breaksOutOf,
+  catchesItemFailure,
+  isBreakTarget,
   iteratesArrayLiteral,
   isSequentialByDesign,
   isolatesEachItem,

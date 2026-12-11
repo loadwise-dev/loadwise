@@ -70,6 +70,9 @@ test('a per-item manager.transaction() inside an outer transaction is worded as 
           for (const row of rows) {
             try { await this.saveRow(manager, row); } catch (error) { errors.push(error); } // isolated
           }
+          for (const row of rows) {
+            try { await this.saveRow(manager, row); } catch { return; } // stop
+          }
           for (const row of rows) await this.saveRow(manager, row); // plain
         });
         for (const row of rows) await this.openRow(row); // fresh
@@ -91,6 +94,8 @@ test('a per-item manager.transaction() inside an outer transaction is worded as 
   assert.match(byMarker.isolated.message, /SAVEPOINT and RELEASE SAVEPOINT round trip pair per item/);
   assert.match(byMarker.isolated.message, /keep them where rows can fail/);
   assert.ok(byMarker.isolated.contextualReason);
+  assert.match(byMarker.stop.message, /keep them where rows can fail/);
+  assert.equal(byMarker.stop.contextualReason, undefined);
   assert.match(byMarker.plain.message, /the savepoint isolates nothing/);
   assert.equal(byMarker.plain.contextualReason, undefined);
   assert.match(byMarker.fresh.message, /costing a BEGIN and COMMIT round trip per item/);
