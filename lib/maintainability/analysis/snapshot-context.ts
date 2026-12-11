@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { isVendoredMinified, testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import type { Finding } from '../../shared/types.js';
 // A before/after tree in an archive is useful evidence only when a live counterpart exists.
 function archivedCopies(files: readonly string[]): Set<string> {
@@ -63,6 +63,7 @@ function sourceContext(
   }
   if (generated.has(finding.file ?? '')) return 'This source is marked as generated; review the generator.';
   if (snapshots.has(finding.file ?? '')) return 'Archived before/after source has a corresponding live project file.';
+  if (isVendoredMinified(finding.file ?? '')) return 'This source is vendored or minified.';
 }
 
 export { archivedCopies, sourceContext };
