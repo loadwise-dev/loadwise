@@ -9,7 +9,7 @@ const DEFAULT_INDENT_UNIT = '  ';
 interface LogBindings {
   loggers: Identifier[];
   callsError: boolean;
-  shadowsConsole: boolean;
+  consoles: Identifier[];
 }
 const logBindingsByFile = new WeakMap<SourceFile, LogBindings>();
 
@@ -79,7 +79,7 @@ function routeTryCatch({ node }: SiteFixInput): FixResult | undefined {
 function logBindings(sourceFile: SourceFile): LogBindings {
   const known = logBindingsByFile.get(sourceFile);
   if (known) return known;
-  const result: LogBindings = { loggers: [], callsError: false, shadowsConsole: false };
+  const result: LogBindings = { loggers: [], callsError: false, consoles: [] };
   (function visit(node: Node): void {
     if (ts.isIdentifier(node) && (node.text === 'console' || node.text === 'logger')) {
       const parent = node.parent;
@@ -88,7 +88,7 @@ function logBindings(sourceFile: SourceFile): LogBindings {
         ((ts.isEnumDeclaration(parent) || ts.isModuleDeclaration(parent) || ts.isImportEqualsDeclaration(parent)) &&
           parent.name === node)
       ) {
-        if (node.text === 'console') result.shadowsConsole = true;
+        if (node.text === 'console') result.consoles.push(node);
         else result.loggers.push(node);
       } else if (
         node.text === 'logger' &&
@@ -109,15 +109,28 @@ function logBindings(sourceFile: SourceFile): LogBindings {
   return result;
 }
 
+// Sibling functions have their own parameters and locals. A method name itself
+// is a property, not a binding visible to its body.
+function couldBind(fn: Node, id: Identifier): boolean {
+  const parent = id.parent;
+  if (ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent))
+    return false;
+  const owner = ts.findAncestor(ts.isFunctionDeclaration(parent) ? parent.parent : parent, ts.isFunctionLike);
+  return !owner || (owner.pos <= fn.pos && owner.end >= fn.end);
+}
+
 function hasModuleLogger(fn: Node, { loggers, callsError }: LogBindings): boolean {
-  if (loggers.length !== 1) return false;
-  const binding = loggers[0].parent;
+  const visible = loggers.filter((id) => couldBind(fn, id));
+  if (visible.length !== 1) return false;
+  const binding = visible[0].parent;
   if (ts.isVariableDeclaration(binding)) {
     return (
       isConstDeclaration(binding) &&
       ts.isSourceFile(binding.parent.parent.parent) &&
       binding.end < fn.getStart() &&
-      (callsError || (!binding.initializer && binding.type?.kind === ts.SyntaxKind.AnyKeyword))
+      (binding.initializer
+        ? ts.isIdentifier(binding.initializer) && binding.initializer.text === 'console'
+        : binding.type?.kind === ts.SyntaxKind.AnyKeyword)
     );
   }
   if (!callsError) return false;
@@ -139,14 +152,15 @@ function containsOwnAwait(statement: Statement): boolean {
 function callbackTryCatch({ node, finding }: SiteFixInput): FixResult | undefined {
   if (!node || finding.message === GUARDED_CALLBACK_MESSAGE) return;
   const fn = flaggedFunction(node);
-  if (!fn || !ts.isBlock(fn.body)) return;
+  if (!fn || !ts.isBlock(fn.body) || ts.findAncestor(fn, ts.isWithStatement)) return;
   // Trailing work can be success-only or cleanup. Leave that failure policy to the author.
   const last = fn.body.statements[fn.body.statements.length - 1];
   if (!last || !containsOwnAwait(last)) return;
   const bindings = logBindings(fn.getSourceFile());
-  const useLogger = hasModuleLogger(fn, bindings);
-  if (!useLogger && bindings.shadowsConsole) return;
-  const log = useLogger ? 'logger.error(error);' : 'console.error(error);';
+  if (bindings.consoles.some((id) => couldBind(fn, id))) return;
+  const log = hasModuleLogger(fn, bindings)
+    ? "if (typeof logger !== 'undefined' && typeof logger?.error === 'function') { logger.error(error); } else { console.error(error); }"
+    : 'console.error(error);';
   const wrap = wrapBodyEdit(fn, log);
   if (!wrap) return;
   return {

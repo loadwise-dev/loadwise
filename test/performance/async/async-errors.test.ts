@@ -434,6 +434,7 @@ test('the callback fix logs with console.error, or a visible logger binding', on
     (finding) => finding.ruleId === CALLBACK_RULE,
   );
   assert.match(fixHelpers().requireOnlyChange(logged).after, /logger\.error\(error\);/);
+  assert.match(fixHelpers().requireOnlyChange(logged).after, /typeof logger !== 'undefined'/);
   for (const prefix of ["import { logger } from './log';", 'const logger = console;']) {
     const [item] = scan(context, prefix + '\nlogger.error("ready");\n' + source).filter(
       (f) => f.ruleId === CALLBACK_RULE,
@@ -447,7 +448,9 @@ test('the callback fix logs with console.error, or a visible logger binding', on
     "import type { logger } from './types';",
     'const logger = 42;',
     'const logger: any = null; logger?.error("ready");',
-    'const logger = console; function other(logger: any) { logger.error("ready"); }',
+    'const logger = Math.random() ? console : null; if (logger) logger.error("ready");',
+    'function unrelated(console: string) {}',
+    'class Worker { console() {} }',
   ]) {
     const [item] = scan(context, prefix + '\n' + source).filter((f) => f.ruleId === CALLBACK_RULE);
     assert.match(fixHelpers().requireOnlyChange(item).after, /console\.error\(error\);/, prefix);
@@ -457,6 +460,16 @@ test('the callback fix logs with console.error, or a visible logger binding', on
   );
   assert.ok(shadowed);
   assert.equal(shadowed.fix, undefined);
+  const [dynamic] = scan(context, 'with ({console: null}) {\n' + source + '}').filter(
+    (f) => f.ruleId === CALLBACK_RULE,
+  );
+  assert.ok(dynamic);
+  assert.equal(dynamic.fix, undefined);
+  const [sibling] = scan(
+    context,
+    'const logger = console; function other(logger: any) { logger.error("ready"); }\n' + source,
+  ).filter((f) => f.ruleId === CALLBACK_RULE);
+  assert.match(fixHelpers().requireOnlyChange(sibling).after, /logger\.error\(error\);/);
 });
 
 test(

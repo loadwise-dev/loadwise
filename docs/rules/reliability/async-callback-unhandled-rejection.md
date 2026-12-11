@@ -16,7 +16,7 @@ The check accounts for same-file async helpers that handle failure and return a 
 
 ## How to review or fix
 
-The preview uses a module-level logger only when it finds an unambiguous binding and an existing `logger.error()` call or an ambient `declare const logger: any`. A class field like `this.logger` does not introduce a bare `logger` variable. The fallback is `console.error`. If a local binding could shadow that fallback, handle the error manually.
+The preview checks that a supported module logger has a callable `error` method at runtime and falls back to `console.error`. A class field like `this.logger` does not introduce a bare `logger` variable. If a local binding could shadow the fallback or the callback is inside a `with` statement, handle the error manually.
 
 The generated fix wraps the whole callback body in a try/catch that logs errors and requires review. When statements follow the last top-level statement containing an await, handle the finding manually. Keep success-only work in the try block and put cleanup that must run on failure in a finally block. Handle cleanup errors too, since the caller ignores the callback's promise.
 
