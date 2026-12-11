@@ -605,6 +605,42 @@ export async function upload(items: string[], work: (item: string) => Promise<vo
   }
 });
 
+test('a synchronous rethrow keeps the shared semaphore allocation warning precise', () => {
+  const source = `import { Sema as Gate } from 'async-sema';
+declare const log: { error(message: string, error: Error): void };
+declare function toError(error: unknown): Error;
+const concurrency = 5;
+export async function upload(items: string[], work: (item: string) => Promise<void>) {
+  const semaphore = new Gate(concurrency, { capacity: items.length });
+  const uploads = items.map(async (item) => {
+    try {
+      await semaphore.acquire();
+      await work(item);
+    } catch (error) {
+      log.error("Upload failed", toError(error));
+      throw error;
+    } finally {
+      semaphore.release();
+    }
+  });
+  return await Promise.all(uploads);
+}`;
+  const findings = (input: string) => lint(input).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+  const [bounded] = findings(source);
+  assert.match(bounded.message, /semaphore limits concurrent work.*one promise per item/i);
+  assert.equal(bounded.contextualReason, undefined);
+
+  for (const replacement of [
+    'await work(item);',
+    'void work(item);',
+    'semaphore.release();',
+    'undeclaredRecovery(error);',
+  ]) {
+    const [warning] = findings(source.replace('log.error("Upload failed", toError(error));', replacement));
+    assert.match(warning.message, /without a concurrency limit/, replacement);
+  }
+});
+
 test('a limiter also bounds a mapped promise list held in a single-use const', () => {
   const source = `import pLimit from 'p-limit';
 export async function count(tasks: readonly string[], getCount: (task: string) => Promise<number>) {
