@@ -16,11 +16,12 @@ import {
   passesCollection,
 } from './service-loop-collections.js';
 import { isMemoised, shouldReportLoopQuery } from './query-loops.js';
+import { batchPredicate } from './query-loop-batch.js';
 import { consumesLazyQuery, outsideWrappers } from './query-results.js';
 import { transactionLoopTarget } from '../orm/typeorm-transaction-loops.js';
 import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
-import { provenSourcePrismaRead, provenSourceSequelizeScopeRead } from './service-loop-source.js';
+import { provenMedusaList, provenSourcePrismaRead, provenSourceSequelizeScopeRead } from './service-loop-source.js';
 import { provenSourceMongoOperation } from './service-loop-mongo.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import {
@@ -626,11 +627,30 @@ function perItemCost(owner: RepeatOwner, trips: string): string {
     : `so the loop pays ${trips} for every item it handles`;
 }
 
+function checkMedusaList(node: CallExpression, context: PerformanceRuleContext): void {
+  const access = node.expression;
+  if (
+    !ts.isPropertyAccessExpression(access) ||
+    access.name.text !== 'list' ||
+    !ts.isAwaitExpression(outsideWrappers(node).parent)
+  )
+    return;
+  const { checker } = context;
+  const owner = findRepeatOwner(node, checker);
+  if (!owner || !iteratedCollection(owner) || !provenMedusaList(access, checker)) return;
+  if (shouldSkipLoop(node, owner, checker) || batchPredicate(node.arguments[0], owner, checker, 'Medusa')) return;
+  context.report(
+    access.name,
+    RULE_ID,
+    `\`${calleeLabel(node)}()\` queries the Medusa service once per item. Fetch matching rows together where the selectors can be batched, and keep the same matching, order and transaction scope.`,
+  );
+}
+
 function check(node: CallExpression, context: PerformanceRuleContext): void {
   const { checker } = context;
   const callee = node.expression;
   const loopCall = loopCallOf(node, checker);
-  if (!loopCall) return;
+  if (!loopCall) return checkMedusaList(node, context);
   const { operations, complete, deep } = reachedOperations(node, loopCall.declaration, context);
   if (!operations.length) return;
   if (isReportedElsewhere(node, loopCall, operations, context)) return;

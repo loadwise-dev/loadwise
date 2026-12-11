@@ -16,6 +16,8 @@ The operations are recognized from the package that declares the method: Prisma,
 
 Without driver typings, the rule also follows a constant initialized with `db.collection('name')` when the source identifies the receiver as a MongoDB `Db`. This includes a `Db` type imported from `mongodb`, a database obtained from a driver-created client, or a database passed to the legacy `MongoClient.connect()` callback. An injected receiver with no driver evidence stays quiet even if the package declares `mongodb`. A chained or constant-aliased `find()` or `aggregate()` cursor counts when its `toArray()` runs.
 
+The rule recognizes an awaited Medusa internal service list when the package-owned factory and imported model are statically verified. A selector that already batches the items stays quiet.
+
 ## How to review or fix
 
 Add a batch variant. Test, seed, benchmark and script sources get a softer note.

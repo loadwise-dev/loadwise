@@ -16,6 +16,50 @@ const mongooseStub: FileMap = {
     }`,
 };
 
+test('service-query-in-loop identifies Medusa internal list calls without installed framework types', () => {
+  const source = `import type { ModulesSdkTypes as SDK } from '@medusajs/framework/types';
+    import type { ModulesSdkTypes as MemorySDK } from './memory.js';
+    type Item = { id: string };
+    type Update = { selector: Item; quantity: number };
+    export class Orders {
+      constructor(private lines: SDK.IMedusaInternalService<Item>,
+                  private memory: MemorySDK.IMedusaInternalService<Item>) {}
+      async update(updates: Update[], chunks: string[][], context: object) {
+        const next: Item[] = [];
+        for (const { selector } of updates) {
+          const items = await this.lines.list({ ...selector }, {}, context); // expect
+          next.push(...items);
+        }
+        const lines = this.lines;
+        for (const { selector } of updates) {
+          await lines.list({ id: selector.id }, {}, context); // expect
+          await this.memory.list({ id: selector.id }, {}, context);
+        }
+        for (const ids of chunks) {
+          await this.lines.list({ id: ids }, {}, context);
+          await this.lines.list({ id: { $in: ids } }, {}, context);
+        }
+        const once = await this.lines.list({ id: updates.map(({ selector }) => selector.id) }, {}, context);
+        for (const id of ['left', 'right']) {
+          await this.lines.list({ id }, {}, context);
+        }
+        return { next, once };
+      }
+    }`;
+  const files: FileMap = {
+    'memory.ts': `export namespace ModulesSdkTypes {
+      export interface IMedusaInternalService<Item> {
+        list(filter: object, config: object, context: object): Promise<Item[]>;
+      }
+    }`,
+  };
+  const findings = rule(lint(source, files), 'service-query-in-loop');
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    source.split('\n').flatMap((line, index) => (line.includes('// expect') ? [index + 1] : [])),
+  );
+});
+
 test('service-query-in-loop: a slice capped by an imported small constant is a few items', () => {
   const files = {
     ...mongooseStub,

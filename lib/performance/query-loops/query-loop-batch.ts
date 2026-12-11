@@ -293,6 +293,12 @@ function batchPredicate(
     const value = property.initializer;
     if (family === 'Prisma' && isPrismaBatchProperty(name, value, owner, checker)) return true;
     if (family === 'TypeORM' && isTypeormInProperty(value, owner, checker)) return true;
+    if (
+      family === 'Medusa' &&
+      !name.startsWith('$') &&
+      (isBatchCollection(value, owner, checker) || isBatchCollection(readProperty(value, '$in'), owner, checker))
+    )
+      return true;
   }
   return false;
 }
