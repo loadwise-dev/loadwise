@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-- Recognize per-item Medusa service list calls through verified internal service and model bindings.
+- Give contextual advice for per-item list calls typed with a Medusa SDK internal service annotation.

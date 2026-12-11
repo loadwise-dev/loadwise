@@ -25,7 +25,7 @@ function immutableReceiver(expression: Expression, checker: CheckerAdapter): Exp
 
 // A source-only Medusa application may be missing its framework declarations, but the annotated
 // receiver still names the SDK's internal service interface through its import.
-function provenMedusaList(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+function hasMedusaListAnnotation(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
   const receiver = immutableReceiver(access.expression, checker);
   const name = ts.isPropertyAccessExpression(receiver) ? receiver.name : receiver;
   if (!ts.isIdentifier(name)) return false;
@@ -151,4 +151,4 @@ function provenSourceSequelizeScopeRead(
   );
 }
 
-export { immutableReceiver, provenMedusaList, provenSourcePrismaRead, provenSourceSequelizeScopeRead };
+export { hasMedusaListAnnotation, immutableReceiver, provenSourcePrismaRead, provenSourceSequelizeScopeRead };

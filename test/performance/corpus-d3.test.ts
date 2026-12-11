@@ -38,6 +38,23 @@ test('service-query-in-loop identifies Medusa internal list calls without instal
         for (const ids of chunks) {
           await this.lines.list({ id: ids }, {}, context);
           await this.lines.list({ id: { $in: ids } }, {}, context);
+          const batched = { id: ids };
+          await this.lines.list(batched, {}, context);
+          await this.lines.list({ $and: [{ id: { $in: ids } }, { status: 'published' }] }, {}, context);
+          await this.lines.list({ $or: [{ id: ids }, { id: { $in: ids } }] }, {}, context);
+          await this.lines.list({ $or: [{ id: ids }, { status: 'published' }] }, {}, context); // expect
+          const narrowed: { id: string | string[] } = { id: ids };
+          const mutableAlias = narrowed;
+          mutableAlias.id = ids[0];
+          await this.lines.list(narrowed, {}, context); // expect
+        }
+        for (const id of chunks) {
+          await this.lines.list({ id }, {}, context);
+        }
+        await Promise.all(updates.map(({ selector }) => this.lines.list(selector, {}, context))); // expect
+        const local: SDK.IMedusaInternalService<Item> = { async list() { return []; } };
+        for (const { selector } of updates) {
+          await local.list(selector, {}, context);
         }
         const once = await this.lines.list({ id: updates.map(({ selector }) => selector.id) }, {}, context);
         for (const id of ['left', 'right']) {
@@ -54,6 +71,7 @@ test('service-query-in-loop identifies Medusa internal list calls without instal
     }`,
   };
   const findings = rule(lint(source, files), 'service-query-in-loop');
+  assert.ok(findings.every(({ contextualReason }) => /registered at runtime/.test(contextualReason ?? '')));
   assert.deepEqual(
     findings.map(({ line }) => line),
     source.split('\n').flatMap((line, index) => (line.includes('// expect') ? [index + 1] : [])),
