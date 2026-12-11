@@ -234,7 +234,7 @@ function checkUnusedModules({
   const dynamicSites = files.flatMap((file, position) =>
     isToolingFile(file) ? [] : usages[position].dynamicUnresolved.map((site) => ({ file, site })),
   );
-  const anywhereSite = dynamicSites.find(({ site }) => !site.directory);
+  const anywhereSite = dynamicSites.find(({ site }) => site.directory === undefined && !site.absolute);
 
   function contextFor(file: string): string | undefined {
     const reaching =
@@ -342,4 +342,4 @@ function markPotentialTypeConsumers(
   }
 }
 
-export { checkUnusedModules, shareListRemovals };
+export { checkUnusedModules, createWorkspaceResolver, shareListRemovals };

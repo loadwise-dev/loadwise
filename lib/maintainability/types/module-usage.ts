@@ -30,12 +30,14 @@ export interface ModuleReexport {
 }
 
 /**
- * A non-literal import or require; `directory` is where it can load from, undefined when anywhere.
+ * A non-literal import or require. `directory` limits a relative load to part of the project.
+ * An absolute prefix is recorded separately from a load with no known prefix.
  */
 export interface DynamicLoadSite {
   line: number;
   column: number;
   directory?: string;
+  absolute?: boolean;
 }
 
 export interface UncertainTypeImport {

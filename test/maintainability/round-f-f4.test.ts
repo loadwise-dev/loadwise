@@ -89,6 +89,9 @@ test('an export the module itself uses is reported as a keyword-only, contextual
 test('a dynamic import of a temporary or absolute path does not make the project contextual', async () => {
   for (const loader of [
     'const mainPath = `/tmp/${hash}.mjs`; return import(mainPath);',
+    'return import("C:/scratch/" + hash + ".mjs");',
+    String.raw`return import("\\\\server\\share\\" + hash + ".mjs");`,
+    'return import(`file:///scratch/${hash}.mjs`);',
     'const mainPath = path.join(os.tmpdir(), hash + ".mjs"); return import(mainPath);',
     'return import(`${os.tmpdir()}/${hash}.mjs`);',
   ]) {

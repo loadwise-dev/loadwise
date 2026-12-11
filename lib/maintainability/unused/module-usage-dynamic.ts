@@ -69,18 +69,28 @@ export function startsInTemporaryDirectory(argument: Expression): boolean {
   return ['join', 'resolve'].includes(argument.expression.name.text) && Boolean(base) && isTemporaryDirectoryCall(base);
 }
 
+export function isAbsoluteSpecifierHead(head: string): boolean {
+  return /^file:/i.test(head) || path.posix.isAbsolute(head) || path.win32.isAbsolute(head);
+}
+
 // The literal text a dynamic specifier starts with: `./locales/${name}` and './locales/' + name
 // both give './locales/'.
 export function specifierHead(argument: Expression): string {
   if (ts.isTemplateExpression(argument)) return argument.head.text;
-  if (ts.isBinaryExpression(argument) && argument.operatorToken.kind === ts.SyntaxKind.PlusToken)
-    return ts.isStringLiteralLike(argument.left) ? argument.left.text : '';
-  return '';
+  if (!ts.isBinaryExpression(argument) || argument.operatorToken.kind !== ts.SyntaxKind.PlusToken) return '';
+  if (ts.isStringLiteralLike(argument.left)) return argument.left.text;
+  // Longer concatenations associate to the left. Recover absolute prefixes while preserving the
+  // conservative handling of other paths in a chain.
+  let left = ts.skipOuterExpressions(argument.left);
+  while (ts.isBinaryExpression(left) && left.operatorToken.kind === ts.SyntaxKind.PlusToken)
+    left = ts.skipOuterExpressions(left.left);
+  const head = ts.isStringLiteralLike(left) ? left.text : ts.isTemplateExpression(left) ? left.head.text : '';
+  return isAbsoluteSpecifierHead(head) ? head : '';
 }
 
 const workerBindingNames = new Set(['URL']);
 
-function isImportMetaUrl(expression: Expression): boolean {
+export function isImportMetaUrl(expression: Expression): boolean {
   return (
     ts.isPropertyAccessExpression(expression) &&
     expression.name.text === 'url' &&

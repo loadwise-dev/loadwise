@@ -5,6 +5,7 @@ import { Worker } from 'node:worker_threads';
 import { listFiles, createResolver } from './cli/inputs.js';
 import { createDuplicateIndex } from './quality/duplicates.js';
 import { archivedCopies, sourceContext } from './analysis/snapshot-context.js';
+import { exerciseSnapshot } from './analysis/exercise-snapshot.js';
 import { checkGraph } from './architecture/architecture.js';
 import { createEntryPoints } from './entry-points/entry-points.js';
 import { checkUnusedModules } from './unused/unused-modules.js';
@@ -19,6 +20,7 @@ import { identifierIndexOf, isPrivateManifest } from './analysis/source-facts.js
 import { noteFlowSkips, recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { CliUsageError } from '../shared/system/sentry.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
+import type { ExerciseEvidence } from './analysis/exercise-source-context.js';
 import type { ModuleEdge } from './types/module-graph.js';
 import type { ModuleUsage } from './types/module-usage.js';
 import type { MaintainabilityPolicy } from './types/policy.js';
@@ -251,6 +253,26 @@ function detectIgnoredAllSources(
   );
 }
 
+function completeRootScope(
+  skippedLink: boolean,
+  inScope: ScanOptions['inScope'],
+  policy: MaintainabilityPolicy,
+): boolean {
+  return !skippedLink && !inScope && !policy.isIgnored && !policy.exclude.length;
+}
+
+async function applyExerciseContext(
+  findings: Finding[],
+  evidence: ExerciseEvidence,
+  snapshotIsCurrent?: () => boolean,
+): Promise<void> {
+  if (!snapshotIsCurrent) return;
+  if (!findings.some(({ ruleId, contextualReason }) => ruleId === 'duplicate-implementation' && !contextualReason))
+    return;
+  const { contextualizeExerciseDuplicates } = await import('./analysis/exercise-source-context.js');
+  contextualizeExerciseDuplicates(findings, evidence, snapshotIsCurrent);
+}
+
 async function scan(
   root: string,
   policy: MaintainabilityPolicy,
@@ -258,6 +280,8 @@ async function scan(
 ): Promise<SourceScan> {
   const coverage = { skippedLink: false };
   const inventory = listFiles(root, policy.exclude, policy.isIgnored, undefined, coverage);
+  const completeScope = completeRootScope(coverage.skippedLink, inScope, policy);
+  const snapshotIsCurrent = exerciseSnapshot(root, inventory, completeScope);
   const jsFiles = inventory.filter(isAnalyzableSource);
   const otherSources = inventory.filter(isOtherSource);
   const ignoredAllSources = detectIgnoredAllSources(root, policy, jsFiles, otherSources);
@@ -303,28 +327,29 @@ async function scan(
   for (const finding of duplicates.findings()) findings.push(finding);
   for (const finding of checkGraph({ files: jsFiles, edges, boundaries: policy.boundaries, constEnums }))
     findings.push(finding);
-  const { isEntryPoint, isToolingFile, workspacePackages, isPrivateApplication, operatorScripts, siblingUsages } =
-    createEntryPoints(root, inventory, jsFiles, fileFacts);
+  const entryPoints = createEntryPoints(root, inventory, jsFiles, fileFacts);
   const declarations = await declarationUsages(root, inventory, jsFiles, identifierIndex);
-  if (
-    !coverage.skippedLink &&
-    !inScope &&
-    !policy.isIgnored &&
-    !policy.exclude.length &&
-    jsFiles.length &&
-    !skippedFiles.length
-  )
+  await applyExerciseContext(
+    findings,
+    {
+      root,
+      inventory,
+      sourceFiles: jsFiles,
+      facts: fileFacts,
+      usages,
+      declarations,
+      entryPoints,
+      skipped: skippedFiles,
+    },
+    snapshotIsCurrent,
+  );
+  if (completeScope && jsFiles.length && !skippedFiles.length)
     findings.push(...checkUnusedDependencies(root, { inventory, usages, declarations }));
   for (const finding of checkUnusedModules({
     files: jsFiles,
     usages,
     declarations,
-    isEntryPoint,
-    isToolingFile,
-    isPrivateApplication,
-    workspacePackages,
-    operatorScripts,
-    siblingUsages,
+    ...entryPoints,
   }))
     findings.push(finding);
   const snapshots = archivedCopies([...jsFiles, ...otherSources]);

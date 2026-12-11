@@ -148,7 +148,11 @@ function hasCompleteEvidence(
   candidates: Set<string>,
   { inventory, usages, declarations }: PackageInventory,
 ): boolean {
-  if (usages.some(({ dynamicUnresolved }) => dynamicUnresolved.some(({ directory }) => directory === undefined)))
+  if (
+    usages.some(({ dynamicUnresolved }) =>
+      dynamicUnresolved.some(({ directory, absolute }) => directory === undefined && !absolute),
+    )
+  )
     return false;
   // Type-only, static, and literal runtime imports count, including escaped string literals the text
   // pass would otherwise miss.

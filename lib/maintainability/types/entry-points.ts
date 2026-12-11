@@ -11,6 +11,7 @@ interface OperatorScripts {
  */
 export interface EntryPoints {
   isEntryPoint(file: string): boolean;
+  isExecutableEntryPoint(file: string): boolean;
   isToolingFile(file: string): boolean;
   isPrivateApplication(file: string): boolean;
   operatorScripts: OperatorScripts;
