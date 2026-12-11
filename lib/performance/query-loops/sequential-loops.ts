@@ -7,7 +7,9 @@ import {
   writeFeedsRead,
 } from '../../shared/analysis/binding-names.js';
 import type {
+  BreakStatement,
   CallExpression,
+  ContinueStatement,
   Expression,
   ForStatement,
   Identifier,
@@ -72,6 +74,16 @@ function resultNames(call: Node): CursorTargets {
 
 function isBreakTarget(node: Node): boolean {
   return isLoopStatement(node) || ts.isSwitchStatement(node);
+}
+
+// A break leaves the scanned loop unless its lexical target sits inside it.
+function breaksOutOf(statement: BreakStatement, owner: Node): boolean {
+  const label = statement.label?.text;
+  for (let node = statement.parent; node && node !== owner; node = node.parent) {
+    const isTarget = label ? ts.isLabeledStatement(node) && node.label.text === label : isBreakTarget(node);
+    if (isTarget) return false;
+  }
+  return true;
 }
 
 // A statement that ends the loop: return/throw anywhere, or an unlabelled break that targets this
@@ -324,18 +336,36 @@ function isSequentialByDesign(
   return !!owner && !ts.isFunctionLike(owner) && (resultDrivesLoop(call, owner) || retriesAfterFailure(call, owner));
 }
 
-// A per-item try/catch that handles the failure without rethrowing, so the loop moves on to the
-// next item.
-function isolatesEachItem(call: CallExpression, owner: RepeatOwner | undefined): boolean {
+function continuesOutside(statement: ContinueStatement, owner: RepeatOwner): boolean {
+  const label = statement.label?.text;
+  if (!label) return false;
+  let inside = true;
+  for (let node = statement.parent; node && !ts.isFunctionLike(node); node = node.parent) {
+    if (node === owner) inside = false;
+    if (!ts.isLabeledStatement(node) || node.label.text !== label) continue;
+    let target = node.statement;
+    while (ts.isLabeledStatement(target)) target = target.statement;
+    return !inside && target !== owner;
+  }
+  return false;
+}
+
+// A per-item try/catch may fail the item without ending the iteration.
+function isolatesEachItem(call: CallExpression, owner: RepeatOwner): boolean {
   for (let node: Node | undefined = call; node && node !== owner; node = node.parent) {
     const statement: Node | undefined = node.parent;
     if (!statement || !ts.isTryStatement(statement) || statement.tryBlock !== node || !statement.catchClause) continue;
     let rethrows = false;
+    let stopsLoop = false;
     (function visit(child: Node): void {
-      if (rethrows || ts.isFunctionLike(child)) return;
+      if (stopsLoop || ts.isFunctionLike(child)) return;
       if (ts.isThrowStatement(child)) rethrows = true;
+      else if (ts.isReturnStatement(child)) stopsLoop = !ts.isFunctionLike(owner);
+      else if (ts.isBreakStatement(child)) stopsLoop = breaksOutOf(child, owner);
+      else if (ts.isContinueStatement(child)) stopsLoop = continuesOutside(child, owner);
       else ts.forEachChild(child, visit);
     })(statement.catchClause.block);
+    if (stopsLoop) return false;
     if (!rethrows) return true;
   }
   return false;
@@ -654,7 +684,7 @@ function iteratesArrayLiteral(owner: RepeatOwner): boolean {
 }
 
 export {
-  isBreakTarget,
+  breaksOutOf,
   iteratesArrayLiteral,
   isSequentialByDesign,
   isolatesEachItem,
