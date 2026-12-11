@@ -5,7 +5,7 @@ import { mayWriteLimit } from './http-options-writes.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { constSource, containsMatchingNode, identifiersByName, valueSymbol } from './phase5-ast.js';
-import type { CallExpression, Expression, Identifier, Node } from 'typescript';
+import type { CallExpression, CatchClause, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 function mappingCallback(input: Expression) {
@@ -130,6 +130,42 @@ function semaphoreReceiver(expression: Node, method: 'acquire' | 'release'): Ide
     return member.expression;
 }
 
+// A synchronous diagnostic followed by a rethrow does not add another asynchronous task.
+function isSynchronousRethrow(clause: CatchClause, checker: CheckerAdapter): boolean {
+  const binding = clause.variableDeclaration?.name;
+  const statements = clause.block.statements;
+  const last = statements.at(-1);
+  if (!binding || !ts.isIdentifier(binding) || !last || !ts.isThrowStatement(last) || !last.expression) return false;
+  const rethrown = unwrapExpression(last.expression);
+  if (!ts.isIdentifier(rethrown)) return false;
+  const caught = valueSymbol(binding, checker);
+  if (!caught || valueSymbol(rethrown, checker) !== caught) return false;
+  return statements
+    .slice(0, -1)
+    .every(
+      (statement) => ts.isExpressionStatement(statement) && isConsoleDiagnostic(statement.expression, binding, checker),
+    );
+}
+
+function isConsoleDiagnostic(expression: Expression, caught: Identifier, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(expression) || expression.questionDotToken) return false;
+  const member = expression.expression;
+  return (
+    ts.isPropertyAccessExpression(member) &&
+    !member.questionDotToken &&
+    (member.name.text === 'error' || member.name.text === 'warn') &&
+    isUnshadowedGlobal(member.expression, 'console', checker) &&
+    expression.arguments.every((argument) => {
+      const value = unwrapExpression(argument);
+      return (
+        !!value &&
+        (ts.isStringLiteralLike(value) ||
+          (ts.isIdentifier(value) && valueSymbol(value, checker) === valueSymbol(caught, checker)))
+      );
+    })
+  );
+}
+
 function usesSharedSemaphore(input: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isCallExpression(input) || !ts.isPropertyAccessExpression(input.expression)) return false;
   const mapper = mappingCallback(input);
@@ -176,7 +212,7 @@ function usesSharedSemaphore(input: Expression, checker: CheckerAdapter): boolea
         !ts.isAwaitExpression(node.parent) &&
         hasPromiseType(checker.getTypeAtLocation(node), checker),
     ) ||
-    guard.catchClause
+    (guard.catchClause && !isSynchronousRethrow(guard.catchClause, checker))
   )
     return false;
   // Extra uses can release another permit, replace a method, or leak the receiver outside the proof.

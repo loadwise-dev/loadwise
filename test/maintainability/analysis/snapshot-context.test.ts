@@ -48,3 +48,19 @@ test('test, seed and script sources are contextual for function-level rules only
     undefined,
   );
 });
+
+test('only control-flow advisories are contextual in vendored sources', () => {
+  const vendored = ['vendor', 'vendors', 'third-party', 'third_party'].map(
+    (folder) => `src/${folder}/interactive-dither/effect.js`,
+  );
+  const maintained = 'src/vendor-adapter/effect.js';
+  for (const ruleId of ['high-branch-complexity', 'deep-control-flow']) {
+    for (const file of vendored)
+      assert.match(sourceContext({ file, ruleId, message: 'fixture' }, new Set(), new Set()) ?? '', /vendored/i);
+    assert.equal(sourceContext({ file: maintained, ruleId, message: 'fixture' }, new Set(), new Set()), undefined);
+  }
+  for (const ruleId of ['duplicate-implementation', 'query-mutates-state', 'folder-boundary']) {
+    for (const file of vendored)
+      assert.equal(sourceContext({ file, ruleId, message: 'fixture' }, new Set(), new Set()), undefined);
+  }
+});

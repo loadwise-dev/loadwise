@@ -542,6 +542,69 @@ test('postmessage-missing-origin-check: growing log state and layout with anothe
   }
 });
 
+test('postmessage-missing-origin-check: route loaders do not prove exclusive component use', () => {
+  const rule = 'postmessage-missing-origin-check';
+  const fileName = 'app/routes/dev-tools.tsx';
+  const listener = [
+    'export default function DiagnosticPage() {',
+    '  const [messages, updateLog] = useState<string[]>([]);',
+    '  useEffect(() => {',
+    "    window.addEventListener('message', (event) => {",
+    '      updateLog((previous) => [...previous, String(event.data.summary)]);',
+    '    });',
+    '  }, []);',
+    '  return <div>{messages.join(" ")}</div>;',
+    '}',
+  ].join('\n');
+  const loader = [
+    'export const loader = () => {',
+    "  if (process.env.NODE_ENV !== 'development') { throw new Error('Development only'); }",
+    '};',
+  ].join('\n');
+  const routes = [
+    "import { remixRoutesOptionAdapter } from '@react-router/remix-routes-option-adapter';",
+    "import { flatRoutes } from 'remix-flat-routes';",
+    'export default remixRoutesOptionAdapter((defineRoutes) => {',
+    "  return flatRoutes('routes', defineRoutes, { ignoredRouteFiles: ['**/.*'] });",
+    '});',
+  ].join('\n');
+  const files = {
+    'react-router.config.ts': "export default { appDirectory: 'app', ssr: true };",
+    'app/routes.ts': routes,
+  };
+  const component = "import { useEffect, useState } from 'react';\n" + listener;
+  const assess = (gate: string, config: Record<string, string> = files, body = component) =>
+    findingsOf(rule, gate + '\n' + body, config, fileName);
+  const alwaysDefault = [
+    assess(loader),
+    assess(''),
+    assess(loader.replace('throw new Error', 'return new Error')),
+    assess('const process = { env: { NODE_ENV: "development" } };\n' + loader),
+    assess(loader + '\nexport const clientLoader = () => null;'),
+    assess(loader, { ...files, 'app/routes.ts': routes.replace("'routes',", "'pages',") }),
+    assess(loader, {
+      ...files,
+      'react-router.config.ts': files['react-router.config.ts'].replace('ssr: true', 'ssr: false'),
+    }),
+    assess(loader, files, component.replace('export default function', 'export function')),
+    assess(loader, {
+      ...files,
+      'app/preview.tsx': "import Page from './routes/dev-tools.js'; export const Preview = Page;",
+    }),
+    ...[
+      "export const Preview = () => import('./routes/dev-tools.js');",
+      "export const Preview = () => import /* preview */ ('./routes/dev-tools.js');",
+      "import Preview = require('./routes/dev-tools.js'); export { Preview };",
+      "export const previews = import.meta.glob('./routes/*.tsx');",
+    ].map((preview) => assess(loader, { ...files, 'app/preview.tsx': preview })),
+    assess(loader, files, component + '\nexport const Preview = DiagnosticPage;'),
+  ];
+  for (const control of alwaysDefault) {
+    assert.equal(control.length, 1);
+    assert.equal(control[0].contextualReason, undefined);
+  }
+});
+
 test('postmessage-missing-origin-check: listeners that check origin or source, or are not window listeners, are clean', () => {
   const clean = [
     "window.addEventListener('message', (event) => { if (event.origin !== 'https://a.example') return; console.log(event.data); });",

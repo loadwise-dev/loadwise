@@ -467,6 +467,8 @@ test('click bindings that only stop propagation are not activation handlers', ()
     ['angular', '<div (click)="$event.stopPropagation()">x</div>'],
     ['svelte', '<div on:click={(event) => event.stopPropagation()}>x</div>'],
     ['svelte', '<div on:click={(event) => { event.stopPropagation(); }}>x</div>'],
+    ['svelte', '<div onclick={(event) => event.stopPropagation()}>x</div>'],
+    ['svelte', '<div onclick={() => {}}>x</div>'],
   ];
   for (const [dialect, markup] of silent) assert.deepEqual(clickableRuleIds(dialect, markup), [], markup);
   const flagged: [TemplateDialect, string][] = [
@@ -475,6 +477,8 @@ test('click bindings that only stop propagation are not activation handlers', ()
     ['svelte', '<div on:click={open}>x</div>'],
     ['svelte', '<div on:click={(event) => { event.stopPropagation(); update(); }}>x</div>'],
     ['svelte', '<div on:click>x</div>'],
+    ['svelte', '<div onclick={open}>x</div>'],
+    ['svelte', '<div onclick={(event) => { event.stopPropagation(); update(); }}>x</div>'],
   ];
   for (const [dialect, markup] of flagged) {
     const findings = checkMarkup(templateDocument(`panel.${dialect}`, '\n  ' + markup, dialect));
@@ -484,6 +488,50 @@ test('click bindings that only stop propagation are not activation handlers', ()
       markup,
     );
   }
+});
+
+test('Svelte click normalization preserves default form submission and respects undefined bindings', () => {
+  const source = [
+    '<form>',
+    '<button onclick={(event) => event.stopPropagation()}>Submit</button>',
+    '<button onclick={(event) => event.preventDefault()}>Cancel</button>',
+    '<button type="button" onclick={(event) => event.stopPropagation()}>Close</button>',
+    '<div onclick={undefined}>Static</div>',
+    '<div onclick={null}>Static</div>',
+    '{#each handlers as undefined}<div onclick={undefined}>Interactive</div>{/each}',
+    '</form>',
+  ].join('\n');
+  assert.deepEqual(
+    checkTemplateFile('actions.svelte', source).map(({ ruleId, line }) => [ruleId, line]),
+    [
+      ['a11y-button-missing-type', 2],
+      ['a11y-clickable-non-interactive', 7],
+    ],
+  );
+  for (const declaration of ['<script>const undefined = activate;</script>', '{#snippet undefined()}x{/snippet}']) {
+    const shadowed = '<div onclick={undefined}>Interactive</div>' + declaration;
+    assert.deepEqual(
+      checkTemplateFile('actions.svelte', shadowed).map(({ ruleId }) => ruleId),
+      ['a11y-clickable-non-interactive'],
+      declaration,
+    );
+  }
+});
+
+test('Svelte numeric tabindex preserves proven canvas focus', () => {
+  const source = [
+    '<section aria-hidden="true">',
+    '<canvas tabindex={0}></canvas>',
+    '<canvas tabindex={-1}></canvas>',
+    '<canvas tabindex={index}></canvas>',
+    '<canvas tabindex={0 + index}></canvas>',
+    '</section>',
+  ].join('\n');
+  const findings = checkTemplateFile('charts.svelte', source);
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['a11y-aria-hidden-focus', 2]],
+  );
 });
 
 test('Vue balances actual template tags and retains source positions', () => {

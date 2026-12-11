@@ -133,6 +133,7 @@ function decodeSvelteAttributePrefix(value: string): string {
 
 export {
   bindingNames,
+  decodeCharacterReferences,
   decodeSvelteAttributePrefix,
   decodeVueExpression,
   svelteScopeNames,

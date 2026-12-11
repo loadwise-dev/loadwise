@@ -18,6 +18,8 @@ Literal bracket names such as `window['postMessage'](...)`, `window['addEventLis
 
 Use `--include-contextual` to see sender-validation advice for listeners whose only proven effects are browser console output or a bounded iframe dimension update. A listener that grows application state, uses an unbounded dimension, or has another unverified effect remains in the default report. Check the sender independently of what the listener does with the message.
 
+A development-only route loader does not change a listener's visibility. An import can render the route component independently of the loader, and scoped or batched scans can omit that import.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

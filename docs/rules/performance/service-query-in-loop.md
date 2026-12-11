@@ -18,6 +18,8 @@ Without driver typings, the rule also follows a constant initialized with `db.co
 
 The source-only check can also follow a MongoDB 2.x connection from a private package entry through direct DAO constructors and a cursor callback. It requires the cursor and per-row lookup to use the same database.
 
+The rule can flag a consumed Medusa internal service list through an `IMedusaInternalService` type annotation imported from the Medusa SDK. This is contextual advice until the registered implementation is known. A selector that already batches the items stays quiet.
+
 ## How to review or fix
 
 Add a batch variant. Test, seed, benchmark and script sources get a softer note.

@@ -6,6 +6,8 @@ import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import ts from 'typescript';
 import { checkStrayConsole } from '../../../lib/maintainability/quality/stray-console.js';
+import { defaultLimits } from '../../../lib/maintainability/quality/limits.js';
+import { scan } from '../../../lib/maintainability/scan.js';
 import { buildFix, createFileCache } from '../../../lib/maintainability/cli/site-fix.js';
 import { parseReport } from '../../types/cli-report.js';
 import type { TestContext } from 'node:test';
@@ -419,6 +421,25 @@ test('stray-console method allowances are validated and vary with file overrides
   const invalid = run();
   assert.equal(invalid.status, 2, invalid.stderr);
   assert.match(invalid.stderr, /allowedMethods.*error/);
+});
+
+test('a subsequent scan sees a new server importer of a CLI helper', async (context) => {
+  const root = project(context);
+  const policy = { exclude: [], boundaries: [], placement: [], limits: defaultLimits };
+  writeSource(root, 'src/backup.ts', `${serverImport}export function backup() { console.log('backup complete'); }\n`);
+  writeSource(root, 'scripts/backup.ts', "import { backup } from '../src/backup';\nbackup();\n");
+  const first = await scan(root, policy, { parallelFrom: Infinity });
+  assert.deepEqual(
+    first.findings.filter(({ ruleId }) => ruleId === 'stray-console'),
+    [],
+  );
+
+  writeSource(root, 'src/server.ts', "import { backup } from './backup';\nexport const handler = backup;\n");
+  const second = await scan(root, policy, { parallelFrom: Infinity });
+  assert.deepEqual(
+    second.findings.filter(({ ruleId }) => ruleId === 'stray-console').map(({ file, line }) => [file, line]),
+    [['src/backup.ts', 2]],
+  );
 });
 
 test('skips helper modules only reachable from CLI or script entrypoints, while flagging server-reachable or unreferenced helpers', (context) => {
