@@ -11,6 +11,7 @@ import type { CheckerAdapter } from '../../shared/types.js';
 const prismaReads = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count']);
 const forwardedClient = /^(?:\.\.?\/)+generated\/prisma\/client(?:\.[cm]?[jt]s)?$/;
 const maximumAliasDepth = 3;
+const medusaTypeModules = new Set(['@medusajs/framework/types', '@medusajs/types']);
 
 function immutableReceiver(expression: Expression, checker: CheckerAdapter): Expression {
   let value = ts.skipOuterExpressions(expression);
@@ -20,6 +21,24 @@ function immutableReceiver(expression: Expression, checker: CheckerAdapter): Exp
     value = ts.skipOuterExpressions(constant.binding.initializer);
   }
   return value;
+}
+
+// A source-only Medusa application may be missing its framework declarations, but the annotated
+// receiver still names the SDK's internal service interface through its import.
+function hasMedusaListAnnotation(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  const receiver = immutableReceiver(access.expression, checker);
+  const name = ts.isPropertyAccessExpression(receiver) ? receiver.name : receiver;
+  if (!ts.isIdentifier(name)) return false;
+  const type = declaredTypeNode(checker.getSymbolAtLocation(name)?.valueDeclaration);
+  if (!type || !ts.isTypeReferenceNode(type)) return false;
+  const { typeName } = type;
+  if (ts.isIdentifier(typeName)) {
+    const binding = resolveImportedBinding(typeName, checker);
+    return binding?.exported === 'IMedusaInternalService' && medusaTypeModules.has(binding.module);
+  }
+  if (typeName.right.text !== 'IMedusaInternalService') return false;
+  const binding = resolveImportedBinding(typeName.left, checker);
+  return binding?.exported === 'ModulesSdkTypes' && medusaTypeModules.has(binding.module);
 }
 
 function importedClientFile(name: Identifier, checker: CheckerAdapter): SourceFile | undefined {
@@ -132,4 +151,4 @@ function provenSourceSequelizeScopeRead(
   );
 }
 
-export { immutableReceiver, provenSourcePrismaRead, provenSourceSequelizeScopeRead };
+export { hasMedusaListAnnotation, immutableReceiver, provenSourcePrismaRead, provenSourceSequelizeScopeRead };
