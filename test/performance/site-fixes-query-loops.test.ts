@@ -103,6 +103,7 @@ test('Promise.all over mapped Prisma creates becomes one createMany', (context) 
     before: 'await Promise.all(items.map((item) => prisma.user.create({ data: { name: item.name } })));',
     after: 'await prisma.user.createMany({ data: items.map((item) => ({ name: item.name })) });',
   });
+  assert.equal(fixOf(findings[0]).requiresReview, true);
 });
 
 test('creates createMany cannot run become one $transaction; a used loop result or other loop work do not', (context) => {

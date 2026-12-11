@@ -3,9 +3,14 @@
 import { ts } from '../engine/compiler.js';
 import { initializerOf, propertyName, resolvedSymbol, symbolDeclarations } from '../schema/ts-helpers.js';
 import { isFunctionLikeDeclaration, parameterName } from './request-handlers.js';
-import { mayChangeBefore } from '../collections/collection-bindings.js';
+import { mayChangeBefore, writtenBindings } from '../collections/collection-bindings.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
-import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  effectiveProperty,
+  referencesOf,
+  resolveImportedBinding,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import { bindingScopeOf } from '../../security/lexical-declaration.js';
 import { inputPath, isInputRead, inputKey, isFrameworkRequestInput } from './request-input-frameworks.js';
 import type {
@@ -459,11 +464,97 @@ function memberCall(value: Node | undefined, name: string) {
   return { receiver: member.expression, args: value.arguments };
 }
 
+function trpcMiddlewarePreservesInput(
+  expression: Expression,
+  receiver: Expression,
+  context: PerformanceRuleContext,
+): boolean {
+  const { checker } = context;
+  const value = ts.isIdentifier(expression) ? initializerOf(expression, checker) : expression;
+  const factory = memberCall(value, 'middleware');
+  if (
+    factory &&
+    (factory.args.length !== 1 ||
+      !resolvedSymbol(receiver, checker) ||
+      resolvedSymbol(factory.receiver, checker) !== resolvedSymbol(receiver, checker))
+  )
+    return false;
+  const handler = factory?.args[0] ?? value;
+  if (!handler || !isFunctionLikeDeclaration(handler) || !handler.body || handler.parameters.length !== 1) return false;
+  const parameter = handler.parameters[0].name;
+  if (ts.isIdentifier(parameter)) {
+    if (ts.isBlock(handler.body)) return false;
+    const call = memberCall(handler.body, 'next');
+    return (
+      !!call && call.args.length === 0 && resolvedSymbol(call.receiver, checker) === resolvedSymbol(parameter, checker)
+    );
+  }
+  if (!ts.isObjectBindingPattern(parameter)) return false;
+  const next = parameter.elements.find((element) => bindingFieldName(element) === 'next');
+  if (
+    !next ||
+    !ts.isIdentifier(next.name) ||
+    parameter.elements.some(
+      (element) =>
+        element.dotDotDotToken ||
+        element.initializer ||
+        !ts.isIdentifier(element.name) ||
+        !['ctx', 'next', 'path', 'type', 'signal'].includes(bindingFieldName(element) ?? ''),
+    )
+  )
+    return false;
+  const currentContext = parameter.elements.find((element) => bindingFieldName(element) === 'ctx');
+  if (
+    currentContext &&
+    ts.isIdentifier(currentContext.name) &&
+    referencesOf(currentContext.name, handler.body, checker).some((reference) => {
+      const parent = reference.parent;
+      if (ts.isSpreadAssignment(parent)) return false;
+      return (
+        !ts.isPropertyAccessExpression(parent) ||
+        parent.expression !== reference ||
+        /^(req|request)$/.test(parent.name.text)
+      );
+    })
+  )
+    return false;
+  const calls = referencesOf(next.name, handler.body, checker);
+  return (
+    calls.length > 0 &&
+    calls.every((reference) => {
+      const call = reference.parent;
+      if (!ts.isCallExpression(call) || call.expression !== reference || call.arguments.length > 1) return false;
+      const options = call.arguments[0];
+      return (
+        !options ||
+        (ts.isObjectLiteralExpression(options) &&
+          options.properties.every((option) => ts.isPropertyAssignment(option) && propertyName(option) === 'ctx'))
+      );
+    })
+  );
+}
+
 function isTrpcProcedure(value: Expression, context: PerformanceRuleContext): boolean {
   const { checker } = context;
-  const procedure = ts.isIdentifier(value) ? initializerOf(value, checker) : value;
-  const base = memberCall(procedure, 'use')?.receiver ?? procedure;
+  const binding = ts.isIdentifier(value) && resolvedSymbol(value, checker)?.valueDeclaration;
+  const initial =
+    binding && ts.isVariableDeclaration(binding) && isConstDeclaration(binding)
+      ? unwrapExpression(binding.initializer)
+      : undefined;
+  const procedure =
+    initial && ts.isPropertyAccessExpression(initial) && initial.name.text === 'procedure'
+      ? initial
+      : ts.isIdentifier(value)
+        ? initializerOf(value, checker)
+        : value;
+  const middleware = memberCall(procedure, 'use');
+  const base = middleware?.receiver ?? procedure;
   if (!base || !ts.isPropertyAccessExpression(base) || base.name.text !== 'procedure') return false;
+  if (
+    middleware &&
+    (middleware.args.length !== 1 || !trpcMiddlewarePreservesInput(middleware.args[0], base.expression, context))
+  )
+    return false;
   const instance = ts.isIdentifier(base.expression) ? initializerOf(base.expression, checker) : base.expression;
   let initializer = memberCall(instance, 'create')?.receiver;
   for (let step = 0; initializer && step < MAX_TRPC_INITIALIZER_STEPS; step++) {
@@ -480,6 +571,40 @@ function zodArgument(value: Node | undefined, name: string, context: Performance
   if (!member || member.args.length !== 1) return;
   const factory = resolveImportedBinding(member.receiver, context.checker);
   if (factory?.module === 'zod' && factory.exported === 'z') return member.args[0];
+}
+
+function hasTrpcLengthGuard(collection: Identifier, handler: Node, context: PerformanceRuleContext): boolean {
+  const binding = resolvedSymbol(collection, context.checker);
+  const lengthOfCollection = (node: Expression) => {
+    const value = unwrapExpression(node);
+    return (
+      ts.isPropertyAccessExpression(value) &&
+      value.name.text === 'length' &&
+      resolvedSymbol(value.expression, context.checker) === binding
+    );
+  };
+  const finiteLiteral = (node: Expression) => {
+    const value = unwrapExpression(node);
+    return ts.isNumericLiteral(value) && Number.isFinite(Number(value.text));
+  };
+  for (let current: Node = collection; current !== handler && current.parent; current = current.parent) {
+    const block = current.parent;
+    if (ts.isFunctionLike(block)) break;
+    if (!ts.isBlock(block)) continue;
+    for (const prior of block.statements) {
+      if (prior === current) break;
+      if (!ts.isIfStatement(prior) || !terminatesBranch(prior.thenStatement)) continue;
+      const condition = unwrapExpression(prior.expression);
+      if (!ts.isBinaryExpression(condition)) continue;
+      const kind = condition.operatorToken.kind;
+      if (
+        (isUpperBoundOperator(kind) && lengthOfCollection(condition.left) && finiteLiteral(condition.right)) ||
+        (isLowerBoundOperator(kind) && finiteLiteral(condition.left) && lengthOfCollection(condition.right))
+      )
+        return true;
+    }
+  }
+  return false;
 }
 
 // Source-only tRPC projects can lose their inferred handler input type. Recover only a direct
@@ -518,7 +643,9 @@ function isUnboundedTrpcArray(collection: Expression, context: PerformanceRuleCo
     property !== 'unknown' &&
     ts.isPropertyAssignment(property) &&
     zodArgument(property.initializer, 'array', context) !== undefined &&
-    !mayChangeBefore(inputBinding, handler, input.pos, checker) &&
+    !hasTrpcLengthGuard(collection, handler, context) &&
+    !writtenBindings(handler, checker).aliases.has(collection.text) &&
+    !mayChangeBefore(inputBinding, handler, collection.pos, checker) &&
     !mayChangeBefore(collectionBinding, handler, collection.pos, checker)
   );
 }

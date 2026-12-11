@@ -78,7 +78,11 @@ function usesReturnedRow(
   const returned = checker.getSymbolAtLocation(name);
   if (!returned || hasPropertyWrite(block, returned, checker)) return false;
   return statements.some((statement) => {
-    const consumer = ts.isExpressionStatement(statement) && awaitedCall(statement.expression);
+    const consumer = ts.isExpressionStatement(statement)
+      ? awaitedCall(statement.expression)
+      : ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1
+        ? awaitedCall(statement.declarationList.declarations[0].initializer)
+        : undefined;
     return (
       !!consumer &&
       consumer.arguments.some((argument) =>

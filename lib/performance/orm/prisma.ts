@@ -286,7 +286,7 @@ function reportPrismaLoopQuery(
     access.name,
     'prisma-query-in-loop',
     `Prisma ${operation}() runs once per iteration, adding a round trip per item. ${constraint ?? advice}`,
-    constraint ?? (untypedOwner && !provenInput ? UNTYPED_COLLECTION_REASON : undefined),
+    provenInput ? undefined : (constraint ?? (untypedOwner ? UNTYPED_COLLECTION_REASON : undefined)),
   );
 }
 
