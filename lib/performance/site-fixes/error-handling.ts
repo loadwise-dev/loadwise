@@ -1,5 +1,6 @@
 import { requireReview, ts, ancestor, hasMultilineTemplate, lineStart, indentationAt } from './helpers.js';
 import { GUARDED_CALLBACK_MESSAGE } from '../async/async-errors.js';
+import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindsName } from './collection-helpers.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import type { ArrowFunction, FunctionExpression, Identifier, Node, SourceFile, Statement } from 'typescript';
@@ -8,7 +9,8 @@ import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
 const DEFAULT_INDENT_UNIT = '  ';
 interface LogBindings {
   loggers: Identifier[];
-  callsError: boolean;
+  errorCalls: Identifier[];
+  evalScopes: Node[];
   consoles: Identifier[];
 }
 const logBindingsByFile = new WeakMap<SourceFile, LogBindings>();
@@ -29,7 +31,11 @@ function flaggedFunction(node: Node): ArrowFunction | FunctionExpression | undef
 }
 
 // Replaces the statements of a multi-line block body with the same statements inside try/catch.
-function wrapBodyEdit(fn: ArrowFunction | FunctionExpression, catchStatement: string): TextEdit | undefined {
+function wrapBodyEdit(
+  fn: ArrowFunction | FunctionExpression,
+  catchStatement: string,
+  tryLogger = false,
+): TextEdit | undefined {
   const body = fn.body;
   if (!body || !ts.isBlock(body) || body.statements.length === 0) return;
   const sourceFile = fn.getSourceFile();
@@ -55,7 +61,10 @@ function wrapBodyEdit(fn: ArrowFunction | FunctionExpression, catchStatement: st
     `${statementIndent}try {`,
     ...statements,
     `${statementIndent}} catch (error) {`,
-    `${statementIndent}${unit}${catchStatement}`,
+    ...(tryLogger
+      ? ['try {', `${unit}await logger.error(error);`, '} catch {', `${unit}${catchStatement}`, '}']
+      : [catchStatement]
+    ).map((line) => statementIndent + unit + line),
     `${statementIndent}}`,
   ].join('\n');
   return { start, end: last.end, text: wrapped };
@@ -79,16 +88,21 @@ function routeTryCatch({ node }: SiteFixInput): FixResult | undefined {
 function logBindings(sourceFile: SourceFile): LogBindings {
   const known = logBindingsByFile.get(sourceFile);
   if (known) return known;
-  const result: LogBindings = { loggers: [], callsError: false, consoles: [] };
+  const result: LogBindings = { loggers: [], errorCalls: [], evalScopes: [], consoles: [] };
   (function visit(node: Node): void {
-    if (ts.isIdentifier(node) && (node.text === 'console' || node.text === 'logger')) {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      if (ts.isIdentifier(callee) && callee.text === 'eval' && !node.questionDotToken)
+        result.evalScopes.push(ts.findAncestor(node, ts.isFunctionLike) ?? sourceFile);
+    }
+    if (ts.isIdentifier(node) && (node.text === 'console' || node.text === 'globalThis' || node.text === 'logger')) {
       const parent = node.parent;
       if (
         bindsName(node) ||
         ((ts.isEnumDeclaration(parent) || ts.isModuleDeclaration(parent) || ts.isImportEqualsDeclaration(parent)) &&
           parent.name === node)
       ) {
-        if (node.text === 'console') result.consoles.push(node);
+        if (node.text !== 'logger') result.consoles.push(node);
         else result.loggers.push(node);
       } else if (
         node.text === 'logger' &&
@@ -100,7 +114,7 @@ function logBindings(sourceFile: SourceFile): LogBindings {
         !parent.parent.questionDotToken &&
         parent.parent.expression === parent
       ) {
-        result.callsError = true;
+        result.errorCalls.push(node);
       }
     }
     ts.forEachChild(node, visit);
@@ -109,17 +123,33 @@ function logBindings(sourceFile: SourceFile): LogBindings {
   return result;
 }
 
-// Sibling functions have their own parameters and locals. A method name itself
-// is a property, not a binding visible to its body.
-function couldBind(fn: Node, id: Identifier): boolean {
-  const parent = id.parent;
-  if (ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent))
-    return false;
-  const owner = ts.findAncestor(ts.isFunctionDeclaration(parent) ? parent.parent : parent, ts.isFunctionLike);
-  return !owner || (owner.pos <= fn.pos && owner.end >= fn.end);
+function encloses(scope: Node, use: Node): boolean {
+  return scope.pos <= use.pos && scope.end >= use.end;
 }
 
-function hasModuleLogger(fn: Node, { loggers, callsError }: LogBindings): boolean {
+// Compare the declaration's lexical scope with the proposed catch or an existing call.
+// A var declaration can escape a sibling block, but a catch parameter cannot.
+function couldBind(use: Node, id: Identifier): boolean {
+  let decl: Node = id.parent;
+  while (ts.isBindingElement(decl)) decl = decl.parent.parent;
+  if (ts.isMethodDeclaration(decl) || ts.isGetAccessorDeclaration(decl) || ts.isSetAccessorDeclaration(decl))
+    return false;
+  if (ts.isParameter(decl)) return encloses(decl.parent, use);
+  if (ts.isFunctionExpression(decl) || ts.isClassExpression(decl)) return encloses(decl, use);
+  if (ts.isVariableDeclaration(decl) && ts.isCatchClause(decl.parent)) return encloses(decl.parent, use);
+  const lexical = !ts.isVariableDeclaration(decl) || !!(decl.parent.flags & ts.NodeFlags.BlockScoped);
+  const owner = ts.findAncestor(
+    decl.parent,
+    (scope) =>
+      ts.isFunctionLike(scope) ||
+      ts.isSourceFile(scope) ||
+      ts.isModuleBlock(scope) ||
+      (lexical && (ts.isBlock(scope) || ts.isCaseBlock(scope) || ts.isIterationStatement(scope, false))),
+  );
+  return !owner || encloses(owner, use);
+}
+
+function hasModuleLogger(fn: Node, { loggers, errorCalls }: LogBindings): boolean {
   const visible = loggers.filter((id) => couldBind(fn, id));
   if (visible.length !== 1) return false;
   const binding = visible[0].parent;
@@ -133,7 +163,13 @@ function hasModuleLogger(fn: Node, { loggers, callsError }: LogBindings): boolea
         : binding.type?.kind === ts.SyntaxKind.AnyKeyword)
     );
   }
-  if (!callsError) return false;
+  if (
+    !errorCalls.some(
+      (call) =>
+        !ts.findAncestor(call, ts.isWithStatement) && !loggers.some((id) => id !== visible[0] && couldBind(call, id)),
+    )
+  )
+    return false;
   if (ts.isImportClause(binding)) return !binding.isTypeOnly;
   if (ts.isNamespaceImport(binding)) return !binding.parent.isTypeOnly;
   return ts.isImportSpecifier(binding) && !binding.isTypeOnly && !binding.parent.parent.isTypeOnly;
@@ -158,10 +194,11 @@ function callbackTryCatch({ node, finding }: SiteFixInput): FixResult | undefine
   if (!last || !containsOwnAwait(last)) return;
   const bindings = logBindings(fn.getSourceFile());
   if (bindings.consoles.some((id) => couldBind(fn, id))) return;
-  const log = hasModuleLogger(fn, bindings)
-    ? "if (typeof logger !== 'undefined' && typeof logger?.error === 'function') { logger.error(error); } else { console.error(error); }"
-    : 'console.error(error);';
-  const wrap = wrapBodyEdit(fn, log);
+  if (bindings.evalScopes.some((scope) => encloses(scope, fn))) return;
+  // A classic script can share a lexical `console` with another file. Awaiting
+  // the direct logger call preserves its receiver and catches failed lookups,
+  // synchronous throws and rejected promises without reading a getter twice.
+  const wrap = wrapBodyEdit(fn, 'globalThis.console.error(error);', hasModuleLogger(fn, bindings));
   if (!wrap) return;
   return {
     edits: [wrap],
