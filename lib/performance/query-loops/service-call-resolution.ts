@@ -117,6 +117,21 @@ function sourcePackageName(file: SourceFile): string | undefined {
   }
 }
 
+// Installed Payload declarations already use the ORM rule. Here the signature points to the
+// project implementation of the Local API in its source workspace.
+function isSourcePayloadFindByID(declaration: Node): boolean {
+  const member = ts.isArrowFunction(declaration) ? declaration.parent : declaration;
+  return (
+    (ts.isPropertyDeclaration(member) || ts.isMethodDeclaration(member)) &&
+    ts.isIdentifier(member.name) &&
+    member.name.text === 'findByID' &&
+    ts.isClassDeclaration(member.parent) &&
+    member.parent.name?.text === 'BasePayload' &&
+    !packageOf(declaration) &&
+    sourcePackageName(declaration.getSourceFile()) === 'payload'
+  );
+}
+
 // The client family of a database or cache call, or undefined for anything else.
 function operationFamily(method: string, declaration: Node): string | undefined {
   const owningPackage = packageOf(declaration);
@@ -161,6 +176,7 @@ function enclosingTypeName(declaration: Node): string | undefined {
 export {
   familyEntry,
   isProjectFunction,
+  isSourcePayloadFindByID,
   methodName,
   operationFamily,
   serviceSignatureDeclaration,

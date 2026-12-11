@@ -780,6 +780,76 @@ test('reports loop-exiting catches while retaining context for handlers that con
   );
 });
 
+test('a direct deep Local API lookup needs Payload ownership and no preloaded row', (context) => {
+  const lookup = `import type { Repository } from 'typeorm';
+    function runLookup(repository: Repository<{ id: string }>, id: string) {
+      return repository.findOne({ where: { id } });
+    }
+    function findByIDLocal(repository: Repository<{ id: string }>, id: string) {
+      return runLookup(repository, id);
+    }
+    export class BasePayload {
+      constructor(private repository: Repository<{ id: string }>) {}
+      findByID = async ({ id, data }: { id: string; data?: object }) => data ?? findByIDLocal(this.repository, id);
+    }`;
+  const source = `import type { BasePayload as Source } from '../packages/payload/client.js';
+    import type { BasePayload as Unrelated } from '../packages/unrelated/client.js';
+    import type { BasePayload as InMemory } from '../packages/payload/memory.js';
+    import type { BasePayload as Installed } from 'payload';
+    async function read(ids: string[], source: Source, unrelated: Unrelated, memory: InMemory, installed: Installed) {
+      for (const id of ids) await source.findByID({ id });
+      for (const id of ids) await unrelated.findByID({ id });
+      for (const id of ids) await memory.findByID({ id });
+      for (const id of ids.slice(0, 2)) await source.findByID({ id });
+      for (const id of ids) await source.findByID({ id, data: { id } });
+      for (const id of ids) await installed.findByID({ id });
+      for (const id of ids) await source.findByID({ id, data: undefined });
+      for (const id of ids) await source.findByID({ id, __proto__: { data: { id } } });
+      async function withShadowedUndefined(undefined: object) {
+        for (const id of ids) await source.findByID({ id, data: undefined });
+      }
+    }`;
+  const root = tempProject(context, {
+    ...packages,
+    'packages/payload/package.json': '{ "name": "payload" }',
+    'packages/payload/client.ts': lookup,
+    'packages/payload/memory.ts': `export class BasePayload {
+      private rows = new Map<string, object>();
+      findByID = async ({ id }: { id: string }) => this.rows.get(id);
+    }`,
+    'packages/unrelated/package.json': '{ "name": "unrelated" }',
+    'packages/unrelated/client.ts': lookup,
+    'node_modules/payload/package.json': '{ "name": "payload", "types": "index.d.ts" }',
+    'node_modules/payload/index.d.ts': `export declare class BasePayload {
+      findByID(args: { id: string }): Promise<object | null>;
+    }`,
+    'src/main.ts': source,
+  });
+  const file = path.join(root, 'src/main.ts');
+  const program = ts.createProgram([file], {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.NodeNext,
+    types: [],
+  });
+  const parsed = program.getSourceFile(file);
+  assert.ok(parsed);
+  const findings = analyzeFile(program, parsed).filter(({ ruleId }) => [RULE_ID, 'orm-query-in-loop'].includes(ruleId));
+  assert.deepEqual(
+    findings.map(({ line, ruleId, contextualReason }) => [line, ruleId, Boolean(contextualReason)]),
+    [
+      [6, RULE_ID, false],
+      [7, RULE_ID, true],
+      [10, RULE_ID, true],
+      [11, 'orm-query-in-loop', false],
+      [12, RULE_ID, false],
+      [13, RULE_ID, true],
+      [15, RULE_ID, true],
+    ],
+  );
+  assert.match(findings[0].message, /repository\.findOne/);
+  assert.match(findings[1].contextualReason ?? '', /deeper than the callee/);
+});
+
 test('versioned predefined migrations keep per-item queries visible with operator context', (context) => {
   const migration = 'predefinedMigrations/v2-v3/resave.ts';
   const runtime = 'runtime/v2-v3/resave.ts';

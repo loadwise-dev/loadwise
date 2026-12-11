@@ -29,6 +29,7 @@ import {
 import { provenSourceMongoOperation } from './service-loop-mongo.js';
 import { legacyMongoServiceLoop } from './service-loop-mongo-entry.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
+import { reviewServiceOperationPath } from './service-loop-path-review.js';
 import {
   isSequentialByDesign,
   passesTransactionClient,
@@ -90,8 +91,6 @@ interface TaggedQuery {
 }
 
 const RULE_ID = 'service-query-in-loop';
-const DEEP_REASON =
-  'The database work is reached through project functions deeper than the callee or the short wrapper it calls, which can be incidental bookkeeping or work that runs only on some paths. Review the listed operations before batching.';
 // The message names a few operations; the rest are summarized by the count.
 const MAX_LISTED_OPERATIONS = 4;
 const MAX_LABEL_LENGTH = 60;
@@ -672,7 +671,8 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
     if (!reportLegacyMongoLoop(node, context)) checkMedusaList(node, context);
     return;
   }
-  const { operations, primaryOperations, deep, complete } = reachedOperations(node, loopCall.declaration, context);
+  const reached = reachedOperations(node, loopCall.declaration, context);
+  const { operations, primaryOperations, deep, complete } = reached;
   if (!operations.length) {
     reportLegacyMongoLoop(node, context);
     return;
@@ -684,12 +684,17 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   const reachedVia = deep ? operationPath(operations) : undefined;
   const kind = `${count === 1 ? 'a ' : ''}${operationNoun(families, count)}`;
   const cost = perItemCost(loopCall.owner);
-  const deepReason = deep ? DEEP_REASON : undefined;
+  const { deepReason, payloadAdvice = '' } = reviewServiceOperationPath(
+    node,
+    loopCall.declaration,
+    { deep, count },
+    checker,
+  );
   const coverage = complete ? '' : ' The listed operations may be incomplete.';
   context.report(
     ts.isPropertyAccessExpression(callee) ? callee.name : callee,
     RULE_ID,
-    `\`${label}()\` can run ${kind} while processing an item (${describe(operations)}${reachedVia ? `, reached through ${reachedVia}` : ''}).${coverage} ${cost} Consider a batch variant (${batchAdvice(operations)}) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.`,
+    `\`${label}()\` can run ${kind} while processing an item (${describe(operations)}${reachedVia ? `, reached through ${reachedVia}` : ''}).${coverage}${payloadAdvice} ${cost} Consider a batch variant (${batchAdvice(operations)}) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.`,
     perItemTransactionReason(node, loopCall.owner, primaryOperations, checker) ?? deepReason,
     {
       related: operations.slice(0, MAX_LISTED_OPERATIONS).map((operation) => ({

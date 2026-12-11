@@ -351,6 +351,10 @@ function setupSourceContext(source: SourceFile, ruleId: string): string | undefi
     return 'Runs in operator tooling (scripts, standalone entry points, deployment, migrations or commands) rather than a request path.';
 }
 
+function isPredefinedMigrationSource(file: string): boolean {
+  return predefinedMigrationPattern.test(relativeToProject(file, true));
+}
+
 function perItemQueryContext(ruleId: string, source: SourceFile): string | undefined {
   const file = source.fileName;
   const dynamicText = ruleId === 'pg-dynamic-query-text';
@@ -361,7 +365,7 @@ function perItemQueryContext(ruleId: string, source: SourceFile): string | undef
   if (isTestSource(file)) return subject + ' in a test source rather than a request path. ' + advice;
   if (isSeedSource(file)) return subject + ' in seed or demo-data setup rather than a request path. ' + advice;
   if (benchmarkSourcePattern.test(file)) return subject + ' in a benchmark rather than a request path. ' + advice;
-  if (isToolingSource(source) || (!dynamicText && predefinedMigrationPattern.test(relativeToProject(file, true))))
+  if (isToolingSource(source) || (!dynamicText && isPredefinedMigrationSource(file)))
     return (
       subject +
       ' in operator tooling (scripts, standalone entry points, deployment, migrations or commands) rather than a request path. ' +
@@ -489,6 +493,7 @@ function createTestWriteClassifier(): (file: string, ruleId: string) => string |
 export {
   clientHookContext,
   clientSourcePattern,
+  isPredefinedMigrationSource,
   isToolingSource,
   relativeToProject,
   reviewedReason,
