@@ -1,6 +1,11 @@
 import { ts } from '../engine/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
-import { staticMemberName, staticPropertyName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  staticMemberName,
+  staticPropertyName,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import {
   bindingIdentifiers,
@@ -56,6 +61,49 @@ function isCheapFallback(value: Expression): boolean {
     (ts.isObjectLiteralExpression(fallback) && fallback.properties.length === 0) ||
     (ts.isArrayLiteralExpression(fallback) && fallback.elements.length === 0)
   );
+}
+
+const maxStringProjectionPrefixLength = 256;
+// A positive class of literal delimiters leaves other characters available to distinguish items.
+const delimiterClassLiteral = /^\/\[[<>{}(),:;!?]+\]\/g$/;
+
+function strippedStringReceiver(value: Expression, checker: CheckerAdapter): Expression | undefined {
+  const call = unwrapExpression(value);
+  if (!ts.isCallExpression(call) || call.questionDotToken || call.arguments.length !== 2) return;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken || callee.name.text !== 'replace') return;
+  const [pattern, replacement] = call.arguments;
+  if (
+    !ts.isRegularExpressionLiteral(pattern) ||
+    !delimiterClassLiteral.test(pattern.text) ||
+    !ts.isStringLiteralLike(replacement) ||
+    replacement.text !== ''
+  )
+    return;
+  const source = unwrapExpression(callee.expression);
+  if (!(checker.getTypeAtLocation(source).flags & ts.TypeFlags.String)) return;
+  if (standardInterface(call, checker) === 'String') return source;
+}
+
+function boundedStringPrefixReceiver(call: CallExpression, checker: CheckerAdapter): Expression | undefined {
+  const callee = call.expression;
+  if (
+    !ts.isPropertyAccessExpression(callee) ||
+    callee.questionDotToken ||
+    callee.name.text !== 'slice' ||
+    call.questionDotToken ||
+    call.arguments.length !== 2
+  )
+    return;
+  const start = unwrapExpression(call.arguments[0]);
+  const end = unwrapExpression(call.arguments[1]);
+  if (!ts.isNumericLiteral(start) || Number(start.text) !== 0) return;
+  const limit = ts.isIdentifier(end) ? constInitializer(end, checker) : end;
+  if (!limit || !ts.isNumericLiteral(limit)) return;
+  const length = Number(limit.text);
+  if (!Number.isSafeInteger(length) || length <= 0 || length > maxStringProjectionPrefixLength) return;
+  const source = strippedStringReceiver(callee.expression, checker);
+  if (source && standardInterface(call, checker) === 'String') return source;
 }
 
 // Broader output cases admit fresh records. Stream frames can also contain literal arrays and text.
@@ -157,12 +205,15 @@ function dependsOnIteration(
         resolvesToIteration(origin.expression, depth, false, allowCall, path) ||
         resolvesToIteration(origin.argumentExpression, depth, false, allowCall, path)
       );
-    // Keep direct argument evidence. A varying receiver or a fallback argument can still yield a shared result.
-    if (ts.isCallExpression(origin))
+    if (ts.isCallExpression(origin)) {
+      const source = path === 'value' && boundedStringPrefixReceiver(origin, checker);
+      if (source && resolvesToIteration(source, depth, false, false)) return true;
+      // Keep direct argument evidence. A varying receiver or a fallback argument can still yield a shared result.
       return (
         allowCall &&
         origin.arguments.some((argument) => resolvesToIteration(argument, depth, false, true, 'call-input'))
       );
+    }
     if (allowObjectLiteral && ts.isObjectLiteralExpression(origin)) {
       const names = origin.properties.map((property) => staticPropertyName(property.name));
       if (names.includes(undefined) || new Set(names).size !== names.length) return false;

@@ -1501,6 +1501,29 @@ test('json-stringify-in-loop keeps opaque fallback and receiver-only results rep
   assertStringifyReports(source);
 });
 
+test('json-stringify-in-loop recognizes a bounded prefix of each job title', () => {
+  const source = [
+    'declare const jobs: { title: string; status: string; custom: { replace(pattern: RegExp, value: string): string } }[];',
+    'declare const fixedJobs: { title: "<" }[];',
+    'const maxTitleLength = 80, shared: string = "fixed";',
+    'declare const dynamicPattern: RegExp;',
+    'const cached = (_value: string) => shared;',
+    'const summaries = jobs.map(job => {',
+    '  const title = job.title.replace(/[<>]/g, "").slice(0, maxTitleLength);',
+    '  return `${JSON.stringify(title)} (${job.status})`;',
+    '}).join(", ");',
+    'jobs.map(job => JSON.stringify(job.custom.replace(/[<>]/g, "").slice(0, maxTitleLength))); // report',
+    'jobs.map(job => JSON.stringify((job.custom as unknown as string).replace(/[<>]/g, "").slice(0, maxTitleLength))); // report',
+    'jobs.map(() => JSON.stringify(shared.replace(/[<>]/g, "").slice(0, maxTitleLength))); // report',
+    'fixedJobs.map(job => JSON.stringify(job.title.replace(/[<>]/g, "").slice(0, maxTitleLength))); // report',
+    'jobs.map(job => JSON.stringify(job.title.replace(/[<>]/g, "").slice(0, 0))); // report',
+    'jobs.map(job => JSON.stringify(job.title.replace(/.*/gs, "").slice(0, maxTitleLength))); // report',
+    'jobs.map(job => JSON.stringify(job.title.replace(dynamicPattern, "").slice(0, maxTitleLength))); // report',
+    'jobs.map(job => JSON.stringify(cached(job.title.replace(/[<>]/g, "").slice(0, maxTitleLength)))); // report',
+  ].join('\n');
+  assertStringifyReports(source);
+});
+
 for (const [description, source] of [
   [
     'keeps shared results, destructured fields and overwritten values visible',
