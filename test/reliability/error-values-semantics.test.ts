@@ -767,6 +767,47 @@ test('error-logged-without-stack recognises Node process despite sibling JavaScr
   );
 });
 
+test('a guarded clone with an unresolved stack stays available for review', () => {
+  const source = `import { result } from 'missing-package';
+if (result.error) {
+  const { error } = result;
+  throw { ...error, stack: error.stack };
+}`;
+  const findings = errorFindings(source);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].ruleId, 'throw-non-error');
+  assert.equal(findings[0].line, 4);
+  assert.match(findings[0].contextualReason ?? '', /stack/);
+  assert.match(findings[0].message, /instanceof Error/);
+  assert.doesNotMatch(findings[0].message, /has no stack/);
+  const wrapped = source.replace(
+    'throw { ...error, stack: error.stack };',
+    'throw ({ ...error, stack: error.stack });',
+  );
+  assert.ok(errorFindings(wrapped)[0].contextualReason);
+  const logged = source.replace('const { error }', 'console.info(JSON.stringify(result, null, 2)); const { error }');
+  assert.ok(errorFindings(logged)[0].contextualReason);
+  for (const control of [
+    source.replace('const { error }', 'result.error = {}; const { error }'),
+    source.replace('const { error }', 'replace(result); const { error }'),
+    source.replace('const { error }', 'console.info(result.error = {}); const { error }'),
+    source.replace('const { error }', 'delete result.error.stack; const { error }'),
+    source.replace('if (result.error)', 'if (result.other)'),
+    source.replace('const { error }', 'let { error }'),
+    source.replace('= result;', '= other;'),
+    source.replace('const { error }', 'const result = other; const { error }'),
+    source.replace('throw {', 'error.stack = undefined; throw {'),
+    source.replace('error.stack', 'other.stack'),
+    source.replace('error.stack', 'error.stack, ...extra'),
+    source.replace('error.stack', 'error.stack, stack: undefined'),
+    source.replace("import { result } from 'missing-package';", 'declare const result: {error: {message: string}};'),
+  ]) {
+    const [finding] = errorFindings(control);
+    assert.equal(finding.ruleId, 'throw-non-error', control);
+    assert.equal(finding.contextualReason, undefined, control);
+  }
+});
+
 test('throw-non-error accepts cloned error objects that preserve stack', () => {
   const prefix = 'declare const error: Error;';
   assert.deepEqual(errorRules(`${prefix}\nthrow { ...error, stack: error.stack };`), []);
