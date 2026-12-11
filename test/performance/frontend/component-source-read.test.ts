@@ -42,3 +42,14 @@ test('a link to a folder is rejected before it is opened', (context) => {
   }
   assert.throws(() => readBoundedSource(link, 'Vue'), /not a regular file/);
 });
+
+test('a failed native path lookup falls back to the portable reader', (context) => {
+  const directory = tempDirectory(context, 'loadwise-bounded-fallback-');
+  const filename = path.join(directory, 'page.vue');
+  fs.writeFileSync(filename, '<template>Hello</template>');
+  const lookup = context.mock.method(fs.realpathSync, 'native', () => {
+    throw Object.assign(new Error('Native path resolution is unavailable'), { code: 'ENOSYS' });
+  });
+  assert.equal(readBoundedSource(filename, 'Vue'), '<template>Hello</template>');
+  assert.equal(lookup.mock.callCount(), 1);
+});
