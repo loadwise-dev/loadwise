@@ -70,10 +70,12 @@ test('native and custom radios expose the checked state of each option', () => {
 
   for (const source of [
     '<label><input type="radio" name="period" value="monthly" role="radio">Monthly</label>',
+    '<input type="r&#97;dio" role="radio">',
     '<button type="button" role="radio" aria-checked="false">Monthly</button>',
     '<button type="button" role="button radio">Monthly</button>',
   ])
     assert.deepEqual(htmlFindings(source, missingChecked), [], source);
+  assert.equal(htmlFindings('<button role="radio" aria-checked=" ">Monthly</button>', missingChecked).length, 1);
 
   const jsx = `const options = <div role="radiogroup" aria-label="Billing">
     <button type="button" role="radio">Monthly</button>
@@ -85,6 +87,21 @@ test('native and custom radios expose the checked state of each option', () => {
     jsxFindings(jsx, missingChecked).map(({ line }) => line),
     [2],
   );
+});
+
+test('hidden radios, checkboxes, and switches do not need an exposed checked state', () => {
+  for (const role of ['radio', 'checkbox', 'switch']) {
+    for (const source of [
+      `<button type="button" role="${role}" hidden>Monthly</button>`,
+      `<div hidden><button type="button" role="${role}">Monthly</button></div>`,
+      `<div aria-hidden="true"><div><button type="button" role="${role}">Monthly</button></div></div>`,
+      `<div inert><button type="button" role="${role}">Monthly</button></div>`,
+    ])
+      assert.deepEqual(htmlFindings(source, missingChecked), [], source);
+
+    const visible = `<div aria-hidden="false"><button type="button" role="${role}">Monthly</button></div>`;
+    assert.equal(htmlFindings(visible, missingChecked).length, 1, visible);
+  }
 });
 
 test('anchors with click actions and unusable destinations are reviewed as actions', () => {

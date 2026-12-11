@@ -19,6 +19,7 @@ import {
   indexCompleteDocumentIds,
   invalidIdReference,
   labelledByMaySupplyName,
+  svgAncestorMayHide,
   svgImageMissingName,
 } from './document-reference-rules.js';
 import type { DocumentReferenceContext } from './document-reference-rules.js';
@@ -329,7 +330,7 @@ function hasLabelFromContext(element: MarkupElement, context: RuleContext): bool
     (!context.documentIds ||
       !context.staticMediaDocument ||
       mayKeepControlOutOfReach(element) ||
-      ancestors.some(mayKeepControlOutOfReach))
+      svgAncestorMayHide(ancestors, context.svgVisibility, mayKeepControlOutOfReach))
   )
     return true;
   return labelMayTargetId(id, context);

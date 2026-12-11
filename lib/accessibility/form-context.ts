@@ -17,14 +17,19 @@ function isLabelLike(element: MarkupElement): boolean {
   return element.tagName === 'label' || !element.isIntrinsic;
 }
 
+const thymeleafFragmentAttribute = /^(?:th:|data-th-)(?:insert|replace|include)$/;
+
 // Labels of components count too: a `<Label htmlFor="x">` names the control with that id just as a `<label>` does.
 function formAndLabelTargets(document: MarkupDocument) {
   const formsById = new Map<string, MarkupElement | undefined>();
   const labelledIds = new Set<string>();
   let hasDynamicLabelFor = false;
   let hasOpaqueLabels = false;
+  const mayIncludeThymeleafFragments = document.standaloneHtml && /(?:th:|data-th-)/i.test(document.text);
   for (const element of walkElements(document.roots)) {
     hasOpaqueLabels ||= element.mayContainLabels === true;
+    if (mayIncludeThymeleafFragments)
+      hasOpaqueLabels ||= element.attributes.some(({ name }) => thymeleafFragmentAttribute.test(name));
     if (element.isIntrinsic && element.tagName === 'form') {
       const id = staticAttributeText(element, 'id');
       if (id) formsById.set(id, formsById.has(id) ? undefined : element);

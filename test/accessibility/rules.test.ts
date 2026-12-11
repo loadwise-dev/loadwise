@@ -259,6 +259,47 @@ test('a complete static HTML page can prove a control with an ID has no label', 
   assert.deepEqual(labelFindings('<input id="imported-snippet">'), []);
   assert.deepEqual(labelFindings(page('<script src="field-labels.js"></script><input id="client-field">')), []);
 });
+
+test('complete documents recognize hidden and encoded controls inside SVG and HTML', () => {
+  const page = (body: string) => '<!doctype html><html lang="en"><body>' + body + '</body></html>';
+  const fields = [
+    '<svg display="none"><foreignObject><input id="hidden-svg"></foreignObject></svg>',
+    '<svg><foreignObject><div display="none"><input id="visible-svg"></div></foreignObject></svg>',
+    '<input id="hidden-type" type="hidd&#101;n">',
+    '<input id="visible-type" type="t&#101;xt">',
+  ].join('\n');
+  const findings = checkTemplateFile('settings.html', page(fields));
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === 'a11y-missing-form-label').map(({ line }) => line),
+    [2, 4],
+  );
+});
+
+test('a malformed label can still wrap its control under HTML end-tag rules', () => {
+  const page = (body: string) => '<!doctype html><html lang="en"><body>' + body + '</body></html>';
+  const fields = [
+    '<label>Name<div></label><input id="wrapped"></div></label>',
+    '<label>Name</label><input id="unlabelled">',
+    '<label>Name<span></label><input id="also-unlabelled">',
+  ].join('\n');
+  const findings = checkTemplateFile('settings.html', page(fields));
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === 'a11y-missing-form-label').map(({ line }) => line),
+    [2, 3],
+  );
+});
+
+test('Thymeleaf fragment directives can supply labels for complete documents', () => {
+  const findings = (directive: string) =>
+    checkTemplateFile(
+      'settings.html',
+      `<!doctype html><html lang="en"><body><div ${directive}></div><input id="account"></body></html>`,
+    ).filter(({ ruleId }) => ruleId === 'a11y-missing-form-label');
+  for (const directive of ['th:replace', 'data-th-replace', 'th:insert', 'data-th-insert', 'th:include'])
+    assert.deepEqual(findings(`${directive}="~{labels :: account}"`), [], directive);
+  assert.equal(findings('data-fragment="labels :: account"').length, 1);
+});
+
 test('html-missing-lang flags a missing or empty lang', () => {
   assertFlags('a11y-html-missing-lang', ['<html><body /></html>', '<html lang="" />']);
   assertSilent(['<html lang="en" />', '<html lang={locale} />', '<html {...props} />', '<Html />']);

@@ -3,6 +3,7 @@
 import { validAttributeNames } from './aria-tables.js';
 import { conditionalDirectiveNames, serverTemplateMarker } from './markup.js';
 import type { MarkupAttributeValue } from './markup.js';
+import { decodeCharacterReferences } from './template-binding-scope.js';
 
 export type TemplateDialect = 'html' | 'vue' | 'svelte' | 'angular';
 
@@ -66,7 +67,11 @@ function plainAttribute(
   isBraced: boolean,
 ): NormalizedAttribute {
   if (isBraced || (rawValue !== undefined && hasInterpolation(dialect, rawValue))) return dynamicAttribute(name);
-  return { kind: 'attribute', name, value: { kind: 'static', text: rawValue ?? '' } };
+  const source = rawValue ?? '';
+  // The browser decodes references before comparing an HTML input type with its native keywords.
+  const text =
+    dialect === 'html' && name === 'type' && source.includes('&') ? decodeCharacterReferences(source) : source;
+  return { kind: 'attribute', name, value: { kind: 'static', text } };
 }
 
 // The few directives the rules read: what fills the element at runtime, and whether it renders at all.
