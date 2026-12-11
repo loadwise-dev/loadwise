@@ -101,8 +101,12 @@ async function collectUnits(
   timings: UnitTiming[];
   schedule: string;
   allReposScheduled: boolean;
+  failedChecks: boolean;
 }> {
-  const loadwiseDir = path.resolve(options.loadwise ?? packageRoot);
+  const requestedLoadwiseDir = path.resolve(options.loadwise ?? packageRoot);
+  const loadwiseDir = fs.existsSync(requestedLoadwiseDir)
+    ? fs.realpathSync(requestedLoadwiseDir)
+    : requestedLoadwiseDir;
   const corpusDir = path.resolve(options.corpus ?? path.join(loadwiseDir, '..', 'loadwise-corpus'));
   const concurrency = Math.max(1, Number(options.concurrency) || Math.min(4, os.cpus().length || 2));
   const schedule = `concurrency ${concurrency}, heavy ${heavyConcurrency ?? 'after the others'}`;
@@ -212,7 +216,14 @@ async function collectUnits(
     }
     units.push({ ...unit, resolveFile, unparsedFiles, standaloneOnly: scan.standaloneOnly });
   }
-  return { units, skipped, timings, schedule, allReposScheduled: eligible.length === repos.length };
+  return {
+    units,
+    skipped,
+    timings,
+    schedule,
+    allReposScheduled: eligible.length === repos.length,
+    failedChecks: units.length < outputs.length,
+  };
 }
 
 function formatRuleTable(rules: StatsByRule): string {
@@ -375,7 +386,7 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const repos = selectedRepos.filter((repo) => !targets || targets.repos.has(repo.name));
   const pillars = targets ? [...targets.pillars] : Object.keys(PILLARS);
-  const { units, skipped, timings, schedule, allReposScheduled } = await collectUnits(
+  const { units, skipped, timings, schedule, allReposScheduled, failedChecks } = await collectUnits(
     options,
     repos,
     pillars,
@@ -485,8 +496,11 @@ async function main(argv: readonly string[]): Promise<number> {
       : undefined;
   const slowdowns = findSlowdowns(comparableTimings, baseline.timings, schedule);
   const belowFloor = findBelowFloor(current.rules, readFloorExceptions());
+  const incompleteRun = !options.from && !options['allow-partial'] && failedChecks;
   const exitCode =
-    regressions.length > 0 || belowFloor.length > 0 || precisionFailed || unscoredRules.length > 0 ? 1 : 0;
+    regressions.length > 0 || belowFloor.length > 0 || precisionFailed || unscoredRules.length > 0 || incompleteRun
+      ? 1
+      : 0;
 
   if (options.json) {
     console.log(
