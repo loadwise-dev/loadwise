@@ -110,6 +110,8 @@ async function collectUnits(
   const units: ScanUnit[] = [];
   const skipped: string[] = [];
   const eligible: CorpusRepo[] = [];
+  const repositoryPaths = new Map<string, string>();
+  const repoPath = (name: string) => repositoryPaths.get(name) ?? path.join(corpusDir, name);
   for (const repo of repos) {
     const repoDir = path.join(corpusDir, repo.name);
     const head = options.from ? repo.commit : gitHead(repoDir);
@@ -117,6 +119,7 @@ async function collectUnits(
       skipped.push(`${repo.name}: HEAD ${head ?? 'unavailable'} differs from pin ${repo.commit}`);
       continue;
     }
+    if (!options.from) repositoryPaths.set(repo.name, fs.realpathSync(repoDir));
     eligible.push(repo);
   }
   const outputs: UnitOutput[] = [];
@@ -134,7 +137,7 @@ async function collectUnits(
     const runPillar = (name: string, pillar: string) =>
       runLoadwisePillarAsync({
         loadwiseDir,
-        repoDir: path.join(corpusDir, name),
+        repoDir: repoPath(name),
         repoName: name,
         pillar,
         saveReportsDir,
@@ -160,7 +163,7 @@ async function collectUnits(
           () =>
             runLoadwiseCombinedAsync({
               loadwiseDir,
-              repoDir: path.join(corpusDir, name),
+              repoDir: repoPath(name),
               repoName: name,
               saveReportsDir,
               pillars,
@@ -179,18 +182,18 @@ async function collectUnits(
       continue;
     }
     const unit: ScanUnit = { repo: name, pillar, findings: scan.findings };
-    if (!scan.unparsedFiles) {
-      units.push(unit);
-      continue;
-    }
     const paths = {
       repo: name,
       pillar,
       workingDir: scan.savedPaths?.workingDir ?? loadwiseDir,
-      repoDir: scan.savedPaths?.repoDir ?? path.join(corpusDir, name),
+      repoDir: scan.savedPaths?.repoDir ?? repoPath(name),
       legacyReplay: Boolean(options.from && !scan.savedPaths),
     };
     const resolveFile = (file: string) => resolveUnitFile(file, paths);
+    if (!scan.unparsedFiles) {
+      units.push(options.from && !scan.savedPaths ? unit : { ...unit, resolveFile });
+      continue;
+    }
     const unparsed = scan.unparsedFiles.map(resolveFile);
     if (!unparsed.every((file) => file !== undefined)) {
       skipped.push(`${name}.${pillar}: incomplete scan (cannot identify every skipped file in the repository)`);

@@ -110,22 +110,33 @@ function readReportPaths(paths: Partial<ReportPaths> | undefined): ReportPaths |
   if (flavor.isAbsolute(workingDir) && flavor.isAbsolute(repoDir)) return { workingDir, repoDir };
 }
 
+type CorpusReport = Record<
+  string,
+  { findings?: ScoredFinding[]; skippedFiles?: unknown; scannedFiles?: unknown } | undefined
+> & {
+  _coverage?: Record<string, { status?: unknown; exitCode?: unknown } | undefined>;
+  _corpusIncompleteReason?: unknown;
+  _corpusPaths?: Partial<ReportPaths>;
+};
+
 export function parseScan(
   text: string,
   pillar: string,
   status: number | null = 0,
   combined = false,
 ): ParsedScan | null {
-  const scan: Record<
-    string,
-    { findings?: ScoredFinding[]; skippedFiles?: unknown; scannedFiles?: unknown } | undefined
-  > | null = text.trim() ? JSON.parse(text) : null;
-  const report: {
-    _coverage?: Record<string, { status?: unknown; exitCode?: unknown } | undefined>;
-    _corpusIncompleteReason?: unknown;
-    _corpusPaths?: Partial<ReportPaths>;
-  } | null = scan;
-  const section = scan?.[PILLARS[pillar]];
+  const report: CorpusReport | null = text.trim() ? JSON.parse(text) : null;
+  return parsePillar(report, pillar, status, combined);
+}
+
+function parsePillar(
+  report: CorpusReport | null,
+  pillar: string,
+  status: number | null,
+  combined: boolean,
+): ParsedScan | null {
+  const savedPaths = readReportPaths(report?._corpusPaths);
+  const section = report?.[PILLARS[pillar]];
   if (!Array.isArray(section?.findings)) return null;
   const skipped = section.skippedFiles;
   const skippedFiles = Array.isArray(skipped) ? skipped.length : typeof skipped === 'number' ? skipped : 0;
@@ -155,7 +166,6 @@ export function parseScan(
     (!exitReason || (skippedFilesCoverage && exitReason === skippedFilesExitReason)) &&
     (!savedExitReason || (skippedFilesCoverage && savedExitReason === skippedFilesExitReason));
   if (recoverable) {
-    const savedPaths = readReportPaths(report?._corpusPaths);
     return {
       findings: section.findings,
       skippedFiles,
@@ -172,13 +182,19 @@ export function parseScan(
     (savedExitReason !== skippedFilesExitReason ? savedExitReason : undefined) ??
     fileNote ??
     (coverage ? 'incomplete scan (coverage marked incomplete)' : (exitReason ?? savedExitReason));
-  return { findings: section.findings, skippedFiles, incompleteReason };
+  return {
+    findings: section.findings,
+    skippedFiles,
+    incompleteReason,
+    ...(!incompleteReason && savedPaths && { savedPaths }),
+  };
 }
 
 export function parseCombinedScan(text: string, status: number | null = 0): Record<string, ParsedScan | null> {
+  const report: CorpusReport | null = text.trim() ? JSON.parse(text) : null;
   const results: Record<string, ParsedScan | null> = {};
   for (const pillar of Object.keys(PILLARS)) {
-    results[pillar] = parseScan(text, pillar, status, true);
+    results[pillar] = parsePillar(report, pillar, status, true);
   }
   return results;
 }
@@ -207,21 +223,17 @@ export function writeSavedReports(
   if (!rawJson.trim()) return;
   const parsed: Record<string, unknown> = JSON.parse(rawJson);
   const coverage = parsed._coverage;
-  const exitReason = incompleteExitReason(status, onlyPillar === undefined);
+  const exitReason =
+    typeof parsed._corpusIncompleteReason === 'string'
+      ? parsed._corpusIncompleteReason
+      : incompleteExitReason(status, onlyPillar === undefined);
   for (const pillar of selected) {
     const key = PILLARS[pillar];
     const section = parsed[key];
     if (section === undefined) continue;
     const payload: Record<string, unknown> = { [key]: section };
     if (exitReason) payload._corpusIncompleteReason = exitReason;
-    if (
-      (pillar === 'maint' || pillar === 'rel') &&
-      paths &&
-      section &&
-      typeof section === 'object' &&
-      'skippedFiles' in section
-    )
-      payload._corpusPaths = paths;
+    if (paths) payload._corpusPaths = paths;
     if (coverage && typeof coverage === 'object' && key in coverage) {
       payload._coverage = { [key]: Object.getOwnPropertyDescriptor(coverage, key)?.value };
     }
@@ -242,6 +254,31 @@ export interface RunLoadwiseOptions {
   maxOutputBytes?: number;
 }
 
+async function captureCorpusCheck(
+  loadwiseDir: string,
+  repoDir: string,
+  pillars: readonly string[],
+  label: string,
+  maxOutputBytes: number,
+) {
+  const cliPath = path.join(loadwiseDir, 'dist', 'bin', 'loadwise.js');
+  try {
+    return await spawnCaptured(
+      process.execPath,
+      [cliPath, 'check', repoDir, '--only', pillars.join(','), '--json', '--include-contextual'],
+      loadwiseDir,
+      label,
+      maxOutputBytes,
+    );
+  } catch (error) {
+    // Preserve a failed unit and let the other scheduled repositories finish.
+    const failed = Object.fromEntries(pillars.map((pillar) => [PILLARS[pillar], { findings: [] }]));
+    const reason = error instanceof Error ? error.message : String(error);
+    const stdout = JSON.stringify({ ...failed, _corpusIncompleteReason: reason });
+    return { stdout, status: 0 };
+  }
+}
+
 export async function runLoadwiseCombinedAsync({
   loadwiseDir,
   repoDir,
@@ -250,16 +287,9 @@ export async function runLoadwiseCombinedAsync({
   maxOutputBytes = MAX_OUTPUT_BYTES * 5,
   pillars = Object.keys(PILLARS),
 }: RunLoadwiseOptions & { pillars?: readonly string[] }): Promise<{ outputs: UnitOutput[]; timing: UnitTiming }> {
-  const cliPath = path.join(loadwiseDir, 'dist', 'bin', 'loadwise.js');
   const label = `loadwise check on ${repoDir}`;
   const started = performance.now();
-  const { stdout, status } = await spawnCaptured(
-    process.execPath,
-    [cliPath, 'check', repoDir, '--only', pillars.join(','), '--json', '--include-contextual'],
-    loadwiseDir,
-    label,
-    maxOutputBytes,
-  );
+  const { stdout, status } = await captureCorpusCheck(loadwiseDir, repoDir, pillars, label, maxOutputBytes);
   const ms = Math.round(performance.now() - started);
   if (saveReportsDir)
     writeSavedReports(saveReportsDir, repoName, stdout, {
@@ -284,16 +314,9 @@ export async function runLoadwisePillarAsync({
   saveReportsDir,
   maxOutputBytes = MAX_OUTPUT_BYTES,
 }: RunLoadwiseOptions & { pillar: string }): Promise<{ output: UnitOutput; timing: UnitTiming }> {
-  const cliPath = path.join(loadwiseDir, 'dist', 'bin', 'loadwise.js');
   const label = `loadwise ${pillar} on ${repoDir}`;
   const started = performance.now();
-  const { stdout, status } = await spawnCaptured(
-    process.execPath,
-    [cliPath, 'check', repoDir, '--only', pillar, '--json', '--include-contextual'],
-    loadwiseDir,
-    label,
-    maxOutputBytes,
-  );
+  const { stdout, status } = await captureCorpusCheck(loadwiseDir, repoDir, [pillar], label, maxOutputBytes);
   const ms = Math.round(performance.now() - started);
   if (saveReportsDir)
     writeSavedReports(saveReportsDir, repoName, stdout, {

@@ -605,6 +605,31 @@ test('a known parse skip does not make an interrupted scan scoreable', () => {
   assert.equal(parseCombinedScan(JSON.stringify(report), 2).rel?.unparsedFiles, undefined);
 });
 
+test('a failed corpus child preserves evidence and does not reject the pool', async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-failed-corpus-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cli = path.join(root, 'dist', 'bin', 'loadwise.js');
+  const reports = path.join(root, 'reports');
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, 'process.stderr.write("fixture scan failed"); process.exitCode = 2;');
+  const { outputs, timing } = await runLoadwiseCombinedAsync({
+    loadwiseDir: root,
+    repoDir: root,
+    repoName: 'example',
+    pillars: ['perf', 'rel'],
+    saveReportsDir: reports,
+  });
+  assert.equal(timing.pillar, 'combined');
+  assert.deepEqual(
+    outputs.map(({ pillar }) => pillar),
+    ['perf', 'rel'],
+  );
+  for (const { pillar, scan } of outputs) {
+    assert.match(scan?.incompleteReason ?? '', /fixture scan failed/);
+    assert.deepEqual(readFromDirectory(reports, 'example', pillar), scan);
+  }
+});
+
 test('a maintainability inventory with only unparsed inputs provides no scoring evidence', () => {
   const report = {
     maintainability: {
@@ -652,6 +677,26 @@ test('per-pillar corpus scans preserve file-local parser coverage when replayed'
     ...output.scan,
     savedPaths: { workingDir: root, repoDir: path.join(root, 'repo') },
   });
+});
+
+test('saved complete scans score labels from custom corpus roots', async (context) => {
+  const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-complete-reports-'));
+  context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
+  const repo = 'cal.com';
+  const labels: Label[] = JSON.parse(fs.readFileSync(packagePath(`bench/corpus/labels/${repo}.json`), 'utf8'));
+  const measured = labels.find(({ pillar, verdict }) => pillar === 'perf' && verdict === 'tp');
+  assert.ok(measured);
+  const workingDir = 'Z:/original/loadwise';
+  const repoDir = 'Z:/original/custom-checkouts/cal.com';
+  const finding = { ...measured, file: '../custom-checkouts/cal.com/' + measured.file };
+  writeSavedReports(reports, repo, JSON.stringify({ performance: { findings: [finding] } }), {
+    onlyPillar: 'perf',
+    paths: { workingDir, repoDir },
+  });
+  const output = context.mock.method(console, 'log', () => {});
+  await main(['--from', reports, '--repos', repo, '--json']);
+  const result = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
+  assert.equal(result.rules[`perf/${measured.ruleId}`].tp, 1);
 });
 
 test('saved standalone reliability coverage survives changes to custom roots', async (context) => {
