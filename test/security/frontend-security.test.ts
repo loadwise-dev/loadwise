@@ -542,7 +542,7 @@ test('postmessage-missing-origin-check: growing log state and layout with anothe
   }
 });
 
-test('postmessage-missing-origin-check: a registered development-only route keeps a contextual warning', () => {
+test('postmessage-missing-origin-check: route loaders do not prove exclusive component use', () => {
   const rule = 'postmessage-missing-origin-check';
   const fileName = 'app/routes/dev-tools.tsx';
   const listener = [
@@ -575,11 +575,8 @@ test('postmessage-missing-origin-check: a registered development-only route keep
   const component = "import { useEffect, useState } from 'react';\n" + listener;
   const assess = (gate: string, config: Record<string, string> = files, body = component) =>
     findingsOf(rule, gate + '\n' + body, config, fileName);
-  const findings = assess(loader);
-  assert.equal(findings.length, 1);
-  assert.match(findings[0].contextualReason ?? '', /loader rejects non-development requests/);
-
   const alwaysDefault = [
+    assess(loader),
     assess(''),
     assess(loader.replace('throw new Error', 'return new Error')),
     assess('const process = { env: { NODE_ENV: "development" } };\n' + loader),
@@ -594,6 +591,12 @@ test('postmessage-missing-origin-check: a registered development-only route keep
       ...files,
       'app/preview.tsx': "import Page from './routes/dev-tools.js'; export const Preview = Page;",
     }),
+    ...[
+      "export const Preview = () => import('./routes/dev-tools.js');",
+      "export const Preview = () => import /* preview */ ('./routes/dev-tools.js');",
+      "import Preview = require('./routes/dev-tools.js'); export { Preview };",
+      "export const previews = import.meta.glob('./routes/*.tsx');",
+    ].map((preview) => assess(loader, { ...files, 'app/preview.tsx': preview })),
     assess(loader, files, component + '\nexport const Preview = DiagnosticPage;'),
   ];
   for (const control of alwaysDefault) {
