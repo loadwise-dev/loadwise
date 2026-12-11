@@ -157,12 +157,11 @@ function dependsOnIteration(
         resolvesToIteration(origin.expression, depth, false, allowCall, path) ||
         resolvesToIteration(origin.argumentExpression, depth, false, allowCall, path)
       );
-    // Preserve the existing call heuristic without treating an argument fallback as proof of a varying result.
+    // Keep direct argument evidence. A varying receiver or a fallback argument can still yield a shared result.
     if (ts.isCallExpression(origin))
       return (
         allowCall &&
-        (resolvesToIteration(origin.expression, depth, false, true, 'call-input') ||
-          origin.arguments.some((argument) => resolvesToIteration(argument, depth, false, true, 'call-input')))
+        origin.arguments.some((argument) => resolvesToIteration(argument, depth, false, true, 'call-input'))
       );
     if (allowObjectLiteral && ts.isObjectLiteralExpression(origin)) {
       const names = origin.properties.map((property) => staticPropertyName(property.name));
