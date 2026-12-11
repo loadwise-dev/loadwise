@@ -187,14 +187,20 @@ function createProjectRelativizer() {
     }
     return roots.get(directory);
   }
-  return (file: string): string => {
+  return (file: string, fromWorkingDirectoryWhenMarkerless = false): string => {
     const cached = relatives.get(file);
-    if (cached !== undefined) return cached;
+    if (!fromWorkingDirectoryWhenMarkerless && cached !== undefined) return cached;
     const absolute = path.resolve(file);
     const root = projectRoot(path.dirname(absolute));
-    const result = root ? path.relative(root, absolute) : path.basename(absolute);
-    relatives.set(file, result);
-    return result;
+    if (root || !fromWorkingDirectoryWhenMarkerless) {
+      const result = cached ?? (root ? path.relative(root, absolute) : path.basename(absolute));
+      relatives.set(file, result);
+      return result;
+    }
+    const relative = path.relative(process.cwd(), absolute);
+    if (path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`))
+      return path.basename(absolute);
+    return relative;
   };
 }
 
@@ -355,7 +361,7 @@ function perItemQueryContext(ruleId: string, source: SourceFile): string | undef
   if (isTestSource(file)) return subject + ' in a test source rather than a request path. ' + advice;
   if (isSeedSource(file)) return subject + ' in seed or demo-data setup rather than a request path. ' + advice;
   if (benchmarkSourcePattern.test(file)) return subject + ' in a benchmark rather than a request path. ' + advice;
-  if (isToolingSource(source) || (!dynamicText && predefinedMigrationPattern.test(relativeToProject(file))))
+  if (isToolingSource(source) || (!dynamicText && predefinedMigrationPattern.test(relativeToProject(file, true))))
     return (
       subject +
       ' in operator tooling (scripts, standalone entry points, deployment, migrations or commands) rather than a request path. ' +
