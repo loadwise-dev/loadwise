@@ -508,6 +508,19 @@ test('transparent wrappers follow immutable named credential callbacks by bindin
     '  const local = async (req) => { const service = new AuthenticationService(); await service.logout(req.body.session); };',
     "  app.post('/shadowed', wrap(local));",
     '}',
+    'const typedWrapper: typeof wrap = (_handler) => (_req, _res, _next) => Promise.resolve();',
+    'const errorWrapper = (handler) => (error, req, res, next) => Promise.resolve(handler(error, req, res)).catch(next);',
+    'const generator = function* (req) { const service = new AuthenticationService(); yield service.logout(req.cookies.session); };',
+    'const alias = local;',
+    'const aliasFactory = wrap;',
+    'const explicitThis = async function (this: void, req) { const service = new AuthenticationService(); await service.logout(req.cookies.session); };',
+    "app.post('/typed-wrapper', typedWrapper(local));",
+    "app.post('/generator', wrap(generator));",
+    "app.post('/error-wrapper', errorWrapper(local));",
+    "app.post('/alias', aliasFactory(alias));",
+    "app.post('/explicit-this', wrap(explicitThis));",
+    'const defaultArgWrapper = (handler) => (req, res, next, extra = undefined) => Promise.resolve(handler(req, res, next)).catch(next);',
+    "app.post('/default-argument-wrapper', defaultArgWrapper(local));",
   ].join('\n');
   const handlers = [
     'export const callback = async (req) => {',
@@ -521,7 +534,7 @@ test('transparent wrappers follow immutable named credential callbacks by bindin
     );
     assert.deepEqual(
       found.map(({ line }) => line),
-      [9, 10],
+      [9, 10, 26, 27, 29],
     );
     assert.ok(found.every(({ contextualReason }) => contextualReason));
   };
