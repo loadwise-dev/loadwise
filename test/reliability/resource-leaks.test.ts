@@ -160,7 +160,7 @@ test('package-owned database checkouts are released or handed off on each path',
     ['MysqlPool', 'getConnection'],
   ]) {
     const specimen = (body: string) =>
-      `${header}async function run(pool: ${pool}, skip: boolean) { const connection = await pool.${acquire}(); ${body} }`;
+      `${header}async function run(pool: ${pool}, skip: boolean, audit: () => Promise<void>) { const connection = await pool.${acquire}(); ${body} }`;
     for (const leaking of [
       "await connection.query('SELECT 1');",
       'if (skip) return; connection.release();',
@@ -168,6 +168,23 @@ test('package-owned database checkouts are released or handed off on each path',
       "if (skip) return; try { await connection.query('SELECT 1'); } finally { connection.release(); }",
       "if (skip) { if (Math.random() > 0.5) connection.release(); return; } try { await connection.query('SELECT 1'); } finally { connection.release(); }",
       "await connection.query('SELECT 1'); connection.release();",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { skip && connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { skip || connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { skip ?? connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { skip ? connection.release() : undefined; }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) return; connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) throw new Error('aborted'); connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) return connection.release((() => { throw new Error('aborted'); })()); connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) return Math.random() > 0.5 ? connection.release() : undefined; connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { await audit(); connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { const audited = await audit(); connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { try { const audited = await audit(); connection.release(); } catch {} }",
+      "try { await connection.query('SELECT 1'); } finally { for (const value of []) { connection.release(); } }",
+      "try { await connection.query('SELECT 1'); } finally { while (false) connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { for (; false;) connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) return; connection && connection.release(); }",
+      'connection && (await audit());',
     ]) {
       const source = specimen(leaking);
       const expectedColumn = source.split('\n')[2].indexOf('connection =') + 1;
@@ -179,7 +196,25 @@ test('package-owned database checkouts are released or handed off on each path',
     }
     for (const safe of [
       "try { if (skip) return; await connection.query('SELECT 1'); } finally { connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) connection.release(); else connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (connection) connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { connection && connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { skip ? connection.release() : connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) { connection.release(); return; } connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) { connection.release(undefined); return; } connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (skip) return connection.release(); connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { if (false) return; connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { await Promise.resolve(1); connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { const audited = await Promise.resolve(1); connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { const audited = await 1; connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { try { const audited = await audit(); } catch {} connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { for (const value of [1]) connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { do { connection.release(); } while (false); }",
+      "try { await connection.query('SELECT 1'); } finally { for (const value of []) {} connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { try { await audit(); } catch {} connection.release(); }",
+      "try { await connection.query('SELECT 1'); } finally { connection.release(); await audit(); }",
       'return connection;',
+      'return connection || undefined;',
       'connection.release();',
       "if (skip) { connection.release(); return; } try { await connection.query('SELECT 1'); } finally { connection.release(); }",
       "try { if (skip) throw new Error('retry'); } catch {} connection.release();",
@@ -645,4 +680,108 @@ test('interval-not-cleared stays active for type-only framework imports', () => 
   }
   assert.deepEqual(ruleIds(runtimeLifecycle), []);
   assert.deepEqual(ruleIds(emptyImport), []);
+});
+
+function checkPoolCleanupPaths({
+  safe,
+  leaking,
+  placement = 'direct',
+}: {
+  safe: readonly string[];
+  leaking: readonly string[];
+  placement?: 'direct' | 'acquire-in-finally' | 'cleanup-in-finally';
+}): void {
+  const specimen = (body: string) =>
+    lines(
+      "import type { Pool } from 'pg';",
+      'async function run(pool: Pool, skip: boolean, other: boolean, audit: () => Promise<void>, maybeAudit: () => Promise<void> | void) {',
+      placement === 'acquire-in-finally' ? '' : 'const connection = await pool.connect();',
+      placement === 'direct' ? body : 'try {} finally { ' + body + ' }',
+      '}',
+    );
+  for (const body of safe) assert.deepEqual(ruleIds(specimen(body)), [], body);
+  for (const body of leaking) assert.deepEqual(ruleIds(specimen(body)), ['db-pool-client-not-released'], body);
+}
+
+test('finally checks for interruptions only after a pool checkout is acquired', () => {
+  checkPoolCleanupPaths({
+    placement: 'acquire-in-finally',
+    safe: [
+      'var connection = await pool.connect(); connection.release();',
+      'await audit(); var connection = await pool.connect(); connection.release();',
+    ],
+    leaking: [
+      'var connection = await pool.connect(); await audit(); connection.release();',
+      'var connection = await pool.connect(); const audited = await audit(); connection.release();',
+    ],
+  });
+});
+
+test('finally recognizes adjacent complementary releases for a stable parameter', () => {
+  checkPoolCleanupPaths({
+    placement: 'cleanup-in-finally',
+    safe: [
+      'if (skip) connection.release(); if (!skip) connection.release();',
+      'if (!skip) { connection.release(); } if ((skip)) { connection.release(); }',
+    ],
+    leaking: [
+      'if (skip) connection.release();',
+      'if (skip) connection.release(); if (!other) connection.release();',
+      'if (skip) connection.release(); skip = true; if (!skip) connection.release();',
+      'if (skip) { await audit(); connection.release(); } if (!skip) connection.release();',
+      'if (skip) connection.release((() => { throw new Error("aborted"); })()); if (!skip) connection.release();',
+    ],
+  });
+});
+
+test('finally recognizes parenthesized returning releases with no bypass', () => {
+  const inReturn = (release: string) => `try {} finally { if (skip) return ${release}; connection.release(); }`;
+  checkPoolCleanupPaths({
+    safe: ['connection.release()', '(connection.release())', '(await (connection.release()))'].map(inReturn),
+    leaking: ['(connection.release?.())', '(connection.release((() => { throw new Error("aborted"); })()))'].map(
+      inReturn,
+    ),
+  });
+});
+
+test('finally tracks releases and abrupt exits through bounded nested statements', () => {
+  checkPoolCleanupPaths({
+    placement: 'cleanup-in-finally',
+    safe: [
+      'try { await audit(); connection.release(); } catch { connection.release(); }',
+      'if (skip) { { connection.release(); } return; } connection.release();',
+      'try { return; } finally { connection.release(); }',
+    ],
+    leaking: [
+      'try { return; } finally {} connection.release();',
+      'try { if (skip) return; await audit(); connection.release(); } catch { connection.release(); }',
+      'try { await audit(); connection.release(); } catch { if (skip) connection.release(); }',
+      'if (skip) { { if (Math.random()) connection.release(); } return; } connection.release();',
+      'if (skip) { { connection.release((() => { throw new Error("aborted"); })()); } return; } connection.release();',
+      'try { await audit(); connection.release(); } catch { connection.release?.(); }',
+    ],
+  });
+});
+
+test('finally distinguishes safe numbers from potentially rejecting awaits', () => {
+  const beforeRelease = (body: string) => `try {} finally { ${body} connection.release(); }`;
+  checkPoolCleanupPaths({
+    safe: ['await Promise.resolve(-1);', 'if (await Promise.resolve(-1)) {}'].map(beforeRelease),
+    leaking: ['if (await audit()) {}', 'const result = await maybeAudit();'].map(beforeRelease),
+  });
+});
+
+test('an owned checkout makes direct truthiness and early falsy guards harmless', () => {
+  checkPoolCleanupPaths({
+    safe: [
+      'connection && connection.release();',
+      'try {} finally { if (!connection) return; connection.release(); }',
+      'try {} finally { if (skip) return connection.release(true); connection.release(); }',
+    ],
+    leaking: [
+      'connection && await audit(); connection.release();',
+      'try {} finally { if (!skip) return; connection.release(); }',
+      'try {} finally { if (skip) return connection.release((() => { throw new Error("aborted"); })()); connection.release(); }',
+    ],
+  });
 });
