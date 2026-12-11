@@ -1,7 +1,13 @@
 import { ts } from '../performance/engine/compiler.js';
 import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
-import { staticMemberName, staticPropertyName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
-import type { Expression, ObjectLiteralElementLike, ObjectLiteralExpression } from 'typescript';
+import {
+  isUnshadowedGlobal,
+  outermostExpression,
+  staticMemberName,
+  staticPropertyName,
+  unwrapExpression,
+} from '../shared/analysis/ast-semantics.js';
+import type { Expression, ObjectLiteralElementLike, ObjectLiteralExpression, Statement } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
 
 // `{ ...error, stack: error.stack }` keeps the trace only when the final `stack` reads, in place,
@@ -47,6 +53,41 @@ function declaresStack(source: Expression, checker: CheckerAdapter | undefined):
   return !checker || checker.getPropertyOfType(checker.getTypeAtLocation(source), 'stack') !== undefined;
 }
 
+// Only cross diagnostic statements with literal or serialized arguments. Passing
+// the guarded object to an arbitrary helper could replace the error before the copy.
+function diagnostic(statement: Statement, checker: CheckerAdapter): boolean {
+  if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false;
+  const call = statement.expression;
+  const method = call.expression;
+  if (
+    !ts.isPropertyAccessExpression(method) ||
+    !isPlainReference(method.expression) ||
+    !/^(?:log|info|warn|error|debug|trace)$/.test(method.name.text)
+  )
+    return false;
+  const owner = method.expression;
+  const name = ts.isIdentifier(owner) ? owner.text : ts.isPropertyAccessExpression(owner) ? owner.name.text : '';
+  if (!/^(?:console|_?logger|_?log)$/i.test(name)) return false;
+  return call.arguments.every((arg) => {
+    if (ts.isStringLiteralLike(arg)) return true;
+    if (
+      !ts.isCallExpression(arg) ||
+      !ts.isPropertyAccessExpression(arg.expression) ||
+      arg.expression.name.text !== 'stringify' ||
+      !isUnshadowedGlobal(arg.expression.expression, 'JSON', checker)
+    )
+      return false;
+    const [value, replacer, indent] = arg.arguments;
+    return (
+      !!value &&
+      isPlainReference(value) &&
+      (!replacer || replacer.kind === ts.SyntaxKind.NullKeyword) &&
+      (!indent || ts.isNumericLiteral(indent)) &&
+      arg.arguments.length <= 3
+    );
+  });
+}
+
 // A missing dependency can leave a guarded result.error typed as any. The copy is
 // visible, but neither the existence of the original stack nor its loss is proven.
 function copiesUnresolvedError(node: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
@@ -78,6 +119,7 @@ function copiesUnresolvedError(node: ObjectLiteralExpression, checker: CheckerAd
   const declaration = binding.parent.parent;
   if (
     !ts.isVariableDeclaration(declaration) ||
+    !ts.isVariableDeclarationList(declaration.parent) ||
     !isConstDeclaration(declaration) ||
     declaration.type ||
     !declaration.initializer ||
@@ -85,13 +127,21 @@ function copiesUnresolvedError(node: ObjectLiteralExpression, checker: CheckerAd
   )
     return false;
   const block = declaration.parent.parent.parent;
+  const thrown = outermostExpression(node).parent;
   if (
     !ts.isBlock(block) ||
     !ts.isIfStatement(block.parent) ||
     block.parent.thenStatement !== block ||
-    !ts.isThrowStatement(node.parent) ||
-    node.parent.parent !== block ||
-    block.statements[block.statements.indexOf(node.parent) - 1] !== declaration.parent.parent
+    !ts.isThrowStatement(thrown) ||
+    thrown.parent !== block ||
+    declaration.parent.declarations.length !== 1 ||
+    binding.parent.elements.length !== 1
+  )
+    return false;
+  const index = block.statements.indexOf(thrown);
+  if (
+    block.statements[index - 1] !== declaration.parent.parent ||
+    !block.statements.slice(0, index - 1).every((statement) => diagnostic(statement, checker))
   )
     return false;
   const guard = block.parent.expression;
