@@ -6,6 +6,7 @@ import { relativeToProject, reviewedReason, reviewMarkers } from '../performance
 import type { Finding, ProgramAdapter } from '../shared/types.js';
 import { jsxDocument } from './jsx-elements.js';
 import { inlineAngularTemplates } from './angular-inline.js';
+import { frameSpreadFindings } from './frame-spread-analysis.js';
 import { contextualizeFrameViewports } from './frame-viewport.js';
 import { checkMarkup } from './rules.js';
 
@@ -25,7 +26,10 @@ function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile): Finding[]
     ...(hasAngularComponent ? inlineAngularTemplates(sourceFile, file, program.getTypeChecker()) : []),
   ];
   const findings = documents.flatMap((document) => checkMarkup(document));
-  if (hasJsx) contextualizeFrameViewports(findings, sourceFile, program);
+  if (hasJsx) {
+    contextualizeFrameViewports(findings, sourceFile, program);
+    findings.push(...frameSpreadFindings(program, sourceFile));
+  }
   const hasReviewComments = reviewMarkers.some((marker) => sourceFile.text.includes(marker));
   return findings.map((finding) => {
     const reason = hasReviewComments ? reviewedReason(sourceFile, (finding.line ?? 1) - 1, finding.ruleId) : undefined;
