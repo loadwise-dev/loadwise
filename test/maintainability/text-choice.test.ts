@@ -34,3 +34,41 @@ test('operations, other decisions, dynamic attributes and other components keep 
   ])
     assert.equal(finding(source).contextualReason, undefined);
 });
+
+test('a memoized table of permission-gated static routes is contextual', () => {
+  const source = `
+    import { useMemo as memo } from 'react';
+    import { useTranslation as useLabels } from 'react-i18next';
+    export function useRoutes() {
+      const { t: translate } = useLabels();
+      return memo(() => [${permissionRoutes('translate')}], [translate]);
+    }
+  `;
+  assert.match(finding(source).contextualReason ?? '', /static routes/);
+});
+
+test('route tables retain their advisory when operation or translator provenance changes', () => {
+  const imports = "import { useMemo } from 'react'; import { useTranslation } from 'react-i18next';";
+  const source = (binding: string, table: string, parameters = '') => `
+    ${imports}
+    export function useRoutes(${parameters}) {
+      ${binding}
+      return useMemo(() => [${table}], []);
+    }
+  `;
+  for (const example of [
+    source('const { t } = useTranslation();', permissionRoutes('recordAudit')),
+    source('const { t } = useTranslation();', permissionRoutes('t'), 'useTranslation'),
+    source('let { t } = useTranslation();', permissionRoutes('t')),
+    source('const { t } = useTranslation();', permissionRoutes('t').replace('hasAccess1 ?', 'readAccess() ?')),
+  ]) {
+    assert.equal(finding(example).contextualReason, undefined, example);
+  }
+});
+
+function permissionRoutes(translator: string): string {
+  return Array.from({ length: 15 }, (_, index) => {
+    const permission = index === 0 ? 'enabled && hasAccess0' : `hasAccess${index}`;
+    return `...(${permission} ? [{label: ${translator}('settings.${index}', 'Fallback'), to: '/settings/${index}'}] : [])`;
+  }).join(', ');
+}
