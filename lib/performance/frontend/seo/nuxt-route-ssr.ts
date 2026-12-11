@@ -4,7 +4,13 @@ import type { ObjectLiteralExpression, SourceFile } from 'typescript';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../../../shared/types.js';
 import { ts } from '../../engine/compiler.js';
-import { effectiveConfigProperty, nestedConfigExpression, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
+import {
+  effectiveConfigProperty,
+  envOverrideExpression,
+  nestedConfigExpression,
+  nuxtConfigValue,
+  propertyExpression,
+} from './nuxt-config.js';
 import { routeRuleSsrSetting } from './nuxt-route-rules.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
 
@@ -106,23 +112,23 @@ function routeDisablesServerRendering(
   sourceFile: SourceFile,
   checker: CheckerAdapter,
 ): boolean {
-  const inlineDisabled = inlineRouteDisablesSsr(sourceFile, checker);
-  if (!configFile) return inlineDisabled;
-  return (
-    nuxtConfigValue(configFile, (config, configSourceFile) => {
-      if (configMayOverrideRouteRendering(config)) return false;
-      const envName = propertyExpression(config, 'envName', configSourceFile);
-      if (envName === 'unknown') return false;
-      const environment = envName && ts.isStringLiteralLike(envName) ? envName.text : 'production';
-      const layers = [['routeRules'], [`$${environment}`, 'routeRules'], ['$env', environment, 'routeRules']].map(
-        (pathKeys) => nestedConfigExpression(config, pathKeys, configSourceFile),
-      );
-      const setting = routeRuleSsrSetting(layers, route, configSourceFile);
-      if (setting === 'unknown') return false;
-      if (setting !== undefined) return setting === false;
-      return inlineDisabled;
-    }) === true
-  );
+  if (!configFile) return false;
+  const decision = nuxtConfigValue<boolean | 'inline'>(configFile, (config, configSourceFile) => {
+    if (configMayOverrideRouteRendering(config)) return false;
+    const envName = propertyExpression(config, 'envName', configSourceFile);
+    if (envName === 'unknown') return false;
+    const environment = envName && ts.isStringLiteralLike(envName) ? envName.text : 'production';
+    const layers = [['routeRules'], [`$${environment}`, 'routeRules'], ['$env', environment, 'routeRules']].map(
+      (pathKeys) => nestedConfigExpression(config, pathKeys, configSourceFile),
+    );
+    const setting = routeRuleSsrSetting(layers, route, configSourceFile);
+    if (setting === 'unknown') return false;
+    if (setting !== undefined) return setting === false;
+    const inlineRules = envOverrideExpression(config, ['experimental', 'inlineRouteRules'], configSourceFile);
+    return inlineRules !== 'unknown' && inlineRules?.kind === ts.SyntaxKind.TrueKeyword ? 'inline' : false;
+  });
+  // The config reader temporarily uses bundled syntax. The page may belong to the native compiler.
+  return decision === 'inline' ? inlineRouteDisablesSsr(sourceFile, checker) : decision === true;
 }
 
 export { leafPageRoute, routeDisablesServerRendering };

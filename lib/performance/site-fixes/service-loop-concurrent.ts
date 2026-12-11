@@ -32,10 +32,13 @@ const overlapSafeCommands = new Set([
 const transactionHandle =
   /^(?:tx|trx|transaction|manager|entityManager|em|queryRunner|runner|session|connection|conn)$|(?:Manager|Runner|Tx|Transaction|Session)$/;
 
-// The helper only runs cache commands, every one of them listed rather than summarized as "and N
-// more".
+// Require a complete list of the helper's cache commands.
 function overlapSafe(finding: Finding): boolean {
-  if (!/ Redis commands? per item/.test(finding.message) || /\d+ more\)/.test(finding.message)) return false;
+  if (
+    !/ can run (?:a )?Redis commands? while processing an item \(/.test(finding.message) ||
+    /listed operations may be incomplete|\d+ more(?:\)|, reached through )/.test(finding.message)
+  )
+    return false;
   const related = relatedLocations(finding);
   if (!related) return false;
   return related.every((location) => {

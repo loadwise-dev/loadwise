@@ -119,6 +119,86 @@ test('complete documents with HTML character references do not imply broken refe
     assert.deepEqual(referenceFindings(body), [], body);
 });
 
+test('image alternatives require a usable ARIA label when alt is absent', () => {
+  const imageRule = 'a11y-img-missing-alt';
+  const imageFindings = (name: string, source: string) =>
+    checkTemplateFile(name, source).filter(({ ruleId }) => ruleId === imageRule);
+  const document = [
+    '<!doctype html><html lang="en"><head><title>Account</title></head><body>',
+    '<p id="caption">Account statement</p>',
+    '<img src="statement.png" aria-label=" ">',
+    '<img src="statement.png" aria-labelledby=" ">',
+    '<img src="statement.png" aria-labelledby="missing">',
+    '<img src="statement.png" aria-label="Account statement">',
+    '<img src="statement.png" aria-labelledby="missing caption">',
+    '<img src="rule.png" alt="">',
+    '<img src="rule.png" role="presentation" aria-label="">',
+    '<input type="image" src="open.png" aria-labelledby="missing">',
+    '<input type="image" src="open.png" title="Open statement">',
+    '<input type="image" src="open.png" alt="Open statement">',
+    '<label>Open statement <input type="image" src="open.png"></label>',
+    '<img src="statement.png" aria-label="" title="Account statement">',
+    '<img src="statement.png" aria-labelledby="missing" title="Account statement">',
+    '</body></html>',
+  ].join('\n');
+  assert.deepEqual(
+    imageFindings('statement.html', document).map(({ line }) => line),
+    [3, 4, 5, 10],
+  );
+  assert.deepEqual(
+    imageFindings('image-fragment.html', '<img src="statement.png" aria-labelledby="outer-caption">'),
+    [],
+  );
+});
+
+test('inline page events can establish media name references at runtime', () => {
+  const findings = checkTemplateFile(
+    'reports.html',
+    [
+      '<!doctype html><html lang="en"><head><title>Reports</title></head>',
+      "<body onload=\"document.querySelector('.caption').id = 'caption'\">",
+      '<p class="caption">Monthly reports</p>',
+      '<img src="statement.png" aria-labelledby="caption">',
+      '<iframe aria-labelledby="caption"></iframe>',
+      '<img src="unnamed.png" aria-labelledby=" ">',
+      '<iframe aria-labelledby=" "></iframe>',
+      '</body></html>',
+    ].join('\n'),
+  ).filter(({ ruleId }) => ruleId === 'a11y-img-missing-alt' || ruleId === 'a11y-iframe-missing-title');
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [6, 7],
+  );
+});
+
+test('iframes require a usable accessible name or a label that may resolve at runtime', () => {
+  const iframeNameRule = 'a11y-iframe-missing-title';
+  const findings = checkTemplateFile(
+    'reports.html',
+    [
+      '<!doctype html><html lang="en"><head><title>Reports</title></head><body>',
+      '<span id="monthly">Monthly reports</span>',
+      '<iframe aria-label=" "></iframe>',
+      '<iframe aria-labelledby=" "></iframe>',
+      '<iframe aria-labelledby="missing"></iframe>',
+      '<iframe aria-label="Archived reports"></iframe>',
+      '<iframe aria-labelledby="missing monthly"></iframe>',
+      '<iframe aria-labelledby="missing" title="Annual reports"></iframe>',
+      '</body></html>',
+    ].join('\n'),
+  ).filter(({ ruleId }) => ruleId === iframeNameRule);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [3, 4, 5],
+  );
+
+  const fragment = checkTemplateFile('report.html', '<iframe aria-labelledby="outer-heading"></iframe>');
+  assert.equal(
+    fragment.some(({ ruleId }) => ruleId === iframeNameRule),
+    false,
+  );
+});
+
 test('an SVG with a real name and incomplete document controls remain quiet', () => {
   assert.deepEqual(
     referenceFindings(

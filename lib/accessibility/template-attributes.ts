@@ -69,12 +69,11 @@ function plainAttribute(
   isBraced: boolean,
 ): NormalizedAttribute {
   if (isBraced || (rawValue !== undefined && hasInterpolation(dialect, rawValue))) return dynamicAttribute(name);
-  const text = rawValue ?? '';
-  return {
-    kind: 'attribute',
-    name,
-    value: { kind: 'static', text: name === 'tabindex' && text.includes('&') ? decodeCharacterReferences(text) : text },
-  };
+  const source = rawValue ?? '';
+  // Decode literal values before comparing browser-recognized focus and input-type tokens.
+  const needsDecoding = name === 'tabindex' || (dialect === 'html' && name === 'type');
+  const text = needsDecoding && source.includes('&') ? decodeCharacterReferences(source) : source;
+  return { kind: 'attribute', name, value: { kind: 'static', text } };
 }
 
 // The few directives the rules read: what fills the element at runtime, and whether it renders at all.

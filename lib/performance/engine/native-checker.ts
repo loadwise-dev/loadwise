@@ -425,6 +425,7 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
   return {
     getTypeChecker: () => checker,
     getCompilerOptions: () => options,
+    getSourceFile: (fileName) => program.getSourceFile(fileName),
     getSourceFileNames: () => program.getSourceFileNames(),
     forEachSourceCandidate,
     getToolingSourceFiles() {

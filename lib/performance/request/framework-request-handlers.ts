@@ -628,5 +628,6 @@ export {
   isFrameworkGlobal,
   isH3SendCall,
   isKoaBodyWrite,
+  isKoaRegistration,
   isFrameworkResponseCall,
 };

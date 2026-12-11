@@ -1,10 +1,24 @@
 // Request-input tracing shared by the page-size and offset rules: walks a computed value back to
 // the request fields it reads and decides whether a cap is visible.
 import { ts } from '../engine/compiler.js';
-import { propertyName, symbolDeclarations } from '../schema/ts-helpers.js';
-import { parameterName } from './request-handlers.js';
+import { initializerOf, propertyName, resolvedSymbol, symbolDeclarations } from '../schema/ts-helpers.js';
+import { isFunctionLikeDeclaration, parameterName } from './request-handlers.js';
+import { mayChangeBefore, writtenBindings } from '../collections/collection-bindings.js';
+import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
+import {
+  effectiveProperty,
+  referencesOf,
+  resolveImportedBinding,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import { bindingScopeOf } from '../../security/lexical-declaration.js';
 import { inputPath, isInputRead, inputKey, isFrameworkRequestInput } from './request-input-frameworks.js';
+import {
+  hasTrpcLengthGuard,
+  isLowerBoundOperator,
+  isUpperBoundOperator,
+  terminatesBranch,
+} from './request-input-bounds.js';
 import type {
   BinaryExpression,
   BindingElement,
@@ -17,7 +31,6 @@ import type {
   OmittedExpression,
   ParameterDeclaration,
   PropertyAccessExpression,
-  Statement,
   VariableDeclaration,
 } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
@@ -34,6 +47,7 @@ type BoundStatus = 'bounded' | 'unbounded' | 'unknown';
 
 const MAX_ALIAS_DEPTH = 4;
 const MAX_SCHEMA_DEPTH = 3;
+const MAX_TRPC_INITIALIZER_STEPS = 2;
 // A comparison against a literal this small is a lower-bound check such as `page < 1`.
 const LOWER_BOUND_LITERAL = 1;
 const REQUEST_PARAMETER_DECORATORS = new Set(['Query', 'Body', 'Param']);
@@ -58,13 +72,6 @@ function isArithmeticOperator(kind: number): boolean {
     kind === ts.SyntaxKind.AmpersandAmpersandToken
   );
 }
-function isUpperBoundOperator(kind: number): boolean {
-  return kind === ts.SyntaxKind.GreaterThanToken || kind === ts.SyntaxKind.GreaterThanEqualsToken;
-}
-function isLowerBoundOperator(kind: number): boolean {
-  return kind === ts.SyntaxKind.LessThanToken || kind === ts.SyntaxKind.LessThanEqualsToken;
-}
-
 function chainRoot(node: Node) {
   let current = ts.skipOuterExpressions(node);
   while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
@@ -237,13 +244,6 @@ function isLowerBoundLiteral(node: Node): boolean {
 function isUpperBoundLiteral(node: Node): boolean {
   const value = ts.skipOuterExpressions(node);
   return ts.isNumericLiteral(value) && Number(value.text) > LOWER_BOUND_LITERAL;
-}
-
-function terminatesBranch(statement: Statement): boolean {
-  if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return true;
-  if (!ts.isBlock(statement) || !statement.statements.length) return false;
-  const last = statement.statements.at(-1);
-  return !!last && (ts.isReturnStatement(last) || ts.isThrowStatement(last));
 }
 
 function isAllowlistBound(call: CallExpression): boolean {
@@ -448,6 +448,165 @@ function trpcInputSchema(handler: FunctionWithBody): Expression | undefined {
   }
 }
 
+function memberCall(value: Node | undefined, name: string) {
+  if (!value || !ts.isCallExpression(value) || ts.isOptionalChain(value)) return;
+  const member = value.expression;
+  if (!ts.isPropertyAccessExpression(member) || member.name.text !== name) return;
+  return { receiver: member.expression, args: value.arguments };
+}
+
+function trpcMiddlewarePreservesInput(
+  expression: Expression,
+  receiver: Expression,
+  context: PerformanceRuleContext,
+): boolean {
+  const { checker } = context;
+  const value = ts.isIdentifier(expression) ? initializerOf(expression, checker) : expression;
+  const factory = memberCall(value, 'middleware');
+  if (
+    factory &&
+    (factory.args.length !== 1 ||
+      !resolvedSymbol(receiver, checker) ||
+      resolvedSymbol(factory.receiver, checker) !== resolvedSymbol(receiver, checker))
+  )
+    return false;
+  const handler = factory?.args[0] ?? value;
+  if (!handler || !isFunctionLikeDeclaration(handler) || !handler.body || handler.parameters.length !== 1) return false;
+  const parameter = handler.parameters[0].name;
+  if (ts.isIdentifier(parameter)) {
+    if (ts.isBlock(handler.body)) return false;
+    const call = memberCall(handler.body, 'next');
+    return (
+      !!call && call.args.length === 0 && resolvedSymbol(call.receiver, checker) === resolvedSymbol(parameter, checker)
+    );
+  }
+  if (!ts.isObjectBindingPattern(parameter)) return false;
+  const next = parameter.elements.find((element) => bindingFieldName(element) === 'next');
+  if (
+    !next ||
+    !ts.isIdentifier(next.name) ||
+    parameter.elements.some(
+      (element) =>
+        element.dotDotDotToken ||
+        element.initializer ||
+        !ts.isIdentifier(element.name) ||
+        !['ctx', 'next', 'path', 'type', 'signal'].includes(bindingFieldName(element) ?? ''),
+    )
+  )
+    return false;
+  const currentContext = parameter.elements.find((element) => bindingFieldName(element) === 'ctx');
+  if (
+    currentContext &&
+    ts.isIdentifier(currentContext.name) &&
+    referencesOf(currentContext.name, handler.body, checker).some((reference) => {
+      const parent = reference.parent;
+      if (ts.isSpreadAssignment(parent)) return false;
+      return (
+        !ts.isPropertyAccessExpression(parent) ||
+        parent.expression !== reference ||
+        /^(req|request)$/.test(parent.name.text)
+      );
+    })
+  )
+    return false;
+  const calls = referencesOf(next.name, handler.body, checker);
+  return (
+    calls.length > 0 &&
+    calls.every((reference) => {
+      const call = reference.parent;
+      if (!ts.isCallExpression(call) || call.expression !== reference || call.arguments.length > 1) return false;
+      const options = call.arguments[0];
+      return (
+        !options ||
+        (ts.isObjectLiteralExpression(options) &&
+          options.properties.every((option) => ts.isPropertyAssignment(option) && propertyName(option) === 'ctx'))
+      );
+    })
+  );
+}
+
+function isTrpcProcedure(value: Expression, context: PerformanceRuleContext): boolean {
+  const { checker } = context;
+  const binding = ts.isIdentifier(value) && resolvedSymbol(value, checker)?.valueDeclaration;
+  const initial =
+    binding && ts.isVariableDeclaration(binding) && isConstDeclaration(binding)
+      ? unwrapExpression(binding.initializer)
+      : undefined;
+  const procedure =
+    initial && ts.isPropertyAccessExpression(initial) && initial.name.text === 'procedure'
+      ? initial
+      : ts.isIdentifier(value)
+        ? initializerOf(value, checker)
+        : value;
+  const middleware = memberCall(procedure, 'use');
+  const base = middleware?.receiver ?? procedure;
+  if (!base || !ts.isPropertyAccessExpression(base) || base.name.text !== 'procedure') return false;
+  if (
+    middleware &&
+    (middleware.args.length !== 1 || !trpcMiddlewarePreservesInput(middleware.args[0], base.expression, context))
+  )
+    return false;
+  const instance = ts.isIdentifier(base.expression) ? initializerOf(base.expression, checker) : base.expression;
+  let initializer = memberCall(instance, 'create')?.receiver;
+  for (let step = 0; initializer && step < MAX_TRPC_INITIALIZER_STEPS; step++) {
+    const builder = memberCall(initializer, 'context') ?? memberCall(initializer, 'meta');
+    if (!builder) break;
+    initializer = builder.receiver;
+  }
+  const factory = initializer && resolveImportedBinding(initializer, checker);
+  return factory?.module === '@trpc/server' && factory.exported === 'initTRPC';
+}
+
+function zodArgument(value: Node | undefined, name: string, context: PerformanceRuleContext): Expression | undefined {
+  const member = memberCall(value, name);
+  if (!member || member.args.length !== 1) return;
+  const factory = resolveImportedBinding(member.receiver, context.checker);
+  if (factory?.module === 'zod' && factory.exported === 'z') return member.args[0];
+}
+
+// Source-only tRPC projects can lose their inferred handler input type. Recover only a direct
+// destructured field of an imported or inline Zod object whose array is written without a bound.
+function isUnboundedTrpcArray(collection: Expression, context: PerformanceRuleContext): boolean {
+  const { checker } = context;
+  if (!ts.isIdentifier(collection)) return false;
+  const collectionBinding = resolvedSymbol(collection, checker);
+  const field = collectionBinding?.valueDeclaration;
+  if (!field || !ts.isBindingElement(field) || field.dotDotDotToken || field.initializer) return false;
+  const fieldName = bindingFieldName(field);
+  const local = field.parent.parent;
+  if (!fieldName || !ts.isObjectBindingPattern(field.parent) || !ts.isVariableDeclaration(local)) return false;
+  if (!isConstDeclaration(local)) return false;
+  const input = unwrapExpression(local.initializer);
+  if (!input || !ts.isIdentifier(input)) return false;
+  const inputBinding = resolvedSymbol(input, checker);
+  const origin = inputBinding?.valueDeclaration;
+  if (!origin || !ts.isBindingElement(origin) || origin.dotDotDotToken || origin.initializer) return false;
+  if (bindingFieldName(origin) !== TRPC_INPUT || !ts.isObjectBindingPattern(origin.parent)) return false;
+  const parameter = origin.parent.parent;
+  const handler = parameter.parent;
+  if (!ts.isParameter(parameter) || !isFunctionLikeDeclaration(handler) || handler.parameters[0] !== parameter)
+    return false;
+  const resolver = memberCall(handler.parent, 'mutation') ?? memberCall(handler.parent, 'query');
+  if (!resolver || resolver.args.length !== 1 || resolver.args[0] !== handler) return false;
+  const inputCall = memberCall(memberCall(resolver.receiver, 'output')?.receiver ?? resolver.receiver, TRPC_INPUT);
+  if (!inputCall || inputCall.args.length !== 1 || !isTrpcProcedure(inputCall.receiver, context)) return false;
+  const schema = unwrapExpression(inputCall.args[0]);
+  const definition = ts.isIdentifier(schema) ? initializerOf(schema, checker) : schema;
+  const shape = zodArgument(definition, 'object', context);
+  if (!shape || !ts.isObjectLiteralExpression(shape)) return false;
+  const property = effectiveProperty(shape, fieldName, { guardSpreadGetters: true });
+  return (
+    !!property &&
+    property !== 'unknown' &&
+    ts.isPropertyAssignment(property) &&
+    zodArgument(property.initializer, 'array', context) !== undefined &&
+    !hasTrpcLengthGuard(collection, handler, context) &&
+    !writtenBindings(handler, checker).aliases.has(collection.text) &&
+    !mayChangeBefore(inputBinding, handler, collection.pos, checker) &&
+    !mayChangeBefore(collectionBinding, handler, collection.pos, checker)
+  );
+}
+
 function isTrpcInput(handler: FunctionWithBody, parameter: ParameterDeclaration, node: Node): boolean {
   const pattern = parameter === handler.parameters[0] && parameter.name;
   const root = chainRoot(node);
@@ -477,4 +636,4 @@ function memberAfterRoot(access: PropertyAccessExpression): string {
   return current.name.text;
 }
 
-export { traceInputs, boundOf, requestInputOf, chainRoot, leafName };
+export { traceInputs, boundOf, requestInputOf, chainRoot, leafName, isUnboundedTrpcArray };

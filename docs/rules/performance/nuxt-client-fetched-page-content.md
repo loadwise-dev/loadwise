@@ -14,6 +14,14 @@ The `<script setup>` of a Nuxt page (`pages/**/*.vue`, or `app/pages/**/*.vue` i
 
 Awaited responses can be used directly or through local const initializers. A later write of unrelated data stays quiet. State referenced only in a template event handler does not count as rendered content.
 
+Loadwise first checks project-wide SSR. An unknown setting, such as a global `ssr` value that Loadwise cannot evaluate or an `envName` defined by a getter, prevents the rule from reporting. For environment selection, Loadwise uses a statically resolved string `envName` and otherwise defaults to `production` when it can read the property but finds no string literal.
+
+The route-level exemption applies when Loadwise can infer a static leaf route from the file path. Static segments use letters, digits, `_`, `.` or `-`, and `(group)` folders are omitted from the route. The page cannot have a `.client` or `.server` suffix or a folder of the same name containing child `.vue` pages. The child-page check is skipped for `index.vue`. When present, a top-level `definePageMeta` call must pass an object literal without a `path` or `alias` override.
+
+Loadwise reads top-level `routeRules`, `$production.routeRules` in production, and `$env.<envName>.routeRules`, in that order. Later entries replace earlier entries for the same pattern. For each inferred route, Loadwise checks the exact path, matching `/prefix/**` patterns from longest to shortest, then `/*` and `/**`. It skips matches without an `ssr` field and uses the first setting it finds. A statically known `false` exempts the page. A known `true` or an unreadable setting keeps the page eligible for a finding. Values in nonmatching rule bodies do not affect the result. Literal computed keys like `['/catalog']` are recognized. Spreads or keys that Loadwise cannot resolve in the config or a relevant `routeRules` map prevent the route exemption. So do routing options such as `extends`, `extensions`, `hooks`, `nitro` or `router`, nonempty or unreadable `modules`, and top-level environment keys such as `$development` outside the recognized `$production` and `$env` forms.
+
+If no matching config rule sets SSR and the route can be resolved, Loadwise also treats a top-level `defineRouteRules({ ssr: false })` call as an exemption when it can establish that [`experimental.inlineRouteRules` is enabled](https://nuxt.com/docs/4.x/api/utils/define-route-rules). A missing, disabled, or unreadable setting leaves the page eligible for a finding.
+
 ## How to review or fix
 
 Load the content in the page setup with `useFetch` or `useAsyncData`, which fetch on the server and hand the result to the client. See the [Nuxt data fetching guide](https://nuxt.com/docs/getting-started/data-fetching).

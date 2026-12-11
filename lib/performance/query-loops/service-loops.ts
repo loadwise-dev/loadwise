@@ -4,7 +4,6 @@ import { elementBinding, findRepeatOwner, promiseCombinatorOf } from '../collect
 import {
   familyEntry,
   isProjectFunction,
-  isSourcePayloadFindByID,
   operationFamily,
   serviceSignatureDeclaration,
   signatureDeclaration,
@@ -17,14 +16,20 @@ import {
   passesCollection,
 } from './service-loop-collections.js';
 import { isMemoised, shouldReportLoopQuery } from './query-loops.js';
+import { batchPredicate } from './query-loop-batch.js';
 import { consumesLazyQuery, outsideWrappers } from './query-results.js';
 import { transactionLoopTarget } from '../orm/typeorm-transaction-loops.js';
 import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
-import { provenSourcePrismaRead, provenSourceSequelizeScopeRead } from './service-loop-source.js';
+import {
+  hasMedusaListAnnotation,
+  provenSourcePrismaRead,
+  provenSourceSequelizeScopeRead,
+} from './service-loop-source.js';
 import { provenSourceMongoOperation } from './service-loop-mongo.js';
+import { legacyMongoServiceLoop } from './service-loop-mongo-entry.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
-import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { reviewServiceOperationPath } from './service-loop-path-review.js';
 import {
   isSequentialByDesign,
   passesTransactionClient,
@@ -75,15 +80,7 @@ interface BodySummary {
   operations: Operation[];
   scopedReads: Operation[];
   callees: FunctionWithBody[];
-}
-
-/**
- * The operations a loop's call reaches, and whether every project function that does work was
- * followed.
- */
-interface ReachedOperations {
-  operations: LoopOperation[];
-  complete: boolean;
+  memberCalls: Map<FunctionWithBody, CallExpression[]>;
 }
 
 /** A tagged template that sends a statement when awaited. */
@@ -94,8 +91,6 @@ interface TaggedQuery {
 }
 
 const RULE_ID = 'service-query-in-loop';
-const DEEP_REASON =
-  'The database work is reached through project functions deeper than the callee or the short wrapper it calls, which can be incidental bookkeeping or work that runs only on some paths. Review the listed operations before batching.';
 // The message names a few operations; the rest are summarized by the count.
 const MAX_LISTED_OPERATIONS = 4;
 const MAX_LABEL_LENGTH = 60;
@@ -217,6 +212,9 @@ function summarizeMemberCall({ summary, file, node, access, chained, checker }: 
   if (family) summary.operations.push(operationAt(file, access.name, family, operationLabel));
   if (target && isProjectFunction(target)) {
     summary.callees.push(target);
+    const calls = summary.memberCalls.get(target);
+    if (calls) calls.push(node);
+    else summary.memberCalls.set(target, [node]);
     return;
   }
   if (target) {
@@ -268,7 +266,7 @@ function runsBuilder(node: CallExpression, checker: CheckerAdapter): boolean {
 function summarize(declaration: FunctionWithBody, checker: CheckerAdapter): BodySummary {
   const cached = bodySummaries.get(declaration);
   if (cached) return cached;
-  const summary: BodySummary = { operations: [], scopedReads: [], callees: [] };
+  const summary: BodySummary = { operations: [], scopedReads: [], callees: [], memberCalls: new Map() };
   bodySummaries.set(declaration, summary);
   const file = declaration.getSourceFile();
   // Inner steps of a chain that already ends in a counted operation, such as update() before
@@ -306,15 +304,6 @@ function markInnerQueryCalls(access: PropertyAccessExpression, chained: Set<Node
   }
 }
 
-function doesWork(declaration: FunctionWithBody, checker: CheckerAdapter): boolean {
-  const summary = summarize(declaration, checker);
-  return summary.operations.length > 0 || summary.scopedReads.length > 0 || summary.callees.length > 0;
-}
-
-// The callee's own operations, plus those of the project functions a short wrapper calls (two
-// levels). In a longer function a nested call is usually incidental bookkeeping, such as an audit
-// row.
-// `complete` is false when a project function that was not followed may add more operations.
 function isDirectCallOnDeclaringClass(
   call: CallExpression,
   callee: FunctionWithBody,
@@ -330,53 +319,51 @@ function isDirectCallOnDeclaringClass(
   );
 }
 
-function calleeOperations(call: CallExpression, callee: FunctionWithBody, checker: CheckerAdapter): ReachedOperations {
+function distinctOperations(operations: readonly LoopOperation[]): LoopOperation[] {
+  const seen = new Set<string>();
+  return operations.filter(({ file, line, column, label }) => {
+    const site = `${file}:${line}:${column}:${label}`;
+    return !seen.has(site) && seen.add(site);
+  });
+}
+
+// Include the direct operations and one hop through short wrappers. Deeper calls in larger
+// helpers can be incidental work, such as writing an audit row.
+function calleeOperations(call: CallExpression, callee: FunctionWithBody, checker: CheckerAdapter) {
   const summary = summarize(callee, checker);
   const operations: LoopOperation[] = [...summary.operations];
   let complete = true;
+  let needsDeepSummary = false;
   if (summary.scopedReads.length) {
     if (isDirectCallOnDeclaringClass(call, callee, checker)) operations.push(...summary.scopedReads);
     else complete = false;
   }
   const statements = ts.isBlock(callee.body) ? callee.body.statements.length : 1;
-  const followed = statements <= MAX_WRAPPER_STATEMENTS;
-  for (const nested of new Set(summary.callees)) {
-    if (nested === callee) continue;
-    if (!followed) {
-      if (doesWork(nested, checker)) complete = false;
-      continue;
+  const nestedCallees = [...new Set(summary.callees)].filter((nested) => nested !== callee);
+  for (const nested of nestedCallees) {
+    const body = summarize(nested, checker);
+    if (statements <= MAX_WRAPPER_STATEMENTS) operations.push(...body.operations);
+    else if (body.operations.length) needsDeepSummary = true;
+    if (body.scopedReads.length) {
+      if (summary.memberCalls.get(nested)?.some((call) => isDirectCallOnDeclaringClass(call, nested, checker)))
+        operations.push(...body.scopedReads);
+      else complete = false;
     }
-    const inner = summarize(nested, checker);
-    operations.push(...inner.operations);
-    // Nested summaries do not retain the receiver needed to prove a source-only scoped read.
-    if (inner.scopedReads.length || inner.callees.some((deeper) => deeper !== nested && doesWork(deeper, checker)))
+    if (body.callees.some((inner) => inner !== callee && inner !== nested)) {
       complete = false;
+      needsDeepSummary = true;
+    }
   }
-  // One entry per distinct operation keeps branches that run the same query from inflating the
-  // count.
-  const seen = new Set<string>();
-  return {
-    operations: operations.filter((operation) => !seen.has(operation.label) && seen.add(operation.label)),
-    complete,
-  };
+  return { operations: distinctOperations(operations), complete, needsDeepSummary };
 }
 
 // Database, Redis and queue calls the shared summaries reach from `callee` through project
 // functions, to the depth the summaries follow; HTTP calls belong to http-call-without-timeout.
-function summarizedOperations(
-  call: CallExpression,
-  checker: CheckerAdapter,
-  program: ProgramAdapter,
-): ReachedOperations {
+function summarizedOperations(call: CallExpression, program: ProgramAdapter) {
   const summary = functionSummaries(program).summaryOfCall(call);
-  if (!summary) return { operations: [], complete: true };
-  const operations = summary.queries.filter((query) => query.kind !== 'http');
-  // One entry per distinct operation keeps branches that run the same query from inflating the
-  // count.
-  const seen = new Set<string>();
   return {
-    operations: operations.filter((operation) => !seen.has(operation.label) && seen.add(operation.label)),
-    complete: summary.complete,
+    operations: summary?.queries.filter((query) => query.kind !== 'http') ?? [],
+    complete: summary?.complete === true,
   };
 }
 
@@ -577,8 +564,11 @@ function loopCallOf(node: CallExpression, checker: CheckerAdapter): LoopCall | u
   return { owner, declaration };
 }
 
-interface ReachedViaCall extends ReachedOperations {
-  readonly deep: ReachedOperations | undefined;
+interface ReachedViaCall {
+  readonly operations: readonly LoopOperation[];
+  readonly primaryOperations: readonly LoopOperation[];
+  readonly deep: boolean;
+  readonly complete: boolean;
 }
 
 function reachedOperations(
@@ -589,11 +579,14 @@ function reachedOperations(
   // The callee summary is cached per declaration, and most project callees do no database work, so
   // it rules out a call before the per-call loop and argument checks.
   const shallow = calleeOperations(node, declaration, context.checker);
-  // Without operations of its own or in a short wrapper, the callee may still reach one several
-  // hops down.
-  const deep = shallow.operations.length ? undefined : summarizedOperations(node, context.checker, context.program);
-  const { operations, complete } = deep ?? shallow;
-  return { operations, complete, deep };
+  if (!shallow.needsDeepSummary) return { ...shallow, primaryOperations: shallow.operations, deep: false };
+  const nested = summarizedOperations(node, context.program);
+  return {
+    operations: distinctOperations([...shallow.operations, ...nested.operations]),
+    primaryOperations: shallow.operations.length ? shallow.operations : nested.operations,
+    deep: shallow.operations.length === 0,
+    complete: shallow.complete && nested.complete,
+  };
 }
 
 function isReportedElsewhere(
@@ -612,81 +605,61 @@ function isReportedElsewhere(
   return operations.every((operation) => operation.family === 'queue') && wrappedQueueAdd(node, context) !== undefined;
 }
 
-// Operations on separate branches are listed together, so a complete count is an upper bound.
-// Deeper project calls are not followed, so an incomplete count is a lower bound.
-function roundTrips(count: number, complete: boolean): { amount: string; trips: string } {
-  const amount = complete ? (count === 1 ? 'a' : `up to ${count}`) : `at least ${count === 1 ? 'one' : count}`;
-  return { amount, trips: `${amount} round ${count === 1 ? 'trip' : 'trips'}` };
-}
-
-// Calls started together overlap in time, but each still costs its own round trips and a pooled
-// connection.
-function perItemCost(owner: RepeatOwner, trips: string): string {
+function perItemCost(owner: RepeatOwner): string {
   const combinator = promiseCombinatorOf(owner);
   return combinator
-    ? `and \`Promise.${combinator}\` starts every item at once, so the waits overlap but each item still costs ${trips} and a pooled connection, and the load grows with the list`
-    : `so the loop pays ${trips} for every item it handles`;
+    ? `Calls for different items passed to \`Promise.${combinator}\` can overlap and increase concurrent load.`
+    : 'Calling it in the loop can repeat this work for multiple items.';
 }
 
-function payloadSuppliesNoRow(node: CallExpression, checker: CheckerAdapter): boolean {
-  const options = unwrapExpression(node.arguments[0]);
-  if (!options || !ts.isObjectLiteralExpression(options)) return false;
-  if (
-    options.properties.some(
-      (property) =>
-        ts.isSpreadAssignment(property) ||
-        (ts.isPropertyAssignment(property) &&
-          (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) &&
-          property.name.text === '__proto__'),
-    )
-  )
-    return false;
-  const data = effectiveProperty(options, 'data', { guardSpreadGetters: true });
-  if (data === undefined) return true;
-  if (data === 'unknown' || !ts.isPropertyAssignment(data)) return false;
-  const value = unwrapExpression(data.initializer);
-  return !!value && isUnshadowedGlobal(value, 'undefined', checker);
-}
-
-// Only follow direct returns and a fallback on the untouched, omitted `data` binding. A
-// transitive summary alone cannot exclude a guard that returns before the database call.
-function reachesPayloadLookup(declaration: FunctionWithBody, checker: CheckerAdapter, depth = 0): boolean {
-  if (depth > 3) return false;
-  const body = declaration.body;
-  const statement = ts.isBlock(body) && body.statements.length === 1 ? body.statements[0] : undefined;
-  let result = unwrapExpression(
-    ts.isBlock(body) ? (statement && ts.isReturnStatement(statement) ? statement.expression : undefined) : body,
-  );
-  if (
-    depth === 0 &&
-    result &&
-    ts.isBinaryExpression(result) &&
-    result.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
-  ) {
-    const data = checker.getSymbolAtLocation(result.left)?.valueDeclaration;
+function reportLegacyMongoLoop(node: CallExpression, context: PerformanceRuleContext): boolean {
+  const callee = node.expression;
+  if (ts.isPropertyAccessExpression(callee)) {
+    const legacyMongo = legacyMongoServiceLoop(node, context.program);
     if (
-      !data ||
-      !ts.isBindingElement(data) ||
-      data.initializer ||
-      data.dotDotDotToken ||
-      !ts.isIdentifier(data.propertyName ?? data.name) ||
-      (data.propertyName ?? data.name).getText() !== 'data' ||
-      !ts.isObjectBindingPattern(data.parent) ||
-      data.parent.parent !== declaration.parameters[0]
+      !legacyMongo ||
+      insideCatch(node, legacyMongo.owner) ||
+      shouldSkipLoop(node, legacyMongo.owner, context.checker)
     )
       return false;
-    result = unwrapExpression(result.right);
+    const operation = legacyMongo.operation;
+    const label = calleeLabel(node);
+    const receiver = receiverLabel(operation.expression);
+    const { file, line, column } = operationAt(operation.getSourceFile(), operation.name, 'mongodb', receiver);
+    context.report(
+      callee.name,
+      RULE_ID,
+      `\`${label}()\` can run a MongoDB query while processing each cursor row (\`${receiver}.findOne\`). Consider fetching matching rows together if the application can preserve error handling and ordering.`,
+      undefined,
+      {
+        related: [
+          {
+            file: relativeToWorkingDirectory(file),
+            line,
+            column,
+            message: `The MongoDB query can run here when the cursor loop calls \`${label}()\`.`,
+          },
+        ],
+      },
+    );
+    return true;
   }
-  if (result && ts.isAwaitExpression(result)) result = unwrapExpression(result.expression);
-  if (!result || !ts.isCallExpression(result) || result.questionDotToken) return false;
-  if (ts.isPropertyAccessExpression(result.expression) && result.expression.questionDotToken) return false;
-  const target = serviceSignatureDeclaration(result, checker);
-  if (!target) return false;
-  if (isProjectFunction(target)) return reachesPayloadLookup(target, checker, depth + 1);
-  return (
-    ts.isPropertyAccessExpression(result.expression) &&
-    result.expression.name.text === 'findOne' &&
-    operationFamily('findOne', target) !== undefined
+  return false;
+}
+
+function checkMedusaList(node: CallExpression, context: PerformanceRuleContext): void {
+  const access = node.expression;
+  const { checker } = context;
+  if (!ts.isPropertyAccessExpression(access) || access.name.text !== 'list' || !consumesLazyQuery(node, checker))
+    return;
+  const owner = findRepeatOwner(node, checker);
+  if (!owner || !iteratedCollection(owner) || !hasMedusaListAnnotation(access, checker)) return;
+  if (shouldSkipLoop(node, owner, checker) || batchPredicate(node.arguments[0], owner, checker, 'Medusa')) return;
+  context.report(
+    access.name,
+    RULE_ID,
+    `\`${calleeLabel(node)}()\` can query the database separately for each item. If the service reads from the database, fetch matching rows together where the selectors can be batched and preserve matching, order and transaction scope.`,
+    'An imported Medusa internal service annotation identifies the interface. Check which implementation is registered at runtime.',
   );
 }
 
@@ -694,38 +667,41 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   const { checker } = context;
   const callee = node.expression;
   const loopCall = loopCallOf(node, checker);
-  if (!loopCall) return;
-  const { operations, complete, deep } = reachedOperations(node, loopCall.declaration, context);
-  if (!operations.length) return;
-  if (isReportedElsewhere(node, loopCall, operations, context)) return;
+  if (!loopCall) {
+    if (!reportLegacyMongoLoop(node, context)) checkMedusaList(node, context);
+    return;
+  }
+  const reached = reachedOperations(node, loopCall.declaration, context);
+  const { operations, primaryOperations, deep, complete } = reached;
+  if (!operations.length) {
+    reportLegacyMongoLoop(node, context);
+    return;
+  }
+  if (isReportedElsewhere(node, loopCall, primaryOperations, context)) return;
   const label = calleeLabel(node);
   const count = operations.length;
   const families = new Set(operations.map((operation) => operation.family));
-  const { amount, trips } = roundTrips(count, complete);
-  const reachedVia = deep && operationPath(operations);
-  const cost = perItemCost(loopCall.owner, trips);
-  const payloadLookup = deep && isSourcePayloadFindByID(loopCall.declaration);
-  const conditionalPayloadLookup =
-    payloadLookup &&
-    !(count === 1 && payloadSuppliesNoRow(node, checker) && reachesPayloadLookup(loopCall.declaration, checker));
-  const witnesses = `${describe(operations)}${reachedVia ? `, reached through ${reachedVia}` : ''}`;
-  const report = conditionalPayloadLookup
-    ? `\`${label}()\` can run database calls while processing an item (${witnesses}). Review which inputs reach the database before batching, and keep per-item validation, error handling, ordering and transaction needs.`
-    : `\`${label}()\` makes ${amount} ${operationNoun(families, count)} per item (${witnesses}), ${cost}. Add a batch variant that takes all ids (${batchAdvice(operations)}) and call it once outside the loop. Keep per-item validation, error isolation, ordering and transaction needs.`;
+  const reachedVia = deep ? operationPath(operations) : undefined;
+  const kind = `${count === 1 ? 'a ' : ''}${operationNoun(families, count)}`;
+  const cost = perItemCost(loopCall.owner);
+  const { deepReason, payloadAdvice = '' } = reviewServiceOperationPath(
+    node,
+    loopCall.declaration,
+    { deep, count },
+    checker,
+  );
+  const coverage = complete ? '' : ' The listed operations may be incomplete.';
   context.report(
     ts.isPropertyAccessExpression(callee) ? callee.name : callee,
     RULE_ID,
-    report,
-    perItemTransactionReason(node, loopCall.owner, operations, checker) ??
-      (deep && (!payloadLookup || conditionalPayloadLookup) ? DEEP_REASON : undefined),
+    `\`${label}()\` can run ${kind} while processing an item (${describe(operations)}${reachedVia ? `, reached through ${reachedVia}` : ''}).${coverage}${payloadAdvice} ${cost} Consider a batch variant (${batchAdvice(operations)}) and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure.`,
+    perItemTransactionReason(node, loopCall.owner, primaryOperations, checker) ?? deepReason,
     {
       related: operations.slice(0, MAX_LISTED_OPERATIONS).map((operation) => ({
         file: relativeToWorkingDirectory(operation.file),
         line: operation.line,
         column: operation.column,
-        message: conditionalPayloadLookup
-          ? `\`${operation.label}\` can run here when the loop calls \`${label}()\`.`
-          : `\`${operation.label}\` runs here once per item of the loop that calls \`${label}()\`.`,
+        message: `\`${operation.label}\` can run here when the loop calls \`${label}()\`.`,
       })),
     },
   );

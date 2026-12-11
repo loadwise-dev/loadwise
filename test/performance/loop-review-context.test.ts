@@ -31,7 +31,7 @@ function contextsByMarker(source: string, ruleId: string) {
   ]);
 }
 
-test('a per-item try/catch that handles the failure makes a loop finding contextual; one that rethrows does not', () => {
+test('a catch that can handle a failed item adds context; an unconditional rethrow stays default', () => {
   const source = `import { Repository } from 'typeorm';
     declare const users: Repository<{ id: string }>;
     export async function importRows(rows: { id: string }[], errors: string[]) {
@@ -44,19 +44,27 @@ test('a per-item try/catch that handles the failure makes a loop finding context
       }
       for (const row of rows) {
         try {
-          await users.save(row); // default
+          await users.save(row); // contextual
         } catch (error) {
           if (error instanceof TypeError) continue;
+          throw error;
+        }
+      }
+      for (const row of rows) {
+        try {
+          await users.save(row); // default
+        } catch (error) {
           throw error;
         }
       }
     }`;
   assert.deepEqual(contextsByMarker(source, 'orm-query-in-loop'), [
     ['contextual', 'contextual'],
+    ['contextual', 'contextual'],
     ['default', 'default'],
   ]);
   const [isolated] = lint(source, typeorm).filter((finding: Finding) => finding.ruleId === 'orm-query-in-loop');
-  assert.match(reasonOf(isolated), /own try\/catch/);
+  assert.match(reasonOf(isolated), /preserve which failures let processing continue/);
 });
 
 test('Promise.allSettled over a map keeps failures apart and is contextual; Promise.all is not', () => {

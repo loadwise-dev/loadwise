@@ -42,3 +42,25 @@ test('a link to a folder is rejected before it is opened', (context) => {
   }
   assert.throws(() => readBoundedSource(link, 'Vue'), /not a regular file/);
 });
+
+test('a failed native path lookup falls back to the portable reader', (context) => {
+  const directory = tempDirectory(context, 'loadwise-bounded-fallback-');
+  const filename = path.join(directory, 'page.vue');
+  fs.writeFileSync(filename, '<template>Hello</template>');
+  const link = path.join(directory, 'link.vue');
+  let input = link;
+  try {
+    fs.symlinkSync(filename, link, 'file');
+  } catch {
+    // Checking the portable call still detects a broken fallback on hosts without symlink privileges.
+    input = filename;
+  }
+  const lookup = context.mock.method(fs.realpathSync, 'native', () => {
+    throw Object.assign(new Error('Native path resolution is unavailable'), { code: 'ENOSYS' });
+  });
+  const portable = context.mock.method(fs, 'realpathSync');
+  assert.equal(readBoundedSource(input, 'Vue'), '<template>Hello</template>');
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(portable.mock.callCount(), 1);
+  assert.equal(portable.mock.calls[0].arguments[0], input);
+});

@@ -251,6 +251,7 @@ function earlyExitEnd(node: Node): number {
 function alwaysEvaluatedChild(node: Node, child: Node): boolean {
   // A try block and its finally block always start; only the catch clause is conditional.
   if (ts.isTryStatement(node)) return child === node.tryBlock || child === node.finallyBlock;
+  if (ts.isDoStatement(node)) return child === node.statement;
   if (
     ts.isIfStatement(node) ||
     ts.isSwitchStatement(node) ||
@@ -380,6 +381,10 @@ function collectLoaderCall(
     requires.push({ literal, kind: deferred ? 'deferred' : 'eager' });
 }
 
+function preservesImportDeclarations(sourceFile: SourceFile, compilerOptions: CompilerOptions): boolean {
+  return /\.[cm]?jsx?$/i.test(sourceFile.fileName) || compilerOptions.verbatimModuleSyntax === true;
+}
+
 function collectEdges(
   sourceFile: SourceFile,
   file: string,
@@ -387,8 +392,7 @@ function collectEdges(
   compilerOptions: CompilerOptions = {},
 ): ModuleEdge[] {
   if (sourceFile.isDeclarationFile) return [];
-  const javascript = /\.[cm]?jsx?$/i.test(sourceFile.fileName);
-  const preserveImports = javascript || compilerOptions.verbatimModuleSyntax === true;
+  const preserveImports = preservesImportDeclarations(sourceFile, compilerOptions);
   const imports: ImportRecord[] = [];
   const used = new Set<string>();
   const uses: { node: Identifier; deferred: boolean }[] = [];
@@ -609,6 +613,7 @@ export {
   analyzeArchitecture,
   checkGraph,
   collectEdges,
+  preservesImportDeclarations,
   declaredName,
   exportedConstEnums,
   introducesBinding,

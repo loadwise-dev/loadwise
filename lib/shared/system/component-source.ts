@@ -2,10 +2,19 @@ import fs from 'node:fs';
 
 const maxComponentSourceBytes = 1 << 20;
 
+function resolveSourcePath(file: string): string {
+  try {
+    return fs.realpathSync.native(file);
+  } catch {
+    // The native implementation depends on procfs on musl systems.
+    return fs.realpathSync(file);
+  }
+}
+
 function readBoundedSource(file: string, description: string): string {
   // Follow a link to its target first, so a link to a device, a FIFO or a folder is rejected before it is opened,
   // while a link to a regular project file reads like the file itself.
-  const target = fs.realpathSync(file);
+  const target = resolveSourcePath(file);
   if (!fs.lstatSync(target).isFile()) throw new Error(`${description} source is not a regular file`);
   const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {

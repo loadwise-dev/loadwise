@@ -97,7 +97,13 @@ const UI_PACKAGE_DEPS = /^(?:react|react-dom|vue|svelte|preact|solid-js|@angular
 const PROJECT_MARKERS = ['package.json', 'tsconfig.json', 'jsconfig.json', '.git'];
 const WORKSPACE_BOUNDARY_MARKERS = ['package.json', 'pnpm-workspace.yaml', 'lerna.json', '.git'];
 
+interface PrivateNodeEntry {
+  file: string;
+  dependencies: Readonly<Record<string, string>>;
+}
+
 interface PackageProfile {
+  privateEntry?: PrivateNodeEntry;
   toolingEntries: Set<string>;
   bins: Set<string>;
   hasBin: boolean;
@@ -331,15 +337,28 @@ function packageProfileForRoot(root: string): PackageProfile {
   let hasNext = false;
   let hasServerDeps = false;
   let hasUiDeps = false;
+  let privateEntry: PrivateNodeEntry | undefined;
   try {
     if (stamp) {
       const parsed: {
+        private?: boolean;
+        main?: string;
         bin?: string | Record<string, string>;
         scripts?: Record<string, string>;
         dependencies?: Record<string, string>;
         devDependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
         peerDependencies?: Record<string, string>;
       } = parseJsonFile(manifestPath);
+      if (parsed.private === true && typeof parsed.main === 'string' && /\.[cm]?js$/i.test(parsed.main)) {
+        const entry = path.resolve(root, parsed.main);
+        const relative = path.relative(root, entry);
+        if (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
+          privateEntry = {
+            file: entry,
+            dependencies: { ...parsed.peerDependencies, ...parsed.dependencies, ...parsed.optionalDependencies },
+          };
+      }
       const raw = typeof parsed.bin === 'string' ? [parsed.bin] : parsed.bin ? Object.values(parsed.bin) : [];
       for (const entry of raw) {
         if (typeof entry === 'string') bins.add(path.resolve(root, entry));
@@ -353,9 +372,22 @@ function packageProfileForRoot(root: string): PackageProfile {
   } catch {
     // Ignore unreadable or malformed package.json files.
   }
-  const profile: PackageProfile = { bins, toolingEntries, hasBin: bins.size > 0, hasNext, hasServerDeps, hasUiDeps };
+  const profile: PackageProfile = {
+    bins,
+    toolingEntries,
+    hasBin: bins.size > 0,
+    hasNext,
+    hasServerDeps,
+    hasUiDeps,
+    privateEntry,
+  };
   packageProfileCache.set(root, { stamp, profile });
   return profile;
+}
+
+export function privateNodeEntry(file: string): PrivateNodeEntry | undefined {
+  const root = findPackageRoot(path.dirname(path.resolve(file)));
+  return root === undefined ? undefined : packageProfileForRoot(root).privateEntry;
 }
 
 function packageUsesNext(file: string): boolean {

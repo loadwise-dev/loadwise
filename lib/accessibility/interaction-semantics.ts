@@ -82,23 +82,31 @@ const placeholderLinkAction: ElementRule = (
   ];
 };
 
-const roleMissingChecked: ElementRule = (element, { document }) => {
-  if (!element.isIntrinsic || element.hasSpreadAttributes || hasAttribute(element, 'aria-checked')) return [];
+function checkedStateMayBeHidden(element: MarkupElement): boolean {
+  return isPossiblyHidden(element) || hasAttribute(element, 'inert');
+}
+
+const roleMissingChecked: ElementRule = (element, { document, ancestors }) => {
+  if (!element.isIntrinsic || element.hasSpreadAttributes) return [];
   const role = staticAttributeText(element, 'role')
     ?.trim()
     .toLowerCase()
     .split(/\s+/)
     .find((token) => validRoleNames.has(token));
-  if (role !== 'checkbox' && role !== 'switch') return [];
+  if (role !== 'checkbox' && role !== 'switch' && role !== 'radio') return [];
+  const checked = attributeNamed(element, 'aria-checked')?.value;
+  if (checked && (role !== 'radio' || checked.kind === 'dynamic' || checked.text.trim())) return [];
+  if (checkedStateMayBeHidden(element) || ancestors.some(checkedStateMayBeHidden)) return [];
+  const nativeType = role === 'radio' ? 'radio' : 'checkbox';
   const type = attributeNamed(element, 'type')?.value;
-  if (element.tagName === 'input' && (type?.kind === 'dynamic' || isStaticValue(element, 'type', 'checkbox')))
+  if (element.tagName === 'input' && (type?.kind === 'dynamic' || isStaticValue(element, 'type', nativeType)))
     return [];
   return [
     finding(
       document,
       element,
       'a11y-aria-role-missing-checked',
-      `The explicit ${role} role has no aria-checked state. Expose the control's actual checked state or use a native checkbox.`,
+      `The explicit ${role} role has no aria-checked state. Expose the control's actual checked state or use a native ${nativeType}.`,
     ),
   ];
 };

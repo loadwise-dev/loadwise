@@ -45,10 +45,27 @@ function resolveCallback(expression: Expression, checker: CheckerAdapter) {
   return returnedInlineHandler(checker.getResolvedSignature(call)?.declaration);
 }
 
+// A namespace member is stable only when it names a declaration in the imported module itself.
+function namespaceFunctionBinding(value: Expression, checker: CheckerAdapter) {
+  if (!ts.isPropertyAccessExpression(value) || ts.isOptionalChain(value)) return;
+  const receiver = unwrapExpression(value.expression);
+  if (!ts.isIdentifier(receiver)) return;
+  const namespace = checker.getSymbolAtLocation(receiver);
+  const importBinding = namespace?.declarations?.[0];
+  if (!namespace || !importBinding || !ts.isNamespaceImport(importBinding) || importBinding.parent.isTypeOnly) return;
+  const binding = checker.getSymbolAtLocation(value.name);
+  const source = binding?.valueDeclaration?.getSourceFile();
+  const module = checker.getAliasedSymbol(namespace);
+  return source && module?.declarations?.includes(source) ? binding : undefined;
+}
+
 function immutableFunctionValue(expression: Expression, checker: CheckerAdapter) {
   let value = unwrapExpression(expression);
-  for (let depth = 0; depth < maximumCallbackAliases && ts.isIdentifier(value); depth++) {
-    const binding = checker.getSymbolAtLocation(value);
+  for (let depth = 0; depth < maximumCallbackAliases; depth++) {
+    if (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value)) break;
+    const binding = ts.isIdentifier(value)
+      ? checker.getSymbolAtLocation(value)
+      : namespaceFunctionBinding(value, checker);
     if (!binding) return;
     const target = hasBitMask(binding.flags, ts.SymbolFlags.Alias, ts.SymbolFlags.Alias)
       ? checker.getAliasedSymbol(binding)

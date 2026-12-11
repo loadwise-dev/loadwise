@@ -14,6 +14,8 @@ An iframe has no title, so screen readers cannot say what it contains. Simple li
 
 An iframe inside `<noscript>`, such as a tag manager's tracking frame, is skipped when its literal inline style sets `display: none` or `visibility: hidden` (or `collapse`), even without `!important` on a page with its own styles or scripts. Zero `width` and `height` alone do not hide it. A visible `<noscript>` fallback iframe without a title is still reported.
 
+The JavaScript engine can also report an iframe with spread attributes when it can trace a rendering route to a closed schema that strips unrecognized keys and supplies no accessible name. The diagnostic includes related caller and schema locations. The native engine treats these spread attributes as unknown.
+
 ## How to review or fix
 
 Review what the embedded content is and give the iframe a `title` that says so.

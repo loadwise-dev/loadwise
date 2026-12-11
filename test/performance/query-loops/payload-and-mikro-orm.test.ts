@@ -101,6 +101,20 @@ test('service-query-in-loop: Payload Local API findByID -> BaseDatabaseAdapter.f
     assert.match(finding.contextualReason ?? '', /deeper than the callee/);
     assert.doesNotMatch(finding.message, /round trips?/);
   }
+  const migration = 'src/predefinedMigrations/v2-v3/resolve.ts';
+  const migrationFindings = rule(
+    analyzeInTempProject(
+      context,
+      { ...payloadPackageFiles('payload'), [migration]: source.replace('../index.js', '../../index.js') },
+      migration,
+    ),
+    'service-query-in-loop',
+  );
+  assert.equal(migrationFindings.length, 2);
+  for (const finding of migrationFindings) {
+    assert.match(finding.message, /Review which inputs reach the database/);
+    assert.match(finding.contextualReason ?? '', /in operator tooling/);
+  }
 });
 
 test('service-query-in-loop: Payload connect() and chunked find() stay quiet, and non-payload BaseDatabaseAdapter stays quiet', (context) => {

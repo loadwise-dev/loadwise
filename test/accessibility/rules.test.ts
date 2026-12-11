@@ -249,6 +249,71 @@ test('missing-form-label does not count a blank aria-label, title or aria-labell
   assert.deepEqual(labelFindings('<input aria-labelledby="missing heading">'), []);
 });
 
+test('a complete static HTML page can prove a control with an ID has no label', () => {
+  const page = (body: string) =>
+    '<!doctype html><html lang="en"><head><title>Settings</title></head><body>\n' + body + '\n</body></html>';
+  const labelFindings = (source: string) =>
+    checkTemplateFile('settings.html', source).filter(({ ruleId }) => ruleId === 'a11y-missing-form-label');
+
+  const fields = [
+    '<input id="account" placeholder="Account number">',
+    '<textarea id="comments" aria-label=" "></textarea>',
+    '<label>Company <input id="company"></label>',
+    '<h2 id="region-label">Region</h2><select id="region" aria-labelledby="region-label"></select>',
+    '<input id="city" aria-label="City">',
+    '<div hidden><input id="hidden"></div>',
+    '<div aria-hidden="true"><input id="aria-hidden" tabindex="-1"></div>',
+    '<input id="concealed" style="display: none">',
+  ].join('\n');
+  assert.deepEqual(
+    labelFindings(page(fields)).map(({ line }) => line),
+    [2, 3],
+  );
+  assert.deepEqual(labelFindings(page('<input id="postal"><label for="postal">Postal code</label>')), []);
+  assert.deepEqual(labelFindings('<input id="imported-snippet">'), []);
+  assert.deepEqual(labelFindings(page('<script src="field-labels.js"></script><input id="client-field">')), []);
+});
+
+test('complete documents recognize hidden and encoded controls inside SVG and HTML', () => {
+  const page = (body: string) => '<!doctype html><html lang="en"><body>' + body + '</body></html>';
+  const fields = [
+    '<svg display="none"><foreignObject><input id="hidden-svg"></foreignObject></svg>',
+    '<svg><foreignObject><div display="none"><input id="visible-svg"></div></foreignObject></svg>',
+    '<input id="hidden-type" type="hidd&#101;n">',
+    '<input id="visible-type" type="t&#101;xt">',
+  ].join('\n');
+  const findings = checkTemplateFile('settings.html', page(fields));
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === 'a11y-missing-form-label').map(({ line }) => line),
+    [2, 4],
+  );
+});
+
+test('a malformed label can still wrap its control under HTML end-tag rules', () => {
+  const page = (body: string) => '<!doctype html><html lang="en"><body>' + body + '</body></html>';
+  const fields = [
+    '<label>Name<div></label><input id="wrapped"></div></label>',
+    '<label>Name</label><input id="unlabelled">',
+    '<label>Name<span></label><input id="also-unlabelled">',
+  ].join('\n');
+  const findings = checkTemplateFile('settings.html', page(fields));
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === 'a11y-missing-form-label').map(({ line }) => line),
+    [2, 3],
+  );
+});
+
+test('Thymeleaf fragment directives can supply labels for complete documents', () => {
+  const findings = (directive: string) =>
+    checkTemplateFile(
+      'settings.html',
+      `<!doctype html><html lang="en"><body><div ${directive}></div><input id="account"></body></html>`,
+    ).filter(({ ruleId }) => ruleId === 'a11y-missing-form-label');
+  for (const directive of ['th:replace', 'data-th-replace', 'th:insert', 'data-th-insert', 'th:include'])
+    assert.deepEqual(findings(`${directive}="~{labels :: account}"`), [], directive);
+  assert.equal(findings('data-fragment="labels :: account"').length, 1);
+});
+
 test('html-missing-lang flags a missing or empty lang', () => {
   assertFlags('a11y-html-missing-lang', ['<html><body /></html>', '<html lang="" />']);
   assertSilent(['<html lang="en" />', '<html lang={locale} />', '<html {...props} />', '<Html />']);
@@ -603,4 +668,31 @@ test('the JSX analyzer skips test files while still flagging production componen
     },
     { jsx: ts.JsxEmit.Preserve },
   );
+});
+
+test('iframe names are unnecessary when complete static HTML proves the frame is hidden', () => {
+  const source = [
+    '<!doctype html><html lang="en"><head><title>Reports</title></head><body>',
+    '<iframe src="/tracker" hidden></iframe>',
+    '<section hidden><iframe src="/tracker"></iframe></section>',
+    '<section aria-hidden="true"><iframe src="/tracker" aria-hidden="false"></iframe><button>Close</button></section>',
+    '<iframe src="/report" hidden style="display: block"></iframe>',
+    '<iframe src="/report" hidden="until-found"></iframe>',
+    '<iframe src="/report" width="0" height="0"></iframe>',
+    '<iframe src="/report" title="Report"></iframe>',
+    '<section aria-hidden="false"><iframe src="/report"></iframe></section>',
+    '<iframe src="/report" hidden="until&#45;found"></iframe>',
+    '</body></html>',
+  ];
+  const findings = checkTemplateFile('reports.html', source.join('\n'));
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['a11y-aria-hidden-focus', 4], ...[5, 6, 7, 9, 10].map((line) => ['a11y-iframe-missing-title', line])],
+  );
+
+  const stylesheet = [...source];
+  stylesheet[0] = stylesheet[0].replace('</head>', '<style>[hidden] { display: block; }</style></head>');
+  const possiblyVisible = checkTemplateFile('styled.html', stylesheet.join('\n'));
+  assert.ok(possiblyVisible.some(({ ruleId, line }) => ruleId === 'a11y-iframe-missing-title' && line === 2));
+  assertFlags('a11y-iframe-missing-title', ['<div aria-hidden="true"><Portal><iframe src="/report" /></Portal></div>']);
 });
