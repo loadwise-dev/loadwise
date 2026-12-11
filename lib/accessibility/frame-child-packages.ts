@@ -87,6 +87,26 @@ function hasUnpatchedPin(manifestPath: string): boolean {
   }
 }
 
+function hasPinnedProviderOwner(declarationFile: string): boolean {
+  const owner = nearestManifest(declarationFile);
+  if (!owner || !/[/\\]node_modules[/\\]kbar[/\\]package\.json$/i.test(owner)) return false;
+  const installed = readManifest(owner);
+  return installed?.name === 'kbar' && installed.version === documentedKbarVersion;
+}
+
+function isNextAppRoute(file: string): boolean {
+  try {
+    const owner = nearestManifest(file);
+    if (!owner) return false;
+    const relative = path.relative(path.dirname(owner), file).replaceAll('\\', '/');
+    if (!/^(?:src\/)?app\/(?:.*\/)?page\.[jt]sx$/i.test(relative)) return false;
+    const manifest = readManifest(owner);
+    return isRecord(manifest?.dependencies) && typeof manifest.dependencies.next === 'string';
+  } catch {
+    return false;
+  }
+}
+
 function knownProvider(program: ProgramAdapter): ProviderContract {
   return (tag: Identifier, checker: CheckerAdapter) => {
     const binding = importedFrom(tag, checker);
@@ -100,9 +120,10 @@ function knownProvider(program: ProgramAdapter): ProviderContract {
     )
       return false;
     const tagSymbol = checker.getSymbolAtLocation(tag);
-    const resolved = tagSymbol && checker.getAliasedSymbol(tagSymbol).valueDeclaration;
-    if (resolved && !/[/\\]node_modules[/\\]kbar[/\\]/.test(resolved.getSourceFile().fileName)) return false;
+    const resolved = tagSymbol && checker.getAliasedSymbol(tagSymbol);
+    const declaration = resolved && (resolved.valueDeclaration ?? resolved.declarations?.[0]);
     try {
+      if (declaration && !hasPinnedProviderOwner(declaration.getSourceFile().fileName)) return false;
       const owner = nearestManifest(tag.getSourceFile().fileName);
       if (!owner) return false;
       let known = projectPackages.get(program);
@@ -118,4 +139,4 @@ function knownProvider(program: ProgramAdapter): ProviderContract {
   };
 }
 
-export { knownProvider };
+export { isNextAppRoute, knownProvider };

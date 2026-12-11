@@ -107,6 +107,24 @@ function bindProps(parameter: ParameterDeclaration, props: Props, checker: Check
   return { bindings };
 }
 
+function hasExplicitJsxChild(node: Node): boolean {
+  if (ts.isJsxText(node)) return !!node.text.trim() || (!!node.text && !/[\r\n]/.test(node.text));
+  return !ts.isJsxExpression(node) || !!node.expression;
+}
+
+function hasExternalDefaults(component: Node, checker: CheckerAdapter): boolean {
+  if (!component.getSourceFile().text.includes('defaultProps')) return false;
+  let found = false;
+  let remaining = nodeBudget;
+  walkNodes(component.getSourceFile(), (node) => {
+    if (--remaining <= 0) return (found = true);
+    if (!ts.isPropertyAccessExpression(node) || node.name.text !== 'defaultProps' || !ts.isIdentifier(node.expression))
+      return;
+    if (componentDeclaration(node.expression, checker) === component) return (found = true);
+  });
+  return found;
+}
+
 function renderSlot(node: Node): boolean {
   const outer = node.parent;
   if (ts.isReturnStatement(outer)) return outer.expression === node;
@@ -125,6 +143,13 @@ function referencesAreSafe(body: Node, env: Environment, checker: CheckerAdapter
     if (!safe) return true;
     if (!ts.isIdentifier(node) && node.kind !== ts.SyntaxKind.ThisKeyword) return;
     if (ts.isIdentifier(node) && ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return;
+    if (ts.isIdentifier(node) && ts.isAssignmentTarget(node)) {
+      const binding = checker.getSymbolAtLocation(node)?.valueDeclaration;
+      if (binding && env.bindings.has(binding)) {
+        safe = false;
+        return;
+      }
+    }
     const value = ts.isIdentifier(node) ? identifierValue(node, env, checker) : env.instance;
     if (value === child) {
       safe = renderSlot(node);
@@ -279,6 +304,7 @@ class ChildForwardingProof {
     if (this.provider(tag, this.checker)) return true;
     const declaration = componentDeclaration(tag, this.checker);
     if (!declaration || declaration.getSourceFile().isDeclarationFile) return false;
+    if (hasExternalDefaults(declaration, this.checker)) return false;
     if (ts.isClassDeclaration(declaration)) {
       const initial = firstRender(declaration, props, this.checker);
       return (
@@ -352,7 +378,7 @@ class ChildForwardingProof {
     const props = this.openingProps(opening, env, carriesChild);
     if (!props) return false;
     // JSX children, even different children, override a spread children prop.
-    if (children?.some((entry) => !ts.isJsxText(entry) || !!entry.text.trim()) && !carriesChild) return false;
+    if (children?.some(hasExplicitJsxChild) && !carriesChild) return false;
     if (containers.has(opening.tagName.getText())) return props.get('children') === child;
     return this.component(opening, props, depth + 1);
   }
@@ -368,5 +394,5 @@ function proveFrameChildForwarding(
   return !!props && proof.component(opening, props, 0);
 }
 
-export { componentDeclaration, proveFrameChildForwarding };
+export { componentDeclaration, hasExplicitJsxChild, proveFrameChildForwarding };
 export type { ProviderContract };

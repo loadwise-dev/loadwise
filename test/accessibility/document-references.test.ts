@@ -137,6 +137,8 @@ test('image alternatives require a usable ARIA label when alt is absent', () => 
     '<input type="image" src="open.png" title="Open statement">',
     '<input type="image" src="open.png" alt="Open statement">',
     '<label>Open statement <input type="image" src="open.png"></label>',
+    '<img src="statement.png" aria-label="" title="Account statement">',
+    '<img src="statement.png" aria-labelledby="missing" title="Account statement">',
     '</body></html>',
   ].join('\n');
   assert.deepEqual(
@@ -146,6 +148,26 @@ test('image alternatives require a usable ARIA label when alt is absent', () => 
   assert.deepEqual(
     imageFindings('image-fragment.html', '<img src="statement.png" aria-labelledby="outer-caption">'),
     [],
+  );
+});
+
+test('inline page events can establish media name references at runtime', () => {
+  const findings = checkTemplateFile(
+    'reports.html',
+    [
+      '<!doctype html><html lang="en"><head><title>Reports</title></head>',
+      "<body onload=\"document.querySelector('.caption').id = 'caption'\">",
+      '<p class="caption">Monthly reports</p>',
+      '<img src="statement.png" aria-labelledby="caption">',
+      '<iframe aria-labelledby="caption"></iframe>',
+      '<img src="unnamed.png" aria-labelledby=" ">',
+      '<iframe aria-labelledby=" "></iframe>',
+      '</body></html>',
+    ].join('\n'),
+  ).filter(({ ruleId }) => ruleId === 'a11y-img-missing-alt' || ruleId === 'a11y-iframe-missing-title');
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [6, 7],
   );
 });
 

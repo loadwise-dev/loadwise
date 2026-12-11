@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { JsxOpeningLikeElement, Node, SourceFile, Statement } from 'typescript';
 import { ts } from '../performance/engine/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
+import { testPathKindInProject } from '../shared/analysis/execution-context.js';
 import type { CheckerAdapter, ProgramAdapter } from '../shared/types.js';
 import { componentDeclaration } from './frame-children.js';
 
@@ -20,8 +21,7 @@ const maxCandidates = 24;
 const maxOpenings = 40;
 const maxCallerCharacters = 192 * 1024;
 const jsxSource = /\.[jt]sx$/i;
-const excludedDirectory = /[/\\](?:node_modules|__tests__)[/\\]/i;
-const testJsxSource = /\.(?:test|spec)\.[jt]sx$/i;
+const dependenciesDirectory = /[/\\]node_modules[/\\]/i;
 
 function moduleStem(value: string): string {
   return path.posix
@@ -53,8 +53,8 @@ function indexFor(program: ProgramAdapter): CallIndex | undefined {
       source.isDeclarationFile ||
       source.text.length > maxCallerCharacters ||
       !jsxSource.test(source.fileName) ||
-      excludedDirectory.test(source.fileName) ||
-      testJsxSource.test(source.fileName)
+      dependenciesDirectory.test(source.fileName) ||
+      testPathKindInProject(source.fileName)
     )
       continue;
     for (const statement of source.statements) {

@@ -6,7 +6,7 @@ import type { Finding } from '../shared/types.js';
 import { closestAttributeName, closestRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { jinjaHtmlFile } from './jinja-template.js';
-import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
+import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText, walkElements } from './markup.js';
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 
@@ -42,6 +42,7 @@ interface RuleContext extends FormContext, DocumentReferenceContext {
   includesOtherTemplates: boolean;
   isJinja: boolean;
   staticMediaDocument: boolean;
+  mediaDocumentIds: DocumentReferenceContext['documentIds'];
   isStaticHtml: boolean;
   hiddenLinkAncestors: WeakMap<MarkupElement, boolean>;
   svgLinkScopes: WeakMap<MarkupElement, boolean>;
@@ -166,10 +167,11 @@ function isImageWithoutAlt(element: MarkupElement): boolean {
 }
 
 const imgMissingAlt: ElementRule = (element, context) => {
-  const { document, ancestors, documentIds } = context;
+  const { document, ancestors, mediaDocumentIds } = context;
   if (!element.isIntrinsic || element.hasSpreadAttributes || !isImageWithoutAlt(element)) return [];
   if (isHiddenFromAssistiveTechnology(element)) return [];
-  if (maySupplyName(element, 'aria-label') || labelledByMaySupplyName(element, documentIds)) return [];
+  if (maySupplyName(element, 'aria-label') || labelledByMaySupplyName(element, mediaDocumentIds)) return [];
+  if (element.tagName === 'img' && maySupplyName(element, 'title')) return [];
   if (element.tagName === 'input') {
     if (hasAttribute(element, 'hidden') || ancestors.some(isPossiblyHidden)) return [];
     const id = attributeNamed(element, 'id');
@@ -409,14 +411,17 @@ function isHiddenInStaticHtml(element: MarkupElement): boolean {
   );
 }
 
-const iframeMissingTitle: ElementRule = (element, { document, ancestors, documentIds, staticMediaDocument }) => {
+const iframeMissingTitle: ElementRule = (
+  element,
+  { document, ancestors, documentIds, mediaDocumentIds, staticMediaDocument },
+) => {
   if (element.tagName !== 'iframe' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
   const hiddenInNoscript =
     ancestors.some((ancestor) => ancestor.tagName === 'noscript') && hasHiddenInlineStyle(element, false);
   if (
     maySupplyName(element, 'title') ||
     maySupplyName(element, 'aria-label') ||
-    labelledByMaySupplyName(element, documentIds) ||
+    labelledByMaySupplyName(element, mediaDocumentIds) ||
     isHiddenFromAssistiveTechnology(element) ||
     (staticMediaDocument && documentIds && (isHiddenInStaticHtml(element) || ancestors.some(isHiddenInStaticHtml))) ||
     // A stylesheet's !important rules can override normal inline declarations, except in hidden <noscript> trackers.
@@ -601,9 +606,25 @@ function includesOtherTemplates(document: MarkupDocument): boolean {
   );
 }
 
+function hasInlineEventHandlers(document: MarkupDocument): boolean {
+  if (!/\bon[a-z][a-z0-9]*\s*=/i.test(document.text)) return false;
+  for (const element of walkElements(document.roots)) {
+    if (
+      element.attributes.some(
+        ({ name, value }) => /^on[a-z][a-z0-9]*$/.test(name) && (value.kind === 'dynamic' || !!value.text.trim()),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
 function checkMarkup(document: MarkupDocument): Finding[] {
   const stack: MarkupElement[] = [];
   const hasIncludedTemplates = includesOtherTemplates(document);
+  const documentIds = plainHtmlFile.test(document.file)
+    ? indexCompleteDocumentIds(document, hasIncludedTemplates)
+    : undefined;
   const context: RuleContext = {
     document,
     ancestors: stack,
@@ -611,9 +632,8 @@ function checkMarkup(document: MarkupDocument): Finding[] {
     includesOtherTemplates: hasIncludedTemplates,
     isJinja: jinjaHtmlFile.test(document.file),
     svgVisibility: new WeakMap(),
-    documentIds: plainHtmlFile.test(document.file)
-      ? indexCompleteDocumentIds(document, hasIncludedTemplates)
-      : undefined,
+    documentIds,
+    mediaDocumentIds: documentIds && !hasInlineEventHandlers(document) ? documentIds : undefined,
     isStaticHtml: plainHtmlFile.test(document.file) && !htmlScript.test(document.text),
     staticMediaDocument:
       document.standaloneHtml === true &&

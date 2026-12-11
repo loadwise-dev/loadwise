@@ -10,9 +10,15 @@ import type {
 } from 'typescript';
 import { ts } from '../performance/engine/compiler.js';
 import { importedFrom } from '../security/bindings.js';
-import type { CheckerAdapter } from '../shared/types.js';
+import type { CheckerAdapter, ProgramAdapter } from '../shared/types.js';
 import { walkNodes } from '../reliability/walk.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
+import { staticFalsy, staticNullish, staticTruthy } from '../shared/analysis/ast-semantics.js';
+
+interface FrameGuard {
+  path: string[];
+  truthy: boolean;
+}
 
 const iframePresentationProps = new Set([
   'title',
@@ -113,6 +119,63 @@ function isIdentifierUse(value: Expression | undefined, declaration: Node, check
   return !!value && ts.isIdentifier(value) && declarationAt(value, checker) === declaration;
 }
 
+function isStringResult(expression: Expression | undefined, input: Node, checker: CheckerAdapter): boolean {
+  if (!expression) return false;
+  const result = ts.skipOuterExpressions(expression);
+  if (ts.isStringLiteralLike(result) || ts.isTemplateExpression(result) || isIdentifierUse(result, input, checker))
+    return true;
+  if (!ts.isCallExpression(result) || !isIdentifierUse(result.arguments[0], input, checker)) return false;
+  const helper = invocationDeclaration(result.expression, checker);
+  if (!helper || !ts.isFunctionDeclaration(helper) || !helper.body || helper.asteriskToken) return false;
+  if (helper.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.AsyncKeyword)) return false;
+  const parameter = helper.parameters[0];
+  if (!parameter || !ts.isIdentifier(parameter.name) || parameter.initializer || parameter.dotDotDotToken) return false;
+  const statements = helper.body.statements;
+  const returned = statements.at(-1);
+  if (!returned || !ts.isReturnStatement(returned) || !returned.expression) return false;
+  if (statements.length === 1)
+    return (
+      isIdentifierUse(returned.expression, parameter, checker) ||
+      ts.isStringLiteralLike(returned.expression) ||
+      ts.isTemplateExpression(returned.expression)
+    );
+  if (statements.length !== 4) return false;
+  const [setup, initialize, guard] = statements;
+  if (
+    !ts.isVariableStatement(setup) ||
+    !ts.isVariableStatement(initialize) ||
+    initialize.declarationList.declarations.length !== 1 ||
+    !ts.isIfStatement(guard) ||
+    guard.elseStatement ||
+    !ts.isBlock(guard.thenStatement) ||
+    guard.thenStatement.statements.length !== 1
+  )
+    return false;
+  const [alias] = initialize.declarationList.declarations;
+  const [assign] = guard.thenStatement.statements;
+  if (
+    !isIdentifierUse(alias.initializer, parameter, checker) ||
+    !isIdentifierUse(returned.expression, alias, checker) ||
+    !ts.isExpressionStatement(assign) ||
+    !ts.isBinaryExpression(assign.expression) ||
+    assign.expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    !isIdentifierUse(assign.expression.left, alias, checker) ||
+    !ts.isTemplateExpression(assign.expression.right)
+  )
+    return false;
+  const assignmentTarget = assign.expression.left;
+  let safe = true;
+  walkNodes(helper.body, (node) => {
+    if (!ts.isIdentifier(node) || !ts.isAssignmentTarget(node) || node === assignmentTarget) return;
+    const binding = declarationAt(node, checker);
+    if (binding === parameter || binding === alias) {
+      safe = false;
+      return true;
+    }
+  });
+  return safe;
+}
+
 function isStringBranchMap(callback: Expression, checker: CheckerAdapter): boolean {
   if (
     !ts.isArrowFunction(callback) ||
@@ -142,9 +205,8 @@ function isStringBranchMap(callback: Expression, checker: CheckerAdapter): boole
     isIdentifierUse(test.left.expression, item, checker) &&
     ts.isStringLiteral(test.right) &&
     test.right.text === 'string' &&
-    // A successful array containing only projected objects never evaluates the string branch.
     ts.isReturnStatement(rewrite) &&
-    rewrite.expression !== undefined
+    isStringResult(rewrite.expression, item, checker)
   );
 }
 
@@ -224,7 +286,27 @@ function unusedOutsideProjection(
   return safe;
 }
 
-function parsedProjection(reference: Identifier, list: string, checker: CheckerAdapter) {
+function onlySchemaParse(schema: Node, receiver: Identifier, program: ProgramAdapter): boolean {
+  const checker = program.getTypeChecker();
+  let remaining = 16000;
+  for (const file of program.getSourceFiles?.() ?? [schema.getSourceFile()]) {
+    if (file.isDeclarationFile || !file.text.includes(receiver.text)) continue;
+    let escaped = false;
+    walkNodes(file, (node) => {
+      if (--remaining <= 0) return true;
+      if (!ts.isIdentifier(node) || node.text !== receiver.text || node === receiver || node.parent === schema) return;
+      if (invocationDeclaration(node, checker) === schema) {
+        escaped = true;
+        return true;
+      }
+    });
+    if (escaped || remaining <= 0) return false;
+  }
+  return true;
+}
+
+function parsedProjection(reference: Identifier, list: string, program: ProgramAdapter) {
+  const checker = program.getTypeChecker();
   const binding = declarationAt(reference, checker);
   if (
     !binding ||
@@ -242,48 +324,64 @@ function parsedProjection(reference: Identifier, list: string, checker: CheckerA
     !parsed ||
     !ts.isCallExpression(parsed) ||
     !ts.isPropertyAccessExpression(parsed.expression) ||
+    parsed.questionDotToken ||
+    parsed.expression.questionDotToken ||
     parsed.expression.name.text !== 'parse' ||
     parsed.arguments.length !== 1
   )
     return;
-  const schema = declarationAt(parsed.expression.expression, checker);
+  const receiver = parsed.expression.expression;
+  const schema = declarationAt(receiver, checker);
   const rootKey = propertyName(binding.propertyName ?? binding.name);
   if (
     !schema ||
     !ts.isVariableDeclaration(schema) ||
+    !ts.isIdentifier(receiver) ||
     !schema.initializer ||
     !rootKey ||
     !hasBitFlag(schema.parent.flags, ts.NodeFlags.Const) ||
-    schema.getSourceFile() !== parsed.getSourceFile()
+    schema.getSourceFile() !== parsed.getSourceFile() ||
+    !onlySchemaParse(schema, receiver, program)
   )
     return;
   const dataSchema = schemaField(schema.initializer, rootKey, checker);
   const listSchema = dataSchema && schemaField(dataSchema, list, checker);
   const value = listSchema && listElementSchema(listSchema, checker);
-  return value ? { value, binding } : undefined;
+  return value ? { value, binding, rootKey, input: parsed.arguments[0] } : undefined;
 }
 
-function alwaysExits(statement: Statement, depth = 0): boolean {
+function hasEarlyExit(statement: Statement): boolean {
+  let remaining = 5000;
+  let exits = false;
+  function visit(node: Node): boolean | undefined {
+    if (--remaining <= 0 || ts.isReturnStatement(node) || ts.isThrowStatement(node)) return (exits = true);
+    if (!ts.isFunctionLike(node)) return ts.forEachChild(node, visit);
+  }
+  visit(statement);
+  return exits;
+}
+
+function alwaysExits(statement: Statement, checker: CheckerAdapter, depth = 0): boolean {
   if (depth > 12) return true;
   if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return true;
-  if (ts.isBlock(statement)) return statement.statements.some((child) => alwaysExits(child, depth + 1));
+  if (ts.isBlock(statement)) return statement.statements.some((child) => alwaysExits(child, checker, depth + 1));
   if (!ts.isIfStatement(statement)) return false;
   const condition = ts.skipOuterExpressions(statement.expression);
-  const exitsThen = alwaysExits(statement.thenStatement, depth + 1);
-  if (condition.kind === ts.SyntaxKind.TrueKeyword) return exitsThen;
-  const exitsElse = !!statement.elseStatement && alwaysExits(statement.elseStatement, depth + 1);
-  if (condition.kind === ts.SyntaxKind.FalseKeyword) return exitsElse;
+  const exitsThen = alwaysExits(statement.thenStatement, checker, depth + 1);
+  if (staticTruthy(condition, checker)) return exitsThen;
+  const exitsElse = !!statement.elseStatement && alwaysExits(statement.elseStatement, checker, depth + 1);
+  if (staticFalsy(condition, checker)) return exitsElse;
   return exitsThen && exitsElse;
 }
 
-function reachableReturn(returned: ReturnStatement): boolean {
+function reachableReturn(returned: ReturnStatement, checker: CheckerAdapter): boolean {
   return (
     ts.isBlock(returned.parent) &&
     ts.isFunctionLike(returned.parent.parent) &&
     'body' in returned.parent.parent &&
     returned.parent.parent.body === returned.parent &&
     returned.parent.statements.at(-1) === returned &&
-    !returned.parent.statements.slice(0, -1).some((statement) => alwaysExits(statement))
+    !returned.parent.statements.slice(0, -1).some((statement) => alwaysExits(statement, checker))
   );
 }
 
@@ -297,19 +395,81 @@ function returnedField(expression: Expression, path: readonly string[]): Express
   return current;
 }
 
+function satisfiesGuards(expression: Expression, guards: readonly FrameGuard[], checker: CheckerAdapter): boolean {
+  return guards.every(({ path, truthy }) => {
+    const value = returnedField(expression, path);
+    return !!value && (truthy ? staticTruthy(value, checker) : staticFalsy(value, checker));
+  });
+}
+
+function guardsBlockRender(expression: Expression, guards: readonly FrameGuard[], checker: CheckerAdapter): boolean {
+  return guards.some(({ path, truthy }) => {
+    const value = returnedField(expression, path);
+    return !!value && (truthy ? staticFalsy(value, checker) : staticTruthy(value, checker));
+  });
+}
+
+function earlierReturnsCannotRender(
+  statements: readonly Statement[],
+  guards: readonly FrameGuard[],
+  checker: CheckerAdapter,
+  allowNonRenderingAlternates: boolean,
+): boolean {
+  let remaining = 5000;
+  function visit(node: Node): true | undefined {
+    if (--remaining <= 0) return true;
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isThrowStatement(node)) return true;
+    if (ts.isReturnStatement(node)) {
+      // A fixed call may always take this return, even when it returns no rendered props.
+      if (!allowNonRenderingAlternates) return true;
+      if (
+        node.expression &&
+        !staticNullish(node.expression, checker) &&
+        !guardsBlockRender(node.expression, guards, checker)
+      )
+        return true;
+      return;
+    }
+    if (ts.isIfStatement(node)) {
+      if (!staticFalsy(node.expression, checker) && visit(node.thenStatement)) return true;
+      return node.elseStatement && !staticTruthy(node.expression, checker) ? visit(node.elseStatement) : undefined;
+    }
+    return ts.forEachChild(node, visit);
+  }
+  return !statements.some(visit);
+}
+
+function inputCannotYieldObject(expression: Expression, keys: readonly string[]): boolean {
+  let current = ts.skipOuterExpressions(expression);
+  for (const key of keys) {
+    if (!ts.isObjectLiteralExpression(current)) return false;
+    const fields = closedFields(current);
+    if (!fields) return false;
+    const next = fields.get(key);
+    if (!next) return true;
+    current = ts.skipOuterExpressions(next);
+  }
+  return ts.isArrayLiteralExpression(current) && current.elements.every((item) => ts.isStringLiteralLike(item));
+}
+
 function proveUnnamedFrameSource(
   call: Expression,
   resultPath: readonly string[],
   frameProperty: string,
-  checker: CheckerAdapter,
-  falsyGuards: readonly (readonly string[])[],
+  program: ProgramAdapter,
+  guards: readonly FrameGuard[],
 ) {
   if (!ts.isCallExpression(call) || resultPath.length < 2) return;
+  const checker = program.getTypeChecker();
   const declaration = invocationDeclaration(call.expression, checker);
   if (!declaration) return;
   const producer = ts.isFunctionDeclaration(declaration)
     ? declaration
-    : ts.isVariableDeclaration(declaration) && declaration.initializer && ts.isArrowFunction(declaration.initializer)
+    : ts.isVariableDeclaration(declaration) &&
+        hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) &&
+        declaration.initializer &&
+        ts.isArrowFunction(declaration.initializer)
       ? declaration.initializer
       : undefined;
   if (
@@ -320,15 +480,30 @@ function proveUnnamedFrameSource(
     return;
   const list = resultPath.at(-1);
   const last = producer.body.statements.at(-1);
-  if (!list || !last || !ts.isReturnStatement(last) || !reachableReturn(last) || !last.expression) return;
-  for (const keys of falsyGuards) {
-    const value = returnedField(last.expression, keys);
-    if (value?.kind !== ts.SyntaxKind.FalseKeyword && value?.kind !== ts.SyntaxKind.NullKeyword) return;
-  }
+  if (
+    !list ||
+    !last ||
+    !ts.isReturnStatement(last) ||
+    !last.expression ||
+    !reachableReturn(last, checker) ||
+    !earlierReturnsCannotRender(
+      producer.body.statements.slice(0, -1),
+      guards,
+      checker,
+      call.arguments.some((argument) => !staticTruthy(argument, checker) && !staticFalsy(argument, checker)),
+    ) ||
+    !satisfiesGuards(last.expression, guards, checker)
+  )
+    return;
   const node = returnedField(last.expression, resultPath.slice(0, -1));
   if (!node || !ts.isIdentifier(node)) return;
-  const projection = parsedProjection(node, list, checker);
+  const projection = parsedProjection(node, list, program);
   if (!projection || !unusedOutsideProjection(producer, node, projection.binding, list, checker)) return;
+  const parameterIndex = producer.parameters.findIndex((parameter) =>
+    isIdentifierUse(projection.input, parameter, checker),
+  );
+  const input = parameterIndex < 0 ? projection.input : call.arguments[parameterIndex];
+  if (input && inputCannotYieldObject(input, [projection.rootKey, list])) return;
   const schema = schemaField(projection.value, frameProperty, checker);
   const wrapped = schema && schemaMethod(schema, 'object', checker);
   const fields = wrapped && ts.isObjectLiteralExpression(wrapped) ? closedFields(wrapped) : undefined;
@@ -342,4 +517,5 @@ function proveUnnamedFrameSource(
   return schema;
 }
 
-export { alwaysExits, declarationAt, iframePresentationProps, proveUnnamedFrameSource, reachableReturn };
+export { declarationAt, hasEarlyExit, iframePresentationProps, proveUnnamedFrameSource, reachableReturn };
+export type { FrameGuard };

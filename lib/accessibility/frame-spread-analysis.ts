@@ -2,17 +2,19 @@ import type { Expression, Identifier, JsxOpeningLikeElement, Node, SourceFile } 
 import { ts } from '../performance/engine/compiler.js';
 import { location } from '../performance/schema/ts-helpers.js';
 import { walkNodes } from '../reliability/walk.js';
+import { staticFalsy } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
-import { knownProvider } from './frame-child-packages.js';
-import { componentDeclaration, proveFrameChildForwarding } from './frame-children.js';
+import { isNextAppRoute, knownProvider } from './frame-child-packages.js';
+import { componentDeclaration, hasExplicitJsxChild, proveFrameChildForwarding } from './frame-children.js';
 import { discoverFrameCallers } from './frame-spread-callers.js';
 import {
-  alwaysExits,
   declarationAt,
+  hasEarlyExit,
   iframePresentationProps,
   proveUnnamedFrameSource,
   reachableReturn,
 } from './frame-spread-shape.js';
+import type { FrameGuard } from './frame-spread-shape.js';
 
 const maxCallerDepth = 3;
 const maxCallerAttempts = 48;
@@ -106,11 +108,30 @@ function listPresent(value: Expression, binding: Node, checker: CheckerAdapter):
   );
 }
 
-function renderedMap(map: Node, binding: Node, checker: CheckerAdapter): boolean {
+function jsxValueFlowsThrough(parent: Node, child: Node): boolean {
+  if (ts.isJsxElement(parent))
+    return parent.openingElement === child || parent.children.some((entry) => entry === child);
+  if (ts.isJsxFragment(parent)) return parent.children.some((entry) => entry === child);
+  if (
+    ts.isParenthesizedExpression(parent) ||
+    ts.isAsExpression(parent) ||
+    ts.isTypeAssertionExpression(parent) ||
+    ts.isSatisfiesExpression(parent) ||
+    ts.isNonNullExpression(parent)
+  )
+    return parent.expression === child;
+  return ts.isJsxExpression(parent) && parent.expression === child && !parent.dotDotDotToken;
+}
+
+function componentFunction(component: Node): Node | undefined {
+  return ts.isVariableDeclaration(component) ? component.initializer : component;
+}
+
+function renderedMap(map: Node, binding: Node, owner: Node, checker: CheckerAdapter): boolean {
   for (let current = map; current.parent; current = current.parent) {
     const parent = current.parent;
-    if (ts.isReturnStatement(parent)) return reachableReturn(parent);
-    if (ts.isArrowFunction(parent)) return parent.body === current;
+    if (ts.isReturnStatement(parent)) return ownerScope(parent) === owner && reachableReturn(parent, checker);
+    if (ts.isArrowFunction(parent)) return parent === owner && parent.body === current;
     if (ts.isJsxElement(parent) && !visibleHtml(parent.openingElement)) return false;
     if (
       ts.isConditionalExpression(parent) &&
@@ -124,7 +145,8 @@ function renderedMap(map: Node, binding: Node, checker: CheckerAdapter): boolean
         !listPresent(parent.left, binding, checker))
     )
       return false;
-    if (ts.isJsxAttribute(parent) || ts.isCallExpression(parent) || ts.isFunctionLike(parent)) return false;
+    if (!ts.isConditionalExpression(parent) && !ts.isBinaryExpression(parent) && !jsxValueFlowsThrough(parent, current))
+      return false;
   }
   return false;
 }
@@ -189,20 +211,16 @@ function slotInMap(opening: JsxOpeningLikeElement, checker: CheckerAdapter) {
     return;
   const component = directComponent(binding.parent.parent);
   const label = propertyKey(binding.propertyName ?? binding.name);
-  if (!component || !label || !renderedMap(map, binding, checker)) return;
+  const owner = component && componentFunction(component);
+  if (!component || !label || !owner || !renderedMap(map, binding, owner, checker)) return;
   const typeGuardReceiver = condition.condition.left.expression;
 
-  for (let parent: Node = opening.parent; parent !== condition && parent !== arrow; parent = parent.parent) {
+  let slot: Node = opening;
+  for (let parent: Node = slot.parent; parent !== condition; slot = parent, parent = parent.parent) {
     if (ts.isJsxElement(parent) && !visibleHtml(parent.openingElement)) return;
-    if (
-      ts.isConditionalExpression(parent) ||
-      ts.isBinaryExpression(parent) ||
-      ts.isJsxAttribute(parent) ||
-      ts.isFunctionLike(parent) ||
-      ts.isCallExpression(parent)
-    )
-      return;
+    if (!jsxValueFlowsThrough(parent, slot)) return;
   }
+  if (slot !== condition.whenTrue) return;
   if (
     !referenceHasOnlyUses(
       arrow,
@@ -232,7 +250,9 @@ function slotInMap(opening: JsxOpeningLikeElement, checker: CheckerAdapter) {
           node.parent.left === node) ||
         (ts.isPropertyAccessExpression(node.parent) &&
           node.parent.expression === node &&
-          node.parent.name.text === 'length'),
+          node.parent.name.text === 'length' &&
+          !ts.isAssignmentTarget(node.parent) &&
+          !ts.isDeleteExpression(node.parent.parent)),
     )
   )
     return;
@@ -240,6 +260,13 @@ function slotInMap(opening: JsxOpeningLikeElement, checker: CheckerAdapter) {
 }
 
 function selectedProp(opening: JsxOpeningLikeElement, path: readonly string[]) {
+  if (
+    path[0] === 'children' &&
+    ts.isJsxOpeningElement(opening) &&
+    ts.isJsxElement(opening.parent) &&
+    opening.parent.children.some(hasExplicitJsxChild)
+  )
+    return;
   const attributes = opening.attributes.properties;
   if (attributes.length === 1 && ts.isJsxSpreadAttribute(attributes[0]))
     return { expression: attributes[0].expression, path: [...path] };
@@ -357,7 +384,7 @@ function singleOpening(expression: Expression): JsxOpeningLikeElement | undefine
   if (ts.isJsxElement(node)) return node.openingElement;
 }
 
-function renderedCall(opening: JsxOpeningLikeElement, expected: Node, program: ProgramAdapter): boolean {
+function renderedCall(opening: JsxOpeningLikeElement, expected: Node, owner: Node, program: ProgramAdapter): boolean {
   const checker = program.getTypeChecker();
   let child: Node = opening;
   for (let parent = child.parent; parent; child = parent, parent = parent.parent) {
@@ -378,22 +405,16 @@ function renderedCall(opening: JsxOpeningLikeElement, expected: Node, program: P
       )
         return false;
     } else if (ts.isReturnStatement(parent)) {
-      return reachableReturn(parent);
-    } else if (ts.isArrowFunction(parent)) return parent.body === child;
-    else if (
-      ts.isJsxAttribute(parent) ||
-      ts.isCallExpression(parent) ||
-      ts.isBinaryExpression(parent) ||
-      ts.isFunctionLike(parent)
-    )
-      return false;
+      return ownerScope(parent) === owner && reachableReturn(parent, checker);
+    } else if (ts.isArrowFunction(parent)) return parent === owner && parent.body === child;
+    else if (!jsxValueFlowsThrough(parent, child)) return false;
   }
   return false;
 }
 
 function defaultNextPage(opening: JsxOpeningLikeElement, checker: CheckerAdapter): boolean {
   const file = opening.getSourceFile();
-  if (!/[/\\]app[/\\](?:.*[/\\])?page\.[jt]sx$/i.test(file.fileName)) return false;
+  if (!isNextAppRoute(file.fileName)) return false;
   const owner = ownerScope(opening);
   if (!ts.isFunctionDeclaration(owner) || owner.parent !== file) return false;
   return (
@@ -407,35 +428,40 @@ function defaultNextPage(opening: JsxOpeningLikeElement, checker: CheckerAdapter
   );
 }
 
-function immediatePropGuards(component: Node, checker: CheckerAdapter): string[][] {
+function immediatePropGuards(component: Node, checker: CheckerAdapter): FrameGuard[] | undefined {
   const fn = ts.isVariableDeclaration(component) ? component.initializer : component;
   if (!fn || (!ts.isFunctionDeclaration(fn) && !ts.isArrowFunction(fn)) || !fn.body || !ts.isBlock(fn.body)) return [];
   const first = fn.parameters[0];
   if (!first) return [];
-  const guards: string[][] = [];
-  for (const statement of fn.body.statements) {
-    if (!ts.isIfStatement(statement) || !alwaysExits(statement.thenStatement)) continue;
+  const guards: FrameGuard[] = [];
+  for (const statement of fn.body.statements.slice(0, -1)) {
+    if (!hasEarlyExit(statement)) continue;
+    if (!ts.isIfStatement(statement) || statement.elseStatement || !hasEarlyExit(statement.thenStatement)) return;
+    if (staticFalsy(statement.expression, checker)) continue;
     let check = ts.skipOuterExpressions(statement.expression);
+    const truthy = ts.isPrefixUnaryExpression(check) && check.operator === ts.SyntaxKind.ExclamationToken;
+    if (truthy && ts.isPrefixUnaryExpression(check)) check = ts.skipOuterExpressions(check.operand);
     const keys: string[] = [];
     while (ts.isPropertyAccessExpression(check) && !check.questionDotToken) {
       keys.unshift(check.name.text);
       check = ts.skipOuterExpressions(check.expression);
     }
-    if (keys.length && declarationAt(check, checker) === first) guards.push(keys);
+    if (!keys.length || declarationAt(check, checker) !== first) return;
+    guards.push({ path: keys, truthy });
   }
   return guards;
 }
 
 function transferGuards(
   opening: JsxOpeningLikeElement,
-  guards: readonly string[][],
+  guards: readonly FrameGuard[],
   origin: NonNullable<ReturnType<typeof upstream>>,
   checker: CheckerAdapter,
   target: Node,
-): string[][] | undefined {
-  const transferred: string[][] = [];
+): FrameGuard[] | undefined {
+  const transferred: FrameGuard[] = [];
   for (const guard of guards) {
-    const value = selectedProp(opening, guard);
+    const value = selectedProp(opening, guard.path);
     if (!value) return;
     const from = upstream(value.expression, value.path, checker, target);
     if (!from) return;
@@ -444,7 +470,7 @@ function transferGuards(
         ? 'call' in origin && from.call === origin.call
         : 'component' in origin && from.component === origin.component;
     if (!sameOrigin) return;
-    transferred.push(from.path);
+    transferred.push({ path: from.path, truthy: guard.truthy });
   }
   return transferred;
 }
@@ -458,24 +484,28 @@ interface WitnessSearch {
 function witness(
   search: WitnessSearch,
   target: ParameterPath,
-  earlierGuards: readonly string[][] = [],
+  earlierGuards: readonly FrameGuard[] = [],
   depth = 0,
 ): ReturnType<typeof location>[] | undefined {
   if (depth >= maxCallerDepth) return;
   const { program, frameProperty } = search;
   const checker = program.getTypeChecker();
-  const guards = [...earlierGuards, ...immediatePropGuards(target.component, checker)];
+  const localGuards = immediatePropGuards(target.component, checker);
+  if (!localGuards) return;
+  const guards = [...earlierGuards, ...localGuards];
   for (const opening of discoverFrameCallers(program, target.component)) {
     if (--search.remainingAttempts < 0) return;
     const value = selectedProp(opening, target.path);
-    if (!value || !renderedCall(opening, target.component, program)) continue;
+    if (!value) continue;
     const origin = upstream(value.expression, value.path, checker, target.component);
     if (!origin) continue;
+    const owner = 'call' in origin ? ownerScope(origin.call) : componentFunction(origin.component);
+    if (!owner || !renderedCall(opening, target.component, owner, program)) continue;
     const transferred = transferGuards(opening, guards, origin, checker, target.component);
     if (!transferred) continue;
     if ('call' in origin) {
       if (!defaultNextPage(opening, checker)) continue;
-      const schema = proveUnnamedFrameSource(origin.call, origin.path, frameProperty, checker, transferred);
+      const schema = proveUnnamedFrameSource(origin.call, origin.path, frameProperty, program, transferred);
       if (schema) return [location(opening), location(schema)];
     } else {
       const found = witness(search, origin, transferred, depth + 1);

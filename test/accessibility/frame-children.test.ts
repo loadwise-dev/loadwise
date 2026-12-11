@@ -90,6 +90,15 @@ test('recognizes only the exact unpatched external provider binding', (context) 
   fs.writeFileSync(manifest, exactManifest);
   fs.writeFileSync(lockfile, exactLock);
   assert.equal(prove(), true);
+  const installed = path.join(root, 'node_modules', 'kbar');
+  fs.mkdirSync(installed, { recursive: true });
+  fs.writeFileSync(path.join(installed, 'index.d.ts'), 'export declare const KBarProvider: unknown;');
+  const installedManifest = path.join(installed, 'package.json');
+  fs.writeFileSync(installedManifest, JSON.stringify({ name: 'kbar', version: '0.1.0-beta.36', types: 'index.d.ts' }));
+  assert.equal(prove(), true);
+  fs.writeFileSync(installedManifest, JSON.stringify({ name: 'kbar', version: '0.1.0-beta.35', types: 'index.d.ts' }));
+  assert.equal(prove(), false);
+  fs.writeFileSync(installedManifest, JSON.stringify({ name: 'kbar', version: '0.1.0-beta.36', types: 'index.d.ts' }));
   fs.writeFileSync(lockfile, exactLock + '\n"patch:kbar@npm:0.1.0-beta.36":\n');
   assert.equal(prove(), false);
   fs.writeFileSync(lockfile, exactLock);
@@ -105,6 +114,9 @@ test('cannot prove deferred, discarded, hidden, or potentially rewritten childre
     'export const Wrapper = (props) => { mutate(props); return <div>{props.children}</div>; };',
     'export const Wrapper = (props) => { props.children = null; return <div>{props.children}</div>; };',
     'export const Wrapper = ({ children }) => { mutate(children); return <div>{children}</div>; };',
+    'export const Wrapper = ({ blocked = false, children }) => { blocked = true; return blocked ? null : <main>{children}</main>; };',
+    'export function Wrapper({ hidden, children }) { return hidden ? null : <main>{children}</main>; } Wrapper.defaultProps = { hidden: true };',
+    'export const Wrapper = (props) => <main {...props}> </main>;',
   ])
     assert.equal(forwarding(wrapper), false, wrapper);
 });
