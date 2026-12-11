@@ -62,6 +62,17 @@ test('ValidationPipe gains whitelist: true and the note warns about stripped pro
   }
 });
 
+test('a namespace-imported ValidationPipe offers the same reviewable whitelist fix', (context) => {
+  const source = "import * as nest from '@nestjs/common';\nexport const pipe = new nest.ValidationPipe();";
+  const ruleId = 'nest-validation-without-whitelist';
+  const result = afterFix(context, ruleId, source);
+  assert.match(result.fixedSource, /new nest\.ValidationPipe\(\{ whitelist: true \}\)/);
+  assert.equal(result.finding.fix?.requiresReview, true);
+  const remaining = fixedFinding(context, ruleId, result.fixedSource);
+  assert.ok(remaining?.contextualReason);
+  assert.equal(remaining.fix, undefined);
+});
+
 test('GraphQL introspection follows the environment after the fix', (context) => {
   const source =
     'declare class ApolloServer { constructor(options: object); }\nnew ApolloServer({ introspection: true });';

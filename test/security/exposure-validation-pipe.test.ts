@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findingsOf, defaultFindingsOf } from './exposure-helpers.js';
+import { lintBothWays } from './helpers.js';
 
 const ruleId = 'nest-validation-without-whitelist';
 const withPipe = (expression: string) =>
@@ -21,15 +22,22 @@ test('a pipe without whitelist, or with whitelist false, is reported by default'
   }
 });
 
-test('whitelist without forbidNonWhitelisted is contextual', () => {
-  const findings = findingsOf(ruleId, withPipe('new ValidationPipe({ whitelist: true })'));
-  assert.equal(findings.length, 1);
-  assert.ok(findings[0].contextualReason);
+test('whitelist that strips unknown fields without rejecting them is contextual', () => {
+  const expressions = [
+    'new ValidationPipe({ whitelist: true })',
+    'new ValidationPipe({ whitelist: true, forbidNonWhitelisted: false })',
+  ];
+  for (const expression of expressions) {
+    const findings = findingsOf(ruleId, withPipe(expression), pipeStub);
+    assert.equal(findings.length, 1, expression);
+    assert.match(findings[0].contextualReason ?? '', /stripped but not rejected/, expression);
+  }
 });
 
 test('a whitelisting pipe, non-literal options and other classes are clean', () => {
   const clean = [
     'new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })',
+    'new ValidationPipe({ whitelist: true, forbidNonWhitelisted: flag })',
     'new ValidationPipe(options)',
     'new ValidationPipe({ ...options })',
     'new ValidationPipe({ whitelist: flag })',
@@ -37,4 +45,31 @@ test('a whitelisting pipe, non-literal options and other classes are clean', () 
   for (const expression of clean) assert.equal(findingsOf(ruleId, withPipe(expression)).length, 0, expression);
   const otherPipe = 'declare class ValidationPipe {}\nnew ValidationPipe();';
   assert.equal(findingsOf(ruleId, otherPipe).length, 0);
+});
+
+test('resolves the Nest ValidationPipe namespace without installed package types', () => {
+  const source = [
+    "import * as nest from '@nestjs/common';",
+    "import * as other from './other.js';",
+    'new nest.ValidationPipe();',
+    "new nest['ValidationPipe']({ whitelist: false });",
+    'new nest.ValidationPipe({ whitelist: true, forbidNonWhitelisted: true });',
+    'new other.ValidationPipe();',
+    'function local(nest: typeof other) { return new nest.ValidationPipe(); }',
+  ].join('\n');
+  const { typed, untyped } = lintBothWays(source, {
+    ...pipeStub,
+    'other.ts': 'export class ValidationPipe {}',
+  });
+  for (const findings of [typed, untyped]) {
+    assert.deepEqual(
+      findings
+        .filter((finding) => finding.ruleId === ruleId)
+        .map(({ line, contextualReason }) => [line, !!contextualReason]),
+      [
+        [3, false],
+        [4, false],
+      ],
+    );
+  }
 });
