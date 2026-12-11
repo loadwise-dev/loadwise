@@ -303,7 +303,11 @@ function prismaWriteTransaction(call: MethodCall): FixResult | undefined {
       all.arguments[0] !== mapCall
     )
       return;
-    return { edits: [replaceNode(all.expression, `${client}.$transaction`)], note: transactionNote };
+    return {
+      edits: [replaceNode(all.expression, `${client}.$transaction`)],
+      note: transactionNote,
+      requiresReview: true,
+    };
   }
   const site = loopWrite(call);
   if (!site || call.arguments.some((argument: Expression) => !readsOnlyNames(argument, site.names, site.locals)))
@@ -356,7 +360,7 @@ function prismaCreateManyFromMap(
   const parameter = callback.parameters[0].name.text;
   if (!readsOnly(data, parameter, localNames(callback.body))) return;
   const items = `${textOf(mapCall.expression)}((${textOf(callback.parameters[0])}) => (${textOf(data)}))`;
-  return { edits: [replaceNode(awaited, createMany(items))], note: createManyNote };
+  return { edits: [replaceNode(awaited, createMany(items))], note: createManyNote, requiresReview: true };
 }
 
 export function prismaQueryInLoop({ node, sourceFile }: SiteFixInput): FixResult | undefined {

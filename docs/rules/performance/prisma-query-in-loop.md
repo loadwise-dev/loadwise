@@ -19,6 +19,8 @@ Consider a parameterized set query, relation load or bulk write if ordering and 
 
 Contextual findings flag writes that consume an earlier awaited result or whose returned row feeds a later awaited operation for the same item. Review those dependencies and the ordering of side effects before changing the loop.
 
+When a tRPC procedure validates an input with an unbounded Zod array schema, the rule can report a dependent Prisma write for each item as a default finding. It leaves the write sequence for manual review.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:
