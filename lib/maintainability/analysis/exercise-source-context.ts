@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { introducesBinding } from '../architecture/architecture.js';
 import { resolvedPath } from '../unused/module-usage-dynamic.js';
 import { walkNodes } from './walk.js';
+import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { readBoundedSource } from '../../shared/system/component-source.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 import { isRecord } from '../../shared/system/is-record.js';
@@ -85,9 +86,10 @@ function enumeratesFolder(loop: ForOfStatement, fsBinding: Identifier, directory
 
 function loopItem(loop: ForOfStatement): Identifier | undefined {
   const initializer = loop.initializer;
-  if (!ts.isVariableDeclarationList(initializer) || !(initializer.flags & ts.NodeFlags.Const)) return;
+  if (!ts.isVariableDeclarationList(initializer)) return;
+  if (initializer.declarations.length !== 1) return;
   const [declaration] = initializer.declarations;
-  if (initializer.declarations.length === 1 && ts.isIdentifier(declaration.name)) return declaration.name;
+  if (isConstDeclaration(declaration) && ts.isIdentifier(declaration.name)) return declaration.name;
 }
 
 function readsDirectoryAsText(source: SourceFile, directory: string): boolean {
