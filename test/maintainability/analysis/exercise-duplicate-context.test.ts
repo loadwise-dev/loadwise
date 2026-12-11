@@ -49,12 +49,21 @@ interface DuplicateFixture {
   config?: string | false;
   extension?: 'ts' | 'js';
   linkedRoot?: boolean;
+  limitedScope?: boolean;
+  duringAnalysis?: (root: string) => void;
 }
 
 async function duplicateIn(
   context: TestContext,
   overrides: ProjectFiles = {},
-  { directory = lesson, config = 'tsconfig.json', extension = 'ts', linkedRoot = false }: DuplicateFixture = {},
+  {
+    directory = lesson,
+    config = 'tsconfig.json',
+    extension = 'ts',
+    linkedRoot = false,
+    limitedScope = false,
+    duringAnalysis,
+  }: DuplicateFixture = {},
 ) {
   const implementation = extension === 'ts' ? duplicate : duplicate.replace(': number[]', '');
   const fixture = tempProject(context, {
@@ -75,7 +84,25 @@ async function duplicateIn(
     root = path.join(tempProject(context), 'project');
     fs.symlinkSync(fixture, root, 'junction');
   }
-  const report = await scan(root, { exclude: [], boundaries: [], placement: [], limits: defaultLimits });
+  let pendingChange = duringAnalysis;
+  const report = await scan(
+    root,
+    {
+      exclude: [],
+      boundaries: [],
+      placement: [],
+      limits: defaultLimits,
+      limitsFor: (file) => {
+        if (file === `${directory}/selection_1.${extension}` && pendingChange) {
+          const change = pendingChange;
+          pendingChange = undefined;
+          change(root);
+        }
+        return defaultLimits;
+      },
+    },
+    { parallelFrom: Infinity, ...(limitedScope && { inScope: () => true }) },
+  );
   const group = report.findings.find((finding) => finding.ruleId === 'duplicate-implementation');
   assert.ok(group);
   return group;
@@ -86,6 +113,29 @@ test('duplicate teaching variants corroborated by metadata and an actual text re
   assert.match(finding.contextualReason ?? '', /exercise variants/);
   assert.ok(Array.isArray(finding.related));
   assert.equal(finding.related.length, 2);
+});
+
+test('exercise context stays actionable when an importer appears or changes during analysis', async (context) => {
+  const importer = 'routes/new-importer.ts';
+  const importsVariant = `import { recommendation } from '../${exercise}'; recommendation([]);`;
+  const duringAnalysis = (root: string) => fs.writeFileSync(path.join(root, importer), importsVariant);
+  const importerStates: ProjectFiles[] = [{}, { [importer]: 'export const marker = true;' }];
+  for (const overrides of importerStates) {
+    const finding = await duplicateIn(context, overrides, { duringAnalysis });
+    assert.equal(finding.contextualReason, undefined);
+  }
+});
+
+test('exercise context requires a stable compiler configuration and a complete scan', async (context) => {
+  const config = 'tsconfig.json';
+  const excludesVariants = JSON.stringify({ exclude: [`${lesson}/**`] });
+  const changed = await duplicateIn(
+    context,
+    { [config]: JSON.stringify({ include: [`${lesson}/**/*`] }) },
+    { duringAnalysis: (root) => fs.writeFileSync(path.join(root, config), excludesVariants) },
+  );
+  assert.equal(changed.contextualReason, undefined);
+  assert.equal((await duplicateIn(context, {}, { limitedScope: true })).contextualReason, undefined);
 });
 
 test('ordinary duplicate review remains when a variant is used, executable, or not corroborated', async (context) => {

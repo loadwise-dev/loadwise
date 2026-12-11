@@ -5,6 +5,7 @@ import { introducesBinding } from '../architecture/architecture.js';
 import { resolvedPath } from '../unused/module-usage-dynamic.js';
 import { createWorkspaceResolver } from '../unused/unused-modules.js';
 import { compilerRoots, readInside } from './exercise-compiler-context.js';
+import { manifestFor, variantPattern } from './exercise-snapshot.js';
 import { walkNodes } from './walk.js';
 import { realDirectory } from '../../shared/project-root.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
@@ -24,15 +25,12 @@ import type { EntryPoints } from '../types/entry-points.js';
 import type { DeclarationUsage, DynamicLoadSite, ModuleUsage } from '../types/module-usage.js';
 import type { SourceFacts } from '../types/source-facts.js';
 
-const variantPattern = /^([\w-]+)_([1-9]\d{0,2})(_correct)?\.[cm]?[jt]sx?$/;
-const maxFiles = 5000;
 const filesystemModules = new Set(['fs', 'node:fs']);
 const utf8Encodings = new Set(['utf8', 'utf-8']);
 const quotedExplanation = /^([ ]+)explanation:[ ]*"(?:\\[^\r\n]|[^"\\])*"(?=[ \t]*(?:#.*)?\r?$)/gm;
 const plainContinuation = /(\r?\n)([A-Za-z][^\r\n]*)/g;
 
 interface ExerciseEvidence {
-  readonly completeScope: boolean;
   readonly root: string;
   readonly inventory: readonly string[];
   readonly sourceFiles: readonly string[];
@@ -312,16 +310,6 @@ function alignedExplanations(text: string): string {
   );
 }
 
-function manifestFor(file: string) {
-  const match = variantPattern.exec(path.posix.basename(file));
-  if (!match) return;
-  return {
-    directory: path.posix.dirname(file),
-    manifest: path.posix.join(path.posix.dirname(file), match[1] + '.info.yml'),
-    id: Number(match[2]),
-  };
-}
-
 function consumedSources({ sourceFiles, usages, declarations, entryPoints }: ExerciseEvidence) {
   const consumed = new Set(entryPoints.operatorScripts.commands);
   const workspace = createWorkspaceResolver(new Set(sourceFiles), entryPoints.workspacePackages);
@@ -452,9 +440,12 @@ function skippedOutsideExercises(
   return skipped.some(({ file }) => lookup(file, true)?.directory !== directory);
 }
 
-function contextualizeExerciseDuplicates(findings: Finding[], evidence: ExerciseEvidence): void {
+function contextualizeExerciseDuplicates(
+  findings: Finding[],
+  evidence: ExerciseEvidence,
+  snapshotIsCurrent: () => boolean,
+): void {
   const { facts, inventory, skipped, entryPoints } = evidence;
-  if (!evidence.completeScope || inventory.length > maxFiles) return;
   const groups = findings.filter(
     (finding) => finding.ruleId === 'duplicate-implementation' && !finding.contextualReason,
   );
@@ -485,13 +476,14 @@ function contextualizeExerciseDuplicates(findings: Finding[], evidence: Exercise
       !dynamics.some((site) => !site.directory || site.directory === '.' || file.startsWith(site.directory + '/'))
     );
   }
-  for (const finding of groups) {
+  const contextual = groups.filter((finding) => {
     const sites = duplicateSites(finding);
     const exercises = sites.flatMap(({ file }) => (file !== undefined && isExercise(file) ? [file] : []));
-    if (new Set(exercises).size >= 2 && sites.length - exercises.length <= 1) {
-      finding.contextualReason = 'Documented exercise variants account for this duplicate group.';
-    }
-  }
+    return new Set(exercises).size >= 2 && sites.length - exercises.length <= 1;
+  });
+  if (!contextual.length || !snapshotIsCurrent()) return;
+  for (const finding of contextual)
+    finding.contextualReason = 'Documented exercise variants account for this duplicate group.';
 }
 
 export { contextualizeExerciseDuplicates };
