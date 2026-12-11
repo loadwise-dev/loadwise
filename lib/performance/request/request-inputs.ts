@@ -13,6 +13,12 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import { bindingScopeOf } from '../../security/lexical-declaration.js';
 import { inputPath, isInputRead, inputKey, isFrameworkRequestInput } from './request-input-frameworks.js';
+import {
+  hasTrpcLengthGuard,
+  isLowerBoundOperator,
+  isUpperBoundOperator,
+  terminatesBranch,
+} from './request-input-bounds.js';
 import type {
   BinaryExpression,
   BindingElement,
@@ -25,7 +31,6 @@ import type {
   OmittedExpression,
   ParameterDeclaration,
   PropertyAccessExpression,
-  Statement,
   VariableDeclaration,
 } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
@@ -67,13 +72,6 @@ function isArithmeticOperator(kind: number): boolean {
     kind === ts.SyntaxKind.AmpersandAmpersandToken
   );
 }
-function isUpperBoundOperator(kind: number): boolean {
-  return kind === ts.SyntaxKind.GreaterThanToken || kind === ts.SyntaxKind.GreaterThanEqualsToken;
-}
-function isLowerBoundOperator(kind: number): boolean {
-  return kind === ts.SyntaxKind.LessThanToken || kind === ts.SyntaxKind.LessThanEqualsToken;
-}
-
 function chainRoot(node: Node) {
   let current = ts.skipOuterExpressions(node);
   while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
@@ -246,13 +244,6 @@ function isLowerBoundLiteral(node: Node): boolean {
 function isUpperBoundLiteral(node: Node): boolean {
   const value = ts.skipOuterExpressions(node);
   return ts.isNumericLiteral(value) && Number(value.text) > LOWER_BOUND_LITERAL;
-}
-
-function terminatesBranch(statement: Statement): boolean {
-  if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return true;
-  if (!ts.isBlock(statement) || !statement.statements.length) return false;
-  const last = statement.statements.at(-1);
-  return !!last && (ts.isReturnStatement(last) || ts.isThrowStatement(last));
 }
 
 function isAllowlistBound(call: CallExpression): boolean {
@@ -571,40 +562,6 @@ function zodArgument(value: Node | undefined, name: string, context: Performance
   if (!member || member.args.length !== 1) return;
   const factory = resolveImportedBinding(member.receiver, context.checker);
   if (factory?.module === 'zod' && factory.exported === 'z') return member.args[0];
-}
-
-function hasTrpcLengthGuard(collection: Identifier, handler: Node, context: PerformanceRuleContext): boolean {
-  const binding = resolvedSymbol(collection, context.checker);
-  const lengthOfCollection = (node: Expression) => {
-    const value = unwrapExpression(node);
-    return (
-      ts.isPropertyAccessExpression(value) &&
-      value.name.text === 'length' &&
-      resolvedSymbol(value.expression, context.checker) === binding
-    );
-  };
-  const finiteLiteral = (node: Expression) => {
-    const value = unwrapExpression(node);
-    return ts.isNumericLiteral(value) && Number.isFinite(Number(value.text));
-  };
-  for (let current: Node = collection; current !== handler && current.parent; current = current.parent) {
-    const block = current.parent;
-    if (ts.isFunctionLike(block)) break;
-    if (!ts.isBlock(block)) continue;
-    for (const prior of block.statements) {
-      if (prior === current) break;
-      if (!ts.isIfStatement(prior) || !terminatesBranch(prior.thenStatement)) continue;
-      const condition = unwrapExpression(prior.expression);
-      if (!ts.isBinaryExpression(condition)) continue;
-      const kind = condition.operatorToken.kind;
-      if (
-        (isUpperBoundOperator(kind) && lengthOfCollection(condition.left) && finiteLiteral(condition.right)) ||
-        (isLowerBoundOperator(kind) && finiteLiteral(condition.left) && lengthOfCollection(condition.right))
-      )
-        return true;
-    }
-  }
-  return false;
 }
 
 // Source-only tRPC projects can lose their inferred handler input type. Recover only a direct
