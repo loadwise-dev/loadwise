@@ -1,8 +1,10 @@
 // Request-input tracing shared by the page-size and offset rules: walks a computed value back to
 // the request fields it reads and decides whether a cap is visible.
 import { ts } from '../engine/compiler.js';
-import { propertyName, symbolDeclarations } from '../schema/ts-helpers.js';
-import { parameterName } from './request-handlers.js';
+import { initializerOf, propertyName, resolvedSymbol, symbolDeclarations } from '../schema/ts-helpers.js';
+import { isFunctionLikeDeclaration, parameterName } from './request-handlers.js';
+import { mayChangeBefore } from '../collections/collection-bindings.js';
+import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingScopeOf } from '../../security/lexical-declaration.js';
 import { inputPath, isInputRead, inputKey, isFrameworkRequestInput } from './request-input-frameworks.js';
 import type {
@@ -34,6 +36,7 @@ type BoundStatus = 'bounded' | 'unbounded' | 'unknown';
 
 const MAX_ALIAS_DEPTH = 4;
 const MAX_SCHEMA_DEPTH = 3;
+const MAX_TRPC_INITIALIZER_STEPS = 2;
 // A comparison against a literal this small is a lower-bound check such as `page < 1`.
 const LOWER_BOUND_LITERAL = 1;
 const REQUEST_PARAMETER_DECORATORS = new Set(['Query', 'Body', 'Param']);
@@ -448,6 +451,77 @@ function trpcInputSchema(handler: FunctionWithBody): Expression | undefined {
   }
 }
 
+function memberCall(value: Node | undefined, name: string) {
+  if (!value || !ts.isCallExpression(value) || ts.isOptionalChain(value)) return;
+  const member = value.expression;
+  if (!ts.isPropertyAccessExpression(member) || member.name.text !== name) return;
+  return { receiver: member.expression, args: value.arguments };
+}
+
+function isTrpcProcedure(value: Expression, context: PerformanceRuleContext): boolean {
+  const { checker } = context;
+  const procedure = ts.isIdentifier(value) ? initializerOf(value, checker) : value;
+  const base = memberCall(procedure, 'use')?.receiver ?? procedure;
+  if (!base || !ts.isPropertyAccessExpression(base) || base.name.text !== 'procedure') return false;
+  const instance = ts.isIdentifier(base.expression) ? initializerOf(base.expression, checker) : base.expression;
+  let initializer = memberCall(instance, 'create')?.receiver;
+  for (let step = 0; initializer && step < MAX_TRPC_INITIALIZER_STEPS; step++) {
+    const builder = memberCall(initializer, 'context') ?? memberCall(initializer, 'meta');
+    if (!builder) break;
+    initializer = builder.receiver;
+  }
+  const factory = initializer && resolveImportedBinding(initializer, checker);
+  return factory?.module === '@trpc/server' && factory.exported === 'initTRPC';
+}
+
+function zodArgument(value: Node | undefined, name: string, context: PerformanceRuleContext): Expression | undefined {
+  const member = memberCall(value, name);
+  if (!member || member.args.length !== 1) return;
+  const factory = resolveImportedBinding(member.receiver, context.checker);
+  if (factory?.module === 'zod' && factory.exported === 'z') return member.args[0];
+}
+
+// Source-only tRPC projects can lose their inferred handler input type. Recover only a direct
+// destructured field of an imported or inline Zod object whose array is written without a bound.
+function isUnboundedTrpcArray(collection: Expression, context: PerformanceRuleContext): boolean {
+  const { checker } = context;
+  if (!ts.isIdentifier(collection)) return false;
+  const collectionBinding = resolvedSymbol(collection, checker);
+  const field = collectionBinding?.valueDeclaration;
+  if (!field || !ts.isBindingElement(field) || field.dotDotDotToken || field.initializer) return false;
+  const fieldName = bindingFieldName(field);
+  const local = field.parent.parent;
+  if (!fieldName || !ts.isObjectBindingPattern(field.parent) || !ts.isVariableDeclaration(local)) return false;
+  if (!(local.parent.flags & ts.NodeFlags.Const)) return false;
+  const input = unwrapExpression(local.initializer);
+  if (!input || !ts.isIdentifier(input)) return false;
+  const inputBinding = resolvedSymbol(input, checker);
+  const origin = inputBinding?.valueDeclaration;
+  if (!origin || !ts.isBindingElement(origin) || origin.dotDotDotToken || origin.initializer) return false;
+  if (bindingFieldName(origin) !== TRPC_INPUT || !ts.isObjectBindingPattern(origin.parent)) return false;
+  const parameter = origin.parent.parent;
+  const handler = parameter.parent;
+  if (!ts.isParameter(parameter) || !isFunctionLikeDeclaration(handler) || handler.parameters[0] !== parameter)
+    return false;
+  const resolver = memberCall(handler.parent, 'mutation') ?? memberCall(handler.parent, 'query');
+  if (!resolver || resolver.args.length !== 1 || resolver.args[0] !== handler) return false;
+  const inputCall = memberCall(memberCall(resolver.receiver, 'output')?.receiver ?? resolver.receiver, TRPC_INPUT);
+  if (!inputCall || inputCall.args.length !== 1 || !isTrpcProcedure(inputCall.receiver, context)) return false;
+  const schema = unwrapExpression(inputCall.args[0]);
+  const definition = ts.isIdentifier(schema) ? initializerOf(schema, checker) : schema;
+  const shape = zodArgument(definition, 'object', context);
+  if (!shape || !ts.isObjectLiteralExpression(shape)) return false;
+  const property = effectiveProperty(shape, fieldName, { guardSpreadGetters: true });
+  return (
+    !!property &&
+    property !== 'unknown' &&
+    ts.isPropertyAssignment(property) &&
+    zodArgument(property.initializer, 'array', context) !== undefined &&
+    !mayChangeBefore(inputBinding, handler, input.pos, checker) &&
+    !mayChangeBefore(collectionBinding, handler, collection.pos, checker)
+  );
+}
+
 function isTrpcInput(handler: FunctionWithBody, parameter: ParameterDeclaration, node: Node): boolean {
   const pattern = parameter === handler.parameters[0] && parameter.name;
   const root = chainRoot(node);
@@ -477,4 +551,4 @@ function memberAfterRoot(access: PropertyAccessExpression): string {
   return current.name.text;
 }
 
-export { traceInputs, boundOf, requestInputOf, chainRoot, leafName };
+export { traceInputs, boundOf, requestInputOf, chainRoot, leafName, isUnboundedTrpcArray };

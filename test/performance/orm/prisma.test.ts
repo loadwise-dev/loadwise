@@ -513,3 +513,48 @@ test('async callbacks report a lookup per item unless findUnique starts in the s
   );
   assert.ok(!findings.some((finding: Finding) => lineOf('batched').includes(lineOfFinding(finding))));
 });
+
+test('a source-only tRPC input validated as an unbounded Zod array proves per-recipient Prisma writes', () => {
+  const source = (procedureImport: string, schemaImport: string) => `
+    import type { PrismaClient } from '@prisma/client';
+    import { procedure } from '${procedureImport}';
+    import { schema } from '${schemaImport}';
+    declare const prisma: PrismaClient;
+    export const create = procedure.input(schema).output(schema).mutation(async ({ input }) => {
+      const { recipients: rows } = input;
+      await Promise.all(rows.map(async (recipient) => {
+        const created = await prisma.user.create({ data: { email: recipient.email } });
+        const fields = await prisma.user.createMany({ data: [{ recipientId: created.id }] });
+        return { created, fields };
+      }));
+    });`;
+  const schema = (from: string, bound = '') => `import { z } from '${from}';
+    export const schema = z.object({ recipients: z.array(z.object({ email: z.string() }))${bound} });`;
+  const files = {
+    ...legacyFiles,
+    'procedure.ts': `import { initTRPC as factory } from '@trpc/server';
+      const trpc = factory.meta<object>().context<object>().create({});
+      export const procedure = trpc.procedure.use((context: any) => context.next());`,
+    'in-memory-procedure.ts': 'export declare const procedure: any;',
+    'schema.ts': schema('zod'),
+    'bounded.ts': schema('zod', '.max(3)'),
+    'lookalike.ts': schema('./in-memory-validator.js'),
+    'in-memory-validator.ts': 'export declare const z: any;',
+  };
+  const reports = (procedureImport: string, schemaImport: string) =>
+    lint(source(procedureImport, schemaImport), files).filter(({ ruleId }) => ruleId === 'prisma-query-in-loop');
+
+  const [write] = reports('./procedure.js', './schema.js');
+  assert.ok(write);
+  assert.equal(write.contextualReason, undefined);
+  assert.doesNotMatch(write.message, /Use `createMany`/);
+  assert.match(write.message, /later.*returned row/);
+  for (const [procedureImport, schemaImport] of [
+    ['./in-memory-procedure.js', './schema.js'],
+    ['./procedure.js', './bounded.js'],
+    ['./procedure.js', './lookalike.js'],
+  ]) {
+    const [control] = reports(procedureImport, schemaImport);
+    assert.ok(control?.contextualReason);
+  }
+});

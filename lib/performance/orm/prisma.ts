@@ -16,6 +16,7 @@ import { findRepeatOwner, UNTYPED_COLLECTION_REASON, untypedIterationCallback } 
 import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { awaitedWriteConstraint } from '../query-loops/query-write-context.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
+import { isUnboundedTrpcArray } from '../request/request-inputs.js';
 import { comparesCountWithNone } from './count-existence.js';
 import type {
   AwaitExpression,
@@ -262,6 +263,33 @@ function topKQueryAdvice(direction: 'ASC' | 'DESC' | undefined): string {
   return `orderBy: { field: ${order} }, take: limit`;
 }
 
+function reportPrismaLoopQuery(
+  call: CallExpression,
+  access: PropertyAccessExpression,
+  operation: string,
+  untypedOwner: ReturnType<typeof untypedIterationCallback> | false,
+  context: PerformanceRuleContext,
+): void {
+  const constraint = SINGLE_ROW_WRITES.has(operation) ? awaitedWriteConstraint(call, context.checker) : undefined;
+  const iteration = untypedOwner && outsideWrappers(untypedOwner).parent;
+  const mapping = iteration && ts.isCallExpression(iteration) && iteration.expression;
+  const provenInput =
+    mapping &&
+    ts.isPropertyAccessExpression(mapping) &&
+    mapping.name.text === 'map' &&
+    isUnboundedTrpcArray(mapping.expression, context);
+  const advice =
+    provenInput && SINGLE_ROW_WRITES.has(operation)
+      ? 'Review a set-based write only if it preserves later operations that need each returned row, their order and item-specific failure handling.'
+      : repeatedOperationAdvice(operation);
+  context.report(
+    access.name,
+    'prisma-query-in-loop',
+    `Prisma ${operation}() runs once per iteration, adding a round trip per item. ${constraint ?? advice}`,
+    constraint ?? (untypedOwner && !provenInput ? UNTYPED_COLLECTION_REASON : undefined),
+  );
+}
+
 function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
@@ -335,13 +363,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
     !isSequentialByDesign(call, repeatOwner) &&
     shouldReportLoopQuery(call, context.checker, { family: 'Prisma', method: operation, owner: repeatOwner })
   ) {
-    const constraint = SINGLE_ROW_WRITES.has(operation) ? awaitedWriteConstraint(call, context.checker) : undefined;
-    context.report(
-      access.name,
-      'prisma-query-in-loop',
-      `Prisma ${operation}() runs once per iteration, adding a round trip per item. ${constraint ?? repeatedOperationAdvice(operation)}`,
-      constraint ?? (untypedOwner ? UNTYPED_COLLECTION_REASON : undefined),
-    );
+    reportPrismaLoopQuery(call, access, operation, untypedOwner, context);
   }
 }
 
