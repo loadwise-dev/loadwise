@@ -235,6 +235,30 @@ test('missing-form-label does not count a blank aria-label, title or aria-labell
   assert.deepEqual(labelFindings('<input aria-labelledby="missing heading">'), []);
 });
 
+test('a complete static HTML page can prove a control with an ID has no label', () => {
+  const page = (body: string) =>
+    '<!doctype html><html lang="en"><head><title>Settings</title></head><body>\n' + body + '\n</body></html>';
+  const labelFindings = (source: string) =>
+    checkTemplateFile('settings.html', source).filter(({ ruleId }) => ruleId === 'a11y-missing-form-label');
+
+  const fields = [
+    '<input id="account" placeholder="Account number">',
+    '<textarea id="comments" aria-label=" "></textarea>',
+    '<label>Company <input id="company"></label>',
+    '<h2 id="region-label">Region</h2><select id="region" aria-labelledby="region-label"></select>',
+    '<input id="city" aria-label="City">',
+    '<div hidden><input id="hidden"></div>',
+    '<div aria-hidden="true"><input id="aria-hidden" tabindex="-1"></div>',
+    '<input id="concealed" style="display: none">',
+  ].join('\n');
+  assert.deepEqual(
+    labelFindings(page(fields)).map(({ line }) => line),
+    [2, 3],
+  );
+  assert.deepEqual(labelFindings(page('<input id="postal"><label for="postal">Postal code</label>')), []);
+  assert.deepEqual(labelFindings('<input id="imported-snippet">'), []);
+  assert.deepEqual(labelFindings(page('<script src="field-labels.js"></script><input id="client-field">')), []);
+});
 test('html-missing-lang flags a missing or empty lang', () => {
   assertFlags('a11y-html-missing-lang', ['<html><body /></html>', '<html lang="" />']);
   assertSilent(['<html lang="en" />', '<html lang={locale} />', '<html {...props} />', '<Html />']);

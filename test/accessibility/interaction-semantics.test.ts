@@ -61,6 +61,32 @@ test('explicit checkbox and switch roles need a checked state on custom widgets'
   );
 });
 
+test('native and custom radios expose the checked state of each option', () => {
+  const [finding] = htmlFindings(
+    '<div role="radiogroup" aria-label="Billing"><button type="button" role="radio">Monthly</button></div>',
+    missingChecked,
+  );
+  assert.match(finding?.message ?? '', /radio.*aria-checked.*native radio/);
+
+  for (const source of [
+    '<label><input type="radio" name="period" value="monthly" role="radio">Monthly</label>',
+    '<button type="button" role="radio" aria-checked="false">Monthly</button>',
+    '<button type="button" role="button radio">Monthly</button>',
+  ])
+    assert.deepEqual(htmlFindings(source, missingChecked), [], source);
+
+  const jsx = `const options = <div role="radiogroup" aria-label="Billing">
+    <button type="button" role="radio">Monthly</button>
+    <button type="button" role="radio" aria-checked={selectedPeriod === "annual"}>Annual</button>
+    <button type="button" role="radio" {...props}>Custom</button>
+    <input type={controlType} role="radio" />
+  </div>;`;
+  assert.deepEqual(
+    jsxFindings(jsx, missingChecked).map(({ line }) => line),
+    [2],
+  );
+});
+
 test('anchors with click actions and unusable destinations are reviewed as actions', () => {
   for (const source of [
     '<a onclick="show()">Open dialog</a>',

@@ -88,16 +88,17 @@ const roleMissingChecked: ElementRule = (element, { document }) => {
     .toLowerCase()
     .split(/\s+/)
     .find((token) => validRoleNames.has(token));
-  if (role !== 'checkbox' && role !== 'switch') return [];
+  if (role !== 'checkbox' && role !== 'switch' && role !== 'radio') return [];
+  const nativeType = role === 'radio' ? 'radio' : 'checkbox';
   const type = attributeNamed(element, 'type')?.value;
-  if (element.tagName === 'input' && (type?.kind === 'dynamic' || isStaticValue(element, 'type', 'checkbox')))
+  if (element.tagName === 'input' && (type?.kind === 'dynamic' || isStaticValue(element, 'type', nativeType)))
     return [];
   return [
     finding(
       document,
       element,
       'a11y-aria-role-missing-checked',
-      `The explicit ${role} role has no aria-checked state. Expose the control's actual checked state or use a native checkbox.`,
+      `The explicit ${role} role has no aria-checked state. Expose the control's actual checked state or use a native ${nativeType}.`,
     ),
   ];
 };
