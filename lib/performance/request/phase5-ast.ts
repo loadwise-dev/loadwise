@@ -98,7 +98,11 @@ function conditionalAssignments(identifier: Identifier, loop: Node, checker: Che
   const declaration = binding?.valueDeclaration;
   if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.initializer) return [];
   const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Let) || list.declarations.length !== 1)
+  if (
+    !ts.isVariableDeclarationList(list) ||
+    !hasBitMask(list.flags, ts.NodeFlags.Let, ts.NodeFlags.Let) ||
+    list.declarations.length !== 1
+  )
     return [];
   const declarationStatement = list.parent;
   const block = declarationStatement.parent;
