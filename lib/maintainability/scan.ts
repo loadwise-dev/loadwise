@@ -5,7 +5,6 @@ import { Worker } from 'node:worker_threads';
 import { listFiles, createResolver } from './cli/inputs.js';
 import { createDuplicateIndex } from './quality/duplicates.js';
 import { archivedCopies, sourceContext } from './analysis/snapshot-context.js';
-import { contextualizeExerciseDuplicates } from './analysis/exercise-source-context.js';
 import { checkGraph } from './architecture/architecture.js';
 import { createEntryPoints } from './entry-points/entry-points.js';
 import { checkUnusedModules } from './unused/unused-modules.js';
@@ -315,17 +314,23 @@ async function scan(
   const entryPoints = createEntryPoints(root, inventory, jsFiles, fileFacts);
   const declarations = await declarationUsages(root, inventory, jsFiles, identifierIndex);
   const completeScope = completeRootScope(coverage.skippedLink, inScope, policy);
-  contextualizeExerciseDuplicates(findings, {
-    root,
-    inventory,
-    sourceFiles: jsFiles,
-    facts: fileFacts,
-    usages,
-    declarations,
-    entryPoints,
-    skipped: skippedFiles,
-    completeScope,
-  });
+  if (
+    completeScope &&
+    findings.some((finding) => finding.ruleId === 'duplicate-implementation' && !finding.contextualReason)
+  ) {
+    const { contextualizeExerciseDuplicates } = await import('./analysis/exercise-source-context.js');
+    contextualizeExerciseDuplicates(findings, {
+      root,
+      inventory,
+      sourceFiles: jsFiles,
+      facts: fileFacts,
+      usages,
+      declarations,
+      entryPoints,
+      skipped: skippedFiles,
+      completeScope,
+    });
+  }
   if (completeScope && jsFiles.length && !skippedFiles.length)
     findings.push(...checkUnusedDependencies(root, { inventory, usages, declarations }));
   for (const finding of checkUnusedModules({
