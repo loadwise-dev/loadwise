@@ -93,6 +93,7 @@ test('ordinary duplicate review remains when a variant is used, executable, or n
     { 'routes/run.ts': `import { recommendation } from '../${exercise}'; recommendation([]);` },
     { 'routes/load.ts': `export const call = (name: string) => import(\`../${lesson}/\${name}\`);` },
     { 'routes/load.ts': 'export const call = (name: string) => import(`file:///tmp/exercises/${name}`);' },
+    { 'routes/load.ts': 'export const call = (name: string) => import("C:/exercises/" + name + ".ts");' },
     { 'routes/load.ts': `module.require('../${exercise}');` },
     {
       'routes/load.ts': `import { createRequire as makeRequire } from 'node:module';

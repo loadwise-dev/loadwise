@@ -4,6 +4,7 @@ import ts from 'typescript';
 import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
 import {
+  isAbsoluteSpecifierHead,
   isShadowed,
   isImportMetaUrl,
   metaUrlLoad,
@@ -514,18 +515,18 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
   }
   addReferencedFileImports(sourceFile, file, resolve, usage);
 
-  // A relative head limits the load to one folder; with no head it could reach any file, and an
-  // external or aliased head is not a project path.
+  // A relative head limits the load to one project folder. Keep absolute heads as separate
+  // evidence from unknown heads, which could load from anywhere in the project.
   function recordDynamicLoad(argument: Expression, call: CallExpression): void {
     const target = resolvedPath(argument);
     if (ts.isStringLiteralLike(target)) return addImport(target, 'all', false, true);
     if (startsInTemporaryDirectory(target)) return;
     const head = specifierHead(target);
     const relative = head.startsWith('.');
-    const absolute = head.startsWith('file:') || path.posix.isAbsolute(head) || path.win32.isAbsolute(head);
+    const absolute = isAbsoluteSpecifierHead(head);
     if (head && !relative && !absolute) return;
     const directory = relative ? path.posix.dirname(path.posix.join(path.posix.dirname(file), head + 'x')) : undefined;
-    usage.dynamicUnresolved.push({ ...position(call), directory });
+    usage.dynamicUnresolved.push({ ...position(call), directory, absolute });
   }
 
   const requireFactories = requireFactoryNames(sourceFile);
