@@ -1366,6 +1366,80 @@ for (const [key, row] of rows.entries()) {
 
 const stringifyRows = 'declare const rows: { value: string; other: string }[], choose: boolean;';
 
+test('json-stringify-in-loop follows each arm of an immutable example through the response aliases', () => {
+  const source = `
+    function responseBodies(
+      responses: Record<string, { content: { examples: Record<string, { value: object }> } }>,
+      shared: object,
+    ) {
+      const output: Record<string, { body: string }> = {};
+      for (const [name, entry] of Object.entries(responses)) {
+        const response = entry;
+        const media = response.content;
+        const firstExample = media.examples[Object.keys(media.examples)[0]];
+        const example = firstExample && 'value' in firstExample ? firstExample.value : firstExample;
+        let responseBody = '';
+        try { responseBody = typeof example === 'string' ? example : JSON.stringify(example, null, 2); }
+        catch { responseBody = ''; }
+        output[name] = { body: responseBody };
+        const mixed = firstExample && 'value' in firstExample ? firstExample.value : shared;
+        let mixedBody = '';
+        try { mixedBody = JSON.stringify(mixed); } catch { mixedBody = ''; } // report
+        output[name] = { body: mixedBody };
+      }
+      return output;
+    }`;
+  assertStringifyReports(source);
+});
+
+test('json-stringify-in-loop recognizes sorted item tuples without hiding shared buffers', () => {
+  const source = `
+    export function verify(
+      { email, members }: { email: any; members: any },
+      rows: { id: string; address: string; name?: string }[],
+      shared: string[],
+    ) {
+      const stored = rows.map(row => JSON.stringify([row.id, row.address, row.name ?? null])).sort();
+      const intended = members.map(member =>
+        JSON.stringify([email.id, member.id, member.address, member.name ?? null]) // note
+      ).sort();
+      const repeated = rows.map(() => JSON.stringify([shared[0], shared[1]])).sort(); // report
+      const growing = rows.map(row => JSON.stringify([...shared, row.id])).sort(); // report
+      const nested = rows.map(row => JSON.stringify([row.id, shared])).sort(); // report
+      return JSON.stringify(stored) === JSON.stringify(intended) && !!repeated.length && !!growing.length && !!nested.length;
+    }`;
+  const findings = findingsFor(source, 'json-stringify-in-loop');
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+    source
+      .split('\n')
+      .flatMap((line, index) =>
+        line.endsWith('// note') ? [[index + 1, true]] : line.endsWith('// report') ? [[index + 1, false]] : [],
+      ),
+  );
+});
+
+test('json-stringify-in-loop recognizes fresh frames in streamed event output', () => {
+  const source = [
+    'async function stream(events: AsyncIterable<any>, res: { write(value: string): void }, shared: object[]) {',
+    '  for await (const event of events) {',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: event.text } }] })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ type: "function", function: {',
+    '      name: event.toolName, arguments: JSON.stringify(event.input) // report',
+    '    } }] } }] })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ finish_reason: event.finishReason }] })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ error: `LLM error: ${event.error}` })}\\n\\n`);',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ event: event.text, shared }] })}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [...shared, { event: event.text }] })}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ event: collect(event.text) }] })}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ event: event.text }] }, replacer)}\\n\\n`); // report',
+    '    res.write(`data: ${JSON.stringify({ choices: [{ shared }] })}\\n\\n`); // report',
+    '  }',
+    '}',
+  ].join('\n');
+  assertStringifyReports(source);
+});
+
 for (const [description, source] of [
   [
     'keeps shared results, destructured fields and overwritten values visible',

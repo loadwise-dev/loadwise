@@ -7,13 +7,20 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
+import type { BindingName, CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import { hasBitMask, isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 
 const ARRAY_LOOP_METHODS = new Set(['forEach', 'map', 'reduce', 'flatMap', 'filter']);
 const MAX_SOURCE_DEPTH = 3;
 const MAX_BRANCH_SCOPE_SPAN = 4096;
+
+function bindingIdentifiers(name: BindingName, into: Identifier[]): Identifier[] {
+  if (ts.isIdentifier(name)) into.push(name);
+  else
+    for (const element of name.elements) if (!ts.isOmittedExpression(element)) bindingIdentifiers(element.name, into);
+  return into;
+}
 
 // `Promise.all(...)`, `Promise['all'](...)` or `(JSON).stringify(...)` on the unshadowed global.
 function isGlobalMethodCall(call: CallExpression, global: string, method: string, checker: CheckerAdapter): boolean {
@@ -205,6 +212,7 @@ function freshSelectedProperty(
 export {
   ARRAY_LOOP_METHODS,
   MAX_SOURCE_DEPTH,
+  bindingIdentifiers,
   conditionalAssignments,
   freshSelectedProperty,
   constSource,
