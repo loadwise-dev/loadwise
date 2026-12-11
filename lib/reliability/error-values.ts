@@ -334,7 +334,7 @@ function isProcessExit(node: Node, checker: CheckerAdapter | undefined): boolean
   return (
     (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
     staticMemberName(callee) === 'exit' &&
-    isProcess(unwrapExpression(callee.expression), checker)
+    isProcess(unwrapExpression(callee.expression), checker, 'exit')
   );
 }
 
@@ -360,7 +360,7 @@ function nextExitCodeFailure(
   if (
     !(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) ||
     staticMemberName(node) !== 'exitCode' ||
-    !isProcess(unwrapExpression(node.expression), checker)
+    !isProcess(unwrapExpression(node.expression), checker, 'exitCode')
   ) {
     return;
   }
