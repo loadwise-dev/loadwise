@@ -1,4 +1,5 @@
 import { ts } from '../../performance/engine/compiler.js';
+import { hasBitMask } from '../../shared/analysis/ast-helpers.js';
 import {
   effectiveProperty,
   importedMember,
@@ -32,7 +33,7 @@ function rejectsOutsideDevelopment(file: SourceFile, checker: CheckerAdapter): b
   if (!file.text.includes('loader') || file.text.includes('clientLoader')) return false;
   return file.statements.some((statement) => {
     if (!ts.isVariableStatement(statement) || !hasExportModifier(statement, ts.SyntaxKind.ExportKeyword)) return false;
-    if (!(statement.declarationList.flags & ts.NodeFlags.Const)) return false;
+    if (!hasBitMask(statement.declarationList.flags, ts.NodeFlags.Const, ts.NodeFlags.Const)) return false;
     return statement.declarationList.declarations.some((declaration) => {
       if (!ts.isIdentifier(declaration.name) || declaration.name.text !== 'loader' || !declaration.initializer)
         return false;
