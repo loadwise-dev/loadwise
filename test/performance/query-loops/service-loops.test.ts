@@ -87,6 +87,9 @@ test('describes possible service operations without counting mutually exclusive 
   const [finding] = findings;
   assert.match(finding.message, /can run database calls/);
   assert.doesNotMatch(finding.message, /at least|up to|round trips/);
+  assert.match(finding.message, /preserves branch conditions/);
+  assert.match(finding.message, /Batch only the ids that would take each operation's branch/);
+  assert.equal(finding.impact, undefined);
   assert.deepEqual(
     relatedOf(finding).map((location) => ('message' in location ? location.message : undefined)),
     [
@@ -94,6 +97,24 @@ test('describes possible service operations without counting mutually exclusive 
       '`items.save` can run here when the loop calls `load()`.',
     ],
   );
+});
+
+test('includes deeper operations alongside a direct read', () => {
+  const source = `import { Repository } from 'typeorm';
+    declare const items: Repository<{ id: string }>, ids: string[];
+    async function store(id: string) { return items.save({ id }); }
+    async function forward(id: string) { return store(id); }
+    async function load(id: string) {
+      await items.findOne({ where: { id } });
+      return forward(id);
+    }
+    async function run() { for (const id of ids) await load(id); }`;
+  const [finding] = findingsFor(source);
+  assert.ok(finding);
+  assert.match(finding.message, /items\.findOne/);
+  assert.match(finding.message, /items\.save/);
+  assert.match(finding.message, /listed operations may be incomplete/);
+  assert.equal(relatedOf(finding).length, 2);
 });
 
 test('a Drizzle helper executing a predicate over a slice batch already makes one trip per batch', () => {
@@ -305,7 +326,10 @@ test('reports known operations for output-list arguments, transaction callees an
     /can run database calls while processing an item \(items\.findOne, db\.transaction, items\.save/,
   );
   assert.match(bump.message, /can run a database call while processing an item \(prisma\.\$executeRaw/);
-  assert.match(longFlow.message, /can run a database call while processing an item \(items\.findOne/);
+  assert.match(
+    longFlow.message,
+    /can run database calls while processing an item \(items\.findOne, db\.transaction, items\.save/,
+  );
   assert.doesNotMatch(longFlow.message, /at least|up to|round trips/);
 });
 
@@ -381,7 +405,7 @@ test('skips calls on the injected stores a service walks and keeps wording accur
   assert.match(findings[1].message, /the loop can repeat this work/);
   assert.match(
     findings[1].message,
-    /only if it preserves per-item validation, input order, failure handling and transaction scope/,
+    /only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope/,
   );
 });
 test('cold generated Prisma clients prove per-item repository reads through direct and immutable delegate bindings', (context) => {

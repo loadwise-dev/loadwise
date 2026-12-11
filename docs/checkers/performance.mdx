@@ -119,7 +119,7 @@ npx loadwise perf --engine js --json
 - [`sequelize-missing-raw`](/rules/performance/sequelize-missing-raw) (medium): A Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.
 - [`sequential-http-in-loop`](/rules/performance/sequential-http-in-loop) (high): Independent HTTP requests are awaited one at a time inside a loop.
 - [`serial-awaits-in-literal`](/rules/performance/serial-awaits-in-literal) (medium): An array or object literal awaits two or more independent values one after another.
-- [`service-query-in-loop`](/rules/performance/service-query-in-loop) (high): A loop calls a project function that runs several database operations per item.
+- [`service-query-in-loop`](/rules/performance/service-query-in-loop) (high): A function called in a loop can reach database, cache, or queue operations while processing an item.
 - [`session-memory-store`](/rules/performance/session-memory-store) (high): Session middleware or session storage keeps sessions in process memory instead of a shared store.
 - [`solid-missing-cleanup`](/rules/performance/solid-missing-cleanup) (medium): A Solid onMount or effect starts a timer, socket, observer or subscription with no onCleanup that releases it.
 - [`sql-select-star-in-query`](/rules/performance/sql-select-star-in-query) (low): A raw SQL query or a Knex or Kysely query builder selects every column instead of the columns it needs.

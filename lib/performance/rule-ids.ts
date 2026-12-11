@@ -546,7 +546,8 @@ const descriptionByRule = {
     'A Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.',
   'sequential-http-in-loop': 'Independent HTTP requests are awaited one at a time inside a loop.',
   'serial-awaits-in-literal': 'An array or object literal awaits two or more independent values one after another.',
-  'service-query-in-loop': 'A loop calls a project function that runs several database operations per item.',
+  'service-query-in-loop':
+    'A function called in a loop can reach database, cache, or queue operations while processing an item.',
   'session-memory-store':
     'Session middleware or session storage keeps sessions in process memory instead of a shared store.',
   'solid-missing-cleanup':

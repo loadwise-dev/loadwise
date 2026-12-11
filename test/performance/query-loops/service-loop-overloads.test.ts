@@ -187,6 +187,7 @@ export class Catalog extends Model {
   );
   const [finding] = findings;
   assert.match(finding.message, /can run a database call while processing an item/);
+  assert.match(finding.message, /listed operations may be incomplete/);
   assert.doesNotMatch(finding.message, /round trips?|at least|at most|up to/);
   const related = relatedOf(finding);
   assert.equal(related.length, 1);
@@ -194,4 +195,28 @@ export class Catalog extends Model {
   assert.ok('message' in relatedSite && typeof relatedSite.message === 'string');
   assert.match(relatedSite.message, /`db\.findOne`/);
   assert.equal(relatedSite.line, 4);
+});
+
+test('lists nested scoped reads reached on a stable declaring class', () => {
+  const source = `import { Catalog } from './catalog.js';
+async function run(ids: string[]) {
+  for (const id of ids) await Catalog.read(id);
+}`;
+  const catalog = `import { Model } from 'sequelize';
+export class Catalog extends Model {
+  static async read(id: string) {
+    await this.scope('active').findOne({ where: { id } });
+    return Catalog.readDetail(id);
+  }
+  static async readDetail(id: string) {
+    return await this.scope('detail').findOne({ where: { id } });
+  }
+}`;
+  const [finding] = lint(source, { 'catalog.ts': catalog }).filter(({ ruleId }) => ruleId === 'service-query-in-loop');
+  assert.ok(finding);
+  assert.deepEqual(
+    relatedOf(finding).map(({ line }) => line),
+    [4, 8],
+  );
+  assert.doesNotMatch(finding.message, /listed operations may be incomplete/);
 });

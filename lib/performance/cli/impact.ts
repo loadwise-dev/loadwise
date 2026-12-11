@@ -22,7 +22,10 @@ interface PrintableImpact extends Omit<LoopImpact, 'kind'> {
 type ImpactSide = 'before' | 'after';
 
 function isLoopRule(ruleId: string): boolean {
-  return ruleId.endsWith('-query-in-loop') || ruleId === 'sequential-http-in-loop';
+  // Service helpers can skip items or run multiple operations, so neither trip count is known.
+  return (
+    (ruleId.endsWith('-query-in-loop') && ruleId !== 'service-query-in-loop') || ruleId === 'sequential-http-in-loop'
+  );
 }
 
 // The batched query still pays one round trip, which is exactly what the snapshot measured.
