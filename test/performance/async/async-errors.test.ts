@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import { lint } from '../helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
@@ -419,22 +420,107 @@ parentPort.on('message', async () => {
   assert.equal(callbackFindings(unrelated).length, 1);
 });
 
-test('the callback fix logs with console.error, or logger when the file has one', onBundledEngine, (context) => {
+test('the callback fix logs with console.error, or a visible logger binding', onBundledEngine, (context) => {
   const source = `setTimeout(async () => {
   await load();
 }, 1000);
 `;
   const [plain] = scan(context, source).filter((finding) => finding.ruleId === CALLBACK_RULE);
   assert.equal(fixHelpers().requireFix(plain).requiresReview, true);
-  assert.equal(
-    fixHelpers().requireOnlyChange(plain).after,
-    ['try {', '  await load();', '} catch (error) {', '  console.error(error);', '}'].join('\n'),
+  const fallback = ['try {', '  await load();', '} catch (error) {', '  globalThis.console.error(error);', '}'].join(
+    '\n',
   );
-  const [logged] = scan(context, 'declare const logger: any;\n' + source).filter(
-    (finding) => finding.ruleId === CALLBACK_RULE,
-  );
-  assert.match(fixHelpers().requireOnlyChange(logged).after, /logger\.error\(error\);/);
+  const guarded = [
+    'try {',
+    '  await load();',
+    '} catch (error) {',
+    '  try {',
+    '    await logger.error(error);',
+    '  } catch {',
+    '    globalThis.console.error(error);',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.equal(fixHelpers().requireOnlyChange(plain).after, fallback);
+  const preview = (prefix: string) => {
+    const [item] = scan(context, prefix + '\n' + source).filter((f) => f.ruleId === CALLBACK_RULE);
+    return fixHelpers().requireOnlyChange(item).after;
+  };
+  for (const prefix of [
+    'declare const logger: any;',
+    "import { logger } from './log'; logger.error('ready');",
+    'const logger = console; function other(logger: any) { logger.error("ready"); }',
+    'const logger = console; { const logger = 42; }',
+  ])
+    assert.equal(preview(prefix), guarded, prefix);
+  for (const prefix of [
+    'class Worker { logger = console; }',
+    'const options = { logger: console };',
+    'function elsewhere(logger: any) { logger.error(1); }',
+    "import type { logger } from './types';",
+    "import { logger } from './log'; function other(logger: any) { logger.error(1); }",
+    'const logger = 42;',
+    'const logger: any = null; logger?.error("ready");',
+    'const logger = Math.random() ? console : null; if (logger) logger.error("ready");',
+    'function unrelated(console: string) {}',
+    'class Worker { console() {} }',
+    '{ const console = null; }',
+    'try {} catch (console) {}',
+  ])
+    assert.equal(preview(prefix), fallback, prefix);
+  for (const start of [
+    'function run(console: string) {',
+    'function run(globalThis: string) {',
+    'function run() { if (true) { var console = null; }',
+    'function run() { eval("var console = null");',
+    'try {} catch (console) {',
+    'with ({console: null}) {',
+  ]) {
+    const [item] = scan(context, start + '\n' + source + '}').filter((f) => f.ruleId === CALLBACK_RULE);
+    assert.ok(item, start);
+    assert.equal(item.fix, undefined, start);
+  }
 });
+
+test(
+  'the callback fix handles missing, throwing and rejecting loggers without losing the original error',
+  onBundledEngine,
+  (context) => {
+    const [item] = scan(
+      context,
+      'declare const logger: any;\nsetTimeout(async () => {\n  await load();\n}, 0);\n',
+    ).filter((f) => f.ruleId === CALLBACK_RULE);
+    const body = fixHelpers().requireOnlyChange(item).after;
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+    const load = async () => { throw 'original'; };
+    const run = async (logger) => { ${body} };
+    const bad = () => { throw new Error('logger failed'); };
+    await run(undefined);
+    await run({ error: 42 });
+    await run({ get error() { bad(); } });
+    await run({ error: bad });
+    await run({ error: async () => bad() });
+    let reads = 0;
+    const sink = { get error() {
+      reads++;
+      return function (value) { if (this === sink) console.log(value); };
+    }};
+    await run(sink);
+    console.log(reads);
+  `,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), ['original', '1']);
+    assert.deepEqual(result.stderr.trim().split(/\r?\n/), Array(5).fill('original'));
+  },
+);
 
 test(
   'the callback fix is withheld when trailing statements need an explicit failure policy',
