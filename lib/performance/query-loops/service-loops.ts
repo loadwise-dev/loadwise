@@ -627,13 +627,16 @@ function perItemCost(owner: RepeatOwner, trips: string): string {
     : `so the loop pays ${trips} for every item it handles`;
 }
 
-function check(node: CallExpression, context: PerformanceRuleContext): void {
-  const { checker } = context;
+function reportLegacyMongoLoop(node: CallExpression, context: PerformanceRuleContext): void {
   const callee = node.expression;
-  const loopCall = loopCallOf(node, checker);
-  if (!loopCall) {
+  if (ts.isPropertyAccessExpression(callee)) {
     const legacyMongo = legacyMongoServiceLoop(node, context.program);
-    if (!legacyMongo || !ts.isPropertyAccessExpression(callee)) return;
+    if (
+      !legacyMongo ||
+      insideCatch(node, legacyMongo.owner) ||
+      shouldSkipLoop(node, legacyMongo.owner, context.checker)
+    )
+      return;
     const operation = legacyMongo.operation;
     const label = calleeLabel(node);
     const receiver = receiverLabel(operation.expression);
@@ -654,10 +657,16 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
         ],
       },
     );
-    return;
   }
+}
+
+function check(node: CallExpression, context: PerformanceRuleContext): void {
+  const { checker } = context;
+  const callee = node.expression;
+  const loopCall = loopCallOf(node, checker);
+  if (!loopCall) return reportLegacyMongoLoop(node, context);
   const { operations, complete, deep } = reachedOperations(node, loopCall.declaration, context);
-  if (!operations.length) return;
+  if (!operations.length) return reportLegacyMongoLoop(node, context);
   if (isReportedElsewhere(node, loopCall, operations, context)) return;
   const label = calleeLabel(node);
   const count = operations.length;

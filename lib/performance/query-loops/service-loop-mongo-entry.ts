@@ -2,18 +2,22 @@ import { intersects, subset, validRange } from 'semver';
 import { ts } from '../engine/compiler.js';
 import { outerExpression } from '../collections/repeated.js';
 import { privateNodeEntry } from '../../shared/analysis/execution-context.js';
-import { writtenBindings } from '../collections/collection-bindings.js';
+import { isObjectAssign, unchangedConstant, writtenBindings } from '../collections/collection-bindings.js';
+import { identifiersByName, symbolOf } from '../../shared/analysis/ast-const-references.js';
+import { readBoundedSource } from '../../shared/system/component-source.js';
 import { isProjectFunction } from './service-call-resolution.js';
 import { isMongoConnect, sourceMongoCollectionDb } from './service-loop-mongo.js';
-import { immutableReceiver } from './service-loop-source.js';
+import { isMemoised } from './query-loops.js';
 import type {
   ArrowFunction,
   CallExpression,
+  Expression,
   FunctionDeclaration,
   FunctionExpression,
   Node,
   ParameterDeclaration,
   PropertyAccessExpression,
+  Statement,
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -36,7 +40,62 @@ function stableParameter(node: Node, checker: CheckerAdapter): ParameterDeclarat
   const declaration = symbol?.valueDeclaration;
   if (!declaration || !ts.isParameter(declaration) || declaration.dotDotDotToken) return;
   const writes = writtenBindings(declaration.parent, checker);
-  if (!writes.reassigned.has(symbol) && !writes.mutated.has(symbol)) return declaration;
+  if (writes.reassigned.has(symbol) || writes.mutated.has(symbol)) return;
+  if (writes.passed.has(symbol)) {
+    const references = identifiersByName(declaration.parent).get(node.text) ?? [];
+    if (
+      references.some((reference) => {
+        const value = outerExpression(reference);
+        const call = value.parent;
+        return (
+          ts.isCallExpression(call) &&
+          call.arguments[0] === value &&
+          symbolOf(reference, checker) === symbol &&
+          isObjectAssign(call, checker)
+        );
+      })
+    )
+      return;
+  }
+  return declaration;
+}
+
+function isGenerator(fn: FunctionWithBody): boolean {
+  return 'asteriskToken' in fn && !!fn.asteriskToken;
+}
+
+function stableMongoClient(connect: CallExpression, checker: CheckerAdapter): boolean {
+  const member = connect.expression;
+  if (!ts.isPropertyAccessExpression(member) || ts.isOptionalChain(connect)) return false;
+  const receiver = ts.skipOuterExpressions(member.expression);
+  if (!ts.isIdentifier(receiver)) return false;
+  const symbol = symbolOf(receiver, checker);
+  const declaration = symbol?.declarations?.[0];
+  if (!symbol || !declaration) return false;
+  const source = receiver.getSourceFile();
+  const references = identifiersByName(source).get(receiver.text) ?? [];
+  return references.every((reference) => {
+    if (reference.parent === declaration || symbolOf(reference, checker) !== symbol) return true;
+    const value = outerExpression(reference);
+    const access = value.parent;
+    return (
+      ts.isPropertyAccessExpression(access) &&
+      access.expression === value &&
+      access.name.text === 'connect' &&
+      ts.isCallExpression(access.parent) &&
+      access.parent.expression === access
+    );
+  });
+}
+
+function readEntrySource(entry: string, program: ProgramAdapter) {
+  try {
+    const text = readBoundedSource(entry, 'MongoDB package entry');
+    const source = program.getSourceFile?.(entry);
+    if (source?.text === text || (text.startsWith('\uFEFF') && source?.text === text.slice(1))) return source;
+  } catch {
+    // An unreadable, changing or oversized entry cannot provide connection evidence.
+  }
 }
 
 function entryDatabaseParameters(entry: string, program: ProgramAdapter): ReadonlySet<ParameterDeclaration> {
@@ -46,12 +105,13 @@ function entryDatabaseParameters(entry: string, program: ProgramAdapter): Readon
   if (cached) return cached;
   const parameters = new Set<ParameterDeclaration>();
   byEntry.set(entry, parameters);
-  const source = program.getSourceFile?.(entry);
+  const source = readEntrySource(entry, program);
   if (!source) return parameters;
   const checker = program.getTypeChecker();
   let remaining = maximumVisitedNodes;
 
   function follow(scope: FunctionWithBody, slot: number, depth: number): void {
+    if (isGenerator(scope)) return;
     const parameter = scope.parameters[slot];
     if (!parameter || stableParameter(parameter.name, checker) !== parameter || parameters.has(parameter)) return;
     if (parameters.size >= maximumForwardedParameters) return;
@@ -72,11 +132,49 @@ function entryDatabaseParameters(entry: string, program: ProgramAdapter): Readon
     visit(scope.body);
   }
 
-  for (const statement of source.statements) {
-    if (!ts.isExpressionStatement(statement) || !isMongoConnect(statement.expression, checker)) continue;
-    const callback = statement.expression.arguments.at(-1);
-    if (isProjectFunction(callback)) follow(callback, 1, 0);
+  const started = new Set<FunctionWithBody>();
+  function start(expression: Expression | undefined, depth: number): void {
+    if (!expression || remaining-- <= 0) return;
+    const value = ts.skipOuterExpressions(expression);
+    if (ts.isAwaitExpression(value)) return start(value.expression, depth);
+    if (isMongoConnect(value, checker)) {
+      const callback = value.arguments.at(-1);
+      if (stableMongoClient(value, checker) && isProjectFunction(callback)) follow(callback, 1, 0);
+      return;
+    }
+    if (
+      depth >= maximumForwardingDepth ||
+      !ts.isCallExpression(value) ||
+      ts.isOptionalChain(value) ||
+      !ts.isIdentifier(value.expression)
+    )
+      return;
+    const symbol = symbolOf(value.expression, checker);
+    const target = checker.getResolvedSignature(value)?.declaration;
+    if (!isProjectFunction(target) || isGenerator(target) || target.getSourceFile() !== source || started.has(target))
+      return;
+    if (
+      symbol?.valueDeclaration !== target &&
+      unchangedConstant(value.expression, checker)?.binding.initializer !== target
+    )
+      return;
+    if (writtenBindings(source, checker).reassigned.has(symbol)) return;
+    started.add(target);
+    if (ts.isBlock(target.body)) startStatements(target.body.statements, depth + 1);
+    else start(target.body, depth + 1);
   }
+
+  function startStatements(statements: readonly Statement[], depth: number): void {
+    for (const statement of statements) {
+      if (remaining <= 0) break;
+      if (ts.isExpressionStatement(statement) || ts.isReturnStatement(statement)) start(statement.expression, depth);
+      else if (ts.isVariableStatement(statement)) {
+        for (const declaration of statement.declarationList.declarations) start(declaration.initializer, depth);
+      }
+      if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) break;
+    }
+  }
+  startStatements(source.statements, 0);
   return parameters;
 }
 
@@ -98,7 +196,8 @@ function mongoRowsParameter(owner: ArrowFunction | FunctionExpression, checker: 
   )
     return;
   const db = sourceMongoCollectionDb(cursor.expression.expression, checker);
-  return db && stableParameter(db, checker);
+  const parameter = db && stableParameter(db, checker);
+  return parameter?.parent.parameters.length === 1 ? parameter : undefined;
 }
 
 function changesReceiverInArrow(node: Node): boolean | undefined {
@@ -134,12 +233,25 @@ function assignedConstructorMethod(
       if (!ts.isPropertyAccessExpression(parent) || !ts.isBinaryExpression(parent.parent)) return true;
       const assignment = parent.parent;
       if (assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken || assignment.left !== parent) return true;
-      if (parent.name.text !== method) return false;
-      if (assigned || assignment.parent.parent !== ctor.body || !isProjectFunction(assignment.right)) return true;
+      if (parent.name.text !== method) return;
+      if (
+        assigned ||
+        assignment.parent.parent !== ctor.body ||
+        !isProjectFunction(assignment.right) ||
+        isGenerator(assignment.right)
+      )
+        return true;
+      if (changesReceiverInArrow(assignment.right.body)) return true;
       assigned = assignment.right;
     }
     if (ts.isReturnStatement(node) && node.expression) {
-      if (!ts.isNewExpression(node.expression) || checker.getResolvedSignature(node.expression)?.declaration !== ctor)
+      const replacement = node.expression;
+      if (
+        !ts.isNewExpression(replacement) ||
+        checker.getResolvedSignature(replacement)?.declaration !== ctor ||
+        replacement.arguments?.length !== 1 ||
+        stableParameter(replacement.arguments[0], checker) !== ctor.parameters[0]
+      )
         return true;
     }
     return ts.forEachChild(node, unsafe);
@@ -147,11 +259,35 @@ function assignedConstructorMethod(
   if (!unsafe(ctor.body)) return assigned;
 }
 
+function constructedDao(access: PropertyAccessExpression, checker: CheckerAdapter): Expression | undefined {
+  const receiver = ts.skipOuterExpressions(access.expression);
+  if (!ts.isIdentifier(receiver)) return receiver;
+  const binding = unchangedConstant(receiver, checker);
+  if (!binding) return;
+  const symbol = symbolOf(receiver, checker);
+  const references = identifiersByName(binding.scope).get(receiver.text) ?? [];
+  for (const reference of references) {
+    if (reference === binding.binding.name || symbolOf(reference, checker) !== symbol) continue;
+    const value = outerExpression(reference);
+    const member = value.parent;
+    if (
+      !ts.isPropertyAccessExpression(member) ||
+      member.expression !== value ||
+      member.name.text !== access.name.text ||
+      !ts.isCallExpression(member.parent) ||
+      member.parent.expression !== member
+    )
+      return;
+  }
+  return ts.skipOuterExpressions(binding.binding.initializer);
+}
+
 // The read must be on this exact constructed DAO, which receives the same DB as the cursor.
 function constructorRead(call: CallExpression, db: ParameterDeclaration, checker: CheckerAdapter) {
   if (!ts.isPropertyAccessExpression(call.expression)) return;
-  const receiver = immutableReceiver(call.expression.expression, checker);
+  const receiver = constructedDao(call.expression, checker);
   if (
+    !receiver ||
     !ts.isNewExpression(receiver) ||
     receiver.arguments?.length !== 1 ||
     stableParameter(receiver.arguments[0], checker) !== db
@@ -171,7 +307,8 @@ function constructorRead(call: CallExpression, db: ParameterDeclaration, checker
       node.expression.name.text === 'findOne'
     ) {
       const source = sourceMongoCollectionDb(node.expression.expression, checker);
-      if (source && stableParameter(source, checker) === parameter) return node.expression;
+      if (source && stableParameter(source, checker) === parameter && !isMemoised(node, checker))
+        return node.expression;
     }
     return ts.forEachChild(node, read);
   }
@@ -183,6 +320,7 @@ function legacyMongoServiceLoop(call: CallExpression, program: ProgramAdapter) {
   if (!/\.[cm]?js$/i.test(call.getSourceFile().fileName) || !ts.isPropertyAccessExpression(call.expression)) return;
   const owner = ts.findAncestor(call, ts.isFunctionLike);
   if (!owner || (!ts.isArrowFunction(owner) && !ts.isFunctionExpression(owner))) return;
+  if (ts.isFunctionExpression(owner) && owner.asteriskToken) return;
   const checker = program.getTypeChecker();
   const db = mongoRowsParameter(owner, checker);
   if (!db) return;

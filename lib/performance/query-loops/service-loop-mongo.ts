@@ -58,8 +58,12 @@ function hasMongoDbOrigin(expression: Expression, checker: CheckerAdapter): bool
 
 function sourceMongoCollectionDb(receiver: Expression, checker: CheckerAdapter): Expression | undefined {
   const collection = immutableReceiver(receiver, checker);
-  if (collection === ts.skipOuterExpressions(receiver)) return;
-  if (!ts.isCallExpression(collection) || !ts.isPropertyAccessExpression(collection.expression)) return;
+  if (
+    !ts.isCallExpression(collection) ||
+    !ts.isPropertyAccessExpression(collection.expression) ||
+    ts.isOptionalChain(collection)
+  )
+    return;
   if (
     collection.expression.name.text === 'collection' &&
     collection.arguments.length === 1 &&

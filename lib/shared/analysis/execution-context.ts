@@ -347,13 +347,17 @@ function packageProfileForRoot(root: string): PackageProfile {
         scripts?: Record<string, string>;
         dependencies?: Record<string, string>;
         devDependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
         peerDependencies?: Record<string, string>;
       } = parseJsonFile(manifestPath);
       if (parsed.private === true && typeof parsed.main === 'string' && /\.[cm]?js$/i.test(parsed.main)) {
         const entry = path.resolve(root, parsed.main);
         const relative = path.relative(root, entry);
         if (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
-          privateEntry = { file: entry, dependencies: parsed.dependencies ?? {} };
+          privateEntry = {
+            file: entry,
+            dependencies: { ...parsed.peerDependencies, ...parsed.dependencies, ...parsed.optionalDependencies },
+          };
       }
       const raw = typeof parsed.bin === 'string' ? [parsed.bin] : parsed.bin ? Object.values(parsed.bin) : [];
       for (const entry of raw) {

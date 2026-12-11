@@ -165,13 +165,30 @@ function AllocationsDAO(db) {
   };
 }
 module.exports = { AllocationsDAO };`;
-  const testDriver = (entry: string, routeArgument = 'db', replaceMethod = '', version: string | null = '^2.1.18') => {
+  const testDriver = (
+    entry: string,
+    {
+      routeArgument = 'db',
+      replaceMethod = '',
+      lookup = '(id, done) => users.findOne({ id }, done)',
+      version = '^2.1.18',
+      dependencyKind = 'dependencies',
+      allocationSource = dao,
+    }: {
+      routeArgument?: string;
+      replaceMethod?: string;
+      lookup?: string;
+      version?: string | null;
+      dependencyKind?: string;
+      allocationSource?: string;
+    } = {},
+  ) => {
     const files = {
       'package.json': JSON.stringify({
         name: 'fixture',
         private: true,
         main: 'server.js',
-        dependencies: version ? { mongodb: version } : undefined,
+        [dependencyKind]: version ? { mongodb: version } : undefined,
       }),
       'server.js': entry,
       'routes.js': `const AllocationRoutes = require('./handler');
@@ -179,10 +196,10 @@ module.exports = { AllocationsDAO };`;
         module.exports = init;`,
       'handler.js': `const { AllocationsDAO } = require('./allocations');
         module.exports = function Routes(db) { this.dao = new AllocationsDAO(db); };`,
-      'allocations.js': dao,
+      'allocations.js': allocationSource,
       'users.js': `function UserDAO(db) {
         const users = db.collection('users');
-        this.getUserById = (id, done) => users.findOne({ id }, done);
+        this.getUserById = ${lookup};
         ${replaceMethod}
       }
       module.exports = { UserDAO };`,
@@ -213,15 +230,112 @@ module.exports = { AllocationsDAO };`;
   );
   assert.match(findings[0].message, /users\.findOne/);
   assert.deepEqual(testDriver(entry('./local-client')), []);
-  assert.deepEqual(testDriver(entry('mongodb'), 'memoryDb'), []);
-  assert.deepEqual(testDriver(entry('mongodb'), 'db', 'this.getUserById = (id, done) => done(null, id);'), []);
+  assert.deepEqual(testDriver(entry('mongodb'), { routeArgument: 'memoryDb' }), []);
   assert.deepEqual(
-    testDriver(entry('mongodb'), 'db', 'this.refresh = () => { this.getUserById = (id, done) => done(null, id); };'),
+    testDriver(entry('mongodb'), { replaceMethod: 'this.getUserById = (id, done) => done(null, id);' }),
     [],
   );
-  assert.deepEqual(testDriver(entry('mongodb'), 'db', 'return {getUserById() {}};'), []);
+  assert.deepEqual(
+    testDriver(entry('mongodb'), {
+      replaceMethod: 'this.refresh = () => { this.getUserById = (id, done) => done(null, id); };',
+    }),
+    [],
+  );
+  assert.deepEqual(testDriver(entry('mongodb'), { replaceMethod: 'return {getUserById() {}};' }), []);
   assert.deepEqual(testDriver(entry('mongodb').replace('if (!error)', 'db = memoryDb; if (!error)')), []);
   for (const version of ['^3.0.0', '2.x || 3.x', '*', null]) {
-    assert.deepEqual(testDriver(entry('mongodb'), 'db', '', version), [], String(version));
+    assert.deepEqual(testDriver(entry('mongodb'), { version }), [], String(version));
   }
+  for (const dependencyKind of ['peerDependencies', 'optionalDependencies']) {
+    assert.equal(testDriver(entry('mongodb'), { dependencyKind }).length, 1, dependencyKind);
+    assert.equal(testDriver(entry('mongodb'), { dependencyKind, version: '^3.0.0' }).length, 0, dependencyKind);
+  }
+  const wrapped =
+    entry('mongodb').replace(
+      "MongoClient.connect('fixture'",
+      "function start() { return MongoClient.connect('fixture'",
+    ) + ' }';
+  assert.equal(testDriver(wrapped + '\nconst connection = start();').length, 1);
+  assert.equal(testDriver(wrapped).length, 0);
+  assert.equal(testDriver(wrapped + '\nstart = () => {}; start();').length, 0);
+  assert.equal(testDriver('/*' + 'x'.repeat(1 << 20) + '*/\n' + entry('mongodb')).length, 0);
+  assert.equal(
+    testDriver(entry('mongodb'), {
+      allocationSource: dao.replace('allocations.find', "db.collection('allocations').find"),
+    }).length,
+    1,
+  );
+  for (const replacement of [
+    'users.getUserById = (id, done) => done(null, id);',
+    'const alias = users; alias.getUserById = (id, done) => done(null, id);',
+    'Object.assign(users, { getUserById: (id, done) => done(null, id) });',
+  ]) {
+    assert.equal(
+      testDriver(entry('mongodb'), { allocationSource: dao.replace('this.list =', replacement + '\nthis.list =') })
+        .length,
+      0,
+      replacement,
+    );
+  }
+  assert.equal(
+    testDriver(entry('mongodb'), { replaceMethod: 'this.other = (this.getUserById = (id, done) => done(null, id));' })
+      .length,
+    0,
+  );
+  assert.equal(
+    testDriver(
+      entry('mongodb').replace('if (!error)', 'Object.assign(db, { collection: memoryCollection }); if (!error)'),
+    ).length,
+    0,
+  );
+  assert.equal(
+    testDriver(
+      entry('mongodb').replace(
+        "MongoClient.connect('fixture'",
+        "MongoClient.connect = mockConnect; MongoClient.connect('fixture'",
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(testDriver(entry('mongodb'), { replaceMethod: 'return new UserDAO(memoryDb, true);' }).length, 0);
+  assert.equal(
+    testDriver(entry('mongodb'), { lookup: 'function* (id, done) { yield users.findOne({ id }, done); }' }).length,
+    0,
+  );
+  assert.equal(
+    testDriver(entry('mongodb'), {
+      allocationSource: dao.replace(
+        'rows.forEach((row) => users.getUserById(row.userId, done));',
+        'rows.forEach(function* (row) { yield users.getUserById(row.userId, done); });',
+      ),
+    }).length,
+    0,
+  );
+  assert.equal(
+    testDriver(entry('mongodb'), { lookup: '(id, done) => cached ??= users.findOne({ id }, done)' }).length,
+    0,
+  );
+  assert.equal(
+    testDriver(entry('mongodb'), {
+      allocationSource: dao
+        .replace('function AllocationsDAO(db) {', 'function AllocationsDAO(db, preview) {')
+        .replace('allocations.find({})', 'if (preview) allocations.find({})'),
+    }).length,
+    0,
+  );
+  assert.equal(
+    testDriver(entry('mongodb'), {
+      allocationSource: dao.replace(
+        'rows.forEach((row) => users.getUserById(row.userId, done));',
+        'rows.forEach((row) => { try { processRow(row); } catch { users.getUserById(row.userId, done); } });',
+      ),
+    }).length,
+    0,
+  );
+  assert.equal(
+    testDriver(entry('mongodb'), {
+      allocationSource: dao.replace('(error, rows) =>', '(error, /** @type {{userId: string}[]} */ rows) =>'),
+    }).length,
+    1,
+  );
 });
