@@ -1,5 +1,8 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { isVendoredMinified, testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { readBoundedFixText } from '../../shared/fix/read-fix-text.js';
+import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { isVendoredSourcePath } from './source-exclusions.js';
 import type { Finding } from '../../shared/types.js';
 // A before/after tree in an archive is useful evidence only when a live counterpart exists.
@@ -41,6 +44,32 @@ function setupSourceContext(file: string, root?: string): string | undefined {
   if (seedSourcePattern.test(file)) return 'This source is seed or script tooling rather than a request path.';
 }
 
+const vendorAttributionFiles = ['LICENSE', 'LICENSE.txt', 'LICENSE.md', 'NOTICE', 'NOTICE.txt', 'NOTICE.md'];
+const maxVendorAttributionBytes = 8 * 1024;
+const namedCopyright = /^[ \t]*(?:copyright(?:[ \t]+\(c\))?|©)[ \t]+\d{4}\b[ \t]+\p{L}/imu;
+
+function isVendoredFlowSource(file: string, root: string | undefined): boolean {
+  const normalized = normalizeSlashes(file);
+  if (isVendoredMinified(path.posix.basename(normalized))) return true;
+  if (!root) return false;
+  const directory = path.posix.dirname(normalized);
+  // Look inside an individual vendor module. A license at the vendor collection or package root
+  // can cover unrelated files.
+  if (!isVendoredSourcePath(directory)) return false;
+  const absolute = path.join(root, directory);
+  if (fs.existsSync(path.join(absolute, 'package.json'))) return false;
+  return vendorAttributionFiles.some((name) => {
+    const filename = path.join(absolute, name);
+    try {
+      if (!fs.lstatSync(filename, { throwIfNoEntry: false })?.isFile()) return false;
+      const text = readBoundedFixText(filename, maxVendorAttributionBytes);
+      return text !== undefined && namedCopyright.test(text);
+    } catch {
+      return false;
+    }
+  });
+}
+
 function sourceContext(
   finding: Finding,
   snapshots: ReadonlySet<string>,
@@ -64,8 +93,7 @@ function sourceContext(
   }
   if (generated.has(finding.file ?? '')) return 'This source is marked as generated; review the generator.';
   if (snapshots.has(finding.file ?? '')) return 'Archived before/after source has a corresponding live project file.';
-  const file = finding.file ?? '';
-  if (isVendoredSourcePath(file) || isVendoredMinified(file)) return 'This source is vendored or minified.';
+  if (isVendoredFlowSource(finding.file ?? '', root)) return 'This source is vendored or minified.';
 }
 
 export { archivedCopies, sourceContext };
