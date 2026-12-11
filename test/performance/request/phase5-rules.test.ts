@@ -1228,6 +1228,12 @@ test('node-event-listener-leak recognizes a registry forwarding its caller-suppl
 
 // --- 6. json-stringify-in-loop -------------------------------------------------------------------
 
+function assertStringifyReports(source: string) {
+  const expectedLines = source.split('\n').flatMap((line, index) => (line.endsWith('// report') ? [index + 1] : []));
+  const reportedLines = findingsFor(source, 'json-stringify-in-loop').map(({ line }) => line);
+  assert.deepEqual(reportedLines, expectedLines);
+}
+
 test('json-stringify-in-loop flags JSON.stringify inside statement and array loops', () => {
   const forLoop = `export function logAll(items: unknown[], log: (s: string) => void) {
     for (const item of items) {
@@ -1332,7 +1338,7 @@ for (const [key, row] of rows.entries()) {
 for (const [key, row] of rows.entries()) {
   let body = '';
   const selected = useFirst ? row.first : fallback;
-  body = typeof selected === 'string' ? selected : JSON.stringify(selected); // expect
+  body = typeof selected === 'string' ? selected : JSON.stringify(selected); // report
   output[key] = { body: body };
 }
 for (const [key, row] of rows.entries()) {
@@ -1344,7 +1350,7 @@ for (const [key, row] of rows.entries()) {
     selected = fallback;
   }
   if (selected !== undefined) {
-    body = typeof selected === 'string' ? selected : JSON.stringify(selected); // expect
+    body = typeof selected === 'string' ? selected : JSON.stringify(selected); // report
   }
   output[key] = { body: body };
 }
@@ -1352,20 +1358,19 @@ for (const [key, row] of rows.entries()) {
   let body = '';
   growing.push(row);
   const selected = useFirst ? growing : fallback;
-  body = JSON.stringify(selected); // expect
+  body = JSON.stringify(selected); // report
   output[key] = { body: body };
 }`;
-  assert.deepEqual(
-    lint(source)
-      .filter(({ ruleId }) => ruleId === 'json-stringify-in-loop')
-      .map(({ line }) => line),
-    source.split('\n').flatMap((line, index) => (line.includes('// expect') ? [index + 1] : [])),
-  );
+  assertStringifyReports(source);
 });
 
-test('json-stringify-in-loop keeps shared results, destructured fields and overwritten values visible', () => {
-  const source = `
-    declare const rows: { value: string; other: string }[], choose: boolean;
+const stringifyRows = 'declare const rows: { value: string; other: string }[], choose: boolean;';
+
+for (const [description, source] of [
+  [
+    'keeps shared results, destructured fields and overwritten values visible',
+    `
+    ${stringifyRows}
     const shared = { value: 'fixed' };
     const cached = (_input: string) => shared;
     const output: Record<number, { body: string }> = {};
@@ -1380,21 +1385,18 @@ test('json-stringify-in-loop keeps shared results, destructured fields and overw
       if ((overwritten.value = 'fixed')) {
         output[key] = { body: JSON.stringify(overwritten) }; // report
       }
-    }`;
-  assert.deepEqual(
-    findingsFor(source, 'json-stringify-in-loop').map(({ line }) => line),
-    source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : [])),
-  );
-});
-
-test('json-stringify-in-loop recognizes executed GraphQL requests with field values and fresh request bodies', () => {
-  const source = `
+    }`,
+  ],
+  [
+    'recognizes executed GraphQL requests with field values and fresh request bodies',
+    `
     import type { Client } from '@urql/core';
     import { ref } from 'vue';
     import { pipe } from 'fp-ts/function';
     import * as TE from 'fp-ts/TaskEither';
     const client = ref<Client>();
-    declare const document: unknown, rows: { value: string; other: string }[], choose: boolean;
+    ${stringifyRows}
+    declare const document: unknown;
     declare const common: object;
     const run = (variables: object) => pipe(TE.tryCatch(async () =>
       client.value!.mutation(document, variables).toPromise(), (error) => error), TE.chainEitherK((value) => value));
@@ -1411,12 +1413,11 @@ test('json-stringify-in-loop recognizes executed GraphQL requests with field val
       await pipe(run({ payload: JSON.stringify({ value: row.value }) }), TE.match(() => null, (value) => value))();
       run({ payload: JSON.stringify(row.value) }); // report
       await fetch('/endpoint', { body: JSON.stringify({ value: row.value, enabled: true }) });
-    }`;
-  assert.deepEqual(
-    findingsFor(source, 'json-stringify-in-loop').map(({ line }) => line),
-    source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : [])),
-  );
-});
+    }`,
+  ],
+]) {
+  test(`json-stringify-in-loop ${description}`, () => assertStringifyReports(source));
+}
 
 test('json-stringify-in-loop ignores a per-row value bound as a query parameter but keeps a loop-invariant one', () => {
   const perRow = `export async function record(
