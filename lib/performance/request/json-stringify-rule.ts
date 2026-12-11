@@ -46,6 +46,18 @@ function isLiteralScalar(expression: Expression): boolean {
   );
 }
 
+const maxCheapFallbackTextLength = 64;
+
+function isCheapFallback(value: Expression): boolean {
+  const fallback = unwrapExpression(value);
+  if (ts.isStringLiteralLike(fallback)) return fallback.text.length <= maxCheapFallbackTextLength;
+  return (
+    isLiteralScalar(fallback) ||
+    (ts.isObjectLiteralExpression(fallback) && fallback.properties.length === 0) ||
+    (ts.isArrayLiteralExpression(fallback) && fallback.elements.length === 0)
+  );
+}
+
 // Broader output cases admit fresh records. Stream frames can also contain literal arrays and text.
 function isDirectIterationValue(value: Expression, loop: Node, checker: CheckerAdapter, frameDepth?: number): boolean {
   if (frameDepth !== undefined && frameDepth > maxStreamFrameDepth) return false;
@@ -129,6 +141,12 @@ function dependsOnIteration(
         resolvesToIteration(origin.whenTrue, depth, allowObjectLiteral, false) &&
         resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false)
       );
+    if (
+      ts.isBinaryExpression(origin) &&
+      (origin.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+        origin.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+    )
+      return isCheapFallback(origin.right) && resolvesToIteration(origin.left, depth, false, false);
     if (ts.isAwaitExpression(origin))
       return resolvesToIteration(origin.expression, depth, allowObjectLiteral, allowCall);
     if (ts.isPropertyAccessExpression(origin)) return resolvesToIteration(origin.expression, depth, false, allowCall);

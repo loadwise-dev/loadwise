@@ -1440,6 +1440,44 @@ test('json-stringify-in-loop recognizes fresh frames in streamed event output', 
   assertStringifyReports(source);
 });
 
+test('json-stringify-in-loop allows cheap fallbacks only for proven item outputs', () => {
+  const source = [
+    'declare const rows: { id: string; fields?: object; payload: { args?: object } }[];',
+    'declare const jobs: { data?: object }[];',
+    'declare const shared: object | null, left: Record<string, object>, right: Record<string, object>;',
+    'declare function cached(id: string): object | null;',
+    'declare function audit(value: string): void;',
+    'const growing: object[] = [];',
+    'const output: string[] = [];',
+    'const descriptions = rows.map(row => `Fields: ${JSON.stringify(row.fields ?? "N/A")}`).join("\\n");',
+    'const approvals = rows.map(({ payload }) => ({ arguments: JSON.stringify(payload.args ?? {}) }));',
+    'const messages = jobs.map((job, index) => {',
+    '  const id = String(index);',
+    '  return { id, body: JSON.stringify(job.data || {}) };',
+    '});',
+    'const repeat = jobs.map(job => ({ body: JSON.stringify(job.data || shared) })); // report',
+    'const opaque = jobs.map((job, index) => ({ body: JSON.stringify(cached(String(index)) || {}) })); // report',
+    'const conditional = jobs.map(job => ({ body: JSON.stringify(job.data && {}) })); // report',
+    'const formatted = rows.map(row => JSON.stringify({ title: row.id ?? "", fields: row.fields ?? {} })).join(",");',
+    'for (const key of Object.keys(left)) {',
+    '  const first = left[key], second = right[key];',
+    '  if (JSON.stringify(first ?? null) !== JSON.stringify(second ?? null)) break;',
+    '}',
+    'for (const row of rows) {',
+    '  growing.push(row);',
+    '  output.push(JSON.stringify(row.fields ?? null));',
+    '  output.push(JSON.stringify(row.fields ?? []));',
+    '  output.push(JSON.stringify(row.fields ?? shared)); // report',
+    '  output.push(JSON.stringify(row.fields ?? [...growing])); // report',
+    '  output.push(JSON.stringify(row.fields ?? { fallback: cached(row.id) })); // report',
+    '  output.push(JSON.stringify(cached(row.id) ?? null)); // report',
+    '  output.push(JSON.stringify(shared ?? row.fields)); // report',
+    '  audit(JSON.stringify(row.fields ?? null)); // report',
+    '}',
+  ].join('\n');
+  assertStringifyReports(source);
+});
+
 for (const [description, source] of [
   [
     'keeps shared results, destructured fields and overwritten values visible',
