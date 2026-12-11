@@ -41,7 +41,7 @@ test('a memoized table of permission-gated static routes is contextual', () => {
     import { useTranslation as useLabels } from 'react-i18next';
     export function useRoutes() {
       const { t: translate } = useLabels();
-      return memo(() => [${permissionRoutes('translate')}], [translate]);
+      return memo(() => [${permissionRoutes('translate')}], [translate, ${routePermissions}]);
     }
   `;
   assert.match(finding(source).contextualReason ?? '', /static routes/);
@@ -53,7 +53,7 @@ test('route tables retain their advisory when operation or translator provenance
     ${imports}
     export function useRoutes(${parameters}) {
       ${binding}
-      return useMemo(() => [${table}], []);
+      return useMemo(() => [${table}], [t, ${routePermissions}]);
     }
   `;
   for (const example of [
@@ -61,14 +61,38 @@ test('route tables retain their advisory when operation or translator provenance
     source('const { t } = useTranslation();', permissionRoutes('t'), 'useTranslation'),
     source('let { t } = useTranslation();', permissionRoutes('t')),
     source('const { t } = useTranslation();', permissionRoutes('t').replace('hasAccess1 ?', 'readAccess() ?')),
+    source(
+      'const { t } = useTranslation();',
+      permissionRoutes('t', () => "'literal'"),
+    ),
+    source('const { t } = useTranslation(); function hasAccess1() { return true; }', permissionRoutes('t')),
+    source('const { t } = useTranslation();', permissionRoutes('t')).replace('[t, enabled,', '[enabled,'),
+    source('const { t } = useTranslation();', permissionRoutes('t')).replace('hasAccess14]);', ']);'),
   ]) {
     assert.equal(finding(example).contextualReason, undefined, example);
   }
 });
 
-function permissionRoutes(translator: string): string {
+test('a local const initialized with a mixed-label route table can be returned', () => {
+  const source = `
+    import { useMemo } from 'react';
+    import { useTranslation } from 'react-i18next';
+    function useRoutes() {
+      const { t } = useTranslation();
+      const routes = useMemo(() => [${permissionRoutes('t', (index, translated) => (index ? translated : "'Start'"))}], [t, ${routePermissions}]);
+      return routes;
+    }
+  `;
+  assert.match(finding(source).contextualReason ?? '', /static routes/);
+  assert.equal(finding(source.replace('return routes;', 'return [];')).contextualReason, undefined);
+});
+
+const routePermissions = ['enabled', ...Array.from({ length: 15 }, (_, index) => `hasAccess${index}`)].join(', ');
+
+function permissionRoutes(translator: string, labelFor = (_index: number, translated: string) => translated): string {
   return Array.from({ length: 15 }, (_, index) => {
     const permission = index === 0 ? 'enabled && hasAccess0' : `hasAccess${index}`;
-    return `...(${permission} ? [{label: ${translator}('settings.${index}', 'Fallback'), to: '/settings/${index}'}] : [])`;
+    const label = labelFor(index, `${translator}('settings.${index}', 'Fallback')`);
+    return `...(${permission} ? [{label: ${label}, to: '/settings/${index}'}] : [])`;
   }).join(', ');
 }
