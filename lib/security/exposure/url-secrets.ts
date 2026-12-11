@@ -1,13 +1,16 @@
 // secret-in-url-query: a credential is read from, or sent in, a URL query string.
 import { ts } from '../../performance/engine/compiler.js';
-import { enclosingRequestHandler } from '../../performance/request/request-handlers.js';
+import { enclosingRequestHandler, isFunctionLikeDeclaration } from '../../performance/request/request-handlers.js';
 import { frameworkHandlerKind } from '../../performance/request/framework-request-handlers.js';
 import { inputPath, isFrameworkRequestInput } from '../../performance/request/request-input-frameworks.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { importedFrom } from '../bindings.js';
 import { bindingScopeOf } from '../lexical-declaration.js';
+import { parameterSource } from '../taint/sources.js';
 import { unwrap, nameText, methodName, objectLiteralOf, findProperty } from './literals.js';
 import type { BindingElement, CallExpression, Expression, Node, ParameterDeclaration } from 'typescript';
 import type { RequestHandlerFunction } from '../../performance/types/request-handler.js';
-import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext, TaintField } from '../../shared/types.js';
 
 const ruleId = 'secret-in-url-query';
 const message =
@@ -47,6 +50,8 @@ const requestFunctions = new Set([
 const thirdPartyHostPattern = /googleapis\.com|maps\.google|mapbox\.com|openweathermap\.org/i;
 const queryNamePattern = /[?&]([\w-]+)=$/;
 const searchParamsReaders = new Set(['get', 'getAll']);
+const maxQueryAliasDepth = 6;
+const annotatedQueryRequest: TaintField = { fields: { query: { taint: 'whole' } } };
 
 function normalize(name: string) {
   return name.toLowerCase().replaceAll(/[_-]/g, '');
@@ -134,10 +139,49 @@ function isH3Query(call: CallExpression, handler: RequestHandlerFunction, parame
   );
 }
 
+// These declarations still identify the request when the package's type declarations are missing.
+function hasQueryRequestAnnotation(parameter: ParameterDeclaration | undefined, checker: CheckerAdapter): boolean {
+  if (!parameter || parameter.parent.parameters[0] !== parameter) return false;
+  const type = parameter.type;
+  const request = type && ts.isTypeReferenceNode(type) ? importedFrom(type.typeName, checker) : undefined;
+  if (request?.module === 'next' && request.exported === 'NextApiRequest') return true;
+  const callback = parameter.parent;
+  const variable = callback.parent;
+  if (!ts.isVariableDeclaration(variable) || variable.initializer !== callback) return false;
+  const annotation = variable.type;
+  const handler =
+    annotation && ts.isTypeReferenceNode(annotation) ? importedFrom(annotation.typeName, checker) : undefined;
+  return handler?.module === 'express' && handler.exported === 'RequestHandler';
+}
+
+function queryRequestMember(
+  expression: Expression,
+  handler: RequestHandlerFunction,
+  checker: CheckerAdapter,
+  aliasDepth = 0,
+): TaintField | undefined {
+  const value = unwrap(expression);
+  if (ts.isIdentifier(value)) {
+    const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+    if (declaration && ts.isParameter(declaration)) {
+      if (declaration.parent !== handler) return;
+      return (
+        parameterSource(declaration, checker)?.container ??
+        (hasQueryRequestAnnotation(declaration, checker) ? annotatedQueryRequest : undefined)
+      );
+    }
+    const initializer = aliasDepth < maxQueryAliasDepth ? constInitializer(value, checker) : undefined;
+    return initializer && queryRequestMember(initializer, handler, checker, aliasDepth + 1);
+  }
+  const field = queryField(value);
+  if (!field || (field.name !== 'request' && field.name !== 'query')) return;
+  return queryRequestMember(field.receiver, handler, checker, aliasDepth)?.fields?.[field.name];
+}
+
 function isQueryObject(expression: Expression, handler: RequestHandlerFunction, checker: CheckerAdapter): boolean {
   const value = unwrap(expression);
   const kind = frameworkHandlerKind(handler);
-  if (kind !== 'h3' && kind !== 'adonis') return ts.isPropertyAccessExpression(value) && value.name.text === 'query';
+  if (kind !== 'h3' && kind !== 'adonis') return queryRequestMember(value, handler, checker)?.taint === 'whole';
   const parameter = handler.parameters[0];
   if (!parameter || !ts.isCallExpression(value)) return false;
   return kind === 'h3' ? isH3Query(value, handler, parameter) : isAdonisQuery(value, parameter, checker);
@@ -187,7 +231,15 @@ function reportIncoming(
 function checkFieldAccess(node: Node, context: SecurityRuleContext) {
   const field = queryField(node);
   if (!field || !isCredentialName(field.name)) return;
-  const handler = enclosingRequestHandler(node);
+  const handler =
+    enclosingRequestHandler(node) ??
+    ts.findAncestor(
+      node.parent,
+      (candidate): candidate is RequestHandlerFunction =>
+        isFunctionLikeDeclaration(candidate) &&
+        !!candidate.body &&
+        hasQueryRequestAnnotation(candidate.parameters[0], context.checker),
+    );
   if (handler && isQueryObject(field.receiver, handler, context.checker))
     reportIncoming(node, field.name, context, handler);
 }

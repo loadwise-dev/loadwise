@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findingsOf, defaultFindingsOf } from './exposure-helpers.js';
-import { sourceFileNamed } from './helpers.js';
+import { lintWithoutTypes, sourceFileNamed } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
 import { analyzeFile } from '../../lib/security/analyze.js';
 
@@ -23,6 +23,91 @@ test('credentials read from the query string in handlers are reported', () => {
     "app.get('/d', (req, res) => { res.send(new URL(req.url).searchParams.get('access_token')); });",
   ].join('\n');
   assert.equal(defaultFindingsOf(ruleId, source).length, 4);
+});
+
+test('only the request query supplies credentials in an Express handler', () => {
+  const source = [
+    header,
+    "app.get('/items', (req, res) => {",
+    "  const preferences = { query: { token: 'placeholder', expires: 1 } };",
+    '  const configuredToken = preferences.query.token;',
+    '  const expiration = preferences.query.expires;',
+    '  const token = req.query.token;',
+    '  const request = req;',
+    '  const apiKey = request.query.apiKey;',
+    '  { const req = preferences; res.send(req.query.token); }',
+    '  return res.send({ configuredToken, expiration, token, apiKey });',
+    '});',
+  ].join('\n');
+  const findings = findingsOf(ruleId, source);
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, contextualReason ?? null]),
+    [
+      [10, null],
+      [12, null],
+    ],
+  );
+});
+
+test('recognizes an imported NextApiRequest on an injected helper parameter without dependencies', () => {
+  const source = [
+    "import type { NextApiRequest } from 'next';",
+    "import type { NextApiRequest as Settings } from './settings.js';",
+    'export function getKey(req: NextApiRequest, scopes: string[] = []) {',
+    '  return [req.query.apiKey, scopes];',
+    '}',
+    'export function inspect(req: Settings, scopes: string[] = []) {',
+    '  return [req.query.apiKey, scopes];',
+    '}',
+  ].join('\n');
+  const findings = lintWithoutTypes(source, {
+    'settings.ts': 'export interface NextApiRequest { query: { apiKey: string } }',
+  }).filter((finding) => finding.ruleId === ruleId);
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, contextualReason ?? null]),
+    [[4, null]],
+  );
+});
+
+test('recognizes the first parameter of an imported Express RequestHandler without dependencies', () => {
+  const source = [
+    "import type { RequestHandler } from 'express';",
+    "import type { RequestHandler as Inspect } from './settings.js';",
+    'export const readToken: RequestHandler = (req, _res, next) => {',
+    "  if (req.query['access_token']) {",
+    "    const value = req.query['access_token'];",
+    '    return next();',
+    '  }',
+    '  return next();',
+    '};',
+    'export const readKey: RequestHandler = (incoming, outgoing, next) => incoming.query.apiKey;',
+    'export const inspect: Inspect = (settings) => settings.query.access_token;',
+  ].join('\n');
+  const findings = lintWithoutTypes(source, {
+    'settings.ts': 'export type RequestHandler = (settings: { query: { access_token: string } }) => string;',
+  }).filter((finding) => finding.ruleId === ruleId);
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, contextualReason ?? null]),
+    [
+      [4, null],
+      [5, null],
+      [10, null],
+    ],
+  );
+});
+
+test('Koa query fields stay attributable to the context and request', () => {
+  const source = [
+    "import Koa from 'koa';",
+    'const app = new Koa();',
+    'app.use(async (ctx) => {',
+    "  const settings = { query: { token: 'placeholder' } };",
+    '  ctx.body = [ctx.query.apiKey, ctx.request.query.password, settings.query.token];',
+    '});',
+  ].join('\n');
+  const findings = lintWithoutTypes(source).filter((finding) => finding.ruleId === ruleId);
+  assert.equal(findings.length, 2);
+  assert.ok(findings.every(({ line, contextualReason }) => line === 5 && !contextualReason));
 });
 
 test('Nest @Query credential parameters are reported', () => {
@@ -51,7 +136,7 @@ test('link tokens are contextual, other query reads are quiet', () => {
 test('a token read beside an expiry query is a signed link, everything else still reports in full', () => {
   const nest = (route: string, params: string, body = 'return 1;', classDecorators = '') =>
     [
-      "import { Controller, Get, Query, UseGuards } from '@nestjs/common';",
+      "import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';",
       classDecorators,
       `@Controller('${route}')`,
       'class C {',
@@ -67,7 +152,9 @@ test('a token read beside an expiry query is a signed link, everything else stil
   };
   const tokenOnly = "@Query('token') token: string";
   assert.ok(reasonOf(nest('dev/local-download', "@Query('expires') expires: string, " + tokenOnly)));
-  assert.ok(reasonOf(nest('accounts', tokenOnly, 'return req.query.exp;')));
+  assert.ok(
+    reasonOf(nest('accounts', tokenOnly + ', @Req() req: { query: { exp?: string } }', 'return req.query.exp;')),
+  );
   assert.ok(reasonOf(nest('accounts', tokenOnly, "return new URL(u).searchParams.get('expiry');")));
   // A download route alone says nothing about the token's lifetime.
   assert.equal(reasonOf(nest('files/download', tokenOnly)), undefined);
