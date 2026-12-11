@@ -271,6 +271,29 @@ function isTypeormInProperty(value: Expression, owner: RepeatOwner, checker: Che
   );
 }
 
+function isMedusaBatchProperty(
+  name: string,
+  value: Expression,
+  owner: RepeatOwner,
+  checker: CheckerAdapter,
+  compoundDepth: number,
+): boolean {
+  if (
+    compoundDepth < maximumCompoundSelectorDepth &&
+    (name === '$and' || name === '$or') &&
+    ts.isArrayLiteralExpression(value) &&
+    value.elements.length > 0
+  ) {
+    const armBatches = (arm: Expression) =>
+      ts.isObjectLiteralExpression(arm) && batchPredicate(arm, owner, checker, 'Medusa', compoundDepth + 1);
+    return name === '$and' ? value.elements.some(armBatches) : value.elements.every(armBatches);
+  }
+  return (
+    !name.startsWith('$') &&
+    (isBatchCollection(value, owner, checker) || isBatchCollection(readProperty(value, '$in'), owner, checker))
+  );
+}
+
 function batchPredicate(
   predicate: Expression | undefined,
   owner: RepeatOwner,
@@ -309,23 +332,7 @@ function batchPredicate(
     const value = property.initializer;
     if (family === 'Prisma' && isPrismaBatchProperty(name, value, owner, checker)) return true;
     if (family === 'TypeORM' && isTypeormInProperty(value, owner, checker)) return true;
-    if (
-      family === 'Medusa' &&
-      compoundDepth < maximumCompoundSelectorDepth &&
-      (name === '$and' || name === '$or') &&
-      ts.isArrayLiteralExpression(value) &&
-      value.elements.length > 0
-    ) {
-      const armBatches = (arm: Expression) =>
-        ts.isObjectLiteralExpression(arm) && batchPredicate(arm, owner, checker, family, compoundDepth + 1);
-      if (name === '$and' ? value.elements.some(armBatches) : value.elements.every(armBatches)) return true;
-    }
-    if (
-      family === 'Medusa' &&
-      !name.startsWith('$') &&
-      (isBatchCollection(value, owner, checker) || isBatchCollection(readProperty(value, '$in'), owner, checker))
-    )
-      return true;
+    if (family === 'Medusa' && isMedusaBatchProperty(name, value, owner, checker, compoundDepth)) return true;
   }
   return false;
 }
