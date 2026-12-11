@@ -10,7 +10,9 @@ fixable: manual
 
 ## What it flags
 
-A component is declared inside another component and rendered as an element, so it remounts on every render and loses its state and DOM.
+Declaring a component inside another component gives it a new identity on each render. When React updates an interactive tree, it can remount the nested subtree and lose its state. Move the nested component to module scope and pass its inputs as props.
+
+Static email HTML has no mounted tree to update. Loadwise keeps a contextual finding when it can trace an exported email template through a single registry to React's `renderToStaticMarkup`. A second runtime import, such as a browser preview, keeps the warning active. Check for consumers outside the scanned project before dismissing the risk.
 
 ## Configuration
 
