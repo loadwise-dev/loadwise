@@ -30,13 +30,16 @@ function isDataAccessSection(value: unknown): value is Record<string, unknown> {
     value !== null &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
-    Object.keys(value).every((key) => key === 'modules' || key === 'allowIn')
+    Object.keys(value).every((key) => key === 'modules' || key === 'allowIn' || key === 'typescriptExecution')
   );
 }
 
 function validateDataAccess(raw: unknown, toRelative: (value: string) => string): DataAccessPolicy {
-  if (!isDataAccessSection(raw)) throw new Error('dataAccess accepts modules and allowIn arrays.');
+  if (!isDataAccessSection(raw)) throw new Error('dataAccess accepts modules, allowIn and typescriptExecution.');
   const section = raw;
+  const typescriptExecution = section.typescriptExecution;
+  if (typescriptExecution !== undefined && typescriptExecution !== 'emit' && typescriptExecution !== 'node')
+    throw new Error('dataAccess.typescriptExecution must be emit or node.');
   function strings(key: string): string[] {
     const values = section[key];
     if (
@@ -63,7 +66,12 @@ function validateDataAccess(raw: unknown, toRelative: (value: string) => string)
     else if (MODULE_NAME.test(name)) modules.add(name);
     else throw new Error('dataAccess.modules requires a package name, module alias or ./project/path.');
   }
-  return { modules, localPaths, allowedPaths: strings('allowIn').map(withinProject) };
+  return {
+    modules,
+    localPaths,
+    allowedPaths: strings('allowIn').map(withinProject),
+    typescriptExecution: typescriptExecution ?? 'emit',
+  };
 }
 
 // A restricted package also restricts its subpaths, such as pg/lib/client.
@@ -163,7 +171,9 @@ function checkDataAccess(
 ): LocatedFinding[] {
   if (sourceFile.isDeclarationFile || policy.allowedPaths.some((allowed) => contains(allowed, file))) return [];
   const findings: LocatedFinding[] = [];
-  for (const literal of runtimeLiterals(sourceFile, preservesImportDeclarations(sourceFile, compilerOptions))) {
+  const preserveImports =
+    policy.typescriptExecution === 'node' || preservesImportDeclarations(sourceFile, compilerOptions);
+  for (const literal of runtimeLiterals(sourceFile, preserveImports)) {
     let restricted = isRestrictedName(policy.modules, literal.text);
     if (!restricted && policy.localPaths.length) {
       const target = resolvedLocalTarget(literal, file, resolve, sourceFile);

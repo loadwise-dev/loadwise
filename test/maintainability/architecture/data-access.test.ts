@@ -24,7 +24,7 @@ const defaultFiles: FileMap = {
 
 function findings(
   source: string,
-  rule = defaultRule,
+  rule: typeof defaultRule & { typescriptExecution?: string } = defaultRule,
   extraFiles = defaultFiles,
   compilerOptions: ts.CompilerOptions = {},
   entryFile = 'main.ts',
@@ -60,6 +60,7 @@ test('validates literal module names, aliases and portable in-project paths', ()
     [],
     {},
     { ...defaultRule, typo: true },
+    { ...defaultRule, typescriptExecution: 'unknown' },
     { ...defaultRule, allowIn: [] },
     { ...defaultRule, modules: ['pg/*'] },
     { ...defaultRule, modules: ['pg/../other'] },
@@ -160,6 +161,20 @@ test('empty named declarations follow TypeScript elision and JavaScript runtime 
   assert.deepEqual(
     findings(source, defaultRule, {}, {}, 'main.mjs').map(({ line }) => line),
     [1, 2, 3, 4],
+  );
+});
+
+test('direct Node TypeScript mode preserves empty import and export clauses', () => {
+  const source = [
+    "import {} from 'pg';",
+    "export {} from 'pg';",
+    "import type { Pool } from 'pg';",
+    "export type { Client } from 'pg';",
+  ].join('\n');
+  assert.deepEqual(findings(source, defaultRule, {}, { noEmit: true }, 'main.mts'), []);
+  assert.deepEqual(
+    findings(source, { ...defaultRule, typescriptExecution: 'node' }, {}, {}, 'main.mts').map(({ line }) => line),
+    [1, 2],
   );
 });
 
