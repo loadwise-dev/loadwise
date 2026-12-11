@@ -258,6 +258,30 @@ test('Fastify request hooks recognize a CommonJS instance factory', () => {
   assert.deepEqual(reportedLines('main.ts', shadowed, fastifyStub), []);
 });
 
+test('Fastify request hooks recognize type providers on freshly constructed servers', () => {
+  const body = [
+    "import fastify from 'fastify';",
+    'type Provider = {};',
+    'const server: any = fastify().withTypeProvider<Provider>();',
+    "server.addHook('preSerialization', async () => prisma.user.findMany());",
+    "fastify().withTypeProvider<Provider>().addHook('preSerialization', async () => prisma.user.findMany());",
+    'declare const createBus: () => any;',
+    'const bus = createBus().withTypeProvider<Provider>();',
+    "bus.addHook('preSerialization', async () => prisma.user.findMany());",
+    'const base: any = fastify();',
+    'base.withTypeProvider = createBus;',
+    'const replaced = base.withTypeProvider();',
+    "replaced.addHook('preSerialization', async () => prisma.user.findMany());",
+    'let mutable: any = fastify().withTypeProvider<Provider>();',
+    "mutable.addHook('preSerialization', async () => prisma.user.findMany());",
+    'const withArgument: any = fastify().withTypeProvider(createBus);',
+    "withArgument.addHook('preSerialization', async () => prisma.user.findMany());",
+    'const optional: any = fastify()?.withTypeProvider();',
+    "optional.addHook('preSerialization', async () => prisma.user.findMany());",
+  ].join('\n');
+  assert.deepEqual(reportedLines('main.ts', body, fastifyStub), [4, 5]);
+});
+
 test('Nest controllers recognize imported aliases and namespaces and ignore unrelated aliases', () => {
   const body = [
     "import { Get as HttpGet, Body as Input } from '@nestjs/common';",
