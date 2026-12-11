@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import type { SourceFile } from 'typescript';
+import type { SpecifierResolver } from '../types/module-resolver.js';
 import { isPackageToolingEntry, testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { fileKey } from '../../shared/system/file-key.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -35,7 +36,8 @@ interface PackageImportGraph {
   cliEntrypoints: Set<string>;
 }
 
-const packageGraphCache = new Map<string, PackageImportGraph>();
+// A resolver belongs to one scan. Reuse graphs for the duration of that scan only.
+const packageGraphCaches = new WeakMap<SpecifierResolver, Map<string, PackageImportGraph>>();
 
 function findPackageRoot(fileName: string): string | undefined {
   let current = path.dirname(path.resolve(fileName));
@@ -171,7 +173,10 @@ function buildPackageImportGraph(root: string): PackageImportGraph {
   return { importersByTarget, cliEntrypoints };
 }
 
-function getPackageImportGraph(root: string): PackageImportGraph {
+function getPackageImportGraph(root: string, scanResolver?: SpecifierResolver): PackageImportGraph {
+  if (!scanResolver) return buildPackageImportGraph(root);
+  let packageGraphCache = packageGraphCaches.get(scanResolver);
+  if (!packageGraphCache) packageGraphCaches.set(scanResolver, (packageGraphCache = new Map()));
   const key = fileKey(root);
   let graph = packageGraphCache.get(key);
   if (!graph) {
@@ -185,10 +190,10 @@ function getPackageImportGraph(root: string): PackageImportGraph {
  * Returns true when `sourceFile` has at least one importer in its package and every importer chain
  * reaches a CLI or script entrypoint within a small hop bound.
  */
-function isCliOnlyReachableHelper(sourceFile: SourceFile): boolean {
+function isCliOnlyReachableHelper(sourceFile: SourceFile, scanResolver?: SpecifierResolver): boolean {
   const root = findPackageRoot(sourceFile.fileName);
   if (!root) return false;
-  const { importersByTarget, cliEntrypoints } = getPackageImportGraph(root);
+  const { importersByTarget, cliEntrypoints } = getPackageImportGraph(root, scanResolver);
   const startKey = fileKey(sourceFile.fileName);
   const directImporters = importersByTarget.get(startKey);
   if (!directImporters || directImporters.length === 0) return false;
