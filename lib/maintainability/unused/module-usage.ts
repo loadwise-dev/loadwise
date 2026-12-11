@@ -357,6 +357,22 @@ function addReferencedFileImports(
   }
 }
 
+function requireFactoryNames(sourceFile: SourceFile): Set<string> {
+  const factories = new Set<string>();
+  if (!sourceFile.text.includes('createRequire')) return factories;
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    if (!['node:module', 'module'].includes(statement.moduleSpecifier.text)) continue;
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    if (!clause || clause.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
+    for (const item of bindings.elements) {
+      if (!item.isTypeOnly && (item.propertyName ?? item.name).text === 'createRequire') factories.add(item.name.text);
+    }
+  }
+  return factories;
+}
+
 function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: SpecifierResolver): ModuleUsage {
   const usage: ModuleUsageDraft = {
     executable: nodeShebang.test(sourceFile.text),
@@ -512,20 +528,7 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     usage.dynamicUnresolved.push({ ...position(call), directory });
   }
 
-  const requireFactories = new Set<string>();
-  if (sourceFile.text.includes('createRequire')) {
-    for (const statement of sourceFile.statements) {
-      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      if (!['node:module', 'module'].includes(statement.moduleSpecifier.text)) continue;
-      const clause = statement.importClause;
-      const bindings = clause?.namedBindings;
-      if (!clause || clause.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
-      for (const item of bindings.elements) {
-        if (!item.isTypeOnly && (item.propertyName ?? item.name).text === 'createRequire')
-          requireFactories.add(item.name.text);
-      }
-    }
-  }
+  const requireFactories = requireFactoryNames(sourceFile);
   function createdRequire(callee: Expression): CallExpression | undefined {
     if (!requireFactories.size || !ts.isIdentifier(callee)) return;
     const initializer = resolvedPath(callee);
