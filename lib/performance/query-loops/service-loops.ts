@@ -4,6 +4,7 @@ import { elementBinding, findRepeatOwner, promiseCombinatorOf } from '../collect
 import {
   familyEntry,
   isProjectFunction,
+  isSourcePayloadFindByID,
   operationFamily,
   serviceSignatureDeclaration,
   signatureDeclaration,
@@ -23,6 +24,7 @@ import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
 import { provenSourcePrismaRead, provenSourceSequelizeScopeRead } from './service-loop-source.js';
 import { provenSourceMongoOperation } from './service-loop-mongo.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
+import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import {
   isSequentialByDesign,
   passesTransactionClient,
@@ -626,6 +628,18 @@ function perItemCost(owner: RepeatOwner, trips: string): string {
     : `so the loop pays ${trips} for every item it handles`;
 }
 
+function isPayloadLookupWithoutPreloadedRow(node: CallExpression, declaration: FunctionWithBody): boolean {
+  const options = unwrapExpression(node.arguments[0]);
+  return (
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.name.text === 'findByID' &&
+    !!options &&
+    ts.isObjectLiteralExpression(options) &&
+    isSourcePayloadFindByID(declaration) &&
+    effectiveProperty(options, 'data', { guardSpreadGetters: true }) === undefined
+  );
+}
+
 function check(node: CallExpression, context: PerformanceRuleContext): void {
   const { checker } = context;
   const callee = node.expression;
@@ -644,7 +658,8 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
     ts.isPropertyAccessExpression(callee) ? callee.name : callee,
     RULE_ID,
     `\`${label}()\` makes ${amount} ${operationNoun(families, count)} per item (${describe(operations)}${reachedVia ? `, reached through ${reachedVia}` : ''}), ${cost}. Add a batch variant that takes all ids (${batchAdvice(operations)}) and call it once outside the loop. Keep per-item validation, error isolation, ordering and transaction needs.`,
-    perItemTransactionReason(node, loopCall.owner, operations, checker) ?? (deep && DEEP_REASON),
+    perItemTransactionReason(node, loopCall.owner, operations, checker) ??
+      (deep && !isPayloadLookupWithoutPreloadedRow(node, loopCall.declaration) ? DEEP_REASON : undefined),
     {
       related: operations.slice(0, MAX_LISTED_OPERATIONS).map((operation) => ({
         file: relativeToWorkingDirectory(operation.file),
