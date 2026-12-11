@@ -1562,6 +1562,7 @@ test('Nuxt route-level SSR applies only to the statically matched leaf page', (c
     "const products = ref([]); onMounted(async () => { products.value = await $fetch('/api/products'); });";
   const files = {
     'nuxt.config.ts': `export default defineNuxtConfig({
+      experimental: { inlineRouteRules: true },
       routeRules: {
         '/preview': { ssr: false },
         '/docs': { ssr: false },
@@ -1636,4 +1637,34 @@ test('Nuxt route-level SSR applies only to the statically matched leaf page', (c
     ),
     'computed routeRules key',
   );
+});
+
+test('Nuxt inline route rules require an effective experimental opt-in', (context) => {
+  const files = {
+    'pages/preview.vue': vuePage(
+      "defineRouteRules({ ssr: false }); const products = ref([]); onMounted(async () => { products.value = await $fetch('/api/products'); });",
+      '<p>{{ products }}</p>',
+    ),
+  };
+  const rule = 'nuxt-client-fetched-page-content';
+  const reported = [['pages/preview.vue', 2]];
+  assert.deepEqual(findings(context, nuxtPackage, files, rule), reported);
+
+  for (const [options, expected] of [
+    ['', reported],
+    ['experimental: { inlineRouteRules: false }', reported],
+    ['experimental: { inlineRouteRules: isEnabled() }', reported],
+    ['experimental: { inlineRouteRules: true }', []],
+    ['experimental: { inlineRouteRules: false }, $production: { experimental: { inlineRouteRules: true } }', []],
+    [
+      'experimental: { inlineRouteRules: true }, $env: { production: { experimental: { inlineRouteRules: false } } }',
+      reported,
+    ],
+    ["experimental: { inlineRouteRules: true }, routeRules: { '/preview': { ssr: true } }", reported],
+    ["experimental: { inlineRouteRules: false }, routeRules: { '/preview': { ssr: false } }", []],
+    ['ssr: false', []],
+  ] as const) {
+    const config = { ...files, 'nuxt.config.ts': `export default defineNuxtConfig({ ${options} });` };
+    assert.deepEqual(findings(context, nuxtPackage, config, rule), expected, options);
+  }
 });

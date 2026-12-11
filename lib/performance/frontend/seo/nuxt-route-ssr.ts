@@ -4,7 +4,13 @@ import type { ObjectLiteralExpression, SourceFile } from 'typescript';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../../../shared/types.js';
 import { ts } from '../../engine/compiler.js';
-import { effectiveConfigProperty, nestedConfigExpression, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
+import {
+  effectiveConfigProperty,
+  envOverrideExpression,
+  nestedConfigExpression,
+  nuxtConfigValue,
+  propertyExpression,
+} from './nuxt-config.js';
 import { routeRuleSsrSetting } from './nuxt-route-rules.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
 
@@ -106,8 +112,7 @@ function routeDisablesServerRendering(
   sourceFile: SourceFile,
   checker: CheckerAdapter,
 ): boolean {
-  const inlineDisabled = inlineRouteDisablesSsr(sourceFile, checker);
-  if (!configFile) return inlineDisabled;
+  if (!configFile) return false;
   return (
     nuxtConfigValue(configFile, (config, configSourceFile) => {
       if (configMayOverrideRouteRendering(config)) return false;
@@ -120,7 +125,12 @@ function routeDisablesServerRendering(
       const setting = routeRuleSsrSetting(layers, route, configSourceFile);
       if (setting === 'unknown') return false;
       if (setting !== undefined) return setting === false;
-      return inlineDisabled;
+      const inlineRules = envOverrideExpression(config, ['experimental', 'inlineRouteRules'], configSourceFile);
+      return (
+        inlineRules !== 'unknown' &&
+        inlineRules?.kind === ts.SyntaxKind.TrueKeyword &&
+        inlineRouteDisablesSsr(sourceFile, checker)
+      );
     }) === true
   );
 }
