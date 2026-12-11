@@ -4,7 +4,7 @@
   "description": "Project whose own drivers the db integration tests resolve, as a user's project would.",
   "dependencies": {
     "mongodb": "7.10.0",
-    "mysql2": "3.26.0",
+    "mysql2": "3.26.1",
     "pg": "8.23.1"
   }
 }
