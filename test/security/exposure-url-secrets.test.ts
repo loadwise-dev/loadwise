@@ -352,3 +352,78 @@ test('reads Adonis query fields in inline route callbacks and ignores non-Adonis
   ];
   assert.deepEqual(flagsInFile('start/routes.ts', plainRoutes), []);
 });
+test('query-field writes stay quiet while actual query reads keep their severity', () => {
+  const lines = [
+    "import express from 'express';",
+    'const app = express();',
+    "app.get('/items', (req, res) => {",
+    '  const query = req.query;',
+    '  query.token = placeholder;',
+    "  (query['access_token']) = placeholder;",
+    '  delete query.password;',
+    '  query.apiKey ??= placeholder;',
+    '  query.expires = placeholder;',
+    '  const expiry = query.expiry;',
+    '  const token = query.authToken;',
+    '  return res.send({ expiry, token });',
+    '});',
+    "app.get('/plain', (req, res) => {",
+    '  const query = req.query;',
+    '  const expiry = query.expires;',
+    '  return res.send(req.query.token);',
+    '});',
+  ];
+  assert.deepEqual(flagsInFile('express-query-writes.ts', lines), [
+    [8, false],
+    [11, false],
+    [17, false],
+  ]);
+});
+
+test('finds query credentials through proven handlers and stable request aliases', () => {
+  const lines = [
+    "import express from 'express';",
+    "import type * as Express from 'express';",
+    "import type * as Next from 'next';",
+    "import * as Hapi from '@hapi/hapi';",
+    "import Koa from 'koa';",
+    'const app = express();',
+    'app.use((req, _res, next) => {',
+    '  let request = req;',
+    '  record(request.query.token);',
+    '  const inner: Express.RequestHandler = (incoming, outgoing, next) => {',
+    '    record(incoming.query.apiKey);',
+    '    next();',
+    '  };',
+    '  return inner(req, _res, next);',
+    '});',
+    'export function helper(input: Next.NextApiRequest) {',
+    '  return input.query.password;',
+    '}',
+    'app.use((req, res, next) => {',
+    '  let request = req;',
+    '  request = { query: { token: placeholder } };',
+    '  record(request.query.token);',
+    '  next();',
+    '});',
+    'function report(req: ReportOptions, res: ReportResult) {',
+    '  const query = req.query;',
+    '  res.value = query.token;',
+    '}',
+    'const server = Hapi.server();',
+    "server.route({ method: 'GET', path: '/items', handler: (request, h) => h.response(request.query.password) });",
+    'const koa = new Koa();',
+    'const guard = async (ctx, next) => {',
+    '  record(ctx.query.token);',
+    '  await next();',
+    '};',
+    'koa.use(guard);',
+  ];
+  assert.deepEqual(flagsInFile('request-query-sources.ts', lines), [
+    [9, false],
+    [11, false],
+    [17, false],
+    [30, false],
+    [33, false],
+  ]);
+});
