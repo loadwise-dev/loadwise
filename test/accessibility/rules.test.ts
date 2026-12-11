@@ -484,6 +484,18 @@ test('canvas only acts as a known tab stop with an explicit nonnegative tabindex
   assertFlags(focusRule, ['<canvas aria-hidden={true} tabIndex={0} />']);
   assertSilent(['<canvas aria-hidden={true} tabIndex={value} />', '<Canvas aria-hidden={true} tabIndex={0} />']);
 });
+
+test('hidden canvas focus recognizes signed zero and markup character references', () => {
+  const source =
+    '<section aria-hidden="true"><canvas tabindex="-0"></canvas><canvas tabindex="&#x30;"></canvas><canvas tabindex="&#45;0"></canvas><canvas tabindex="&#45;1"></canvas><canvas tabindex="&amp;#48;"></canvas></section>';
+  const findings = checkTemplateFile('charts.html', source);
+  assert.equal(findings.filter(({ ruleId }) => ruleId === 'a11y-aria-hidden-focus').length, 3);
+  assertFlags('a11y-aria-hidden-focus', [
+    '<canvas aria-hidden tabIndex={-0} />',
+    '<canvas aria-hidden tabIndex="&#48;" />',
+  ]);
+  assertSilent(['<canvas aria-hidden tabIndex={"&#48;"} />']);
+});
 test('image-map alt applies to links and image submit alt identifies its action', () => {
   for (const markup of [
     '<area shape="rect" coords="1,2,3,4" />',
@@ -534,6 +546,26 @@ test('custom JSX buttons require an active keyboard handler', () => {
   assert.deepEqual(
     findings.map(({ ruleId, line }) => [ruleId, line]),
     [3, 4, 5].map((line) => ['a11y-clickable-non-interactive', line]),
+  );
+});
+
+test('custom JSX buttons need more than a no-op keyboard handler and support capture', () => {
+  const findings = checkTypedJsx([
+    'declare function activate(): void;',
+    'const literal = <div role="button" tabIndex={0} onClick={activate} onKeyDown={() => undefined} />;',
+    'const voidZero = <div role="button" tabIndex={0} onClick={activate} onKeyDown={() => void 0} />;',
+    'const stop = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => event.stopPropagation()} />;',
+    'const prevent = <div role="button" tabIndex={0} onClick={activate} onKeyUp={event => { event.preventDefault(); }} />;',
+    'const emptyCapture = <div role="button" tabIndex={0} onClick={activate} onKeyDownCapture={() => {}} />;',
+    'const capture = <div role="button" tabIndex={0} onClick={activate} onKeyDown={undefined} onKeyDownCapture={activate} />;',
+    'const effectInVoid = <div role="button" tabIndex={0} onClick={activate} onKeyDown={() => void activate()} />;',
+    'const effectInArgument = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => event.stopPropagation(activate())} />;',
+    'declare const other: { preventDefault: () => void };',
+    'const differentReceiver = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => other.preventDefault()} />;',
+  ]);
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [2, 3, 4, 5, 6].map((line) => ['a11y-clickable-non-interactive', line]),
   );
 });
 test('iframe-missing-title skips hidden noscript tracking iframes while flagging visible noscript fallback iframes', () => {

@@ -21,6 +21,8 @@ export interface MarkupAttribute {
    */
   name: string;
   value: MarkupAttributeValue;
+  /** A handler can receive the click without providing an activation action. */
+  nonActivating?: true;
   /** 1-based position of the attribute name, for findings and fixes. */
   line: number;
   column: number;

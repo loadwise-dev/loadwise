@@ -3,12 +3,15 @@
 import { validAttributeNames } from './aria-tables.js';
 import { conditionalDirectiveNames, serverTemplateMarker } from './markup.js';
 import type { MarkupAttributeValue } from './markup.js';
+import { decodeCharacterReferences } from './template-binding-scope.js';
 
 export type TemplateDialect = 'html' | 'vue' | 'svelte' | 'angular';
 
 /** What one written attribute means to the rules. */
 type NormalizedAttribute =
-  | { kind: 'attribute'; name: string; value: MarkupAttributeValue }
+  | { kind: 'attribute'; name: string; value: MarkupAttributeValue; nonActivating?: true }
+  /** An apparent global undefined must be checked for shadowing after reading the component. */
+  | { kind: 'svelte-undefined-click' }
   /** The attribute may supply attributes the source does not show (`v-bind="obj"`, `{...props}`). */
   | { kind: 'spread' }
   /** `v-if`, `*ngIf` and the like: the element may not render. */
@@ -66,7 +69,12 @@ function plainAttribute(
   isBraced: boolean,
 ): NormalizedAttribute {
   if (isBraced || (rawValue !== undefined && hasInterpolation(dialect, rawValue))) return dynamicAttribute(name);
-  return { kind: 'attribute', name, value: { kind: 'static', text: rawValue ?? '' } };
+  const text = rawValue ?? '';
+  return {
+    kind: 'attribute',
+    name,
+    value: { kind: 'static', text: name === 'tabindex' && text.includes('&') ? decodeCharacterReferences(text) : text },
+  };
 }
 
 // The few directives the rules read: what fills the element at runtime, and whether it renders at all.
@@ -137,6 +145,19 @@ function angularAttribute(
   return plain();
 }
 
+function svelteClick(rawValue: string | undefined): NormalizedAttribute {
+  const value = rawValue?.trim();
+  if (!value || value === 'null') return ignored;
+  if (value === 'undefined') return { kind: 'svelte-undefined-click' };
+  if (!propagationOnlyHandler.test(value) && !emptyHandler.test(value)) return dynamicAttribute('onclick');
+  const parameter = /^(?:\(([\w$]+)\)|([\w$]+))\s*=>/.exec(value);
+  const event = parameter?.[1] ?? parameter?.[2];
+  for (const [, receiver] of value.matchAll(/([\w$]+)\.preventDefault\(\)/g)) {
+    if (receiver === event) return ignored;
+  }
+  return { kind: 'attribute', name: 'onclick', value: { kind: 'dynamic' }, nonActivating: true };
+}
+
 function svelteAttribute(
   name: string,
   rawValue: string | undefined,
@@ -145,7 +166,10 @@ function svelteAttribute(
 ): NormalizedAttribute {
   // A bare `on:click` forwards the event to the component's parent, which makes the element clickable all the same.
   if (name.startsWith('on:')) return eventAttribute(name.slice(3).split('|')[0], rawValue, false);
-  if (name === 'onclick' && isBraced) return eventAttribute('click', rawValue, true);
+  if (name === 'onclick' && isBraced) return svelteClick(rawValue);
+  const value = rawValue?.trim();
+  if (name === 'tabindex' && isBraced && value && /^[+-]?(?:0|[1-9]\d*)$/.test(value))
+    return { kind: 'attribute', name, value: { kind: 'static', text: value } };
   if (name.startsWith('bind:')) {
     const bound = name.slice(5);
     return bound === 'this' ? ignored : dynamicAttribute(bound);
