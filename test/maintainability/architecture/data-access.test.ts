@@ -27,17 +27,18 @@ function findings(
   rule = defaultRule,
   extraFiles = defaultFiles,
   compilerOptions: ts.CompilerOptions = {},
+  entryFile = 'main.ts',
 ) {
   const root = createTempDirectory('maintainability-access-');
   try {
-    const files = { 'package.json': boundaryManifest, 'main.ts': source, ...extraFiles };
+    const files = { 'package.json': boundaryManifest, [entryFile]: source, ...extraFiles };
     for (const [name, contents] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
       fs.writeFileSync(path.join(root, name), contents);
     }
     const resolve = createResolver(root, new Set(Object.keys(files)));
-    const sourceFile = ts.createSourceFile(path.join(root, 'main.ts'), source, ts.ScriptTarget.Latest, true);
-    return checkDataAccess(sourceFile, 'main.ts', resolve, validateDataAccess(rule, relativeName), compilerOptions);
+    const sourceFile = ts.createSourceFile(path.join(root, entryFile), source, ts.ScriptTarget.Latest, true);
+    return checkDataAccess(sourceFile, entryFile, resolve, validateDataAccess(rule, relativeName), compilerOptions);
   } finally {
     removeTempDirectory(root);
   }
@@ -141,6 +142,24 @@ test('inline type-only specifiers preserve runtime side effects in verbatimModul
   assert.deepEqual(
     findings(source, rule, {}, { verbatimModuleSyntax: true }).map((finding) => finding.line),
     [2, 4],
+  );
+});
+
+test('empty named declarations follow TypeScript elision and JavaScript runtime imports', () => {
+  const source = ["import {} from 'pg';", "export {} from 'pg';", "import 'pg';", "export { Pool } from 'pg';"].join(
+    '\n',
+  );
+  assert.deepEqual(
+    findings(source).map(({ line }) => line),
+    [3, 4],
+  );
+  assert.deepEqual(
+    findings(source, defaultRule, {}, { verbatimModuleSyntax: true }).map(({ line }) => line),
+    [1, 2, 3, 4],
+  );
+  assert.deepEqual(
+    findings(source, defaultRule, {}, {}, 'main.mjs').map(({ line }) => line),
+    [1, 2, 3, 4],
   );
 });
 
