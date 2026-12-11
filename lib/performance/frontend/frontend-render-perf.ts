@@ -16,6 +16,7 @@ import {
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import { REACT_MODULES, importedName, walkAll, walkSkippingFunctions } from './frontend-helpers.js';
+import { staticEmailReason } from './static-email-render.js';
 import { angularTrackingCandidate } from './template-tracking.js';
 import type {
   ArrowFunction,
@@ -311,10 +312,13 @@ function checkComponentInComponent(fn: FunctionNode, context: PerformanceRuleCon
   if (!name || !declaration || !COMPONENT_NAME.test(name)) return;
   const outer = enclosingFunction(fn);
   if (!outer || !renderedComponents(outer, context).has(declaration)) return;
+  const owner = declarationOf(outer, checker);
+  const reason = owner && ts.isVariableDeclaration(owner) ? staticEmailReason(owner, context) : undefined;
   context.report(
     declaration,
     'react-component-defined-in-component',
-    `\`${name}\` is a component declared inside another component and rendered as \`<${name} />\`. It is a new component type on every render, so React unmounts and remounts its whole subtree each time, losing state and DOM. Move it to module scope and pass what it needs as props.`,
+    `\`${name}\` is a component declared inside another component and rendered as \`<${name} />\`. In an interactive tree, React remounts this subtree on each render, losing state and DOM. Move it to module scope and pass what it needs as props.`,
+    reason,
   );
 }
 
