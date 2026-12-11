@@ -1,6 +1,6 @@
 import path from 'node:path';
 import ts from 'typescript';
-import { introducesBinding, bindingScope } from './architecture.js';
+import { introducesBinding, bindingScope, preservesImportDeclarations } from './architecture.js';
 import type {
   CompilerOptions,
   ExportSpecifier,
@@ -30,13 +30,16 @@ function isDataAccessSection(value: unknown): value is Record<string, unknown> {
     value !== null &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
-    Object.keys(value).every((key) => key === 'modules' || key === 'allowIn')
+    Object.keys(value).every((key) => key === 'modules' || key === 'allowIn' || key === 'typescriptExecution')
   );
 }
 
 function validateDataAccess(raw: unknown, toRelative: (value: string) => string): DataAccessPolicy {
-  if (!isDataAccessSection(raw)) throw new Error('dataAccess accepts modules and allowIn arrays.');
+  if (!isDataAccessSection(raw)) throw new Error('dataAccess accepts modules, allowIn and typescriptExecution.');
   const section = raw;
+  const typescriptExecution = section.typescriptExecution;
+  if (typescriptExecution !== undefined && typescriptExecution !== 'emit' && typescriptExecution !== 'node')
+    throw new Error('dataAccess.typescriptExecution must be emit or node.');
   function strings(key: string): string[] {
     const values = section[key];
     if (
@@ -63,7 +66,12 @@ function validateDataAccess(raw: unknown, toRelative: (value: string) => string)
     else if (MODULE_NAME.test(name)) modules.add(name);
     else throw new Error('dataAccess.modules requires a package name, module alias or ./project/path.');
   }
-  return { modules, localPaths, allowedPaths: strings('allowIn').map(withinProject) };
+  return {
+    modules,
+    localPaths,
+    allowedPaths: strings('allowIn').map(withinProject),
+    typescriptExecution: typescriptExecution ?? 'emit',
+  };
 }
 
 // A restricted package also restricts its subpaths, such as pg/lib/client.
@@ -93,16 +101,14 @@ function isShadowed(scopes: ReadonlySet<Node | undefined>, node: Node): boolean 
   return false;
 }
 
-function typeOnlyNamedItems(
-  items: readonly (ImportSpecifier | ExportSpecifier)[],
-  verbatimModuleSyntax: boolean,
-): boolean {
-  return Boolean(!verbatimModuleSyntax && items?.length && items.every((item) => item.isTypeOnly));
+function erasesNamedItems(items: readonly (ImportSpecifier | ExportSpecifier)[], preserveImports: boolean): boolean {
+  // TypeScript elides both empty and type-only named clauses unless imports are preserved.
+  return !preserveImports && items.every((item) => item.isTypeOnly);
 }
 
 // Returns the module-name literals a runtime import, re-export, dynamic import or require call
 // loads.
-function runtimeLiterals(sourceFile: SourceFile, verbatimModuleSyntax: boolean): StringLiteralLike[] {
+function runtimeLiterals(sourceFile: SourceFile, preserveImports: boolean): StringLiteralLike[] {
   const literals: (Expression | undefined)[] = [];
   const shadowScopes = sourceFile.text.includes('require') ? requireShadowScopes(sourceFile) : undefined;
   const pending: Node[] = [sourceFile];
@@ -113,16 +119,15 @@ function runtimeLiterals(sourceFile: SourceFile, verbatimModuleSyntax: boolean):
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
       const bindings = clause?.namedBindings;
-      const onlyInlineTypes =
+      const erased =
         clause && !clause.name && bindings && ts.isNamedImports(bindings)
-          ? typeOnlyNamedItems(bindings.elements, verbatimModuleSyntax)
+          ? erasesNamedItems(bindings.elements, preserveImports)
           : false;
-      if (!clause?.isTypeOnly && !onlyInlineTypes) literals.push(node.moduleSpecifier);
+      if (!clause?.isTypeOnly && !erased) literals.push(node.moduleSpecifier);
     } else if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
       const clause = node.exportClause;
-      const onlyInlineTypes =
-        clause && ts.isNamedExports(clause) && typeOnlyNamedItems(clause.elements, verbatimModuleSyntax);
-      if (!onlyInlineTypes) literals.push(node.moduleSpecifier);
+      const erased = clause && ts.isNamedExports(clause) && erasesNamedItems(clause.elements, preserveImports);
+      if (!erased) literals.push(node.moduleSpecifier);
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       !node.isTypeOnly &&
@@ -166,7 +171,9 @@ function checkDataAccess(
 ): LocatedFinding[] {
   if (sourceFile.isDeclarationFile || policy.allowedPaths.some((allowed) => contains(allowed, file))) return [];
   const findings: LocatedFinding[] = [];
-  for (const literal of runtimeLiterals(sourceFile, compilerOptions.verbatimModuleSyntax === true)) {
+  const preserveImports =
+    policy.typescriptExecution === 'node' || preservesImportDeclarations(sourceFile, compilerOptions);
+  for (const literal of runtimeLiterals(sourceFile, preserveImports)) {
     let restricted = isRestrictedName(policy.modules, literal.text);
     if (!restricted && policy.localPaths.length) {
       const target = resolvedLocalTarget(literal, file, resolve, sourceFile);
