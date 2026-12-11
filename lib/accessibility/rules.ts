@@ -12,7 +12,6 @@ import {
   keyboardHandlerNames,
   serverTemplateMarker,
   staticAttributeText,
-  walkElements,
 } from './markup.js';
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
@@ -20,7 +19,7 @@ import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js
 import { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId } from './form-context.js';
 import type { FormContext } from './form-context.js';
 import { buttonMissingName, nestedInteractive } from './native-interactive.js';
-import { hasPageScriptingOrStyles, mediaAutoplay, videoCaptionsReview } from './media-rules.js';
+import { hasInlineEventHandlers, hasPageScriptingOrStyles, mediaAutoplay, videoCaptionsReview } from './media-rules.js';
 import { placeholderLinkAction, roleMissingChecked } from './interaction-semantics.js';
 import {
   indexCompleteDocumentIds,
@@ -615,19 +614,6 @@ function includesOtherTemplates(document: MarkupDocument): boolean {
   return (
     (plainHtmlFile.test(document.file) || jinjaHtmlFile.test(document.file)) && serverTemplateMarker.test(document.text)
   );
-}
-
-function hasInlineEventHandlers(document: MarkupDocument): boolean {
-  if (!/\bon[a-z][a-z0-9]*\s*=/i.test(document.text)) return false;
-  for (const element of walkElements(document.roots)) {
-    if (
-      element.attributes.some(
-        ({ name, value }) => /^on[a-z][a-z0-9]*$/.test(name) && (value.kind === 'dynamic' || !!value.text.trim()),
-      )
-    )
-      return true;
-  }
-  return false;
 }
 
 function checkMarkup(document: MarkupDocument): Finding[] {

@@ -135,6 +135,26 @@ function renderSlot(node: Node): boolean {
   return ts.isParenthesizedExpression(outer) && renderSlot(outer);
 }
 
+function isUnsafePropRead(read: Node): boolean {
+  const parent = read.parent;
+  return (
+    ts.isElementAccessExpression(parent) ||
+    ts.isDeleteExpression(parent) ||
+    ts.isPostfixUnaryExpression(parent) ||
+    (ts.isPrefixUnaryExpression(parent) && parent.operator !== ts.SyntaxKind.ExclamationToken) ||
+    (ts.isBinaryExpression(parent) &&
+      parent.left === read &&
+      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment)
+  );
+}
+
+function writesKnownBinding(node: Node, env: Environment, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(node) || !ts.isAssignmentTarget(node)) return false;
+  const binding = checker.getSymbolAtLocation(node)?.valueDeclaration;
+  return !!binding && env.bindings.has(binding);
+}
+
 function referencesAreSafe(body: Node, env: Environment, checker: CheckerAdapter): boolean {
   let safe = true;
   let remaining = nodeBudget;
@@ -143,12 +163,9 @@ function referencesAreSafe(body: Node, env: Environment, checker: CheckerAdapter
     if (!safe) return true;
     if (!ts.isIdentifier(node) && node.kind !== ts.SyntaxKind.ThisKeyword) return;
     if (ts.isIdentifier(node) && ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return;
-    if (ts.isIdentifier(node) && ts.isAssignmentTarget(node)) {
-      const binding = checker.getSymbolAtLocation(node)?.valueDeclaration;
-      if (binding && env.bindings.has(binding)) {
-        safe = false;
-        return;
-      }
+    if (writesKnownBinding(node, env, checker)) {
+      safe = false;
+      return;
     }
     const value = ts.isIdentifier(node) ? identifierValue(node, env, checker) : env.instance;
     if (value === child) {
@@ -168,18 +185,7 @@ function referencesAreSafe(body: Node, env: Environment, checker: CheckerAdapter
       safe = renderSlot(read);
       return;
     }
-    const parent = read.parent;
-    if (
-      ts.isElementAccessExpression(parent) ||
-      ts.isDeleteExpression(parent) ||
-      ts.isPostfixUnaryExpression(parent) ||
-      (ts.isPrefixUnaryExpression(parent) && parent.operator !== ts.SyntaxKind.ExclamationToken) ||
-      (ts.isBinaryExpression(parent) &&
-        parent.left === read &&
-        parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-        parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment)
-    )
-      safe = false;
+    if (isUnsafePropRead(read)) safe = false;
   });
   return safe;
 }

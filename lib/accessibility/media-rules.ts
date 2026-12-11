@@ -6,6 +6,19 @@ import type { ElementRule, RuleContext } from './rules.js';
 
 const stylesheetToken = /(?:^|[\t\n\f\r ])stylesheet(?=$|[\t\n\f\r ])/i;
 
+function hasInlineEventHandlers(document: MarkupDocument): boolean {
+  if (!/\bon[a-z][a-z0-9]*\s*=/i.test(document.text)) return false;
+  for (const element of walkElements(document.roots)) {
+    if (
+      element.attributes.some(
+        ({ name, value }) => /^on[a-z][a-z0-9]*$/.test(name) && (value.kind === 'dynamic' || !!value.text.trim()),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
 function hasPageScriptingOrStyles(document: MarkupDocument): boolean {
   if (!/<(?:script|style|link)(?=[\s/>])|\bon[a-z][\w-]*\s*=/i.test(document.text)) return false;
   for (const element of walkElements(document.roots)) {
@@ -113,4 +126,10 @@ const videoCaptionsReview: ElementRule = (element, context) => {
   ];
 };
 
-export { hasPageScriptingOrStyles, isControlledAutoplayReview, mediaAutoplay, videoCaptionsReview };
+export {
+  hasInlineEventHandlers,
+  hasPageScriptingOrStyles,
+  isControlledAutoplayReview,
+  mediaAutoplay,
+  videoCaptionsReview,
+};
