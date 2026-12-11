@@ -419,7 +419,7 @@ parentPort.on('message', async () => {
   assert.equal(callbackFindings(unrelated).length, 1);
 });
 
-test('the callback fix logs with console.error, or logger when the file has one', onBundledEngine, (context) => {
+test('the callback fix logs with console.error, or a visible logger binding', onBundledEngine, (context) => {
   const source = `setTimeout(async () => {
   await load();
 }, 1000);
@@ -434,6 +434,29 @@ test('the callback fix logs with console.error, or logger when the file has one'
     (finding) => finding.ruleId === CALLBACK_RULE,
   );
   assert.match(fixHelpers().requireOnlyChange(logged).after, /logger\.error\(error\);/);
+  for (const prefix of ["import { logger } from './log';", 'const logger = console;']) {
+    const [item] = scan(context, prefix + '\nlogger.error("ready");\n' + source).filter(
+      (f) => f.ruleId === CALLBACK_RULE,
+    );
+    assert.match(fixHelpers().requireOnlyChange(item).after, /logger\.error\(error\);/, prefix);
+  }
+  for (const prefix of [
+    'class Worker { logger = console; }',
+    'const options = { logger: console };',
+    'function elsewhere(logger: any) { logger.error(1); }',
+    "import type { logger } from './types';",
+    'const logger = 42;',
+    'const logger: any = null; logger?.error("ready");',
+    'const logger = console; function other(logger: any) { logger.error("ready"); }',
+  ]) {
+    const [item] = scan(context, prefix + '\n' + source).filter((f) => f.ruleId === CALLBACK_RULE);
+    assert.match(fixHelpers().requireOnlyChange(item).after, /console\.error\(error\);/, prefix);
+  }
+  const [shadowed] = scan(context, 'function run(console: string) {\n' + source + '}').filter(
+    (f) => f.ruleId === CALLBACK_RULE,
+  );
+  assert.ok(shadowed);
+  assert.equal(shadowed.fix, undefined);
 });
 
 test(
