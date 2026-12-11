@@ -1478,6 +1478,24 @@ test('json-stringify-in-loop allows cheap fallbacks only for proven item outputs
   assertStringifyReports(source);
 });
 
+test('json-stringify-in-loop keeps fallback arguments to opaque calls reported', () => {
+  const source = `
+    declare const rows: { options?: object }[], shared: object;
+    const cached = (_options: object) => shared;
+    declare function project(value: object): object;
+    const output: string[] = [];
+    for (const row of rows) {
+      const fallback = row.options || {};
+      const previous = cached(row.options ?? {});
+      const current = cached(project(fallback));
+      if (JSON.stringify(previous) // report
+        !== JSON.stringify(current)) break; // report
+      output.push(JSON.stringify(row.options ?? {}));
+      output.push(JSON.stringify(fallback));
+    }`;
+  assertStringifyReports(source);
+});
+
 for (const [description, source] of [
   [
     'keeps shared results, destructured fields and overwritten values visible',

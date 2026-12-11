@@ -134,39 +134,45 @@ function dependsOnIteration(
     depth = 0,
     allowObjectLiteral = false,
     allowCall = true,
+    path: 'value' | 'call-input' = 'value',
   ): boolean {
     const origin = unwrapExpression(expression);
     if (ts.isConditionalExpression(origin))
       return (
-        resolvesToIteration(origin.whenTrue, depth, allowObjectLiteral, false) &&
-        resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false)
+        resolvesToIteration(origin.whenTrue, depth, allowObjectLiteral, false, path) &&
+        resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false, path)
       );
     if (
       ts.isBinaryExpression(origin) &&
       (origin.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
         origin.operatorToken.kind === ts.SyntaxKind.BarBarToken)
     )
-      return isCheapFallback(origin.right) && resolvesToIteration(origin.left, depth, false, false);
+      return path === 'value' && isCheapFallback(origin.right) && resolvesToIteration(origin.left, depth, false, false);
     if (ts.isAwaitExpression(origin))
-      return resolvesToIteration(origin.expression, depth, allowObjectLiteral, allowCall);
-    if (ts.isPropertyAccessExpression(origin)) return resolvesToIteration(origin.expression, depth, false, allowCall);
+      return resolvesToIteration(origin.expression, depth, allowObjectLiteral, allowCall, path);
+    if (ts.isPropertyAccessExpression(origin))
+      return resolvesToIteration(origin.expression, depth, false, allowCall, path);
     if (ts.isElementAccessExpression(origin))
       return (
-        resolvesToIteration(origin.expression, depth, false, allowCall) ||
-        resolvesToIteration(origin.argumentExpression, depth, false, allowCall)
+        resolvesToIteration(origin.expression, depth, false, allowCall, path) ||
+        resolvesToIteration(origin.argumentExpression, depth, false, allowCall, path)
       );
+    // Preserve the existing call heuristic without treating an argument fallback as proof of a varying result.
     if (ts.isCallExpression(origin))
       return (
         allowCall &&
-        (resolvesToIteration(origin.expression, depth) ||
-          origin.arguments.some((argument) => resolvesToIteration(argument, depth)))
+        (resolvesToIteration(origin.expression, depth, false, true, 'call-input') ||
+          origin.arguments.some((argument) => resolvesToIteration(argument, depth, false, true, 'call-input')))
       );
     if (allowObjectLiteral && ts.isObjectLiteralExpression(origin)) {
       const names = origin.properties.map((property) => staticPropertyName(property.name));
       if (names.includes(undefined) || new Set(names).size !== names.length) return false;
       return origin.properties.some((property) => {
-        if (ts.isPropertyAssignment(property)) return resolvesToIteration(property.initializer, depth, true, allowCall);
-        return ts.isShorthandPropertyAssignment(property) && resolvesToIteration(property.name, depth, true, allowCall);
+        if (ts.isPropertyAssignment(property))
+          return resolvesToIteration(property.initializer, depth, true, allowCall, path);
+        return (
+          ts.isShorthandPropertyAssignment(property) && resolvesToIteration(property.name, depth, true, allowCall, path)
+        );
       });
     }
     if (!ts.isIdentifier(origin)) return false;
@@ -175,7 +181,7 @@ function dependsOnIteration(
     const isDestructured = !!symbol?.valueDeclaration && ts.isBindingElement(symbol.valueDeclaration);
     const source = depth < MAX_SOURCE_DEPTH ? constSource(origin, checker) : undefined;
     if (!source || (isDestructured && ts.isConditionalExpression(source))) return false;
-    return resolvesToIteration(source, depth + 1, allowObjectLiteral && !isDestructured, allowCall);
+    return resolvesToIteration(source, depth + 1, allowObjectLiteral && !isDestructured, allowCall, path);
   }
 
   // Whole-object output can depend on any field. A selected member cannot inherit proof from siblings.
