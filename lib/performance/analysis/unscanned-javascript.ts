@@ -27,28 +27,30 @@ const canonical = (filename: string): string => {
   return ts.sys.useCaseSensitiveFileNames ? resolved : resolved.toLowerCase();
 };
 
-// A config's `include` usually names only its TypeScript, so only its `exclude` marks JavaScript its author left
-// out on purpose. Listing the files under the config's folder through a config that extends it applies that
-// `exclude`, inherited ones included. Each extension is listed on its own, because a wildcard drops a file when a
-// sibling has a higher-priority extension (`foo.js` beside `foo.d.ts`), which is not an exclusion.
+// A config's include often names only its TypeScript. Resolve the author's excludes through an
+// extending config, then collect raw JavaScript matches before TypeScript drops same-stem siblings.
 function excludedBy(config: string): (filename: string) => boolean {
   const folder = path.dirname(config);
   const kept = new Set<string>();
-  for (const extension of javaScriptExtensions) {
-    const listed = ts.parseJsonConfigFileContent(
-      {
-        extends: './' + path.basename(config),
-        files: [],
-        include: [`**/*${extension}`],
-        compilerOptions: { allowJs: true },
+  ts.parseJsonConfigFileContent(
+    {
+      extends: './' + path.basename(config),
+      files: [],
+      include: javaScriptExtensions.map((extension) => `**/*${extension}`),
+      compilerOptions: { allowJs: true },
+    },
+    {
+      ...ts.sys,
+      readDirectory(directory, _extensions, excludes, includes, depth) {
+        const files = ts.sys.readDirectory(directory, javaScriptExtensions, excludes, includes, depth);
+        for (const file of files) kept.add(canonical(file));
+        return files;
       },
-      ts.sys,
-      folder,
-      undefined,
-      path.join(folder, 'loadwise-left-out.json'),
-    );
-    listed.fileNames.forEach((filename) => kept.add(canonical(filename)));
-  }
+    },
+    folder,
+    undefined,
+    path.join(folder, 'loadwise-left-out.json'),
+  );
   return (filename) => isPathInsideOrEqual(folder, filename) && !kept.has(canonical(filename));
 }
 
