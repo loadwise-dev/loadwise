@@ -142,8 +142,8 @@ Checkers: perf
 == Performance ==
 report.ts:6:43 [service-query-in-loop #683b1ea79177] high
   Why: `loadOrder()` can run a database call while processing an item (pool.query in orders.ts:4).
-       Calling it in the loop can repeat this work for multiple items. Consider a batch variant
-       (one batched query) and call it once outside the loop only if it preserves branch conditions,
+       Calling it in the loop can repeat this work for multiple items. Consider a batch variant (one
+       batched query) and call it once outside the loop only if it preserves branch conditions,
        per-item validation, input order, failure handling and transaction scope. Batch only the ids
        that would take each operation's branch. Check whether later items must remain unattempted
        after a failure.
