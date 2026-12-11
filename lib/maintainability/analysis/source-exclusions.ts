@@ -4,7 +4,8 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 // Third-party code and sample material that the project does not own, so its style is not the
 // project's to fix.
 const VENDORED_OR_SAMPLE_PATH =
-  /(?:(?:^|\/)(?:vendor|vendors|third[-_]party|assets|__fixtures__|__testfixtures__|fixtures?|docs?|documentation|examples?|\.github)\/)|(?:\.(?:input|output)\.[cm]?[jt]sx?$)/i;
+  /(?:(?:^|\/)(?:assets|__fixtures__|__testfixtures__|fixtures?|docs?|documentation|examples?|\.github)\/)|(?:\.(?:input|output)\.[cm]?[jt]sx?$)/i;
+const VENDORED_PATH = /(?:^|\/)(?:vendors?|third[-_]party)\//i;
 const LARGE_FILE_CHARACTERS = 200_000;
 const LARGE_LICENSED_FILE_CHARACTERS = 50_000;
 const LICENSE_HEADER_CHARACTERS = 2048;
@@ -21,7 +22,11 @@ const NO_UNUSED_RULES = [
 ];
 
 function isVendoredOrSamplePath(file: string): boolean {
-  return VENDORED_OR_SAMPLE_PATH.test(normalizeSlashes(file));
+  return isVendoredSourcePath(file) || VENDORED_OR_SAMPLE_PATH.test(normalizeSlashes(file));
+}
+
+export function isVendoredSourcePath(file: string): boolean {
+  return VENDORED_PATH.test(normalizeSlashes(file));
 }
 
 // A bundled third-party library is not minified, so its size and license banner give it away.
