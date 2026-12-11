@@ -19,6 +19,7 @@ import { identifierIndexOf, isPrivateManifest } from './analysis/source-facts.js
 import { noteFlowSkips, recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { CliUsageError } from '../shared/system/sentry.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
+import type { ExerciseEvidence } from './analysis/exercise-source-context.js';
 import type { ModuleEdge } from './types/module-graph.js';
 import type { ModuleUsage } from './types/module-usage.js';
 import type { MaintainabilityPolicy } from './types/policy.js';
@@ -259,6 +260,14 @@ function completeRootScope(
   return !skippedLink && !inScope && !policy.isIgnored && !policy.exclude.length;
 }
 
+async function applyExerciseContext(findings: Finding[], evidence: ExerciseEvidence): Promise<void> {
+  if (!evidence.completeScope) return;
+  if (!findings.some(({ ruleId, contextualReason }) => ruleId === 'duplicate-implementation' && !contextualReason))
+    return;
+  const { contextualizeExerciseDuplicates } = await import('./analysis/exercise-source-context.js');
+  contextualizeExerciseDuplicates(findings, evidence);
+}
+
 async function scan(
   root: string,
   policy: MaintainabilityPolicy,
@@ -314,23 +323,17 @@ async function scan(
   const entryPoints = createEntryPoints(root, inventory, jsFiles, fileFacts);
   const declarations = await declarationUsages(root, inventory, jsFiles, identifierIndex);
   const completeScope = completeRootScope(coverage.skippedLink, inScope, policy);
-  if (
-    completeScope &&
-    findings.some((finding) => finding.ruleId === 'duplicate-implementation' && !finding.contextualReason)
-  ) {
-    const { contextualizeExerciseDuplicates } = await import('./analysis/exercise-source-context.js');
-    contextualizeExerciseDuplicates(findings, {
-      root,
-      inventory,
-      sourceFiles: jsFiles,
-      facts: fileFacts,
-      usages,
-      declarations,
-      entryPoints,
-      skipped: skippedFiles,
-      completeScope,
-    });
-  }
+  await applyExerciseContext(findings, {
+    root,
+    inventory,
+    sourceFiles: jsFiles,
+    facts: fileFacts,
+    usages,
+    declarations,
+    entryPoints,
+    skipped: skippedFiles,
+    completeScope,
+  });
   if (completeScope && jsFiles.length && !skippedFiles.length)
     findings.push(...checkUnusedDependencies(root, { inventory, usages, declarations }));
   for (const finding of checkUnusedModules({

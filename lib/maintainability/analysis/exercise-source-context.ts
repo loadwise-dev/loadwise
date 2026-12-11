@@ -356,3 +356,4 @@ function contextualizeExerciseDuplicates(findings: Finding[], evidence: Exercise
 }
 
 export { contextualizeExerciseDuplicates };
+export type { ExerciseEvidence };
