@@ -7,6 +7,12 @@ import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource } from './source-helpers.js';
 import { checkIntervals, isIntervalCall } from './resource-leak-intervals.js';
 import { checkCallbackCheckouts, sessionCheckout } from './resource-leak-sessions.js';
+import {
+  exitsBeforeRelease,
+  insideNestedFunction,
+  ownedPoolScope,
+  protectedFinallyScope,
+} from './resource-leak-paths.js';
 import type {
   BindingElement,
   CallExpression,
@@ -25,7 +31,6 @@ import type {
   VariableStatement,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
-import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
 
 type AcquisitionRule =
   'file-handle-not-closed' | 'query-runner-not-released' | 'browser-not-closed' | 'db-pool-client-not-released';
@@ -349,13 +354,6 @@ function releasePlacement(release: Node, container: Node): 'finally' | 'catch' |
   return 'plain';
 }
 
-// A function that uses the resource may run any time later, so it owns the resource from then on.
-function insideNestedFunction(node: Node, container: Node): boolean {
-  for (let current = node.parent; current && current !== container; current = current.parent)
-    if (ts.isFunctionLike(current)) return true;
-  return false;
-}
-
 const releaseKindByPlacement = {
   finally: 'release-in-finally',
   catch: 'release-in-catch',
@@ -433,77 +431,44 @@ function referenceKind(
   return placement === 'function' ? 'handoff' : releaseKindByPlacement[placement];
 }
 
-function isCaughtThrow(node: Node, container: Node): boolean {
-  for (let child = node, parent = node.parent; parent && parent !== container; child = parent, parent = parent.parent) {
-    if (ts.isTryStatement(parent) && parent.tryBlock === child && parent.catchClause) return true;
-  }
-  return false;
-}
-
-function releaseStatements(references: Identifier[], kinds: ReferenceKind[]): Node[] {
-  return references.flatMap((reference, index) => {
-    if (kinds[index] !== 'release-elsewhere') return [];
+function releaseStatements(
+  references: Identifier[],
+  kinds: ReferenceKind[],
+  placement: 'release-elsewhere' | 'release-in-finally' = 'release-elsewhere',
+): Node[] {
+  return references.flatMap<Node>((reference, index) => {
+    if (kinds[index] !== placement) return [];
     const access = outermostWrapper(reference).parent;
     const call = access.parent;
     const expression = ts.isAwaitExpression(call.parent) ? call.parent : call;
-    return ts.isExpressionStatement(expression.parent) ? [expression.parent] : [];
-  });
-}
-
-function releasedBeforeExit(exit: Node, cleanup: readonly Node[], container: Node): boolean {
-  for (let child = exit; child !== container && child.parent; child = child.parent) {
-    if (!ts.isBlock(child.parent)) continue;
-    if (cleanup.some((release) => release.parent === child.parent && release.end <= child.getStart())) return true;
-  }
-  return false;
-}
-
-// An exit in the other branch of an if that holds the acquisition runs only when no checkout happened.
-function inSiblingBranch(exit: Node, statement: VariableStatement): boolean {
-  for (let child = exit, parent = exit.parent; parent; child = parent, parent = parent.parent) {
-    if (!ts.isIfStatement(parent)) continue;
-    const { thenStatement, elseStatement } = parent;
-    const exitBranch = child === thenStatement || child === elseStatement ? child : undefined;
-    if (!exitBranch) continue;
-    const other = exitBranch === thenStatement ? elseStatement : thenStatement;
-    if (other && statement.pos >= other.pos && statement.end <= other.end) return true;
-  }
-  return false;
-}
-
-function exitsBeforeRelease(
-  statement: VariableStatement,
-  release: Node,
-  container: Node,
-  alternateCleanups: readonly Node[],
-): boolean {
-  const start = statement.end;
-  const end = release.getStart();
-  let exits = false;
-  walkNodes(container, (node: Node) => {
-    if (exits || node.pos < start || node.end > end) return;
-    const abrupt = ts.isReturnStatement(node) || (ts.isThrowStatement(node) && !isCaughtThrow(node, container));
+    const statement = expression.parent;
+    if (ts.isExpressionStatement(statement)) return [statement];
+    // Optional calls or evaluation of arguments can bypass the release before returning.
     if (
-      abrupt &&
-      !insideNestedFunction(node, container) &&
-      !inSiblingBranch(node, statement) &&
-      !releasedBeforeExit(node, alternateCleanups, container)
+      placement === 'release-in-finally' &&
+      ts.isReturnStatement(statement) &&
+      statement.expression === expression &&
+      ts.isCallExpression(call) &&
+      !ts.isOptionalChain(call) &&
+      call.arguments.length === 0
     )
-      exits = true;
+      return [statement];
+    return [];
   });
-  return exits;
 }
 
-function cleanupScope(release: Identifier, container: Node): Node {
-  let protection: Node = release;
-  for (
-    let child: Node = release, parent = child.parent;
-    parent && parent !== container;
-    child = parent, parent = parent.parent
-  ) {
-    if (ts.isTryStatement(parent) && parent.finallyBlock === child) protection = parent;
-  }
-  return protection;
+// The left operand of a discarded logical expression is tested without handing it to another owner.
+function isStandaloneLogicalGuard(reference: Identifier): boolean {
+  const expression = outermostWrapper(reference);
+  const operator = expression.parent;
+  if (!ts.isBinaryExpression(operator) || expression !== operator.left) return false;
+  const kind = operator.operatorToken.kind;
+  return (
+    (kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+      kind === ts.SyntaxKind.BarBarToken ||
+      kind === ts.SyntaxKind.QuestionQuestionToken) &&
+    ts.isExpressionStatement(outermostWrapper(operator).parent)
+  );
 }
 
 function finallyCanBeSkipped(
@@ -511,20 +476,20 @@ function finallyCanBeSkipped(
   references: Identifier[],
   kinds: ReferenceKind[],
   container: Node,
+  checker: CheckerAdapter,
 ): boolean {
   const alternateCleanups = releaseStatements(references, kinds);
-  return references
-    .filter((_reference, position) => kinds[position] === 'release-in-finally')
-    .every((reference) =>
-      exitsBeforeRelease(statement, cleanupScope(reference, container), container, alternateCleanups),
-    );
-}
-
-function ownedPoolScope(statement: VariableStatement): Node {
-  if (statement.declarationList.flags & ts.NodeFlags.BlockScoped) return statement.parent;
-  const owner = enclosingFunction(statement);
-  if (owner && ts.isFunctionLike(owner) && 'body' in owner && owner.body && ts.isBlock(owner.body)) return owner.body;
-  return statement.getSourceFile();
+  const finallyReleases = references.filter((_reference, position) => kinds[position] === 'release-in-finally');
+  const coverage = {
+    releaseCalls: new Set(releaseStatements(references, kinds, 'release-in-finally')),
+    releasedBranches: new Set<Node>(),
+    references,
+    checker,
+  };
+  return finallyReleases.every((release) => {
+    const protection = protectedFinallyScope(release, container, coverage);
+    return !protection || exitsBeforeRelease(statement, protection, container, alternateCleanups);
+  });
 }
 
 // undefined means the resource is released safely, or its ownership moved on.
@@ -538,13 +503,14 @@ function leakState(acquisition: Acquisition, checker: CheckerAdapter): LeakState
   if (ts.isSourceFile(container)) return;
   const references = referencesTo(declaration, container, checker);
   const kinds = references.map((reference) =>
-    acquisition.borrows?.(reference, container)
+    (databasePool && isStandaloneLogicalGuard(reference)) || acquisition.borrows?.(reference, container)
       ? 'use'
       : referenceKind(reference, container, releaseMethods, handoffMethods),
   );
   if (kinds.includes('handoff')) return;
   if (kinds.includes('release-in-finally')) {
-    if (databasePool && finallyCanBeSkipped(statement, references, kinds, container)) return 'released-outside-finally';
+    if (databasePool && finallyCanBeSkipped(statement, references, kinds, container, checker))
+      return 'released-outside-finally';
     return;
   }
   const releasedInCatch = kinds.includes('release-in-catch');
@@ -571,7 +537,7 @@ function acquisitionMessage(acquisition: Acquisition, state: LeakState): string 
   if (state === 'never-released')
     return `\`${name}\` is ${what} and \`${name}.${release}()\` is never called, so ${consequence}. ${remedy}`;
   if (acquisition.ruleId === 'db-pool-client-not-released')
-    return `An early return or error can bypass \`${name}.${release}()\`, so ${consequence}. ${acquisition.bypassRemedy ?? 'Cover the whole checkout with a finally block.'}`;
+    return `A path can bypass \`${name}.${release}()\`, so ${consequence}. ${acquisition.bypassRemedy ?? 'Release the checkout on every path through a finally block.'}`;
   return `\`${name}.${release}()\` is not in a finally block, so an error before it leaves ${what} unreleased and ${consequence}. ${remedy}`;
 }
 
