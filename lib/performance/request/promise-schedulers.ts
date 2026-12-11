@@ -143,20 +143,26 @@ function isSynchronousRethrow(clause: CatchClause, checker: CheckerAdapter): boo
   return statements
     .slice(0, -1)
     .every(
-      (statement) =>
-        ts.isExpressionStatement(statement) &&
-        !containsMatchingNode(statement, (node) => mayStartCatchWork(node, checker)),
+      (statement) => ts.isExpressionStatement(statement) && isConsoleDiagnostic(statement.expression, binding, checker),
     );
 }
 
-function mayStartCatchWork(node: Node, checker: CheckerAdapter): boolean {
-  if (ts.isAwaitExpression(node) || ts.isFunctionLike(node)) return true;
-  if (!ts.isCallExpression(node) && !ts.isNewExpression(node)) return false;
-  const result = checker.getTypeAtLocation(node);
-  return (result.isUnion() ? (result.types ?? []) : [result]).some(
-    (type) =>
-      (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) !== 0 ||
-      type.getProperty('then') !== undefined,
+function isConsoleDiagnostic(expression: Expression, caught: Identifier, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(expression) || expression.questionDotToken) return false;
+  const member = expression.expression;
+  return (
+    ts.isPropertyAccessExpression(member) &&
+    !member.questionDotToken &&
+    (member.name.text === 'error' || member.name.text === 'warn') &&
+    isUnshadowedGlobal(member.expression, 'console', checker) &&
+    expression.arguments.every((argument) => {
+      const value = unwrapExpression(argument);
+      return (
+        !!value &&
+        (ts.isStringLiteralLike(value) ||
+          (ts.isIdentifier(value) && valueSymbol(value, checker) === valueSymbol(caught, checker)))
+      );
+    })
   );
 }
 

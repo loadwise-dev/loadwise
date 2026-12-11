@@ -607,8 +607,11 @@ export async function upload(items: string[], work: (item: string) => Promise<vo
 
 test('a synchronous rethrow keeps the shared semaphore allocation warning precise', () => {
   const source = `import { Sema as Gate } from 'async-sema';
-declare const log: { error(message: string, error: Error): void };
-declare function toError(error: unknown): Error;
+declare const log: { error(message: string, error: unknown): void };
+declare function retry(): void;
+declare function retryTag(parts: TemplateStringsArray, item: string): Promise<void>;
+const release = Gate.prototype.release;
+function releaseTwice(this: InstanceType<typeof Gate>) { release.call(this); release.call(this); }
 const concurrency = 5;
 export async function upload(items: string[], work: (item: string) => Promise<void>) {
   const semaphore = new Gate(concurrency, { capacity: items.length });
@@ -617,7 +620,7 @@ export async function upload(items: string[], work: (item: string) => Promise<vo
       await semaphore.acquire();
       await work(item);
     } catch (error) {
-      log.error("Upload failed", toError(error));
+      console.error("Upload failed", error);
       throw error;
     } finally {
       semaphore.release();
@@ -635,8 +638,13 @@ export async function upload(items: string[], work: (item: string) => Promise<vo
     'void work(item);',
     'semaphore.release();',
     'undeclaredRecovery(error);',
+    'log.error("Upload failed", error);',
+    'queueMicrotask(retry);',
+    'retryTag`Failed: ${item}`;',
+    'Gate.prototype.release = releaseTwice;',
+    'console.error("Upload failed", (Gate.prototype.release = releaseTwice, error));',
   ]) {
-    const [warning] = findings(source.replace('log.error("Upload failed", toError(error));', replacement));
+    const [warning] = findings(source.replace('console.error("Upload failed", error);', replacement));
     assert.match(warning.message, /without a concurrency limit/, replacement);
   }
 });
