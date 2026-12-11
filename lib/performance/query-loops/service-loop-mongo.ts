@@ -56,6 +56,18 @@ function hasMongoDbOrigin(expression: Expression, checker: CheckerAdapter): bool
   );
 }
 
+function sourceMongoCollectionDb(receiver: Expression, checker: CheckerAdapter): Expression | undefined {
+  const collection = immutableReceiver(receiver, checker);
+  if (collection === ts.skipOuterExpressions(receiver)) return;
+  if (!ts.isCallExpression(collection) || !ts.isPropertyAccessExpression(collection.expression)) return;
+  if (
+    collection.expression.name.text === 'collection' &&
+    collection.arguments.length === 1 &&
+    ts.isStringLiteralLike(collection.arguments[0])
+  )
+    return collection.expression.expression;
+}
+
 // Constructing a cursor is lazy. Only a collection operation or toArray on a known cursor runs a query.
 function provenSourceMongoOperation(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
   const method = access.name.text;
@@ -67,15 +79,8 @@ function provenSourceMongoOperation(access: PropertyAccessExpression, checker: C
     if (cursor.expression.name.text !== 'find' && cursor.expression.name.text !== 'aggregate') return false;
     receiver = cursor.expression.expression;
   }
-  const collection = immutableReceiver(receiver, checker);
-  if (collection === ts.skipOuterExpressions(receiver)) return false;
-  if (!ts.isCallExpression(collection) || !ts.isPropertyAccessExpression(collection.expression)) return false;
-  return (
-    collection.expression.name.text === 'collection' &&
-    collection.arguments.length === 1 &&
-    ts.isStringLiteralLike(collection.arguments[0]) &&
-    hasMongoDbOrigin(collection.expression.expression, checker)
-  );
+  const db = sourceMongoCollectionDb(receiver, checker);
+  return !!db && hasMongoDbOrigin(db, checker);
 }
 
-export { provenSourceMongoOperation };
+export { isMongoConnect, provenSourceMongoOperation, sourceMongoCollectionDb };

@@ -151,3 +151,77 @@ test('an untyped Mongo DAO stays quiet for a non-literal collection name or a le
     assert.equal(analyzeUntypedMongoDao(context, legacyMongoSetup(untypedMongoDao(statement))).length, 0, statement);
   }
 });
+
+test('a legacy Mongo callback proves per-row reads through direct constructor forwarding', (context) => {
+  const dao = `const UserDAO = require('./users').UserDAO;
+function AllocationsDAO(db) {
+  const allocations = db.collection('allocations');
+  const users = new UserDAO(db);
+  this.list = function (done) {
+    allocations.find({}).toArray((error, rows) => {
+      if (error) return done(error);
+      rows.forEach((row) => users.getUserById(row.userId, done));
+    });
+  };
+}
+module.exports = { AllocationsDAO };`;
+  const testDriver = (entry: string, routeArgument = 'db', replaceMethod = '', version: string | null = '^2.1.18') => {
+    const files = {
+      'package.json': JSON.stringify({
+        name: 'fixture',
+        private: true,
+        main: 'server.js',
+        dependencies: version ? { mongodb: version } : undefined,
+      }),
+      'server.js': entry,
+      'routes.js': `const AllocationRoutes = require('./handler');
+        const init = (app, db) => { new AllocationRoutes(${routeArgument}); };
+        module.exports = init;`,
+      'handler.js': `const { AllocationsDAO } = require('./allocations');
+        module.exports = function Routes(db) { this.dao = new AllocationsDAO(db); };`,
+      'allocations.js': dao,
+      'users.js': `function UserDAO(db) {
+        const users = db.collection('users');
+        this.getUserById = (id, done) => users.findOne({ id }, done);
+        ${replaceMethod}
+      }
+      module.exports = { UserDAO };`,
+    };
+    const root = tempProject(context, files);
+    const program = ts.createProgram(
+      Object.keys(files)
+        .filter((file) => file.endsWith('.js'))
+        .map((file) => path.join(root, file)),
+      {
+        allowJs: true,
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.NodeNext,
+        types: [],
+      },
+    );
+    const source = program.getSourceFile(path.join(root, 'allocations.js'));
+    assert.ok(source);
+    return analyzeFile(program, source).filter(({ ruleId }) => ruleId === RULE_ID);
+  };
+  const entry = (driver: string) => `const routes = require('./routes');
+    const MongoClient = require('${driver}').MongoClient;
+    MongoClient.connect('fixture', (error, db) => { if (!error) routes({}, db); });`;
+  const findings = testDriver(entry('mongodb'));
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, contextualReason]),
+    [[8, undefined]],
+  );
+  assert.match(findings[0].message, /users\.findOne/);
+  assert.deepEqual(testDriver(entry('./local-client')), []);
+  assert.deepEqual(testDriver(entry('mongodb'), 'memoryDb'), []);
+  assert.deepEqual(testDriver(entry('mongodb'), 'db', 'this.getUserById = (id, done) => done(null, id);'), []);
+  assert.deepEqual(
+    testDriver(entry('mongodb'), 'db', 'this.refresh = () => { this.getUserById = (id, done) => done(null, id); };'),
+    [],
+  );
+  assert.deepEqual(testDriver(entry('mongodb'), 'db', 'return {getUserById() {}};'), []);
+  assert.deepEqual(testDriver(entry('mongodb').replace('if (!error)', 'db = memoryDb; if (!error)')), []);
+  for (const version of ['^3.0.0', '2.x || 3.x', '*', null]) {
+    assert.deepEqual(testDriver(entry('mongodb'), 'db', '', version), [], String(version));
+  }
+});

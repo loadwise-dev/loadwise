@@ -22,6 +22,7 @@ import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
 import { provenSourcePrismaRead, provenSourceSequelizeScopeRead } from './service-loop-source.js';
 import { provenSourceMongoOperation } from './service-loop-mongo.js';
+import { legacyMongoServiceLoop } from './service-loop-mongo-entry.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import {
   isSequentialByDesign,
@@ -630,7 +631,31 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   const { checker } = context;
   const callee = node.expression;
   const loopCall = loopCallOf(node, checker);
-  if (!loopCall) return;
+  if (!loopCall) {
+    const legacyMongo = legacyMongoServiceLoop(node, context.program);
+    if (!legacyMongo || !ts.isPropertyAccessExpression(callee)) return;
+    const operation = legacyMongo.operation;
+    const label = calleeLabel(node);
+    const receiver = receiverLabel(operation.expression);
+    const { file, line, column } = operationAt(operation.getSourceFile(), operation.name, 'mongodb', receiver);
+    context.report(
+      callee.name,
+      RULE_ID,
+      `\`${label}()\` can run a MongoDB query while processing each cursor row (\`${receiver}.findOne\`). Consider fetching matching rows together if the application can preserve error handling and ordering.`,
+      undefined,
+      {
+        related: [
+          {
+            file: relativeToWorkingDirectory(file),
+            line,
+            column,
+            message: `The MongoDB query can run here when the cursor loop calls \`${label}()\`.`,
+          },
+        ],
+      },
+    );
+    return;
+  }
   const { operations, complete, deep } = reachedOperations(node, loopCall.declaration, context);
   if (!operations.length) return;
   if (isReportedElsewhere(node, loopCall, operations, context)) return;
