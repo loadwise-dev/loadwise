@@ -166,14 +166,15 @@ function isImageWithoutAlt(element: MarkupElement): boolean {
 }
 
 const imgMissingAlt: ElementRule = (element, context) => {
-  const { document, ancestors } = context;
+  const { document, ancestors, documentIds } = context;
   if (!element.isIntrinsic || element.hasSpreadAttributes || !isImageWithoutAlt(element)) return [];
   if (isHiddenFromAssistiveTechnology(element)) return [];
+  if (maySupplyName(element, 'aria-label') || labelledByMaySupplyName(element, documentIds)) return [];
   if (element.tagName === 'input') {
     if (hasAttribute(element, 'hidden') || ancestors.some(isPossiblyHidden)) return [];
     const id = attributeNamed(element, 'id');
     if (
-      ['aria-label', 'aria-labelledby', 'title'].some((name) => maySupplyName(element, name)) ||
+      maySupplyName(element, 'title') ||
       ancestors.some((ancestor) => !ancestor.isIntrinsic || ancestor.tagName === 'label') ||
       (id && labelMayTargetId(id, context))
     )
@@ -187,7 +188,7 @@ const imgMissingAlt: ElementRule = (element, context) => {
       ),
     ];
   }
-  if (hasAccessibleNameAttribute(element) || isPresentationalRole(element)) return [];
+  if (isPresentationalRole(element)) return [];
   const message =
     element.tagName === 'area'
       ? 'This image-map link has no alternative text. Add alt text that describes its destination.'
@@ -396,16 +397,28 @@ const htmlInvalidLang: ElementRule = (element, { document }) => {
   ];
 };
 
-const iframeMissingTitle: ElementRule = (element, { document, ancestors, staticMediaDocument }) => {
+function isHiddenInStaticHtml(element: MarkupElement): boolean {
+  if (hasStaticAriaHidden(element)) return true;
+  const hidden = staticAttributeText(element, 'hidden');
+  // Hidden Until Found can be revealed without script. An entity in the raw attribute can encode that keyword.
+  return (
+    hidden !== undefined &&
+    !hidden.includes('&') &&
+    hidden.trim().toLowerCase() !== 'until-found' &&
+    !hasAttribute(element, 'style')
+  );
+}
+
+const iframeMissingTitle: ElementRule = (element, { document, ancestors, documentIds, staticMediaDocument }) => {
   if (element.tagName !== 'iframe' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
-  const title = attributeNamed(element, 'title');
   const hiddenInNoscript =
     ancestors.some((ancestor) => ancestor.tagName === 'noscript') && hasHiddenInlineStyle(element, false);
   if (
-    title?.value.kind === 'dynamic' ||
-    Boolean(title?.value.text.trim()) ||
-    hasAccessibleNameAttribute(element) ||
+    maySupplyName(element, 'title') ||
+    maySupplyName(element, 'aria-label') ||
+    labelledByMaySupplyName(element, documentIds) ||
     isHiddenFromAssistiveTechnology(element) ||
+    (staticMediaDocument && documentIds && (isHiddenInStaticHtml(element) || ancestors.some(isHiddenInStaticHtml))) ||
     // A stylesheet's !important rules can override normal inline declarations, except in hidden <noscript> trackers.
     hasHiddenInlineStyle(element, !staticMediaDocument) ||
     hiddenInNoscript

@@ -527,3 +527,30 @@ test('the JSX analyzer skips test files while still flagging production componen
     { jsx: ts.JsxEmit.Preserve },
   );
 });
+
+test('iframe names are unnecessary when complete static HTML proves the frame is hidden', () => {
+  const source = [
+    '<!doctype html><html lang="en"><head><title>Reports</title></head><body>',
+    '<iframe src="/tracker" hidden></iframe>',
+    '<section hidden><iframe src="/tracker"></iframe></section>',
+    '<section aria-hidden="true"><iframe src="/tracker" aria-hidden="false"></iframe><button>Close</button></section>',
+    '<iframe src="/report" hidden style="display: block"></iframe>',
+    '<iframe src="/report" hidden="until-found"></iframe>',
+    '<iframe src="/report" width="0" height="0"></iframe>',
+    '<iframe src="/report" title="Report"></iframe>',
+    '<section aria-hidden="false"><iframe src="/report"></iframe></section>',
+    '<iframe src="/report" hidden="until&#45;found"></iframe>',
+    '</body></html>',
+  ];
+  const findings = checkTemplateFile('reports.html', source.join('\n'));
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['a11y-aria-hidden-focus', 4], ...[5, 6, 7, 9, 10].map((line) => ['a11y-iframe-missing-title', line])],
+  );
+
+  const stylesheet = [...source];
+  stylesheet[0] = stylesheet[0].replace('</head>', '<style>[hidden] { display: block; }</style></head>');
+  const possiblyVisible = checkTemplateFile('styled.html', stylesheet.join('\n'));
+  assert.ok(possiblyVisible.some(({ ruleId, line }) => ruleId === 'a11y-iframe-missing-title' && line === 2));
+  assertFlags('a11y-iframe-missing-title', ['<div aria-hidden="true"><Portal><iframe src="/report" /></Portal></div>']);
+});

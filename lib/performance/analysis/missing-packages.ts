@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { isTempRoot, safeExists } from '../../shared/project-root.js';
 import ts from 'typescript';
-import type { Program, SourceFile } from 'typescript';
+import type { CompilerOptions, ParsedCommandLine, Program, SourceFile } from 'typescript';
 import { parseJsonFile } from '../../shared/system/read-json.js';
 import { packageNameOf } from '../../shared/system/text-helpers.js';
 
@@ -137,10 +137,19 @@ function formatUninstalledDependencyNote(packageName: string): string {
   return `Note: ${packageName} is a dependency but not installed; ${missingOutcome(packageName)}.`;
 }
 
+// Without the inherited JSX setting, TypeScript can parse JSX roots but drops their JSX imports.
+function optionsWithFallbackJsx(parsed: ParsedCommandLine, missingBase: boolean): CompilerOptions {
+  if (!missingBase || parsed.options.jsx !== undefined || !parsed.fileNames.some((file) => /\.[jt]sx$/i.test(file))) {
+    return parsed.options;
+  }
+  return { ...parsed.options, jsx: ts.JsxEmit.Preserve };
+}
+
 export {
   collectUninstalledDependencies,
   collectUnresolvedPackages,
   formatMissingPackagesNote,
   formatUninstalledDependencyNote,
   isInstalled,
+  optionsWithFallbackJsx,
 };

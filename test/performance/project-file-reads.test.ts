@@ -99,3 +99,36 @@ test('scoped pre-read omits unchanged roots while the compiler still resolves im
   assert.equal(reads.get(dependency), 1);
   assert.equal(reads.get(unrelated), undefined);
 });
+
+test('an uninstalled base config does not hide TSX dependencies of JSX roots', (context) => {
+  const root = tempDirectory(context, 'loadwise-inherited-jsx-');
+  const project = path.join(root, 'tsconfig.json');
+  const component = path.join(root, 'panel.tsx');
+  fs.writeFileSync(
+    project,
+    JSON.stringify({ extends: '@example/tsconfig/web.json', compilerOptions: { types: [] }, files: ['entry.tsx'] }),
+  );
+  fs.writeFileSync(path.join(root, 'entry.tsx'), "import { Panel } from './barrel'; export const page = <Panel />;");
+  fs.writeFileSync(path.join(root, 'barrel.ts'), "export { default as Panel } from './panel';");
+  fs.writeFileSync(component, 'export default function Panel() { return <main>Panel</main>; }');
+  let componentLoaded = false;
+  let jsxSetting: ts.JsxEmit | undefined;
+  const result = analyzeSources({
+    project,
+    files: [],
+    analyzers: [
+      {
+        pillar: 'accessibility',
+        analyzeFile(program) {
+          componentLoaded =
+            program.getSourceFiles?.().some(({ fileName }) => path.resolve(fileName) === component) === true;
+          jsxSetting = program.getCompilerOptions().jsx;
+          return [];
+        },
+      },
+    ],
+  });
+  assert.equal(componentLoaded, true);
+  assert.equal(jsxSetting, ts.JsxEmit.Preserve);
+  assert.equal(result.scannedFiles, 1);
+});

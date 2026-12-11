@@ -16,6 +16,7 @@ import {
   collectUnresolvedPackages,
   formatMissingPackagesNote,
   formatUninstalledDependencyNote,
+  optionsWithFallbackJsx,
 } from './analysis/missing-packages.js';
 import {
   compareFindings,
@@ -542,6 +543,7 @@ function scanSources({
     );
     if (!parsed) throw new Error('Unable to read project: ' + filename);
     const missingBases = uninstalledBaseConfigs(parsed);
+    const compilerOptions = optionsWithFallbackJsx(parsed, missingBases.length > 0);
     // `checkJs` turns JavaScript on when `allowJs` is unset. A discovered config that lists no inputs because it
     // leaves the JavaScript out still has that JavaScript checked, so TS18003 waits for the final source count.
     const allowsJs = parsed.options.allowJs ?? parsed.options.checkJs;
@@ -558,7 +560,7 @@ function scanSources({
       if (base === undefined || notedBases.has(base)) continue;
       notedBases.add(base);
       console.error(
-        `Note: ${diagnosticText(diagnostic)} Checked with this config's own settings until it is installed.`,
+        `Note: ${diagnosticText(diagnostic)} Checked with this config's own settings${compilerOptions !== parsed.options ? ' and JSX enabled' : ''} until it is installed.`,
       );
     }
     if (parsed.projectReferences?.length) {
@@ -587,7 +589,7 @@ function scanSources({
     }
     scan(
       scopedProjectRoots(rootFiles, onlyFiles),
-      parsed.options,
+      compilerOptions,
       (filename: string) => isInScope(scope, filename) && isNew(filename) && !excludedRoots?.has(fileKey(filename)),
       filename,
     );
