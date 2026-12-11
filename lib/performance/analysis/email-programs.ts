@@ -1,19 +1,15 @@
 import { fileKey } from '../../shared/system/file-key.js';
-import type { Finding } from '../../shared/types.js';
-
-export const staticEmailContext =
-  'The observed email template registry passes this component to renderToStaticMarkup. Static HTML has no mounted subtree to remount. Check for interactive consumers outside this scan.';
-
-export function emailSource(file: string) {
-  return /Email\.[jt]sx$/i.test(file) && !/[/\\]node_modules[/\\]/i.test(file);
-}
+import type { Finding, ProgramAdapter } from '../../shared/types.js';
+import { recordEmailUses, staticEmailContext } from '../frontend/static-email-render.js';
 
 export function emailPrograms() {
   const routes = new Map<string, string | undefined>();
   return {
-    record(file: string, route: string | undefined) {
-      const key = fileKey(file);
-      routes.set(key, routes.has(key) && routes.get(key) !== route ? undefined : route);
+    record(program: ProgramAdapter) {
+      recordEmailUses(program, (file, route) => {
+        const key = fileKey(file);
+        routes.set(key, routes.has(key) && routes.get(key) !== route ? undefined : route);
+      });
     },
     clear(findings: Iterable<Finding>) {
       for (const finding of findings) {

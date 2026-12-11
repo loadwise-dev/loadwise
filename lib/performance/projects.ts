@@ -12,7 +12,6 @@ import { cacheFileText, cachePathTest, canonicalFileName, maximumCachedCharacter
 import { batchRoots, packageDirectoryFinder, planConfigBatches } from './program-batches.js';
 import { analyzesSchemaTooling, schemaToolingTracker } from './analysis/schema-tooling.js';
 import { emailPrograms } from './analysis/email-programs.js';
-import { recordEmailUses } from './frontend/static-email-render.js';
 import {
   collectUninstalledDependencies,
   collectUnresolvedPackages,
@@ -483,7 +482,7 @@ function scanSources({
       // Schema tooling needs every use of a function, which one batch cannot prove; its advisories stay normal,
       // but batched programs still record their uses so demotions from other configs are cleared.
       schemaTooling.record(program, usesReferences || batches.length > 1);
-      if (!onlyFiles && !files.length && analyzesSchemaTooling(analyzers)) recordEmailUses(program, emails.record);
+      if (!onlyFiles && !files.length && analyzesSchemaTooling(analyzers)) emails.record(program);
       const { findings: programFindings } = scanProgram({
         program,
         inputs: batch,

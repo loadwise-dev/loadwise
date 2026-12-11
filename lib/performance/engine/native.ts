@@ -46,7 +46,6 @@ import { sourcePillarOf } from '../../shared/rule-registry.js';
 import { standaloneFindings, sweptFolders } from '../../reliability/standalone-sources.js';
 import * as schemaTooling from '../analysis/schema-tooling.js';
 import { emailPrograms } from '../analysis/email-programs.js';
-import { recordEmailUses } from '../frontend/static-email-render.js';
 import { normalizeSlashes, relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
 
 // What a caller passes: one config or several, or explicit files; `onlyFiles` keeps just the
@@ -350,8 +349,7 @@ function scanNative({
         canonical(diagnostic.fileName),
       );
       const adapter = adaptProgram(program, options);
-      if (!onlyFiles && !files.length && schemaTooling.analyzesSchemaTooling(selectedAnalyzers))
-        recordEmailUses(adapter, emails.record);
+      if (!onlyFiles && !files.length && schemaTooling.analyzesSchemaTooling(selectedAnalyzers)) emails.record(adapter);
       // Every config is visited before the first scan, so a run that never enables schema tooling skips the
       // per-program inventory that only that check reads.
       if (

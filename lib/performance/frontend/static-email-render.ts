@@ -8,7 +8,6 @@ import {
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import { fileKey } from '../../shared/system/file-key.js';
-import { emailSource, staticEmailContext } from '../analysis/email-programs.js';
 import type {
   ExportDeclaration,
   Expression,
@@ -19,6 +18,13 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
+
+export const staticEmailContext =
+  'The observed email template registry passes this component to renderToStaticMarkup. Static HTML has no mounted subtree to remount. Check for interactive consumers outside this scan.';
+
+function emailSource(file: string) {
+  return /Email\.[jt]sx$/i.test(file) && !/[/\\]node_modules[/\\]/i.test(file);
+}
 
 function staticRenderer(name: Identifier, checker: CheckerAdapter): boolean {
   const access = singleUseConstValue(name, checker);
