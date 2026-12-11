@@ -21,6 +21,7 @@ import {
   foreignContentRoots,
   impliedClosures,
   rawTextElements,
+  specialEndTagBoundaries,
   voidElements,
 } from './template-tag-tables.js';
 
@@ -282,6 +283,14 @@ class TemplateParser {
       return close === -1 ? this.source.end : close + 1;
     }
     const openIndex = this.stack.findLastIndex((frame, index) => index > 0 && frame.matchKey === matchKey);
+    // In HTML, a label end tag is ignored if a special element is still open inside that label.
+    if (
+      this.dialect === 'html' &&
+      matchKey === 'label' &&
+      openIndex > 0 &&
+      this.stack.some((frame, index) => index > openIndex && specialEndTagBoundaries.has(frame.tagName))
+    )
+      return close === -1 ? this.source.end : close + 1;
     if (openIndex > 0) this.closeDownTo(openIndex);
     // An end tag that matches nothing on the stack closes the over-depth element that opened it.
     else this.closeDeepScope(matchKey);

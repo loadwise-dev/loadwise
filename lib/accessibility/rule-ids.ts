@@ -61,7 +61,7 @@ const impactByRule: Readonly<Record<string, ImpactLevel>> = {
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const descriptionByRule: Readonly<Record<string, string>> = {
   'a11y-aria-hidden-focus': 'A control in the Tab order is hidden from assistive technology by aria-hidden.',
-  'a11y-aria-role-missing-checked': 'A custom checkbox or switch does not expose its checked state.',
+  'a11y-aria-role-missing-checked': 'A custom checkbox, switch, or radio does not expose its checked state.',
   'a11y-button-missing-name': 'A native button has no accessible name.',
   'a11y-button-missing-type':
     'A button associated with a form has a click handler but no explicit type, so clicking it can also submit the form.',

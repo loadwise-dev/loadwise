@@ -25,6 +25,7 @@ import {
   indexCompleteDocumentIds,
   invalidIdReference,
   labelledByMaySupplyName,
+  svgAncestorMayHide,
   svgImageMissingName,
 } from './document-reference-rules.js';
 import type { DocumentReferenceContext } from './document-reference-rules.js';
@@ -321,8 +322,10 @@ function needsFormLabel(element: MarkupElement): boolean {
   return type.value.kind === 'static' && !unlabelledInputTypes.has(type.value.text.trim().toLowerCase());
 }
 
-// A control with an id in a document that labels nothing by id is usually labelled by a parent component or another
-// file; only when the document does label controls by id is a control it skips reported.
+function mayKeepControlOutOfReach(element: MarkupElement): boolean {
+  return mayPreventTabFocus(element) || isHiddenFromAssistiveTechnology(element);
+}
+
 function hasLabelFromContext(element: MarkupElement, context: RuleContext): boolean {
   const { ancestors, labelledIds } = context;
   // A control in a `<slot>`'s fallback content is labelled by whichever parent fills or wraps the slot.
@@ -334,7 +337,16 @@ function hasLabelFromContext(element: MarkupElement, context: RuleContext): bool
     return true;
   const id = attributeNamed(element, 'id');
   if (!id) return false;
-  return labelledIds.size === 0 || labelMayTargetId(id, context);
+  // A fragment may receive a label from its parent. A complete static page can rule that out for an exposed control.
+  if (
+    labelledIds.size === 0 &&
+    (!context.documentIds ||
+      !context.staticMediaDocument ||
+      mayKeepControlOutOfReach(element) ||
+      svgAncestorMayHide(ancestors, context.svgVisibility, mayKeepControlOutOfReach))
+  )
+    return true;
+  return labelMayTargetId(id, context);
 }
 
 const missingFormLabel: ElementRule = (element, context) => {
