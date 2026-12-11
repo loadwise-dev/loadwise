@@ -682,119 +682,106 @@ test('interval-not-cleared stays active for type-only framework imports', () => 
   assert.deepEqual(ruleIds(emptyImport), []);
 });
 
-test('finally checks for interruptions only after a pool checkout is acquired', () => {
+function checkPoolCleanupPaths({
+  safe,
+  leaking,
+  placement = 'direct',
+}: {
+  safe: readonly string[];
+  leaking: readonly string[];
+  placement?: 'direct' | 'acquire-in-finally' | 'cleanup-in-finally';
+}): void {
   const specimen = (body: string) =>
-    "import type { Pool } from 'pg';\n" +
-    `async function run(pool: Pool, audit: () => Promise<void>) { try {} finally { ${body} } }`;
+    lines(
+      "import type { Pool } from 'pg';",
+      'async function run(pool: Pool, skip: boolean, other: boolean, audit: () => Promise<void>, maybeAudit: () => Promise<void> | void) {',
+      placement === 'acquire-in-finally' ? '' : 'const connection = await pool.connect();',
+      placement === 'direct' ? body : 'try {} finally { ' + body + ' }',
+      '}',
+    );
+  for (const body of safe) assert.deepEqual(ruleIds(specimen(body)), [], body);
+  for (const body of leaking) assert.deepEqual(ruleIds(specimen(body)), ['db-pool-client-not-released'], body);
+}
 
-  for (const safe of [
-    'var connection = await pool.connect(); connection.release();',
-    'await audit(); var connection = await pool.connect(); connection.release();',
-  ])
-    assert.deepEqual(ruleIds(specimen(safe)), [], safe);
-
-  for (const leaking of [
-    'var connection = await pool.connect(); await audit(); connection.release();',
-    'var connection = await pool.connect(); const audited = await audit(); connection.release();',
-  ])
-    assert.deepEqual(ruleIds(specimen(leaking)), ['db-pool-client-not-released'], leaking);
+test('finally checks for interruptions only after a pool checkout is acquired', () => {
+  checkPoolCleanupPaths({
+    placement: 'acquire-in-finally',
+    safe: [
+      'var connection = await pool.connect(); connection.release();',
+      'await audit(); var connection = await pool.connect(); connection.release();',
+    ],
+    leaking: [
+      'var connection = await pool.connect(); await audit(); connection.release();',
+      'var connection = await pool.connect(); const audited = await audit(); connection.release();',
+    ],
+  });
 });
 
 test('finally recognizes adjacent complementary releases for a stable parameter', () => {
-  const specimen = (body: string) =>
-    "import type { Pool } from 'pg';\n" +
-    `async function run(pool: Pool, skip: boolean, other: boolean, audit: () => Promise<void>) {
-       const connection = await pool.connect(); try {} finally { ${body} }
-     }`;
-
-  for (const safe of [
-    'if (skip) connection.release(); if (!skip) connection.release();',
-    'if (!skip) { connection.release(); } if ((skip)) { connection.release(); }',
-  ])
-    assert.deepEqual(ruleIds(specimen(safe)), [], safe);
-
-  for (const leaking of [
-    'if (skip) connection.release();',
-    'if (skip) connection.release(); if (!other) connection.release();',
-    'if (skip) connection.release(); skip = true; if (!skip) connection.release();',
-    'if (skip) { await audit(); connection.release(); } if (!skip) connection.release();',
-    'if (skip) connection.release((() => { throw new Error("aborted"); })()); if (!skip) connection.release();',
-  ])
-    assert.deepEqual(ruleIds(specimen(leaking)), ['db-pool-client-not-released'], leaking);
+  checkPoolCleanupPaths({
+    placement: 'cleanup-in-finally',
+    safe: [
+      'if (skip) connection.release(); if (!skip) connection.release();',
+      'if (!skip) { connection.release(); } if ((skip)) { connection.release(); }',
+    ],
+    leaking: [
+      'if (skip) connection.release();',
+      'if (skip) connection.release(); if (!other) connection.release();',
+      'if (skip) connection.release(); skip = true; if (!skip) connection.release();',
+      'if (skip) { await audit(); connection.release(); } if (!skip) connection.release();',
+      'if (skip) connection.release((() => { throw new Error("aborted"); })()); if (!skip) connection.release();',
+    ],
+  });
 });
 
 test('finally recognizes parenthesized returning releases with no bypass', () => {
-  const specimen = (release: string) =>
-    "import type { Pool } from 'pg';\n" +
-    `async function run(pool: Pool, skip: boolean) {
-       const connection = await pool.connect();
-       try {} finally { if (skip) return ${release}; connection.release(); }
-     }`;
-
-  for (const safe of ['connection.release()', '(connection.release())', '(await (connection.release()))'])
-    assert.deepEqual(ruleIds(specimen(safe)), [], safe);
-
-  for (const leaking of ['(connection.release?.())', '(connection.release((() => { throw new Error("aborted"); })()))'])
-    assert.deepEqual(ruleIds(specimen(leaking)), ['db-pool-client-not-released'], leaking);
+  const inReturn = (release: string) => `try {} finally { if (skip) return ${release}; connection.release(); }`;
+  checkPoolCleanupPaths({
+    safe: ['connection.release()', '(connection.release())', '(await (connection.release()))'].map(inReturn),
+    leaking: ['(connection.release?.())', '(connection.release((() => { throw new Error("aborted"); })()))'].map(
+      inReturn,
+    ),
+  });
 });
 
 test('finally tracks releases and abrupt exits through bounded nested statements', () => {
-  const specimen = (body: string) =>
-    "import type { Pool } from 'pg';\n" +
-    `async function run(pool: Pool, skip: boolean, audit: () => Promise<void>) {
-       const connection = await pool.connect(); try {} finally { ${body} }
-     }`;
-
-  for (const safe of [
-    'try { await audit(); connection.release(); } catch { connection.release(); }',
-    'if (skip) { { connection.release(); } return; } connection.release();',
-    'try { return; } finally { connection.release(); }',
-  ])
-    assert.deepEqual(ruleIds(specimen(safe)), [], safe);
-
-  for (const leaking of [
-    'try { return; } finally {} connection.release();',
-    'try { if (skip) return; await audit(); connection.release(); } catch { connection.release(); }',
-    'try { await audit(); connection.release(); } catch { if (skip) connection.release(); }',
-    'if (skip) { { if (Math.random()) connection.release(); } return; } connection.release();',
-    'if (skip) { { connection.release((() => { throw new Error("aborted"); })()); } return; } connection.release();',
-    'try { await audit(); connection.release(); } catch { connection.release?.(); }',
-  ])
-    assert.deepEqual(ruleIds(specimen(leaking)), ['db-pool-client-not-released'], leaking);
+  checkPoolCleanupPaths({
+    placement: 'cleanup-in-finally',
+    safe: [
+      'try { await audit(); connection.release(); } catch { connection.release(); }',
+      'if (skip) { { connection.release(); } return; } connection.release();',
+      'try { return; } finally { connection.release(); }',
+    ],
+    leaking: [
+      'try { return; } finally {} connection.release();',
+      'try { if (skip) return; await audit(); connection.release(); } catch { connection.release(); }',
+      'try { await audit(); connection.release(); } catch { if (skip) connection.release(); }',
+      'if (skip) { { if (Math.random()) connection.release(); } return; } connection.release();',
+      'if (skip) { { connection.release((() => { throw new Error("aborted"); })()); } return; } connection.release();',
+      'try { await audit(); connection.release(); } catch { connection.release?.(); }',
+    ],
+  });
 });
 
 test('finally distinguishes safe numbers from potentially rejecting awaits', () => {
-  const specimen = (body: string) =>
-    "import type { Pool } from 'pg';\n" +
-    `async function run(pool: Pool, audit: () => Promise<void>, maybeAudit: () => Promise<void> | void) {
-       const connection = await pool.connect(); try {} finally { ${body} connection.release(); }
-     }`;
-
-  for (const safe of ['await Promise.resolve(-1);', 'if (await Promise.resolve(-1)) {}'])
-    assert.deepEqual(ruleIds(specimen(safe)), [], safe);
-
-  for (const leaking of ['if (await audit()) {}', 'const result = await maybeAudit();'])
-    assert.deepEqual(ruleIds(specimen(leaking)), ['db-pool-client-not-released'], leaking);
+  const beforeRelease = (body: string) => `try {} finally { ${body} connection.release(); }`;
+  checkPoolCleanupPaths({
+    safe: ['await Promise.resolve(-1);', 'if (await Promise.resolve(-1)) {}'].map(beforeRelease),
+    leaking: ['if (await audit()) {}', 'const result = await maybeAudit();'].map(beforeRelease),
+  });
 });
 
 test('an owned checkout makes direct truthiness and early falsy guards harmless', () => {
-  const specimen = (body: string) =>
-    "import type { Pool } from 'pg';\n" +
-    `async function run(pool: Pool, skip: boolean, audit: () => Promise<void>) {
-       const connection = await pool.connect(); ${body}
-     }`;
-
-  for (const safe of [
-    'connection && connection.release();',
-    'try {} finally { if (!connection) return; connection.release(); }',
-    'try {} finally { if (skip) return connection.release(true); connection.release(); }',
-  ])
-    assert.deepEqual(ruleIds(specimen(safe)), [], safe);
-
-  for (const leaking of [
-    'connection && await audit(); connection.release();',
-    'try {} finally { if (!skip) return; connection.release(); }',
-    'try {} finally { if (skip) return connection.release((() => { throw new Error("aborted"); })()); connection.release(); }',
-  ])
-    assert.deepEqual(ruleIds(specimen(leaking)), ['db-pool-client-not-released'], leaking);
+  checkPoolCleanupPaths({
+    safe: [
+      'connection && connection.release();',
+      'try {} finally { if (!connection) return; connection.release(); }',
+      'try {} finally { if (skip) return connection.release(true); connection.release(); }',
+    ],
+    leaking: [
+      'connection && await audit(); connection.release();',
+      'try {} finally { if (!skip) return; connection.release(); }',
+      'try {} finally { if (skip) return connection.release((() => { throw new Error("aborted"); })()); connection.release(); }',
+    ],
+  });
 });
