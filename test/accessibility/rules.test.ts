@@ -37,6 +37,20 @@ function assertSilent(samples: readonly string[]): void {
   for (const sample of samples) assert.deepEqual(ruleIds(sample), [], sample);
 }
 
+function checkTypedJsx(lines: readonly string[]): Finding[] {
+  const name = 'Subject.tsx';
+  return withProgram(
+    '',
+    { [name]: lines.join('\n') },
+    (program) => {
+      const sourceFile = program.getSourceFiles?.().find((file) => path.basename(file.fileName) === name);
+      assert.ok(sourceFile);
+      return analyzeFile(program, sourceFile);
+    },
+    { jsx: ts.JsxEmit.Preserve },
+  );
+}
+
 test('findings carry the document file and a 1-based position', () => {
   const [finding] = check('<img src="a.png" />');
   assert.equal(finding.file, 'src/App.tsx');
@@ -317,28 +331,17 @@ test('iframe-missing-title keeps findings when stylesheet priority can override 
 });
 
 test('the JSX analyzer distinguishes the global undefined from a local binding', () => {
-  withProgram(
-    '',
-    {
-      'App.tsx': [
-        'export const globalImage = <img alt={undefined} />;',
-        'export const globalFrame = <iframe title={undefined} />;',
-        'export function localImage(undefined: string) { return <img alt={undefined} />; }',
-      ].join('\n'),
-    },
-    (program) => {
-      const sourceFile = program.getSourceFiles?.().find((file) => path.basename(file.fileName) === 'App.tsx');
-      assert.ok(sourceFile);
-      const findings = analyzeFile(program, sourceFile);
-      assert.deepEqual(
-        findings.map(({ ruleId, line }) => [ruleId, line]),
-        [
-          ['a11y-img-missing-alt', 1],
-          ['a11y-iframe-missing-title', 2],
-        ],
-      );
-    },
-    { jsx: ts.JsxEmit.Preserve },
+  const findings = checkTypedJsx([
+    'export const globalImage = <img alt={undefined} />;',
+    'export const globalFrame = <iframe title={undefined} />;',
+    'export function localImage(undefined: string) { return <img alt={undefined} />; }',
+  ]);
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [
+      ['a11y-img-missing-alt', 1],
+      ['a11y-iframe-missing-title', 2],
+    ],
   );
 });
 
@@ -516,32 +519,21 @@ test('custom button diagnostics identify missing focus and keyboard activation i
 });
 
 test('custom JSX buttons require an active keyboard handler', () => {
-  withProgram(
-    '',
-    {
-      'Controls.tsx': [
-        'declare function openSettings(): void;',
-        'declare function handleKey(): void;',
-        'export const noKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>;',
-        'export const nullKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={null}>Settings</div>;',
-        'export const emptyKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyPress={() => {}}>Settings</div>;',
-        'export const activeKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") openSettings(); }}>Settings</div>;',
-        'export const unknownKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={handleKey}>Settings</div>;',
-        'export const parameterKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={({ action = openSettings() }) => {}}>Settings</div>;',
-        'export function localKey(undefined: () => void) { return <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>; }',
-        'export const native = <button type="button" onClick={openSettings} onKeyDown={undefined}>Settings</button>;',
-      ].join('\n'),
-    },
-    (program) => {
-      const sourceFile = program.getSourceFiles?.().find((file) => path.basename(file.fileName) === 'Controls.tsx');
-      assert.ok(sourceFile);
-      const findings = analyzeFile(program, sourceFile);
-      assert.deepEqual(
-        findings.map(({ ruleId, line }) => [ruleId, line]),
-        [3, 4, 5].map((line) => ['a11y-clickable-non-interactive', line]),
-      );
-    },
-    { jsx: ts.JsxEmit.Preserve },
+  const findings = checkTypedJsx([
+    'declare function openSettings(): void;',
+    'declare function handleKey(): void;',
+    'export const noKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>;',
+    'export const nullKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={null}>Settings</div>;',
+    'export const emptyKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyPress={() => {}}>Settings</div>;',
+    'export const activeKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") openSettings(); }}>Settings</div>;',
+    'export const unknownKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyUp={handleKey}>Settings</div>;',
+    'export const parameterKey = <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={({ action = openSettings() }) => {}}>Settings</div>;',
+    'export function localKey(undefined: () => void) { return <div role="button" tabIndex={0} onClick={openSettings} onKeyDown={undefined}>Settings</div>; }',
+    'export const native = <button type="button" onClick={openSettings} onKeyDown={undefined}>Settings</button>;',
+  ]);
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [3, 4, 5].map((line) => ['a11y-clickable-non-interactive', line]),
   );
 });
 test('iframe-missing-title skips hidden noscript tracking iframes while flagging visible noscript fallback iframes', () => {
