@@ -128,13 +128,34 @@ function conditionalAssignments(identifier: Identifier, loop: Node, checker: Che
   )
     return [];
   const references = identifiersByName(block).get(identifier.text) ?? [];
+  // A read before serialization could hand the object to a mutator, even without rebinding it.
+  function nonMutatingRead(reference: Identifier): boolean {
+    const parent = reference.parent;
+    if (ts.isTypeOfExpression(parent)) return true;
+    if (ts.isConditionalExpression(parent)) {
+      const alternate =
+        reference === parent.whenTrue ? parent.whenFalse : reference === parent.whenFalse ? parent.whenTrue : undefined;
+      if (alternate && alternate.pos <= identifier.pos && alternate.end >= identifier.end) return true;
+    }
+    return (
+      ts.isBinaryExpression(parent) &&
+      (parent.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        parent.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken) &&
+      reference === parent.left &&
+      (ts.isStringLiteralLike(parent.right) ||
+        (ts.isIdentifier(parent.right) &&
+          parent.right.text === 'undefined' &&
+          isUnshadowedGlobal(parent.right, 'undefined', checker)))
+    );
+  }
   if (
     references.some(
       (reference) =>
+        reference !== declaration.name &&
         reference !== first.target &&
         reference !== second.target &&
         valueSymbol(reference, checker) === binding &&
-        ts.isAssignmentTarget(reference),
+        (ts.isAssignmentTarget(reference) || (reference.pos < identifier.pos && !nonMutatingRead(reference))),
     )
   )
     return [];

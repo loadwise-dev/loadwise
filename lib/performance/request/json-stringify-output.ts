@@ -2,6 +2,7 @@ import { ts } from '../engine/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import {
   effectiveProperty,
+  importedMember,
   isUnshadowedGlobal,
   resolveImportedBinding,
   staticPropertyName,
@@ -277,16 +278,96 @@ function enclosingGraphqlValue(node: Node): Node {
   }
 }
 
-function isGraphqlVariablesOutput(value: Node, checker: CheckerAdapter, hops = 0): boolean {
+interface GraphqlOutputPath {
+  readonly hops: number;
+  readonly inField: boolean;
+  readonly invokedTask: boolean;
+  readonly helper?: FunctionLikeDeclaration;
+}
+
+function returnedFrom(value: Node, helper: FunctionLikeDeclaration | undefined): boolean {
+  return (
+    !!helper &&
+    (helper.body === value ||
+      (ts.isReturnStatement(value.parent) &&
+        value.parent.expression === value &&
+        ts.findAncestor(value.parent, ts.isFunctionLike) === helper))
+  );
+}
+
+function taskStage(node: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const binding = importedMember(node.expression, checker);
+  return binding?.module === 'fp-ts/TaskEither' && ['chainEitherK', 'match'].includes(binding.exported);
+}
+
+function taskIsInvoked(value: Node, state: GraphqlOutputPath, checker: CheckerAdapter): boolean {
+  let result = outermostTypeWrapper(value);
+  const pipe = result.parent;
+  if (ts.isCallExpression(pipe) && pipe.arguments[0] === result) {
+    const binding = importedMember(pipe.expression, checker);
+    if (
+      binding?.module === 'fp-ts/function' &&
+      binding.exported === 'pipe' &&
+      pipe.arguments.slice(1).every((stage) => taskStage(stage, checker))
+    )
+      result = outermostTypeWrapper(pipe);
+  }
+  return (
+    (ts.isCallExpression(result.parent) && result.parent.expression === result) ||
+    (state.invokedTask && returnedFrom(result, state.helper))
+  );
+}
+
+function helperReferenceRuns(reference: Node, state: GraphqlOutputPath, checker: CheckerAdapter): boolean {
+  const callback = ts.findAncestor(reference, ts.isFunctionLike);
+  if (callback === state.helper) return true;
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return false;
+  const value = outermostTypeWrapper(callback);
+  if (ts.findAncestor(value.parent, ts.isFunctionLike) !== state.helper) return false;
+  if (taskIsInvoked(value, state, checker)) return true;
+  const wrapper = value.parent;
+  if (!ts.isCallExpression(wrapper) || wrapper.arguments[0] !== value) return false;
+  const binding = importedMember(wrapper.expression, checker);
+  return (
+    binding?.module === 'fp-ts/TaskEither' && binding.exported === 'tryCatch' && taskIsInvoked(wrapper, state, checker)
+  );
+}
+
+function isConsumedGraphqlResult(call: CallExpression): boolean {
+  const result = outermostTypeWrapper(call);
+  const method = result.parent;
+  return (
+    ts.isPropertyAccessExpression(method) &&
+    method.expression === result &&
+    ['toPromise', 'subscribe'].includes(method.name.text) &&
+    ts.isCallExpression(method.parent) &&
+    method.parent.expression === method
+  );
+}
+
+function isGraphqlVariablesOutput(
+  value: Node,
+  checker: CheckerAdapter,
+  state: GraphqlOutputPath = { hops: 0, inField: false, invokedTask: false },
+): boolean {
+  const field = outermostTypeWrapper(value);
   const input = enclosingGraphqlValue(value);
+  const inField = state.inField || input !== field;
   const receiver = receivingCall(input, true);
   if (!receiver) return false;
   const { call, callee } = receiver;
   const argumentIndex = call.arguments.findIndex((argument) => argument === input);
   if (call.arguments.slice(0, argumentIndex).some(ts.isSpreadElement)) return false;
   if (ts.isPropertyAccessExpression(callee))
-    return argumentIndex === 1 && callee.name.text === 'mutation' && isGraphqlClient(callee.expression, checker);
-  if (hops === maxGraphqlWrapperHops || !ts.isIdentifier(callee)) return false;
+    return (
+      argumentIndex === 1 &&
+      inField &&
+      ['mutation', 'query'].includes(callee.name.text) &&
+      isGraphqlClient(callee.expression, checker) &&
+      isConsumedGraphqlResult(call)
+    );
+  if (state.hops === maxGraphqlWrapperHops || !ts.isIdentifier(callee)) return false;
   const helper = projectHelper(callee, checker);
   if (!helper?.body || helper.body.end - helper.body.pos > maxGraphqlWrapperSpan) return false;
   const parameter = helper.parameters.filter(({ name }) => !ts.isIdentifier(name) || name.text !== 'this')[
@@ -298,7 +379,9 @@ function isGraphqlVariablesOutput(value: Node, checker: CheckerAdapter, hops = 0
   const references = (identifiersByName(helper.body).get(parameter.name.text) ?? []).filter(
     (reference) => valueSymbol(reference, checker) === binding,
   );
-  return references.length === 1 && isGraphqlVariablesOutput(references[0], checker, hops + 1);
+  if (references.length !== 1) return false;
+  const next = { hops: state.hops + 1, inField, helper, invokedTask: taskIsInvoked(call, state, checker) };
+  return helperReferenceRuns(references[0], next, checker) && isGraphqlVariablesOutput(references[0], checker, next);
 }
 
 function consoleDiagnosticCall(call: CallExpression, checker: CheckerAdapter): CallExpression | undefined {

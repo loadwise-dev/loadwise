@@ -1302,7 +1302,7 @@ export const runMutation = (document: unknown, variables: object) => tryCatch(as
   );
 });
 
-test('json-stringify-in-loop keeps per-item output quiet when either selected branch supplies the value', () => {
+test('json-stringify-in-loop requires both selected branches to supply a per-item value', () => {
   const source = `
 declare const rows: { first: unknown; second: unknown }[];
 declare const useFirst: boolean;
@@ -1320,9 +1320,9 @@ for (const [key, row] of rows.entries()) {
   let body = '';
   let selected: object;
   if (useFirst) {
-    selected = buildExample(row.first);
+    selected = { value: row.first };
   } else {
-    selected = buildExample(row.second);
+    selected = { value: row.second };
   }
   if (selected !== undefined) {
     body = typeof selected === 'string' ? selected : JSON.stringify(selected);
@@ -1360,6 +1360,61 @@ for (const [key, row] of rows.entries()) {
       .filter(({ ruleId }) => ruleId === 'json-stringify-in-loop')
       .map(({ line }) => line),
     source.split('\n').flatMap((line, index) => (line.includes('// expect') ? [index + 1] : [])),
+  );
+});
+
+test('json-stringify-in-loop keeps shared results, destructured fields and overwritten values visible', () => {
+  const source = `
+    declare const rows: { value: string; other: string }[], choose: boolean;
+    const shared = { value: 'fixed' };
+    const cached = (_input: string) => shared;
+    const output: Record<number, { body: string }> = {};
+    for (const [key, row] of rows.entries()) {
+      const selected = choose ? cached(row.value) : cached(row.other);
+      output[key] = { body: JSON.stringify(selected) }; // report
+      const { stable } = choose ? { stable: shared, changing: row.value } : { stable: shared, changing: row.other };
+      output[key] = { body: JSON.stringify(stable) }; // report
+      let overwritten: { value: string };
+      if (choose) overwritten = { value: row.value };
+      else overwritten = { value: row.other };
+      if ((overwritten.value = 'fixed')) {
+        output[key] = { body: JSON.stringify(overwritten) }; // report
+      }
+    }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map(({ line }) => line),
+    source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : [])),
+  );
+});
+
+test('json-stringify-in-loop recognizes executed GraphQL requests with field values and fresh request bodies', () => {
+  const source = `
+    import type { Client } from '@urql/core';
+    import { ref } from 'vue';
+    import { pipe } from 'fp-ts/function';
+    import * as TE from 'fp-ts/TaskEither';
+    const client = ref<Client>();
+    declare const document: unknown, rows: { value: string; other: string }[], choose: boolean;
+    declare const common: object;
+    const run = (variables: object) => pipe(TE.tryCatch(async () =>
+      client.value!.mutation(document, variables).toPromise(), (error) => error), TE.chainEitherK((value) => value));
+    const lazy = (value: string) => () => client.value!.mutation(document, { value }).toPromise();
+    for (const row of rows) {
+      await client.value!.query(document, { payload: JSON.stringify({ value: row.value }) }).toPromise();
+      await client.value!.mutation(document, { payload: JSON.stringify(choose ? row.value : row.other) }).toPromise();
+      await client.value!.mutation(document, { payload: JSON.stringify(choose ? row.value : common) }).toPromise(); // report
+      await client.value!.mutation(document, { payload: JSON.stringify({ value: common }) }).toPromise(); // report
+      client.value!.mutation(document, { payload: JSON.stringify(row.value) }); // report
+      await client.value!.mutation(document, JSON.stringify(row.value)).toPromise(); // report
+      lazy(JSON.stringify(row.value)); // report
+      await lazy(JSON.stringify(row.value))();
+      await pipe(run({ payload: JSON.stringify({ value: row.value }) }), TE.match(() => null, (value) => value))();
+      run({ payload: JSON.stringify(row.value) }); // report
+      await fetch('/endpoint', { body: JSON.stringify({ value: row.value, enabled: true }) });
+    }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map(({ line }) => line),
+    source.split('\n').flatMap((line, index) => (line.includes('// report') ? [index + 1] : [])),
   );
 });
 

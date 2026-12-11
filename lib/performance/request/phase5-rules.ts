@@ -351,9 +351,46 @@ function iterationBindings(loop: Node): Identifier[] {
   return initializer.declarations.flatMap((declaration) => bindingIdentifiers(declaration.name, []));
 }
 
-// Broader output wrappers require a direct reference to the item or one of its fields.
+// The broader output cases also admit a fresh record made from direct item fields and literals.
 function isDirectIterationValue(value: Expression, loop: Node, checker: CheckerAdapter): boolean {
-  let binding = unwrapExpression(value);
+  const expression = unwrapExpression(value);
+  if (ts.isConditionalExpression(expression))
+    return (
+      isDirectIterationValue(expression.whenTrue, loop, checker) &&
+      isDirectIterationValue(expression.whenFalse, loop, checker)
+    );
+  if (ts.isObjectLiteralExpression(expression)) {
+    const names = expression.properties.map((property) => staticPropertyName(property.name));
+    if (
+      names.includes(undefined) ||
+      names.includes('toJSON') ||
+      names.includes('__proto__') ||
+      new Set(names).size !== names.length
+    )
+      return false;
+    let hasItemField = false;
+    const plainFields = expression.properties.every((property) => {
+      const field = ts.isPropertyAssignment(property)
+        ? unwrapExpression(property.initializer)
+        : ts.isShorthandPropertyAssignment(property)
+          ? property.name
+          : undefined;
+      if (!field) return false;
+      if (
+        ts.isStringLiteralLike(field) ||
+        ts.isNumericLiteral(field) ||
+        field.kind === ts.SyntaxKind.TrueKeyword ||
+        field.kind === ts.SyntaxKind.FalseKeyword ||
+        field.kind === ts.SyntaxKind.NullKeyword
+      )
+        return true;
+      if (!isDirectIterationValue(field, loop, checker)) return false;
+      hasItemField = true;
+      return true;
+    });
+    return plainFields && hasItemField;
+  }
+  let binding = expression;
   while (ts.isPropertyAccessExpression(binding) || ts.isElementAccessExpression(binding)) {
     if (staticMemberName(binding) === undefined) return false;
     binding = unwrapExpression(binding.expression);
@@ -372,29 +409,47 @@ function dependsOnIteration(
   const symbols = new Set(iterationBindings(loop).map((name) => checker.getSymbolAtLocation(name)));
   symbols.delete(undefined);
   if (symbols.size === 0) return false;
-  function resolvesToIteration(expression: Expression, depth = 0, allowObjectLiteral = false): boolean {
+  function resolvesToIteration(
+    expression: Expression,
+    depth = 0,
+    allowObjectLiteral = false,
+    allowCall = true,
+  ): boolean {
     const origin = unwrapExpression(expression);
-    if (ts.isAwaitExpression(origin)) return resolvesToIteration(origin.expression, depth, allowObjectLiteral);
-    if (ts.isPropertyAccessExpression(origin)) return resolvesToIteration(origin.expression, depth);
+    if (ts.isConditionalExpression(origin))
+      return (
+        resolvesToIteration(origin.whenTrue, depth, allowObjectLiteral, false) &&
+        resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false)
+      );
+    if (ts.isAwaitExpression(origin))
+      return resolvesToIteration(origin.expression, depth, allowObjectLiteral, allowCall);
+    if (ts.isPropertyAccessExpression(origin)) return resolvesToIteration(origin.expression, depth, false, allowCall);
     if (ts.isElementAccessExpression(origin))
-      return resolvesToIteration(origin.expression, depth) || resolvesToIteration(origin.argumentExpression, depth);
+      return (
+        resolvesToIteration(origin.expression, depth, false, allowCall) ||
+        resolvesToIteration(origin.argumentExpression, depth, false, allowCall)
+      );
     if (ts.isCallExpression(origin))
       return (
-        resolvesToIteration(origin.expression, depth) ||
-        origin.arguments.some((argument) => resolvesToIteration(argument, depth))
+        allowCall &&
+        (resolvesToIteration(origin.expression, depth) ||
+          origin.arguments.some((argument) => resolvesToIteration(argument, depth)))
       );
     if (allowObjectLiteral && ts.isObjectLiteralExpression(origin)) {
       const names = origin.properties.map((property) => staticPropertyName(property.name));
       if (names.includes(undefined) || new Set(names).size !== names.length) return false;
       return origin.properties.some((property) => {
-        if (ts.isPropertyAssignment(property)) return resolvesToIteration(property.initializer, depth, true);
-        return ts.isShorthandPropertyAssignment(property) && resolvesToIteration(property.name, depth, true);
+        if (ts.isPropertyAssignment(property)) return resolvesToIteration(property.initializer, depth, true, allowCall);
+        return ts.isShorthandPropertyAssignment(property) && resolvesToIteration(property.name, depth, true, allowCall);
       });
     }
     if (!ts.isIdentifier(origin)) return false;
-    if (symbols.has(valueSymbol(origin, checker))) return true;
+    const symbol = valueSymbol(origin, checker);
+    if (symbols.has(symbol)) return true;
+    const isDestructured = !!symbol?.valueDeclaration && ts.isBindingElement(symbol.valueDeclaration);
     const source = depth < MAX_SOURCE_DEPTH ? constSource(origin, checker) : undefined;
-    return source !== undefined && resolvesToIteration(source, depth + 1, allowObjectLiteral);
+    if (!source || (isDestructured && ts.isConditionalExpression(source))) return false;
+    return resolvesToIteration(source, depth + 1, allowObjectLiteral && !isDestructured, allowCall);
   }
 
   // Whole-object output can depend on any field. A selected member cannot inherit proof from siblings.
@@ -403,14 +458,10 @@ function dependsOnIteration(
   if (resolvesToIteration(value, 0, true)) return true;
   const binding = unwrapExpression(value);
   if (ts.isIdentifier(binding)) {
-    const initializer = constSource(binding, checker);
-    const alternatives =
-      initializer && ts.isConditionalExpression(initializer)
-        ? [initializer.whenTrue, initializer.whenFalse]
-        : conditionalAssignments(binding, loop, checker);
-    if (alternatives.length && alternatives.every((branch) => resolvesToIteration(branch, 0, true))) return true;
+    const alternatives = conditionalAssignments(binding, loop, checker);
+    return alternatives.length > 0 && alternatives.every((branch) => resolvesToIteration(branch, 0, true, false));
   }
-  return containsMatchingNode(value, (node) => ts.isIdentifier(node) && resolvesToIteration(node), false);
+  return false;
 }
 
 // A `for` initializer and a `for...of` iterable are evaluated once, before the first pass.
