@@ -20,7 +20,8 @@ const maxCandidates = 24;
 const maxOpenings = 40;
 const maxCallerCharacters = 192 * 1024;
 const jsxSource = /\.[jt]sx$/i;
-const externalSource = /[/\\](?:node_modules|__tests__)[/\\]|\.(?:test|spec)\.[jt]sx$/i;
+const excludedDirectory = /[/\\](?:node_modules|__tests__)[/\\]/i;
+const testJsxSource = /\.(?:test|spec)\.[jt]sx$/i;
 
 function moduleStem(value: string): string {
   return path.posix
@@ -52,7 +53,8 @@ function indexFor(program: ProgramAdapter): CallIndex | undefined {
       source.isDeclarationFile ||
       source.text.length > maxCallerCharacters ||
       !jsxSource.test(source.fileName) ||
-      externalSource.test(source.fileName)
+      excludedDirectory.test(source.fileName) ||
+      testJsxSource.test(source.fileName)
     )
       continue;
     for (const statement of source.statements) {
