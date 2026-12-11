@@ -636,10 +636,8 @@ function iteratesArrayLiteral(owner: RepeatOwner): boolean {
 export {
   breaksOutOf,
   catchesItemFailure,
-  isBreakTarget,
   iteratesArrayLiteral,
   isSequentialByDesign,
-  isolatesEachItem,
   loopReviewReason,
   mentions,
   passesTransactionClient,
