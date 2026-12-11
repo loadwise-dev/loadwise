@@ -1,6 +1,6 @@
 import { ts } from '../engine/compiler.js';
 import { isLoopStatement } from '../../shared/analysis/ast-helpers.js';
-import type { BreakStatement, CallExpression, ContinueStatement, Node, Statement } from 'typescript';
+import type { BreakStatement, CallExpression, ContinueStatement, IfStatement, Node, Statement } from 'typescript';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
 function isBreakTarget(node: Node): boolean {
@@ -42,6 +42,14 @@ function withFinally(flow: number, finalizer: Statement | undefined, owner: Repe
   return (finalFlow & ~catchFallsThrough) | (finalFlow & catchFallsThrough ? flow : 0);
 }
 
+function conditionalFailureFlow(statement: IfStatement, owner: RepeatOwner): number {
+  const condition = ts.skipOuterExpressions(statement.expression);
+  const otherwise = statement.elseStatement ? itemFailureFlow(statement.elseStatement, owner) : catchFallsThrough;
+  if (condition.kind === ts.SyntaxKind.FalseKeyword) return otherwise;
+  const branch = itemFailureFlow(statement.thenStatement, owner);
+  return condition.kind === ts.SyntaxKind.TrueKeyword ? branch : branch | otherwise;
+}
+
 function itemFailureFlow(statement: Statement, owner: RepeatOwner): number {
   if (ts.isBlock(statement)) {
     let flow = catchFallsThrough;
@@ -51,13 +59,7 @@ function itemFailureFlow(statement: Statement, owner: RepeatOwner): number {
     }
     return flow;
   }
-  if (ts.isIfStatement(statement)) {
-    const condition = ts.skipOuterExpressions(statement.expression);
-    const otherwise = statement.elseStatement ? itemFailureFlow(statement.elseStatement, owner) : catchFallsThrough;
-    if (condition.kind === ts.SyntaxKind.FalseKeyword) return otherwise;
-    const branch = itemFailureFlow(statement.thenStatement, owner);
-    return condition.kind === ts.SyntaxKind.TrueKeyword ? branch : branch | otherwise;
-  }
+  if (ts.isIfStatement(statement)) return conditionalFailureFlow(statement, owner);
   if (ts.isTryStatement(statement)) {
     const body = itemFailureFlow(statement.tryBlock, owner);
     const caught =
