@@ -113,26 +113,22 @@ function routeDisablesServerRendering(
   checker: CheckerAdapter,
 ): boolean {
   if (!configFile) return false;
-  return (
-    nuxtConfigValue(configFile, (config, configSourceFile) => {
-      if (configMayOverrideRouteRendering(config)) return false;
-      const envName = propertyExpression(config, 'envName', configSourceFile);
-      if (envName === 'unknown') return false;
-      const environment = envName && ts.isStringLiteralLike(envName) ? envName.text : 'production';
-      const layers = [['routeRules'], [`$${environment}`, 'routeRules'], ['$env', environment, 'routeRules']].map(
-        (pathKeys) => nestedConfigExpression(config, pathKeys, configSourceFile),
-      );
-      const setting = routeRuleSsrSetting(layers, route, configSourceFile);
-      if (setting === 'unknown') return false;
-      if (setting !== undefined) return setting === false;
-      const inlineRules = envOverrideExpression(config, ['experimental', 'inlineRouteRules'], configSourceFile);
-      return (
-        inlineRules !== 'unknown' &&
-        inlineRules?.kind === ts.SyntaxKind.TrueKeyword &&
-        inlineRouteDisablesSsr(sourceFile, checker)
-      );
-    }) === true
-  );
+  const decision = nuxtConfigValue<boolean | 'inline'>(configFile, (config, configSourceFile) => {
+    if (configMayOverrideRouteRendering(config)) return false;
+    const envName = propertyExpression(config, 'envName', configSourceFile);
+    if (envName === 'unknown') return false;
+    const environment = envName && ts.isStringLiteralLike(envName) ? envName.text : 'production';
+    const layers = [['routeRules'], [`$${environment}`, 'routeRules'], ['$env', environment, 'routeRules']].map(
+      (pathKeys) => nestedConfigExpression(config, pathKeys, configSourceFile),
+    );
+    const setting = routeRuleSsrSetting(layers, route, configSourceFile);
+    if (setting === 'unknown') return false;
+    if (setting !== undefined) return setting === false;
+    const inlineRules = envOverrideExpression(config, ['experimental', 'inlineRouteRules'], configSourceFile);
+    return inlineRules !== 'unknown' && inlineRules?.kind === ts.SyntaxKind.TrueKeyword ? 'inline' : false;
+  });
+  // The config reader temporarily uses bundled syntax. The page may belong to the native compiler.
+  return decision === 'inline' ? inlineRouteDisablesSsr(sourceFile, checker) : decision === true;
 }
 
 export { leafPageRoute, routeDisablesServerRendering };
