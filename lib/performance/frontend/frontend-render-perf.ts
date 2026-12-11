@@ -317,9 +317,7 @@ function checkComponentInComponent(fn: FunctionNode, context: PerformanceRuleCon
   context.report(
     declaration,
     'react-component-defined-in-component',
-    reason
-      ? `\`${name}\` is a nested component in a static email template. Move it to module scope if the template also renders interactively.`
-      : `\`${name}\` is a component declared inside another component and rendered as \`<${name} />\`. It is a new component type on every render, so React unmounts and remounts its whole subtree each time, losing state and DOM. Move it to module scope and pass what it needs as props.`,
+    `\`${name}\` is a component declared inside another component and rendered as \`<${name} />\`. In an interactive tree, React remounts this subtree on each render, losing state and DOM. Move it to module scope and pass what it needs as props.`,
     reason,
   );
 }

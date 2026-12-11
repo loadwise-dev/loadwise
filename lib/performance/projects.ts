@@ -11,6 +11,8 @@ import { withoutEmitOptions } from './cli/emit-options.js';
 import { cacheFileText, cachePathTest, canonicalFileName, maximumCachedCharacters } from './probe-caches.js';
 import { batchRoots, packageDirectoryFinder, planConfigBatches } from './program-batches.js';
 import { analyzesSchemaTooling, schemaToolingTracker } from './analysis/schema-tooling.js';
+import { emailPrograms } from './analysis/email-programs.js';
+import { recordEmailUses } from './frontend/static-email-render.js';
 import {
   collectUninstalledDependencies,
   collectUnresolvedPackages,
@@ -452,6 +454,7 @@ function scanSources({
     (file) => canonicalFileName(path.resolve(file)),
   );
   const batchedConfigs: BatchedConfig[] = [];
+  const emails = emailPrograms();
   const findPackageDirectory = packageDirectoryFinder(probes.fileExists);
 
   // Every program re-parses the lib.*.d.ts files unless several configs share them.
@@ -480,6 +483,7 @@ function scanSources({
       // Schema tooling needs every use of a function, which one batch cannot prove; its advisories stay normal,
       // but batched programs still record their uses so demotions from other configs are cleared.
       schemaTooling.record(program, usesReferences || batches.length > 1);
+      if (!onlyFiles && !files.length && analyzesSchemaTooling(analyzers)) recordEmailUses(program, emails.record);
       const { findings: programFindings } = scanProgram({
         program,
         inputs: batch,
@@ -633,6 +637,7 @@ function scanSources({
   }
   for (const finding of referenceFindings.values()) findings.push(finding);
   schemaTooling.clear(findings);
+  emails.clear(findings);
   const standaloneChecked = new Set<string>();
   const firstStandaloneReliabilitySkip = skippedFiles.length;
   if (!files.length && !onlyFiles)

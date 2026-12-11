@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { tempProject } from '../../shared/temp-project.js';
+import { analyzeSources } from '../../../lib/performance/projects.js';
 import { createRuleContext, withProgram } from '../helpers.js';
 import { checkFrontendFile } from '../../../lib/performance/frontend/frontend-perf.js';
 
@@ -16,7 +19,7 @@ const renderer = `
     return server.renderToStaticMarkup(View(props));
   }`;
 
-function reason(render = renderer, consumer = '', view = template) {
+function reason(render = renderer, consumer = '', view = template, verbatimModuleSyntax = false) {
   return withProgram(
     'export {};',
     {
@@ -42,7 +45,12 @@ function reason(render = renderer, consumer = '', view = template) {
       assert.equal(results.length, 1);
       return results[0];
     },
-    { jsx: ts.JsxEmit.Preserve, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler },
+    {
+      jsx: ts.JsxEmit.Preserve,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      verbatimModuleSyntax,
+    },
   );
 }
 
@@ -56,6 +64,49 @@ test('keeps the warning if another module can access the registry or an exported
   assert.equal(reason(renderer + 'export { views as preview };'), undefined);
   assert.equal(reason(renderer + 'export { views };'), undefined);
   assert.equal(reason(renderer, '', template + 'export { ReceiptEmail as Preview };'), undefined);
+});
+
+test('only ignores erased type-only consumers of the registry', () => {
+  for (const consumer of [
+    "import { type ReceiptEmail } from './templates';",
+    "export { type ReceiptEmail } from './templates';",
+  ]) {
+    assert.ok(reason(renderer, consumer));
+    assert.equal(reason(renderer, consumer, template, true), undefined);
+  }
+  assert.equal(reason(renderer, "import './templates';"), undefined);
+  assert.equal(
+    reason(renderer, "import { type ReceiptEmail, ReceiptEmail as Preview } from './templates';"),
+    undefined,
+  );
+});
+
+test('a preview in another project keeps exactly one actionable warning in either scan order', (context) => {
+  const config = (files: string[]) =>
+    JSON.stringify({
+      compilerOptions: { jsx: 'preserve', types: [], moduleResolution: 'bundler', module: 'esnext' },
+      files,
+    });
+  const root = tempProject(context, {
+    'templates/ReceiptEmail.tsx': template,
+    'templates/index.ts': "export { ReceiptEmail } from './ReceiptEmail';",
+    'render.ts': renderer,
+    'preview.tsx': "import { ReceiptEmail } from './templates'; export const Preview = () => <ReceiptEmail/>;",
+    'static.json': config(['render.ts', 'templates/index.ts', 'templates/ReceiptEmail.tsx']),
+    'preview.json': config(['preview.tsx']),
+    'shared.json': config(['render.ts']),
+    'overlap.json': config(['preview.tsx', 'templates/ReceiptEmail.tsx']),
+  });
+  const scan = (...names: string[]) =>
+    analyzeSources({ project: names.map((name) => path.join(root, name)), files: [] })
+      .findings.filter((f) => f.ruleId === 'react-component-defined-in-component')
+      .map((f) => !!f.contextualReason);
+  assert.deepEqual(scan('static.json'), [true]);
+  assert.deepEqual(scan('static.json', 'shared.json'), [true]);
+  for (const name of ['preview.json', 'overlap.json']) {
+    assert.deepEqual(scan('static.json', name), [false]);
+    assert.deepEqual(scan(name, 'static.json'), [false]);
+  }
 });
 
 test('keeps nested components actionable for other renderers, escaping templates and mixed consumers', () => {
@@ -76,6 +127,7 @@ test('keeps nested components actionable for other renderers, escaping templates
     "import { ReceiptEmail as View } from './templates'; export const Preview = () => <View/>;",
     "import * as views from './templates/ReceiptEmail'; export const Preview = () => <views.ReceiptEmail/>;",
     "export const preview = require('./templates/ReceiptEmail');",
+    "export const preview = module.require('./templates');",
     "import registry = require('./templates'); export const preview = registry;",
     'export const preview = (path: string) => import(path);',
     "export * from './templates';",

@@ -45,6 +45,8 @@ import * as performanceAnalyze from '../analyze.js';
 import { sourcePillarOf } from '../../shared/rule-registry.js';
 import { standaloneFindings, sweptFolders } from '../../reliability/standalone-sources.js';
 import * as schemaTooling from '../analysis/schema-tooling.js';
+import { emailPrograms } from '../analysis/email-programs.js';
+import { recordEmailUses } from '../frontend/static-email-render.js';
 import { normalizeSlashes, relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
 
 // What a caller passes: one config or several, or explicit files; `onlyFiles` keeps just the
@@ -229,6 +231,7 @@ function scanNative({
   let selectedAnalyzers: SourceAnalyzer[] = [];
   const visitedConfigs = new Set<string>();
   const programsForFile = new Map<string, Map<string, number>>();
+  const emails = emailPrograms();
   let usesReferences = false;
   const multipleProjects = [project].flat().length > 1;
   const notedRootFiles = new Set<string>();
@@ -347,6 +350,8 @@ function scanNative({
         canonical(diagnostic.fileName),
       );
       const adapter = adaptProgram(program, options);
+      if (!onlyFiles && !files.length && schemaTooling.analyzesSchemaTooling(selectedAnalyzers))
+        recordEmailUses(adapter, emails.record);
       // Every config is visited before the first scan, so a run that never enables schema tooling skips the
       // per-program inventory that only that check reads.
       if (
@@ -584,6 +589,7 @@ function scanNative({
       }
     }
     noteFlowSkips(skippedFiles);
+    emails.clear(findings.values());
     schemaTooling.clearMultiProgramSchemaToolingReason(findings.values(), programsForFile, (file) =>
       canonical(path.resolve(file)),
     );

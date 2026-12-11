@@ -1,9 +1,17 @@
 import { hasUseClientDirective } from '../../shared/analysis/execution-context.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../engine/compiler.js';
-import { referencesOf, singleUseConstValue, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  referencesOf,
+  singleUseConstValue,
+  staticMemberName,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
+import { fileKey } from '../../shared/system/file-key.js';
+import { emailSource, staticEmailContext } from '../analysis/email-programs.js';
 import type {
   ExportDeclaration,
+  Expression,
   Identifier,
   ImportDeclaration,
   Node,
@@ -83,60 +91,129 @@ function staticRegistryUse(statement: ImportDeclaration, checker: CheckerAdapter
 }
 
 type Consumers = Map<SourceFile, ImportDeclaration | ExportDeclaration | null>;
-const consumersByProgram = new WeakMap<ProgramAdapter, Consumers>();
+const consumersByProgram = new WeakMap<ProgramAdapter, { consumers: Consumers; uncertain: boolean }>();
+
+function isLoader(callee: Expression): boolean {
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
+  const ref = unwrapExpression(callee);
+  if (ts.isIdentifier(ref)) return ref.text === 'require';
+  return (
+    (ts.isPropertyAccessExpression(ref) || ts.isElementAccessExpression(ref)) &&
+    staticMemberName(ref) === 'require' &&
+    ts.isIdentifier(ref.expression) &&
+    ref.expression.text === 'module'
+  );
+}
 
 function unknownConsumer(file: SourceFile, consumers: Consumers, checker: CheckerAdapter): boolean {
-  if (!/\b(?:require|import)\s*[(/]/.test(file.text)) return false;
-  function visit(node: Node): boolean {
-    if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
-    ) {
+  if (!/\bimport\s*[(/]|\brequire\b/.test(file.text)) return false;
+  let uncertain = false;
+  function visit(node: Node): void {
+    if (ts.isCallExpression(node) && isLoader(node.expression)) {
       const spec = node.arguments[0];
-      if (!spec || !ts.isStringLiteralLike(spec)) return true;
+      if (!spec || !ts.isStringLiteralLike(spec)) {
+        uncertain = true;
+        return;
+      }
       const target = checker.getSymbolAtLocation(spec)?.declarations?.[0];
       if (target && ts.isSourceFile(target)) consumers.set(target, null);
       // require() may lack a symbol even when a local module exists.
-      if (spec.text.startsWith('.') && ts.isIdentifier(node.expression)) return true;
+      if (spec.text.startsWith('.') && !target) uncertain = true;
     }
-    return ts.forEachChild(node, visit) ?? false;
+    ts.forEachChild(node, visit);
   }
-  return visit(file);
+  visit(file);
+  return uncertain;
 }
 
-// Build the reverse import index only for programs with a nested email component.
+function erased(statement: ImportDeclaration | ExportDeclaration, verbatim: boolean): boolean {
+  if (ts.isImportDeclaration(statement)) {
+    const clause = statement.importClause;
+    if (clause?.isTypeOnly) return true;
+    const named = clause?.namedBindings;
+    return (
+      !verbatim &&
+      !clause?.name &&
+      !!named &&
+      ts.isNamedImports(named) &&
+      named.elements.length > 0 &&
+      named.elements.every((e) => e.isTypeOnly)
+    );
+  }
+  const named = statement.exportClause;
+  return (
+    statement.isTypeOnly ||
+    (!verbatim &&
+      !!named &&
+      ts.isNamedExports(named) &&
+      named.elements.length > 0 &&
+      named.elements.every((e) => e.isTypeOnly))
+  );
+}
+
+// Build the reverse import index only for programs that include email templates.
 // A second runtime consumer or a dynamic load can mount the template interactively.
-function indexConsumers(program: ProgramAdapter, checker: CheckerAdapter): Consumers {
+function indexConsumers(program: ProgramAdapter, checker: CheckerAdapter) {
   const cached = consumersByProgram.get(program);
   if (cached) return cached;
   const consumers: Consumers = new Map();
+  const verbatim = !!program.getCompilerOptions().verbatimModuleSyntax;
   const files = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
+  const imports: (ImportDeclaration | ExportDeclaration)[] = [];
+  const specs: Expression[] = [];
+  let uncertain = false;
   for (const file of files) {
     if (file.isDeclarationFile) continue;
-    if (unknownConsumer(file, consumers, checker)) {
-      consumers.clear();
-      break;
-    }
+    if (unknownConsumer(file, consumers, checker)) uncertain = true;
     for (const statement of file.statements) {
       if (ts.isImportEqualsDeclaration(statement) && !statement.isTypeOnly) {
-        consumers.clear();
-        consumersByProgram.set(program, consumers);
-        return consumers;
+        uncertain = true;
+        continue;
       }
       if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
-      if (ts.isImportDeclaration(statement) ? statement.importClause?.isTypeOnly : statement.isTypeOnly) continue;
-      const spec = statement.moduleSpecifier;
-      if (!spec) continue;
-      const declarations = checker.getSymbolAtLocation(spec)?.declarations;
-      const target = declarations?.[0];
-      if (!target || !ts.isSourceFile(target) || target.isDeclarationFile) continue;
-      const mixed = consumers.has(target) || declarations?.length !== 1 || hasUseClientDirective(file);
-      consumers.set(target, mixed ? null : statement);
+      if (erased(statement, verbatim)) continue;
+      if (!statement.moduleSpecifier) continue;
+      imports.push(statement);
+      specs.push(statement.moduleSpecifier);
     }
   }
-  consumersByProgram.set(program, consumers);
-  return consumers;
+  const symbols = checker.getSymbolsAtLocations?.(specs) ?? specs.map((spec) => checker.getSymbolAtLocation(spec));
+  imports.forEach((statement, index) => {
+    const declarations = symbols[index]?.declarations;
+    const target = declarations?.[0];
+    if (!target || !ts.isSourceFile(target) || target.isDeclarationFile) return;
+    const mixed =
+      consumers.has(target) || declarations?.length !== 1 || hasUseClientDirective(statement.getSourceFile());
+    consumers.set(target, mixed ? null : statement);
+  });
+  const result = { consumers, uncertain };
+  consumersByProgram.set(program, result);
+  return result;
+}
+
+// A workspace may load the same template through the same renderer in many projects.
+// Compare the actual import sites without retaining compiler objects across programs.
+export function recordEmailUses(program: ProgramAdapter, record: (file: string, route: string | undefined) => void) {
+  const names = program.getSourceFileNames?.() ?? program.getSourceFiles?.().map((s) => s.fileName) ?? [];
+  const candidates = names.filter(emailSource);
+  if (!candidates.length) return;
+  const { consumers } = indexConsumers(program, program.getTypeChecker());
+  for (const filename of candidates) {
+    const source = program.getSourceFile?.(filename);
+    const barrel = source && consumers.get(source);
+    const registry = barrel && consumers.get(barrel.getSourceFile());
+    if (barrel === undefined && source) continue;
+    const route =
+      barrel && registry
+        ? JSON.stringify([
+            fileKey(barrel.getSourceFile().fileName),
+            barrel.pos,
+            fileKey(registry.getSourceFile().fileName),
+            registry.pos,
+          ])
+        : undefined;
+    record(filename, route);
+  }
 }
 
 export function staticEmailReason(declaration: VariableDeclaration, { checker, program }: PerformanceRuleContext) {
@@ -144,6 +221,7 @@ export function staticEmailReason(declaration: VariableDeclaration, { checker, p
   if (!ts.isIdentifier(name) || !name.text.endsWith('Email')) return;
   const file = name.getSourceFile();
   if (
+    !emailSource(file.fileName) ||
     !isConstDeclaration(declaration) ||
     !ts.isVariableStatement(declaration.parent.parent) ||
     declaration.parent.parent.parent !== file ||
@@ -153,7 +231,8 @@ export function staticEmailReason(declaration: VariableDeclaration, { checker, p
     referencesOf(name, file, checker).length
   )
     return;
-  const consumers = indexConsumers(program, checker);
+  const { consumers, uncertain } = indexConsumers(program, checker);
+  if (uncertain) return;
   const barrel = consumers.get(file);
   if (
     !barrel ||
@@ -165,6 +244,6 @@ export function staticEmailReason(declaration: VariableDeclaration, { checker, p
     return;
   const registry = consumers.get(barrel.getSourceFile());
   if (registry && ts.isImportDeclaration(registry) && staticRegistryUse(registry, checker)) {
-    return 'The observed email template registry passes this component to renderToStaticMarkup. Static HTML has no mounted subtree to remount. Check for interactive consumers outside this scan.';
+    return staticEmailContext;
   }
 }
