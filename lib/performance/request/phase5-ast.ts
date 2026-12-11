@@ -100,7 +100,7 @@ function conditionalAssignments(identifier: Identifier, loop: Node, checker: Che
   const list = declaration.parent;
   if (
     !ts.isVariableDeclarationList(list) ||
-    !hasBitMask(list.flags, ts.NodeFlags.Let, ts.NodeFlags.Let) ||
+    !hasBitMask(list.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Let) ||
     list.declarations.length !== 1
   )
     return [];

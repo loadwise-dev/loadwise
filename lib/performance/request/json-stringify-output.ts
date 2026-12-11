@@ -285,6 +285,8 @@ interface GraphqlOutputPath {
   readonly helper?: FunctionLikeDeclaration;
 }
 
+const initialGraphqlOutputPath: GraphqlOutputPath = { hops: 0, inField: false, invokedTask: false };
+
 function returnedFrom(value: Node, helper: FunctionLikeDeclaration | undefined): boolean {
   return (
     !!helper &&
@@ -298,7 +300,9 @@ function returnedFrom(value: Node, helper: FunctionLikeDeclaration | undefined):
 function taskStage(node: Node, checker: CheckerAdapter): boolean {
   if (!ts.isCallExpression(node)) return false;
   const binding = importedMember(node.expression, checker);
-  return binding?.module === 'fp-ts/TaskEither' && ['chainEitherK', 'match'].includes(binding.exported);
+  return (
+    binding?.module === 'fp-ts/TaskEither' && (binding.exported === 'chainEitherK' || binding.exported === 'match')
+  );
 }
 
 function taskIsInvoked(value: Node, state: GraphqlOutputPath, checker: CheckerAdapter): boolean {
@@ -349,7 +353,7 @@ function isConsumedGraphqlResult(call: CallExpression): boolean {
 function isGraphqlVariablesOutput(
   value: Node,
   checker: CheckerAdapter,
-  state: GraphqlOutputPath = { hops: 0, inField: false, invokedTask: false },
+  state: GraphqlOutputPath = initialGraphqlOutputPath,
 ): boolean {
   const field = outermostTypeWrapper(value);
   const input = enclosingGraphqlValue(value);
