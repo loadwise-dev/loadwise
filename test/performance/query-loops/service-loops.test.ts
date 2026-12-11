@@ -677,6 +677,60 @@ test('advises a batch read for a read-only loop, a bulk write for a write-only l
   assert.match(unclear.message, /\(one batched query\) and call it once/);
 });
 
+test('reports loop-exiting catches while retaining context for handlers that continue with the next item', () => {
+  const source = `import type { ContentService } from './services.js';
+    declare const ids: string[], service: ContentService;
+    async function run() {
+      for (const id of ids) { try { await service.approve(id); } catch { return; } } // firm
+      for (const id of ids) { try { await service.approve(id); } catch { break; } } // firm
+      outer: for (const id of ids) { try { await service.approve(id); } catch { break outer; } } // firm
+      for (const id of ids) { try { await service.approve(id); } catch { continue; } } // isolated
+      next: for (const id of ids) { try { await service.approve(id); } catch { continue next; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { switch (id) { default: break; } } } // isolated
+      for (const id of ids) { local: { try { await service.approve(id); } catch { break local; } } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { (() => { return; })(); } } // isolated
+      main: for (const outerId of ids) {
+        for (const id of ids) { try { await service.approve(id); } catch { continue main; } } // firm
+      }
+      for (const id of ids) { try { await service.approve(id); } catch { if (id) return; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { if (id) throw id; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { if (false) return; } } // isolated
+      for (const id of ids) { try { try { await service.approve(id); } catch { throw id; return; } } catch {} } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { if (id) return; else break; } } // firm
+      for (const id of ids) { try { await service.approve(id); } catch { return; } finally { continue; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { break; } finally { if (id) continue; } } // isolated
+      for (const id of ids) { try { await service.approve(id); } catch { continue; } finally { break; } } // firm
+      for (const id of ids) { try { await service.approve(id); } catch { try { return; } finally { continue; } } } // isolated
+      await Promise.all(ids.map(async (id) => { try { await service.approve(id); } catch { return; } })); // isolated
+    }`;
+  const findings = findingsFor(source);
+  const marker = (line: number) => source.split('\n')[line - 1].split('// ')[1];
+  assert.deepEqual(
+    findings.map((finding) => [marker(lineOf(finding)), Boolean(finding.contextualReason)]),
+    [
+      ['firm', false],
+      ['firm', false],
+      ['firm', false],
+      ['isolated', true],
+      ['isolated', true],
+      ['isolated', true],
+      ['isolated', true],
+      ['isolated', true],
+      ['firm', false],
+      ['isolated', true],
+      ['isolated', true],
+      ['isolated', true],
+      ['isolated', true],
+      ['firm', false],
+      ['isolated', true],
+      ['isolated', true],
+      ['firm', false],
+      ['isolated', true],
+      ['isolated', true],
+    ],
+  );
+});
+
 test('versioned predefined migrations keep per-item queries visible with operator context', (context) => {
   const migration = 'predefinedMigrations/v2-v3/resave.ts';
   const runtime = 'runtime/v2-v3/resave.ts';

@@ -528,7 +528,9 @@ test('a per-item try/catch makes the report contextual', () => {
 }`;
   const found = findings(source, {}, httpRule);
   assert.equal(found.length, 1);
-  assert.match(reasonOf(found[0]), /try\/catch/);
+  const reason = reasonOf(found[0]);
+  assert.match(reason, /handle a failure for one item and move on/);
+  assert.match(reason, /preserve which failures let processing continue/);
 });
 
 function applyHttpFix(source: string) {

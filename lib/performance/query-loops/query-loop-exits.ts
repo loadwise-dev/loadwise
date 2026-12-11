@@ -1,22 +1,11 @@
 import { ts } from '../engine/compiler.js';
 import { sameBinding } from './query-loop-helpers.js';
 import { findRepeatOwner, outerExpression } from '../collections/repeated.js';
-import { isBreakTarget } from './sequential-loops.js';
-import type { BreakStatement, ForStatement, FunctionDeclaration, MethodDeclaration, Node, Statement } from 'typescript';
+import { breaksOutOf } from './sequential-loops.js';
+import type { ForStatement, FunctionDeclaration, MethodDeclaration, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { QueryCall } from '../types/query-loops.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
-
-// A break leaves the scanned loop unless its target, the labelled statement or the nearest loop or
-// switch, sits inside that loop, as in a one-item inner `for (const key of [id])`.
-function breaksOutOf(statement: BreakStatement, owner: Node) {
-  const label = statement.label?.text;
-  for (let node = statement.parent; node && node !== owner; node = node.parent) {
-    const isTarget = label ? ts.isLabeledStatement(node) && node.label.text === label : isBreakTarget(node);
-    if (isTarget) return false;
-  }
-  return true;
-}
 
 function exitsLoop(statement: Statement, owner: Node): boolean {
   if (ts.isBlock(statement)) return statement.statements.length === 1 && exitsLoop(statement.statements[0], owner);
