@@ -1,9 +1,14 @@
 import { isRecord } from '../system/is-record.js';
-import { pillarOrder } from './checker-names.js';
-import type { ScanReport, ScanResult } from '../../../types/scan.js';
+import { pillarOrder, reportNames } from './checker-names.js';
+import type { ScanChecker, ScanReport, ScanResult } from '../../../types/scan.js';
 
-/** The CLI owns checker selection. Only explicit no-frontend coverage makes a null section complete. */
-export function scanResponse(code: number, stdout: string, notes: string): ScanResult {
+/** The CLI owns config-based selection. Explicit selections must also be present in the response. */
+export function scanResponse(
+  code: number,
+  stdout: string,
+  notes: string,
+  checkers?: readonly ScanChecker[],
+): ScanResult {
   let report: ScanReport;
   try {
     const parsed: unknown = JSON.parse(stdout);
@@ -24,10 +29,12 @@ export function scanResponse(code: number, stdout: string, notes: string): ScanR
     };
   }
   const exitCode = code === 0 || code === 1 ? code : 2;
-  const missing = pillarOrder.some((key) => {
+  const requested = new Set(checkers?.flatMap((checker) => checker.split(',').map((name) => name.trim())));
+  const missing = Object.entries(reportNames).some(([name, key]) => {
     const coverage = report._coverage?.[key];
     if (coverage?.status === 'incomplete') return true;
-    if (report[key] !== null) return false;
+    if (report[key]) return false;
+    if (report[key] === undefined && !requested.has(key) && !requested.has(name)) return false;
     return (
       key !== 'accessibility' || coverage?.status !== 'not-applicable' || coverage.reason !== 'no-frontend-sources'
     );
