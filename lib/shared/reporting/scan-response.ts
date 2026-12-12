@@ -2,7 +2,7 @@ import { isRecord } from '../system/is-record.js';
 import { pillarOrder, reportNames } from './checker-names.js';
 import type { ScanChecker, ScanReport, ScanResult } from '../../../types/scan.js';
 
-function hasRequiredFindingFields(value: unknown): boolean {
+export function hasRequiredFindingFields(value: unknown): boolean {
   return isRecord(value) && typeof value.ruleId === 'string' && typeof value.message === 'string';
 }
 

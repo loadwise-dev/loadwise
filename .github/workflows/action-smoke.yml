@@ -58,8 +58,10 @@ jobs:
         env:
           OUTCOME: ${{ steps.loadwise.outcome }}
           EXIT_CODE: ${{ steps.loadwise.outputs.exit-code }}
+          COVERAGE: ${{ steps.loadwise.outputs.coverage }}
           SARIF_FILE: ${{ steps.loadwise.outputs.sarif-file }}
         run: |
           test "$OUTCOME" = failure
           test "$EXIT_CODE" = 1
+          test "$COVERAGE" = complete
           test -z "$SARIF_FILE"
