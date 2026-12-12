@@ -517,7 +517,7 @@ export const Mixed = defineComponent({
   mounted() { setInterval(() => undefined, 1000); },
 });
 export const ByReference = defineComponent({
-  mounted() { setInterval(() => undefined, 1000); },
+  mounted() { this.timer = setInterval(() => undefined, 1000); },
   beforeUnmount: cleanup,
 });
 export const Shorthand = defineComponent({
