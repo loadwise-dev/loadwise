@@ -25,8 +25,7 @@ const NOTICE_HEAD_LENGTH = 800;
 const CLOCK_SLACK_MS = 60_000;
 const GITHUB_ACTIONS_LOGIN = 'github-actions[bot]';
 // Bot authors whose pull requests still get the rotation: Mintlify's docs edits are prose no other check reviews.
-// Other bots stay excluded on purpose; dependency bumps (Dependabot, Renovate) are covered by CI and Socket.
-export const REVIEWED_BOT_AUTHORS = ['mintlify[bot]'];
+export const REVIEWED_BOT_AUTHORS = ['mintlify[bot]', 'dependabot[bot]'];
 const SHORT_SHA_LENGTH = 7;
 const RETRY_HINT =
   "To retry, re-run this workflow run from the Actions tab, or comment a reviewer's command (see CONTRIBUTING.md).";
