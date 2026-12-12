@@ -14,6 +14,104 @@ function copyingReducers(source: string) {
   return lint(source).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
 }
 
+test('a fixed index can copy only once, while other branches and reused indices still grow', () => {
+  const source = [
+    'export function build(items: number[]) {',
+    '  items.reduce<number[]>((out, item, i) => i === 0 ? [...out, item] : out, []);',
+    '  items.reduce<number[]>((out, item, i) => 1 !== i ? out : [...out, item], []);',
+    '  items.reduce<number[]>((out, item, i) => { if (i === 2) return [...out, item]; return out; }, []);',
+    '  items.reduce<number[]>((out, item, i) => i !== 0 ? [...out, item] : out, []);',
+    '  items.reduce<number[]>((out, item, i) => { i = 0; return i === 0 ? [...out, item] : out; }, []);',
+    '  items.reduce<number[]>((out, item, i) => item === 0 ? [...out, item] : out, []);',
+    '  items.reduce<number[]>((out, item, i) => {',
+    '    if (i === 0) return [...out, item];',
+    '    return out.concat(item);',
+    '  }, []);',
+    '  items.reduce<number[]>((out, item, i) => { { const i = 0; if (i === 0) return [...out, item]; } return out; }, []);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    copyingReducers(source).map(({ line }) => line),
+    [5, 6, 7, 10, 12],
+  );
+});
+
+test('only a terminating index guard limits later reducer copies to a single step', () => {
+  for (const method of ['reduce', 'reduceRight']) {
+    const source = `export function build(items: number[]) {
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) return out; return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (1 !== i) { return out; } return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) item += 1; return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) return [...out, item]; return out; }, []);
+      items.${method}<number[]>((out, item, i) => { i = 0; if (i !== 0) return out; return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) { if (item) return out; else throw Error(); } return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) { if (item) return out; } return [...out, item]; }, []);
+    }`;
+    assert.deepEqual(
+      copyingReducers(source).map(({ line }) => line),
+      [4, 5, 6, 8],
+      method,
+    );
+  }
+});
+
+test('reduceRight checks standard arrays and retains the one-step and non-growing controls', () => {
+  const source = [
+    'export function build(items: number[], custom: { reduceRight: Array<number>["reduceRight"] }) {',
+    '  items.reduceRight<number[]>((out, item) => [item, ...out], []);',
+    '  items.reduceRight<Record<number, number>>((out, item) => ({ ...out, [item]: item }), {});',
+    '  items.reduceRight<number[]>((out, item) => { out.push(item); return out; }, []);',
+    '  [1].reduceRight<number[]>((out, item) => [...out, item], []);',
+    '  items.reduceRight<number[]>((out, item, i) => i === 0 ? [...out, item] : out, []);',
+    '  custom.reduceRight<number[]>((out, item) => [...out, item], []);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    copyingReducers(source).map(({ line }) => line),
+    [2, 3],
+  );
+});
+
+test('finite value types do not bound repeated appends or keys derived from the index', () => {
+  const source = [
+    "type EventKind = 'read' | 'write';",
+    'export function replay(events: EventKind[], defaults: Record<EventKind, string[]>) {',
+    '  events.reduce<string[]>((out, event) => [...out, event], []);',
+    '  events.reduce<string[]>((out, event) => out.concat(event), []);',
+    '  events.reduce<Record<number, string>>((out, event, i) => ({ ...out, [i]: event }), {});',
+    '  events.reduce<string[]>((out, event) => [...out, ...defaults[event]], []);',
+    '  events.reduce<Record<string, boolean>>((out, event) => ({ ...out, [event]: true }), {});',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reducerContexts(source), [
+    [3, false],
+    [4, false],
+    [5, false],
+    [6, true],
+  ]);
+});
+
+test('a later nested-array copy stays visible even when a simpler UI branch returns first', () => {
+  const file = 'components/Groups.tsx';
+  const source = [
+    'type Entry = { label: string; rows?: string[] };',
+    'export function render(entries: Entry[]) {',
+    '  return entries.reduce<string[]>((out, entry) => {',
+    '    if (!entry.rows) return [...out, entry.label];',
+    '    return [...out, ...entry.rows];',
+    '  }, []);',
+    '}',
+  ].join('\n');
+  withProgram('export {};', { [file]: source }, (program) => {
+    const input = sourceFileOf(program, packagePath('test/performance/virtual-project', file));
+    const copies = analyzeFile(program, input).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
+    assert.deepEqual(
+      copies.map(({ line, contextualReason }) => [line, contextualReason]),
+      [[5, undefined]],
+    );
+  });
+});
+
 test('reducers over a small fixed set of own object properties do not report growing copies', () => {
   const findings = copyingReducers(`
     function options(port: number) {
@@ -62,6 +160,112 @@ function reducerContexts(source: string, files: FileMap = {}) {
     .filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator')
     .map(({ line, contextualReason }) => [line, Boolean(contextualReason)]);
 }
+
+test('slice windows cap reducer growth using actual index semantics, including negative zero', () => {
+  const inputs: [string, boolean][] = [
+    ['rows.slice(101, 109)', true],
+    ['rows.slice(101, 110)', false],
+    ['rows.slice(-8)', true],
+    ['rows.slice(-9)', false],
+    ['rows.slice(-14, -6)', true],
+    ['rows.slice(-14, -5)', false],
+    ['rows.slice(-0)', false],
+    ['rows.slice(0, -1)', false],
+    ['rows.slice(-5, stop).filter(Boolean)', true],
+    ['rows.slice(start, 5).map(item => item)', true],
+    ['rows.slice(start, stop)', false],
+    ['rows.slice(start, -2)', false],
+    ['rows.slice(offset, end)', true],
+    ['rows.slice(...args)', false],
+    ['other.slice(4, 6)', false],
+  ];
+  const source = [
+    'export function pick(rows: string[], start: number, stop: number, args: [number, number]) {',
+    '  const offset = 30, end = 33;',
+    '  const other = { slice(_a: number, _b: number) { return rows; } };',
+    ...inputs.map(([input]) => `  ${input}.reduce<string[]>((out, item) => [...out, item], []);`),
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    reducerContexts(source),
+    inputs.map(([, bounded], index) => [index + 4, bounded]),
+  );
+});
+
+test('slice bounds agree with JavaScript for windows measured from either end', () => {
+  const indices = [-20, -9, -8, -1, 0, 1, 8, 9, 20];
+  const windows = indices.flatMap((start) => [...indices, undefined].map((end) => ({ start, end })));
+  const source = [
+    'export function build(rows: string[]) {',
+    ...windows.map(
+      ({ start, end }) =>
+        `  rows.slice(${start}${end === undefined ? '' : ', ' + end}).reduce<string[]>((out, row) => [...out, row], []);`,
+    ),
+    '}',
+  ].join('\n');
+  // Beyond twice the maximum absolute index all opposing windows have crossed
+  // and every unbounded prefix in this sample has grown beyond eight items.
+  const lengths = Array.from({ length: 50 }, (_, size) => Array(size));
+  assert.deepEqual(
+    reducerContexts(source),
+    windows.map(({ start, end }, index) => [index + 2, lengths.every((list) => list.slice(start, end).length <= 8)]),
+  );
+});
+
+test('a mutable alias or an object spread prevents a small literal from proving a reducer bound', () => {
+  const source = [
+    'export function build(data: Record<string, string>, rows: string[]) {',
+    '  const items: string[] = [];',
+    '  const alias = items;',
+    '  alias.push(...rows);',
+    '  items.reduce<string[]>((out, item) => [...out, item], []);',
+    '  const table = { ...data, fixed: "x" };',
+    '  Object.keys(table).reduce<string[]>((out, key) => [...out, key], []);',
+    '  const mutable: Record<string, string> = { fixed: "x" };',
+    '  const other = mutable;',
+    '  Object.assign(other, data);',
+    '  Object.values(mutable).reduce<string[]>((out, value) => [...out, value], []);',
+    '  const fixed = { fixed: "x" };',
+    '  Object.keys(fixed).reduce<string[]>((out, key) => [...out, key], []);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reducerContexts(source), [
+    [5, false],
+    [7, false],
+    [11, false],
+    [13, true],
+  ]);
+});
+
+test('an enum merged with a namespace can expose more entries than its enum members', () => {
+  const source = `enum Channel { A, B }
+    enum Extended { A, B }
+    namespace Extended { export const a=1, b=2, c=3, d=4, e=5, f=6, g=7, h=8, i=9, j=10, k=11, l=12, m=13; }
+    export function list() {
+      Object.entries(Channel).reduce<string[]>((out, [name]) => [...out, name], []);
+      Object.entries(Extended).reduce<string[]>((out, [name]) => [...out, name], []);
+    }`;
+  assert.deepEqual(reducerContexts(source), [
+    [5, true],
+    [6, false],
+  ]);
+});
+
+test('a replacement enumeration method invalidates bounds for named object tables and enums', () => {
+  const source = [
+    'enum Channel { A, B }',
+    'function list(rows: string[]) {',
+    '  const options = { fixed: "x" };',
+    '  Object.keys = () => rows;',
+    '  Object.keys(options).reduce<string[]>((out, key) => [...out, key], []);',
+    '  Object.keys(Channel).reduce<string[]>((out, key) => [...out, key], []);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reducerContexts(source), [
+    [5, false],
+    [6, false],
+  ]);
+});
 
 test('reducers over a constant lookup table or a const-asserted short list are contextual', () => {
   const files = {
@@ -179,6 +383,74 @@ test('a reduce in a JSX component module is contextual, while the same reduce in
     );
   assert.deepEqual(contexts('Panel.tsx'), [true]);
   assert.deepEqual(contexts('panel.ts'), [false]);
+});
+
+test('copying earlier groups while flattening nested arrays remains visible in JSX and server modules', () => {
+  const source = [
+    'type Group = { rows: string[] } | { title: string };',
+    'export function flatten(groups: Group[]) {',
+    '  return groups.reduce<string[]>((all, group) => {',
+    "    if ('rows' in group) return [...all, ...group.rows];",
+    '    return [...all, group.title];',
+    '  }, []);',
+    '}',
+    'export function append(groups: Group[]) {',
+    '  return groups.reduce<string[]>((all, group) => {',
+    "    if ('rows' in group) for (const row of group.rows) all.push(row);",
+    '    else all.push(group.title);',
+    '    return all;',
+    '  }, []);',
+    '}',
+  ].join('\n');
+  for (const file of ['components/Panel.tsx', 'server.ts']) {
+    withProgram('export {};', { [file]: source }, (program) => {
+      const input = sourceFileOf(program, packagePath('test/performance/virtual-project', file));
+      const copies = analyzeFile(program, input).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
+      assert.deepEqual(
+        copies.map(({ line }) => line),
+        [4],
+        file,
+      );
+      assert.equal(copies[0].contextualReason, undefined, file);
+    });
+  }
+});
+
+test('UI reducers need nested arrays from the current item before overriding UI context', () => {
+  const source = [
+    'type Group = { rows: readonly string[] };',
+    'export function flatten(groups: Group[], fixed: [Group, Group], extra: string[]) {',
+    '  groups.reduce<string[]>((acc, item) => [...acc, ...extra], []);',
+    '  groups.reduce<Group[]>((acc, item) => [...acc, item], []);',
+    '  fixed.reduce<string[]>((acc, item) => [...acc, ...item.rows], []);',
+    '  [groups[0], groups[1], ...[]].reduce<string[]>((acc, item) => [...acc, ...item.rows], []);',
+    '  groups.reduce<string[]>((acc, item) => [...acc, ...item.rows], []);',
+    '}',
+    'export function flattenOther(items: { rows: [string, string] }[], loose: any[], lists: string[][]) {',
+    '  items.reduce<string[]>((acc, item) => [...acc, ...item.rows], []);',
+    '  loose.reduce<string[]>((acc, item) => [...acc, ...item.rows], []);',
+    '  lists.reduce<string[]>((acc, item) => [...acc, ...item], []);',
+    '  const [a, b, c, d, e, f, g, h, i] = lists;',
+    '  [a, b, c, d, e, f, g, h, i].reduce<string[]>((acc, item) => [...acc, ...item], []);',
+    '  lists.reduce<string[]>((acc, item) => { item = []; return [...acc, ...item]; }, []);',
+    '}',
+    'export function replace(groups: Group[]) {',
+    '  return groups.reduce<string[]>((acc, item) => { item = { rows: [] }; return [...acc, ...item.rows]; }, []);',
+    '}',
+  ].join('\n');
+  const file = 'components/List.tsx';
+  withProgram('export {};', { [file]: source }, (program) => {
+    const input = sourceFileOf(program, packagePath('test/performance/virtual-project', file));
+    const copies = analyzeFile(program, input).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
+    assert.deepEqual(
+      copies.map(({ line }) => line),
+      [3, 4, 5, 6, 7, 10, 11, 12, 14, 15, 18],
+    );
+    assert.deepEqual(
+      copies.filter(({ contextualReason }) => !contextualReason).map(({ line }) => line),
+      [7, 12],
+    );
+  });
 });
 
 test('a reduce whose object accumulator is typed with fixed named keys is contextual, while an indexed accumulator still reports', () => {
