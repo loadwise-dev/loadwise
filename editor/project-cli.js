@@ -3,7 +3,7 @@ import path from 'node:path';
 import semver from 'semver';
 
 // Prefer the project's checkers when they speak the report format used by this server.
-const compatibleVersions = '^0.6.0 || ^0.7.0 || ^0.8.0 || 0.9.0-rc.1 || ^0.9.0 || ^0.10.0';
+const compatibleVersions = '^0.6.0 || ^0.7.0 || ^0.8.0 || 0.9.0-rc.1 || ^0.9.0 || ^0.10.0 || ^0.11.0';
 
 async function checkerIn(directory, manifest) {
   const cli = manifest?.bin?.loadwise;

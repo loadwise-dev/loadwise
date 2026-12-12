@@ -66,7 +66,7 @@ _The four screenshots come from [the 0.10.2 development tree](https://github.com
 
 ### Example
 
-This file passes `tsc` and ESLint. Each `pool.query()` can run on a different connection, so `BEGIN`, `UPDATE` and `COMMIT` may not share one transaction:
+Use a TypeScript project with a `tsconfig.json` that includes `transfer.ts`, plus `pg` and `@types/pg`. The example typechecks, but each `pool.query()` can run on a different connection. The two updates may run outside the transaction.
 
 ```ts
 // transfer.ts
@@ -93,14 +93,14 @@ Checkers: rel
   transfer.ts:5:14 #245ca194d514
 ```
 
-Both findings point to the same review-marked fix. Preview the edit for the first finding, read the diff, then apply it:
+Both findings point to the same review-marked fix. Use the first ID in your report to preview the edit. After reviewing the diff, apply it.
 
 ```sh
 npx loadwise fix --only rel --id 245ca194d514 --dry-run
 npx loadwise fix --only rel --id 245ca194d514
 ```
 
-A full `npx loadwise check` then reports zero findings. Loadwise skips accessibility on projects without frontend sources.
+In this example, rerunning `npx loadwise check --only rel` clears both findings. Loadwise skips accessibility on projects without frontend sources.
 
 ### Try it on a bundled example
 
@@ -117,7 +117,7 @@ The example reports three findings. To apply one generated edit, run `npx loadwi
 
 An AI reviewer reads the diff and whatever context fits in its window. An expensive pattern often spans files: the loop is in the changed file, and the query is in a helper it imports. Loadwise loads the whole project with the TypeScript compiler and follows calls between files, so it reports the loop even when the diff never shows the query. Each finding identifies a rule and location. Some also include a proposed edit. A reviewer still needs to check assumptions against callers and tests.
 
-In a project with `pg` and `@types/pg` installed, these two files each look fine on their own.
+Include both files in the same `tsconfig.json` and install `pg` and `@types/pg`.
 
 `orders.ts`:
 
@@ -159,7 +159,7 @@ report.ts:6:43 [service-query-in-loop #683b1ea79177] high
 ...
 ```
 
-This finding has no generated edit, because the batch query is a design choice. This loop only reads, so only the batch read applies. Replace the helper with one query, and map the rows back by id so the report keeps the input order, repeated ids and `undefined` for a missing order:
+This finding has no generated edit because batching changes when a query runs. The example assumes unique order IDs in the database and stable data during the report. Replace the helper with one query, and map the rows back by id so the report keeps the input order, repeated ids and `undefined` for a missing order:
 
 ```ts
 export async function loadOrders(pool: Pool, ids: string[]) {
@@ -215,7 +215,7 @@ Setup installs the extension or prepares a language client for VS Code, VSCodium
 
 ## AI coding agents
 
-Ask your agent to "Run Loadwise". When it runs a check or fix, the CLI gives a recognized agent a review workflow on stderr, and the agent asks before it edits.
+Ask your agent to "Run Loadwise". A check stays read-only. The CLI gives recognized agents review instructions on stderr. By default, agents ask before fixing issues discovered during other work. An explicit fix request authorizes edits in scope. Use `npx loadwise agent init --mode auto` to let agents fix related issues as they work.
 
 ```sh
 npm install --save-dev loadwise
@@ -256,7 +256,7 @@ jobs:
           fail-on: contract
 ```
 
-Set `strict-coverage: true` to fail with exit code 2 and withhold SARIF when a selected checker has no report. A checker explicitly marked `not-applicable` counts as covered. The `coverage` output reports `complete` or `incomplete`.
+Set `strict-coverage: true` to fail with exit code 2 and withhold SARIF when a selected checker lacks a valid report. A checker explicitly marked `not-applicable` counts as covered. The `coverage` output reports `complete` or `incomplete`.
 
 Inputs are `checkers`, `path`, `strict-coverage`, `changed-only`, `base-sha`, `fail-on`, `upload-sarif`, `annotations`, `config`, `baseline`, `workspaces`, `skip`, `min-impact`, `ignore`, `include-contextual` and `online`. Defaults and details are in the [GitHub Action guide](https://loadwise.mintlify.app/github-action). Outside GitHub, `check --format` also writes `sarif`, `gitlab`, `junit`, `checkstyle`, `markdown` and `html` reports.
 

@@ -16,6 +16,8 @@ A blank `aria-label`, `title` or `aria-labelledby` does not count as a label. In
 
 ## How to review or fix
 
+In a complete static HTML page, a hidden ancestor or an ancestor with an effective inline `display: none` can take a control out of reach. An ancestor with only `aria-hidden="true"` can still leave a control in the Tab order. Check its label and keyboard focus together.
+
 Review how the control is named: a wrapping `<label>`, a `<label for>` matching its id, or aria-label. A placeholder is not a label.
 
 ## Configuration

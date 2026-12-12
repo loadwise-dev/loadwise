@@ -12,6 +12,14 @@ Use `npm --silent run bench:profile -- --files 12` for JSON suitable for redirec
 - V8 samples CPU stacks every 250 microseconds and heap allocations at a 16 KiB interval. The report attributes samples to the outermost `check*` function under `lib/reliability`, including its callees. One function can implement several rules. `cpuUs` estimates sampled time. `retainedBytes` estimates sampled allocations still present at profile capture. Short calls can receive no samples. Profiling adds overhead, so use the ordinary timing benchmarks for throughput.
 - `LOADWISE_MAINT_WORKERS` sets a positive upper bound for maintainability workers. The default parallel path starts at 600 JavaScript or TypeScript sources and uses up to eight workers, subject to available CPUs. The small fixture exercises the sequential path. `NODE_OPTIONS=--max-old-space-size=4096` limits V8 old space per process. Total resident memory can exceed that setting.
 
+## Checking cache reuse and compiler agreement
+
+After `npm run build`, run `npm run bench:incremental` to compare six edits in a temporary Git project. The edits add a finding, introduce a dependency cycle, delete and rename files, change TypeScript coverage and disable a rule. Each edit must invalidate both the shared source scan and the maintainability scan. An unchanged repeat must hit both caches. Both runs must match the clean scan's JSON output and exit status.
+
+The benchmark also compares `check --uncommitted` with the clean scan's findings on changed lines. It lists findings excluded because a rule was skipped or only partly covered. Read that column alongside the timings. Pass `-- --keep` to inspect the fixture afterward.
+
+With the optional native compiler installed, run `npm run bench:parity:fixtures` for the small CI comparison or `npm run bench:parity -- --require-scanned-files <projectDir>` for your project. The harness compares performance, reliability and security on each project and adds accessibility when it detects frontend sources. It checks file counts, skipped paths, exit status, duplicate findings, locations, contextual status, fix eligibility, selection keys and ordered edits. The flag requires each selected checker to scan at least one file with each engine.
+
 ## Multi-file fix verification
 
 Build the checkout with `npm run build`, then run `node bench/fix-verification.mjs`. To compare revisions, build a second checkout with the same dependency versions and pass `--baseline <second-checkout>/dist/lib/shared/fix.js`. Each scenario runs in a fresh process against 32 background modules. The clean and formatted batches edit eight files. The third scenario introduces a diagnostic in an earlier staged file and requires the verifier to isolate the responsible fix.
@@ -29,9 +37,9 @@ The table records a single Windows x64 run using Node 26.13.1 and TypeScript 6.0
 
 Reusing the before-program across sibling trials saved two config reads and two program builds in the earlier-file split. The comparison checks every accepted ID, refusal reason, and resulting file text, including the required TS2322 diagnostic. The timing and memory values are observations from this machine.
 
-## Unreleased (after 0.10.4)
+## Version 0.11.0 development measurements
 
-Re-measured locally on Windows x64 with Node 26.15.0, TypeScript 6.0.3 and the TypeScript 7.1.0-beta native compiler, with `LOADWISE_AGENT=0`. The OS file cache was warm and other work was running on the machine, so treat small differences as noise.
+These figures come from [the large-project optimization work](https://github.com/loadwise-dev/loadwise/pull/1487) during 0.11.0 development. They were recorded on Windows x64 with Node 26.15.0, TypeScript 6.0.3 and the TypeScript 7.1.0-beta native compiler, with `LOADWISE_AGENT=0`. The OS file cache was warm and other work was running on the machine, so treat small differences as noise.
 
 | Benchmark                                           | Runs                         | Median result                                                                       |
 | --------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------- |

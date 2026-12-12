@@ -3,7 +3,7 @@ title: "Configuration"
 description: "The loadwise.config.json file, rule levels, overrides and impact levels."
 ---
 
-One optional file, `loadwise.config.json`, sets the defaults for every checker. `loadwise check` looks for it in the checked directory and each checker command (`loadwise perf`, `rel`, `maint`, `sec` or `a11y`) in the project folder; `--config <file>` on `check` (`--loadwise-config <file>` on the checker commands) names another one. Add `$schema` for editor completion and validation.
+`loadwise check` and `loadwise fix` use `loadwise.config.json` in the selected project directory. Use `--config <file>` on both commands to choose another file. Direct checker commands (`perf`, `rel`, `maint`, `sec` and `a11y`) use `--loadwise-config <file>` for the same shared configuration. The separate `maint --config <file>` option selects a maintainability policy. Add `$schema` for editor completion and validation.
 
 Select a `.jsonc` file explicitly, here or as a `--policy` or `maint --config` policy file, to use `//` line comments or `/* … */` block comments. Keep the rest of the file in strict JSON syntax. Syntax errors identify the file and include the line and column when available.
 
@@ -28,13 +28,13 @@ Select a `.jsonc` file explicitly, here or as a `--policy` or `maint --config` p
 }
 ```
 
-- `checkers` is the default selection for `loadwise check`; `--only` and `--skip` override it.
+- `checkers` sets the default checker selection for `check` and `fix`. Use `--only` to select specific checkers on either command. On `check`, `--skip` starts from all five checkers and excludes the ones you name. To repeat that scope on `fix`, pass the remaining checker names to `--only`.
 - `ignore` excludes paths from scanning, reporting and project-wide checks such as duplicate detection. Globs are relative to the config file. `*` matches within a folder, `**` any depth, `?` one character and `{a,b}` alternatives. A folder pattern also covers its descendants. The last matching entry wins, so `["generated", { "include": "generated/reviewed" }]` keeps the reviewed subtree. A leading `!` in a string pattern matches a literal `!`. Git and built-in exclusions still apply.
 - `rules` sets each rule to `"off"` (its findings are dropped), `"warn"` (reported, but never changes the exit code) or `"error"` (reported findings always count, even under `--fail-on contract`). A hidden contextual finding is not reported, so it never counts. The object form `{ "level": "warn", "options": { ... } }` sets thresholds for rules that take them, such as `maxDepth` or `maxComplexity`; the [config schema](https://github.com/loadwise-dev/loadwise/blob/main/schema/loadwise.config.schema.json) lists each rule's options, and an unknown option exits with code 2.
 - `overrides` apply `rules` to the files matching `files`; a later override wins over an earlier one and over `rules`.
 - Standalone `perf polyglot`, `rel polyglot`, and `sec polyglot` accept their reported rule IDs in `rules` and `overrides`.
 - For JavaScript and TypeScript maintainability checks, `maxDepth`, `maxComplexity`, `maxParams`, `large-module.maxLines`, and `large-class.maxMethods` / `maxLines` are inclusive maxima. A value above the configured maximum triggers the rule. Module and class line limits count lines containing code. Matching file overrides take precedence over top-level rule options, then the legacy `maintainability.limits` settings and built-in defaults apply. With no new options, deep control flow starts at four nested levels, high branch complexity at a weighted score of 15, and class length in lines is unrestricted.
-- `performance` holds the query policy (see [Project-defined access policy](/checkers/performance#project-defined-access-policy)), and `maintainability` holds the maintainability policy (see [Project rules](/checkers/maintainability#project-rules)). `--policy file.json` and `--config file.json` name a policy file for one run and beat the config sections.
+- `performance` holds the query policy (see [Project-defined access policy](/checkers/performance#project-defined-access-policy)), and `maintainability` holds the maintainability policy (see [Project rules](/checkers/maintainability#project-rules)). `perf --policy file.json` and `maint --config file.json` override their respective policy sections for one run.
 - `--ignore <rule-id>` (repeatable, on `check` and every checker) adds a rule to `"off"` for one run and beats the config.
 - `--workspace <name|path>` (repeatable) limits every checker to some workspace packages.
 

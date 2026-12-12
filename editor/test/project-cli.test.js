@@ -40,7 +40,7 @@ test('selects the nearest compatible project installation, including hoisted dep
     `Release ${releaseVersion} was rejected as a project CLI. Verify its report compatibility before adjusting the supported range.`,
   );
 
-  for (const version of ['0.9.0-rc.1', '0.9.0']) {
+  for (const version of ['0.9.0-rc.1', '0.9.0', '0.10.5', '0.11.0']) {
     const compatible = await installFixture(nested, { version });
     assert.equal(await projectCli(nested), compatible, version);
   }
@@ -49,7 +49,8 @@ test('selects the nearest compatible project installation, including hoisted dep
     { version: '0.5.1' },
     { version: '0.9.0-beta.1' },
     { version: '0.9.1-rc.1' },
-    { version: '0.11.0' },
+    { version: '0.11.0-rc.1' },
+    { version: '0.12.0' },
     { engines: { node: '>999' } },
     { bin: { loadwise: 'missing.js' } },
   ]) {

@@ -4,15 +4,15 @@ Keep the standalone ARM64 VSIX job. In four comparable successful main runs, it 
 
 ## Current layout
 
-[`check.yml`](../.github/workflows/check.yml) runs macOS only on the full-matrix path: on every push to main, and on a pull request only when it carries the `full-ci` label. Hosted macOS runners start one or two jobs at a time, so other pull requests leave them to main.
+[`check.yml`](../.github/workflows/check.yml) normally runs macOS tests on code pushes to main and on pull requests with the `full-ci` label. Documentation-only pushes and merge groups skip macOS. If the workflow cannot read a pull request's labels, it takes the `full-ci` path.
 
-- **Tests.** The `macos` job runs `tests (macos-latest, node 24, shard N/2)` on two Apple Silicon runners. Each shard runs its half of the regular suite and then its half of the native-engine performance and reliability tests from the same checkout and build. It depends only on the `scope` job, not on lint.
-- **VSIX.** [`editor-package.yml`](../.github/workflows/editor-package.yml) builds `darwin-x64` on `macos-15-intel` when macOS runs, and `darwin-arm64` on a separate `macos-latest` runner only when the full matrix also runs. The other arm64 targets follow the same full-matrix rule.
-- **Gate.** `CI passed` treats the macOS jobs as skipped when the scope turns them off.
+- **Tests.** Two `macos-latest` runners use Node 24 and download the shared build. On main, they split the platform-sensitive JavaScript and native suites. On a `full-ci` pull request, one runner takes JavaScript shards 1 and 3 of 4 and the other takes 2 and 4. Each also runs half of the native suite.
+- **VSIX.** When the scope selects extension packaging, [`editor-package.yml`](../.github/workflows/editor-package.yml) reuses the same compiler output and tests each target's native packages separately. The macOS targets are `darwin-x64` on `macos-15-intel` and, when the full matrix is enabled, `darwin-arm64` on its own `macos-latest` runner.
+- **Scheduling.** The Mac test jobs wait for scope, build and the editor packaging stage. Skipped packaging does not block tests. The `CI passed` gate checks the expected result of each job against the scope.
 
 ## December 2, 2026 measurement
 
-These numbers were taken at commit [`05fb49d`](https://github.com/loadwise-dev/loadwise/blob/05fb49d4bbf0ca0a6c337ab09bca0a2a27c22210/.github/workflows/check.yml), before scope selection moved out of the lint job (#1125) and before arm64 VSIX targets were limited to the full matrix (#1128). The two Mac test shards and the separate ARM64 VSIX runner match the current layout, but the dependency on lint no longer applies. [Editor package workflow at that commit](https://github.com/loadwise-dev/loadwise/blob/05fb49d4bbf0ca0a6c337ab09bca0a2a27c22210/.github/workflows/editor-package.yml) · [Investigation #189](https://github.com/loadwise-dev/loadwise/issues/189)
+These numbers were taken at commit [`05fb49d`](https://github.com/loadwise-dev/loadwise/blob/05fb49d4bbf0ca0a6c337ab09bca0a2a27c22210/.github/workflows/check.yml), before scope selection moved out of the lint job (#1125) and before arm64 VSIX targets were limited to the full matrix (#1128). The current workflow still separates Mac tests and ARM64 packaging, but the dependencies, shared build and test selection have changed since this measurement. [Editor package workflow at that commit](https://github.com/loadwise-dev/loadwise/blob/05fb49d4bbf0ca0a6c337ab09bca0a2a27c22210/.github/workflows/editor-package.yml) · [Investigation #189](https://github.com/loadwise-dev/loadwise/issues/189)
 
 | Successful main run                                                              | Dispatch to `CI passed` | Longest ARM wait | Last job before gate | Replay change on shard 1 / shard 2 |
 | -------------------------------------------------------------------------------- | ----------------------: | ---------------: | -------------------- | ---------------------------------: |

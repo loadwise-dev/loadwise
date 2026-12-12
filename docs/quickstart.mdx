@@ -16,7 +16,7 @@ The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved 
 
 For a smaller installation, `npm install --save-dev --omit=optional loadwise` keeps JavaScript and TypeScript checks but omits the native compiler and ast-grep polyglot checks. See [optional dependencies](/checkers/performance#optional-dependencies).
 
-By default `loadwise check` runs all five checkers; see the [corpus rule scorecard](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/scorecard.md) for measured precision and recall across real-world open-source backends.
+By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [corpus rule scorecard](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/scorecard.md) for measured precision and recall across real-world open-source backends.
 
 Use `npx loadwise explain <rule-id>` to understand a finding and `npx loadwise fix` to preview automatic edits. To focus on local changes, pass `--uncommitted` to both `check` and `fix`.
 
@@ -24,7 +24,7 @@ When you are ready to edit, `npx loadwise fix --apply` writes automatic fixes an
 
 ```diff
 - const names = visible.map((order) => customers.find((c) => c.id === order.customerId)?.name ?? 'Unknown');
-+ const customersById = new Map(customers.map((c) => [c.id, c] as const).reverse());
++ const customersById = new Map(customers.map((c) => [c.id, c] as const).filter(([key]) => !Number.isNaN(key)).reverse());
 + const names = visible.map((order) => customersById.get(order.customerId)?.name ?? 'Unknown');
 ```
 

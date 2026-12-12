@@ -28,8 +28,8 @@ Workflows that still use `IbrahimHafez1/loadwise@v0` keep working, because GitHu
 
 | Input                | Default         | Meaning                                                                                                                       |
 | -------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `checkers`           | all             | Passed to `--only`, for example `perf,rel,a11y`.                                                                              |
-| `path`               | `.`             | Directory to check.                                                                                                           |
+| `checkers`           | Config or all   | Passed to `--only`, for example `perf,rel,a11y`. Overrides the configured checker list.                                       |
+| `path`               | `.`             | Directory to check, relative to the workspace.                                                                                |
 | `changed-only`       | `false`         | Compare changed lines against the event base or `base-sha`.                                                                   |
 | `base-sha`           | Event base      | Full commit SHA to use for a changed-only run.                                                                                |
 | `fail-on`            | checker default | Passed to `--fail-on` (`contract` or `all`).                                                                                  |
@@ -38,7 +38,7 @@ Workflows that still use `IbrahimHafez1/loadwise@v0` keep working, because GitHu
 | `config`             | —               | Loadwise config file relative to `path`.                                                                                      |
 | `baseline`           | —               | Existing baseline file relative to `path`.                                                                                    |
 | `workspaces`         | all             | Workspace names or paths, one per line.                                                                                       |
-| `skip`               | —               | Comma-separated checkers to skip.                                                                                             |
+| `skip`               | —               | Exclude these comma-separated checkers from the full set. Overrides the configured list. Use either `checkers` or `skip`.     |
 | `min-impact`         | checker default | Passed to `--min-impact`.                                                                                                     |
 | `ignore`             | —               | Rule IDs to ignore, one per line.                                                                                             |
 | `include-contextual` | `false`         | Include findings that need additional context.                                                                                |

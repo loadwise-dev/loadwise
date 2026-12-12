@@ -1,7 +1,7 @@
 ---
 id: vue-watch-missing-cleanup
 title: vue-watch-missing-cleanup
-description: "onMounted registers a global listener, timer or observer with no unmount cleanup."
+description: "A Vue mount hook starts a resource without an apparent matching cleanup."
 checker: performance
 group: "Source checks"
 impact: medium
@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-onMounted registers a global listener, timer or observer with no unmount cleanup.
+A Vue `onMounted` or `mounted` hook starts a resource and the checker cannot find a matching release. For example, clearing another timer leaves the original interval running.
 
 An empty unmount callback leaves the resource running. Register the resource release with `onUnmounted()`, `onBeforeUnmount()`, or `onScopeDispose()`.
 

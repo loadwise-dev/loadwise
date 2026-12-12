@@ -3,7 +3,7 @@
   "displayName": "Loadwise",
   "description": "See Loadwise findings, explanations, and quick fixes as you edit.",
   "publisher": "loadwise",
-  "version": "0.10.4",
+  "version": "0.11.0",
   "icon": "icon.png",
   "license": "Apache-2.0",
   "repository": {
@@ -84,7 +84,7 @@
             "hint"
           ],
           "scope": "resource",
-          "description": "Severity of Loadwise diagnostics."
+          "description": "Use each rule's severity or display every finding in this folder at the selected level."
         },
         "loadwise.codeLens": {
           "type": "boolean",
@@ -96,19 +96,19 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "Apply a single available Loadwise autofix with Tab on the flagged line."
+          "description": "Use Tab on a flagged line to apply its single available fix or open the review prompt."
         },
         "loadwise.inlineRecommendations": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "Show short Loadwise recommendations beside flagged source lines."
+          "description": "Show Loadwise recommendations as inlay hints beside flagged lines."
         },
         "loadwise.useProjectCheckers": {
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "description": "Use the checker selection from this folder's loadwise.config.json."
+          "description": "Use the checker selection from this folder's loadwise.config.json, including inherited settings. Leave off to run all applicable editor checks."
         }
       }
     }

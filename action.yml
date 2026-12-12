@@ -8,13 +8,13 @@ branding:
 
 inputs:
   checkers:
-    description: Comma-separated checkers passed to --only (perf, rel, maint, sec, a11y). Empty runs all of them.
+    description: Comma-separated checkers passed to --only (perf, rel, maint, sec, a11y). Omit both checkers and skip to use the configured selection or all checkers by default.
     default: ''
   path:
     description: Directory to check, relative to the workspace.
     default: '.'
   changed-only:
-    description: Set to true to check only lines changed since the event's base commit.
+    description: Set to true to check lines changed since the event base or base-sha. If the comparison is unavailable, run a full source scan.
     default: 'false'
   base-sha:
     description: Optional full commit SHA overriding the event base for changed-only runs.
@@ -41,7 +41,7 @@ inputs:
     description: Workspace names or paths, one per line.
     default: ''
   skip:
-    description: Comma-separated checkers to skip.
+    description: Comma-separated checkers to exclude from the full set. Overrides the configured selection and cannot be combined with checkers.
     default: ''
   min-impact:
     description: Minimum impact passed to --min-impact.

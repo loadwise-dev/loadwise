@@ -117,7 +117,7 @@ Without the optional packages, JavaScript and TypeScript source checks still run
 - [`rebuild-lookup-in-loop`](/rules/performance/rebuild-lookup-in-loop) (high): A Set or Map is rebuilt from the same data on every loop iteration.
 - [`redis-command-in-loop`](/rules/performance/redis-command-in-loop) (high): A per-key Redis command runs once per loop iteration.
 - [`redis-keys-command`](/rules/performance/redis-keys-command) (high): A Redis KEYS call blocks the server while it scans the keyspace.
-- [`reduce-copy-accumulator`](/rules/performance/reduce-copy-accumulator) (medium): A reduce callback copies its growing accumulator on every step.
+- [`reduce-copy-accumulator`](/rules/performance/reduce-copy-accumulator) (medium): A reduce or reduceRight callback can repeatedly copy a growing accumulator.
 - [`sequelize-missing-raw`](/rules/performance/sequelize-missing-raw) (medium): A Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.
 - [`sequential-http-in-loop`](/rules/performance/sequential-http-in-loop) (high): Independent HTTP requests are awaited one at a time inside a loop.
 - [`serial-awaits-in-literal`](/rules/performance/serial-awaits-in-literal) (medium): An array or object literal awaits two or more independent values one after another.
@@ -135,7 +135,7 @@ Without the optional packages, JavaScript and TypeScript source checks still run
 - [`vue-index-as-key`](/rules/performance/vue-index-as-key) (low): A v-for is keyed by its index, so form input, bound values and transitions stay with the position when items move.
 - [`vue-v-for-missing-key`](/rules/performance/vue-v-for-missing-key) (low): A list rendered with h() or v-for has no key, so Vue cannot reliably reuse matching nodes.
 - [`vue-v-if-with-v-for`](/rules/performance/vue-v-if-with-v-for) (low): A v-if on the same element as v-for filters by the loop variable, re-checking every item each render instead of using a computed list.
-- [`vue-watch-missing-cleanup`](/rules/performance/vue-watch-missing-cleanup) (medium): onMounted registers a global listener, timer or observer with no unmount cleanup.
+- [`vue-watch-missing-cleanup`](/rules/performance/vue-watch-missing-cleanup) (medium): A Vue mount hook starts a resource without an apparent matching cleanup.
 - [`whole-payload-in-memory`](/rules/performance/whole-payload-in-memory) (medium): An operation loads an entire file, stream, or response into memory.
 
 {/* loadwise:rules:end */}

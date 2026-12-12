@@ -1,7 +1,7 @@
 ---
 id: async-callback-unhandled-rejection
 title: async-callback-unhandled-rejection
-description: "An async callback given to an event emitter, timer or scheduler has no error handling, so a rejection is unhandled."
+description: "An async callback given to an event emitter, timer or scheduler may leave a rejection unhandled."
 checker: reliability
 group: "Source rules"
 impact: high
@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-An async callback given to `.on`/`.once`, a timer, `process.nextTick` or `cron.schedule` awaits outside a try/catch; nothing handles its promise, so a rejection crashes Node 15+.
+An async callback given to `.on`/`.once`, a timer, `process.nextTick` or `cron.schedule` can reject without a handler. The caller may ignore the returned promise. An unhandled rejection can terminate the process, depending on Node's settings and the application's error handlers.
 
 The check accounts for same-file async helpers that handle failure and return a primitive fallback. An untyped return covered only by a declared primitive result is reported as contextual. The rule also follows const callbacks and private function-valued fields on `this`. When a helper catches a promise rejection or handles a failed await by reporting it and returning a fallback, use `--include-contextual` to review possible failures in argument evaluation or recovery. Those contextual findings do not offer a wrapping edit. A rethrow, a returned promise that can reject, or a separate unguarded await still needs attention.
 

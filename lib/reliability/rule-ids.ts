@@ -296,7 +296,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'assignment-in-condition': 'A condition assigns with = where a comparison was probably meant.',
   'async-array-predicate': 'A native synchronous array predicate definitely returns a promise.',
   'async-callback-unhandled-rejection':
-    'An async callback given to an event emitter, timer or scheduler has no error handling, so a rejection is unhandled.',
+    'An async callback given to an event emitter, timer or scheduler may leave a rejection unhandled.',
   'async-promise-executor': 'The built-in Promise constructor is given an async executor.',
   'async-route-unhandled-rejection':
     'An Express 4 async route handler has no error handling, so a rejection never reaches the error middleware.',
@@ -328,7 +328,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
     'A FileHandle from fs/promises open() is not closed on every path, leaking a file descriptor.',
   'find-then-create-race':
     'A lookup by key is followed by an insert with that key, with no unique constraint to stop duplicates.',
-  'floating-promise': 'A promise-returning call is neither awaited, returned nor handled, so its failure goes unseen.',
+  'floating-promise': 'A caller may ignore an asynchronous failure or continue before the work finishes.',
   'go-defer-before-error-check':
     'A Go defer closes a resource before its error is checked, so a failed open dereferences nil.',
   'go-error-discarded': 'A Go error result is assigned to the blank identifier and never checked.',
