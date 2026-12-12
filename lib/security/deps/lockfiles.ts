@@ -345,15 +345,13 @@ function populateFlowMap(node: YamlNode, rawValue: string, indent: number, line:
 function parseYamlMaps(text: string): YamlNode {
   const rootNode: YamlNode = { children: new Map(), indent: -1, line: 0, value: undefined };
   const stack = [rootNode];
-  const keyPattern = /^(?:'((?:[^']|'')*)'\s*|"((?:[^"\\]|\\.)*)"\s*|(.+?)):(?:\s(.*))?$/;
+  const keyPattern = /^(?:'((?:[^']|'')*)'\s*|"((?:[^"\\]|\\.)*)"\s*|(.*?)):(?:\s(.*))?$/;
   text.split(/\r?\n/).forEach((lineText, index) => {
     const trimmed = lineText.trimStart();
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('- ') || !lineText.includes(':')) return;
-    // An indented empty key still owns its children. Keep one space as the key in that case.
-    const match =
-      keyPattern.exec(trimmed) ?? (trimmed !== lineText && trimmed.startsWith(':') && keyPattern.exec(' ' + trimmed));
+    const match = keyPattern.exec(trimmed);
     if (!match) return;
-    const indent = lineText.length - match[0].length;
+    const indent = lineText.length - trimmed.length;
     const key = (match[1]?.replaceAll("''", "'") ?? match[2] ?? match[3]).trim();
     const rawValue = match[4]?.trimStart().split(/\s#/, 1)[0].trimEnd();
     while ((stack.at(-1)?.indent ?? -1) >= indent) stack.pop();

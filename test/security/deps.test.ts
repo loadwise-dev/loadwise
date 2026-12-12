@@ -750,6 +750,25 @@ test('pnpm-lock.yaml v9 and v6 give packages, direct flags and dev-only reachabi
   assert.deepEqual([v6['alpha@1.0.0'].dev, v6['beta@2.0.0'].dev], [false, true]);
 });
 
+test('pnpm empty YAML keys keep sibling packages and importers at the same indentation', (context) => {
+  const lock = [
+    "lockfileVersion: '9.0'",
+    'importers:',
+    '  :',
+    '    dependencies: {}',
+    '  .:',
+    '    dependencies:',
+    '      alpha: 1.0.0',
+    'packages:',
+    '  :',
+    '    nested@1.0.0: {}',
+    '  alpha@1.0.0: {}',
+  ].join('\n');
+  const packages = packagesOf(project(context, { 'pnpm-lock.yaml': lock }));
+  assert.deepEqual(Object.keys(packages), ['alpha@1.0.0']);
+  assert.equal(packages['alpha@1.0.0'].direct, true);
+});
+
 test('pnpm peer variants retain one importer declaration per manifest key', (context) => {
   const lock = pnpmV9Lock.replace(
     '  alpha@1.0.0:\n    resolution:',

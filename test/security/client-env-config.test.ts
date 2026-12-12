@@ -112,8 +112,9 @@ test('client-env-secret-exposed: shorthand keys, export lists and acronym keys',
   assert.deepEqual(exposedKeys(context, angular, environment, listed), ['apiSecret']);
   const typeOnly = "const environment = { apiSecret: 'x' };\nexport type { environment };";
   assert.deepEqual(exposedKeys(context, angular, environment, typeOnly), []);
-  const acronym = "export const environment = { auth: { clientIDSecret: 'x', clientID: 'y' } };";
-  assert.deepEqual(exposedKeys(context, angular, environment, acronym), ['clientIDSecret']);
+  const acronym =
+    "export const environment = { auth: { clientIDSecret: 'x', clientID: 'y', APISecret: 'x', JWTSecret: 'y' } };";
+  assert.deepEqual(exposedKeys(context, angular, environment, acronym), ['clientIDSecret', 'APISecret', 'JWTSecret']);
   const nuxtShorthand =
     'const apiSecret = process.env.API_SECRET;\nexport default defineNuxtConfig({ runtimeConfig: { public: { apiSecret } } });';
   assert.deepEqual(exposedKeys(context, nuxt, 'nuxt.config.ts', nuxtShorthand), ['apiSecret']);

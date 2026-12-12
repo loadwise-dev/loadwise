@@ -405,6 +405,8 @@ test('jsx-javascript-url: only React 18 and older or Preact render javascript: U
     [{ dependencies: { react: '<19' } }, 1],
     [{ dependencies: { react: '>= 18.2 <20' } }, 1],
     [{ dependencies: { react: '18 - 19' } }, 1],
+    [{ dependencies: { react: '18.2.0   -  19.0.0' } }, 1],
+    [{ dependencies: { react: '19\t  - \t20' } }, 0],
     [{ dependencies: { react: '>=18.0.0 >=19.0.0' } }, 0],
     [{ dependencies: { react: '*' } }, 0],
     [{ dependencies: { react: 'latest' } }, 0],
