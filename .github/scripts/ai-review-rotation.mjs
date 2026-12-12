@@ -1,7 +1,6 @@
-// Gives each ready pull request one automatic AI review. Follow-up pushes after a completed review skip unless the
-// `ai-review` label is added. The reviewers' own auto reviews are off; this script asks one reviewer at a time (the
-// first one rotates with the PR number, and reviewers that failed on the previous commit go last) and asks the next only
-// when the previous one failed, hit a quota or posted nothing in time. See CONTRIBUTING.md, "Automatic AI review".
+// Review each new head of a ready pull request. The first reviewer rotates with the PR number.
+// Reviewers that failed on the previous commit go last. Ask the next reviewer only after a failure,
+// quota limit or timeout. See CONTRIBUTING.md, "Automatic AI review".
 //
 // To add a reviewer, append an entry to REVIEWERS. To switch one off, set `enabled: false`.
 import fs from 'node:fs';
@@ -11,7 +10,6 @@ import { createClient } from './ai-review-client.mjs';
 export { createClient };
 
 export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
-export const REREVIEW_LABEL = 'ai-review';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
 const TOTAL_BUDGET_MINUTES = 90;
@@ -260,10 +258,6 @@ export function statusLine(state, reviewers = REVIEWERS) {
   const commit = `commit ${String(state.sha).slice(0, SHORT_SHA_LENGTH)}`;
   if (state.status === 'duplicate')
     return `AI review: ${commit} was already handled; this duplicate run posted nothing.`;
-  if (state.status === 'already-reviewed') {
-    const reviewedCommit = String(state.reviewedSha).slice(0, SHORT_SHA_LENGTH);
-    return `AI review: PR already reviewed at ${reviewedCommit} by ${nameOf(state.reviewedBy)}; skipping follow-up ${commit} (add the '${REREVIEW_LABEL}' label or mention a reviewer to re-review).`;
-  }
   if (state.status === 'superseded') {
     return `AI review: ${commit} is no longer the PR head; the run for the newer commit reviews it. Nothing posted.`;
   }
@@ -396,18 +390,8 @@ export async function runRotation({
     delete attempt.triggerCommentId;
   }
 
-  async function storedReviewDismissed(stored) {
-    const reviewer = reviewerOf({ id: stored.reviewedBy });
-    if (!reviewer?.reviewCountsAsSuccess) return false;
-    const matching = (await client.listReviews(prNumber)).filter(
-      (review) =>
-        reviewer.botLogins.includes(review.user?.login) && (!review.commit_id || review.commit_id === stored.sha),
-    );
-    return matching.length > 0 && matching.every((review) => review.state === 'DISMISSED');
-  }
-
   async function rotate() {
-    const pull = await headPull();
+    await headPull();
     const comments = await client.listIssueComments(prNumber);
     const stateComment = comments.find(
       (comment) => comment.user?.login === GITHUB_ACTIONS_LOGIN && comment.body?.includes(MARKER_PREFIX),
@@ -423,14 +407,6 @@ export async function runRotation({
     if (stored?.sha === headSha && !staleRunning) {
       if (stored.status === 'running') return drive(stored, stateComment);
       if (!retry || stored.status === 'reviewed') return { status: 'duplicate', sha: headSha, handled: stored.status };
-    }
-    let clearRereviewLabel = false;
-    if (stored?.status === 'reviewed' && stored.sha !== headSha && !retry) {
-      const hasRereviewLabel = pull.labels?.some((label) => label.name === REREVIEW_LABEL);
-      if (!hasRereviewLabel && !(await storedReviewDismissed(stored))) {
-        return { status: 'already-reviewed', sha: headSha, reviewedSha: stored.sha, reviewedBy: stored.reviewedBy };
-      }
-      clearRereviewLabel = Boolean(hasRereviewLabel);
     }
     if (!retry) {
       // A newer push during the wait makes headPull throw, so that push's run asks the reviewer instead.
@@ -454,12 +430,11 @@ export async function runRotation({
         ...(staleRunning ? { evidenceSince: stored.evidenceSince ?? stored.startedAt } : {}),
       },
       stateComment,
-      clearRereviewLabel,
     );
   }
 
   // The PR keeps one state comment, edited in place for each new head commit.
-  async function drive(initialState, initialComment, clearRereviewLabel = false) {
+  async function drive(initialState, initialComment) {
     let state = initialState;
     let comment = initialComment;
     async function save() {
@@ -467,14 +442,6 @@ export async function runRotation({
       await headPull();
       if (comment) await client.updateComment(comment.id, body);
       else comment = await client.createComment(prNumber, body);
-    }
-    if (clearRereviewLabel) {
-      await save();
-      try {
-        await triggerClient.removeLabel(prNumber, REREVIEW_LABEL);
-      } catch (error) {
-        log(`Removing the ${REREVIEW_LABEL} label failed: ${error.message}`);
-      }
     }
     async function finish(status, reviewedBy) {
       state = { ...state, status, ...(reviewedBy ? { reviewedBy } : {}) };
