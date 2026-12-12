@@ -14,6 +14,7 @@ const sourceSuffixes =
   'js jsx ts tsx mjs mts cjs cts py go java cs rs rb php kt kts c h cc cpp cxx hpp hh hxx html htm vue svelte astro sql';
 const startupInputs = [
   ...sourceSuffixes.split(' ').map((suffix) => '*.' + suffix),
+  ...['html', 'htm'].flatMap((suffix) => ['jinja', 'jinja2', 'j2'].map((dialect) => '*.' + suffix + '.' + dialect)),
   'tsconfig*.json',
   'jsconfig*.json',
   'schema.prisma',

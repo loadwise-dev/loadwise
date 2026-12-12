@@ -310,10 +310,22 @@ test('Vue-only projects report previews through standalone and combined scans', 
     assert.equal(finding?.ruleId, 'vue-v-for-missing-key');
     assert.ok(finding.fix?.requiresReview);
   }
-  const editor = run(root, ['a11y', '-p', '.', '--json'], { LOADWISE_EDITOR_SCAN: '1' });
-  assert.equal(editor.status, 1, editor.stderr || editor.stdout);
-  const report: { findings: Finding[] } = JSON.parse(editor.stdout);
-  assert.ok(report.findings.find(({ ruleId }) => ruleId === 'vue-v-for-missing-key')?.fix?.requiresReview);
+  for (const [checker, shared] of [
+    ['perf', '0'],
+    ['a11y', '1'],
+  ]) {
+    const editor = run(root, [checker, '-p', '.', '--json'], {
+      LOADWISE_EDITOR_SCAN: '1',
+      LOADWISE_EDITOR_SHARED_MARKUP: shared,
+    });
+    assert.equal(editor.status, 1, editor.stderr || editor.stdout);
+    const report: { scannedFiles: number; findings: Finding[] } = JSON.parse(editor.stdout);
+    assert.equal(report.scannedFiles, 1);
+    assert.ok(report.findings.find(({ ruleId }) => ruleId === 'vue-v-for-missing-key')?.fix?.requiresReview);
+  }
+  const accessibility = run(root, ['a11y', '-p', '.', '--json'], { LOADWISE_EDITOR_SCAN: '1' });
+  assert.equal(accessibility.status, 0, accessibility.stderr || accessibility.stdout);
+  assert.deepEqual(JSON.parse(accessibility.stdout).findings, []);
 });
 
 test('Vue tracking reports honor review comments on the same or previous line', (context) => {
