@@ -535,6 +535,49 @@ test('async executors that arm a settling timer first are contextual', () => {
   );
 });
 
+test('a separate timeout narrows the warning only for a promise consumed by that race alone', () => {
+  const source = `declare function run(): Promise<void>;
+    async function fetchData(payload: { value: string }) {
+      const fallback = new Promise(resolve => { setTimeout(() => resolve(payload), 500); });
+      const target = new Promise(async resolve => { await run(); resolve(payload); });
+      return await Promise.race([target, fallback]);
+    }`;
+  const failures = (text: string) => scan(text).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+  for (const safe of [
+    source,
+    source.replace('resolve(payload)', 'resolve(false)').replace('[target, fallback]', '[fallback, target]'),
+    source.replace(
+      'resolve => { setTimeout(() => resolve(payload), 500); }',
+      '(_, fail) => setTimeout(() => fail(), 5)',
+    ),
+  ]) {
+    const found = failures(safe);
+    assert.equal(found.length, 1);
+    assert.match(found[0].contextualReason ?? '', /Promise\.race.*unhandled/);
+  }
+  for (const unsafe of [
+    source.replace('Promise.race', 'Promise.all'),
+    source.replace('const target', 'let target'),
+    source.replace('const fallback', 'let fallback'),
+    source.replace('setTimeout(()', 'if (payload) setTimeout(()'),
+    source.replace('() => resolve(payload)', 'function* () { resolve(payload); }'),
+    source.replace('resolve(payload)', 'resolve(run())'),
+    source.replace('{ value: string }', 'Promise<string>'),
+    source.replace('{ value: string }', 'unknown'),
+    source.replace('{ value: string }', 'any'),
+    source.replace('{ value: string }', '{ then?: Function }'),
+    source.replace('500', 'Number(payload.value)'),
+    source.replace('return await', 'await target; return await'),
+    source.replace('const fallback', 'const leaked = () => ({ target }); const fallback'),
+    source.replace('const fallback', 'const setTimeout = (...args: unknown[]) => 0; const fallback'),
+    source.replace('const fallback', 'Promise.race = () => new Promise(() => {}); const fallback'),
+  ]) {
+    const found = failures(unsafe);
+    assert.equal(found.length, 1, unsafe);
+    assert.equal(found[0].contextualReason, undefined, unsafe);
+  }
+});
+
 test('a fallback timer must register, settle, and survive failure before it makes a warning contextual', () => {
   const findings = scan(`
     declare function work(): Promise<void>;

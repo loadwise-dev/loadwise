@@ -91,6 +91,58 @@ test('async callbacks distinguish a local helper fallback from reachable rejecti
   );
 });
 
+test('callbacks account for a private static health check that returns a status after a guarded read', () => {
+  const source = `declare function count(): Promise<number>;
+    class Monitor {
+      private static readonly maximum = 10;
+      private static async check() {
+        let waiting: number;
+        try { waiting = await count(); }
+        catch (error) { return { message: 'unavailable', error }; }
+        if (waiting > this.maximum) { return { message: 'delayed', waiting }; }
+        return undefined;
+      }
+      static start() {
+        setInterval(async () => {
+          const problem = await this.check();
+          if (problem) console.warn(problem);
+        }, 1000);
+      }
+    }`;
+  const [guarded] = callbackFindings(source);
+  assert.match(reasonOf(guarded) ?? '', /handles the awaited rejection/);
+  for (const unsafe of [
+    source.replace('private static async', 'public static async'),
+    source.replace('private static async', 'private async').replace('static start', 'start'),
+    source.replace('static start() {', 'static start() { this.check = async () => { throw Error(); };'),
+    source.replace('let waiting: number;', 'let waiting = await count();'),
+    source.replace('return undefined;', 'return count();'),
+    source.replace('return undefined;', 'throw Error();'),
+    source.replace('return undefined;', 'await count();'),
+    source.replace('waiting > this.maximum', '(await count()) > this.maximum'),
+    source.replace('waiting > this.maximum', 'Boolean(waiting)'),
+    source.replace('readonly maximum = 10;', 'get maximum(): number { throw Error(); }'),
+    source
+      .replace('readonly maximum = 10;', 'set maximum(value: number) { throw Error(); }')
+      .replace('waiting > this.maximum', '(this.maximum = waiting)'),
+    source
+      .replace(
+        'readonly maximum = 10;',
+        'readonly maximum = 10; private static state: { value?: number } = Object.freeze({ value: 1 });',
+      )
+      .replace("message: 'delayed'", 'message: delete this.state.value'),
+    source.replace("message: 'delayed'", 'message: JSON.stringify(waiting)'),
+    source.replace("message: 'delayed'", 'message: new URL("bad")'),
+    source.replace("return { message: 'unavailable', error };", 'throw error;'),
+    source.replace("return { message: 'delayed', waiting };", 'return { then: count };'),
+    source.replace('await this.check();', 'await this.check(); await count();'),
+  ]) {
+    const findings = callbackFindings(unsafe);
+    assert.equal(findings.length, 1, unsafe);
+    assert.equal(findings[0].contextualReason, undefined, unsafe);
+  }
+});
+
 test('follows local recovery wrappers without crediting other callbacks or rejection paths', () => {
   const prelude = `declare function loadValue(value: string): Promise<string>;
     const recover = (url: string) => loadValue(url).catch(error => { console.error(error); });
