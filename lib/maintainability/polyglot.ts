@@ -86,7 +86,7 @@ function hasLocalPdb(root: string, file: string): boolean {
 function addPythonDebuggerFindings({ root, file, matches }: FileMatches, findings: LocatedFinding[]): void {
   if (
     !file.endsWith('.py') ||
-    /(?:(?:^|\/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)\/)|(?:^|\/)test_|_test\.py$|(?:^|\/)(?:__main__|conftest|debug)\.py$/i.test(
+    /(?:^|\/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)\/|_test\.py$|(?:^|\/)(?:test_[^/]*|__main__|conftest|debug)\.py$/i.test(
       file,
     )
   )

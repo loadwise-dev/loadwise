@@ -179,7 +179,7 @@ function logicalOperand(expression: Expression, sourceFile: SourceFile) {
 function singleLine(text: string, node: Node) {
   if (!text.includes('\n')) return text;
   if (hasComments(node) || hasMultilineLiteral(node)) return;
-  // A trailing comma goes with its line break, but never one of two commas that mark an array hole.
+  // A comma after an opening bracket or another comma represents an omitted array element.
   return text
     .replaceAll(/([([])[^\S\n]*\n\s*/g, '$1')
     .replaceAll(/\{[^\S\n]*\n\s*/g, '{ ')
@@ -187,10 +187,13 @@ function singleLine(text: string, node: Node) {
       if (!gap.includes('\n')) return gap;
       const comma = gap.startsWith(',');
       const closing = source[offset + gap.length];
-      if (source[offset - 1] !== ',') {
-        if (closing === ')' || closing === ']') return '';
-        if (closing === '}') return ' ';
+      if (comma && closing === ']') {
+        let previous = offset - 1;
+        while (previous >= 0 && /\s/.test(source[previous])) previous--;
+        if (source[previous] === '[' || source[previous] === ',') return ', ';
       }
+      if (closing === ')' || closing === ']') return '';
+      if (closing === '}') return ' ';
       return comma ? ', ' : ' ';
     });
 }

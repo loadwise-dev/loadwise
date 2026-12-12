@@ -15,6 +15,12 @@ test('joining a condition removes trailing commas but preserves array holes and 
   }
 });
 
+test('joining a condition retains a final omitted array element even after whitespace', () => {
+  for (const input of ['[,\n]', '[1, ,\n]', '[1,\n  ,\n]', '[1,\r\n  ,\r\n]']) {
+    assert.equal(compact(input)?.replaceAll(/\s/g, ''), input.replaceAll(/\s/g, ''));
+  }
+});
+
 test('joining a condition keeps comments and multiline literals out of generated rewrites', () => {
   assert.equal(compact('matches(\n  // preserve this\n  value\n)'), undefined);
   assert.equal(compact('matches(\n  `two\nlines`\n)'), undefined);
