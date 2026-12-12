@@ -266,6 +266,29 @@ test('floating calls follow a literal flag through a re-export only when it skip
   assert.ok(findings.slice(1).every((finding) => !finding.contextualReason));
 });
 
+test('a disabled branch does not contain an independently failing logger factory', () => {
+  for (const factory of [
+    'declare function logger(): any;',
+    'declare function logger(): { warn(): void; then: (resolve: Function, reject: Function) => void };',
+    'function logger(): { warn(): void } { throw Error("missing config"); }',
+    'declare function logger(): never;',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      ${factory}
+      const record = async (options: { pause: boolean }) => {
+        const log = logger();
+        if (options.pause) await sendEmail("first");
+        try { await sendEmail("guarded"); } catch { log.warn(); }
+      };
+      export async function run() { record({ pause: false }); }
+    `),
+      [undefined],
+      factory,
+    );
+  }
+});
+
 test('a disabled branch does not excuse independent failures or option mutation', () => {
   assert.deepEqual(
     contextualReasons(`
@@ -311,6 +334,29 @@ test('a data property named then and a locally caught recovery do not escape the
     `);
     assert.match(reason ?? '', /catches its own failures/, body);
   }
+});
+
+test('promise adoption distinguishes data fields from unknown or callable string indexes', () => {
+  const check = (declaration: string) =>
+    contextualReasons(`
+    ${declaration}
+    async function work() { try { await sendEmail("first"); } catch { return result; } }
+    export async function run() { work(); }
+  `);
+  for (const declaration of [
+    'class Status { then = 0; } const result = new Status();',
+    'const result = { then: void 0 as void };',
+    'declare const result: Record<string, number>;',
+    'declare const result: Record<number, unknown>;',
+  ])
+    assert.match(check(declaration)[0] ?? '', /catches its own failures/, declaration);
+  for (const declaration of [
+    'declare const result: Record<string, unknown>;',
+    'declare const result: Record<string, () => void>;',
+    'interface Status { then: number; } const result: Status = { get then(): number { throw Error(); } };',
+    'class Status { then = () => {}; } const result = new Status();',
+  ])
+    assert.deepEqual(check(declaration), [undefined], declaration);
 });
 
 test('a helper can reject again from recovery or cleanup, even when its first await was caught', () => {

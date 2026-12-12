@@ -214,32 +214,41 @@ function throwsOutsideNestedFunctions(node: Node): boolean {
   return found;
 }
 
-// Promise resolution only invokes a callable then. Keep getters and uncertain values conservative.
+function possiblyCallable(type: TypeAdapter): boolean {
+  if (type.isUnion()) return (type.types ?? []).some(possiblyCallable);
+  return (
+    !!(
+      type.flags &
+      (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive)
+    ) ||
+    type.getCallSignatures().length > 0 ||
+    type.getSymbol()?.name === 'Function'
+  );
+}
+
+// A signature alone cannot prove that reading then is safe. Only trust concrete data fields.
 function mayAdoptThenable(type: TypeAdapter, checker: CheckerAdapter): boolean {
   if (type.isUnion()) return (type.types ?? []).some((member) => mayAdoptThenable(member, checker));
   if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) return true;
   const then = type.getProperty('then');
-  if (!then) return false;
+  if (!then)
+    return (
+      !!(type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) &&
+      checker
+        .getIndexInfosOfType(type)
+        .some((index) => !!(index.keyType.flags & ts.TypeFlags.String) && possiblyCallable(index.type))
+    );
   const declaration = then.valueDeclaration ?? then.declarations?.[0];
   if (
     !declaration ||
     !(
       ts.isPropertyAssignment(declaration) ||
-      ts.isPropertySignature(declaration) ||
+      ts.isPropertyDeclaration(declaration) ||
       ts.isShorthandPropertyAssignment(declaration)
     )
   )
     return true;
-  const value = checker.getTypeAtLocation(declaration.name);
-  const members = value.isUnion() ? (value.types ?? []) : [value];
-  const primitive =
-    ts.TypeFlags.StringLike |
-    ts.TypeFlags.NumberLike |
-    ts.TypeFlags.BooleanLike |
-    ts.TypeFlags.BigIntLike |
-    ts.TypeFlags.ESSymbolLike |
-    nullishFlags;
-  return members.some((member) => !(member.flags & primitive));
+  return possiblyCallable(checker.getTypeAtLocation(declaration.name));
 }
 
 // An unawaited return bypasses every enclosing catch, but a nested try can handle recovery awaits.
@@ -297,10 +306,13 @@ function diagnosticSetup(statement: Statement, body: Block, recovery: Block, che
     !initializer ||
     !ts.isCallExpression(initializer) ||
     !ts.isIdentifier(initializer.expression) ||
-    initializer.arguments.length ||
-    isThenable(checker.getTypeAtLocation(initializer))
+    initializer.arguments.length
   )
     return false;
+  const result = checker.getTypeAtLocation(initializer);
+  if (result.flags & ts.TypeFlags.Never || mayAdoptThenable(result, checker)) return false;
+  const factory = calleeImplementation(initializer, checker);
+  if (factory && throwsOutsideNestedFunctions(factory)) return false;
   const uses = referencesOf(name, body, checker);
   return (
     uses.length > 0 &&
