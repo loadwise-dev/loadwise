@@ -70,12 +70,6 @@ test('every known rule and every plan or trace rule has a compact example', asyn
   }
 });
 
-test('the Mongoose conversion example warns about redactions even when copied without its note', () => {
-  const example = exampleOf('mongoose-hydrate-for-to-object', 'javascript');
-  assert.match(example.code, /redactions[\s\S]*\.lean\(/);
-  assert.match(example.note ?? '', /schema and plugin redactions/);
-});
-
 test('promise callback rules have distinct before and after examples for JavaScript and TypeScript', () => {
   for (const id of ['async-array-predicate', 'async-promise-executor']) {
     for (const language of ['javascript', 'typescript']) {
@@ -188,4 +182,12 @@ test('native array operations have valid examples and review notes', () => {
       assert.deepEqual(parseDiagnostics(example.code, language), [], id);
     }
   }
+});
+
+test('the Mongoose conversion example warns about redactions even when copied without its note', () => {
+  const example = exampleOf('mongoose-hydrate-for-to-object', 'javascript');
+  const [warning, query] = example.code.split('\n');
+  assert.match(warning, /schema and plugin redactions/);
+  assert.match(query, /\.lean\(/);
+  assert.match(example.note ?? '', /schema and plugin redactions/);
 });
