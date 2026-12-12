@@ -201,7 +201,7 @@ function parsedReport(run: CheckRun, confidence = false): CheckerReport | null {
     if (run.code === invalidInputCode) return null;
     throw error;
   }
-  if (!Array.isArray(report?.findings) || !report.findings.every(hasRequiredFindingFields)) return null;
+  if (!Array.isArray(report?.findings)) return null;
   if (confidence) report.findings.forEach(explainFinding);
   return report;
 }
@@ -477,8 +477,8 @@ function checkCoverage(
   if (exitCode === invalidInputCode) return 'incomplete';
   for (const [index, run] of runs.entries()) {
     if (run?.notApplicable) continue;
-    const result = format === 'text' ? run?.stdout.trim() : reports[index];
-    if (!result) return 'incomplete';
+    const complete = format === 'text' ? run?.stdout.trim() : reports[index]?.findings.every(hasRequiredFindingFields);
+    if (!complete) return 'incomplete';
   }
   return 'complete';
 }
