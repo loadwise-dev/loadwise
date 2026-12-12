@@ -66,5 +66,5 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
     }
     return { status: 'incomplete', exitCode: 2, report: null, notes };
   }
-  return scanResponse(code, stdout, notes);
+  return scanResponse(code, stdout, notes, options.checkers);
 }

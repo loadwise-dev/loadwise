@@ -14,6 +14,7 @@ import { checkSwallowedErrors, swallowedErrorApplies } from './swallowed-errors.
 import { recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import { errorCode } from '../shared/system/error-code.js';
+import { readBoundedSource } from '../shared/system/component-source.js';
 import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js';
@@ -79,11 +80,12 @@ function sweptFolders({ config, scope, explicit, fileNames }: VisitedConfig): st
 function checkStandaloneFile(absolute: string, skippedFiles: SkippedFile[]): Finding[] {
   let text: string;
   try {
-    text = fs.readFileSync(absolute, 'utf8');
+    text = readBoundedSource(absolute, 'Standalone');
   } catch (error) {
     const file = relativePosix(process.cwd(), absolute);
     const code = errorCode(error);
-    const reason = 'Could not read standalone source' + (code ? ` (${code})` : '');
+    const reason =
+      error instanceof RangeError ? error.message : 'Could not read standalone source' + (code ? ` (${code})` : '');
     recordSkippedFile(skippedFiles, { file, reason }, `${file}: ${reason}. Skipped that file.`);
     return [];
   }

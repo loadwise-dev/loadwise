@@ -24,6 +24,19 @@ test('combined report schema covers registered checkers and their coverage keys'
   assert.equal(schema('fix').examples[0].pendingReview[0].fix.requiresReview, true);
 });
 
+test('the checker schema exposes typed finding details and the inputs to a reviewed fix', () => {
+  const checker = schema('checker');
+  const finding = checker.definitions.finding.properties;
+  assert.deepEqual(finding.impact.properties.kind.enum, ['estimated', 'measured']);
+  assert.deepEqual(finding.trace.items.required, ['file', 'line', 'text']);
+  assert.deepEqual(finding.hotPath.required, ['rank', 'reason']);
+  const fix = finding.fix.properties;
+  assert.equal(fix.comment.type, 'string');
+  assert.deepEqual(fix.sourceSnapshot.required, ['files', 'hash']);
+  assert.deepEqual(fix.sourceSnapshot.properties.membership.required, ['root', 'hash']);
+  assert.deepEqual(checker.properties.batchedConfigs.items.required, ['config', 'batches']);
+});
+
 test('only explicit non-applicability permits an empty section on a successful scan', () => {
   const [complete, noFrontend, unavailable, partial] = schema('check').examples;
   assert.equal(scanResponse(1, JSON.stringify(complete), '').status, 'complete');
@@ -37,6 +50,23 @@ test('only explicit non-applicability permits an empty section on a successful s
     assert.equal(unreadable.exitCode, 2);
     assert.match(unreadable.notes, /partial output/);
   }
+});
+
+test('explicit checker names and aliases require a report even when another checker succeeded', () => {
+  const performance = { findings: [] };
+  const stdout = JSON.stringify({ performance });
+  assert.equal(scanResponse(0, stdout, '', ['perf']).status, 'complete');
+  for (const checker of ['reliability', 'rel'] as const) {
+    const result = scanResponse(1, stdout, '', ['performance', checker]);
+    assert.equal(result.status, 'incomplete');
+    assert.deepEqual(result.report, { performance });
+    assert.equal(result.exitCode, 1);
+  }
+  const noFrontend = JSON.stringify({
+    performance,
+    _coverage: { accessibility: { status: 'not-applicable', reason: 'no-frontend-sources' } },
+  });
+  assert.equal(scanResponse(0, noFrontend, '', ['perf', 'a11y']).status, 'complete');
 });
 
 test('invalid Node input matches the public example and has no report', async () => {
