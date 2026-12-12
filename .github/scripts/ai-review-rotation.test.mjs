@@ -396,6 +396,7 @@ function simulate({
   pullCreatedAtMs = -60_000,
   headAt = () => SHA,
   extraReviews = [],
+  extraChecks = [],
   reviewComments = new Map(),
   workflowRequestedAt,
   failingReads = false,
@@ -483,7 +484,7 @@ function simulate({
       const comments = typeof source === 'function' ? source() : source;
       return comments?.length ? comments.some((comment) => comment.in_reply_to_id == null) : undefined;
     },
-    listCheckRuns: async () => evidenceNow().checkRuns,
+    listCheckRuns: async () => [...extraChecks, ...evidenceNow().checkRuns],
     createComment: async (_number, body) => {
       record('createComment');
       nextId += 1;
@@ -955,6 +956,44 @@ test('a delayed rotation counts a completed exact-head review after the workflow
     });
     assert.equal((await stale.run()).reviewedBy, 'qodo');
   }
+});
+
+test('an early Sourcery success must identify the app, PR and head within the workflow window', async () => {
+  const prNumber = 1558;
+  const check = {
+    name: 'Sourcery review',
+    app: { slug: 'sourcery-ai' },
+    pull_requests: [{ number: prNumber }],
+    head_sha: SHA,
+    status: 'completed',
+    conclusion: 'success',
+    completed_at: isoAfter(-122_000),
+  };
+  const scenario = {
+    prNumber,
+    behaviours: { qodo: succeeds('qodo') },
+    workflowRequestedAt: isoAfter(-120_000),
+    pullCreatedAtMs: -125_000,
+  };
+  const early = simulate({ ...scenario, extraChecks: [check] });
+  assert.equal((await early.run()).reviewedBy, 'sourcery');
+  assert.deepEqual(early.requested, []);
+  for (const change of [
+    { head_sha: NEXT_SHA },
+    { app: { slug: 'other' } },
+    { pull_requests: [{ number: prNumber + 1 }] },
+    { conclusion: 'skipped' },
+    { completed_at: isoAfter(-126_000) },
+  ]) {
+    const ignored = simulate({ ...scenario, extraChecks: [{ ...check, ...change }] });
+    assert.equal((await ignored.run()).reviewedBy, 'qodo');
+  }
+  const old = simulate({
+    ...scenario,
+    pullCreatedAtMs: -200_000,
+    extraChecks: [{ ...check, completed_at: isoAfter(-181_000) }],
+  });
+  assert.equal((await old.run()).reviewedBy, 'qodo');
 });
 
 test('dismissed reviews do not satisfy the qualifying review evidence requirement', async () => {

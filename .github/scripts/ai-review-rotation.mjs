@@ -205,9 +205,21 @@ function hasReviewSummaryOrVerdict(review) {
   return Boolean(review.body?.trim()) || review.state === 'APPROVED' || review.state === 'CHANGES_REQUESTED';
 }
 
+// Sourcery can finish before Actions even queues the source workflow. Only reuse a success
+// tied to this app, PR and commit, allowing the usual clock slack around the source event.
+function isEarlySourcerySuccess(check, evidence, headSha, requestedAtMs) {
+  return (
+    check.app?.slug === 'sourcery-ai' &&
+    check.conclusion === 'success' &&
+    check.head_sha === headSha &&
+    check.pull_requests?.some((pull) => pull.number === evidence.prNumber) &&
+    laterThan(check.completed_at, Math.max(evidence.pullCreatedAtMs, requestedAtMs - CLOCK_SLACK_MS))
+  );
+}
+
 /**
  * What one reviewer has done for commit `headSha` since `sinceMs`: 'success', 'failed' or 'pending'.
- * `evidence` is { issueComments, reviews, checkRuns } as returned by the GitHub REST API.
+ * Evidence includes the PR identity and its issue comments, reviews and head check runs.
  */
 export function evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs) {
   if (reviewer.reviewCountsAsSuccess) {
@@ -236,7 +248,8 @@ export function evaluateReviewer(reviewer, evidence, sinceMs, headSha, requested
         (check) =>
           reviewer.checkRun.name.test(check.name) &&
           check.status === 'completed' &&
-          laterThan(check.completed_at ?? check.started_at, sinceMs),
+          (laterThan(check.completed_at ?? check.started_at, sinceMs) ||
+            (reviewer.id === 'sourcery' && isEarlySourcerySuccess(check, evidence, headSha, requestedAtMs))),
       )
     : [];
   if (checks.some((check) => reviewer.checkRun.failure.includes(check.conclusion))) return 'failed';
@@ -473,6 +486,8 @@ export async function runRotation({
         return state;
       }
       const evidence = {
+        prNumber,
+        pullCreatedAtMs: Date.parse(pull.created_at),
         issueComments: await client.listIssueComments(prNumber),
         // A review of an earlier commit does not cover this one.
         reviews: (await client.listReviews(prNumber)).filter(
