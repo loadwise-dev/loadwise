@@ -4,7 +4,7 @@ import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
 import { applyFix } from './apply-fix.js';
 import type { WrittenByFile } from './apply-fix.js';
 import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
-import { projectFileAccess } from '../../shared/fix/project-file-access.js';
+import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
 import { diffLines } from './fix-text.js';
 import { createWriteTracker, withoutComments } from '../../shared/fix/fix-presentation.js';
 import type { Finding, FindingFix, FixChange } from '../../shared/types.js';
@@ -126,6 +126,7 @@ function applyScoped(approved: Finding[], { root, guard, format, history, requir
       selectedById: true,
     });
   } catch (error) {
+    if (error instanceof UnrestoredFixError) history?.plan(approved);
     return failedBatch(approved, errorMessage(error));
   }
   const { applied, refused } = batch;

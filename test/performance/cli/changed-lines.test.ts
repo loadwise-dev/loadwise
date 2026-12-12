@@ -7,6 +7,7 @@ import { tempDirectory } from '../../shared/temp-project.js';
 import { keepChangedFindings, fileKey } from '../../../lib/performance/cli/changed-lines.js';
 import { parseReport } from '../../types/cli-report.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
+import { fixAllCommand } from '../../../lib/shared/fix/fix-command.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const slowExample = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -47,6 +48,16 @@ function gitRepository(context: TestContext) {
     spawnSync(process.execPath, [bin, 'perf', ...args], { cwd: root, encoding: 'utf8' });
   return { root, git, run };
 }
+
+test('a changed-line fix command cannot turn an explicit root config into a workspace scan', (context) => {
+  const root = tempDirectory(context, 'loadwise-changed-workspaces-');
+  const config = path.join(root, 'tsconfig.json');
+  fs.writeFileSync(config, '{"include":["*.ts"]}');
+  fs.writeFileSync(path.join(root, 'package.json'), '{"workspaces":["packages/*"]}');
+  const values = { staged: true, workspace: [], engine: 'js' };
+  assert.equal(fixAllCommand('perf', config, [], values), undefined);
+  assert.match(fixAllCommand('perf', root, [], values) ?? '', /--staged$/);
+});
 
 test('--staged exits before loading TypeScript when nothing is staged', (context) => {
   const { run } = gitRepository(context);

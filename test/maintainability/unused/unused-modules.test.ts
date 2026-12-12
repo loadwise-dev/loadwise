@@ -665,15 +665,19 @@ test('HTML scripts following self-closing <svg/> or <math/> stay reachable while
 
 test('workspace lookup reuses hits and misses only for the current inventory', (context) => {
   const packages = new Map([['@app/ui', 'ui']]);
+  // External specifiers stop at the package lookup and never probe the file set.
+  const packageLookups = context.mock.method(packages, Symbol.iterator);
   const files = new Set(['ui/src/widget.ts']);
   const probe = context.mock.method(files, 'has');
   const resolver = createWorkspaceResolver(files, packages);
   const imports = ['@app/ui/widget.js', '@app/ui/icon', 'external'];
   const expected = ['ui/src/widget.ts', undefined, undefined];
   assert.deepEqual(imports.map(resolver.resolveSpecifier), expected);
+  assert.equal(packageLookups.mock.callCount(), imports.length);
   const initial = probe.mock.callCount();
   assert.ok(initial > 0);
   assert.deepEqual(imports.map(resolver.resolveSpecifier), expected);
+  assert.equal(packageLookups.mock.callCount(), imports.length);
   assert.equal(probe.mock.callCount(), initial);
   assert.deepEqual([...resolver.incompleteDirectories], ['ui']);
 

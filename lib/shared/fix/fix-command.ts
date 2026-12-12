@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { optionArguments, quoteArgument } from '../system/shell-argument.js';
+import { hasWorkspaceDeclaration } from '../workspaces.js';
 import type { FixCommandValues } from '../types/source-report.js';
 
 // Direct source checkers cannot combine their Git filters with --fix. Show a guarded unified
@@ -11,6 +12,8 @@ function changedFixCommand(command: string, project: string | undefined, values:
   if (project && !fs.statSync(project, { throwIfNoEntry: false })?.isDirectory()) {
     if (!['tsconfig.json', 'jsconfig.json'].includes(path.basename(project))) return;
     directory = path.dirname(project);
+    // A directory scan can include workspace packages excluded by the explicit root config.
+    if (hasWorkspaceDeclaration(directory)) return;
     if (path.basename(project) === 'jsconfig.json' && fs.existsSync(path.join(directory, 'tsconfig.json'))) return;
   }
   const args = ['npx', 'loadwise', 'fix', '--only', command];

@@ -215,6 +215,8 @@ function restoreWrittenUpdates(written: StagedUpdate[]): string[] {
   return unrestored;
 }
 
+export class UnrestoredFixError extends Error {}
+
 // Stage all writes before replacing any file so a later failure can roll back earlier replacements.
 function writeFixUpdates(
   updates: readonly ProjectEdit[],
@@ -231,10 +233,13 @@ function writeFixUpdates(
     onCommit?.();
   } catch (error) {
     const unrestored = restoreWrittenUpdates(written);
-    if (!unrestored.length && onRestored) notifyRestored(onRestored);
-    if (!unrestored.length && error instanceof CliUsageError) throw error;
-    const detail = unrestored.length ? ' Review files that could not be restored: ' + unrestored.join(', ') : '';
-    throw new Error(errorMessage(error) + detail);
+    if (unrestored.length)
+      throw new UnrestoredFixError(
+        errorMessage(error) + ' Review files that could not be restored: ' + unrestored.join(', '),
+      );
+    if (onRestored) notifyRestored(onRestored);
+    if (error instanceof CliUsageError) throw error;
+    throw new Error(errorMessage(error));
   } finally {
     for (const { temporary } of staged) {
       try {
