@@ -106,10 +106,12 @@ function isOutsideSource(argument: unknown, roots: () => Roots): boolean {
   if (sourceExtension.test(file)) return isOutside(file, roots);
   // A missing parent can stop module resolution. Existing markers such as pyvenv.cfg can
   // exclude a whole subtree, so their removal must invalidate the report too.
-  const absolute = path.resolve(file);
   const { topLevel } = roots();
-  // The child can inherit a short Windows path or an aliased temporary directory.
-  const candidate = isPathInsideOrEqual(topLevel, absolute) ? absolute : realExistingPrefix(absolute);
+  const absolute = absolutePath(file);
+  // Preserve links before parent segments and resolve short Windows paths or aliased temp roots.
+  const needsResolution = !isPathInsideOrEqual(topLevel, absolute) || absolute.split(path.sep).includes('..');
+  const candidate = needsResolution ? resolvedPath(absolute) : absolute;
+  if (candidate === undefined) return true;
   if (isPathInsideOrEqual(topLevel, candidate)) observeInput?.(topLevel, candidate, true);
   return false;
 }
@@ -121,9 +123,13 @@ function isOutsideFolder(argument: unknown, roots: () => Roots): boolean {
   return folder !== undefined && isOutside(folder, roots);
 }
 
-function isOutside(file: string, roots: () => Roots): boolean {
+function absolutePath(file: string): string {
   // `path.resolve` would drop a `..` by its text, while POSIX follows a link before the `..` that comes after it.
-  const absolute = path.isAbsolute(file) ? file : `${process.cwd()}${path.sep}${file}`;
+  return path.isAbsolute(file) ? file : `${process.cwd()}${path.sep}${file}`;
+}
+
+function isOutside(file: string, roots: () => Roots): boolean {
+  const absolute = absolutePath(file);
   const resolved = resolvedPath(absolute);
   if (resolved === undefined) return true;
   const watched = roots();
