@@ -124,20 +124,18 @@ export function walkVueExecution(root: Node, checker: CheckerAdapter, visit: (no
   // branches into repeated acquisitions or recursively expand the same call site.
   const expanded = new Set<CallExpression>();
   const firstCall = new Map<Node, CallExpression>();
-  function walk(node: Node): void {
+  function walk(node: Node): boolean | void {
     if (node !== root && ts.isFunctionLike(node)) return;
     if (ts.isIfStatement(node)) {
       const test = ts.skipOuterExpressions(node.expression);
       if (test.kind === ts.SyntaxKind.TrueKeyword) return walk(node.thenStatement);
       if (test.kind === ts.SyntaxKind.FalseKeyword) {
-        if (node.elseStatement) walk(node.elseStatement);
-        return;
+        return node.elseStatement && walk(node.elseStatement);
       }
     }
     if (ts.isBlock(node) || ts.isSourceFile(node)) {
       for (const statement of node.statements) {
-        walk(statement);
-        if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) break;
+        if (walk(statement)) return true;
       }
       return;
     }
@@ -164,7 +162,11 @@ export function walkVueExecution(root: Node, checker: CheckerAdapter, visit: (no
       }
     }
     visit(node);
-    ts.forEachChild(node, walk);
+    // Only propagate exits from the selected branch. An unknown condition may fall through.
+    ts.forEachChild(node, (child) => {
+      walk(child);
+    });
+    return ts.isReturnStatement(node) || ts.isThrowStatement(node);
   }
   walk(root);
 }

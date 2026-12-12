@@ -21,6 +21,16 @@ export function listenerCapture(options?: Expression): boolean | undefined {
   return capture;
 }
 
+// A lifecycle method receives the component as this. An arrow assigned directly
+// to the hook property captures its surrounding scope, unlike an arrow inside the method.
+function arrowOptionOwner(node: Node): Node | undefined {
+  for (let current = node.parent; current; current = current.parent) {
+    if (!ts.isFunctionLike(current)) continue;
+    if (!ts.isArrowFunction(current)) return;
+    if (ts.isPropertyAssignment(current.parent)) return current.parent.parent;
+  }
+}
+
 export function sameValue(
   leftExpression: Expression | undefined,
   rightExpression: Expression | undefined,
@@ -29,7 +39,8 @@ export function sameValue(
   if (!leftExpression || !rightExpression) return false;
   const left = ts.skipOuterExpressions(leftExpression);
   const right = ts.skipOuterExpressions(rightExpression);
-  if (left.kind === ts.SyntaxKind.ThisKeyword) return right.kind === ts.SyntaxKind.ThisKeyword;
+  if (left.kind === ts.SyntaxKind.ThisKeyword)
+    return right.kind === ts.SyntaxKind.ThisKeyword && arrowOptionOwner(left) === arrowOptionOwner(right);
   if (ts.isStringLiteralLike(left) && ts.isStringLiteralLike(right)) return left.text === right.text;
   if (ts.isIdentifier(left) && ts.isIdentifier(right)) {
     const symbol = checker.getSymbolAtLocation(left);
@@ -60,6 +71,21 @@ export function aliasTarget(expression: Expression | undefined, checker: Checker
   return current;
 }
 
+function inOppositeBranch(read: Node, write: Node): boolean {
+  for (let branch = write; branch.parent && !ts.isFunctionLike(branch.parent); branch = branch.parent) {
+    const parent = branch.parent;
+    if (!ts.isIfStatement(parent) || !parent.elseStatement) continue;
+    const other =
+      branch === parent.thenStatement
+        ? parent.elseStatement
+        : branch === parent.elseStatement
+          ? parent.thenStatement
+          : undefined;
+    if (other && read.pos >= other.pos && read.end <= other.end) return true;
+  }
+  return false;
+}
+
 // Aliases read the original binding at their initializer. A later reassignment does
 // not invalidate two snapshots that both precede it.
 export function sameSnapshot(
@@ -80,7 +106,8 @@ export function sameSnapshot(
         reference.pos > start &&
         reference.pos < end &&
         ts.isAssignmentTarget(reference) &&
-        symbolOf(reference, checker) === symbolOf(first, checker),
+        symbolOf(reference, checker) === symbolOf(first, checker) &&
+        !inOppositeBranch(first, reference),
     );
 }
 

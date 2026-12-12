@@ -14,7 +14,7 @@ onMounted registers a global listener, timer or observer with no unmount cleanup
 
 An empty unmount callback leaves the resource running. Register the resource release with `onUnmounted()`, `onBeforeUnmount()`, or `onScopeDispose()`.
 
-For inline Composition API callbacks, assigning a flag or releasing another resource leaves the original resource running. The rule checks direct timer bindings and listener removal. An opaque helper may perform the teardown, so its call keeps the rule quiet.
+For inline Composition API callbacks, assigning a flag or releasing another resource leaves the original resource running. The rule checks timers, global event listeners, sockets, observers and subscriptions. A helper whose implementation is unknown may perform the teardown, so its call keeps the rule quiet.
 
 The Options API counts too: `defineComponent({ mounted() { ... } })` is flagged when no `beforeUnmount`, `unmounted`, `beforeDestroy` or `destroyed` hook may release what `mounted` starts. A teardown hook counts as releasing a resource when it calls that resource's release (such as `clearInterval` for a timer), calls a helper whose effect is unknown, or is a function the rule cannot read. A hook that only releases other kinds of resource, or calls nothing, does not count. A spread the rule cannot read, or one that replaces `mounted`, keeps the component quiet. A resource the mounted hook releases itself, such as `clearInterval(timer)` on its own timer, is not flagged.
 

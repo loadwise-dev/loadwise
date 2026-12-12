@@ -865,6 +865,16 @@ test('Vue follows invoked setup, mount and teardown helpers, skipping unreachabl
       'setup.ts',
     );
   const stop = 'onUnmounted(() => clearInterval(timer));';
+  const alternatives =
+    'if (Math.random()) { timer = setInterval(() => {}, 1); } else { timer = setInterval(() => {}, 2); }';
+  assert.equal(check(alternatives, stop).length, 0);
+  assert.equal(check(alternatives, '').length, 1);
+  assert.equal(check('start(); if (Math.random()) console.log("tick"); start();', stop).length, 1);
+  assert.equal(check('start();', 'onUnmounted(() => { if (true) { return; } clearInterval(timer); });').length, 1);
+  assert.equal(
+    check('start();', 'onUnmounted(() => { if (false) {} else throw 1; clearInterval(timer); });').length,
+    1,
+  );
   assert.equal(check('start();', '').length, 1);
   assert.equal(check('start(); start();', stop).length, 1);
   assert.deepEqual(check('start(); clearInterval(timer); start();', stop), []);
@@ -916,6 +926,7 @@ test('Vue checks indexed handles and preserves the callback captured by a const 
     );
   const indexed = 'sockets[0] = new WebSocket("a");';
   const close = 'sockets[0].close();';
+  assert.equal(check(indexed + 'sockets[0] = new WebSocket("b");', close).length, 1);
   assert.equal(check(indexed, 'sockets[1].close();').length, 1);
   assert.deepEqual(check(indexed, close), []);
   assert.equal(check('timers[0] = setInterval(() => {}, 1);', 'clearInterval(timers[1]);').length, 1);
@@ -947,6 +958,22 @@ test('Vue checks indexed handles and preserves the callback captured by a const 
   assert.deepEqual(check(changed, 'window.removeEventListener("click", original);'), []);
   assert.equal(check(changed, 'const current = listener; window.removeEventListener("click", current);').length, 1);
   assert.equal(check(changed, remove).length, 1);
+});
+
+test('Vue Options lifecycle arrows capture lexical this instead of the component', () => {
+  const check = (teardown: string) =>
+    only(
+      `import { defineComponent } from 'vue';
+    export const component = defineComponent({
+      mounted() { this.timer = setInterval(() => {}, 1); },
+      ${teardown}
+    });`,
+      'vue-watch-missing-cleanup',
+      'component.ts',
+    );
+  assert.equal(check('beforeUnmount: () => clearInterval(this.timer)').length, 1);
+  assert.equal(check('beforeUnmount: function () { clearInterval(this.timer); }').length, 0);
+  assert.equal(check('beforeUnmount() { const stop = () => clearInterval(this.timer); stop(); }').length, 0);
 });
 
 test('Vue Options teardown must match individual timer fields and listener callbacks', () => {
