@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -1810,7 +1811,7 @@ test('an imported JSON module outside the repository keeps the scan uncached end
 
 function watchedReadSignals(repository: string, keyedFiles: string[], read: string, file: string) {
   const watch = sourceWatchSpawn({ topLevel: repository, keyedFiles, onOutsideSource() {} });
-  return new Promise<boolean>((resolve) => {
+  return new Promise<boolean>((resolve, reject) => {
     const child = spawn(process.execPath, [...watch.execArgv, '--input-type=module', '-e', read, file], {
       env: { ...process.env, ...watch.env },
       stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
@@ -1818,11 +1819,36 @@ function watchedReadSignals(repository: string, keyedFiles: string[], read: stri
     });
     let outside = false;
     child.on('message', (message) => (outside ||= isOutsideSourceSignal(message)));
-    child.on('exit', () => resolve(outside));
+    child.on('error', reject);
+    child.on('exit', (code) => (code === 0 ? resolve(outside) : reject(new Error('Read probe exited with ' + code))));
   });
 }
 
 const syncRead = "import fs from 'node:fs'; fs.readFileSync(process.argv[1]);";
+
+test(
+  'the source watch leaves the Windows compiler pipe connection to its caller',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const repository = project(context, { git: false });
+    const pipe = '\\\\.\\pipe\\loadwise-test-' + process.pid;
+    let connections = 0;
+    const server = net.createServer((client) => {
+      connections++;
+      client.destroy();
+    });
+    context.after(() => {
+      server.close();
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(pipe, resolve);
+    });
+    const open = "import fs from 'node:fs'; fs.closeSync(fs.openSync(process.argv[1], 'r+'));";
+    assert.equal(await watchedReadSignals(repository, [], open, pipe), false);
+    assert.equal(connections, 1);
+  },
+);
 
 test('the source watch reports outside sources read asynchronously', async (context) => {
   const repository = project(context);
