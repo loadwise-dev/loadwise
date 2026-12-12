@@ -7,6 +7,14 @@ import {
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
 import { awaitsPlainDelay, evaluatesSafely, primitiveValue, safeTimerDelay } from './async-executor-values.js';
+import { raceTimeoutExecutor, typedRacePayload } from './async-executor-race.js';
+import {
+  arrayMemberIdentity,
+  predicates,
+  sourceWriteLookup,
+  type GetSourceWrites,
+  type SourceWrites,
+} from './promise-source-writes.js';
 import { findingAt } from './source-helpers.js';
 import { walkNodes } from './walk.js';
 import type {
@@ -22,8 +30,6 @@ import type {
   TryStatement,
 } from 'typescript';
 import type { CheckerAdapter, Finding, SymbolAdapter, TypeAdapter } from '../shared/types.js';
-
-const predicates = new Set(['every', 'filter', 'find', 'findIndex', 'some']);
 
 function definitelyThenable(type: TypeAdapter, checker: CheckerAdapter): boolean {
   const members = type.isUnion() ? (type.types ?? []) : [type];
@@ -89,120 +95,6 @@ function isAsyncFunction(node: Expression | FunctionDeclaration): boolean {
     !('asteriskToken' in node && node.asteriskToken) &&
     Boolean(ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Async)
   );
-}
-
-interface SourceWrites {
-  bindings: Set<SymbolAdapter>;
-  arrayMembers: Map<Node | SymbolAdapter, Set<string>>;
-  globalPromiseProperty: boolean;
-}
-
-type GetSourceWrites = (sourceFile: SourceFile) => SourceWrites;
-const sourceWritesByChecker = new WeakMap<CheckerAdapter, WeakMap<SourceFile, SourceWrites>>();
-const aliasTargetsByChecker = new WeakMap<CheckerAdapter, WeakMap<Expression, Expression>>();
-
-function constAliasTarget(expression: Expression, checker: CheckerAdapter): Expression {
-  const start = unwrapExpression(expression);
-  if (!ts.isIdentifier(start)) return start;
-  let targets = aliasTargetsByChecker.get(checker);
-  if (!targets) aliasTargetsByChecker.set(checker, (targets = new WeakMap()));
-
-  let target: Expression = start;
-  const visited = new Set<Expression>();
-  while (ts.isIdentifier(target)) {
-    if (visited.has(target)) return target;
-    const cached = targets.get(target);
-    if (cached) {
-      target = cached;
-      break;
-    }
-    const initializer = constInitializer(target, checker);
-    if (!initializer) break;
-    visited.add(target);
-    target = initializer;
-  }
-
-  // Different call sites share initializer nodes. Cache that shared path instead of each occurrence.
-  for (const alias of visited) if (alias !== start) targets.set(alias, target);
-  return target;
-}
-
-function thisReceiverIdentity(target: Node): { receiver: Node; classSide?: 'static' | 'instance' } {
-  let child = target;
-  for (let parent = target.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isClassLike(parent)) {
-      const staticMember =
-        ts.isClassStaticBlockDeclaration(child) ||
-        (ts.canHaveModifiers(child) &&
-          ts.getModifiers(child)?.some(({ kind }) => kind === ts.SyntaxKind.StaticKeyword));
-      return { receiver: parent, classSide: staticMember ? 'static' : 'instance' };
-    }
-    // Arrows inherit this. A non-class method or ordinary function binds its own this.
-    if (ts.isFunctionLike(parent) && !ts.isArrowFunction(parent) && !ts.isClassLike(parent.parent))
-      return { receiver: parent };
-  }
-  return { receiver: target.getSourceFile() };
-}
-
-function arrayMemberIdentity(expression: Expression, name: string, checker: CheckerAdapter) {
-  let target = constAliasTarget(expression, checker);
-  // Static paths distinguish unrelated members on the same object and normalize dot and bracket access.
-  const visited = new Set<Expression>();
-  const path = [name];
-  while (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) {
-    const member = staticMemberName(target);
-    if (!member || visited.has(target)) return;
-    visited.add(target);
-    path.push(member);
-    target = constAliasTarget(target.expression, checker);
-  }
-  if (target.kind === ts.SyntaxKind.ThisKeyword) {
-    const { receiver, classSide } = thisReceiverIdentity(target);
-    if (classSide) path.push(classSide);
-    return { receiver, path: JSON.stringify(path) };
-  }
-  const receiver = ts.isIdentifier(target) ? (checker.getSymbolAtLocation(target) ?? target) : target;
-  return { receiver, path: JSON.stringify(path) };
-}
-
-function sourceWriteLookup(checker: CheckerAdapter): GetSourceWrites {
-  const writtenByFile = sourceWritesByChecker.get(checker) ?? new WeakMap<SourceFile, SourceWrites>();
-  sourceWritesByChecker.set(checker, writtenByFile);
-  return (sourceFile) => {
-    const cached = writtenByFile.get(sourceFile);
-    if (cached) return cached;
-    // Textual order cannot establish runtime order across callbacks; any matching write makes the built-in uncertain.
-    const writes: SourceWrites = { bindings: new Set(), arrayMembers: new Map(), globalPromiseProperty: false };
-    walkNodes(sourceFile, (node) => {
-      if (ts.isIdentifier(node)) {
-        if (!ts.isAssignmentTarget(node)) return;
-        const parent = node.parent;
-        const symbol =
-          ts.isShorthandPropertyAssignment(parent) && parent.name === node
-            ? checker.getShorthandAssignmentValueSymbol(parent)
-            : checker.getSymbolAtLocation(node);
-        if (symbol) writes.bindings.add(symbol);
-      } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-        const name = staticMemberName(node);
-        if (!name || (name !== 'Promise' && !predicates.has(name)) || !ts.isAssignmentTarget(node)) return;
-        if (name === 'Promise') {
-          writes.globalPromiseProperty ||= isUnshadowedGlobal(
-            constAliasTarget(node.expression, checker),
-            'globalThis',
-            checker,
-          );
-          return;
-        }
-        const key = arrayMemberIdentity(node.expression, name, checker);
-        if (!key) return;
-        const members = writes.arrayMembers.get(key.receiver) ?? new Set<string>();
-        members.add(key.path);
-        writes.arrayMembers.set(key.receiver, members);
-      }
-    });
-    writtenByFile.set(sourceFile, writes);
-    return writes;
-  };
 }
 
 type ExecutorFunction = ArrowFunction | FunctionDeclaration | FunctionExpression;
@@ -298,14 +190,17 @@ function rejectsFirst(
 }
 
 function executorParameter(executor: ExecutorFunction, index: number, checker: CheckerAdapter) {
-  const name = executor.parameters[index]?.name;
-  return name && ts.isIdentifier(name) ? checker.getSymbolAtLocation(name) : undefined;
+  const parameter = executor.parameters[index];
+  if (!parameter || parameter.dotDotDotToken || !ts.isIdentifier(parameter.name)) return;
+  return checker.getSymbolAtLocation(parameter.name);
 }
 
 interface FailureScan {
   checker: CheckerAdapter;
+  writes: SourceWrites;
   resolve: SymbolAdapter | undefined;
   reject: SymbolAdapter | undefined;
+  raceFallback?: boolean;
 }
 
 function returnsThenable(expression: Expression, checker: CheckerAdapter): boolean {
@@ -375,6 +270,7 @@ function failureScan(executor: ExecutorFunction, checker: CheckerAdapter, writes
   };
   return {
     checker,
+    writes,
     resolve: originalParameter(0),
     reject: originalParameter(1),
   };
@@ -437,11 +333,14 @@ function definitelySettles(expression: Expression | undefined, scan: FailureScan
   if (!call || !ts.isCallExpression(call) || !settlesSafely(call, scan)) return false;
   if (scan.reject && isCallTo(call, scan.reject, scan.checker)) return true;
   const value = unwrapExpression(call.arguments[0]);
-  // A resolve call can adopt a pending thenable. Only a primitive proves immediate settlement.
-  return !value || primitiveValue(value, scan.checker);
+  if (!value || primitiveValue(value, scan.checker)) return true;
+  if (!scan.raceFallback || !typedRacePayload(value, scan.checker)) return false;
+  const binding = scan.checker.getSymbolAtLocation(value);
+  return !!binding && !scan.writes.thenTargets.has(binding) && !scan.writes.bindings.has(binding);
 }
 
 function timerSettles(expression: Expression | undefined, scan: FailureScan): boolean {
+  if (scan.writes.timerWritten) return false;
   const call = expression && unwrapExpression(expression);
   if (
     !call ||
@@ -452,7 +351,12 @@ function timerSettles(expression: Expression | undefined, scan: FailureScan): bo
   )
     return false;
   const callback = unwrapExpression(call.arguments[0]);
-  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) || callback.parameters.length)
+  // Invoking a generator only creates its iterator. The timer never advances it to resolve or reject.
+  if (
+    !callback ||
+    !(ts.isArrowFunction(callback) || (ts.isFunctionExpression(callback) && !callback.asteriskToken)) ||
+    callback.parameters.length
+  )
     return false;
   const body = callback.body;
   if (!ts.isBlock(body)) return definitelySettles(body, scan);
@@ -516,6 +420,14 @@ interface IgnoredExecutor {
   contextualReason?: string;
 }
 
+function racesTimeout(node: NewExpression, checker: CheckerAdapter, writes: SourceWrites): boolean {
+  if (writes.raceWritten) return false;
+  const fallback = raceTimeoutExecutor(node, checker);
+  if (!fallback || !executorParametersAreSafe(fallback, checker)) return false;
+  const scan = { ...failureScan(fallback, checker, writes), raceFallback: true };
+  return ts.isBlock(fallback.body) ? armsSettlingTimer(fallback, scan) : timerSettles(fallback.body, scan);
+}
+
 function ignoredAsyncExecutor(
   node: NewExpression,
   checker: CheckerAdapter,
@@ -550,6 +462,13 @@ function ignoredAsyncExecutor(
         executor,
         contextualReason:
           'The executor has no unforwarded await or throw, so only an unexpected synchronous error would be lost.',
+      };
+    }
+    if (racesTimeout(node, checker, writes)) {
+      return {
+        executor,
+        contextualReason:
+          'Only Promise.race consumes this promise. A separate timer provides a fallback unless it adopts a pending thenable. An executor rejection is still unhandled.',
       };
     }
     if (!armsSettlingTimer(definition, scan)) return { executor };
