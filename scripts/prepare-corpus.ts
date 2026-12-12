@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { isRecord } from '../lib/shared/system/is-record.js';
@@ -49,7 +50,7 @@ export async function prepareCorpus(root: string, manifest: unknown, run = git):
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  const root = process.argv[2];
-  if (!root) throw new Error('Expected a new corpus directory.');
+  if (process.argv.length > 2) throw new Error('The corpus is always prepared in the temporary directory.');
+  const root = path.join(tmpdir(), 'loadwise-corpus');
   await prepareCorpus(root, parseJsonFile('bench/corpus/manifest.json'));
 }

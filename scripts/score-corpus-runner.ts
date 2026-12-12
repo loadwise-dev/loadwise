@@ -279,16 +279,19 @@ export function readFromDirectory(
   const failedAttempt = path.join(directory, `${repo}.${pillar}.failed.json`);
   if (fs.existsSync(failedAttempt)) {
     const failed = parseScan(fs.readFileSync(failedAttempt, 'utf8'), pillar);
-    return failed?.incompleteReason ? failed : null;
+    return failed?.incompleteReason
+      ? failed
+      : { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved failure report' };
   }
   // Legacy runs have no digest index. With an index, ignore files left over from earlier runs.
   if (expectedDigest === null) return null;
   const file = path.join(directory, `${repo}.${pillar}.json`);
-  if (!fs.existsSync(file)) return null;
+  if (!fs.existsSync(file))
+    return expectedDigest ? { findings: [], skippedFiles: 0, incompleteReason: 'missing recorded report' } : null;
   const body = fs.readFileSync(file, 'utf8');
   if (expectedDigest && digest(body) !== expectedDigest)
     return { findings: [], skippedFiles: 0, incompleteReason: 'saved report differs from the recorded run' };
-  return parseScan(body, pillar);
+  return parseScan(body, pillar) ?? { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved report' };
 }
 
 export interface RunLoadwiseOptions {

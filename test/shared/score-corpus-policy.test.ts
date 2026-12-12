@@ -67,13 +67,14 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   const manifestFile = packagePath('bench/corpus/manifest.json');
   const labelsFile = packagePath('bench/corpus/labels/cal.com.json');
   const reader = fs.readFileSync;
-  context.mock.method(fs, 'readFileSync', (file: fs.PathOrFileDescriptor, opts: Parameters<typeof reader>[1]) =>
-    file === manifestFile
-      ? JSON.stringify(manifest)
-      : file === labelsFile
-        ? JSON.stringify(labels)
-        : reader(file, opts),
-  );
+  let concurrentUpdate = false;
+  context.mock.method(fs, 'readFileSync', (file: fs.PathOrFileDescriptor, opts: Parameters<typeof reader>[1]) => {
+    if (file === manifestFile) return JSON.stringify(manifest);
+    if (file === labelsFile) return JSON.stringify(labels);
+    if (concurrentUpdate && file === scores && fs.existsSync(scores + '.lock'))
+      return JSON.stringify({ ...JSON.parse(reader(scores, 'utf8')), updated: true });
+    return reader(file, opts);
+  });
   const output = context.mock.method(console, 'log', () => {});
   context.mock.method(console, 'error', () => {});
   const labelKeys = labels.map((entry) => labelKey('cal.com', entry));
@@ -108,13 +109,29 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   };
   fs.writeFileSync(
     scores,
-    JSON.stringify({ scanned, rules: {}, labels: Object.fromEntries(labelKeys.map((key) => [key, true])) }),
+    JSON.stringify({
+      scanned,
+      rules: {},
+      labelDigest,
+      labels: Object.fromEntries(labelKeys.map((key) => [key, true])),
+    }),
   );
   save(false);
   const args = ['--from', root, '--write-scores', '--json'];
   assert.equal(await main(args, scores), 0);
   const saved = fs.readFileSync(scores, 'utf8');
   assert.equal(JSON.parse(saved).rules['perf/perf-fixture'].tp, 2);
+  concurrentUpdate = true;
+  await assert.rejects(main(args, scores), /changed during promotion/);
+  concurrentUpdate = false;
+  assert.equal(fs.existsSync(scores + '.lock'), false);
+  assert.equal(fs.readFileSync(scores, 'utf8'), saved);
+  const stale = JSON.stringify({ ...JSON.parse(saved), labelDigest: 'older-verdicts' });
+  fs.writeFileSync(scores, stale);
+  assert.equal(await main(args, scores), 1);
+  assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).strictFailures.join(' '), /baseline label digest/);
+  assert.equal(fs.readFileSync(scores, 'utf8'), stale);
+  fs.writeFileSync(scores, saved);
   // A narrower rerun may leave old files in the report directory.
   saveEvidence(root, { ...evidence, reports: {} }, ['cal.com.perf']);
   await main(['--from', root, '--json']);
@@ -145,6 +162,7 @@ test('producer fingerprints the compiled CLI and rule packs across checkout path
   context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const inputs = [
     'dist/bin/loadwise.js',
+    'dist/scripts/score-corpus.js',
     'dist/lib/rule.js',
     'dist/polyglot/check.cjs',
     'polyglot/pack/rules.yml',
@@ -234,7 +252,10 @@ test('replay verifies input versions, observed pins, timing, engine and the actu
     /differs/,
   );
   fs.copyFileSync(filename, path.join(directory, 'demo.perf.failed.json'));
-  assert.equal(readFromDirectory(directory, 'demo', 'perf', record.reports['demo.perf']), null);
+  assert.match(
+    readFromDirectory(directory, 'demo', 'perf', record.reports['demo.perf'])?.incompleteReason ?? '',
+    /invalid/,
+  );
 });
 
 test('strict checks reject missing checkouts, legacy and empty replay without writing snapshots', async (context) => {

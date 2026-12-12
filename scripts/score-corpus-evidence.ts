@@ -33,20 +33,32 @@ export function digest(text: string): string {
 
 // A checkout SHA cannot identify a stale build or locally edited rule packs.
 // Hash the CLI's actual runtime inputs, independent of checkout path, mtime and Git line endings.
-function runtimeDigest(root: string): string | null {
+export function runtimeDigest(root: string, scorerRoot: string): string | null {
   const files: string[] = [];
-  for (const folder of ['dist/bin', 'dist/lib', 'dist/polyglot', 'polyglot', 'lib/performance/vendor']) {
-    const directory = path.join(root, folder);
+  // --loadwise selects the checker installation. The scorer still runs from its own package.
+  const resolveInput = (file: string) => path.join(file.startsWith('dist/scripts/') ? scorerRoot : root, file);
+  for (const folder of [
+    'dist/bin',
+    'dist/lib',
+    'dist/polyglot',
+    'polyglot',
+    'lib/performance/vendor',
+    'dist/scripts',
+  ]) {
+    const directory = resolveInput(folder + '/');
     if (!fs.existsSync(directory)) continue;
     for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile() || !/\.(?:[cm]?js|ya?ml)$/.test(entry.name)) continue;
-      files.push(path.relative(root, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'));
+      const relative = path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
+      files.push(folder + '/' + relative);
     }
   }
   if (!files.includes('dist/bin/loadwise.js') || !files.some((file) => file.startsWith('dist/lib/'))) return null;
   const hash = createHash('sha256');
-  for (const file of files.sort()) {
-    const content = fs.readFileSync(path.join(root, file), 'utf8').replaceAll('\r\n', '\n');
+  // Keep the digest independent of the host's locale and ICU version.
+  files.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  for (const file of files) {
+    const content = fs.readFileSync(resolveInput(file), 'utf8').replaceAll('\r\n', '\n');
     hash.update(file).update('\0').update(digest(content));
   }
   return hash.digest('hex');
@@ -57,6 +69,7 @@ export function producer(
   commit: string | null | undefined,
   manifest: unknown,
   labelDigest: string,
+  scorerRoot = root,
 ): Producer {
   const version = (folder: string) => {
     const file = path.join(root, folder, 'package.json');
@@ -68,7 +81,7 @@ export function producer(
     typescript: version('node_modules/typescript'),
     nativeTypescript: version('lib/performance/vendor/typescript'),
     // Undefined means exploratory mode. Even a failed Git lookup (null) should record the build.
-    runtimeDigest: commit === undefined ? null : runtimeDigest(root),
+    runtimeDigest: commit === undefined ? null : runtimeDigest(root, scorerRoot),
     manifestDigest: digest(JSON.stringify(manifest)),
     labelDigest,
   };

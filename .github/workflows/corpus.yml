@@ -32,7 +32,8 @@ jobs:
       - name: Fetch only the reviewed commits without installing project dependencies
         env:
           GIT_LFS_SKIP_SMUDGE: '1'
-        run: node dist/scripts/prepare-corpus.js "$RUNNER_TEMP/loadwise-corpus"
+          TMPDIR: ${{ runner.temp }}
+        run: node dist/scripts/prepare-corpus.js
       - name: Evaluate matched coverage, precision and recall
         run: |
           # Accept only previously reviewed parser skips. Strict mode rejects new skips and missing units.

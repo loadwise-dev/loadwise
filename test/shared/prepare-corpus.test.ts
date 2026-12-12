@@ -1,12 +1,32 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { prepareCorpus } from '../../scripts/prepare-corpus.js';
 import { tempDirectory } from './temp-project.js';
 
 const pin = { name: 'test.repo', url: 'https://github.com/org/test.git', commit: 'a'.repeat(40) };
+
+test('the preparation CLI only uses a fresh loadwise-corpus in the runner temporary directory', (context) => {
+  const cwd = tempDirectory(context);
+  const script = fileURLToPath(new URL('../../scripts/prepare-corpus.js', import.meta.url));
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [script, ...args], {
+      cwd,
+      encoding: 'utf8',
+      env: { TMPDIR: cwd, TEMP: cwd, TMP: cwd, PATH: '' },
+    });
+  const manifest = path.join(cwd, 'bench/corpus/manifest.json');
+  fs.mkdirSync(path.dirname(manifest), { recursive: true });
+  fs.writeFileSync(manifest, JSON.stringify({ repos: [pin] }));
+  fs.mkdirSync(path.join(cwd, 'loadwise-corpus'));
+  assert.match(run('other').stderr, /always prepared in the temporary directory/);
+  assert.equal(fs.existsSync(path.join(cwd, 'other')), false);
+  assert.match(run().stderr, /EEXIST/);
+});
 
 test('the corpus fetch overlaps at most three checkouts and verifies every detached pin', async (context) => {
   const dest = path.join(tempDirectory(context), 'pins');

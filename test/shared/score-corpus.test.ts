@@ -517,10 +517,13 @@ test('corpus scans with unknown coverage are excluded from precision and recall'
   const errors = context.mock.method(console, 'error', () => {});
   const writes = context.mock.method(fs, 'writeFileSync', () => {});
 
-  assert.equal(await main(['--from', reports, '--repos', repo, '--json']), 0);
+  assert.equal(await main(['--from', reports, '--repos', repo, '--json']), 1);
+  assert.equal(await main(['--from', reports, '--repos', repo, '--json', '--allow-partial']), 0);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
   assert.deepEqual(report.scanned, []);
   assert.ok(report.skipped.some((entry: string) => /cal\.com\.maint: incomplete scan \(1 skipped file\)/.test(entry)));
+  fs.renameSync(path.join(reports, repo + '.maint.json'), path.join(reports, repo + '.maint.failed.json'));
+  assert.equal(await main(['--from', reports, '--repos', repo, '--json']), 1);
   assert.equal(await main(['--from', reports, '--repos', repo, '--min-precision', '0', '--json']), 1);
   assert.equal(await main(['--from', reports, '--repos', repo, '--write-scores']), 1);
   assert.equal(writes.mock.callCount(), 0);
@@ -973,6 +976,10 @@ test('a fresh corpus validation exits nonzero when an attempted checker fails', 
   assert.equal(await main([...options, '--strict']), 1);
   assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /exited with code 3/);
   const untracked = path.join(checkout, 'extra.ts');
+  fs.writeFileSync(cli, "require('node:fs').writeFileSync('cal.com/extra.ts', 'changed');");
+  const changed = path.join(corpus, 'changed');
+  await assert.rejects(main([...options, '--save-reports', changed]), /checkout changed during scanning/);
+  assert.equal(fs.existsSync(path.join(changed, 'corpus-run.json')), false);
   fs.writeFileSync(untracked, 'export const extra = true;');
   assert.equal(await main([...options, '--strict']), 1);
   assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /untracked files/);
@@ -983,6 +990,7 @@ test('a fresh corpus validation exits nonzero when an attempted checker fails', 
   const candidate = path.join(corpus, 'candidate');
   await main([...options, '--save-reports', candidate]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(candidate, 'corpus-run.json'), 'utf8')).pins, {});
+  await assert.rejects(main([...options, '--save-reports', candidate]), { code: 'EEXIST' });
 });
 
 test('--rules selects only the repositories and checkers that hold labels for the rules', () => {

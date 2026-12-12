@@ -1,11 +1,11 @@
 // Turn pinned checkouts or saved reports into the same set of scoreable checker results.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { packageRoot } from '../lib/shared/package-root.js';
+import { runGit } from '../lib/shared/system/git.js';
 import type { ScoreOptions } from './score-corpus-args.js';
-import { readEvidence, saveEvidence } from './score-corpus-evidence.js';
+import { readEvidence, runtimeDigest, saveEvidence } from './score-corpus-evidence.js';
 import type { Provenance, Producer } from './score-corpus-evidence.js';
 import { resolveUnitFile } from './score-corpus-metrics.js';
 import type { ScanUnit } from './score-corpus-metrics.js';
@@ -23,25 +23,17 @@ import type { UnitTiming } from './score-corpus-timings.js';
 const GIT_TIMEOUT_MS = 30 * 1000;
 
 export function gitHead(repoDir: string): string | null {
-  const result = spawnSync('git', ['-C', repoDir, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
-  return result.status === 0 ? result.stdout.trim() : null;
+  const result = runGit(repoDir, ['rev-parse', 'HEAD'], { timeoutMs: GIT_TIMEOUT_MS });
+  return result.ok ? result.stdout.trim() : null;
 }
 
 function cleanCheckout(repoDir: string): boolean {
-  const result = spawnSync(
-    'git',
-    [
-      '--no-optional-locks',
-      '-C',
-      repoDir,
-      'status',
-      '--porcelain=v1',
-      '--untracked-files=normal',
-      '--ignore-submodules=none',
-    ],
-    { encoding: 'utf8', timeout: GIT_TIMEOUT_MS },
+  const result = runGit(
+    repoDir,
+    ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none'],
+    { timeoutMs: GIT_TIMEOUT_MS },
   );
-  return result.status === 0 && !result.error && result.stdout === '';
+  return result.ok && result.stdout === '';
 }
 
 interface CollectionRequest {
@@ -71,6 +63,11 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
   const recorded = options.from ? readEvidence(path.resolve(options.from)) : undefined;
   const schedule = recorded?.schedule ?? `concurrency ${concurrency}, heavy ${heavyConcurrency ?? 'after the others'}`;
   const saveReportsDir = options['save-reports'] ? path.resolve(options['save-reports']) : undefined;
+  if (saveReportsDir) {
+    // Claim the final directory exclusively, so a different run cannot supply any report bytes.
+    fs.mkdirSync(path.dirname(saveReportsDir), { recursive: true });
+    fs.mkdirSync(saveReportsDir);
+  }
   const units: ScanUnit[] = [];
   const skipped: string[] = [];
   const eligible: CorpusRepo[] = [];
@@ -157,6 +154,15 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
     }
   }
 
+  if (!options.from && (options.strict || saveReportsDir) && eligible.length) {
+    for (const { name, commit } of eligible) {
+      if (gitHead(repoPath(name)) !== commit || !cleanCheckout(repoPath(name)))
+        throw new Error('Corpus checkout changed during scanning: ' + name);
+    }
+    if (gitHead(loadwiseDir) !== source.commit || runtimeDigest(loadwiseDir, packageRoot) !== source.runtimeDigest)
+      throw new Error('Loadwise changed during scanning. Rebuild and repeat the measurement.');
+  }
+
   for (const { name, pillar, scan } of outputs) {
     if (!scan || scan.incompleteReason) {
       skipped.push(`${name}.${pillar}: ${scan?.incompleteReason ?? 'no scan output'}`);
@@ -212,6 +218,7 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
       ) ?? timings,
     schedule,
     allReposScheduled: eligible.length === repos.length,
-    failedChecks: units.length < outputs.length,
+    // A legacy report directory can contain a subset of the corpus. Missing units were never attempted.
+    failedChecks: units.length < (options.from ? outputs.filter(({ scan }) => scan !== null).length : outputs.length),
   };
 }
