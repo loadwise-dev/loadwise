@@ -432,6 +432,7 @@ export async function run() {
   compiled.compile();
   const narrowed = db.selectFrom('orders').selectAll();
   narrowed.compile();
+  const unused = () => narrowed.execute();
   await narrowed.clearSelect().select('id').execute();
 }`;
   assert.deepEqual(

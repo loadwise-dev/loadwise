@@ -5,7 +5,7 @@ import { ts } from '../engine/compiler.js';
 import { importedClient } from '../models/client-imports.js';
 import { knexDatabaseTypes } from '../orm/knex-loop-operations.js';
 import { symbolDeclarations } from '../schema/ts-helpers.js';
-import { hasBitFlag, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { enclosingFunction, hasBitFlag, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { memberAccess, outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
 import { callbackClearsOrReplacesProjection } from './sql-select-star-callbacks.js';
@@ -608,7 +608,11 @@ function executesStoredKyselyQuery(top: CallExpression, checker: CheckerAdapter)
     return false;
   const list = declaration.parent;
   if (!ts.isVariableDeclarationList(list) || !hasBitFlag(list.flags, ts.NodeFlags.Const)) return false;
-  return bindingUses(declaration, checker).some((use) => nextChainStep(use)?.name === 'execute');
+  // A nested function can capture the query without ever running.
+  const owner = enclosingFunction(declaration);
+  return bindingUses(declaration, checker).some(
+    (use) => enclosingFunction(use) === owner && nextChainStep(use)?.name === 'execute',
+  );
 }
 
 // `db.selectFrom('users').selectAll()` or `.selectAll('users')`.
