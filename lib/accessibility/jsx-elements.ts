@@ -11,6 +11,7 @@ import type {
   Node,
   ParameterDeclaration,
   SourceFile,
+  Statement,
   SyntaxKind,
 } from 'typescript';
 import { intrinsicTagPattern, keyboardHandlerNames } from './markup.js';
@@ -269,7 +270,37 @@ function expressionEffect(
     : 'activates';
 }
 
-function handlerEffect(attribute: JsxAttribute, checker: CheckerAdapter | undefined): HandlerEffect {
+function keyTest(expression: Expression, event: string): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isBinaryExpression(value)) {
+    const operator = value.operatorToken.kind;
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken)
+      return keyTest(value.left, event) && keyTest(value.right, event);
+    if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsEqualsToken)
+      return keyTest(value.left, event) && staticExpressionText(value.right) !== undefined;
+  }
+  return (
+    ts.isPropertyAccessExpression(value) &&
+    ts.isIdentifier(value.expression) &&
+    value.expression.text === event &&
+    ['key', 'code', 'keyCode', 'which'].includes(value.name.text)
+  );
+}
+
+function passiveKeyBranch(statement: Statement, event: string, checker: CheckerAdapter | undefined): boolean {
+  if (ts.isBlock(statement)) return statement.statements.every((child) => passiveKeyBranch(child, event, checker));
+  if (ts.isIfStatement(statement))
+    return (
+      keyTest(statement.expression, event) &&
+      passiveKeyBranch(statement.thenStatement, event, checker) &&
+      (!statement.elseStatement || passiveKeyBranch(statement.elseStatement, event, checker))
+    );
+  if (ts.isReturnStatement(statement) || ts.isExpressionStatement(statement))
+    return !statement.expression || expressionEffect(statement.expression, event, checker) !== 'activates';
+  return ts.isEmptyStatement(statement);
+}
+
+function handlerEffect(attribute: JsxAttribute, checker: CheckerAdapter | undefined, keyboard: boolean): HandlerEffect {
   const handler = inlineHandler(attribute);
   // Parameter defaults and destructuring can do work even with an empty body.
   if (!handler?.parameters.every((parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer))
@@ -280,6 +311,7 @@ function handlerEffect(attribute: JsxAttribute, checker: CheckerAdapter | undefi
   let effect: HandlerEffect = 'inert';
   for (const statement of handler.body.statements) {
     if (ts.isEmptyStatement(statement)) continue;
+    if (keyboard && event && ts.isIfStatement(statement) && passiveKeyBranch(statement, event, checker)) continue;
     if (!ts.isExpressionStatement(statement) && !ts.isReturnStatement(statement)) return 'activates';
     if (!statement.expression) break;
     const next = expressionEffect(statement.expression, event, checker);
@@ -338,7 +370,7 @@ function translateAttributes(
       continue;
     if (name === 'onclick' || keyboardHandlerNames.has(name)) {
       if (isOmittedJsxAttribute(attribute, checker)) continue;
-      const effect = handlerEffect(attribute, checker);
+      const effect = handlerEffect(attribute, checker, name !== 'onclick');
       // Stopping propagation does not prevent an untyped form button from submitting.
       if (name === 'onclick' && effect === 'inert') {
         attributes.push({

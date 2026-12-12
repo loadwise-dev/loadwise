@@ -283,7 +283,12 @@ const missingFormLabel: ElementRule = (element, context) => {
   // An aria-hidden ancestor alone does not take an otherwise tabbable control out of keyboard navigation.
   if (context.staticMediaDocument) {
     const hidesControl = isKnownTabStop(element) ? isVisuallyHiddenInStaticHtml : isHiddenInStaticHtml;
-    if (context.ancestors.some(hidesControl)) return [];
+    if (
+      context.ancestors.some(
+        (ancestor) => hidesControl(ancestor) || hasHiddenInlineStyle(ancestor, false, 'descendants'),
+      )
+    )
+      return [];
   }
   if (context.includesOtherTemplates) return [];
   // A blank aria-label or title, or an aria-labelledby that names nothing, leaves the control unlabelled.

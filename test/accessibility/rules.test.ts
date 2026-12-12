@@ -430,6 +430,11 @@ test('a hidden ancestor does not depend on field IDs or unrelated labels', () =>
   assert.equal(reports('<p id="a&amp;b"></p><div hidden><input></div>'), 0);
   assert.equal(reports('<p id="a&amp;b"></p><div><input></div>'), 1);
   assert.equal(reports('<div hidden style="display:block"><input></div>'), 1);
+  assert.equal(reports('<div style="display:none"><input></div>'), 0);
+  assert.equal(reports('<div style="display:none !important;display:block"><input id="email"></div>'), 0);
+  assert.equal(reports('<div style="display:none;display:block"><input></div>'), 1);
+  assert.equal(reports('<div style="visibility:hidden"><input style="visibility:visible"></div>'), 1);
+  assert.equal(reports('<style>div {display:block !important}</style><div style="display:none"><input></div>'), 1);
   assert.equal(reports('<script src="toggle.js"></script><div hidden><input></div>'), 1);
 });
 
@@ -770,6 +775,23 @@ test('custom JSX buttons require an active keyboard handler', () => {
   assert.deepEqual(
     findings.map(({ ruleId, line }) => [ruleId, line]),
     [3, 4, 5].map((line) => ['a11y-clickable-non-interactive', line]),
+  );
+});
+
+test('a conditional keyboard handler must do more than cancel the event', () => {
+  const button = (body: string) =>
+    `<div role="button" tabIndex={0} onClick={activate} onKeyDown={event => { ${body} }} />;`;
+  const findings = checkTypedJsx([
+    'declare function activate(): boolean;',
+    button('if (event.key === "Enter") event.preventDefault();'),
+    button('if (event.key !== " ") { return; } else { event.stopPropagation(); }'),
+    button('if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }'),
+    button('if (event.key !== "Enter") return; activate();'),
+    button('if (activate()) event.preventDefault();'),
+  ]);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [2, 3],
   );
 });
 
