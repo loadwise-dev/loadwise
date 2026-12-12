@@ -213,6 +213,10 @@ function isEarlySourceryReview(reviewer, check, evidence, headSha, requestedAtMs
     check.app?.slug === 'sourcery-ai' &&
     reviewer.checkRun.success.includes(check.conclusion) &&
     check.head_sha === headSha &&
+    !evidence.reviews.some(
+      (review) =>
+        review.commit_id === headSha && review.state === 'DISMISSED' && reviewer.botLogins.includes(review.user?.login),
+    ) &&
     check.pull_requests?.some((pull) => pull.number === evidence.prNumber) &&
     laterThan(check.completed_at, Math.max(evidence.pullCreatedAtMs, requestedAtMs - CLOCK_SLACK_MS))
   );

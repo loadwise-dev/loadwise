@@ -990,6 +990,12 @@ test('an early Sourcery review must identify the app, PR and head within the wor
     const ignored = simulate({ ...scenario, extraChecks: [{ ...check, ...change }] });
     assert.equal((await ignored.run()).reviewedBy, 'qodo');
   }
+  const dismissed = simulate({
+    ...scenario,
+    extraChecks: [check],
+    extraReviews: [{ user: { login: 'sourcery-ai[bot]' }, state: 'DISMISSED', commit_id: SHA }],
+  });
+  assert.equal((await dismissed.run()).reviewedBy, 'qodo');
   const old = simulate({
     ...scenario,
     pullCreatedAtMs: -200_000,
