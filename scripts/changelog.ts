@@ -39,10 +39,12 @@ const isSection = (value: string): value is Section => SECTIONS.some((section) =
 function parseFragment(name: string, text: string): Fragment {
   const match = FRONTMATTER_PATTERN.exec(text);
   if (!match) throw new Error(`${name}: expected frontmatter with "section: <name>" between --- lines`);
-  const value = /^section:[ \t]*(.*)$/m.exec(match[1])?.[1] ?? '';
+  const value = /^section:(.*)$/m.exec(match[1])?.[1] ?? '';
+  let start = 0;
+  while (value[start] === ' ' || value[start] === '\t') start++;
   let end = value.length;
   while (value[end - 1] === ' ' || value[end - 1] === '\t') end--;
-  const section = value.slice(0, end);
+  const section = value.slice(start, end);
   if (!isSection(section)) {
     throw new Error(`${name}: unknown section "${section}", use one of ${SECTIONS.join(', ')}`);
   }

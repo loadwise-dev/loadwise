@@ -269,13 +269,13 @@ function readBlocks(source: SchemaSource): SchemaBlock[] {
 }
 
 function readField(entry: LogicalLine): PrismaField | undefined {
-  const match = /^(\w+)\s+(\w+)(\([^)]*\))?(\?|\[\])?(.*)$/.exec(entry.text);
+  const match = /^(\w+)\s+(\w+)(?:\([^)]*\))?(\?|\[\])?/.exec(entry.text);
   if (!match) return;
   return {
     name: match[1],
     type: match[2],
-    list: match[4] === '[]',
-    attributes: readAttributes(match[5]),
+    list: match[3] === '[]',
+    attributes: readAttributes(entry.text.slice(match[0].length)),
     line: entry.line,
     column: entry.raw.indexOf(match[1]) + 1,
   };
