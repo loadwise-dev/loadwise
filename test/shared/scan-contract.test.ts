@@ -52,6 +52,17 @@ test('only explicit non-applicability permits an empty section on a successful s
   }
 });
 
+test('a malformed finding cannot be returned as a typed checker result', () => {
+  const valid = { ruleId: 'example', message: 'Finding' };
+  for (const malformed of [null, 'invalid', {}, { ...valid, ruleId: 1 }, { ...valid, message: null }]) {
+    const stdout = JSON.stringify({ performance: { findings: [valid, malformed] } });
+    const result = scanResponse(0, stdout, '');
+    assert.equal(result.status, 'incomplete');
+    assert.equal(result.exitCode, 2);
+    assert.equal(result.report, null);
+  }
+});
+
 test('explicit checker names and aliases require a report even when another checker succeeded', () => {
   const performance = { findings: [] };
   const stdout = JSON.stringify({ performance });
