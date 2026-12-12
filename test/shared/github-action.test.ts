@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { parse } from 'yaml';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 
@@ -238,9 +239,15 @@ test('the action installs locked dependencies for its own source in a fresh runn
 
 test('the composite exposes outputs and only post-processes a completed uncancelled scan', () => {
   const metadata = fs.readFileSync(action, 'utf8');
-  assert.ok(metadata.includes('value: ${{ steps.loadwise.outputs.coverage }}'));
-  assert.ok(metadata.includes('LOADWISE_STRICT_COVERAGE: ${{ inputs.strict-coverage }}'));
-  assert.match(metadata, /strict-coverage:\s+description: .*\s+default: 'false'/);
+  const composite: {
+    inputs: Record<string, { default: string }>;
+    outputs: Record<string, { value: string }>;
+    runs: { steps: { id?: string; env?: Record<string, string> }[] };
+  } = parse(metadata);
+  const scan = composite.runs.steps.find((step) => step.id === 'loadwise');
+  assert.equal(composite.outputs.coverage.value, '${{ steps.loadwise.outputs.coverage }}');
+  assert.equal(scan?.env?.LOADWISE_STRICT_COVERAGE, '${{ inputs.strict-coverage }}');
+  assert.equal(composite.inputs['strict-coverage'].default, 'false');
   assert.match(metadata, /outputs:\s+exit-code:[\s\S]*?value: \$\{\{ steps\.loadwise\.outputs\.exit-code \}\}/);
   assert.match(metadata, /sarif-file:[\s\S]*?value: \$\{\{ steps\.loadwise\.outputs\.sarif-file \}\}/);
   assert.match(
@@ -395,6 +402,22 @@ test('the job summary counts findings and skipped coverage without a second scan
   assert.match(summary, /\| accessibility \| — \| — \| not-applicable \|/);
 });
 
+test('a SARIF write failure preserves completed scan coverage', (context) => {
+  const { outputs, stderr } = fixture(context).run({ RUNNER_TEMP: '' });
+  assert.match(stderr, /RUNNER_TEMP is not set/);
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'complete' });
+});
+
+test('strict coverage keeps partial checker diagnostics without claiming a missing report', (context) => {
+  const actionRun = fixture(context);
+  fs.writeFileSync(path.join(actionRun.project, 'broken.ts'), 'export const broken = ;');
+  const { outputs, stdout, stderr } = actionRun.run({ LOADWISE_STRICT_COVERAGE: 'true' });
+  assert.match(stdout, /slow\.ts/);
+  assert.match(stderr, /broken\.ts/);
+  assert.doesNotMatch(stderr, /strict-coverage requires a report/);
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+});
+
 test('a checker failure preserves its exit code and withholds incomplete SARIF', (context) => {
   const actionRun = fixture(context);
   fs.writeFileSync(path.join(actionRun.project, 'tsconfig.json'), '{');
@@ -435,12 +458,16 @@ test('strict coverage withholds partial SARIF when another checker has a usable 
   const directory = path.join(actionRun.directory, 'static');
   fs.mkdirSync(directory);
   fs.writeFileSync(path.join(directory, 'page.html'), '<img src="x">');
-  const { outputs } = actionRun.run({
-    LOADWISE_PATH: directory,
-    LOADWISE_CHECKERS: 'perf,a11y',
-    LOADWISE_STRICT_COVERAGE: 'true',
-  });
+  const selection = { LOADWISE_PATH: directory, LOADWISE_CHECKERS: 'perf,a11y' };
+  const { outputs } = actionRun.run({ ...selection, LOADWISE_STRICT_COVERAGE: 'true' });
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+  const control = actionRun.run(selection);
+  assert.equal(control.outputs.coverage, 'incomplete');
+  assert.ok(control.outputs['sarif-file'], control.stderr);
+  const sarif: SarifReport = JSON.parse(fs.readFileSync(control.outputs['sarif-file'], 'utf8'));
+  assert.equal(sarif.runs.length, 1);
+  assert.match(sarif.runs[0].automationDetails.id, /^loadwise\/accessibility\//);
+  assert.ok(sarif.runs[0].results.length > 0);
 });
 
 test('package uploads have stable categories distinct from sibling packages across checkouts', (context) => {

@@ -82,6 +82,16 @@ async function writeSummary(filename: string, entries: ReportEntries): Promise<v
 
 type Coverage = 'complete' | 'incomplete';
 
+async function writeSarif(entries: ReportEntries): Promise<void> {
+  const directory = await fs.promises.mkdtemp(
+    path.join(requiredEnvironment(RUNNER_TEMP, 'RUNNER_TEMP'), 'loadwise-report-'),
+  );
+  const sarifFile = path.join(directory, 'loadwise.sarif');
+  if (/[\r\n]/.test(sarifFile)) throw new Error('RUNNER_TEMP must not contain newlines.');
+  await fs.promises.writeFile(sarifFile, renderReports('sarif', entries));
+  await fs.promises.appendFile(requiredEnvironment(GITHUB_OUTPUT, 'GITHUB_OUTPUT'), `sarif-file=${sarifFile}\n`);
+}
+
 async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   if (LOADWISE_STRICT_COVERAGE && !['true', 'false'].includes(LOADWISE_STRICT_COVERAGE))
     throw new Error('strict-coverage must be true or false.');
@@ -114,18 +124,22 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   const sourceExitCode = await runCheck(args, undefined, actionFormats, (state) => {
     if (!comparison.incomplete) coverage = state;
   });
-  const strictFailure = LOADWISE_STRICT_COVERAGE === 'true' && coverage === 'incomplete';
+  // A failed checker can still return a partial report. Its own diagnostic explains the failure.
+  const strictFailure =
+    LOADWISE_STRICT_COVERAGE === 'true' &&
+    !comparison.incomplete &&
+    sourceExitCode !== incompleteScanCode &&
+    coverage === 'incomplete';
   const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : sourceExitCode;
   if (strictFailure) console.error('Loadwise: strict-coverage requires a report from every applicable checker.');
   if (reportsForSummary && GITHUB_STEP_SUMMARY) await writeSummary(GITHUB_STEP_SUMMARY, reportsForSummary);
   if (reportsForUpload && exitCode !== incompleteScanCode) {
-    const directory = await fs.promises.mkdtemp(
-      path.join(requiredEnvironment(RUNNER_TEMP, 'RUNNER_TEMP'), 'loadwise-report-'),
-    );
-    const sarifFile = path.join(directory, 'loadwise.sarif');
-    if (/[\r\n]/.test(sarifFile)) throw new Error('RUNNER_TEMP must not contain newlines.');
-    await fs.promises.writeFile(sarifFile, renderReports('sarif', reportsForUpload));
-    await fs.promises.appendFile(requiredEnvironment(GITHUB_OUTPUT, 'GITHUB_OUTPUT'), `sarif-file=${sarifFile}\n`);
+    try {
+      await writeSarif(reportsForUpload);
+    } catch (error) {
+      reportError(error);
+      return { exitCode: incompleteScanCode, coverage };
+    }
   }
   return { exitCode, coverage };
 }
