@@ -354,5 +354,8 @@ test('rollback preserves an editor save made during a transient restore lock', (
   );
   assert.equal(attempts, 2);
   assert.equal(fs.readFileSync(file, 'utf8'), 'editor save');
-  assert.deepEqual(fs.readdirSync(root), ['existing.txt']);
+  const backups = fs.readdirSync(root).filter((name) => name !== 'existing.txt');
+  assert.equal(backups.length, 1);
+  assert.match(backups[0], /^\.loadwise-.*\.tmp$/);
+  assert.equal(fs.readFileSync(path.join(root, backups[0]), 'utf8'), 'original');
 });
