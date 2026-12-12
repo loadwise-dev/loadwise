@@ -1645,6 +1645,16 @@ test('the rotation job reserves time for every enabled reviewer plus setup and p
   assert.equal(Number(jobTimeout?.[1]), reviewMinutes + pendingDisabledMinutes + overheadMinutes);
 });
 
+test('only the rotation step receives the separate reviewer trigger credential', () => {
+  const assignment = /AI_REVIEW_TRIGGER_TOKEN:\s*\$\{\{\s*secrets\.AI_REVIEW_TRIGGER_TOKEN\s*\}\}/;
+  const steps = workflow.split(/^      - /m);
+  const triggerSteps = steps.filter((step) => step.includes('AI_REVIEW_TRIGGER_TOKEN'));
+  assert.equal(triggerSteps.length, 1);
+  assert.match(triggerSteps[0], assignment);
+  assert.match(triggerSteps[0], /GITHUB_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
+  assert.match(triggerSteps[0], /run: node \.github\/scripts\/ai-review-rotation\.mjs/);
+});
+
 test('the workflow keeps the security-sensitive shape', () => {
   assert.match(workflow, /workflow_run:\s*\n\s*workflows: \[check\]\s*\n\s*types: \[requested\]/);
   assert.doesNotMatch(workflow, /pull_request_target/);
