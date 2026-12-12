@@ -9,8 +9,9 @@ import { tempProject } from './temp-project.js';
 
 test('npm ships only live bindings and their documentation after an interrupted refresh', (context) => {
   const vendor = 'lib/performance/vendor';
+  const { name, version, files: inventory } = JSON.parse(fs.readFileSync(packagePath('package.json'), 'utf8'));
   const root = tempProject(context, {
-    'package.json': fs.readFileSync(packagePath('package.json'), 'utf8'),
+    'package.json': JSON.stringify({ name, version, files: inventory }),
     [`${vendor}/README.md`]: 'bindings',
     [`${vendor}/typescript/sync.js`]: 'live',
     [`${vendor}/typescript-stage-abc123/sync.js`]: 'partial',
