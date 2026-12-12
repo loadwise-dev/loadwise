@@ -68,7 +68,10 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   const labelsFile = packagePath('bench/corpus/labels/cal.com.json');
   const reader = fs.readFileSync;
   let concurrentUpdate = false;
+  let changedInput: string | undefined;
   context.mock.method(fs, 'readFileSync', (file: fs.PathOrFileDescriptor, opts: Parameters<typeof reader>[1]) => {
+    if (file === changedInput && fs.existsSync(scores + '.lock'))
+      return JSON.stringify(file === manifestFile ? { ...manifest, changed: true } : labels.slice(1));
     if (file === manifestFile) return JSON.stringify(manifest);
     if (file === labelsFile) return JSON.stringify(labels);
     if (concurrentUpdate && file === scores && fs.existsSync(scores + '.lock'))
@@ -119,6 +122,9 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   save(false);
   const args = ['--from', root, '--write-scores', '--json'];
   const bootstrap = [...args, '--reviewed-legacy-baseline'];
+  manifest.repos[0].name = '../invalid';
+  await assert.rejects(main(args, scores), /corpus repository name/);
+  manifest.repos[0].name = 'cal.com';
   const legacy = fs.readFileSync(scores, 'utf8');
   assert.throws(() => parseArgs(['--reviewed-legacy-baseline']), /requires --write-scores/);
   assert.equal(await main(['--from', root, '--strict', '--json'], scores), 0);
@@ -147,6 +153,10 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   concurrentUpdate = true;
   await assert.rejects(main(args, scores), /changed during promotion/);
   concurrentUpdate = false;
+  for (changedInput of [manifestFile, labelsFile]) {
+    await assert.rejects(main(args, scores), /changed during promotion/);
+  }
+  changedInput = undefined;
   assert.equal(fs.existsSync(scores + '.lock'), false);
   assert.equal(fs.readFileSync(scores, 'utf8'), saved);
   const stale = JSON.stringify({ ...JSON.parse(saved), labelDigest: 'older-verdicts' });
@@ -287,8 +297,9 @@ test('replay verifies input versions, observed pins, timing, engine and the actu
   fs.copyFileSync(filename, path.join(directory, 'demo.perf.failed.json'));
   assert.match(
     readFromDirectory(directory, 'demo', 'perf', record.reports['demo.perf'])?.incompleteReason ?? '',
-    /invalid/,
+    /differs/,
   );
+  assert.match(readFromDirectory(directory, 'demo', 'perf')?.incompleteReason ?? '', /invalid/);
 });
 
 test('strict checks reject missing checkouts, legacy and empty replay without writing snapshots', async (context) => {
@@ -305,6 +316,8 @@ test('strict checks reject missing checkouts, legacy and empty replay without wr
   assert.equal(await main(['--write-scores', '--json', '--from', directory, '--allow-partial'], scores), 1);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
   assert.ok(report.strictFailures.includes('All pinned checker runs are required.'));
+  assert.equal(report.partialCheckerTotals, true);
+  assert.ok(!report.strictFailures.join(' ').includes('no labelled TP or FP samples'));
   assert.deepEqual(report.deltas, []);
   assert.equal(fs.readFileSync(scores, 'utf8'), original);
 });

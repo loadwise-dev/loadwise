@@ -37,6 +37,10 @@ export interface CorpusRepo {
   commit: string;
 }
 
+export function validCorpusName(name: unknown): name is string {
+  return typeof name === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name);
+}
+
 export interface UnitOutput {
   name: string;
   pillar: string;
@@ -279,19 +283,16 @@ export function readFromDirectory(
   // Legacy directories have no index. With an index, skip stale successes and failures alike.
   if (expectedDigest === null) return null;
   const failedAttempt = path.join(directory, `${repo}.${pillar}.failed.json`);
-  if (fs.existsSync(failedAttempt)) {
-    const failed = parseScan(fs.readFileSync(failedAttempt, 'utf8'), pillar);
-    return failed?.incompleteReason
-      ? failed
-      : { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved failure report' };
-  }
-  const file = path.join(directory, `${repo}.${pillar}.json`);
+  const file = fs.existsSync(failedAttempt) ? failedAttempt : path.join(directory, `${repo}.${pillar}.json`);
   if (!fs.existsSync(file))
     return expectedDigest ? { findings: [], skippedFiles: 0, incompleteReason: 'missing recorded report' } : null;
   const body = fs.readFileSync(file, 'utf8');
   if (expectedDigest && digest(body) !== expectedDigest)
     return { findings: [], skippedFiles: 0, incompleteReason: 'saved report differs from the recorded run' };
-  return parseScan(body, pillar) ?? { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved report' };
+  const scan = parseScan(body, pillar);
+  if (file === failedAttempt && !scan?.incompleteReason)
+    return { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved failure report' };
+  return scan ?? { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved report' };
 }
 
 export interface RunLoadwiseOptions {

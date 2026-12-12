@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
-import { runPool } from './score-corpus-runner.js';
+import { runPool, validCorpusName } from './score-corpus-runner.js';
 
 interface Pin {
   name: string;
@@ -31,8 +31,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
 function validPin(value: unknown): value is Pin {
   return (
     isRecord(value) &&
-    typeof value.name === 'string' &&
-    /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.name) &&
+    validCorpusName(value.name) &&
     typeof value.url === 'string' &&
     /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.git$/.test(value.url) &&
     typeof value.commit === 'string' &&
