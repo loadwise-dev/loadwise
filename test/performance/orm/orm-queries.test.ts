@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lint } from '../helpers.js';
+import { paginationStubs } from '../fixtures/schema/pagination-stubs.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const repository = `export class Repository<T> {
@@ -382,6 +383,54 @@ async function local(db: { connection(table: string): { first(id: number): Promi
   assert.match(findings[0].message, /Knex\.update\(\).*one write per item/);
   assert.match(findings[1].message, /Knex\.first\(\).*one database operation per item/);
   assert.match(findings[2].message, /Knex\.whereIn\(\).*one database operation per item/);
+});
+
+test('Knex reads skip actual whereIn batches and retain per-row reads with and without installed types', () => {
+  const source = `import type { Knex as SqlClient } from 'knex';
+async function read(db: SqlClient, ids: number[], chunks: number[][]) {
+  for (const chunk of chunks) await db('items').whereIn('id', chunk).select('name');
+  await Promise.all(chunks.map(chunk => db('items').select('name').whereIn('id', chunk)));
+  for (const id of ids) await db('items').whereIn('id', [id]).select('name');
+  const singletons = ids.map(id => [id]);
+  for (const chunk of singletons) await db('items').whereIn('id', chunk);
+  for (const id of ids) await db('items').where('id', id).first();
+}`;
+  for (const dependencies of [{}, paginationStubs]) {
+    const findings = lint(source, dependencies).filter((finding) => finding.ruleId === 'orm-query-in-loop');
+    assert.deepEqual(
+      findings.map((finding) => finding.line),
+      [5, 7, 8],
+    );
+  }
+});
+
+test('Knex raw filters preserve chunk batches but an independent key list does not batch a per-tenant read', () => {
+  const source = `import type { Knex } from 'knex';
+async function read(db: Knex, ids: number[], chunks: number[][], tenants: number[]) {
+  for (const chunk of chunks) await db('items').whereIn('id', chunk).whereRaw('active = true').select('id');
+  for (const id of tenants) await db('items').whereIn('id', ids).where('tenant_id', id).select('id');
+  for (const id of tenants) await db('items').whereIn('id', ids).whereRaw('tenant_id = ?', [id]).select('id');
+  for (const chunk of chunks) await db('items').whereIn('id', chunk).orWhereRaw('featured = true').select('id');
+  for (const chunk of chunks) await db('items').whereIn('id', chunk).whereRaw('active = true');
+  for (const chunk of chunks) await db('items').whereRaw('id = ANY(?)', [chunk]);
+  for (const chunk of chunks) await db('items').whereIn('id', chunk).andWhereRaw('active = true').select('id');
+  for (const id of ids) await db('items').whereIn('id', ids).where('tenant_id', id).select('id');
+  for (const id of ids) await db('items').whereIn('id', ids).andWhereRaw('tenant_id = ?', [id]).select('id');
+}`;
+  const knexTypes = 'node_modules/knex/index.d.ts';
+  const dependencies = {
+    [knexTypes]: paginationStubs[knexTypes].replace(
+      'where(...',
+      `whereRaw(sql: string, bindings?: unknown[]): QueryBuilder<T>;
+       andWhereRaw(sql: string, bindings?: unknown[]): QueryBuilder<T>;
+       orWhereRaw(sql: string, bindings?: unknown[]): QueryBuilder<T>; where(...`,
+    ),
+  };
+  const findings = lint(source, dependencies).filter((finding) => finding.ruleId === 'orm-query-in-loop');
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [4, 5, 10, 11],
+  );
 });
 
 test('Knex del retries and singleton chunks that grow stay quiet while unchanged singletons are reported', () => {

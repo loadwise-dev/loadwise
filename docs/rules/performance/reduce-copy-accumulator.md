@@ -11,7 +11,11 @@ related: [loop-copy-accumulator, filter-for-existence]
 
 ## What it flags
 
-Copying a growing result or allocating a filtered array for a boolean test.
+The reducer builds a new array or object by copying the previous result on each iteration. For example, `groups.reduce((all, group) => [...all, ...group.rows], [])` copies rows from earlier groups each time. For equally sized nonempty groups, doubling the number of groups roughly quadruples the copying work.
+
+Both `reduce` and `reduceRight` can copy a growing accumulator. The rule checks each return path and reports once per call. A copy inside `if (index === 0)` can run only once when `index` is the unchanged third callback parameter. A condition on the item itself can match repeatedly, even if its type has only two possible values.
+
+Use `--include-contextual` to see lower-confidence copies in UI components and lookups over a finite set of configuration keys. Flattening variable-length arrays from a variable-length list of groups can still appear by default in UI code. Check the input before any display limit or pagination is applied.
 
 When the reduced list is a function parameter and every call to that function in the project (outside tests) passes an array literal of at most 16 items, the finding appears only with `--include-contextual`. A caller the type checker cannot resolve, more than 20 call sites, or more than 25 files that call a function by that name keeps the finding. Those files are counted across the project and the other configs described below. Calls through a function passed as a value are not seen.
 
@@ -32,7 +36,9 @@ Other forms, such as `const other = fn.bind(this)`, are not checked.
 
 ## How to review or fix
 
-Consider a private accumulator or a short-circuiting predicate.
+Check whether another part of the program observes intermediate results. For a fresh, private array, replace `[...all, item]` with `all.push(item)` and return the same array. Preserve duplicates and any branch that skips a group. If callers retain earlier versions, mutating the shared accumulator can change their results.
+
+`reduceRight` visits items from right to left. If the original callback prepends one item with `[item, ...all]`, pushing alone reverses the output. For an initially empty array, push each item and reverse the completed array once. If the callback prepends groups of rows, preserve the order within each group as well.
 
 ## Configuration
 

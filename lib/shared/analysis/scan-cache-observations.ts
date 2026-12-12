@@ -41,7 +41,7 @@ export function forwardObservations(message: unknown): void {
 }
 
 // Keep IPC bounded even when the compiler loads tens of thousands of source files synchronously.
-export function observeRepositoryInputs() {
+export function observeRepositoryInputs(disableCache: () => void) {
   const seen = new Set<string>();
   let pending: Observation[] = [];
   function flush() {
@@ -49,14 +49,18 @@ export function observeRepositoryInputs() {
     pending = [];
   }
   return (root: string, resolved: string, probeOnly = false): void => {
-    const name = toPosixPath(path.relative(root, resolved)) || '.';
-    if (seen.has(name) || /(?:^|\/)(?:node_modules|\.git)(?:\/|$)/.test(name)) return;
-    const entry = stat(resolved, { throwIfNoEntry: false });
+    const relative = toPosixPath(path.relative(root, resolved)) || '.';
+    if (/(?:^node_modules|(?:^|\/)\.git)(?:\/|$)/.test(relative)) return;
+    // Report each nested install once. Only the parent knows which owners have keyed markers.
+    const install = /^(.+?\/node_modules)(?:\/|$)/.exec(relative)?.[1];
+    const name = install ?? relative;
+    if (seen.has(name) || ((install || probeOnly) && seen.has(name + '/'))) return;
+    const entry = stat(install ? path.join(root, install) : resolved, { throwIfNoEntry: false });
+    if ((install || probeOnly) && entry?.isSymbolicLink()) return disableCache();
     // A trailing slash distinguishes a directory probe from a later listing of the same path.
-    const directoryProbe = probeOnly && entry?.isDirectory();
+    const directoryProbe = Boolean(install || probeOnly) && entry?.isDirectory();
     const key = directoryProbe ? name + '/' : name;
-    if (seen.has(key)) return;
-    if (seen.size >= maxObservations) throw new Error('Too many inputs to cache.');
+    if (seen.size >= maxObservations) return disableCache();
     seen.add(key);
     if (!pending.length) queueMicrotask(flush);
     pending.push([key, stamp(entry, directoryProbe)]);

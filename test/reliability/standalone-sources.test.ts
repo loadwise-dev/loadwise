@@ -130,6 +130,32 @@ test('an unfiltered workspace sweep is bounded by its requested root', (context)
   }
 });
 
+test('a filtered standalone sweep skips oversized sources and continues at the 1 MiB boundary', (context) => {
+  const limit = 1 << 20;
+  const directory = repository(context, {
+    'large.js': emptyCatch.padEnd(limit + 1),
+    'allowed.js': emptyCatch.padEnd(limit),
+  });
+  const coverage = { checked: 0, skipped: 0, excluded: 0 };
+  const skippedFiles: { file: string; reason: string }[] = [];
+  context.mock.method(console, 'error', () => {});
+  const findings = standaloneFindings({
+    roots: [directory],
+    filesIn: () => ['large.js', 'allowed.js'],
+    isScanned: () => false,
+    onlyFiles: (file) => file.endsWith('.js'),
+    skippedFiles,
+    coverage,
+  });
+  assert.deepEqual(coverage, { checked: 1, skipped: 1, excluded: 0 });
+  assert.equal(path.basename(skippedFiles[0].file), 'large.js');
+  assert.match(skippedFiles[0].reason, /1 MiB/);
+  assert.deepEqual(
+    findings.map(({ file }) => file),
+    [path.join(directory, 'allowed.js')],
+  );
+});
+
 test('malformed standalone reliability files are reported as skipped', (context) => {
   const directory = repository(context, {
     'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',

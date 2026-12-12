@@ -1,5 +1,5 @@
 import { ts, isDefaultLibrary } from '../engine/compiler.js';
-import { isStandardArrayCall, standardInterface } from './repeated.js';
+import { isStandardArrayCall } from './repeated.js';
 import { clientHookContext, clientSourcePattern, isTestSource } from '../analysis/review-context.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { allProjectCallers, callersOf, inspectCaller } from '../../shared/analysis/hot-path-graph.js';
@@ -21,8 +21,14 @@ import {
   unchangedConstant,
   writtenBindings,
 } from './collection-bindings.js';
-import { arraySizeBound, isLiteralList } from './collection-bounds.js';
-import { addsAnotherItem, addsDynamicKey, growingConcat, objectAssignCopy } from './collection-copy.js';
+import { arraySizeBound, enumeratedArgument, isLiteralList } from './collection-bounds.js';
+import {
+  addsAnotherItem,
+  addsDynamicKey,
+  copiesNestedArray,
+  growingConcat,
+  objectAssignCopy,
+} from './collection-copy.js';
 import type {
   CallExpression,
   ComputedPropertyName,
@@ -31,6 +37,7 @@ import type {
   Node,
   ObjectLiteralElementLike,
   ParameterDeclaration,
+  Statement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, TypeAdapter } from '../../shared/types.js';
 import type { CallbackFunction } from '../types/collections.js';
@@ -50,7 +57,7 @@ const closedAccumulatorReason =
 const schemaPropertiesReason =
   'Reduces over the properties of one JSON Schema object, which the schema author declares by hand, so the accumulator copy stays bounded; assess only if schemas are generated from stored data.';
 const enumListReason =
-  'Reduces over a list of enum or literal values, which holds about one entry per declared member; assess only if the list can repeat values at scale.';
+  'Combines entries from a lookup table selected by a finite set of keys. Check whether the input can repeat keys at scale.';
 const moduleLoadReason =
   'Runs once when the module loads, not per request, so the accumulator copy is paid at startup; assess only if the input grows with data.';
 const uiReduceReason =
@@ -80,59 +87,31 @@ function usesIterationParameter(
 }
 
 function hasSmallObjectEnumeration(input: Node, checker: CheckerAdapter): boolean {
-  if (!ts.isCallExpression(input) || input.arguments.length !== 1 || ts.isOptionalChain(input)) return false;
-  const callee = input.expression;
-  if (!ts.isPropertyAccessExpression(callee) || !['entries', 'keys', 'values'].includes(callee.name.text)) return false;
-  const receiver = callee.expression;
-  if (!ts.isIdentifier(receiver) || receiver.text !== 'Object') return false;
-  const literal = ts.skipOuterExpressions(input.arguments[0]);
-  if (
-    !ts.isObjectLiteralExpression(literal) ||
-    literal.properties.length > constantListLimit ||
-    !literal.properties.every(
+  const argument = enumeratedArgument(input, checker);
+  const literal = argument && ts.skipOuterExpressions(argument);
+  return (
+    !!literal &&
+    ts.isObjectLiteralExpression(literal) &&
+    literal.properties.length <= constantListLimit &&
+    literal.properties.every(
       (property) =>
         ts.isShorthandPropertyAssignment(property) ||
         (ts.isPropertyAssignment(property) && !ts.isComputedPropertyName(property.name)),
     )
-  )
-    return false;
-  const symbol = checker.getSymbolAtLocation(receiver);
-  const declaration = symbol?.valueDeclaration;
-  const scope = input.getSourceFile();
-  return (
-    declaration !== undefined &&
-    isDefaultLibrary(checker, declaration.getSourceFile()) &&
-    standardInterface(input, checker) === 'ObjectConstructor' &&
-    !mayChangeBefore(symbol, scope, input.pos, checker) &&
-    !writtenBindings(scope, checker).aliases.has(receiver.text)
   );
 }
 
 // A reduce over a short unchanged constant list copies a bounded accumulator.
 function hasSmallFixedInput(input: Node, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(input)) return false;
-  const initializer = unchangedConstant(input, checker)?.binding.initializer;
-  const list = initializer && ts.skipOuterExpressions(initializer);
+  const constant = unchangedConstant(input, checker);
+  if (!constant || writtenBindings(constant.scope, checker).aliases.has(input.text)) return false;
+  const list = ts.skipOuterExpressions(constant.binding.initializer);
   return (
-    !!list &&
     ts.isArrayLiteralExpression(list) &&
     list.elements.length <= constantListLimit &&
     !list.elements.some(ts.isSpreadElement)
   );
-}
-
-// The one argument of `Object.keys/values/entries(argument)`.
-function enumeratedArgument(call: Node, checker: CheckerAdapter): Expression | undefined {
-  if (!ts.isCallExpression(call) || call.arguments.length !== 1 || ts.isOptionalChain(call)) return;
-  const callee = call.expression;
-  if (
-    ts.isPropertyAccessExpression(callee) &&
-    ['entries', 'keys', 'values'].includes(callee.name.text) &&
-    ts.isIdentifier(callee.expression) &&
-    callee.expression.text === 'Object' &&
-    standardInterface(call, checker) === 'ObjectConstructor'
-  )
-    return call.arguments[0];
 }
 
 // Object.keys/values/entries of a value whose declared interface or type literal lists few named
@@ -177,6 +156,8 @@ function hasSmallConstantObjectEnumeration(input: Node, checker: CheckerAdapter)
   if (!declaringScope) return false;
   const inSameFile = declaringScope.getSourceFile() === input.getSourceFile();
   return (
+    !writtenBindings(declaringScope, checker).aliases.has(binding.name.getText()) &&
+    (inSameFile || !writtenBindings(input.getSourceFile(), checker).aliases.has(identifier.text)) &&
     !mayChangeBefore(declarationSymbol, declaringScope, inSameFile ? input.pos : Infinity, checker) &&
     !mayChangeBefore(symbol, input.getSourceFile(), input.pos, checker)
   );
@@ -313,11 +294,22 @@ function enumeratesSchemaProperties(input: Node, checker: CheckerAdapter): boole
   return !!argument && isSchemaPropertiesRead(argument, checker);
 }
 
-// `workers.reduce((acc, worker) => …)` where each worker is an enum member or a literal from a
-// union.
-function reducesFiniteValues(call: CallExpression, checker: CheckerAdapter): boolean {
-  const item = syncCallback(call.arguments[0])?.parameters[1]?.name;
-  return !!item && ts.isIdentifier(item) && finiteLiteralDomain(checker.getTypeAtLocation(item), finiteDomainLimit);
+// A finite key type is useful context for a table of defaults. It does not limit how often an
+// event appears in a stream, how large an appended array grows or how many indices are visited.
+function combinesTableEntries(call: CallExpression, spread: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isArrayLiteralExpression(spread.parent) || spread.parent.elements.length !== 2) return false;
+  const other = spread.parent.elements.find((element) => element !== spread);
+  if (!other || !ts.isSpreadElement(other)) return false;
+  const access = ts.skipOuterExpressions(other.expression);
+  if (!ts.isElementAccessExpression(access) || !ts.isIdentifier(access.expression)) return false;
+  const item = syncCallback(call.arguments[0])?.parameters[1];
+  const key = ts.skipOuterExpressions(access.argumentExpression);
+  return (
+    !!item &&
+    ts.isIdentifier(key) &&
+    checker.getSymbolAtLocation(key)?.valueDeclaration === item &&
+    finiteLiteralDomain(checker.getTypeAtLocation(key), finiteDomainLimit)
+  );
 }
 
 // `{ ...acc, [part.type]: value }` where every computed key has a finite literal type.
@@ -361,8 +353,8 @@ function hasClosedAccumulatorType(spread: Node, callback: CallbackFunction, chec
 function boundedReduceReason(
   call: CallExpression,
   input: Expression,
-  checker: CheckerAdapter,
-  program: ProgramAdapter,
+  spread: Node,
+  { checker, program }: PerformanceRuleContext,
 ): string | undefined {
   if (
     hasSmallFixedInput(input, checker) ||
@@ -377,28 +369,54 @@ function boundedReduceReason(
   if (isTestSource(input.getSourceFile().fileName)) return testSourceReason;
   if (runsAtModuleLoad(call)) return moduleLoadReason;
   if (enumeratesGenericObject(input, checker)) return genericObjectReason;
-  if (reducesFiniteValues(call, checker)) return enumListReason;
+  if (combinesTableEntries(call, spread, checker)) return enumListReason;
   if (enumeratesSchemaProperties(input, checker)) return schemaPropertiesReason;
   const fileName = call.getSourceFile().fileName;
   const runtime = classifyExecutionContext(call.getSourceFile()).runtime;
   if (runtime === 'test-fixture') return testSourceReason;
   if (runtime === 'cli-tooling') return 'Runs in CLI or developer tooling rather than a server request path.';
-  if (
+  const uiModule =
     runtime === 'browser' &&
-    /(?:^|[/\\])(?:apps[/\\]dashboard|admin[/\\]dashboard|components|workflow-editor)[/\\]/i.test(fileName)
-  ) {
-    return uiReduceReason;
-  }
-  if (clientSourcePattern.test(fileName)) return uiReduceReason;
-  return clientHookContext(call, call.getSourceFile());
+    /(?:^|[/\\])(?:apps[/\\]dashboard|admin[/\\]dashboard|components|workflow-editor)[/\\]/i.test(fileName);
+  const uiReason =
+    uiModule || clientSourcePattern.test(fileName) ? uiReduceReason : clientHookContext(call, call.getSourceFile());
+  if (uiReason && !copiesNestedArray(input, spread, syncCallback(call.arguments[0])?.parameters[1], checker))
+    return uiReason;
 }
 
-export function checkReducer(call: MethodCall, context: PerformanceRuleContext): void {
-  const callback = syncCallback(call.arguments[0]);
-  if (!callback) return;
+// The index of a native array callback visits each position at most once. Match the actual
+// third parameter so a shadowed name, the item value, or a reassigned index is never a bound.
+function singleIndexBranch(
+  condition: Expression,
+  whenTrue: boolean,
+  callback: CallbackFunction,
+  checker: CheckerAdapter,
+): boolean {
+  const test = ts.skipOuterExpressions(condition);
+  if (!ts.isBinaryExpression(test)) return false;
+  const comparison = whenTrue ? ts.SyntaxKind.EqualsEqualsEqualsToken : ts.SyntaxKind.ExclamationEqualsEqualsToken;
+  if (test.operatorToken.kind !== comparison) return false;
+  const parameter = callback.parameters[2];
+  if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return false;
+  const left = ts.skipOuterExpressions(test.left);
+  const right = ts.skipOuterExpressions(test.right);
+  const index = ts.isNumericLiteral(left) ? right : ts.isNumericLiteral(right) ? left : undefined;
+  if (!index || !ts.isIdentifier(index)) return false;
+  const symbol = checker.getSymbolAtLocation(index);
+  return symbol?.valueDeclaration === parameter && !mayChange(symbol, callback.body, checker);
+}
+
+function exitsReducer(statement: Statement | undefined): boolean {
+  if (!statement) return false;
+  if (ts.isBlock(statement)) return exitsReducer(statement.statements.at(-1));
+  if (ts.isIfStatement(statement))
+    return exitsReducer(statement.thenStatement) && exitsReducer(statement.elseStatement);
+  return ts.isReturnStatement(statement) || ts.isThrowStatement(statement);
+}
+
+function returnedCopies(callback: CallbackFunction, checker: CheckerAdapter): Node[] {
   const accumulator = callback.parameters[0]?.name;
-  if (!accumulator || !ts.isIdentifier(accumulator)) return;
-  const { checker } = context;
+  if (!accumulator || !ts.isIdentifier(accumulator)) return [];
   const accumulatorName: Identifier = accumulator;
   const reducerParameters = callback.parameters;
 
@@ -413,7 +431,6 @@ export function checkReducer(call: MethodCall, context: PerformanceRuleContext):
 
   function growingCopy(expression: Expression): Node | undefined {
     const result = ts.skipOuterExpressions(expression);
-    if (ts.isConditionalExpression(result)) return growingCopy(result.whenTrue) || growingCopy(result.whenFalse);
     if (ts.isCallExpression(result)) {
       const assigned = objectAssignCopy(result, isAccumulator, checker);
       if (assigned) return addsDynamicKey(assigned.properties, varies, checker) ? assigned.copied : undefined;
@@ -434,13 +451,51 @@ export function checkReducer(call: MethodCall, context: PerformanceRuleContext):
     return addsDynamicKey(result.properties, varies, checker) ? copiedSpread : undefined;
   }
 
-  function returnedCopy(statement: Node): Node | undefined {
-    if (ts.isFunctionLike(statement) || ts.isClassLike(statement)) return;
-    if (ts.isReturnStatement(statement)) return statement.expression && growingCopy(statement.expression);
-    return ts.forEachChild(statement, returnedCopy);
+  const copies: Node[] = [];
+  function returnedExpression(expression: Expression): void {
+    const result = ts.skipOuterExpressions(expression);
+    if (ts.isConditionalExpression(result)) {
+      if (!singleIndexBranch(result.condition, true, callback, checker)) returnedExpression(result.whenTrue);
+      if (!singleIndexBranch(result.condition, false, callback, checker)) returnedExpression(result.whenFalse);
+      return;
+    }
+    const copy = growingCopy(result);
+    if (copy) copies.push(copy);
   }
-  const spread = ts.isBlock(callback.body) ? returnedCopy(callback.body) : growingCopy(callback.body);
-  if (!spread) return;
+  function visit(statement: Node): void {
+    if (ts.isFunctionLike(statement) || ts.isClassLike(statement)) return;
+    if (ts.isBlock(statement)) {
+      for (const child of statement.statements) {
+        visit(child);
+        if (!ts.isIfStatement(child) || !singleIndexBranch(child.expression, false, callback, checker)) continue;
+        // After a terminating `if (index !== n)`, only index n reaches the rest of this block.
+        if (exitsReducer(child.thenStatement)) break;
+      }
+      return;
+    }
+    if (ts.isReturnStatement(statement)) {
+      if (statement.expression) returnedExpression(statement.expression);
+      return;
+    }
+    if (ts.isIfStatement(statement)) {
+      if (!singleIndexBranch(statement.expression, true, callback, checker)) visit(statement.thenStatement);
+      if (statement.elseStatement && !singleIndexBranch(statement.expression, false, callback, checker))
+        visit(statement.elseStatement);
+      return;
+    }
+    ts.forEachChild(statement, visit);
+  }
+  if (ts.isBlock(callback.body)) visit(callback.body);
+  else returnedExpression(callback.body);
+  return copies;
+}
+
+export function checkReducer(call: MethodCall, context: PerformanceRuleContext): void {
+  const callback = syncCallback(call.arguments[0]);
+  if (!callback) return;
+  const { checker } = context;
+  const copies = returnedCopies(callback, checker);
+  if (!copies.length) return;
   const input = ts.skipOuterExpressions(call.expression.expression);
   // Without an initial value, the first input item becomes the accumulator.
   const maxItemsForOneStep = call.arguments.length === 1 ? 2 : 1;
@@ -453,15 +508,28 @@ export function checkReducer(call: MethodCall, context: PerformanceRuleContext):
     return;
   if (
     !isStandardArrayCall(call, checker) ||
-    (ts.isBlock(callback.body) && mayChange(checker.getSymbolAtLocation(accumulator), callback.body, checker))
+    (ts.isBlock(callback.body) &&
+      mayChange(checker.getSymbolAtLocation(callback.parameters[0].name), callback.body, checker))
   )
     return;
-  context.report(
-    spread,
-    'reduce-copy-accumulator',
-    'Spreading the accumulator copies it on every reduction step, which takes quadratic time. Mutate one fresh accumulator instead (`acc.push(item)` or `acc[key] = value`) if intermediate versions are unobserved.',
-    boundedReduceReason(call, input, checker, context.program) ??
+  // A custom collection can borrow Array<T>['reduce'] as its signature without using Array's implementation.
+  const method = checker.getSymbolAtLocation(call.expression.name)?.valueDeclaration;
+  if (method && !isDefaultLibrary(checker, method.getSourceFile())) return;
+  // One diagnostic per reducer. A contextual first return must not hide a later growing copy.
+  let firstReason: string | undefined;
+  for (const spread of copies) {
+    const reason =
+      boundedReduceReason(call, input, spread, context) ??
       (hasFiniteAccumulatorKeys(spread, checker) ? finiteKeyReason : undefined) ??
-      (hasClosedAccumulatorType(spread, callback, checker) ? closedAccumulatorReason : undefined),
-  );
+      (hasClosedAccumulatorType(spread, callback, checker) ? closedAccumulatorReason : undefined);
+    if (!reason) {
+      context.report(spread, 'reduce-copy-accumulator', copyMessage);
+      return;
+    }
+    firstReason ??= reason;
+  }
+  context.report(copies[0], 'reduce-copy-accumulator', copyMessage, firstReason);
 }
+
+const copyMessage =
+  'Repeatedly copying a growing accumulator can take quadratic time. If intermediate versions are unobserved, build one fresh accumulator while preserving the original item order.';

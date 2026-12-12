@@ -1,6 +1,7 @@
-import { ts } from '../engine/compiler.js';
-import { findRepeatOwner, isStandardArrayCall, outerExpression } from './repeated.js';
+import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { findRepeatOwner, isStandardArrayCall, outerExpression, standardInterface } from './repeated.js';
 import { isMemberCall } from '../../shared/analysis/ast-helpers.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import {
   constantListLimit,
   constantTableLimit,
@@ -11,6 +12,7 @@ import {
   isModuleLevel,
   maxBoundDepth,
   mayChange,
+  mayChangeBefore,
   smallLiteralLimit,
   unchangedConstant,
   writtenBindings,
@@ -20,6 +22,7 @@ import type {
   ElementAccessExpression,
   Expression,
   Identifier,
+  Node,
   ObjectLiteralExpression,
   PropertyAccessExpression,
   TypeNode,
@@ -72,6 +75,53 @@ export function arraySizeBound(
   return methodCallSizeBound(value, checker, bound);
 }
 
+// Use the same proof for literal tables, named tables, enums and declared shapes.
+export function enumeratedArgument(call: Node, checker: CheckerAdapter): Expression | undefined {
+  if (!ts.isCallExpression(call) || call.arguments.length !== 1 || ts.isOptionalChain(call)) return;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || !['entries', 'keys', 'values'].includes(callee.name.text)) return;
+  const receiver = callee.expression;
+  if (!ts.isIdentifier(receiver) || receiver.text !== 'Object') return;
+  const symbol = checker.getSymbolAtLocation(receiver);
+  const declaration = symbol?.valueDeclaration;
+  const scope = call.getSourceFile();
+  if (
+    declaration &&
+    isDefaultLibrary(checker, declaration.getSourceFile()) &&
+    standardInterface(call, checker) === 'ObjectConstructor' &&
+    !mayChangeBefore(symbol, scope, call.pos, checker) &&
+    !writtenBindings(scope, checker).aliases.has(receiver.text)
+  )
+    return call.arguments[0];
+}
+
+function sliceIndex(argument: Expression | undefined, checker: CheckerAdapter): number | undefined {
+  if (!argument) return;
+  const raw = ts.skipOuterExpressions(argument);
+  const value = ts.isIdentifier(raw) ? constInitializer(raw, checker) : raw;
+  if (!value) return;
+  const negative = ts.isPrefixUnaryExpression(value) && value.operator === ts.SyntaxKind.MinusToken;
+  const literal = negative ? ts.skipOuterExpressions(value.operand) : value;
+  if (!ts.isNumericLiteral(literal)) return;
+  const index = Number(literal.text);
+  if (Number.isSafeInteger(index)) return negative ? -index : index;
+}
+
+// A negative start limits the suffix. A nonnegative end caps the prefix. Two
+// indices measured from the same end also bound the window by their difference.
+function sliceSizeBound(call: MethodCall, checker: CheckerAdapter): number {
+  if (!call.arguments.length || call.arguments.some(ts.isSpreadElement)) return Infinity;
+  const start = sliceIndex(call.arguments[0], checker);
+  const end = sliceIndex(call.arguments[1], checker);
+  const suffix = start !== undefined && start < 0;
+  let limit = suffix ? -start : Infinity;
+  if (end !== undefined && end >= 0) limit = Math.min(limit, end);
+  if (start !== undefined && end !== undefined && suffix === end < 0) limit = Math.max(0, end - start);
+  if (limit > smallLiteralLimit || !isStandardArrayCall(call, checker)) return Infinity;
+  const method = checker.getSymbolAtLocation(call.expression.name)?.valueDeclaration;
+  return method && !isDefaultLibrary(checker, method.getSourceFile()) ? Infinity : limit;
+}
+
 function methodCallSizeBound(value: MethodCall, checker: CheckerAdapter, bound: BoundFunction): number {
   if (value.expression.expression.kind === ts.SyntaxKind.ThisKeyword && !value.arguments.length) {
     const declaration = checker.getSymbolAtLocation(value.expression.name)?.valueDeclaration;
@@ -91,37 +141,18 @@ function methodCallSizeBound(value: MethodCall, checker: CheckerAdapter, bound: 
   }
   if (isDecoratorMetadataRead(value)) return smallLiteralLimit;
   const method = value.expression.name.text;
-  if (
-    (method === 'values' || method === 'keys' || method === 'entries') &&
-    value.arguments.length === 1 &&
-    ts.isIdentifier(value.expression.expression) &&
-    value.expression.expression.text === 'Object'
-  ) {
-    const table = constantObjectLiteral(value.arguments[0], checker, constantTableLimit);
-    if (table) return Math.min(table.properties.length, smallLiteralLimit);
-  }
-  if (
-    (method === 'values' || method === 'keys') &&
-    value.arguments.length === 1 &&
-    ts.isIdentifier(value.expression.expression) &&
-    value.expression.expression.text === 'Object' &&
-    ts.isIdentifier(ts.skipOuterExpressions(value.arguments[0]))
-  ) {
-    let symbol = checker.getSymbolAtLocation(ts.skipOuterExpressions(value.arguments[0]));
+  const argument = enumeratedArgument(value, checker);
+  if (argument) {
+    const table = constantObjectLiteral(argument, checker, constantTableLimit);
+    if (table && !table.properties.some(ts.isSpreadAssignment))
+      return Math.min(table.properties.length, smallLiteralLimit);
+    const identifier = ts.skipOuterExpressions(argument);
+    if (!ts.isIdentifier(identifier)) return Infinity;
+    let symbol = checker.getSymbolAtLocation(identifier);
     if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
     if (symbol && symbol.flags & ts.SymbolFlags.Enum) return enumMemberCount(symbol);
   }
-  if (method === 'slice' && value.arguments.length === 2) {
-    const [start, end] = value.arguments.map((argument) => ts.skipOuterExpressions(argument));
-    if (
-      ts.isNumericLiteral(start) &&
-      ts.isNumericLiteral(end) &&
-      Number(start.text) === 0 &&
-      Number(end.text) <= smallLiteralLimit &&
-      isStandardArrayCall(value, checker)
-    )
-      return Number(end.text);
-  }
+  if (method === 'slice') return sliceSizeBound(value, checker);
   if (method === 'map' || method === 'filter') {
     const limit = bound(value.expression.expression);
     if (limit <= smallLiteralLimit && isStandardArrayCall(value, checker)) return limit;
@@ -221,10 +252,11 @@ function isShortLiteralList(list: ArrayLiteralExpression): boolean {
 }
 
 function enumMemberCount(enumSymbol: SymbolAdapter): number {
-  const members = enumSymbol.declarations?.flatMap((declaration) =>
-    ts.isEnumDeclaration(declaration) ? [...declaration.members] : [],
-  );
-  if (!members?.length) return Infinity;
+  // A merged namespace can add enumerable properties outside the enum declarations.
+  const declarations = enumSymbol.declarations;
+  if (!declarations?.every(ts.isEnumDeclaration)) return Infinity;
+  const members = declarations.flatMap((declaration) => [...declaration.members]);
+  if (!members.length) return Infinity;
   const allStrings = members.every((member) => member.initializer && ts.isStringLiteralLike(member.initializer));
   // A numeric enum also exposes reverse-mapped names.
   const count = allStrings ? members.length : members.length * 2;

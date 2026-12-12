@@ -70,6 +70,38 @@
           "minimum": 0
         }
       }
+    },
+    "contextualFindingCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "contractFindingCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "baselineHidden": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "baselineStale": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "batchedConfigs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["config", "batches"],
+        "properties": {
+          "config": {
+            "type": "string"
+          },
+          "batches": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
     }
   },
   "definitions": {
@@ -99,6 +131,64 @@
         },
         "impactLevel": {
           "enum": ["low", "medium", "high", "critical"]
+        },
+        "impact": {
+          "type": "object",
+          "required": ["kind", "before", "after", "unit", "method"],
+          "properties": {
+            "kind": {
+              "enum": ["estimated", "measured"]
+            },
+            "before": {
+              "type": ["string", "number"]
+            },
+            "after": {
+              "type": ["string", "number"]
+            },
+            "unit": {
+              "type": "string"
+            },
+            "method": {
+              "type": "string"
+            },
+            "measured": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "trace": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "line", "text"],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "hotPath": {
+          "type": "object",
+          "required": ["rank", "reason"],
+          "properties": {
+            "rank": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
         },
         "contextualReason": {
           "type": "string"
@@ -152,6 +242,36 @@
             },
             "note": {
               "type": "string"
+            },
+            "comment": {
+              "type": "string"
+            },
+            "sourceSnapshot": {
+              "type": "object",
+              "required": ["files", "hash"],
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "hash": {
+                  "type": "string"
+                },
+                "membership": {
+                  "type": "object",
+                  "required": ["root", "hash"],
+                  "properties": {
+                    "root": {
+                      "type": "string"
+                    },
+                    "hash": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
           }
         }

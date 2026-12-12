@@ -7,22 +7,24 @@ import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { checkPolyglot } from '../../lib/performance/polyglot.js';
+import { retryCompatibility } from '../../lib/shared/analysis/polyglot-compatibility.js';
 import { fileOf } from '../types/finding-fix.js';
-import { resolveBinaryPath } from '@ast-grep/cli/postinstall.js';
-
-let nativeAvailable = false;
-try {
-  nativeAvailable = Boolean(resolveBinaryPath());
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
-}
-const nativeOnly = { skip: nativeAvailable ? false : 'optional ast-grep native binary is absent' };
+import { nativeAvailable, nativeOnly } from '../shared/optional-ast-grep.js';
 
 function fixture(context: TestContext, files: Record<string, string | Buffer>) {
   const directory = tempDirectory(context, 'perfcheck polyglot ');
   for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(directory, name), content);
   return directory;
 }
+
+test('oversized Kotlin sources keep their parse error without starting a compatibility probe', async (context) => {
+  const root = fixture(context, { 'large.kt': Buffer.alloc((1 << 20) + 1, 32) });
+  const file = path.join(root, 'large.kt');
+  const range = { start: { line: 0, column: 0 }, byteOffset: { start: 0, end: 1 } };
+  const evidence = [{ file, range, language: 'Kotlin', ruleId: 'syntax-error', text: '', message: 'invalid' }];
+  const binary = path.join(root, 'no-scanner');
+  assert.equal(await retryCompatibility(binary, '', async () => assert.fail(), file, evidence), undefined);
+});
 
 const samples = {
   'items.py': `def collect(values):
@@ -358,6 +360,23 @@ test('explicit polyglot scans report unavailable coverage when the optional scan
       '}',
     ].join('\n'),
   });
+  for (const required of ['0', '1']) {
+    const helper = spawnSync(
+      process.execPath,
+      ['--import', './without-scanner.mjs', packagePath('dist/test/shared/optional-ast-grep.js')],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        windowsHide: true,
+        env: { ...process.env, LOADWISE_REQUIRE_AST_GREP: required },
+      },
+    );
+    if (required === '0') assert.equal(helper.status, 0, helper.stderr);
+    else {
+      assert.notEqual(helper.status, 0);
+      assert.match(helper.stderr, /npm ci --include=optional/);
+    }
+  }
   for (const pillar of ['perf', 'rel', 'sec']) {
     const run = spawnSync(
       process.execPath,
