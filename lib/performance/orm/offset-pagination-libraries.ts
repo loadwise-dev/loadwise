@@ -85,13 +85,6 @@ function mikroOrmOptions(call: CallExpression, access: PropertyAccessExpression,
   return call.arguments[method === 'findAll' ? first : first + 1];
 }
 
-// A spread in the options can replace the offset, so the value is not judged.
-function optionsOffset(options: Expression | undefined, option: string): LibraryOffset {
-  const literal = unwrap(options);
-  const spread = !!literal && ts.isObjectLiteralExpression(literal) && literal.properties.some(ts.isSpreadAssignment);
-  return spread ? { value: undefined } : { options, option };
-}
-
 function libraryOffset(
   call: CallExpression,
   access: PropertyAccessExpression,
@@ -111,9 +104,9 @@ function libraryOffset(
     return value && { value };
   }
   if (method === 'find' && declaredInPackage(access, checker, ['mongodb']))
-    return optionsOffset(call.arguments[1], 'skip');
+    return { options: call.arguments[1], option: 'skip' };
   const options = mikroOrmOptions(call, access, context);
-  return options && optionsOffset(options, 'offset');
+  return options && { options, option: 'offset' };
 }
 
 // An Objection page number is multiplied by the page size to get the offset.
