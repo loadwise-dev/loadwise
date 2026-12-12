@@ -15,7 +15,7 @@ type ReadAttributes = (element: MarkupElement) => Attribute[];
 type Position = (element: MarkupElement, attribute: Attribute) => { line: number; column: number };
 type LoopAliases = { item: string; index: string };
 
-const LOOP = /^\s*\(([\s\S]*)\)\s+(?:in|of)\s+([\s\S]+)$/;
+const LOOP = /^\s*\(([\s\S]*)\)\s+(?:in|of)\s+(\S[\s\S]*)$/;
 const IDENTIFIER = /^[$A-Z_a-z][$\w]*$/;
 // With two aliases the second is the index over an array but the property key over an object, which is stable. Only a
 // name that says it is an index is read as one; the third alias (`(value, key, index) in object`) always is.

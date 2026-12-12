@@ -12,8 +12,8 @@ const BLOCK_HEADER = /(?<![\w$@.])@(for|if|else\s+if|switch|case|defer|placehold
 const BLOCK_BRACE = /\s*\{/y;
 const TAG_NAME = /<(\/?)([a-z][^\s/>]*)/iy;
 const ATTRIBUTE = /\s+([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/y;
-const LOOP_SOURCE = /^\s*([$A-Z_a-z][$\w]*)\s+of\s+([\s\S]+)$/;
-const TRACK_CLAUSE = /^track\s+([\s\S]+)$/;
+const LOOP_SOURCE = /^([$A-Z_a-z][$\w]*)\s+of\s+(\S[\s\S]*)$/;
+const TRACK_CLAUSE = /^track\s+([$A-Z_a-z][$\w]*)$/;
 const LET_ALIAS = /^([$A-Z_a-z][$\w]*)\s*=\s*\$index$/;
 const STATEFUL_ATTRIBUTE =
   /^(?:\[\(ngModel\)\]|formControlName|\[formControl(?:Name)?\]|@[a-z][\w$-]*|\[@[a-z][\w$-]*\])$/i;
@@ -57,12 +57,15 @@ function indexTrackedLoops(template: string): string[] {
   let statefulTags = 0;
   // Count actual opening tags in one pass, including within nested loop bodies, without interpreting attribute values
   // or interpolations as markup.
-  for (let index = 0; index < text.length; index++) {
+  let cursor = 0;
+  while (cursor < text.length) {
+    const index = cursor;
+    cursor++;
     const character = text[index];
     if (text.startsWith('{{', index)) {
       const end = closingBracket(text, index);
       if (end === -1) break;
-      index = end - 1;
+      cursor = end;
       continue;
     }
     if (character === '<') {
@@ -72,14 +75,14 @@ function indexTrackedLoops(template: string): string[] {
       const end = openingTagEnd(text, TAG_NAME.lastIndex);
       if (end === -1) break;
       statefulTags += Number(statefulTag(text, tag, TAG_NAME.lastIndex, end));
-      index = end - 1;
+      cursor = end;
       continue;
     }
     if (character === '@') {
       const block = blockAt(text, index);
       if (!block) continue;
       if (block.end === -1) break;
-      index = block.end - 1;
+      cursor = block.end;
       depth += Number(block.opensBody);
       if (!block.trackedHeader) continue;
       const loop = { header: block.trackedHeader, stateful: false };
@@ -112,7 +115,7 @@ function tracksIndex(header: string): boolean {
       if (name) indexAliases.add(name);
     }
   }
-  return clauses.some((clause) => indexAliases.has(TRACK_CLAUSE.exec(clause)?.[1].trim() ?? ''));
+  return clauses.some((clause) => indexAliases.has(TRACK_CLAUSE.exec(clause)?.[1] ?? ''));
 }
 
 function reportIndexTracking(property: PropertyAssignment, loops: string[], context: PerformanceRuleContext, url = '') {

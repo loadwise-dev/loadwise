@@ -45,7 +45,7 @@ const HEAD_CONTENT_TAGS: ReadonlySet<string> = new Set([
 
 type OmittedAttribute = (source: MarkupAttribute) => boolean;
 
-const ASCII_WHITESPACE_EDGES = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
+const ASCII_WHITESPACE_EDGES = /^[\t\n\f\r ]+|(?<![\t\n\f\r ])[\t\n\f\r ]+$/g;
 
 function isClassicScriptType(mimeType: string): boolean {
   return CLASSIC_SCRIPT_TYPES.has(mimeType.replaceAll(ASCII_WHITESPACE_EDGES, '').toLowerCase());

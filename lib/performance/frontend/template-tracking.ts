@@ -93,7 +93,20 @@ const quotedText = /'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|`(?:\\[\s\S]|[
 // A destructuring default such as `= fallback` in `{ id: rowId = fallback }`: it reads a name and binds none.
 const destructuringDefault = /=[^,)\]}]*/g;
 // The parameters of an arrow callback: `item =>` or `(item, index) =>`.
-const arrowParameters = /(\([^()]*\)|[$A-Z_a-z][$\w]*)\s*=>/g;
+const arrowParameters = /(\([^()]*\)|(?<![$\w])[$A-Z_a-z][$\w]*)\s*=>/g;
+
+// Angular and Vue use the same delimiters. Stop at an unmatched opening instead of retrying every later opening.
+export function interpolationExpressions(markup: string): string[] {
+  const expressions: string[] = [];
+  let start = markup.indexOf('{{');
+  while (start !== -1) {
+    const end = markup.indexOf('}}', start + 2);
+    if (end === -1) break;
+    expressions.push(markup.slice(start + 2, end));
+    start = markup.indexOf('{{', end + 2);
+  }
+  return expressions;
+}
 
 function attributePosition(element: MarkupElement, attribute: Attribute, starts: number[]) {
   let line = element.line;

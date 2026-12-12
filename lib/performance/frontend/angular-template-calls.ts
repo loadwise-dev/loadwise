@@ -10,7 +10,7 @@ import {
   stringValueOf,
   type ExternalTemplate,
 } from './frontend-render-perf.js';
-import { angularLocalNames } from './template-tracking.js';
+import { angularLocalNames, interpolationExpressions } from './template-tracking.js';
 import { walkSkippingFunctions } from './frontend-helpers.js';
 import type {
   Block,
@@ -43,7 +43,6 @@ const ITERATING_ARRAY_METHODS = new Set([
 ]);
 // Interpolations, then property, `bind-` and structural attribute values. Event bindings `(click)` run only on
 // their event, so they are never read.
-const INTERPOLATION = /\{\{([\s\S]*?)\}\}/g;
 const BOUND_ATTRIBUTE = /\s(?:\[[^\]\s(=]+\]|bind-[\w.-]+|\*[\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const CONTROL_FLOW_BLOCK = /@(?:else\s+if|if|switch|case|for|defer)\s*\(/g;
 const LET_DECLARATION = /@let\s+[$\w]+\s*=([^;]*);/g;
@@ -137,7 +136,7 @@ function parenthesized(text: string, start: number): string {
 function boundExpressions(template: string): string[] {
   const text = template.replaceAll(HTML_COMMENT, '');
   const expressions = [
-    ...Array.from(text.matchAll(INTERPOLATION), (match) => match[1]),
+    ...interpolationExpressions(text),
     ...Array.from(text.matchAll(BOUND_ATTRIBUTE), (match) => match[1] ?? match[2]),
     ...Array.from(text.matchAll(CONTROL_FLOW_BLOCK), (match) => parenthesized(text, match.index + match[0].length)),
     ...Array.from(text.matchAll(LET_DECLARATION), (match) => match[1]),

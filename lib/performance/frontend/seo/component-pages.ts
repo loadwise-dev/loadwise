@@ -6,6 +6,8 @@ import { templateDocument } from '../../../accessibility/template-elements.js';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { readBoundedSource } from '../../../shared/system/component-source.js';
 import { ts, withSyntax } from '../../engine/compiler.js';
+import { interpolationExpressions } from '../template-tracking.js';
+import { closingBracket } from '../list-identity.js';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { BindingName, Block, CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../../../shared/types.js';
@@ -61,12 +63,15 @@ function readText(fileName: string): string | undefined {
 }
 
 function rawOpeningEnd(text: string, from: number): number {
-  for (let cursor = from; cursor < text.length; cursor++) {
+  let cursor = from;
+  while (cursor < text.length) {
     const character = text[cursor];
     if (character === '>') return cursor;
-    if (character !== "'" && character !== '"') continue;
-    cursor = text.indexOf(character, cursor + 1);
-    if (cursor === -1) break;
+    if (character === "'" || character === '"') {
+      cursor = text.indexOf(character, cursor + 1);
+      if (cursor === -1) break;
+    }
+    cursor++;
   }
   return -1;
 }
@@ -216,21 +221,10 @@ function rendersHeadComponent(markup: string): boolean {
   return false;
 }
 
-function vueInterpolations(markup: string): string[] {
-  const expressions: string[] = [];
-  for (let start = markup.indexOf('{{'); start !== -1; start = markup.indexOf('{{', start + 2)) {
-    const end = markup.indexOf('}}', start + 2);
-    if (end === -1) break;
-    expressions.push(markup.slice(start + 2, end));
-    start = end;
-  }
-  return expressions;
-}
-
 function markupExpressions(markup: string, dialect: 'svelte' | 'vue'): string[] {
   if (dialect === 'svelte') return [...markup.matchAll(SVELTE_EXPRESSION)].map(([, expression]) => expression);
   return [
-    ...vueInterpolations(markup),
+    ...interpolationExpressions(markup),
     ...[...markup.matchAll(VUE_BOUND_ATTRIBUTE)].map(([, double, single]) => double ?? single),
   ];
 }
@@ -345,7 +339,7 @@ function unshadowedVueMarkup(markup: string, name: string): string {
   const vFor = /<([A-Za-z][\w:-]*)\b[^>]*\bv-for\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/g;
   for (let match = vFor.exec(result); match; match = vFor.exec(result)) {
     const expr = match[2] ?? match[3] ?? '';
-    const sep = /\s+(?:in|of)\s+/.exec(expr);
+    const sep = /\s(?:in|of)\s+/.exec(expr);
     if (!sep) continue;
     const lhs = expr.slice(0, sep.index).trim();
     const binding = lhs.startsWith('(') && lhs.endsWith(')') ? lhs.slice(1, -1) : lhs;
@@ -402,20 +396,27 @@ function splitEachClause(clause: string): { binding: string; key?: string } {
 
 function unshadowedSvelteMarkup(markup: string, name: string): string {
   let result = markup;
-  const eachOpen = /\{#each\s+([\s\S]*?)\s+as\s+((?:[^{}]|\{[^{}]*\})+)\}/g;
+  const eachOpen = /\{#each\s+/g;
   for (let match = eachOpen.exec(result); match; match = eachOpen.exec(result)) {
-    const [, collection, clause] = match;
+    const end = closingBracket(result, match.index);
+    if (end === -1) break;
+    const header = result.slice(eachOpen.lastIndex, end - 1);
+    eachOpen.lastIndex = end;
+    const separator = /\sas\s+/.exec(header);
+    if (!separator) continue;
+    const collection = header.slice(0, separator.index).trimEnd();
+    const clause = header.slice(separator.index + separator[0].length);
     const { binding, key } = splitEachClause(clause);
     const { names, reads } = analyzeBinding(binding);
     if (names.has(name)) {
-      const { closeStart, closeEnd, elseEnd } = eachBlockBounds(result, match.index + match[0].length);
+      const { closeStart, closeEnd, elseEnd } = eachBlockBounds(result, end);
       const fallback = elseEnd === undefined ? '' : result.slice(elseEnd, closeStart);
       result = `${result.slice(0, match.index)}{${collection}}${fallback}${result.slice(closeEnd)}`;
       eachOpen.lastIndex = match.index + collection.length + 2;
       continue;
     }
     const expressions = [collection, ...reads, ...(key ? [key] : [])].map((expr) => `{${expr}}`).join('');
-    result = `${result.slice(0, match.index)}${expressions}${result.slice(match.index + match[0].length)}`;
+    result = `${result.slice(0, match.index)}${expressions}${result.slice(end)}`;
     eachOpen.lastIndex = match.index + expressions.length;
   }
   return result;

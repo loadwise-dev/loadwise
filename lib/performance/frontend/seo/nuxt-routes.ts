@@ -77,7 +77,7 @@ function escapeRegExp(value: string): string {
 function normalizeRelativeSubdir(value: string): string | undefined {
   const cleaned = normalizeSlashes(value.trim())
     .replace(/^(?:\.\/)+/, '')
-    .replaceAll(/^\/+|\/+$/g, '');
+    .replaceAll(/^\/+|(?<!\/)\/+$/g, '');
   if (!cleaned || cleaned.split('/').some((segment) => segment === '..')) return undefined;
   return cleaned;
 }
