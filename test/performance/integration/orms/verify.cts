@@ -4,9 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const packageRoot = path.resolve(__dirname, '../../../..');
-const checker = path.join(packageRoot, 'bin', 'loadwise.js');
+const checker = path.join(packageRoot, 'dist', 'bin', 'loadwise.js');
 const compiler = require.resolve('typescript/bin/tsc', { paths: [packageRoot] });
-const ruleNames = { loop: 'orm-query-in-loop', count: 'orm-count-materialization', lean: 'mongoose-missing-lean' };
+const ruleNames = {
+  loop: 'orm-query-in-loop',
+  count: 'orm-count-materialization',
+  lean: 'mongoose-missing-lean',
+  star: 'sql-select-star-in-query',
+};
 const markerPrefix = '// expect ';
 
 function run(script, args, expectedExit) {
@@ -35,11 +40,15 @@ assert.ok(expected.length > 0);
 run(compiler, ['-p', 'tsconfig.json'], 0);
 
 function verify(flags) {
-  const result = JSON.parse(run(checker, ['perf', '-p', 'tsconfig.json', '--json', ...flags], 1));
+  assert.ok(fs.existsSync(checker), 'Run npm run build before verifying the ORM fixture.');
+  const { engine, ...result } = JSON.parse(run(checker, ['perf', '-p', 'tsconfig.json', '--json', ...flags], 1));
+  assert.equal(engine, flags.length ? 'native' : 'js');
   assert.equal(result.scannedFiles, 1);
   // Comparing the complete set catches reports on clean controls as well as missed detections.
   assert.deepEqual(
-    result.findings.map(({ file, line, column, ruleId }) => ({ file, line, column, ruleId })),
+    result.findings
+      .map(({ file, line, column, ruleId }) => ({ file, line, column, ruleId }))
+      .sort((left, right) => left.line - right.line),
     expected,
   );
   console.log(`${flags.length ? 'Native' : 'Default'} checker matched all ${expected.length} locations.`);

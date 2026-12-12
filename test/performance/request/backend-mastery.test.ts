@@ -137,7 +137,7 @@ const kyselyFiles = {
     export interface SelectQueryBuilder {
       selectAll(table?: string): SelectQueryBuilder; select(column: string): SelectQueryBuilder;
       where(...args: unknown[]): SelectQueryBuilder; as(alias: string): unknown;
-      execute(): Promise<object[]>; executeTakeFirst(): Promise<object>; clearSelect(): SelectQueryBuilder;
+      execute(): Promise<object[]>; executeTakeFirst(): Promise<object>; clearSelect(): SelectQueryBuilder; compile(): unknown;
       $if(condition: boolean, fn: (qb: SelectQueryBuilder) => SelectQueryBuilder): SelectQueryBuilder;
       $call<T>(fn: (qb: SelectQueryBuilder) => T): T;
     }
@@ -418,6 +418,26 @@ export async function typedBuilderExplicit(query: Knex.QueryBuilder) {
   assert.deepEqual(
     findings(source, { ...knexFiles, ...kyselyFiles }, selectStarRule).map((f: Finding) => f.line),
     [6, 11, 15, 17, 38],
+  );
+});
+
+test('compiling a stored Kysely query does not cancel its separate execution', () => {
+  const source = `import { Kysely } from 'kysely';
+declare const db: Kysely;
+export async function run() {
+  const executed = db.selectFrom('orders').selectAll();
+  await executed.execute();
+  executed.compile();
+  const compiled = db.selectFrom('orders').selectAll();
+  compiled.compile();
+  const narrowed = db.selectFrom('orders').selectAll();
+  narrowed.compile();
+  const unused = () => narrowed.execute();
+  await narrowed.clearSelect().select('id').execute();
+}`;
+  assert.deepEqual(
+    findings(source, kyselyFiles, selectStarRule).map((finding: Finding) => finding.line),
+    [4],
   );
 });
 
