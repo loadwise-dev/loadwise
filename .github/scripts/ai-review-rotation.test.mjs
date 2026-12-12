@@ -1647,17 +1647,17 @@ test('the rotation job reserves time for every enabled reviewer plus setup and p
 });
 
 test('only the rotation step receives the separate reviewer trigger credential', () => {
-  const { jobs, env } = parse(workflow);
-  const rotate = jobs.rotate.steps.find((step) => step.run === 'node .github/scripts/ai-review-rotation.mjs');
+  const definition = parse(workflow);
+  const rotate = definition.jobs.rotate.steps.find((step) =>
+    /^\s*node\s+\.github\/scripts\/ai-review-rotation\.mjs\s*$/.test(step.run ?? ''),
+  );
+  assert.ok(rotate, 'Expected a step running the AI review rotation');
   assert.equal(rotate.env.GITHUB_TOKEN, '${{ github.token }}');
   assert.equal(rotate.env.AI_REVIEW_TRIGGER_TOKEN, '${{ secrets.AI_REVIEW_TRIGGER_TOKEN }}');
-  assert.equal(env?.AI_REVIEW_TRIGGER_TOKEN, undefined);
-  for (const job of Object.values(jobs)) {
-    assert.equal(job.env?.AI_REVIEW_TRIGGER_TOKEN, undefined);
-    for (const step of job.steps ?? []) {
-      if (step !== rotate) assert.equal(step.env?.AI_REVIEW_TRIGGER_TOKEN, undefined);
-    }
-  }
+
+  // Count direct references across all fields, including inputs and inline commands.
+  const references = JSON.stringify(definition).match(/secrets\s*(?:\.\s*|\[\s*')AI_REVIEW_TRIGGER_TOKEN\b/gi);
+  assert.equal(references?.length, 1);
 });
 
 test('the workflow keeps the security-sensitive shape', () => {
