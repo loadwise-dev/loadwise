@@ -69,6 +69,7 @@ import {
   walkSkippingFunctions,
 } from './frontend-helpers.js';
 import type {
+  ArrayLiteralExpression,
   CallExpression,
   ClassDeclaration,
   Decorator,
@@ -465,6 +466,21 @@ function assignmentBlock(node: Node) {
     return owner.parent.parent;
 }
 
+function matchesArraySlot(owner: ArrayLiteralExpression, acquisition: Node, name: string): boolean {
+  let index = 0;
+  let dynamic = false;
+  for (const element of owner.elements) {
+    if (element === acquisition) return dynamic ? Number(name) >= index : name === String(index);
+    if (ts.isSpreadElement(element)) {
+      const spread = ts.skipOuterExpressions(element.expression);
+      // A dynamic spread leaves the slot uncertain. Avoid reporting a possible match.
+      if (!ts.isArrayLiteralExpression(spread) || spread.elements.some(ts.isSpreadElement)) dynamic = true;
+      else index += spread.elements.length;
+    } else index++;
+  }
+  return false;
+}
+
 function matchingVueRelease(node: Node, release: string, call: CallExpression, checker: CheckerAdapter): boolean {
   if (release === 'removeEventListener') return releases(node, release, call, checker);
   const timer = release === 'clearInterval';
@@ -477,18 +493,7 @@ function matchingVueRelease(node: Node, release: string, call: CallExpression, c
   if (ts.isArrayLiteralExpression(owner)) {
     const slot = memberAccess(receiver);
     if (!slot || !sameValue(vueTarget(owner), slot.receiver, checker)) return false;
-    let index = 0;
-    let dynamic = false;
-    for (const element of owner.elements) {
-      if (element === acquisition) return dynamic ? Number(slot.name) >= index : slot.name === String(index);
-      if (ts.isSpreadElement(element)) {
-        const spread = ts.skipOuterExpressions(element.expression);
-        // A dynamic spread leaves the slot uncertain. Avoid reporting a possible match.
-        if (!ts.isArrayLiteralExpression(spread) || spread.elements.some(ts.isSpreadElement)) dynamic = true;
-        else index += spread.elements.length;
-      } else index++;
-    }
-    return false;
+    return matchesArraySlot(owner, acquisition, slot.name);
   }
   return sameSnapshot(vueTarget(node), receiver, checker);
 }
