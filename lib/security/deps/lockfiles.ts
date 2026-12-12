@@ -345,15 +345,15 @@ function populateFlowMap(node: YamlNode, rawValue: string, indent: number, line:
 function parseYamlMaps(text: string): YamlNode {
   const rootNode: YamlNode = { children: new Map(), indent: -1, line: 0, value: undefined };
   const stack = [rootNode];
-  const keyPattern = /^(\s*)(?:'((?:[^']|'')*)'|"((?:[^"\\]|\\.)*)"|(.+?))\s*:(?:\s+(.*))?$/;
+  const keyPattern = /^(?:'((?:[^']|'')*)'\s*|"((?:[^"\\]|\\.)*)"\s*|(.*?)):(?:\s(.*))?$/;
   text.split(/\r?\n/).forEach((lineText, index) => {
     const trimmed = lineText.trimStart();
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('- ') || !lineText.includes(':')) return;
-    const match = keyPattern.exec(lineText);
+    const match = keyPattern.exec(trimmed);
     if (!match) return;
-    const indent = match[1].length;
-    const key = (match[2]?.replaceAll("''", "'") ?? match[3] ?? match[4]).trim();
-    const rawValue = match[5]?.replace(/\s+#.*$/, '').trim();
+    const indent = lineText.length - trimmed.length;
+    const key = (match[1]?.replaceAll("''", "'") ?? match[2] ?? match[3]).trim();
+    const rawValue = match[4]?.trimStart().split(/\s#/, 1)[0].trimEnd();
     while ((stack.at(-1)?.indent ?? -1) >= indent) stack.pop();
     const node: YamlNode = {
       children: new Map(),
@@ -377,12 +377,12 @@ function unquote(value: string) {
 // 'name@1.2.3(peer@4.5.6)', '/name@1.2.3' and the older '/name/1.2.3_peer' all name one package
 // version.
 function splitPnpmKey(key: string): { name: string; version: string } | undefined {
-  const withoutPeers = key.replace(/^\//, '').replace(/\(.*$/, '');
+  const withoutPeers = key.replace(/^\//, '').split('(', 1)[0];
   const at = withoutPeers.lastIndexOf('@');
   if (at > 0) return { name: withoutPeers.slice(0, at), version: withoutPeers.slice(at + 1) };
   const slash = withoutPeers.lastIndexOf('/');
   if (slash <= 0) return undefined;
-  return { name: withoutPeers.slice(0, slash), version: withoutPeers.slice(slash + 1).replace(/_.*$/, '') };
+  return { name: withoutPeers.slice(0, slash), version: withoutPeers.slice(slash + 1).split('_', 1)[0] };
 }
 
 function pnpmImporters(lock: YamlNode): PnpmImporter[] {
@@ -538,7 +538,7 @@ function parseDenoLock(text: string, { root, filename, onSkipped }: ParseContext
 
 function npmrcOverridesRegistry(filename: string): boolean {
   try {
-    return /^\s*(?:@[^:\s]+:)?registry\s*=/im.test(fs.readFileSync(filename, 'utf8'));
+    return /^[^\S\r\n\u2028\u2029]*(?:@[^:\s]+:)?registry\s*=/im.test(fs.readFileSync(filename, 'utf8'));
   } catch (error) {
     return !isRecord(error) || (error.code !== 'ENOENT' && error.code !== 'ENOTDIR');
   }

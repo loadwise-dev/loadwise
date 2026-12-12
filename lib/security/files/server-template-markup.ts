@@ -45,7 +45,8 @@ const etaTagHeader = /<%[-_]?\s*(~)?/y;
 // Eta ends a tag at the first `%>` outside strings and `/* */` comments, so a marker inside another
 // tag's string or comment is not a tag. An unclosed tag or string ends the scan, as Eta rejects it.
 function etaTagEnd(text: string, start: number): number {
-  for (let index = start; index < text.length; index++) {
+  let index = start;
+  while (index < text.length) {
     const character = text[index];
     if (character === '%' && text[index + 1] === '>') return index;
     if (character === '"' || character === "'" || character === '`') index = closingQuote(text, index);
@@ -54,6 +55,7 @@ function etaTagEnd(text: string, start: number): number {
       index = commentEnd < 0 ? -1 : commentEnd + 1;
     }
     if (index < 0) return -1;
+    index++;
   }
   return -1;
 }

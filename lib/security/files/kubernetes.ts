@@ -14,14 +14,16 @@ const workloadPath: Readonly<Record<string, { group: string; path: string[] }>> 
 };
 const containers = ['containers', 'initContainers', 'ephemeralContainers'];
 const kubernetesRule = 'kubernetes-privileged-container';
-const helmMarker = /^\{\{\s*-?\s*(?:\.[\w$]|(?:include|template|if|with|range|end|else|define)\b)/;
+const helmMarker = /^\{\{\s*(?:-\s*)?(?:\.[\w$]|(?:include|template|if|with|range|end|else|define)\b)/;
 const workloadKindLine = new RegExp(
   `^\\s*["']?kind["']?\\s*:\\s*["']?(?:${Object.keys(workloadPath).join('|')})["']?\\s*(?:#.*)?$`,
   'm',
 );
 
 function isKubernetesCandidate(text: string): boolean {
-  return /(?:^|[\n{,])\s*["']?apiVersion["']?\s*:/.test(text) && /(?:^|[\n{,])\s*["']?kind["']?\s*:/.test(text);
+  return (
+    /(?:^|[\n{,])[^\S\n]*["']?apiVersion["']?\s*:/.test(text) && /(?:^|[\n{,])[^\S\n]*["']?kind["']?\s*:/.test(text)
+  );
 }
 
 function at(node: unknown, keys: readonly string[]): unknown {

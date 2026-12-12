@@ -57,10 +57,11 @@ function check(call: CallExpression, context: SecurityRuleContext) {
       prefix += part;
       continue;
     }
-    const parameter = /^\s*filename(\*)?\s*=\s*(.*)$/is.exec(currentParameter(prefix));
+    const parameter = /^\s*filename\*?\s*=(.*)$/is.exec(currentParameter(prefix));
     if (parameter) {
-      const openQuote = /^"(?:[^"\\]|\\.)*$/.test(parameter[2]);
-      const alreadyClosed = parameter[2].startsWith('"') && !openQuote;
+      const filename = parameter[1].trimStart();
+      const openQuote = /^"(?:[^"\\]|\\.)*$/.test(filename);
+      const alreadyClosed = filename.startsWith('"') && !openQuote;
       const trace = alreadyClosed ? undefined : context.taint.trace(part, 'header');
       if (trace) {
         reportTraced(

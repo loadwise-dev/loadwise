@@ -238,19 +238,18 @@ interface RawCteBinding {
   readonly from: number;
 }
 
+// Bracket identifiers are opaque to nesting and UNION detection.
+function nextRawToken(tokens: readonly MysqlToken[], index: number): number {
+  const token = tokens[index];
+  if (token.type !== 'punct' || token.value !== '[') return index + 1;
+  return (bracketIdentifierEnd(tokens, index) ?? index) + 1;
+}
+
 // Index of the `)` that closes the parenthesis group opening at `start`, or undefined.
 function parenGroupEnd(tokens: readonly MysqlToken[], start: number): number | undefined {
   let depth = 0;
-  for (let index = start; index < tokens.length; index++) {
+  for (let index = start; index < tokens.length; index = nextRawToken(tokens, index)) {
     const token = tokens[index];
-    // A bracket identifier is opaque, so a `)` inside it cannot close the group.
-    if (token.type === 'punct' && token.value === '[') {
-      const end = bracketIdentifierEnd(tokens, index);
-      if (end !== undefined) {
-        index = end;
-        continue;
-      }
-    }
     if (token.type !== 'punct') continue;
     if (token.value === '(') depth++;
     else if (token.value === ')' && depth > 0) {
@@ -275,16 +274,8 @@ function cteBodyStart(tokens: readonly MysqlToken[], afterName: number): number 
 // bare body keeps its physical-table detection. A `UNION` inside a nested subquery never qualifies.
 function topLevelUnion(tokens: readonly MysqlToken[], start: number, close: number): boolean {
   let depth = 0;
-  for (let index = start + 1; index < close; index++) {
+  for (let index = start + 1; index < close; index = nextRawToken(tokens, index)) {
     const token = tokens[index];
-    // A bracket identifier is opaque, so its contents cannot change the nesting depth or add a `UNION`.
-    if (token.type === 'punct' && token.value === '[') {
-      const end = bracketIdentifierEnd(tokens, index);
-      if (end !== undefined) {
-        index = end;
-        continue;
-      }
-    }
     if (token.type === 'punct' && token.value === '(') depth++;
     else if (token.type === 'punct' && token.value === ')') depth--;
     else if (depth === 0 && token.type === 'word' && token.upper === 'UNION') return true;
@@ -346,10 +337,12 @@ function rawJoinedTableNames(tokens: readonly MysqlToken[]): string[] {
   const state: RawRelationState = { groups: new Map(), tables: [], ctes: [new Set()] };
   const cursor: RawScanCursor = { depth: 0, brackets: 0 };
   const pending: (RawCteBinding & { readonly depth: number })[] = [];
-  for (let index = 0; index < tokens.length; index++) {
+  let nextIndex = 0;
+  while (nextIndex < tokens.length) {
+    const index = nextIndex++;
     const skipped = bracketToken(tokens, index, cursor);
     if (skipped !== undefined) {
-      index = skipped;
+      nextIndex = skipped + 1;
       continue;
     }
     if (cursor.brackets) continue;

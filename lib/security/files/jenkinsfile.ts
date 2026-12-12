@@ -258,11 +258,14 @@ function bindEnvironmentCredentials(
 ) {
   const end = closing.get(open);
   if (end === undefined) return;
-  for (let inner = open + 1; inner < end; inner++) {
+  let cursor = open + 1;
+  while (cursor < end) {
+    const inner = cursor++;
     const current = tokens[inner];
     // A nested block belongs to its own scan, so every token is read once.
-    if (current.kind === 'punct' && closing.has(inner)) {
-      inner = closing.get(inner) ?? inner;
+    const nestedEnd = current.kind === 'punct' ? closing.get(inner) : undefined;
+    if (nestedEnd !== undefined) {
+      cursor = nestedEnd + 1;
       continue;
     }
     const isCredentialCall =
@@ -377,13 +380,15 @@ function ternaryBranches(expression: string): [string, string] | undefined {
   let depth = 0;
   let question = -1;
   let open = 0;
-  for (let index = 0; index < expression.length; index++) {
+  let cursor = 0;
+  while (cursor < expression.length) {
+    const index = cursor++;
     const char = expression[index];
-    if (char === "'" || char === '"') index = quotedEnd(expression, index) - 1;
+    if (char === "'" || char === '"') cursor = quotedEnd(expression, index);
     else if ('([{'.includes(char)) depth++;
     else if (')]}'.includes(char)) depth--;
     else if (depth !== 0) continue;
-    else if (char === '?' && '.[:'.includes(expression[index + 1] ?? '.')) index++;
+    else if (char === '?' && '.[:'.includes(expression[cursor] ?? '.')) cursor++;
     else if (char === '?') {
       if (question < 0) question = index;
       open++;
@@ -398,9 +403,11 @@ function withoutOuterParentheses(expression: string): string {
   const trimmed = expression.trim();
   if (!trimmed.startsWith('(')) return trimmed;
   let depth = 0;
-  for (let index = 0; index < trimmed.length; index++) {
+  let cursor = 0;
+  while (cursor < trimmed.length) {
+    const index = cursor++;
     const char = trimmed[index];
-    if (char === "'" || char === '"') index = quotedEnd(trimmed, index) - 1;
+    if (char === "'" || char === '"') cursor = quotedEnd(trimmed, index);
     else if (char === '(') depth++;
     else if (char === ')' && --depth === 0) return index === trimmed.length - 1 ? trimmed.slice(1, -1) : trimmed;
   }

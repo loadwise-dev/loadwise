@@ -61,6 +61,18 @@ test('vercel.json headers and redirects are checked', () => {
   assert.deepEqual(rules('vercel.json', 'not json'), []);
 });
 
+test('Netlify redirect comments can contain quotes without changing the status or destination', () => {
+  const text = [
+    '[[redirects]]',
+    'to = "https://:splat" # "target"',
+    "status = 302 # it's temporary",
+    '[[redirects]]',
+    "to = 'https://:host' # 'target'",
+    'status = 200 # "rewrite"',
+  ].join('\n');
+  assert.deepEqual(rules('netlify.toml', text), ['hosting-redirect-external-wildcard:2']);
+});
+
 test('netlify.toml redirects and header values are checked', () => {
   const text = [
     '[build]',

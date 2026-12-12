@@ -15,8 +15,8 @@ const flowEnvironment = /^(\s*)environment:\s*\{(.*)$/;
 // A list item or mapping value that opens a literal or folded block scalar; its deeper lines are text, not entries.
 const blockScalarStart = /[:-]\s+[|>][+-]?\d?[+-]?\s*(?:#.*)?$/;
 const sequenceLine = /^\s*-(?:\s|$)/;
-const listEntry = /^\s*-\s*["']?([A-Za-z_][\w.]*)=(.*?)["']?\s*$/;
-const mapEntry = /^\s*["']?([A-Za-z_][\w.]*)["']?\s*:\s*(.+?)\s*$/;
+const listEntry = /^\s*-\s*["']?([A-Za-z_][\w.]*)=(.*?)["']?$/;
+const mapEntry = /^\s*["']?([A-Za-z_][\w.]*)["']?\s*:\s*(\S.*)$/;
 // A list item or mapping value that opens a quoted scalar; the scalar may continue on later lines.
 const quotedScalarStart = /^\s*(?:-\s+)?(?:["']?[A-Za-z_][\w.]*["']?\s*:\s+)?(["'])/;
 
@@ -104,9 +104,10 @@ function openQuoteAfter(text: string, openQuote: string | undefined) {
 }
 
 function entryOf(line: string) {
-  const match = listEntry.exec(line) ?? mapEntry.exec(line);
+  const trimmed = line.trimEnd();
+  const match = listEntry.exec(trimmed) ?? mapEntry.exec(trimmed);
   if (!match) return undefined;
-  return { key: match[1], value: match[2].replace(/\s+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2') };
+  return { key: match[1], value: match[2].replace(/(?<!\s)\s+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2') };
 }
 
 // True when the service that owns the environment block at headerIndex runs a stock datastore
