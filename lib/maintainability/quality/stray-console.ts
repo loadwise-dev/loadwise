@@ -435,8 +435,8 @@ function oxlintConsoleExceptions(sourceFile: SourceFile): Set<number> {
     if (!ts.isStatement(node) && !ts.isCallExpression(node) && !ts.isMethodDeclaration(node)) return;
     for (const comment of ts.getLeadingCommentRanges(sourceFile.text, node.pos) ?? []) {
       if (comment.kind !== ts.SyntaxKind.SingleLineCommentTrivia) continue;
-      const body = sourceFile.text.slice(comment.pos + 2, comment.end).split(/\s+--?(?:\s|$)/, 1)[0];
-      const rules = /^\s*oxlint-disable-next-line\s+(.+)$/.exec(body)?.[1];
+      const body = sourceFile.text.slice(comment.pos + 2, comment.end).split(/\s--?(?:\s|$)/, 1)[0];
+      const rules = /^\s*oxlint-disable-next-line\s(.*)$/.exec(body)?.[1];
       if (rules?.split(/[\s,]+/).some((name) => name === 'no-console')) {
         lines.add(sourceFile.getLineAndCharacterOfPosition(comment.pos).line + 2);
       }

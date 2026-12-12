@@ -55,6 +55,25 @@ test('a .mocharc.yml spec list and a package.json mocha spec folder are entry po
   assert.deepEqual(findings, ['unreferenced-file src/orphan.js']);
 });
 
+test('Mocha YAML keeps hashes in quoted and plain filenames while dropping comments', async () => {
+  const findings = await scanFindings({
+    'package.json': '{"main":"index.js"}',
+    'index.js': 'module.exports = 1;',
+    '.mocharc.yml': [
+      'spec: # scripts',
+      '  - "cases/with # space.js" # suite',
+      "require: ['setup/#hook.js', setup/first#run.js] # hooks",
+      'file: cases/plain#hash.js # extra',
+    ].join('\n'),
+    'cases/with # space.js': 'it("quoted", () => {});',
+    'cases/plain#hash.js': 'it("plain", () => {});',
+    'setup/#hook.js': 'global.ready = true;',
+    'setup/first#run.js': 'global.loaded = true;',
+    'src/orphan.js': 'module.exports = 2;',
+  });
+  assert.deepEqual(findings, ['unreferenced-file src/orphan.js']);
+});
+
 test('files in a folder served by express.static are entry points', async () => {
   const findings = await scanFindings({
     'package.json': '{"main":"src/server.js"}',

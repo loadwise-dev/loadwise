@@ -36,6 +36,9 @@ test(
     write('hooks.py', 'def breakpoint():\n    return None\n');
     write('hooked.py', 'from hooks import *\nimport pdb\n\ndef serve():\n    breakpoint()\n    pdb.set_trace()\n');
     write('test_service.py', 'breakpoint()\n');
+    fs.mkdirSync(path.join(root, 'test_services'));
+    write('test_services/api.py', 'breakpoint()\n');
+    write('test_services/test_api.py', 'breakpoint()\n');
     write('cli.py', 'if __name__ == "__main__":\n    breakpoint()\n');
     const { findings } = await analyzePolyglot({ root, files });
     assert.deepEqual(
@@ -43,7 +46,7 @@ test(
         .filter(({ ruleId }) => ruleId === 'python-interactive-debugger')
         .map(({ file, line }) => `${file}:${line}`)
         .sort(),
-      ['hooked.py:6', 'service.py:4', 'service.py:5'],
+      ['hooked.py:6', 'service.py:4', 'service.py:5', 'test_services/api.py:1'],
     );
   },
 );

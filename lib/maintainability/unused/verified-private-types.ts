@@ -60,7 +60,7 @@ function compilerConfig(directory: string): ParsedCommandLine | undefined {
   // TS6 made ambient @types opt-in. Match a TS5 project's defaults using its installed version
   // metadata.
   const installed = readJsonFile(path.join(directory, 'node_modules/typescript/package.json'));
-  if (installed && parseInt(installed.version ?? '', 10) < 6 && parseInt(ts.version, 10) === 6) {
+  if (installed && Number.parseInt(installed.version ?? '', 10) < 6 && Number.parseInt(ts.version, 10) === 6) {
     config.options.types ??= ['*'];
     config.options.ignoreDeprecations = '6.0';
   }

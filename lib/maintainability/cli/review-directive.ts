@@ -8,7 +8,8 @@ import * as ts from 'typescript';
 import type { Node, ScriptKind, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';
 
-const directive = /^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*?)[\t ]*$/;
+const directive =
+  /^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S(?:[^\r\n]*[^\t \r\n])?)[\t ]*$/;
 const protectedRules = new Set(['file-placement', 'folder-boundary', 'data-access-boundary', 'query-mutates-state']);
 const scriptKinds: Record<string, ScriptKind> = {
   '.ts': 3,

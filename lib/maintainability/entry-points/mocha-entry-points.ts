@@ -67,19 +67,40 @@ function yamlScalarValues(rawValue: string): string[] {
     .map((value) => value.replaceAll(/^['"]|['"]$/g, ''));
 }
 
+function yamlPathValue(raw: string): string {
+  let quote: string | undefined;
+  let cursor = 0;
+  while (cursor < raw.length) {
+    const index = cursor++;
+    const char = raw[index];
+    if (quote) {
+      const escaped = quote === '"' ? char === '\\' : char === "'" && raw[cursor] === "'";
+      if (escaped) cursor++;
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    const previous = raw[index - 1];
+    const separated = index === 0 || /\s/.test(previous);
+    if (char === '#' && separated) return raw.slice(0, index).trim();
+    if ((char === '"' || char === "'") && (separated || previous === '[' || previous === ',')) quote = char;
+  }
+  return raw.trim();
+}
+
 // `spec`, `file` and `require` entries of a .mocharc.yml: a scalar, an inline list or a block list.
 function mochaYamlPaths(text: string): string[] {
   const paths: string[] = [];
   let listing = false;
   for (const line of text.split(/\r?\n/)) {
-    const option = line.match(/^(spec|file|require):\s*(.*?)\s*(?:#.*)?$/);
+    const option = line.match(/^(spec|file|require):(.*)$/);
     if (option) {
-      listing = option[2] === '';
-      paths.push(...yamlScalarValues(option[2]));
+      const value = yamlPathValue(option[2]);
+      listing = value === '';
+      paths.push(...yamlScalarValues(value));
       continue;
     }
-    const item = listing && line.match(/^\s+-\s*(.*?)\s*(?:#.*)?$/);
-    if (item) paths.push(item[1].replaceAll(/^['"]|['"]$/g, ''));
+    const item = listing && line.match(/^\s+-(.*)$/);
+    if (item) paths.push(yamlPathValue(item[1]).replaceAll(/^['"]|['"]$/g, ''));
     else if (/^\S/.test(line)) listing = false;
   }
   return paths;

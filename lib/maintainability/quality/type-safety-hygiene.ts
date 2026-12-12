@@ -17,8 +17,8 @@ const JASMINE_FOCUSED = new Set(['fit', 'fdescribe']);
 // The compiler accepts two or three contiguous slashes in a line comment, not a directive nested in commented-out code.
 const LINE_SUPPRESSION_DIRECTIVE = /^\/\/\/?\s*@ts-(ignore|expect-error|nocheck)\b(.*)$/s;
 // The last line of a block comment can put a `*` gutter before the directive.
-const BLOCK_SUPPRESSION_DIRECTIVE = /^\s*[/*]*\s*@ts-(ignore|expect-error|nocheck)\b(.*)$/s;
-const INVALID_TEST_CASE_REASON = /^\s*\/\/\s*invalid:\s*(.*)$/i;
+const BLOCK_SUPPRESSION_DIRECTIVE = /^\s*(?:[/*]+\s*)?@ts-(ignore|expect-error|nocheck)\b(.*)$/s;
+const INVALID_TEST_CASE_REASON = /^\s*\/\/\s*invalid:(.*)$/i;
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
 const WATCHED_DIRECTIVE = /@ts-(?:ignore|expect-error|nocheck)/;
 const CANONICAL_INTEGER = /^(?:0|[1-9]\d*)$/;
@@ -656,8 +656,8 @@ function isDoubleAssertion(node: Node): boolean {
 function checkDoubleTypeAssertions(sourceFile: SourceFile, file: string): Finding[] {
   // Tests cast through `unknown` to build partial mocks, which is the accepted way to do it there.
   if (!TYPESCRIPT_FILE.test(file) || E2E_TEST_DIRECTORY.test(file) || isTestFile(sourceFile, file)) return [];
-  // A comment may sit between `as` and the type, so the cheap prefilter only looks for both words.
-  if (!/\bas\b|<[^>]*>/.test(sourceFile.text) || !/\b(?:unknown|any)\b/.test(sourceFile.text)) return [];
+  // Only prefilter on the opening token. The AST below checks the complete assertion.
+  if (!/\bas\b|</.test(sourceFile.text) || !/\b(?:unknown|any)\b/.test(sourceFile.text)) return [];
   const findings: Finding[] = [];
   walkNodes(sourceFile, (node) => {
     if (!isDoubleAssertion(node) || targetsEnclosingTypeParameter(node)) return;

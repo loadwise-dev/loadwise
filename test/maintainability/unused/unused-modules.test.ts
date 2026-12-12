@@ -190,6 +190,7 @@ test('image entry points need a literal Node command and traceable local file', 
   const known = new Set(['ops/job.js']);
   const dockerfile = ['FROM node:22', 'WORKDIR /app', 'COPY ops/job.js ./'];
   const entry = (...lines: string[]) => dockerNodeEntry([...dockerfile, ...lines].join('\n'), '.', known);
+  assert.equal(entry('CMD ["node","job.js"]\r'), 'ops/job.js');
   assert.equal(entry('ENTRYPOINT ["node","job.js"]'), 'ops/job.js');
   for (const lines of [
     ['CMD ["node","other.js"]'],
