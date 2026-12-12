@@ -216,8 +216,7 @@ function repeatsChildStateChange(node: JsxElement, checker: CheckerAdapter): boo
   if (!ts.isIdentifier(child.tagName)) return false;
   const component = /^[A-Z]/.test(child.tagName.text);
   if (!component && child.tagName.text !== 'button') return false;
-  if (child.attributes.properties.some((prop) => !ts.isJsxAttribute(prop) || prop.name.getText() === 'disabled'))
-    return false;
+  if (child.attributes.properties.some(ts.isJsxSpreadAttribute)) return false;
   const repeated = child.attributes.properties.some(
     (prop) =>
       ts.isJsxAttribute(prop) &&

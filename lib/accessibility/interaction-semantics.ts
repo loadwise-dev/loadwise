@@ -1,4 +1,5 @@
 import { validRoleNames } from './aria-tables.js';
+import { styleMayHide } from './document-reference-rules.js';
 import { attributeNamed, keyboardHandlerNames, staticAttributeText } from './markup.js';
 import type { MarkupElement } from './markup.js';
 import { finding, hasAttribute, isPossiblyHidden, isStaticValue } from './rule-utilities.js';
@@ -141,12 +142,24 @@ function hasNonnegativeTabindex(text: string): boolean {
   return /^[\t\n\f\r ]*(?:\+?\d+|-0+)[\t\n\f\r ]*$/.test(text);
 }
 
-function canDelegateActivation(child: MarkupElement | undefined): boolean {
+function disabledByFieldset(ancestors: readonly MarkupElement[]): boolean {
+  return ancestors.some((ancestor, index) => {
+    if (ancestor.tagName !== 'fieldset' || !hasAttribute(ancestor, 'disabled')) return false;
+    // Only descendants of the fieldset's first direct legend are exempt.
+    const branch = ancestors[index + 1];
+    return branch?.tagName !== 'legend' || ancestor.children.find((child) => child.tagName === 'legend') !== branch;
+  });
+}
+
+function canDelegateActivation(child: MarkupElement | undefined, ancestors: readonly MarkupElement[]): boolean {
   if (
     !child ||
     isPossiblyHidden(child) ||
+    styleMayHide(child) ||
     hasAttribute(child, 'inert') ||
-    isStaticValue(child, 'aria-disabled', 'true')
+    hasAttribute(child, 'disabled') ||
+    (hasAttribute(child, 'aria-disabled') && !isStaticValue(child, 'aria-disabled', 'false')) ||
+    disabledByFieldset(ancestors)
   )
     return false;
   const tabindex = attributeNamed(child, 'tabindex');
@@ -184,7 +197,7 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
     ];
   }
   if (hasKeyHandler) return [];
-  if (canDelegateActivation(element.repeatedStateChild)) {
+  if (canDelegateActivation(element.repeatedStateChild, ancestors)) {
     const review = finding(
       document,
       element,

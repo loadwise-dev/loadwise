@@ -227,6 +227,32 @@ test('only a repeated React state reset on a single child makes a styled wrapper
   );
 });
 
+test('a wrapper can delegate its reset only to a button that can receive keyboard input', () => {
+  const wrapper = (props = '') =>
+    `<div className={active ? "pulse" : ""} onClick={() => reset(false)}><button ${props} onClick={() => reset(false)}>Copy</button></div>`;
+  const examples: [string, boolean][] = [
+    [wrapper('disabled={false}'), true],
+    [wrapper('disabled={busy}'), false],
+    [wrapper('aria-disabled={false}'), true],
+    [wrapper('aria-disabled={busy}'), false],
+    [wrapper('style={{display: "none"}}'), false],
+    [wrapper('style={{visibility: "hidden"}}'), false],
+    [`<fieldset disabled>${wrapper()}</fieldset>`, false],
+    [`<fieldset disabled><legend>${wrapper()}</legend></fieldset>`, true],
+    [`<fieldset disabled><legend>First</legend><legend>${wrapper()}</legend></fieldset>`, false],
+    [`<fieldset disabled={false}>${wrapper()}</fieldset>`, true],
+  ];
+  const findings = checkTypedJsx([
+    'import { useState } from "react";',
+    'const [active, reset] = useState(false);',
+    ...examples.map(([jsx]) => `${jsx};`),
+  ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => !!contextualReason),
+    examples.map(([, contextual]) => contextual),
+  );
+});
+
 test('a wrapper reset that also controls content or behavior stays actionable', () => {
   const setup = 'const [hint, setHint] = useState(true);';
   const wrapper =
@@ -378,6 +404,8 @@ test('a hidden ancestor does not depend on field IDs or unrelated labels', () =>
     }
   }
   assert.equal(reports('<div hidden="until-found"><input></div>'), 1);
+  assert.equal(reports('<p id="a&amp;b"></p><div hidden><input></div>'), 0);
+  assert.equal(reports('<p id="a&amp;b"></p><div><input></div>'), 1);
   assert.equal(reports('<div hidden style="display:block"><input></div>'), 1);
   assert.equal(reports('<script src="toggle.js"></script><div hidden><input></div>'), 1);
 });

@@ -285,7 +285,7 @@ const missingFormLabel: ElementRule = (element, context) => {
   if (hasAttribute(element, 'hidden') || isHiddenFromAssistiveTechnology(element) || isPresentationalRole(element))
     return [];
   // Visibility does not depend on this control having an ID or a different control having a label.
-  if (context.staticMediaDocument && context.documentIds && context.ancestors.some(isHiddenInStaticHtml)) return [];
+  if (context.staticMediaDocument && context.ancestors.some(isHiddenInStaticHtml)) return [];
   if (context.includesOtherTemplates) return [];
   // A blank aria-label or title, or an aria-labelledby that names nothing, leaves the control unlabelled.
   if (
