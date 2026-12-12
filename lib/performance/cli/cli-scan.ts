@@ -112,6 +112,11 @@ function isConfiglessDirectory(project: string | undefined): boolean {
   return isDirectory && !projectConfig(input) && !coveringConfig(input);
 }
 
+function allowsConfiglessMarkup(project: string | undefined, command: SourceCommand, supportsMarkup: boolean): boolean {
+  if (!isConfiglessDirectory(project)) return false;
+  return command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(project ?? '.')));
+}
+
 // The accessibility checker has no program to analyze for a folder of plain markup, for markup files named alone, or
 // for a project with no frontend sources, which would only cost a type-check.
 interface SkipProgramInput {
@@ -200,9 +205,7 @@ export async function checkCode(
     parsedValues,
     namedFiles,
     workspace,
-    !namedFiles.length &&
-      isConfiglessDirectory(parsedValues.project) &&
-      (pillar.command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(parsedValues.project ?? '.')))),
+    !namedFiles.length && allowsConfiglessMarkup(parsedValues.project, pillar.command, supportsMarkup),
   );
   const values: ScanValues = {
     ...parsedValues,
