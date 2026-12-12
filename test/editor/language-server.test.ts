@@ -1233,12 +1233,15 @@ test('an older project CLI returning mixed template results still respects the e
   writeReport(workspace, 'a11y.json', [
     finding('View.vue', 'a11y-img-missing-alt'),
     finding('View.vue', 'vue-v-for-missing-key'),
+    finding('View.vue', 'vue-new-performance-rule'),
+    finding('View.vue', 'a11y-new-accessibility-rule'),
+    { ...finding('View.vue', 'custom-label'), pillar: 'accessibility' },
   ]);
   const client = await startServer(context, workspace, {
     initializationOptions: { loadwise: { cli: workspace.cli, useProjectCheckers: true } },
   });
-  await until(() => client.diagnostics.get(uri)?.length === 2, 'both template checks', rescanTimeoutMs);
-  assert.ok(client.logs().some((line) => line.includes('loadwise perf-markup') && line.includes('1 finding')));
+  await until(() => client.diagnostics.get(uri)?.length === 5, 'both template checks', rescanTimeoutMs);
+  assert.ok(client.logs().some((line) => line.includes('loadwise perf-markup') && line.includes('2 finding')));
   fs.writeFileSync(path.join(workspace.root, policy), '{"checkers":["a11y"]}');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
   await until(() => [...runLog(workspace).matchAll(/^a11y /gm)].length === 2, 'second template scan', rescanTimeoutMs);
@@ -1250,7 +1253,11 @@ test('an older project CLI returning mixed template results still respects the e
     'policy to take effect',
     rescanTimeoutMs,
   );
-  assert.deepEqual(codes(client.diagnostics.get(uri)), ['a11y-img-missing-alt']);
+  assert.deepEqual(codes(client.diagnostics.get(uri)).sort(), [
+    'a11y-img-missing-alt',
+    'a11y-new-accessibility-rule',
+    'custom-label',
+  ]);
 });
 
 for (const configured of [false, true]) {

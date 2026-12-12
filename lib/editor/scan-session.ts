@@ -343,7 +343,12 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (id === accessibility) {
       // Older project CLIs always append performance findings to the accessibility report.
       // Publish both owners atomically and discard any unrequested template findings.
-      const groups = Map.groupBy(findings, ({ ruleId }) => pillarOfRule(ruleId) === 'performance');
+      const groups = Map.groupBy(findings, ({ ruleId, pillar, file }) => {
+        const owner = pillarOfRule(ruleId) ?? pillar;
+        if (owner) return owner === 'performance';
+        // Across CLI versions, unstamped accessibility rules use the a11y- namespace.
+        return !ruleId.startsWith('a11y-') && typeof file === 'string' && isPerfMarkupFile(path.resolve(root, file));
+      });
       findings = groups.get(false) ?? [];
       const markup = groups.get(true);
       if (sharedMarkup && markup) {
