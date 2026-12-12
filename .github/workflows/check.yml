@@ -281,6 +281,8 @@ jobs:
 
   # Ubuntu + Node 24 shards run on code changes, unless a busy queue moves them into `check-serial`.
   check:
+    env:
+      LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (ubuntu-latest, node 24, shard ${{ matrix.shard }}/4)
     needs: [scope, build]
     if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
@@ -308,6 +310,8 @@ jobs:
 
   # Node 22 and Windows run on main code pushes and on OS/packaging/CI-sensitive PRs (or with the `full-ci` label).
   check-compat:
+    env:
+      LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (${{ matrix.os }}, node ${{ matrix.node }}, shard ${{ matrix.shard }}/4)
     needs: [scope, build]
     if: needs.scope.outputs.full-matrix != 'false'
@@ -414,6 +418,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     env:
+      LOADWISE_REQUIRE_AST_GREP: '1'
       FIRST_SHARD: ${{ matrix.first }}
       SECOND_SHARD: ${{ matrix.second }}
       NATIVE_SHARD: ${{ matrix.native }}
@@ -514,6 +519,8 @@ jobs:
   # While the hosted runners are busy the tests run in this one job instead of the `check` and `native-engine` jobs, so
   # pull requests finish one after another.
   check-serial:
+    env:
+      LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (serial)
     needs: [scope, build]
     if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial == 'true'
