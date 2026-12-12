@@ -48,10 +48,10 @@ function dockerNodeEntry(
   let entrypoint: string | undefined;
   let command: string | undefined;
   for (const line of text.split(/\r?\n/)) {
-    const instruction = /^\s*([a-z]+)\s(.+)$/i.exec(line);
+    const instruction = /^([a-z]+)\s(.+)$/i.exec(line.trim());
     if (!instruction) continue;
     const [, name, argumentsText] = instruction;
-    const args = argumentsText.trim();
+    const args = argumentsText.trimStart();
     switch (name.toUpperCase()) {
       case 'FROM':
         files.clear();
