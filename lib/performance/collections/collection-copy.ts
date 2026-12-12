@@ -54,9 +54,11 @@ export function copiesNestedArray(
     if (element === copied || !ts.isSpreadElement(element)) return false;
     const value = ts.skipOuterExpressions(element.expression);
     const origin = ts.isPropertyAccessExpression(value) ? ts.skipOuterExpressions(value.expression) : value;
+    if (!ts.isIdentifier(origin)) return false;
+    const binding = checker.getSymbolAtLocation(origin);
     return (
-      ts.isIdentifier(origin) &&
-      checker.getSymbolAtLocation(origin)?.valueDeclaration === item &&
+      binding?.valueDeclaration === item &&
+      !writtenBindings(item.parent, checker).reassigned.has(binding) &&
       isArray(value) &&
       isArray(input)
     );

@@ -36,6 +36,23 @@ test('a fixed index can copy only once, while other branches and reused indices 
   );
 });
 
+test('only a terminating index guard limits later reducer copies to a single step', () => {
+  for (const method of ['reduce', 'reduceRight']) {
+    const source = `export function build(items: number[]) {
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) return out; return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (1 !== i) { return out; } return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) item += 1; return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) return [...out, item]; return out; }, []);
+      items.${method}<number[]>((out, item, i) => { i = 0; if (i !== 0) return out; return [...out, item]; }, []);
+    }`;
+    assert.deepEqual(
+      copyingReducers(source).map(({ line }) => line),
+      [4, 5, 6],
+      method,
+    );
+  }
+});
+
 test('reduceRight checks standard arrays and retains the one-step and non-growing controls', () => {
   const source = [
     'export function build(items: number[], custom: { reduceRight: Array<number>["reduceRight"] }) {',
@@ -399,6 +416,10 @@ test('UI reducers need nested arrays from the current item before overriding UI 
     '  lists.reduce<string[]>((acc, item) => [...acc, ...item], []);',
     '  const [a, b, c, d, e, f, g, h, i] = lists;',
     '  [a, b, c, d, e, f, g, h, i].reduce<string[]>((acc, item) => [...acc, ...item], []);',
+    '  lists.reduce<string[]>((acc, item) => { item = []; return [...acc, ...item]; }, []);',
+    '}',
+    'export function replace(groups: Group[]) {',
+    '  return groups.reduce<string[]>((acc, item) => { item = { rows: [] }; return [...acc, ...item.rows]; }, []);',
     '}',
   ].join('\n');
   const file = 'components/List.tsx';
@@ -407,7 +428,7 @@ test('UI reducers need nested arrays from the current item before overriding UI 
     const copies = analyzeFile(program, input).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
     assert.deepEqual(
       copies.map(({ line }) => line),
-      [3, 4, 5, 6, 7, 10, 11, 12, 14],
+      [3, 4, 5, 6, 7, 10, 11, 12, 14, 15, 18],
     );
     assert.deepEqual(
       copies.filter(({ contextualReason }) => !contextualReason).map(({ line }) => line),

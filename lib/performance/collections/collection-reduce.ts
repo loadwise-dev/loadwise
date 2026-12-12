@@ -2,6 +2,7 @@ import { ts, isDefaultLibrary } from '../engine/compiler.js';
 import { isStandardArrayCall } from './repeated.js';
 import { clientHookContext, clientSourcePattern, isTestSource } from '../analysis/review-context.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
+import { fallsThrough } from '../../shared/analysis/function-syntax.js';
 import { allProjectCallers, callersOf, inspectCaller } from '../../shared/analysis/hot-path-graph.js';
 import {
   constantListLimit,
@@ -455,6 +456,21 @@ function returnedCopies(callback: CallbackFunction, checker: CheckerAdapter): No
   }
   function visit(statement: Node): void {
     if (ts.isFunctionLike(statement) || ts.isClassLike(statement)) return;
+    if (ts.isBlock(statement)) {
+      for (const child of statement.statements) {
+        visit(child);
+        if (!ts.isIfStatement(child) || !singleIndexBranch(child.expression, false, callback, checker)) continue;
+        // After a terminating `if (index !== n)`, only index n reaches the rest of this block.
+        const branch = child.thenStatement;
+        if (
+          ts.isReturnStatement(branch) ||
+          ts.isThrowStatement(branch) ||
+          (ts.isBlock(branch) && !fallsThrough(branch))
+        )
+          break;
+      }
+      return;
+    }
     if (ts.isReturnStatement(statement)) {
       if (statement.expression) returnedExpression(statement.expression);
       return;
