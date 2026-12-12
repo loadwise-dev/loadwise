@@ -101,6 +101,8 @@ let observeInput: ReturnType<typeof observeRepositoryInputs> | undefined;
 function isOutsideSource(argument: unknown, roots: () => Roots): boolean {
   const file = pathText(argument);
   if (file === undefined) return false;
+  // On Windows even realpath opens the pipe, consuming the native compiler's one connection.
+  if (process.platform === 'win32' && /^\\\\[.?]\\pipe\\/i.test(file)) return false;
   if (sourceExtension.test(file)) return isOutside(file, roots);
   // A missing parent can stop module resolution. Existing markers such as pyvenv.cfg can
   // exclude a whole subtree, so their removal must invalidate the report too.
