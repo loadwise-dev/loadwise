@@ -30,6 +30,7 @@ import {
   configlessCoverage,
   projectConfig,
   requireCompleteConfiglessSources,
+  sourceSettingsDirectory,
 } from '../../shared/workspaces.js';
 import { enableCompileCache } from 'node:module';
 import { notifyEditor } from '../../shared/agent/notify-editor.js';
@@ -118,7 +119,7 @@ function reportEmptyScope(
   commands: readonly SourceCommand[],
 ): boolean {
   if (!scope || scope.changedLines.size || values.online) return false;
-  if (values.ignore.length) loadSourceSettings(values);
+  if (values.ignore.length) loadSourceSettings(values, sourceSettingsDirectory(values.project));
   printEmptyChangedReport(values, commands);
   return true;
 }

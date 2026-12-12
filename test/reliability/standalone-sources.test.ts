@@ -167,13 +167,18 @@ test('unrelated ignores preserve standalone findings and parse failures in both 
     // A failed compiler can also exit 2. Surface that failure before parsing the expected partial result.
     assert.ok(run.stdout.trim(), `${args.join(' ')} returned no report. ${run.stderr}`);
     const report = JSON.parse(run.stdout);
-    const reliability = report.reliability ?? report;
+    const combined = args[0] === 'check';
+    if (combined) {
+      assert.ok(report.performance, run.stderr);
+      assert.ok(report.reliability, run.stderr);
+    }
+    const reliability = combined ? report.reliability : report;
     assert.deepEqual(reliability.standaloneCoverage, { checked: 1, skipped: 1, excluded: 0 });
     assert.equal(reliability.scannedFiles, 2);
     assert.equal(reliability.findings[0].ruleId, 'swallowed-error');
     assert.equal(reliability.findings[0].file, 'tools/run.js');
     assert.equal(reliability.skippedFiles[0].file, 'tools/bad.ts');
-    if (report.performance) {
+    if (combined) {
       assert.equal(report.performance.scannedFiles, 1);
       assert.equal(report.performance.standaloneCoverage, undefined);
       assert.equal(report.performance.skippedFiles, undefined);

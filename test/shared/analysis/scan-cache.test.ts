@@ -11,7 +11,7 @@ import type { TestContext } from 'node:test';
 import { runChecker, runPillars, selectPillars } from '../../../lib/shared/reporting/pillars.js';
 import { cachedRun, stats } from '../../../lib/shared/analysis/scan-cache.js';
 import { gitFileListing, unmodifiedBlobIds } from '../../../lib/shared/analysis/scan-cache-git.js';
-import { extraInputs } from '../../../lib/shared/analysis/scan-cache-observations.js';
+import { collectObservations, extraInputs } from '../../../lib/shared/analysis/scan-cache-observations.js';
 import { nextPublishedEnvKeys } from '../../../lib/shared/analysis/next-env-config.js';
 import { resetCoverageNotes } from '../../../lib/shared/reporting/coverage-notes.js';
 import { scanProjectFiles } from '../../../lib/security/files/index.js';
@@ -1812,7 +1812,13 @@ test('an imported JSON module outside the repository keeps the scan uncached end
   assert.deepEqual(delta(before), { hits: 0, misses: 2, bypasses: 0 });
 });
 
-function watchedReadSignals(repository: string, keyedFiles: string[], read: string, file: string) {
+function watchedReadSignals(
+  repository: string,
+  keyedFiles: string[],
+  read: string,
+  file: string,
+  seen?: Map<string, string>,
+) {
   const watch = sourceWatchSpawn({ topLevel: repository, keyedFiles, onOutsideSource() {} });
   return new Promise<boolean>((resolve, reject) => {
     const child = spawn(process.execPath, [...watch.execArgv, '--input-type=module', '-e', read, file], {
@@ -1821,13 +1827,53 @@ function watchedReadSignals(repository: string, keyedFiles: string[], read: stri
       windowsHide: true,
     });
     let outside = false;
-    child.on('message', (message) => (outside ||= isOutsideSourceSignal(message)));
+    child.on('message', (message) => {
+      outside ||= isOutsideSourceSignal(message);
+      if (seen && !collectObservations(message, seen)) reject(new Error('Inconsistent read observations'));
+    });
     child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve(outside) : reject(new Error('Read probe exited with ' + code))));
   });
 }
 
 const syncRead = "import fs from 'node:fs'; fs.readFileSync(process.argv[1]);";
+
+test('probing a directory tracks its identity while a later listing also tracks membership', async (context) => {
+  const repository = fs.realpathSync.native(project(context, { git: false }));
+  const directory = path.join(repository, 'generated');
+  fs.mkdirSync(directory);
+  const probe = "import fs from 'node:fs'; fs.existsSync(process.argv[1]);";
+  const probes = new Map<string, string>();
+  const listings = new Map<string, string>();
+  await watchedReadSignals(repository, [], probe, directory, probes);
+  await watchedReadSignals(repository, [], probe + ' fs.readdirSync(process.argv[1]);', directory, listings);
+  const inputs = (seen: Map<string, string>) => extraInputs(repository, new Set(), seen);
+  const original = inputs(probes);
+  assert.ok(original);
+  assert.ok(inputs(listings));
+  fs.writeFileSync(path.join(directory, 'new.ts'), '');
+  const changed = new Date(Date.now() + 2000);
+  fs.utimesSync(directory, changed, changed);
+  assert.deepEqual(inputs(probes), original);
+  assert.equal(inputs(listings), undefined);
+  fs.renameSync(directory, path.join(repository, 'moved'));
+  assert.equal(inputs(probes), undefined);
+});
+
+test('a marker probe follows a link before resolving a parent segment', async (context) => {
+  if (process.platform === 'win32') return context.skip('Windows normalizes parent segments before following links.');
+  const repository = fs.realpathSync.native(project(context, { git: false }));
+  const inner = path.join(repository, 'actual', 'inner');
+  fs.mkdirSync(inner, { recursive: true });
+  fs.symlinkSync(inner, path.join(repository, 'linked'), 'dir');
+  const marker = path.join(repository, 'actual', 'pyvenv.cfg');
+  fs.writeFileSync(marker, '');
+  const seen = new Map<string, string>();
+  await watchedReadSignals(repository, [], syncRead, [repository, 'linked', '..', 'pyvenv.cfg'].join(path.sep), seen);
+  assert.ok(seen.has('actual/pyvenv.cfg'));
+  fs.unlinkSync(marker);
+  assert.equal(extraInputs(repository, new Set(), seen), undefined);
+});
 
 test(
   'the source watch leaves the Windows compiler pipe connection to its caller',

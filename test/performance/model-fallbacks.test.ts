@@ -277,6 +277,11 @@ test('shared workspace dependencies are visited once per scan and import notes t
     add('app', ['shared']);
     add('worker', ['shared', 'knex']);
     add('shared', ['app', 'pg', 'mongoose']);
+    // The test machine may have installed these clients in a parent of the temporary project.
+    const exists = fs.existsSync;
+    context.mock.method(fs, 'existsSync', (filename: fs.PathLike) =>
+      /[\\/]node_modules[\\/](?:pg|knex)[\\/]package\.json$/.test(String(filename)) ? false : exists(filename),
+    );
     const entries = ['app', 'worker'].map((name) => ({ config: path.join(root, name, 'tsconfig.json') }));
     const lookups = context.mock.method(packages, 'get');
     const notes = () => missingPackageNotes(entries, packages, new Set(['mongoose']));

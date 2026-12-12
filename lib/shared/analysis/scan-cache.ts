@@ -35,8 +35,8 @@ import { loadwisePackageVersions } from './scan-cache-loadwise-packages.js';
 import { inheritedSourceWatch, reportOutsideSource, type SourceWatch } from './scan-cache-sources.js';
 import { collectObservations, extraInputs, readObservedRun } from './scan-cache-observations.js';
 
-// Legacy bare reports must not share a filename with the owned record format.
-const formatVersion = 5;
+// Earlier builds can share a package version but lack engine and coverage evidence.
+const formatVersion = 6;
 const defaultMaxEntries = 20;
 const maximumMaxEntries = 1000;
 const cacheEnvironment = new Set([
