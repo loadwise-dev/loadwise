@@ -351,7 +351,7 @@ interface OperationSource {
 }
 
 // Consume an unterminated parameter once and leave its text intact.
-const pathParameter = /\{([^}]+)(?:\}|$)/g;
+const pathParameter = /\{([^}]+)\}?/g;
 
 function normalizePathTemplate(pathName: string): string {
   return pathName.replaceAll(pathParameter, (token) => (token.endsWith('}') ? '{}' : token));

@@ -32,7 +32,7 @@ function maskSqlLiteralsAndComments(sql: string): string {
   // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
   const code = sqlCodeWithIdentifiers(sql);
   // After an unmatched opening bracket, backticks can still quote identifiers.
-  return code.replaceAll(/\[[^\]]*(?:\]|$)|`[^`]*`/g, (token) =>
+  return code.replaceAll(/\[[^\]]*\]?|`[^`]*`/g, (token) =>
     token.startsWith('[') && !token.endsWith(']') ? token.replaceAll(/`[^`]*`/g, '""') : '""',
   );
 }
