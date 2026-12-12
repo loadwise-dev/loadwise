@@ -390,6 +390,7 @@ export async function runRotation({
     try {
       await triggerClient.deleteComment(triggerCommentId);
     } catch (error) {
+      // The request was already sent. Leaving its comment visible cannot change the review result.
       log(`Deleting the request comment for ${reviewer.name} failed: ${error.message}`);
     }
     delete attempt.triggerCommentId;
@@ -485,6 +486,7 @@ export async function runRotation({
         if (reviewed) await client.minimizeComment(comment.node_id);
         else await client.unminimizeComment(comment.node_id);
       } catch (error) {
+        // The merge gate reads the saved status from the comment body regardless of its display state.
         log(`${reviewed ? 'Collapsing' : 'Expanding'} the status comment failed: ${error.message}`);
       }
       return state;
