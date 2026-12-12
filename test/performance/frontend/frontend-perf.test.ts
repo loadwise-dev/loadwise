@@ -866,6 +866,13 @@ test('Vue follows invoked setup, mount and teardown helpers, skipping unreachabl
     );
   const stop = 'onUnmounted(() => clearInterval(timer));';
   assert.equal(check('start();', '').length, 1);
+  assert.equal(check('start(); start();', stop).length, 1);
+  assert.deepEqual(check('start(); clearInterval(timer); start();', stop), []);
+  assert.deepEqual(check('if (Math.random()) start(); else start();', stop), []);
+  assert.equal(check('const run = start; run();', '').length, 1);
+  assert.equal(check('start();', 'if (false) ' + stop).length, 1);
+  assert.equal(check('start();', 'onUnmounted(() => { if (false) clearInterval(timer); });').length, 1);
+  assert.deepEqual(check('start();', 'onUnmounted(() => { if (timer) clearInterval(timer); });'), []);
   assert.equal(check('clearInterval(timer); start();', '').length, 1);
   assert.deepEqual(check('start(); clearInterval(timer);', ''), []);
   assert.equal(check('(() => start())();', '').length, 1);
@@ -913,6 +920,21 @@ test('Vue checks indexed handles and preserves the callback captured by a const 
   assert.deepEqual(check(indexed, close), []);
   assert.equal(check('timers[0] = setInterval(() => {}, 1);', 'clearInterval(timers[1]);').length, 1);
   assert.equal(check('first = new WebSocket("a");', 'close();').length, 1);
+  assert.equal(check('first = new WebSocket("a"); first = new WebSocket("b");', 'first.close();').length, 1);
+  assert.deepEqual(
+    check(
+      'first = new WebSocket("a"); const saved = first; first = new WebSocket("b"); saved.close();',
+      'first.close();',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    check('first = new WebSocket("a"); first.close(); first = new WebSocket("b");', 'first.close();'),
+    [],
+  );
+  const spread = 'sockets = [...[], new WebSocket("a")];';
+  assert.equal(check(spread, 'sockets[1].close();').length, 1);
+  assert.deepEqual(check(spread, close), []);
   const array = 'sockets = [new WebSocket("a"), new WebSocket("b")];';
   assert.equal(check(array, close).length, 1);
   assert.deepEqual(check(array, close + 'sockets[1].close();'), []);
@@ -921,6 +943,10 @@ test('Vue checks indexed handles and preserves the callback captured by a const 
   assert.deepEqual(check(listen, remove), []);
   assert.equal(check(listen + 'listener = () => {};', remove).length, 1);
   assert.deepEqual(check(listen + 'listener = () => {};', 'window.removeEventListener("click", original);'), []);
+  const changed = 'window.addEventListener("click", listener); listener = () => {};';
+  assert.deepEqual(check(changed, 'window.removeEventListener("click", original);'), []);
+  assert.equal(check(changed, 'const current = listener; window.removeEventListener("click", current);').length, 1);
+  assert.equal(check(changed, remove).length, 1);
 });
 
 test('Vue Options teardown must match individual timer fields and listener callbacks', () => {

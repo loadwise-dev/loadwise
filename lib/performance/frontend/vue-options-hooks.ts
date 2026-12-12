@@ -5,6 +5,7 @@ import { constInitializer, symbolOf } from '../../shared/analysis/ast-semantics.
 import { propertyName } from '../schema/ts-helpers.js';
 import { calleeName, walkAll } from './frontend-helpers.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { aliasTarget } from './effect-cleanup.js';
 import type {
   CallExpression,
   Identifier,
@@ -101,7 +102,8 @@ const VUE_RELEASE_METHODS = new Set(['clearInterval', 'removeEventListener', 'cl
 // A directly called local closure shares the hook's bindings. Parameterized helpers need
 // argument substitution, so leave those calls opaque.
 function invokedBody(call: CallExpression, checker: CheckerAdapter) {
-  const callee = ts.skipOuterExpressions(call.expression);
+  const callee = aliasTarget(call.expression, checker);
+  if (!callee) return;
   const target = ts.isIdentifier(callee)
     ? (constInitializer(callee, checker) ?? symbolOf(callee, checker)?.valueDeclaration)
     : callee;
@@ -118,9 +120,20 @@ function invokedBody(call: CallExpression, checker: CheckerAdapter) {
 }
 
 export function walkVueExecution(root: Node, checker: CheckerAdapter, visit: (node: Node) => void): void {
-  const expanded = new Set<Node>([root]);
+  // Expand distinct calls in a straight-line block, but do not turn alternative
+  // branches into repeated acquisitions or recursively expand the same call site.
+  const expanded = new Set<CallExpression>();
+  const firstCall = new Map<Node, CallExpression>();
   function walk(node: Node): void {
     if (node !== root && ts.isFunctionLike(node)) return;
+    if (ts.isIfStatement(node)) {
+      const test = ts.skipOuterExpressions(node.expression);
+      if (test.kind === ts.SyntaxKind.TrueKeyword) return walk(node.thenStatement);
+      if (test.kind === ts.SyntaxKind.FalseKeyword) {
+        if (node.elseStatement) walk(node.elseStatement);
+        return;
+      }
+    }
     if (ts.isBlock(node) || ts.isSourceFile(node)) {
       for (const statement of node.statements) {
         walk(statement);
@@ -132,10 +145,21 @@ export function walkVueExecution(root: Node, checker: CheckerAdapter, visit: (no
       const body = invokedBody(node, checker);
       if (body) {
         for (const argument of node.arguments) walk(argument);
-        if (!expanded.has(body)) {
-          expanded.add(body);
-          walk(body);
-        }
+        const first = firstCall.get(body);
+        if (expanded.has(node) || body === root) return;
+        if (
+          first &&
+          !(
+            ts.isExpressionStatement(first.parent) &&
+            ts.isExpressionStatement(node.parent) &&
+            ts.isBlock(node.parent.parent) &&
+            first.parent.parent === node.parent.parent
+          )
+        )
+          return;
+        expanded.add(node);
+        firstCall.set(body, node);
+        walk(body);
         return;
       }
     }

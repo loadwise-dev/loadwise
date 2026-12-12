@@ -55,20 +55,33 @@ export function aliasTarget(expression: Expression | undefined, checker: Checker
     seen.add(current);
     const value = constInitializer(current, checker);
     if (!value || !ts.isIdentifier(value)) break;
-    // A const alias snapshots a value. A later write changes only the original binding.
-    const references = identifiersByName(value.getSourceFile()).get(value.text);
-    if (
-      references?.some(
-        (reference) =>
-          reference.pos > value.pos &&
-          ts.isAssignmentTarget(reference) &&
-          symbolOf(reference, checker) === symbolOf(value, checker),
-      )
-    )
-      break;
     current = value;
   }
   return current;
+}
+
+// Aliases read the original binding at their initializer. A later reassignment does
+// not invalidate two snapshots that both precede it.
+export function sameSnapshot(
+  left: Expression | undefined,
+  right: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  const first = aliasTarget(left, checker);
+  const second = aliasTarget(right, checker);
+  if (!first || !second || !sameValue(first, second, checker)) return false;
+  if (!ts.isIdentifier(first) || !ts.isIdentifier(second) || first === second) return true;
+  const start = Math.min(first.pos, second.pos);
+  const end = Math.max(first.pos, second.pos);
+  return !identifiersByName(first.getSourceFile())
+    .get(first.text)
+    ?.some(
+      (reference) =>
+        reference.pos > start &&
+        reference.pos < end &&
+        ts.isAssignmentTarget(reference) &&
+        symbolOf(reference, checker) === symbolOf(first, checker),
+    );
 }
 
 export function releases(acquisition: Node, method: string, release: Expression, checker: CheckerAdapter): boolean {
@@ -87,7 +100,7 @@ export function releases(acquisition: Node, method: string, release: Expression,
       capture === listenerCapture(release.arguments[2]) &&
       sameValue(acquisition.expression.expression, release.expression.expression, checker) &&
       sameValue(acquisition.arguments[0], release.arguments[0], checker) &&
-      sameValue(aliasTarget(acquisition.arguments[1], checker), aliasTarget(release.arguments[1], checker), checker)
+      sameSnapshot(acquisition.arguments[1], release.arguments[1], checker)
     );
   }
   const owner = acquisition.parent;

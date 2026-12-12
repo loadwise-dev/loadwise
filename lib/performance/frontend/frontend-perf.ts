@@ -19,6 +19,7 @@ import {
   effectCleanup,
   effectDisposes,
   releases,
+  sameSnapshot,
   sameValue,
   type EffectCleanup,
 } from './effect-cleanup.js';
@@ -450,7 +451,7 @@ function vueTarget(node: Node): Expression | undefined {
     return ts.skipOuterExpressions(owner.left);
 }
 
-// Only straight-line assignments prove that a later interval overwrites an earlier one.
+// Only straight-line assignments prove that a later acquisition overwrites an earlier one.
 function assignmentBlock(node: Node) {
   const owner = outermostExpression(node).parent;
   if (
@@ -475,13 +476,21 @@ function matchingVueRelease(node: Node, release: string, call: CallExpression, c
   const owner = acquisition.parent;
   if (ts.isArrayLiteralExpression(owner)) {
     const slot = memberAccess(receiver);
-    return (
-      !!slot &&
-      sameValue(vueTarget(owner), slot.receiver, checker) &&
-      slot.name === String(owner.elements.findIndex((item) => item === acquisition))
-    );
+    if (!slot || !sameValue(vueTarget(owner), slot.receiver, checker)) return false;
+    let index = 0;
+    let dynamic = false;
+    for (const element of owner.elements) {
+      if (element === acquisition) return dynamic ? Number(slot.name) >= index : slot.name === String(index);
+      if (ts.isSpreadElement(element)) {
+        const spread = ts.skipOuterExpressions(element.expression);
+        // A dynamic spread leaves the slot uncertain. Avoid reporting a possible match.
+        if (!ts.isArrayLiteralExpression(spread) || spread.elements.some(ts.isSpreadElement)) dynamic = true;
+        else index += spread.elements.length;
+      } else index++;
+    }
+    return false;
   }
-  return sameValue(vueTarget(node), receiver, checker);
+  return sameSnapshot(vueTarget(node), receiver, checker);
 }
 
 function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns: () => (Node | 'unknown')[]) {
@@ -496,7 +505,7 @@ function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns:
   if (!acquired.length) return;
   const teardowns = getTeardowns();
   return acquired.find(({ node, leak, firstCall }, index) => {
-    const block = leak.release === 'clearInterval' && assignmentBlock(node);
+    const block = leak.release !== 'removeEventListener' && assignmentBlock(node);
     const overwritten =
       block &&
       acquired.find(
@@ -507,11 +516,14 @@ function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns:
           sameValue(vueTarget(node), vueTarget(next.node), checker),
       );
     const matches = (call: CallExpression) => matchingVueRelease(node, leak.release, call, checker);
+    const target = vueTarget(node);
+    // Distinct writes to a local can still be released through a saved alias.
+    const canCompareSnapshots = overwritten && overwritten.node !== node && target && ts.isIdentifier(target);
     if (
       calls.some(
         (call, callIndex) =>
           callIndex >= firstCall &&
-          (!overwritten || callIndex < overwritten.firstCall) &&
+          (!overwritten || callIndex < overwritten.firstCall || canCompareSnapshots) &&
           calleeName(call) === leak.release &&
           matches(call),
       )
