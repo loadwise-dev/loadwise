@@ -54,8 +54,16 @@ test('reports a literal offset above the threshold anywhere', () => {
   assert.equal(findings('export const rows = () => prisma.user.findMany({ skip: 50000, take: 10 });').length, 1);
 });
 
-test('uses the effective Prisma offset and follows only constant literal aliases', () => {
-  const found = findings(`declare const options: object, key: string;
+function testLiteralOffsets(title: string, source: string, expected: number[]): void {
+  test(title, () => {
+    const offsets = findings(source).map((finding) => Number(finding.message.match(/is (\d+)/)?.[1]));
+    assert.deepEqual(offsets, expected);
+  });
+}
+
+testLiteralOffsets(
+  'uses the effective Prisma offset and follows only constant literal aliases',
+  `declare const options: object, key: string;
     const deep = 50_000, alias = deep;
     let changed = 50_000;
     changed = 0;
@@ -67,30 +75,26 @@ test('uses the effective Prisma offset and follows only constant literal aliases
     prisma.user.findMany({ skip: 1, ...{ skip: 20_000 } });
     prisma.user.findMany({ ['skip']: 30_000 });
     const skip = 40_000;
-    prisma.user.findMany({ skip });`);
-  assert.deepEqual(
-    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
-    ['50000', '20000', '30000', '40000'],
-  );
-});
+    prisma.user.findMany({ skip });`,
+  [50000, 20000, 30000, 40000],
+);
 
-test('PostgreSQL offsets ignore quoted text and comments and require an unambiguous binding', () => {
-  const found = findings(`import type { Pool } from 'pg';
+testLiteralOffsets(
+  'PostgreSQL offsets ignore quoted text and comments and require an unambiguous binding',
+  `import type { Pool } from 'pg';
     declare const pool: Pool, bindings: number[];
     pool.query("SELECT 'offset $1' AS label, $1::integer", [11_000]);
     pool.query('SELECT $$offset $1$$, $1::integer', [12_000]);
     pool.query('SELECT $1::integer -- offset $1', [13_000]);
     pool.query('SELECT $1::integer OFFSET $2', [...bindings, 14_000, 0]);
     pool.query('SELECT $1::integer /* offset $1 */ OFFSET $2', [0, 15_000]);
-    pool.query('SELECT 1 OFFSET /* page */ $1 LIMIT $2', [16_000, ...bindings]);`);
-  assert.deepEqual(
-    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
-    ['15000', '16000'],
-  );
-});
+    pool.query('SELECT 1 OFFSET /* page */ $1 LIMIT $2', [16_000, ...bindings]);`,
+  [15000, 16000],
+);
 
-test('PostgreSQL checks each offset binding and reports once per statement', () => {
-  const found = findings(`import type { Pool } from 'pg';
+testLiteralOffsets(
+  'PostgreSQL checks each offset binding and reports once per statement',
+  `import type { Pool } from 'pg';
     declare const pool: Pool, options: object;
     pool.query('SELECT * FROM (SELECT 1 OFFSET $1) t OFFSET $2', [0, 17_000]);
     pool.query('SELECT * FROM (SELECT 1 OFFSET $1) t OFFSET $2', [18_000, 19_000]);
@@ -98,27 +102,22 @@ test('PostgreSQL checks each offset binding and reports once per statement', () 
     pool.query({ ...options, text: 'SELECT 1 OFFSET $1', values: [21_000] });
     pool.query({ text: 'SELECT 1 OFFSET $1', values: [22_000], ...options });
     pool.query({ text: 'SELECT 1 OFFSET $1', values: [23_000], ...{ values: [0] } });
-    pool.query('SELECT 1 OFFSET ($1 % 10)', [24_000]);`);
-  assert.deepEqual(
-    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
-    ['17000', '18000', '20000', '21000'],
-  );
-});
+    pool.query('SELECT 1 OFFSET ($1 % 10)', [24_000]);`,
+  [17000, 18000, 20000, 21000],
+);
 
-test('PostgreSQL only uses a placeholder when it is the complete offset expression', () => {
-  const found = findings(`import type { Pool } from 'pg';
+testLiteralOffsets(
+  'PostgreSQL only uses a placeholder when it is the complete offset expression',
+  `import type { Pool } from 'pg';
     declare const pool: Pool;
     pool.query('SELECT 1 OFFSET ($1) % 10', [24_000]);
     pool.query('SELECT 1 OFFSET $1 /* bounded */ * 0', [25_000]);
     pool.query('SELECT 1 OFFSET ($1) ROWS FETCH NEXT 2 ROWS ONLY', [26_000]);
     pool.query('SELECT 1 OFFSET $1; -- end', [27_000]);
     pool.query('SELECT 1 OFFSET $1::bigint', [28_000]);
-    pool.query('SELECT 1 OFFSET $1::integer % 10', [29_000]);`);
-  assert.deepEqual(
-    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
-    ['26000', '27000', '28000'],
-  );
-});
+    pool.query('SELECT 1 OFFSET $1::integer % 10', [29_000]);`,
+  [26000, 27000, 28000],
+);
 
 test('PostgreSQL traces request offsets in query configs directly and through a service', () => {
   const found = findings(`import type { Pool } from 'pg';
