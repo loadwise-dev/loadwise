@@ -40,15 +40,23 @@ function blockRanges(text: string, markerPairs: readonly MarkerPair[]): BlockRan
   return ranges;
 }
 
+// Only the line feeds belong to the separator. Spaces and carriage returns are user text.
+function withoutTrailingLineFeeds(text: string): string {
+  let end = text.length;
+  while (end && text[end - 1] === '\n') end--;
+  return text.slice(0, end);
+}
+
 // Joins the text around a removed block, keeping the wider of the two line breaks so no blank-line
 // gap is left.
 function joinAround(before: string, after: string): string {
-  const trailing = /\n*$/.exec(before)?.[0] ?? '';
+  const prefix = withoutTrailingLineFeeds(before);
+  const trailing = before.slice(prefix.length);
   const leading = /^\n*/.exec(after)?.[0] ?? '';
-  if (!after.slice(leading.length)) return before ? before.slice(0, before.length - trailing.length) + '\n' : '';
+  if (!after.slice(leading.length)) return before ? prefix + '\n' : '';
   if (!before) return after.slice(leading.length);
   const lineBreak = trailing.length > leading.length ? trailing : leading;
-  return before.slice(0, before.length - trailing.length) + lineBreak + after.slice(leading.length);
+  return prefix + lineBreak + after.slice(leading.length);
 }
 
 // Puts `block` where the first managed block was and removes the others (all of them when `block`
@@ -63,4 +71,4 @@ function replaceBlocks(text: string, markerPairs: readonly MarkerPair[], block?:
   return result.slice(0, first.start) + block + result.slice(first.end);
 }
 
-export { replaceBlocks };
+export { replaceBlocks, withoutTrailingLineFeeds };

@@ -1,6 +1,8 @@
 // Text-level editing of one `[mcp_servers.<name>]` table in a Codex `config.toml`. The scan understands multi-line
 // strings, so a bracket line inside one is never taken for a table header.
 
+import { withoutTrailingLineFeeds } from './managed-blocks.js';
+
 // JSON string escapes are valid in TOML basic strings.
 function tomlValue(value: unknown): string {
   return Array.isArray(value) ? `[${value.map((item) => JSON.stringify(item)).join(', ')}]` : JSON.stringify(value);
@@ -81,7 +83,7 @@ const tableHeader = /^[ \t]*\[\[?/;
 const topLevelServersKey = /^[ \t]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*[.=]/;
 // A header whose first key, or the key under `mcp_servers`, is a quoted string with an escape such as `"load\u0077ise"`.
 const escapedHeaderKey =
-  /^[ \t]*\[\[?[ \t]*(?:"[^"\n]*\\[^"\n]*"[ \t]*\.|(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*\.[ \t]*"[^"\n]*\\)/;
+  /^[ \t]*\[\[?[ \t]*(?:"[^"\\\n]*\\[^"\n]*"[ \t]*\.|(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*\.[ \t]*"[^"\\\n]*\\)/;
 
 // True when the file defines `mcp_servers` in a way a plain `[mcp_servers.<name>]` table cannot safely be added to or
 // found in, so the caller leaves the file unchanged.
@@ -98,10 +100,11 @@ function hasUneditableServers(lines: TomlLine[]): boolean {
 }
 
 function withTomlTable(text: string, table: TextRange | undefined, block: string): string {
-  if (!table) return text.replace(/\n*$/, text.trim() ? '\n\n' : '') + block;
+  if (!table) return withoutTrailingLineFeeds(text) + (text.trim() ? '\n\n' : '') + block;
   const rest = text.slice(table.end);
   // Removal also drops the blank line that separated the table from the one before it.
-  const before = block ? text.slice(0, table.start) : text.slice(0, table.start).replace(/\n\n+$/, '\n');
+  const prefix = text.slice(0, table.start);
+  const before = !block && prefix.endsWith('\n\n') ? withoutTrailingLineFeeds(prefix) + '\n' : prefix;
   return before + block + (block && rest ? '\n' : '') + rest;
 }
 

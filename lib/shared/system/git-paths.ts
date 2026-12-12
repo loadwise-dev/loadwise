@@ -23,7 +23,7 @@ function unquoteGitPath(name: string) {
       bytes.push(...Buffer.from(ch, 'utf8'));
       if (ch.length === 2) index += 1;
     } else if (/[0-7]{3}/.test(body.slice(index + 1, index + 4))) {
-      bytes.push(parseInt(body.slice(index + 1, index + 4), 8));
+      bytes.push(Number.parseInt(body.slice(index + 1, index + 4), 8));
       index += 3;
     } else if (index + 1 < body.length) {
       bytes.push(quotedEscapes[body[index + 1]] ?? body.charCodeAt(index + 1));
