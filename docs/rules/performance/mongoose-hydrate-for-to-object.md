@@ -14,7 +14,9 @@ A Mongoose `find`, `findOne` or `findById` result is only null-checked and conve
 
 ## How to review or fix
 
-Append `.lean()` to skip hydration. Skipped when a schema customizes `toObject` or `toJSON`. A lean result also skips schema defaults, getters and virtuals, so a stored document that lacks a defaulted field comes back without it; check that callers do not rely on those before applying the change. For that reason the inline fix requires review, and `--yes` does not apply it.
+For a directly mapped `find()` result such as `(await User.find(filter)).map(user => user.toObject())`, the generated edit adds `.lean()` and removes the conversion. Stored or nullable results need manual review. The rule skips schemas that customize `toObject` or `toJSON`.
+
+A lean result skips schema defaults, getters and virtuals. Check whether callers need them. Approve the edit by ID or interactively after reviewing the diff. Both `--yes` and `--all` leave it for individual review.
 
 ## Configuration
 

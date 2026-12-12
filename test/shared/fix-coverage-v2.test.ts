@@ -40,7 +40,7 @@ function runBuilder(
   code: string,
   needle: string,
   fileName = 'sample.ts',
-): { after: string; requiresReview: boolean } | undefined {
+): { after: string; requiresReview: boolean; requiresExplicitSelection?: boolean } | undefined {
   const isSource = /\.[cm]?[jt]sx?$/.test(fileName);
   const sourceFile = isSource ? ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true) : undefined;
   const node = sourceFile ? nodeAtNeedle(sourceFile, needle) : undefined;
@@ -53,7 +53,11 @@ function runBuilder(
     load: () => null,
   });
   if (!result?.edits) return undefined;
-  return { after: applyEdits(code, result.edits), requiresReview: Boolean(result.requiresReview) };
+  return {
+    after: applyEdits(code, result.edits),
+    requiresReview: Boolean(result.requiresReview),
+    ...(result.requiresExplicitSelection && { requiresExplicitSelection: true }),
+  };
 }
 
 test('security request-forgery fixers: upload-client-filename, open-redirect, path-traversal + no-op', () => {
@@ -516,23 +520,17 @@ test('performance & maintainability new fixers + idempotency + no-op', () => {
   );
   assert.ok(comp?.requiresReview && comp.after.includes('app.use(compression());'));
 
-  const lean = runBuilder(
-    databasePerf['mongoose-hydrate-for-to-object'],
-    'mongoose-hydrate-for-to-object',
-    'const u = await User.findById(id);\n',
-    'findById',
-  );
-  assert.equal(lean?.after, 'const u = await User.findById(id).lean();\n');
-  assert.equal(lean?.requiresReview, true);
-  assert.equal(
-    runBuilder(
-      databasePerf['mongoose-hydrate-for-to-object'],
-      'mongoose-hydrate-for-to-object',
-      lean?.after ?? '',
-      'findById',
-    ),
-    undefined,
-  );
+  const rule = 'mongoose-hydrate-for-to-object';
+  const build = (text: string) => runBuilder(databasePerf[rule], rule, text, 'find');
+  for (const method of ['toObject', 'toJSON']) {
+    const lean = build(`const users = (await User.find({})).map(doc => doc.${method}());`);
+    assert.equal(lean?.after, 'const users = (await User.find({}).lean());');
+    assert.equal(lean.requiresReview, true);
+    assert.equal(lean.requiresExplicitSelection, true);
+    assert.equal(build(lean.after), undefined);
+  }
+  assert.equal(build('const u = await User.findById(id); return u?.toObject();'), undefined);
+  assert.equal(build('const u = (await User.find({})).map(async doc => doc.toObject());'), undefined);
 });
 
 test('path builders withhold rewrites in CommonJS or when the imported path is shadowed', () => {
