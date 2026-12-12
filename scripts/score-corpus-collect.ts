@@ -30,7 +30,14 @@ export function gitHead(repoDir: string): string | null {
 function cleanCheckout(repoDir: string): boolean {
   const result = runGit(
     repoDir,
-    ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none'],
+    [
+      '--no-optional-locks',
+      'status',
+      '--porcelain=v1',
+      '--untracked-files=normal',
+      '--ignored',
+      '--ignore-submodules=none',
+    ],
     { timeoutMs: GIT_TIMEOUT_MS },
   );
   return result.ok && result.stdout === '';
@@ -84,7 +91,9 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
     }
     // A replay can only verify what was captured before the original scan.
     if (!options.from && (options.strict || saveReportsDir) && !cleanCheckout(repoDir)) {
-      skipped.push(`${repo.name}: modified or untracked files, or Git could not verify a clean checkout`);
+      skipped.push(
+        `${repo.name}: modified or untracked files, ignored files, or Git could not verify a clean checkout`,
+      );
       continue;
     }
     if (head) pins[repo.name] = head;
@@ -205,7 +214,7 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
     saveEvidence(
       saveReportsDir,
       evidence,
-      units.map(({ repo, pillar }) => repo + '.' + pillar),
+      outputs.filter(({ scan }) => scan !== null).map(({ name, pillar }) => name + '.' + pillar),
     );
   return {
     units,

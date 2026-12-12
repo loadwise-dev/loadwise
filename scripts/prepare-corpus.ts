@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
-import { runPool } from './score-corpus-runner.js';
+import { runPool, validCorpusName } from './score-corpus-runner.js';
 
 interface Pin {
   name: string;
@@ -14,13 +14,24 @@ interface Pin {
 }
 
 const exec = promisify(execFile);
-const git = async (cwd: string, args: string[]) => (await exec('git', args, { cwd, windowsHide: true })).stdout.trim();
+const GIT_TIMEOUT_MS = 10 * 60 * 1000;
+// Let Git stop an idle HTTP transfer before the overall command deadline.
+const HTTP_STALL_LIMIT = { GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '120' };
+
+async function git(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await exec('git', args, {
+    cwd,
+    windowsHide: true,
+    timeout: GIT_TIMEOUT_MS,
+    env: { ...process.env, ...HTTP_STALL_LIMIT },
+  });
+  return stdout.trim();
+}
 
 function validPin(value: unknown): value is Pin {
   return (
     isRecord(value) &&
-    typeof value.name === 'string' &&
-    /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.name) &&
+    validCorpusName(value.name) &&
     typeof value.url === 'string' &&
     /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.git$/.test(value.url) &&
     typeof value.commit === 'string' &&

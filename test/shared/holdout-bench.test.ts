@@ -23,7 +23,16 @@ function runHoldout(context: test.TestContext, incompleteNative = false) {
         { rule: 'perf-rule', line: 1, anchor: 'const observed', expected: 1, engines: ['js', 'native'] },
         { rule: 'rel-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'rel' },
         { rule: 'sec-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'sec', purpose: 'regression' },
-        { rule: 'a11y-clean', line: 1, anchor: 'const observed', expected: 0, checker: 'a11y' },
+        { rule: 'a11y-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'a11y' },
+      ],
+    },
+    {
+      repository: 'owner/repository',
+      commit: 'fixed-pin',
+      path: 'maint.ts',
+      file: 'maint.ts',
+      sha256: digest(text),
+      checks: [
         { rule: 'maint-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'maint', purpose: 'tuning' },
       ],
     },
@@ -34,11 +43,12 @@ function runHoldout(context: test.TestContext, incompleteNative = false) {
     'dist/lib/shared/package-root.js': fs.readFileSync(packagePath('dist/lib/shared/package-root.js'), 'utf8'),
     'bench/holdout/manifest.json': manifest,
     [`AI-Work/loadwise-heldout-upstream/${digest(manifest)}/${file}`]: text,
+    [`AI-Work/loadwise-heldout-upstream/${digest(manifest)}/maint.ts`]: text,
     'dist/bin/loadwise.js': `
 import fs from 'node:fs';
 const [checker, target, , engine] = process.argv.slice(2);
-const file = checker === 'maint' ? fs.readdirSync(target)[0] : target;
-if (checker === 'maint' && (target !== '.' || engine)) process.exit(2);
+const file = checker === 'maint' ? 'maint.ts' : target;
+if (checker === 'maint' && (target !== '.' || engine || fs.readdirSync(target).join() !== file)) process.exit(2);
 const incomplete = engine === 'native' && ${incompleteNative};
 console.log(JSON.stringify({ engine, scannedFiles: incomplete ? 0 : 1,
   skippedFiles: incomplete ? [{ file, reason: 'synthetic skip' }] : [],

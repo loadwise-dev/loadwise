@@ -5,6 +5,10 @@
 //        [--strict] [--save-reports <dir>] [--json] [--sample <n>] [--scorecard]
 // --save-reports requires a new directory for each candidate. --write-scores promotes only
 // a reviewed --from batch, with all strict checks enabled.
+// For a legacy scores.json without provenance, first replay with --from <dir> --strict.
+// Independently verify the original checkout pins and checker engines against the candidate.
+// Only if they match, use --from <dir> --write-scores --reviewed-legacy-baseline once.
+// Include --allow-partial in both commands for reviewed parser exclusions.
 // --rules scans only the repositories with labels for those rules (`rule` or `pillar/rule`), with only
 // their checkers, and reports only those rules: a quick check while changing a detector.
 // Scans run in parallel, up to 4 at once by default; lower --concurrency when memory is short. The
@@ -26,6 +30,7 @@ import {
   parseCombinedScan,
   parseScan,
   partitionRepos,
+  validCorpusName,
   STANDALONE_RELIABILITY_RULE,
 } from './score-corpus-runner.js';
 import type { CorpusRepo } from './score-corpus-runner.js';
@@ -75,6 +80,15 @@ const SCORECARD_PATH = path.join(CORPUS_DIR, 'scorecard.md');
 const FLOOR_EXCEPTIONS_PATH = path.join(CORPUS_DIR, 'precision-floor-exceptions.json');
 const RULE_COLUMN_WIDTH = 52;
 const NUMBER_COLUMN_WIDTH = 6;
+
+function readManifest() {
+  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  const names = manifest.repos.map(({ name }) => name);
+  if (!names.length || !names.every(validCorpusName) || new Set(names).size !== names.length)
+    throw new Error('Invalid or duplicate corpus repository name.');
+  return manifest;
+}
+
 function readLabels(repoNames: readonly string[]): Record<string, Label[]> {
   const labelsByRepo: Record<string, Label[]> = {};
   for (const repo of repoNames) {
@@ -133,7 +147,7 @@ async function writeScorecard(): Promise<number> {
   );
   const fixIdsByPillar = Object.fromEntries(entries);
   const stored = parseJsonFile<StoredScores>(SCORES_PATH);
-  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  const manifest = readManifest();
   const repoNames = manifest.repos.map((repo) => repo.name);
   if (!stored.labels) {
     console.error(
@@ -225,7 +239,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     return 1;
   }
   if (options.scorecard) return await writeScorecard();
-  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  const manifest = readManifest();
   const wanted = options.repos ? new Set(options.repos.split(',')) : null;
   const selectedRepos = manifest.repos.filter((repo) => !wanted || wanted.has(repo.name));
   const repoNames = manifest.repos.map(({ name }) => name);
@@ -306,6 +320,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   const coverage = { scanned, partial, partialStandalone };
   const expectedUnits = manifest.repos.length * Object.keys(PILLARS).length;
   const checkers = checkerTotals(current.rules, pillars);
+  const partialCheckerTotals = Boolean(targets) || scanned.length !== expectedUnits;
   const strictFailures = strict
     ? [
         ...coverageFailures(coverage, baseline, expectedUnits, Boolean(options['allow-partial'])),
@@ -317,12 +332,19 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
           engines,
           replay: Boolean(options.from),
         }),
-        ...checkerFailures(checkers),
+        ...(partialCheckerTotals ? [] : checkerFailures(checkers)),
       ]
     : [];
-  if (strict && baseline.provenance && baseline.provenance.manifestDigest !== source.manifestDigest)
+  const legacyBaseline = baseline.provenance === undefined;
+  if (options['write-scores'] && legacyBaseline && !options['reviewed-legacy-baseline'])
+    strictFailures.push(
+      'Baseline provenance is missing. Verify the original pins and engines before using --reviewed-legacy-baseline.',
+    );
+  if (options['reviewed-legacy-baseline'] && !legacyBaseline)
+    strictFailures.push('--reviewed-legacy-baseline is only valid for scores without provenance.');
+  if (strict && !legacyBaseline && baseline.provenance?.manifestDigest !== source.manifestDigest)
     strictFailures.push('The pinned manifest changed. Re-establish comparable evidence before promotion.');
-  if (strict && baseline.provenance && scanned.some((key) => engines[key] !== baseline.provenance?.engines[key]))
+  if (strict && !legacyBaseline && scanned.some((key) => engines[key] !== baseline.provenance?.engines?.[key]))
     strictFailures.push('The checker engines differ from the baseline.');
   const samples = options.sample
     ? sampleWarnings(units, labelsByRepo, Number(options.sample), requestedRules)
@@ -331,6 +353,8 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     JSON.stringify(partial) === JSON.stringify(baseline.partial ?? {}) &&
     JSON.stringify(partialStandalone) === JSON.stringify(baseline.partialStandalone ?? []);
   const sameUnits = JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
+  if (options['reviewed-legacy-baseline'] && !sameUnits)
+    strictFailures.push('Legacy promotion requires the same reviewed checker runs.');
   const compareRecovered =
     strict && sameUnits && !sameFileCoverage && coverageFailures(coverage, baseline, expectedUnits, true).length === 0;
   const comparable = compareRecovered ? scoreUnits(onBaselineCoverage(units, baseline), labelsByRepo) : current;
@@ -390,6 +414,11 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
       try {
         if (JSON.stringify(readBaseline(scoresPath)) !== JSON.stringify(baseline))
           throw new Error('The reviewed scores changed during promotion. Compare with the new baseline first.');
+        if (
+          digest(JSON.stringify(readManifest())) !== source.manifestDigest ||
+          computeLabelDigest(readLabels(repoNames), repoNames) !== labelDigest
+        )
+          throw new Error('Corpus inputs changed during promotion. Review a new candidate first.');
         writeFileAtomic(scoresPath, JSON.stringify(snapshot, null, 2) + '\n');
       } finally {
         fs.unlinkSync(lock);
@@ -404,6 +433,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
         {
           ...coverage,
           checkers,
+          partialCheckerTotals,
           matchedCheckers,
           samples,
           strictFailures,
@@ -427,6 +457,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     return exitCode;
   }
   console.log(formatRuleTable(current.rules));
+  if (partialCheckerTotals) console.log('Checker totals cover only the selected rules and scanned units.');
   console.log(formatRuleTable(checkers));
   if (matchedCheckers) console.log('On previous coverage\n' + formatRuleTable(matchedCheckers));
   for (const failure of strictFailures) console.error('STRICT ' + failure);

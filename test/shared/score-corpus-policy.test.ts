@@ -68,7 +68,10 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   const labelsFile = packagePath('bench/corpus/labels/cal.com.json');
   const reader = fs.readFileSync;
   let concurrentUpdate = false;
+  let changedInput: string | undefined;
   context.mock.method(fs, 'readFileSync', (file: fs.PathOrFileDescriptor, opts: Parameters<typeof reader>[1]) => {
+    if (file === changedInput && fs.existsSync(scores + '.lock'))
+      return JSON.stringify(file === manifestFile ? { ...manifest, changed: true } : labels.slice(1));
     if (file === manifestFile) return JSON.stringify(manifest);
     if (file === labelsFile) return JSON.stringify(labels);
     if (concurrentUpdate && file === scores && fs.existsSync(scores + '.lock'))
@@ -118,12 +121,42 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   );
   save(false);
   const args = ['--from', root, '--write-scores', '--json'];
-  assert.equal(await main(args, scores), 0);
+  const bootstrap = [...args, '--reviewed-legacy-baseline'];
+  manifest.repos[0].name = '../invalid';
+  await assert.rejects(main(args, scores), /corpus repository name/);
+  manifest.repos[0].name = 'cal.com';
+  const legacy = fs.readFileSync(scores, 'utf8');
+  assert.throws(() => parseArgs(['--reviewed-legacy-baseline']), /requires --write-scores/);
+  assert.equal(await main(['--from', root, '--strict', '--json'], scores), 0);
+  assert.equal(await main(args, scores), 1);
+  assert.match(
+    JSON.parse(output.mock.calls.at(-1)?.arguments[0]).strictFailures.join(' '),
+    /--reviewed-legacy-baseline/,
+  );
+  assert.equal(fs.readFileSync(scores, 'utf8'), legacy);
+  assert.equal(await main(bootstrap, scores), 0);
   const saved = fs.readFileSync(scores, 'utf8');
   assert.equal(JSON.parse(saved).rules['perf/perf-fixture'].tp, 2);
+  assert.equal(JSON.parse(saved).provenance.manifestDigest, evidence.manifestDigest);
+  const different = JSON.stringify({
+    ...JSON.parse(saved),
+    provenance: { ...evidence, manifestDigest: 'other-pins', engines: {} },
+  });
+  fs.writeFileSync(scores, different);
+  assert.equal(await main(bootstrap, scores), 1);
+  const failures = JSON.parse(output.mock.calls.at(-1)?.arguments[0]).strictFailures.join(' ');
+  assert.match(failures, /only valid for scores without provenance/);
+  assert.match(failures, /manifest changed/);
+  assert.match(failures, /engines differ/);
+  assert.equal(fs.readFileSync(scores, 'utf8'), different);
+  fs.writeFileSync(scores, saved);
   concurrentUpdate = true;
   await assert.rejects(main(args, scores), /changed during promotion/);
   concurrentUpdate = false;
+  for (changedInput of [manifestFile, labelsFile]) {
+    await assert.rejects(main(args, scores), /changed during promotion/);
+  }
+  changedInput = undefined;
   assert.equal(fs.existsSync(scores + '.lock'), false);
   assert.equal(fs.readFileSync(scores, 'utf8'), saved);
   const stale = JSON.stringify({ ...JSON.parse(saved), labelDigest: 'older-verdicts' });
@@ -133,9 +166,15 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   assert.equal(fs.readFileSync(scores, 'utf8'), stale);
   fs.writeFileSync(scores, saved);
   // A narrower rerun may leave old files in the report directory.
+  const staleFailure = path.join(root, 'cal.com.rel.failed.json');
+  fs.writeFileSync(staleFailure, JSON.stringify({ _corpusIncompleteReason: 'interrupted checker' }));
   saveEvidence(root, { ...evidence, reports: {} }, ['cal.com.perf']);
-  await main(['--from', root, '--json']);
+  assert.equal(await main(['--from', root, '--json'], scores), 0);
   assert.deepEqual(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).scanned, ['cal.com.perf']);
+  saveEvidence(root, { ...evidence, reports: {} }, ['cal.com.perf', 'cal.com.rel']);
+  assert.equal(await main(['--from', root, '--json'], scores), 1);
+  assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped.join(' '), /interrupted checker/);
+  fs.unlinkSync(staleFailure);
   save(true);
   assert.equal(await main(args, scores), 1);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
@@ -167,9 +206,13 @@ test('producer fingerprints the compiled CLI and rule packs across checkout path
     'dist/polyglot/check.cjs',
     'polyglot/pack/rules.yml',
     'lib/performance/vendor/typescript/index.js',
+    'package-lock.json',
+    'node_modules/parser/package.json',
   ];
   function build(name: string, files: string[], eol: string) {
     const root = path.join(directory, name);
+    fs.mkdirSync(root);
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { parser: '^1' } }));
     for (const file of files) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), 'one' + eol + 'two' + eol);
@@ -254,8 +297,9 @@ test('replay verifies input versions, observed pins, timing, engine and the actu
   fs.copyFileSync(filename, path.join(directory, 'demo.perf.failed.json'));
   assert.match(
     readFromDirectory(directory, 'demo', 'perf', record.reports['demo.perf'])?.incompleteReason ?? '',
-    /invalid/,
+    /differs/,
   );
+  assert.match(readFromDirectory(directory, 'demo', 'perf')?.incompleteReason ?? '', /invalid/);
 });
 
 test('strict checks reject missing checkouts, legacy and empty replay without writing snapshots', async (context) => {
@@ -263,15 +307,19 @@ test('strict checks reject missing checkouts, legacy and empty replay without wr
   context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const output = context.mock.method(console, 'log', () => {});
   context.mock.method(console, 'error', () => {});
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
+  const scores = path.join(directory, 'scores.json');
+  const original = '{"rules":{},"scanned":[]}';
+  fs.writeFileSync(scores, original);
   assert.throws(() => parseArgs(['--write-scores']), /--save-reports/);
   assert.equal(await main(['--strict', '--json', '--repos', 'cal.com', '--corpus', directory]), 1);
   assert.equal(await main(['--strict', '--json', '--from', directory, '--allow-partial']), 1);
-  assert.equal(await main(['--write-scores', '--json', '--from', directory, '--allow-partial']), 1);
+  assert.equal(await main(['--write-scores', '--json', '--from', directory, '--allow-partial'], scores), 1);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
   assert.ok(report.strictFailures.includes('All pinned checker runs are required.'));
+  assert.equal(report.partialCheckerTotals, true);
+  assert.ok(!report.strictFailures.join(' ').includes('no labelled TP or FP samples'));
   assert.deepEqual(report.deltas, []);
-  assert.equal(writes.mock.callCount(), 0);
+  assert.equal(fs.readFileSync(scores, 'utf8'), original);
 });
 
 test('sampling is deterministic, spans repositories and leaves verdicts and usefulness for independent review', () => {

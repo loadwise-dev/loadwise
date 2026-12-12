@@ -12,20 +12,22 @@ const pin = { name: 'test.repo', url: 'https://github.com/org/test.git', commit:
 
 test('the preparation CLI only uses a fresh loadwise-corpus in the runner temporary directory', (context) => {
   const cwd = tempDirectory(context);
+  const runnerTemp = tempDirectory(context);
   const script = fileURLToPath(new URL('../../scripts/prepare-corpus.js', import.meta.url));
   const run = (...args: string[]) =>
     spawnSync(process.execPath, [script, ...args], {
       cwd,
       encoding: 'utf8',
-      env: { TMPDIR: cwd, TEMP: cwd, TMP: cwd, PATH: '' },
+      env: { TMPDIR: runnerTemp, TEMP: runnerTemp, TMP: runnerTemp, PATH: '' },
     });
   const manifest = path.join(cwd, 'bench/corpus/manifest.json');
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
   fs.writeFileSync(manifest, JSON.stringify({ repos: [pin] }));
-  fs.mkdirSync(path.join(cwd, 'loadwise-corpus'));
+  fs.mkdirSync(path.join(runnerTemp, 'loadwise-corpus'));
   assert.match(run('other').stderr, /always prepared in the temporary directory/);
   assert.equal(fs.existsSync(path.join(cwd, 'other')), false);
   assert.match(run().stderr, /EEXIST/);
+  assert.equal(fs.existsSync(path.join(cwd, 'loadwise-corpus')), false);
 });
 
 test('the corpus fetch overlaps at most three checkouts and verifies every detached pin', async (context) => {
