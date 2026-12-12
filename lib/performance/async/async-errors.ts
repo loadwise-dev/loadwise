@@ -9,7 +9,7 @@ import {
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { isTempRoot } from '../../shared/project-root.js';
 import { walkNodes } from '../../reliability/walk.js';
-import { guardedRead } from '../../reliability/callback-status.js';
+import { guardedRead, returnsStatus } from '../../reliability/callback-status.js';
 import type {
   ArrowFunction,
   Block,
@@ -223,6 +223,7 @@ function stableLocalHelper(call: CallExpression, checker: CheckerAdapter): Local
   if (member) {
     if (
       !(ts.isPropertyDeclaration(declaration) || ts.isMethodDeclaration(declaration)) ||
+      (ts.canHaveDecorators(declaration) && ts.getDecorators(declaration)?.length) ||
       !(
         ts.isPrivateIdentifier(declaration.name) ||
         declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.PrivateKeyword)
@@ -235,8 +236,7 @@ function stableLocalHelper(call: CallExpression, checker: CheckerAdapter): Local
     if (ts.isMethodDeclaration(declaration)) {
       if (
         !declaration.asteriskToken &&
-        declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword) &&
-        !declaration.modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.Decorator)
+        declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)
       )
         return declaration;
       return;
@@ -336,7 +336,7 @@ function recoveryBlock(block: Block, checker: CheckerAdapter): HelperContainment
     }
     if (!ts.isReturnStatement(statement)) return 'unproven';
     if (!statement.expression || isLiteralPrimitive(ts.skipOuterExpressions(statement.expression), checker)) continue;
-    if (!isDataObject(ts.skipOuterExpressions(statement.expression), checker)) return 'unproven';
+    if (!returnsStatus(statement, checker)) return 'unproven';
     result = 'guarded';
   }
   return result;

@@ -34,13 +34,22 @@ function unsafeConversion(node: Node, checker: CheckerAdapter): boolean {
   }
 }
 
-function unsafeRead(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
-  if (checker.getSymbolAtLocation(access.name)?.declarations?.some(ts.isGetAccessorDeclaration)) return true;
-  if (ts.isOptionalChain(access)) return false;
-  // A non-null assertion changes the type but does not guard the runtime read.
-  const receiver = checker.getTypeAtLocation(ts.skipOuterExpressions(access.expression));
+function nullable(node: Node, checker: CheckerAdapter): boolean {
+  const receiver = checker.getTypeAtLocation(node);
   const members = receiver.isUnion() ? (receiver.types ?? []) : [receiver];
   return members.some((member) => !!(member.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
+}
+
+function unsafeRead(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  if (checker.getSymbolAtLocation(access.name)?.declarations?.some(ts.isGetAccessorDeclaration)) return true;
+  if (access.questionDotToken) return false;
+  // A non-null assertion changes the type but does not guard the runtime read.
+  const receiver = ts.skipOuterExpressions(access.expression);
+  if (!nullable(receiver, checker)) return false;
+  if (!ts.isOptionalChain(access) || !ts.isPropertyAccessExpression(receiver)) return true;
+  // In state?.detail.value the chain contributes undefined even when detail is required.
+  const field = checker.getSymbolAtLocation(receiver.name)?.valueDeclaration;
+  return !!field && nullable(field, checker);
 }
 
 // A status result constructed after a catch can itself fail. Permit only reads and data
@@ -70,7 +79,7 @@ function performsWork(root: Node, checker: CheckerAdapter): boolean {
   return unsafe;
 }
 
-function returnsStatus(statement: Statement, checker: CheckerAdapter): boolean {
+export function returnsStatus(statement: Statement, checker: CheckerAdapter): boolean {
   if (ts.isBlock(statement)) return statement.statements.every((child) => returnsStatus(child, checker));
   if (ts.isIfStatement(statement)) {
     return (

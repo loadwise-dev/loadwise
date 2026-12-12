@@ -94,7 +94,8 @@ test('async callbacks distinguish a local helper fallback from reachable rejecti
 test('a guarded read can still reject when its nullable result is dereferenced after the catch', () => {
   const check = (message: string) =>
     callbackFindings(`
-    type State = { detail: { value: string } } | null | undefined;
+    type Detail = { value: string };
+    type State = { detail: Detail; maybe?: Detail; nullable: Detail | null } | null | undefined;
     declare function read(): Promise<State>;
     async function check() {
       let state: State;
@@ -104,12 +105,12 @@ test('a guarded read can still reject when its nullable result is dereferenced a
     }
     setInterval(async () => { await check(); }, 1000);
   `);
-  for (const message of ['state.detail.value', 'state!.detail.value']) {
+  for (const message of ['state.detail.value', 'state!.detail.value', 'state?.maybe.value', 'state?.nullable.value']) {
     const findings = check(message);
     assert.equal(findings.length, 1);
     assert.equal(findings[0].contextualReason, undefined, message);
   }
-  for (const message of ['state?.detail.value', 'state && state.detail.value']) {
+  for (const message of ['state?.detail.value', 'state?.maybe?.value', 'state && state.detail.value']) {
     assert.match(reasonOf(check(message)[0]) ?? '', /handles the awaited rejection/, message);
   }
 });
@@ -138,6 +139,14 @@ test('callbacks account for a private static health check that returns a status 
   assert.match(reasonOf(safeMessage) ?? '', /handles the awaited rejection/);
   for (const unsafe of [
     source.replace('private static async', 'public static async'),
+    source.replace('private static async check()', '@replace private static async check()'),
+    source.replace('private static async check()', '@replace private static check = async () =>'),
+    source
+      .replace(
+        'readonly maximum = 10;',
+        'readonly maximum = 10; private static get detail(): string { throw Error(); }',
+      )
+      .replace("message: 'unavailable'", 'message: this.detail'),
     source.replace('private static async', 'private async').replace('static start', 'start'),
     source.replace('static start() {', 'static start() { this.check = async () => { throw Error(); };'),
     source.replace('static start() {', 'static start() { Reflect.set(this, "check", async () => { throw Error(); });'),
