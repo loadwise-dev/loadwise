@@ -110,6 +110,12 @@ test('creates a missing heading in Keep a Changelog order', (context) => {
   assert.ok(changelog.includes('- Duplicate heading entry.\n\n### Security\n\n- Security thing.\n\n## [1.0.0]'));
 });
 
+test('section names allow horizontal padding without accepting an invalid first section', () => {
+  const padded = fragmentText('\tAdded' + ' '.repeat(40_000), 'Entry.');
+  assert.equal(parseFragment('padded.md', padded).section, 'Added');
+  assert.throws(() => parseFragment('bad.md', fragmentText('Bad\nsection: Fixed', 'Entry.')), /unknown section "Bad"/);
+});
+
 test('rejects an unknown section and an empty body without touching the changelog', (context) => {
   assert.throws(() => parseFragment('bad.md', fragmentText('Improved', 'Text.')), /unknown section "Improved"/);
   assert.throws(() => parseFragment('empty.md', fragmentText('Added', '')), /entry text is empty/);

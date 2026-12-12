@@ -30,7 +30,7 @@ const minifiedMarkupPattern = /[.-]min\.html?(?:\.(?:jinja|jinja2|j2))?$/i;
 const angularComponentTemplatePattern = /\.component\.html?$/i;
 const templateUrlPattern = /templateUrl\s*:\s*['"`]([^'"`]+)['"`]/g;
 const openingTagStartPattern = /^<([A-Za-z][\w-]*)/;
-const reviewCommentPattern = /<!--\s*loadwise-reviewed\s+([a-z][a-z0-9-]*)\s+--\s+(\S.*?)\s*-->/;
+const reviewCommentPattern = /<!--\s*loadwise-reviewed\s+([a-z][a-z0-9-]*)\s+--\s+(\S.*?)(?<!\s)\s*-->/;
 
 function hasMinifiedLine(text: string): boolean {
   let lineStart = 0;

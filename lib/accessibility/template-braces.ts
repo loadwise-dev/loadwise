@@ -98,11 +98,9 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
   let canReadRegex = true;
   let startsStatementHeader = false;
   let cursor = open;
-  for (
+  for (;;) {
     let token = scanToken(scanner, canReadRegex, trackWork);
-    token !== ts.SyntaxKind.EndOfFileToken;
-    token = scanToken(scanner, canReadRegex, trackWork)
-  ) {
+    if (token === ts.SyntaxKind.EndOfFileToken) break;
     if (token === ts.SyntaxKind.CloseBraceToken && templateDepths.at(-1) === depth - 1) {
       token = scanner.reScanTemplateToken(false);
       if (token === ts.SyntaxKind.TemplateTail) {

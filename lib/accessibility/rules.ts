@@ -97,7 +97,7 @@ const textLikeInputTypes: ReadonlySet<string> = new Set(['', 'text', 'email', 't
 // A link needs a destination to be a link; an `<a id>` or `<a name>` is an anchor target, not something users browse.
 const linkDestinationAttributes: readonly string[] = ['href', 'routerlink', 'to'];
 // Text after the last word that does not change what the link says: "Read more?" and "click here!" are generic too.
-const linkTextTrailingPunctuation = /[\s.,;:!?>→»…-]+$/g;
+const linkTextTrailingPunctuation = /[\s.,;:!?>→»…-]/;
 const htmlScript = /<script(?=[\s/>])/i;
 // A branch of a Svelte `{#if}` / `{#await}` or an Angular `@if` renders instead of its sibling branch, which the element
 // model does not show, so headings in such a file are not compared.
@@ -450,7 +450,10 @@ const viewportZoomDisabled: ElementRule = (element, { document }) => {
 };
 
 function normalizedLinkText(text: string): string {
-  return text.replaceAll(/\s+/g, ' ').trim().toLowerCase().replaceAll(linkTextTrailingPunctuation, '');
+  const normalized = text.replaceAll(/\s+/g, ' ').trim().toLowerCase();
+  let end = normalized.length;
+  while (end && linkTextTrailingPunctuation.test(normalized[end - 1])) end--;
+  return normalized.slice(0, end);
 }
 
 const linkTextNotDescriptive: ElementRule = (element, { document, ancestors }) => {

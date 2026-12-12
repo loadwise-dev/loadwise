@@ -27,7 +27,7 @@ function rateLimitGuidance(headers: Headers): string {
     return `Retry the same setup command in ${Number(retryAfter)} seconds.`;
   const reset = headers.get('x-ratelimit-reset') ?? '';
   const retryTime = Date.parse(retryAfter);
-  const resetTime = /^\d+$/.test(reset) ? Number(reset) * 1000 : NaN;
+  const resetTime = /^\d+$/.test(reset) ? Number(reset) * 1000 : Number.NaN;
   const retryDate = new Date(Number.isFinite(retryTime) ? retryTime : resetTime);
   return Number.isFinite(retryDate.getTime())
     ? `Retry the same setup command after ${retryDate.toUTCString()}.`

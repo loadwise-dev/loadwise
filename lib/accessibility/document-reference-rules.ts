@@ -30,7 +30,7 @@ function isUncertainMarkup(element: MarkupElement): boolean {
 // The tokenizer keeps attribute source text, including numeric and named HTML references.
 const possibleCharacterReference = /&(?:#(?:x[\da-f]|\d)|[a-z])/i;
 const inlineDisplayNone = /(?:^|;)\s*display\s*:\s*none\s*(?:!\s*important\s*)?(?:;|$)/i;
-const inlineVisibility = /(?:^|;)\s*visibility\s*:\s*([^;]+)(?=;|$)/gi;
+const inlineVisibility = /(?:^|;)\s*visibility\s*:([^;]+)/gi;
 const visibleValue = /^\s*visible\s*(?:!\s*important\s*)?$/i;
 
 function styleMayHide(element: MarkupElement): boolean {

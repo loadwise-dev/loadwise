@@ -106,6 +106,12 @@ function parseNamedImport(line: string): NamedImport | undefined {
   return { head: match[1], namesText: match[2], tail: match[3], module: match[5], names };
 }
 
+function appendImportNames(current: NamedImport, added: string[]): string {
+  const trimmed = current.namesText.trimEnd();
+  const trailing = current.namesText.slice(trimmed.length);
+  return current.head + trimmed.replace(/,$/, '') + ', ' + added.join(', ') + trailing + current.tail;
+}
+
 /** Combine independently planned additions to the same unchanged, single-line named import. */
 export function combineNamedImportAdditions(before: string, first: string, second: string): string | undefined {
   const original = parseNamedImport(before);
@@ -122,10 +128,7 @@ export function combineNamedImportAdditions(before: string, first: string, secon
   }
   const added = next.names.filter((name) => !current.names.includes(name));
   if (!added.length) return first;
-  const trailing = /\s*$/.exec(current.namesText)?.[0] ?? '';
-  return (
-    current.head + current.namesText.trimEnd().replace(/,$/, '') + ', ' + added.join(', ') + trailing + current.tail
-  );
+  return appendImportNames(current, added);
 }
 
 // Several fixes in one file often add names to the same import line. Once one has, the line no
@@ -145,9 +148,7 @@ function mergeNamedImport(lines: readonly string[], change: FixChange): MergedIm
     const added = wanted.names.filter((name) => !current.names.includes(name));
     if (!added.length) return { applied: true };
     if (!current.names.length) return { row, line: current.head + wanted.namesText + current.tail };
-    const trailingSpace = /\s*$/.exec(current.namesText)?.[0] ?? '';
-    const keptNames = current.namesText.trimEnd().replace(/,$/, '');
-    return { row, line: `${current.head}${keptNames}, ${added.join(', ')}${trailingSpace}${current.tail}` };
+    return { row, line: appendImportNames(current, added) };
   }
 }
 

@@ -367,7 +367,14 @@ test('a client supplying only rootPath receives diagnostics without workspace ca
   const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
   seedOrders(workspace);
   const client = await startServer(context, workspace, { legacyRoot: true, clientCapabilities: {} });
-  await until(() => client.diagnostics.get(fileUri(workspace, 'orders.ts'))?.length === 4, 'legacy diagnostics');
+  const uri = fileUri(workspace, 'orders.ts');
+  await until(() => client.diagnostics.get(uri)?.length === 4, 'legacy diagnostics');
+  assert.deepEqual(codes(client.diagnostics.get(uri)).toSorted(), [
+    'array-repeated-membership',
+    'array-repeated-membership',
+    'pg-dynamic-query-text',
+    'pg-transaction-on-pool',
+  ]);
 });
 
 test('opt-in scan policy uses each editor folder configuration and clears disabled checker diagnostics', async (context) => {
@@ -1984,6 +1991,7 @@ test('adding or removing a nested folder applies or drops its dismissals on the 
   await until(() => client.diagnostics.get(uri)?.length === 0, 'the nested dismissal to hide the parent finding');
   client.notify('workspace/didChangeWorkspaceFolders', { event: { added: [], removed: [nested] } });
   await until(() => client.diagnostics.get(uri)?.length === 1, 'the parent finding to return');
+  assert.deepEqual(codes(client.diagnostics.get(uri)), ['deep-nesting']);
 });
 
 test('nested folder severity overrides parent-reported findings for its files and reverts on removal', async (context) => {

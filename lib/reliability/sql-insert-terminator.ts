@@ -17,7 +17,7 @@ function valuesCapture(literal: string): 1 | 2 | undefined {
     .slice(0, -tail.length)
     .replaceAll(/\\s[+*]|\s+/g, ' ')
     .trim();
-  const tableAndColumns = /^\^?INSERT INTO (?:[A-Z_]\w*|"[A-Z_]\w*"|\x60[A-Z_]\w*\x60)(.*?) VALUES$/i.exec(header);
+  const tableAndColumns = /^\^?INSERT INTO (?:[A-Z_]\w*\b|"[A-Z_]\w*"|\x60[A-Z_]\w*\x60)(.*?) VALUES$/i.exec(header);
   if (!tableAndColumns) return;
   const columns = tableAndColumns[1].trim();
   if (!columns) return 1;

@@ -151,7 +151,7 @@ function svelteClick(rawValue: string | undefined): NormalizedAttribute {
   if (!propagationOnlyHandler.test(value) && !emptyHandler.test(value)) return dynamicAttribute('onclick');
   const parameter = /^(?:\(([\w$]+)\)|([\w$]+))\s*=>/.exec(value);
   const event = parameter?.[1] ?? parameter?.[2];
-  for (const [, receiver] of value.matchAll(/([\w$]+)\.preventDefault\(\)/g)) {
+  for (const [, receiver] of value.matchAll(/(?<![\w$])([\w$]+)\.preventDefault\(\)/g)) {
     if (receiver === event) return ignored;
   }
   return { kind: 'attribute', name: 'onclick', value: { kind: 'dynamic' }, nonActivating: true };

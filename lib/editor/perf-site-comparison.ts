@@ -26,7 +26,7 @@ function existenceComparison(
   const method = /^(findOneBy|findOne)(?=\s*\()/.exec(line.slice(column, column + 32))?.[1];
   if (!method) return;
   const replacement = existenceMethods[method];
-  const receiver = /[$\w.]+$/.exec(line.slice(Math.max(0, column - 42), column - 1))?.[0];
+  const receiver = /(?:^|[^$\w.])([$\w.]+)$/.exec(line.slice(Math.max(0, column - 42), column - 1))?.[1];
   const prefix = receiver && receiver.length <= 40 ? receiver + '.' : '';
   const readableLine = line.length <= maxStatementLength && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(line.trim());
   const suffix =
