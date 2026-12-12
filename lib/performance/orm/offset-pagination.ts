@@ -223,17 +223,16 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   for (const value of values) {
     const literal = literalOffset(value, context);
     if (literal === undefined) continue;
-    let offset = literal;
-    if (access.name.text === 'page') {
-      const size = objectionPageSize(call, access, context);
-      if (!size) continue;
-      const literalSize = literalOffset(size, context);
-      if (literalSize === undefined) {
-        if (handler && literal > 0) return checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
-        continue;
-      }
-      offset *= literalSize;
+    const page = access.name.text === 'page';
+    const size = page ? objectionPageSize(call, access, context) : undefined;
+    if (page && !size) continue;
+    const literalSize = size ? literalOffset(size, context) : 1;
+    if (literalSize === undefined) {
+      if (size && handler && literal > 0)
+        return checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
+      continue;
     }
+    const offset = literal * literalSize;
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;
     if (offset > maxOffset)
