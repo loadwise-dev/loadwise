@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareRuns, engineRunOf } from '../../scripts/engine-parity.js';
+import { commandsForProject, compareRuns, engineRunOf } from '../../scripts/engine-parity.js';
+import { packagePath } from '../../lib/shared/package-root.js';
 import type { Finding } from '../../lib/shared/types.js';
 
 const finding = (ruleId: string, line = 1) => ({ file: 'a.ts', line, column: 2, ruleId, message: 'ignored' });
@@ -10,6 +11,12 @@ const run = (findings: Finding[], extra = {}, engine = 'js') => ({
   result: { findings, scannedFiles: 3, engine, ...extra },
 });
 const native = (findings: Finding[], extra = {}) => run(findings, extra, 'native');
+
+test('parity checks accessibility where the scanner can build a frontend program', () => {
+  const commands = (project: string) => commandsForProject(packagePath('bench/recall/cases', project));
+  assert.deepEqual(commands('perf-floating-promise'), ['perf', 'rel', 'sec']);
+  assert.deepEqual(commands('detection-a11y-media'), ['perf', 'rel', 'sec', 'a11y']);
+});
 
 test('identical runs are the same, whatever the message or order', () => {
   const comparison = compareRuns(run([finding('a'), finding('b')]), native([finding('b'), finding('a')]));
@@ -37,6 +44,25 @@ test('differing scanned or skipped files are a difference', () => {
   const skipped = compareRuns(run([]), native([], { skippedFiles: ['x.ts'] }));
   assert.equal(skipped.kind, 'different');
   assert.equal(skipped.skippedDiffers, true);
+});
+
+test('parity preserves duplicate counts, contextual visibility, exit status and approval tiers', () => {
+  const site = finding('same-site');
+  const duplicate = compareRuns(run([site, site]), native([site]));
+  assert.equal(duplicate.kind, 'different');
+  assert.equal(duplicate.onlyJs.length, 1);
+  assert.equal(compareRuns(run([site]), { ...native([site]), exitCode: 1 }).kind, 'different');
+  assert.equal(compareRuns(run([site]), native([{ ...site, contextualReason: 'test' }])).kind, 'different');
+  const automatic = { ...site, fix: { changes: [] } };
+  const review = { ...site, fix: { changes: [], requiresReview: true } };
+  const explicit = { ...site, fix: { ...review.fix, requiresExplicitSelection: true } };
+  for (const [left, right] of [
+    [site, automatic],
+    [automatic, review],
+    [review, explicit],
+  ]) {
+    assert.equal(compareRuns(run([left]), native([right])).kind, 'different');
+  }
 });
 
 test('an engine exiting 2 makes the project not comparable', () => {

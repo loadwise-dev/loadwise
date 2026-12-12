@@ -125,6 +125,8 @@ async function stageServer(stage) {
   await build({
     ...bundleOptions,
     absWorkingDir: compiled,
+    // CI can supply dist without installing the root dependencies a second time.
+    nodePaths: [path.join(server, 'node_modules')],
     entryPoints: [
       'bin/loadwise.js',
       ...commands,

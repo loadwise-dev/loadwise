@@ -3,6 +3,10 @@ name: Editor extension
 on:
   workflow_call:
     inputs:
+      dist-artifact:
+        description: Compiled JavaScript from this check run. Releases always build from their checkout.
+        type: string
+        default: ''
       macos:
         description: Build the macOS targets. Hosted macOS runners are scarce, so pull requests leave them to main.
         type: boolean
@@ -44,12 +48,21 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             editor/package-lock.json
-      # This checkout compiles JavaScript; the VSIX staging install includes and checks the native binaries.
-      - run: npm ci --prefer-offline --omit=optional --ignore-scripts
+      # Share only the portable compiler output. Each target installs and tests its own native binaries.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.dist-artifact != ''
+        with:
+          name: ${{ inputs.dist-artifact }}
+          path: dist
+      - if: inputs.dist-artifact == ''
+        run: npm ci --prefer-offline --omit=optional --ignore-scripts
       # The platform-specific bundler comes from a locked optional package. Its install hook is unnecessary.
       - run: npm ci --prefer-offline --prefix editor --include=optional --ignore-scripts
       - run: npm test --prefix editor
-      - run: npm run editor:package
+      - if: inputs.dist-artifact == ''
+        run: npm run editor:package
+      - if: inputs.dist-artifact != ''
+        run: npm run editor:package:compiled
       - name: Smoke test the packaged extension
         id: verified
         shell: bash

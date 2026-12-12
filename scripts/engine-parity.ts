@@ -1,4 +1,4 @@
-// Runs `loadwise perf`, `loadwise rel` and `loadwise sec` on the JS and native engines for each project and fails
+// Runs the four shared source checkers on the JS and native engines for each project and fails
 // when their results differ.
 // Usage: node dist/scripts/engine-parity.js [--require-scanned-files] [projectDir ...]. With no projects it scans the repos in
 // bench/corpus/manifest.json under ../loadwise-corpus.
@@ -9,6 +9,9 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import type { Finding } from '../lib/shared/types.js';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
+import { countBy } from './count-delta.js';
+import { hasFrontendSources } from '../lib/accessibility/frontend-detect.js';
+import fs from 'node:fs';
 
 const LOADWISE_DIR = packageRoot;
 const CLI_PATH = path.join(LOADWISE_DIR, 'dist/bin/loadwise.js');
@@ -18,6 +21,13 @@ const ENGINES = ['js', 'native'] as const;
 type Engine = (typeof ENGINES)[number];
 // These checkers report from the shared source pass, so each must agree across engines.
 const COMMANDS = ['perf', 'rel', 'sec'];
+
+// The accessibility CLI skips program creation on backends. Keep requiring non-empty
+// coverage on every applicable project instead of comparing two empty reports.
+export function commandsForProject(project: string): string[] {
+  const directory = fs.statSync(project, { throwIfNoEntry: false })?.isFile() ? path.dirname(project) : project;
+  return fs.existsSync(directory) && hasFrontendSources(directory) ? [...COMMANDS, 'a11y'] : COMMANDS;
+}
 const RUN_TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 const NOT_COMPARABLE_EXIT_CODE = 2;
@@ -26,14 +36,13 @@ const FINDINGS_EXIT_CODE = 1;
 const SKIPPED_FILES_EXIT_CODE = 2;
 const REQUIRE_SCANNED_FILES_FLAG = '--require-scanned-files';
 
-type KeyedFinding = Pick<Finding, 'file' | 'line' | 'column' | 'ruleId'>;
-
 /** A finding location read back from its key. */
 interface ParsedKey {
   ruleId: string;
   file: string;
   line: string;
   column: string;
+  eligibility?: string;
 }
 
 /** The parts of `loadwise perf --json` output the comparison reads. */
@@ -58,21 +67,30 @@ type EngineComparison =
       onlyNative: ParsedKey[];
       scannedDiffers: boolean;
       skippedDiffers: boolean;
+      exitDiffers: boolean;
     };
 
-const findingKey = ({ file, line, column, ruleId }: KeyedFinding): string => `${ruleId}\0${file}\0${line}\0${column}`;
+function findingKey({ file, line, column, ruleId, fix, fixable, contextualReason }: Finding): string {
+  const approval = fix?.requiresExplicitSelection
+    ? 'explicit'
+    : fix?.requiresReview
+      ? 'review'
+      : fix || fixable
+        ? 'automatic'
+        : '';
+  const eligibility = (contextualReason ? 'contextual ' : '') + approval;
+  return `${ruleId}\0${file}\0${line}\0${column}\0${eligibility.trim()}`;
+}
 
 function parseKey(key: string): ParsedKey {
-  const [ruleId, file, line, column] = key.split('\0');
-  return { ruleId, file, line, column };
+  const [ruleId, file, line, column, eligibility] = key.split('\0');
+  return { ruleId, file, line, column, ...(eligibility && { eligibility }) };
 }
 
-function keySet(findings: readonly Finding[] | undefined): Set<string> {
-  return new Set((findings ?? []).map((finding) => findingKey(finding)));
-}
-
-function difference(left: ReadonlySet<string>, right: ReadonlySet<string>): ParsedKey[] {
-  return [...left].filter((key) => !right.has(key)).map(parseKey);
+function difference(left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>): ParsedKey[] {
+  return [...left].flatMap(([key, count]) =>
+    Array.from({ length: Math.max(0, count - (right.get(key) ?? 0)) }, () => parseKey(key)),
+  );
 }
 
 const normalizeList = (value: unknown): string =>
@@ -128,16 +146,17 @@ function compareRuns(jsRun: EngineRun, nativeRun: EngineRun, requireScannedFiles
       : failed.stderrFirstLine || expected;
     return { kind: 'not-comparable', reason };
   }
-  const jsKeys = keySet(jsRun.result.findings);
-  const nativeKeys = keySet(nativeRun.result.findings);
+  const jsKeys = countBy(jsRun.result.findings ?? [], findingKey);
+  const nativeKeys = countBy(nativeRun.result.findings ?? [], findingKey);
   const onlyJs = difference(jsKeys, nativeKeys);
   const onlyNative = difference(nativeKeys, jsKeys);
   const scannedDiffers = jsRun.result.scannedFiles !== nativeRun.result.scannedFiles;
   const skippedDiffers =
     normalizeList(skippedFileNames(jsRun.result.skippedFiles)) !==
     normalizeList(skippedFileNames(nativeRun.result.skippedFiles));
-  const same = !onlyJs.length && !onlyNative.length && !scannedDiffers && !skippedDiffers;
-  return { kind: same ? 'same' : 'different', onlyJs, onlyNative, scannedDiffers, skippedDiffers };
+  const exitDiffers = jsRun.exitCode !== nativeRun.exitCode;
+  const same = !onlyJs.length && !onlyNative.length && !scannedDiffers && !skippedDiffers && !exitDiffers;
+  return { kind: same ? 'same' : 'different', onlyJs, onlyNative, scannedDiffers, skippedDiffers, exitDiffers };
 }
 
 function groupByRule(locations: readonly ParsedKey[]): Map<string, ParsedKey[]> {
@@ -154,8 +173,8 @@ function formatGroups(label: string, locations: readonly ParsedKey[]): string[] 
   const lines: string[] = [];
   for (const [ruleId, group] of [...groupByRule(locations)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     lines.push(`  ${label} ${ruleId}: ${group.length}`);
-    for (const { file, line, column } of group.slice(0, MAX_EXAMPLES_PER_RULE)) {
-      lines.push(`    ${file}:${line}:${column}`);
+    for (const { file, line, column, eligibility } of group.slice(0, MAX_EXAMPLES_PER_RULE)) {
+      lines.push(`    ${file}:${line}:${column}${eligibility ? ' ' + eligibility : ''}`);
     }
   }
   return lines;
@@ -168,6 +187,7 @@ function formatComparison(project: string, comparison: EngineComparison): string
   const lines = [`${project}: DIFFERENT (only-js ${onlyJs.length}, only-native ${onlyNative.length})`];
   if (scannedDiffers) lines.push('  scannedFiles differ');
   if (skippedDiffers) lines.push('  skippedFiles differ');
+  if (comparison.exitDiffers) lines.push('  exit codes differ');
   return [...lines, ...formatGroups('only-js', onlyJs), ...formatGroups('only-native', onlyNative)];
 }
 
@@ -215,7 +235,7 @@ function main(argv: readonly string[]): number {
   let different = false;
   let incomplete = false;
   for (const project of projects) {
-    for (const command of COMMANDS) {
+    for (const command of commandsForProject(project)) {
       const [jsRun, nativeRun] = ENGINES.map((engine) => runEngine(project, engine, command));
       const comparison = compareRuns(jsRun, nativeRun, requireScannedFiles);
       console.log(formatComparison(`${project} (${command})`, comparison).join('\n'));

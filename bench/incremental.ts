@@ -142,7 +142,15 @@ function scan(root: string, cacheRoot: string | undefined, ...flags: string[]) {
   const milliseconds = performance.now() - started;
   assert.ok(run.status === 0 || run.status === 1, `check ${flags.join(' ')} exited ${run.status}\n${run.stderr}`);
   const report: Report = JSON.parse(run.stdout);
-  return { report, stdout: run.stdout, stderr: run.stderr, milliseconds };
+  return { report, stdout: run.stdout, stderr: run.stderr, exitCode: run.status, milliseconds };
+}
+
+function assertCacheState(stderr: string, expected: 'miss' | 'hit', step: string) {
+  const events = [...stderr.matchAll(/Loadwise scan cache (hit|miss|bypass) /g)].map((match) => match[1]);
+  assert.ok(
+    events.length > 0 && events.every((event) => event === expected),
+    `${step}: expected cache ${expected} for every checker, received ${events.join(', ')}`,
+  );
 }
 
 function findingsOf(report: Report): ReportedFinding[] {
@@ -189,16 +197,13 @@ function main() {
       step.apply(root);
       const clean = scan(root, undefined);
       const warm = scan(root, cacheRoot);
+      assertCacheState(warm.stderr, 'miss', step.name);
+      assert.equal(warm.exitCode, clean.exitCode, `${step.name}: the invalidated scan changed the exit code`);
       assert.equal(warm.stdout, clean.stdout, `${step.name}: the cached full scan differs from a clean scan`);
       // The edit made the warm scan a miss, so an unchanged rescan must replay every checker from the cache.
       const replay = scan(root, cacheRoot);
-      const cacheEvents = [...replay.stderr.matchAll(/Loadwise scan cache (hit|miss|bypass) /g)].map(
-        (match) => match[1],
-      );
-      assert.ok(
-        cacheEvents.length > 0 && cacheEvents.every((event) => event === 'hit'),
-        `${step.name}: the unchanged rescan did not replay from the cache (${cacheEvents.join(', ')})`,
-      );
+      assertCacheState(replay.stderr, 'hit', step.name);
+      assert.equal(replay.exitCode, clean.exitCode, `${step.name}: the replayed scan changed the exit code`);
       assert.equal(replay.stdout, clean.stdout, `${step.name}: the replayed scan differs from a clean scan`);
       const cleanFindings = findingsOf(clean.report);
       if (step.expect) {
@@ -235,8 +240,10 @@ function main() {
       rows.push({
         step: step.name,
         'clean ms': Math.round(clean.milliseconds),
-        'cached ms': Math.round(warm.milliseconds),
+        'invalidated ms': Math.round(warm.milliseconds),
+        'unchanged hit ms': Math.round(replay.milliseconds),
         'changed-lines ms': Math.round(scoped.milliseconds),
+        'full reports and exit codes': 'matched',
         findings: cleanFindings.length,
         'on changed lines': inScope.length,
         'not covered by changed-lines scan': inScope
