@@ -36,6 +36,14 @@
         "anchor": "eventsHelper.addEventListener",
         "expected": 0,
         "reason": "The scoped waiter tracks its registration and disposes it in finally when the race settles."
+      },
+      {
+        "rule": "large-module",
+        "checker": "maint",
+        "line": 1,
+        "anchor": "/**",
+        "expected": 0,
+        "reason": "The helper fits in 103 lines even with its license, comments and blank lines, below the 600-line default."
       }
     ]
   },
@@ -142,6 +150,30 @@
         "anchor": "emitter.addEventListener(eventName, fn)",
         "expected": 0,
         "reason": "The DOM adapter uses first-subscriber registration paired with last-subscriber removal."
+      },
+      {
+        "rule": "large-module",
+        "checker": "maint",
+        "line": 1,
+        "anchor": "/*--------------------",
+        "expected": 1,
+        "reason": "The event module combines event operators, emitters and leak tracking in more than 1,200 lines of code after excluding comments and blank lines."
+      },
+      {
+        "rule": "long-parameter-list",
+        "checker": "maint",
+        "line": 269,
+        "anchor": "delay: number | typeof MicrotaskDelay = 100, leading = false",
+        "expected": 1,
+        "reason": "The debounce implementation takes seven positional parameters, including its defaulted and optional arguments."
+      },
+      {
+        "rule": "long-parameter-list",
+        "checker": "maint",
+        "line": 515,
+        "anchor": "export function buffer<T>(event: Event<T>, debugName: string",
+        "expected": 0,
+        "reason": "The buffer implementation takes five positional parameters, exactly the default limit."
       }
     ]
   },

@@ -2,7 +2,13 @@
 // Usage: node dist/scripts/score-corpus.js [--from <dir>] [--loadwise <dir>] [--corpus <dir>] [--repos
 // a,b]
 //        [--rules a,b] [--concurrency n] [--heavy-concurrency n] [--min-precision <0..1>] [--write-scores]
-//        [--json] [--scorecard]
+//        [--strict] [--save-reports <dir>] [--json] [--sample <n>] [--scorecard]
+// --save-reports requires a new directory for each candidate. --write-scores promotes only
+// a reviewed --from batch, with all strict checks enabled.
+// For a legacy scores.json without provenance, first replay with --from <dir> --strict.
+// Independently verify the original checkout pins and checker engines against the candidate.
+// Only if they match, use --from <dir> --write-scores --reviewed-legacy-baseline once.
+// Include --allow-partial in both commands for reviewed parser exclusions.
 // --rules scans only the repositories with labels for those rules (`rule` or `pillar/rule`), with only
 // their checkers, and reports only those rules: a quick check while changing a detector.
 // Scans run in parallel, up to 4 at once by default; lower --concurrency when memory is short. The
@@ -15,21 +21,19 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
+import { collectUnits, gitHead } from './score-corpus-collect.js';
+import { coverageFailures, digest, evidenceFailures, producer } from './score-corpus-evidence.js';
+import { sampleWarnings } from './score-corpus-sample.js';
 import {
   HEAVY_REPOS,
   parseCombinedScan,
   parseScan,
   partitionRepos,
-  readFromDirectory,
-  runLoadwiseCombinedAsync,
-  runLoadwisePillarAsync,
-  runTiered,
+  validCorpusName,
   STANDALONE_RELIABILITY_RULE,
 } from './score-corpus-runner.js';
-import type { CorpusRepo, UnitOutput } from './score-corpus-runner.js';
+import type { CorpusRepo } from './score-corpus-runner.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import {
@@ -46,12 +50,10 @@ import type { ScoreOptions } from './score-corpus-args.js';
 import { completedTimings, findSlowdowns, formatTimings, timingBaseline } from './score-corpus-timings.js';
 import { pickRules, selectRuleTargets } from './score-corpus-rules.js';
 import type { RuleTargets } from './score-corpus-rules.js';
-import type { TimingBaseline, UnitTiming } from './score-corpus-timings.js';
 import {
   PRECISION_FLOOR,
   MINIMUM_LABELS_FOR_FLOOR,
   normalizeFile,
-  resolveUnitFile,
   coversRule,
   ruleKey,
   labelKey,
@@ -64,8 +66,11 @@ import {
   overallPrecision,
   findBelowMinPrecision,
   precisionGate,
+  checkerTotals,
+  checkerFailures,
+  onBaselineCoverage,
 } from './score-corpus-metrics.js';
-import type { Label, ScanUnit, StatsByRule, StoredScores } from './score-corpus-metrics.js';
+import type { Label, StatsByRule, StoredScores } from './score-corpus-metrics.js';
 
 const CORPUS_DIR = packagePath('bench', 'corpus');
 const MANIFEST_PATH = path.join(CORPUS_DIR, 'manifest.json');
@@ -73,9 +78,17 @@ const LABELS_DIR = path.join(CORPUS_DIR, 'labels');
 const SCORES_PATH = path.join(CORPUS_DIR, 'scores.json');
 const SCORECARD_PATH = path.join(CORPUS_DIR, 'scorecard.md');
 const FLOOR_EXCEPTIONS_PATH = path.join(CORPUS_DIR, 'precision-floor-exceptions.json');
-const GIT_TIMEOUT_MS = 30 * 1000;
 const RULE_COLUMN_WIDTH = 52;
 const NUMBER_COLUMN_WIDTH = 6;
+
+function readManifest() {
+  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  const names = manifest.repos.map(({ name }) => name);
+  if (!names.length || !names.every(validCorpusName) || new Set(names).size !== names.length)
+    throw new Error('Invalid or duplicate corpus repository name.');
+  return manifest;
+}
+
 function readLabels(repoNames: readonly string[]): Record<string, Label[]> {
   const labelsByRepo: Record<string, Label[]> = {};
   for (const repo of repoNames) {
@@ -83,147 +96,6 @@ function readLabels(repoNames: readonly string[]): Record<string, Label[]> {
     labelsByRepo[repo] = fs.existsSync(file) ? parseJsonFile<Label[]>(file) : [];
   }
   return labelsByRepo;
-}
-
-function gitHead(repoDir: string): string | null {
-  const result = spawnSync('git', ['-C', repoDir, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
-  return result.status === 0 ? result.stdout.trim() : null;
-}
-
-async function collectUnits(
-  options: ScoreOptions,
-  repos: readonly CorpusRepo[],
-  pillars: readonly string[] = Object.keys(PILLARS),
-  heavyConcurrency?: number,
-): Promise<{
-  units: ScanUnit[];
-  skipped: string[];
-  timings: UnitTiming[];
-  schedule: string;
-  allReposScheduled: boolean;
-  failedChecks: boolean;
-}> {
-  const requestedLoadwiseDir = path.resolve(options.loadwise ?? packageRoot);
-  const loadwiseDir = fs.existsSync(requestedLoadwiseDir)
-    ? fs.realpathSync(requestedLoadwiseDir)
-    : requestedLoadwiseDir;
-  const corpusDir = path.resolve(options.corpus ?? path.join(loadwiseDir, '..', 'loadwise-corpus'));
-  const concurrency = Math.max(1, Number(options.concurrency) || Math.min(4, os.cpus().length || 2));
-  const schedule = `concurrency ${concurrency}, heavy ${heavyConcurrency ?? 'after the others'}`;
-  const saveReportsDir = options['save-reports'] ? path.resolve(options['save-reports']) : undefined;
-  const units: ScanUnit[] = [];
-  const skipped: string[] = [];
-  const eligible: CorpusRepo[] = [];
-  const repositoryPaths = new Map<string, string>();
-  const repoPath = (name: string) => repositoryPaths.get(name) ?? path.join(corpusDir, name);
-  for (const repo of repos) {
-    const repoDir = path.join(corpusDir, repo.name);
-    const head = options.from ? repo.commit : gitHead(repoDir);
-    if (head !== repo.commit) {
-      skipped.push(`${repo.name}: HEAD ${head ?? 'unavailable'} differs from pin ${repo.commit}`);
-      continue;
-    }
-    if (!options.from) repositoryPaths.set(repo.name, fs.realpathSync(repoDir));
-    eligible.push(repo);
-  }
-  const outputs: UnitOutput[] = [];
-  const timings: UnitTiming[] = [];
-
-  if (options.from) {
-    const fromDir = path.resolve(options.from);
-    for (const { name } of eligible) {
-      for (const pillar of pillars) {
-        outputs.push({ name, pillar, scan: readFromDirectory(fromDir, name, pillar) });
-      }
-    }
-  } else if (options['per-pillar']) {
-    const { light, heavy } = partitionRepos(eligible);
-    const runPillar = (name: string, pillar: string) =>
-      runLoadwisePillarAsync({
-        loadwiseDir,
-        repoDir: repoPath(name),
-        repoName: name,
-        pillar,
-        saveReportsDir,
-      });
-    const lightTasks = light.flatMap(({ name }) =>
-      pillars.map((pillar) => async () => [await runPillar(name, pillar)]),
-    );
-    const heavyTasks = heavy.map(({ name }) => async () => {
-      const scans = [];
-      for (const pillar of pillars) scans.push(await runPillar(name, pillar));
-      return scans;
-    });
-    const settled = await runTiered(lightTasks, heavyTasks, concurrency, heavyConcurrency);
-    for (const { output, timing } of settled.flat()) {
-      outputs.push(output);
-      timings.push(timing);
-    }
-  } else {
-    const { light, heavy } = partitionRepos(eligible);
-    const makeCombinedTasks = (list: readonly CorpusRepo[]) =>
-      list.map(
-        ({ name }) =>
-          () =>
-            runLoadwiseCombinedAsync({
-              loadwiseDir,
-              repoDir: repoPath(name),
-              repoName: name,
-              saveReportsDir,
-              pillars,
-            }),
-      );
-    const settled = await runTiered(makeCombinedTasks(light), makeCombinedTasks(heavy), concurrency, heavyConcurrency);
-    for (const { outputs: repoOutputs, timing } of settled) {
-      outputs.push(...repoOutputs);
-      timings.push(timing);
-    }
-  }
-
-  for (const { name, pillar, scan } of outputs) {
-    if (!scan || scan.incompleteReason) {
-      skipped.push(`${name}.${pillar}: ${scan?.incompleteReason ?? 'no scan output'}`);
-      continue;
-    }
-    const unit: ScanUnit = { repo: name, pillar, findings: scan.findings };
-    const paths = {
-      repo: name,
-      pillar,
-      workingDir: scan.savedPaths?.workingDir ?? loadwiseDir,
-      repoDir: scan.savedPaths?.repoDir ?? repoPath(name),
-      legacyReplay: Boolean(options.from && !scan.savedPaths),
-    };
-    const resolveFile = (file: string) => resolveUnitFile(file, paths);
-    if (!scan.unparsedFiles) {
-      units.push(options.from && !scan.savedPaths ? unit : { ...unit, resolveFile });
-      continue;
-    }
-    const unparsed = scan.unparsedFiles.map(resolveFile);
-    if (!unparsed.every((file) => file !== undefined)) {
-      skipped.push(`${name}.${pillar}: incomplete scan (cannot identify every skipped file in the repository)`);
-      continue;
-    }
-    const unparsedFiles = new Set(unparsed);
-    if (
-      scan.standaloneOnly &&
-      !scan.findings.some(({ file, ruleId }) => {
-        const resolved = resolveFile(file);
-        return ruleId === STANDALONE_RELIABILITY_RULE && resolved && !unparsedFiles.has(resolved);
-      })
-    ) {
-      skipped.push(`${name}.${pillar}: incomplete scan (cannot verify a completed standalone finding)`);
-      continue;
-    }
-    units.push({ ...unit, resolveFile, unparsedFiles, standaloneOnly: scan.standaloneOnly });
-  }
-  return {
-    units,
-    skipped,
-    timings,
-    schedule,
-    allReposScheduled: eligible.length === repos.length,
-    failedChecks: units.length < outputs.length,
-  };
 }
 
 function formatRuleTable(rules: StatsByRule): string {
@@ -254,7 +126,7 @@ function computeLabelDigest(labelsByRepo: Record<string, Label[]>, repoNames: re
   const entries = repoNames
     .flatMap((repo) => (labelsByRepo[repo] ?? []).map((entry) => `${labelKey(repo, entry)}:${entry.verdict}`))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return createHash('sha256').update(entries.join('\n')).digest('hex');
+  return digest(entries.join('\n'));
 }
 
 function findStaleLabelKeys(
@@ -275,11 +147,11 @@ async function writeScorecard(): Promise<number> {
   );
   const fixIdsByPillar = Object.fromEntries(entries);
   const stored = parseJsonFile<StoredScores>(SCORES_PATH);
-  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  const manifest = readManifest();
   const repoNames = manifest.repos.map((repo) => repo.name);
   if (!stored.labels) {
     console.error(
-      'Cannot write scorecard: scores.json has no label snapshot. Run npm run bench:corpus -- --write-scores first.',
+      'Cannot write scorecard: scores.json has no label snapshot. Restore the reviewed label baseline first.',
     );
     return 1;
   }
@@ -304,13 +176,13 @@ async function writeScorecard(): Promise<number> {
   const { missing, extra } = findStaleLabelKeys(diskKeys, stored.labels);
   if (missing.length > 0 || extra.length > 0) {
     console.error(
-      `Cannot write scorecard: scores.json labels are stale (${missing.length} missing, ${extra.length} extra vs bench/corpus/labels). Run npm run bench:corpus -- --write-scores first.`,
+      `Cannot write scorecard: scores.json labels are stale (${missing.length} missing, ${extra.length} extra vs bench/corpus/labels). Reconcile the reviewed label baseline first.`,
     );
     return 1;
   }
   if (stored.labelDigest && stored.labelDigest !== computeLabelDigest(labelsByRepo, repoNames)) {
     console.error(
-      'Cannot write scorecard: scores.json label verdicts are stale vs bench/corpus/labels. Run npm run bench:corpus -- --write-scores first.',
+      'Cannot write scorecard: scores.json label verdicts are stale vs bench/corpus/labels. Review the label changes separately.',
     );
     return 1;
   }
@@ -349,17 +221,12 @@ function parseHeavyConcurrency(raw: string | undefined): number | undefined {
   return count;
 }
 
-function readStoredTimings(): TimingBaseline | undefined {
-  if (!fs.existsSync(SCORES_PATH)) return;
-  try {
-    return parseJsonFile<StoredScores | null>(SCORES_PATH)?.timings;
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    console.error('The existing score snapshot is invalid JSON. Its timing baseline could not be retained.');
-  }
+function readBaseline(file: string): StoredScores {
+  if (!fs.existsSync(file)) return { scanned: [], rules: {} };
+  return parseJsonFile<StoredScores>(file);
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<number> {
   let options: ScoreOptions;
   let minPrecision: number | undefined;
   let heavyConcurrency: number | undefined;
@@ -372,10 +239,22 @@ async function main(argv: readonly string[]): Promise<number> {
     return 1;
   }
   if (options.scorecard) return await writeScorecard();
-  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  const manifest = readManifest();
   const wanted = options.repos ? new Set(options.repos.split(',')) : null;
   const selectedRepos = manifest.repos.filter((repo) => !wanted || wanted.has(repo.name));
-  const labelsByRepo = readLabels(selectedRepos.map((repo) => repo.name));
+  const repoNames = manifest.repos.map(({ name }) => name);
+  const allLabels = readLabels(repoNames);
+  const labelsByRepo = Object.fromEntries(selectedRepos.map(({ name }) => [name, allLabels[name]]));
+  const labelDigest = computeLabelDigest(allLabels, repoNames);
+  const strict = Boolean(options.strict || options['write-scores']);
+  const root = path.resolve(options.loadwise ?? packageRoot);
+  const source = producer(
+    root,
+    strict || options['save-reports'] ? gitHead(root) : undefined,
+    manifest,
+    labelDigest,
+    packageRoot,
+  );
   let targets: RuleTargets | undefined;
   try {
     if (options.rules !== undefined && options['write-scores']) throw new Error('--rules cannot write scores.');
@@ -386,12 +265,13 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const repos = selectedRepos.filter((repo) => !targets || targets.repos.has(repo.name));
   const pillars = targets ? [...targets.pillars] : Object.keys(PILLARS);
-  const { units, skipped, timings, schedule, allReposScheduled, failedChecks } = await collectUnits(
+  const { units, skipped, timings, schedule, allReposScheduled, failedChecks, evidence, engines } = await collectUnits({
     options,
     repos,
+    source,
     pillars,
     heavyConcurrency,
-  );
+  });
   const scored = scoreUnits(units, labelsByRepo);
   // A targeted run reports only the requested rules; the other rules saw a fraction of the corpus.
   const requestedRules = targets?.ruleKeys;
@@ -429,66 +309,68 @@ async function main(argv: readonly string[]): Promise<number> {
   const { belowMinPrecision, insufficientPrecisionEvidence } = precisionGate(current.rules, minPrecision);
   const precisionFailed = insufficientPrecisionEvidence || belowMinPrecision.length > 0;
 
-  if (options['write-scores']) {
-    for (const note of skipped) console.error(`skipped ${note}`);
-    for (const note of partialNotes) console.error(note);
-    const expectedUnits = manifest.repos.length * Object.keys(PILLARS).length;
-    if (!scanned.length || precisionFailed) {
-      const reason = !scanned.length ? 'no corpus units were scanned' : 'the requested precision gate did not pass';
-      console.error(`Cannot write scores: ${reason}.`);
-      return 1;
-    }
-    if (
-      (partialNotes.length > 0 || skipped.length > 0 || scanned.length < expectedUnits) &&
-      !options['allow-partial']
-    ) {
-      const partialCount = partialNotes.length ? `, ${partialNotes.length} partial` : '';
-      console.error(
-        `Cannot write scores: partial scan (${scanned.length}/${expectedUnits} units scanned, ${skipped.length} skipped${partialCount}). Pass --allow-partial to override.`,
-      );
-      return 1;
-    }
-    const repoNames = manifest.repos.map((repo) => repo.name);
-    const labelDigest = computeLabelDigest(wanted ? readLabels(repoNames) : labelsByRepo, repoNames);
-    const storedTimings = readStoredTimings();
-    const canReplaceTimingSchedule =
-      !storedTimings || storedTimings.schedule === schedule || (skipped.length === 0 && partialNotes.length === 0);
-    const timingBaselineToStore = timingBaseline(
-      canReplaceTimingSchedule ? comparableTimings : [],
-      schedule,
-      storedTimings,
-    );
-    fs.writeFileSync(
-      SCORES_PATH,
-      `${JSON.stringify(
-        {
-          scanned,
-          ...(partialNotes.length ? { partial } : {}),
-          ...(partialStandalone.length ? { partialStandalone } : {}),
-          rules: current.rules,
-          labels: labelStates(current.labelResults),
-          labelDigest,
-          ...(timingBaselineToStore ? { timings: timingBaselineToStore } : {}),
-        },
-        null,
-        2,
-      )}\n`,
-    );
-    console.log(`Wrote ${path.relative(process.cwd(), SCORES_PATH)} (${Object.keys(current.rules).length} rules)`);
-    return 0;
+  let baseline: StoredScores;
+  try {
+    baseline = readBaseline(scoresPath);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    console.error('The existing score snapshot is invalid JSON. Restore the reviewed baseline before comparing.');
+    return 1;
   }
-
-  const baseline: StoredScores = fs.existsSync(SCORES_PATH)
-    ? parseJsonFile<StoredScores>(SCORES_PATH)
-    : { scanned: [], rules: {} };
+  const coverage = { scanned, partial, partialStandalone };
+  const expectedUnits = manifest.repos.length * Object.keys(PILLARS).length;
+  const checkers = checkerTotals(current.rules, pillars);
+  const partialCheckerTotals = Boolean(targets) || scanned.length !== expectedUnits;
+  const strictFailures = strict
+    ? [
+        ...coverageFailures(coverage, baseline, expectedUnits, Boolean(options['allow-partial'])),
+        ...evidenceFailures({
+          expected: source,
+          observed: evidence,
+          repos: manifest.repos,
+          units: scanned,
+          engines,
+          replay: Boolean(options.from),
+        }),
+        ...(partialCheckerTotals ? [] : checkerFailures(checkers)),
+      ]
+    : [];
+  const legacyBaseline = baseline.provenance === undefined;
+  if (options['write-scores'] && legacyBaseline && !options['reviewed-legacy-baseline'])
+    strictFailures.push(
+      'Baseline provenance is missing. Verify the original pins and engines before using --reviewed-legacy-baseline.',
+    );
+  if (options['reviewed-legacy-baseline'] && !legacyBaseline)
+    strictFailures.push('--reviewed-legacy-baseline is only valid for scores without provenance.');
+  if (strict && !legacyBaseline && baseline.provenance?.manifestDigest !== source.manifestDigest)
+    strictFailures.push('The pinned manifest changed. Re-establish comparable evidence before promotion.');
+  if (strict && !legacyBaseline && scanned.some((key) => engines[key] !== baseline.provenance?.engines?.[key]))
+    strictFailures.push('The checker engines differ from the baseline.');
+  const samples = options.sample
+    ? sampleWarnings(units, labelsByRepo, Number(options.sample), requestedRules)
+    : undefined;
   const sameFileCoverage =
     JSON.stringify(partial) === JSON.stringify(baseline.partial ?? {}) &&
     JSON.stringify(partialStandalone) === JSON.stringify(baseline.partialStandalone ?? []);
-  const compareMetrics = sameFileCoverage && JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
+  const sameUnits = JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
+  if (options['reviewed-legacy-baseline'] && !sameUnits)
+    strictFailures.push('Legacy promotion requires the same reviewed checker runs.');
+  const compareRecovered =
+    strict && sameUnits && !sameFileCoverage && coverageFailures(coverage, baseline, expectedUnits, true).length === 0;
+  const comparable = compareRecovered ? scoreUnits(onBaselineCoverage(units, baseline), labelsByRepo) : current;
+  const compareMetrics = sameUnits && (sameFileCoverage || compareRecovered);
   const baselineRules = requestedRules ? pickRules(baseline.rules, requestedRules) : baseline.rules;
-  const regressions = findRegressions(current, { ...baseline, rules: baselineRules }, { compareMetrics });
-  // Finding counts from a few repositories say nothing against the full-corpus baseline.
-  const deltas = targets || !sameFileCoverage ? [] : countDeltas(current, baseline);
+  const regressions = findRegressions(comparable, { ...baseline, rules: baselineRules }, { compareMetrics });
+  if (strict && !baseline.labels) strictFailures.push('A reviewed label baseline is required.');
+  if (strict && baseline.labelDigest !== labelDigest)
+    strictFailures.push('Missing or changed baseline label digest. Review the label changes separately.');
+  if (strict && sameUnits && baseline.labels) {
+    const active = new Set(current.labelResults.map(({ key }) => key));
+    for (const key of Object.keys(baseline.labels))
+      if (!active.has(key)) strictFailures.push('Lost reviewed site: ' + key);
+  }
+  const matchedCheckers = compareRecovered ? checkerTotals(comparable.rules, pillars) : undefined;
+  const deltas = targets || !compareMetrics ? [] : countDeltas(comparable, baseline);
   // Only a full run has every repository's timing to compare; slowdowns warn without failing the run.
   const timingNote =
     comparableTimings.length && baseline.timings && baseline.timings.schedule !== schedule
@@ -496,19 +378,66 @@ async function main(argv: readonly string[]): Promise<number> {
       : undefined;
   const slowdowns = findSlowdowns(comparableTimings, baseline.timings, schedule);
   const belowFloor = findBelowFloor(current.rules, readFloorExceptions());
-  const incompleteRun = !options.from && !options['allow-partial'] && failedChecks;
+  const incompleteRun = !options['allow-partial'] && failedChecks;
   const exitCode =
-    regressions.length > 0 || belowFloor.length > 0 || precisionFailed || unscoredRules.length > 0 || incompleteRun
+    regressions.length > 0 ||
+    belowFloor.length > 0 ||
+    precisionFailed ||
+    unscoredRules.length > 0 ||
+    incompleteRun ||
+    strictFailures.length > 0
       ? 1
       : 0;
+  if (options['write-scores']) {
+    for (const note of skipped) console.error(`skipped ${note}`);
+    for (const note of partialNotes) console.error(note);
+    if (!scanned.length) console.error('Cannot write scores: no corpus units were scanned.');
+    else if (scanned.length !== expectedUnits)
+      console.error(
+        `Cannot write scores: partial scan (${scanned.length}/${expectedUnits} units scanned, ${skipped.length} skipped).`,
+      );
+    else if (exitCode || !evidence) console.error('Cannot write scores: candidate failed strict checks.');
+    else {
+      const storedTimings = timingBaseline(comparableTimings, schedule, baseline.timings);
+      const snapshot: StoredScores = {
+        scanned,
+        ...(partialNotes.length ? { partial } : {}),
+        ...(partialStandalone.length ? { partialStandalone } : {}),
+        rules: current.rules,
+        labels: labelStates(current.labelResults),
+        labelDigest,
+        provenance: evidence,
+        ...(storedTimings ? { timings: storedTimings } : {}),
+      };
+      const lock = scoresPath + '.lock';
+      fs.closeSync(fs.openSync(lock, 'wx'));
+      try {
+        if (JSON.stringify(readBaseline(scoresPath)) !== JSON.stringify(baseline))
+          throw new Error('The reviewed scores changed during promotion. Compare with the new baseline first.');
+        if (
+          digest(JSON.stringify(readManifest())) !== source.manifestDigest ||
+          computeLabelDigest(readLabels(repoNames), repoNames) !== labelDigest
+        )
+          throw new Error('Corpus inputs changed during promotion. Review a new candidate first.');
+        writeFileAtomic(scoresPath, JSON.stringify(snapshot, null, 2) + '\n');
+      } finally {
+        fs.unlinkSync(lock);
+      }
+      console.error('Wrote ' + path.relative(process.cwd(), scoresPath));
+    }
+  }
 
   if (options.json) {
     console.log(
       JSON.stringify(
         {
-          scanned,
-          partial,
-          partialStandalone,
+          ...coverage,
+          checkers,
+          partialCheckerTotals,
+          matchedCheckers,
+          samples,
+          strictFailures,
+          provenance: evidence,
           skipped,
           timings,
           slowdowns,
@@ -528,6 +457,10 @@ async function main(argv: readonly string[]): Promise<number> {
     return exitCode;
   }
   console.log(formatRuleTable(current.rules));
+  if (partialCheckerTotals) console.log('Checker totals cover only the selected rules and scanned units.');
+  console.log(formatRuleTable(checkers));
+  if (matchedCheckers) console.log('On previous coverage\n' + formatRuleTable(matchedCheckers));
+  for (const failure of strictFailures) console.error('STRICT ' + failure);
   if (timings.length > 0) console.log(formatTimings(timings));
   if (timingNote) console.log(timingNote);
   for (const warning of slowdowns) console.log(`SLOWER ${warning}`);
@@ -559,6 +492,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
     });
 
 export {
+  readLabels,
+  computeLabelDigest,
   normalizeFile,
   scoreUnits,
   findRegressions,

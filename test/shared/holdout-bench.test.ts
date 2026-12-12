@@ -22,6 +22,18 @@ function runHoldout(context: test.TestContext, incompleteNative = false) {
       checks: [
         { rule: 'perf-rule', line: 1, anchor: 'const observed', expected: 1, engines: ['js', 'native'] },
         { rule: 'rel-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'rel' },
+        { rule: 'sec-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'sec', purpose: 'regression' },
+        { rule: 'a11y-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'a11y' },
+      ],
+    },
+    {
+      repository: 'owner/repository',
+      commit: 'fixed-pin',
+      path: 'maint.ts',
+      file: 'maint.ts',
+      sha256: digest(text),
+      checks: [
+        { rule: 'maint-rule', line: 1, anchor: 'const observed', expected: 1, checker: 'maint', purpose: 'tuning' },
       ],
     },
   ]);
@@ -31,8 +43,12 @@ function runHoldout(context: test.TestContext, incompleteNative = false) {
     'dist/lib/shared/package-root.js': fs.readFileSync(packagePath('dist/lib/shared/package-root.js'), 'utf8'),
     'bench/holdout/manifest.json': manifest,
     [`AI-Work/loadwise-heldout-upstream/${digest(manifest)}/${file}`]: text,
+    [`AI-Work/loadwise-heldout-upstream/${digest(manifest)}/maint.ts`]: text,
     'dist/bin/loadwise.js': `
-const [checker, file, , engine] = process.argv.slice(2);
+import fs from 'node:fs';
+const [checker, target, , engine] = process.argv.slice(2);
+const file = checker === 'maint' ? 'maint.ts' : target;
+if (checker === 'maint' && (target !== '.' || engine || fs.readdirSync(target).join() !== file)) process.exit(2);
 const incomplete = engine === 'native' && ${incompleteNative};
 console.log(JSON.stringify({ engine, scannedFiles: incomplete ? 0 : 1,
   skippedFiles: incomplete ? [{ file, reason: 'synthetic skip' }] : [],
@@ -51,12 +67,40 @@ if (incomplete) process.exitCode = 2;
 test('the pinned holdout selects rules reported by each check’s selected checker', () => {
   const manifest: {
     file: string;
-    checks?: { rule: string; checker?: 'perf' | 'rel' }[];
+    checks?: { rule: string; checker?: 'perf' | 'rel' | 'sec' | 'maint' | 'a11y' }[];
   }[] = JSON.parse(fs.readFileSync(packagePath('bench/holdout/manifest.json'), 'utf8'));
   for (const entry of manifest) {
     for (const { rule, checker = 'perf' } of entry.checks ?? []) {
-      const pillar = checker === 'rel' ? 'reliability' : 'performance';
+      const pillar = {
+        perf: 'performance',
+        rel: 'reliability',
+        sec: 'security',
+        maint: 'maintainability',
+        a11y: 'accessibility',
+      }[checker];
       assert.equal(pillarOfRule(rule), pillar, `${entry.file}: ${checker} does not report ${rule}`);
+    }
+  }
+});
+
+test('independent holdout checks use repositories outside the main corpus', () => {
+  const corpus: { repos: { url: string }[] } = JSON.parse(
+    fs.readFileSync(packagePath('bench/corpus/manifest.json'), 'utf8'),
+  );
+  const repositories = new Set(
+    corpus.repos.map(({ url }) =>
+      new URL(url).pathname
+        .slice(1)
+        .replace(/\.git$/, '')
+        .toLowerCase(),
+    ),
+  );
+  const manifest: { repository: string; checks?: { purpose?: string }[] }[] = JSON.parse(
+    fs.readFileSync(packagePath('bench/holdout/manifest.json'), 'utf8'),
+  );
+  for (const { repository, checks } of manifest) {
+    if (checks?.some(({ purpose = 'holdout' }) => purpose === 'holdout')) {
+      assert.ok(!repositories.has(repository.toLowerCase()), `${repository} already belongs to the main corpus`);
     }
   }
 });
@@ -69,8 +113,9 @@ test('holdout scans each reviewed checker and engine combination', (context) => 
     report.diagnostics
       .map(({ checker, engine, verdict }: Record<string, string>) => [checker, engine, verdict].join('/'))
       .sort(),
-    ['perf/js/pass', 'perf/native/pass', 'rel/js/pass'],
+    ['a11y/js/pass', 'maint/js/pass', 'perf/js/pass', 'perf/native/pass', 'rel/js/pass', 'sec/js/pass'],
   );
+  assert.deepEqual(report.holdout, { checks: 4, passed: 4 });
 });
 
 test('holdout treats an unavailable or partially scanned engine as incomplete', (context) => {

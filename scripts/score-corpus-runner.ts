@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MAX_OUTPUT_BYTES, spawnCaptured } from './bounded-spawn.js';
 import { PILLARS } from './scorecard.js';
+import { digest } from './score-corpus-evidence.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import type { UnitTiming } from './score-corpus-timings.js';
 
@@ -15,6 +16,7 @@ export interface ScoredFinding {
 }
 
 export interface ParsedScan {
+  engine?: string;
   findings: ScoredFinding[];
   skippedFiles: number;
   unparsedFiles?: string[];
@@ -33,6 +35,10 @@ export const STANDALONE_RELIABILITY_RULE = 'swallowed-error';
 export interface CorpusRepo {
   name: string;
   commit: string;
+}
+
+export function validCorpusName(name: unknown): name is string {
+  return typeof name === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name);
 }
 
 export interface UnitOutput {
@@ -169,6 +175,7 @@ function parsePillar(
     return null;
   }
   const skipped = section.skippedFiles;
+  const engine = section.engine === 'js' || section.engine === 'native' ? section.engine : undefined;
   const skippedFiles = Array.isArray(skipped) ? skipped.length : typeof skipped === 'number' ? skipped : 0;
   const skippedFilesCoverage = coverage?.status === 'incomplete' && coverage.exitCode === incompleteExitCode;
   const scannedFiles = section.scannedFiles;
@@ -188,6 +195,7 @@ function parsePillar(
     (!savedExitReason || (skippedFilesCoverage && savedExitReason === skippedFilesExitReason));
   if (recoverable) {
     return {
+      ...(engine && { engine }),
       findings: section.findings,
       skippedFiles,
       unparsedFiles,
@@ -204,6 +212,7 @@ function parsePillar(
     fileNote ??
     (coverage ? 'incomplete scan (coverage marked incomplete)' : (exitReason ?? savedExitReason));
   return {
+    ...(engine && { engine }),
     findings: section.findings,
     skippedFiles,
     incompleteReason,
@@ -265,11 +274,25 @@ function writeReportObject(
   }
 }
 
-export function readFromDirectory(directory: string, repo: string, pillar: string): ParsedScan | null {
+export function readFromDirectory(
+  directory: string,
+  repo: string,
+  pillar: string,
+  expectedDigest?: string | null,
+): ParsedScan | null {
+  // Legacy directories have no index. With an index, skip stale successes and failures alike.
+  if (expectedDigest === null) return null;
   const failedAttempt = path.join(directory, `${repo}.${pillar}.failed.json`);
-  if (fs.existsSync(failedAttempt)) return parseScan(fs.readFileSync(failedAttempt, 'utf8'), pillar);
-  const file = path.join(directory, `${repo}.${pillar}.json`);
-  return fs.existsSync(file) ? parseScan(fs.readFileSync(file, 'utf8'), pillar) : null;
+  const file = fs.existsSync(failedAttempt) ? failedAttempt : path.join(directory, `${repo}.${pillar}.json`);
+  if (!fs.existsSync(file))
+    return expectedDigest ? { findings: [], skippedFiles: 0, incompleteReason: 'missing recorded report' } : null;
+  const body = fs.readFileSync(file, 'utf8');
+  if (expectedDigest && digest(body) !== expectedDigest)
+    return { findings: [], skippedFiles: 0, incompleteReason: 'saved report differs from the recorded run' };
+  const scan = parseScan(body, pillar);
+  if (file === failedAttempt && !scan?.incompleteReason)
+    return { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved failure report' };
+  return scan ?? { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved report' };
 }
 
 export interface RunLoadwiseOptions {

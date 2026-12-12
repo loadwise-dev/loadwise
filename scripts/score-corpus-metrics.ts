@@ -5,6 +5,7 @@ import { crossFileRules, partiallyCheckedRules } from '../lib/maintainability/ru
 import { STANDALONE_RELIABILITY_RULE } from './score-corpus-runner.js';
 import type { ScoredFinding } from './score-corpus-runner.js';
 import type { TimingBaseline } from './score-corpus-timings.js';
+import type { Provenance } from './score-corpus-evidence.js';
 
 const PRECISION_FLOOR = 0.8;
 const MINIMUM_LABELS_FOR_FLOOR = 10;
@@ -58,6 +59,7 @@ interface ScoreResult {
 
 /** bench/corpus/scores.json. */
 interface StoredScores {
+  provenance?: Provenance;
   scanned?: string[];
   partial?: Record<string, string[]>;
   partialStandalone?: string[];
@@ -254,9 +256,46 @@ function findBelowFloor(rules: StatsByRule, exceptions: readonly { rule: string 
   return Object.keys(rules)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .filter((key) => {
-      const { tp, fp, precision } = rules[key];
-      return tp + fp >= MINIMUM_LABELS_FOR_FLOOR && (precision ?? 0) < PRECISION_FLOOR && !excepted.has(key);
+      const { tp, fp } = rules[key];
+      return tp + fp >= MINIMUM_LABELS_FOR_FLOOR && tp / (tp + fp) < PRECISION_FLOOR && !excepted.has(key);
     });
+}
+
+export function checkerTotals(rules: StatsByRule, pillars: readonly string[]): StatsByRule {
+  const totals = Object.fromEntries(pillars.map((pillar) => [pillar, emptyRuleStats()]));
+  for (const [key, rule] of Object.entries(rules)) {
+    const total = totals[key.split('/')[0]];
+    if (!total) continue;
+    for (const field of ['tp', 'fp', 'missed', 'unlabelled', 'findings', 'contextual'] as const)
+      total[field] += rule[field];
+  }
+  for (const total of Object.values(totals)) {
+    total.precision = ratio(total.tp, total.tp + total.fp);
+    total.recall = ratio(total.tp, total.tp + total.missed);
+  }
+  return totals;
+}
+
+export function checkerFailures(totals: StatsByRule): string[] {
+  return Object.entries(totals).flatMap(([name, { tp, fp }]) => {
+    if (tp + fp === 0) return [name + ': no labelled TP or FP samples'];
+    return tp / (tp + fp) < 0.9 ? [name + ': labelled precision below 90%'] : [];
+  });
+}
+
+/** Compare only sites covered before the change. Recovered files are scored separately in the full totals. */
+export function onBaselineCoverage(units: readonly ScanUnit[], baseline: StoredScores): ScanUnit[] {
+  return units.map((unit) => {
+    const key = `${unit.repo}.${unit.pillar}`;
+    const files = baseline.partial?.[key];
+    return files
+      ? {
+          ...unit,
+          unparsedFiles: new Set([...files, ...(unit.unparsedFiles ?? [])]),
+          standaloneOnly: unit.standaloneOnly || baseline.partialStandalone?.includes(key),
+        }
+      : unit;
+  });
 }
 
 function parseMinPrecision(raw: string | boolean | undefined): number | undefined {
