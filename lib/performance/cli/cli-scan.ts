@@ -112,6 +112,17 @@ function isConfiglessDirectory(project: string | undefined): boolean {
   return isDirectory && !projectConfig(input) && !coveringConfig(input);
 }
 
+function reportEmptyScope(
+  scope: ReturnType<typeof readChangedScope>,
+  values: SourceCheckValues,
+  commands: readonly SourceCommand[],
+): boolean {
+  if (!scope || scope.changedLines.size || values.online) return false;
+  if (values.ignore.length) loadSourceSettings(values);
+  printEmptyChangedReport(values, commands);
+  return true;
+}
+
 function allowsConfiglessMarkup(project: string | undefined, command: SourceCommand, supportsMarkup: boolean): boolean {
   if (!isConfiglessDirectory(project)) return false;
   return command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(project ?? '.')));
@@ -187,11 +198,7 @@ export async function checkCode(
   const commands = [pillar.command, ...withCommands];
   const { markupFiles, positionals, supportsMarkup } = partitionMarkupInputs(namedFiles, commands);
   const scope = readChangedScope(parsedValues, namedFiles, supportsMarkup);
-  if (scope && !scope.changedLines.size && !parsedValues.online) {
-    if (parsedValues.ignore.length) loadSourceSettings(parsedValues);
-    printEmptyChangedReport(parsedValues, commands);
-    return 0;
-  }
+  if (reportEmptyScope(scope, parsedValues, commands)) return 0;
   await loadSqlParser();
   loadSchemaSnapshot(parsedValues.schema);
   const workspace = workspaceTarget(parsedValues, namedFiles);
