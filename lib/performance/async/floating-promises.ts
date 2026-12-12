@@ -214,11 +214,43 @@ function throwsOutsideNestedFunctions(node: Node): boolean {
   return found;
 }
 
-// A return inside the try that hands back a promise without awaiting it escapes the catch.
+// Promise resolution only invokes a callable then. Keep getters and uncertain values conservative.
+function mayAdoptThenable(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  if (type.isUnion()) return (type.types ?? []).some((member) => mayAdoptThenable(member, checker));
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) return true;
+  const then = type.getProperty('then');
+  if (!then) return false;
+  const declaration = then.valueDeclaration ?? then.declarations?.[0];
+  if (
+    !declaration ||
+    !(
+      ts.isPropertyAssignment(declaration) ||
+      ts.isPropertySignature(declaration) ||
+      ts.isShorthandPropertyAssignment(declaration)
+    )
+  )
+    return true;
+  const value = checker.getTypeAtLocation(declaration.name);
+  const members = value.isUnion() ? (value.types ?? []) : [value];
+  const primitive =
+    ts.TypeFlags.StringLike |
+    ts.TypeFlags.NumberLike |
+    ts.TypeFlags.BooleanLike |
+    ts.TypeFlags.BigIntLike |
+    ts.TypeFlags.ESSymbolLike |
+    nullishFlags;
+  return members.some((member) => !(member.flags & primitive));
+}
+
+// An unawaited return bypasses every enclosing catch, but a nested try can handle recovery awaits.
 function escapesGuard(block: Block, checker: CheckerAdapter, recovery = false): boolean {
   let found = false;
   (function visit(child: Node): void {
     if (found || ts.isFunctionLike(child)) return;
+    if (recovery && ts.isTryStatement(child) && child.catchClause) {
+      found = !catchesWithoutRethrow(child, checker);
+      return;
+    }
     if (
       recovery &&
       (ts.isThrowStatement(child) || ts.isAwaitExpression(child) || (ts.isForOfStatement(child) && child.awaitModifier))
@@ -229,12 +261,7 @@ function escapesGuard(block: Block, checker: CheckerAdapter, recovery = false): 
       child.expression &&
       !ts.isAwaitExpression(skipParentheses(child.expression))
     ) {
-      const type = checker.getTypeAtLocation(child.expression);
-      found = (type.isUnion() ? (type.types ?? []) : [type]).some(
-        (part) =>
-          !!(part.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) ||
-          !!part.getProperty('then'),
-      );
+      found = mayAdoptThenable(checker.getTypeAtLocation(child.expression), checker);
       if (!found) visit(child.expression);
     } else ts.forEachChild(child, visit);
   })(block);

@@ -299,6 +299,20 @@ test('a disabled branch does not excuse independent failures or option mutation'
   }
 });
 
+test('a data property named then and a locally caught recovery do not escape the helper', () => {
+  for (const body of [
+    'try { return { then: 0 }; } catch { return null; }',
+    'try { await sendEmail("first"); } catch { try { await sendEmail("retry"); } catch { return; } }',
+    'try { await sendEmail("first"); } catch {} finally { try { await sendEmail("cleanup"); } catch {} }',
+  ]) {
+    const [reason] = contextualReasons(`
+      async function work() { ${body} }
+      export async function run() { work(); }
+    `);
+    assert.match(reason ?? '', /catches its own failures/, body);
+  }
+});
+
 test('a helper can reject again from recovery or cleanup, even when its first await was caught', () => {
   for (const end of [
     'catch { await sendEmail("retry"); }',
@@ -306,6 +320,11 @@ test('a helper can reject again from recovery or cleanup, even when its first aw
     'catch { return; } finally { await sendEmail("cleanup"); }',
     'catch { return; } finally { return sendEmail("cleanup"); }',
     'catch { return forBackup ? sendEmail("retry") : false; }',
+    'catch { return { then(resolve: Function, reject: Function) { reject(); } }; }',
+    'catch { return { then: forBackup ? () => {} : 0 }; }',
+    'catch { try { return sendEmail("retry"); } catch { return; } }',
+    'catch { try { await sendEmail("retry"); } catch { throw Error(); } }',
+    'catch { try { await sendEmail("retry"); } catch {} finally { await sendEmail("cleanup"); } }',
   ]) {
     assert.deepEqual(
       contextualReasons(`
