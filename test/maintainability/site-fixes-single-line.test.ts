@@ -17,7 +17,10 @@ test('joining a condition removes trailing commas but preserves array holes and 
 
 test('joining a condition retains a final omitted array element even after whitespace', () => {
   for (const input of ['[,\n]', '[1, ,\n]', '[1,\n  ,\n]', '[1,\r\n  ,\r\n]']) {
-    assert.equal(compact(input)?.replaceAll(/\s/g, ''), input.replaceAll(/\s/g, ''));
+    const joined = compact(input);
+    assert.ok(joined);
+    assert.doesNotMatch(joined, /[\r\n]/);
+    assert.equal(joined.replaceAll(/\s/g, ''), input.replaceAll(/\s/g, ''));
   }
 });
 
