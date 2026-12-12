@@ -355,6 +355,14 @@ function coveringConfig(directory: string): string | undefined {
   return undefined;
 }
 
+// Empty changed-line scans still need project rule packs, even without a compiler program.
+export function sourceSettingsDirectory(project: string | undefined): string {
+  const input = path.resolve(project ?? '.');
+  if (isFile(input)) return path.dirname(input);
+  const config = projectConfig(input) ?? coveringConfig(input);
+  return config ? path.dirname(config) : input;
+}
+
 function packagesByName(workspaceRoot: string, patterns: readonly string[]): Map<string, string> {
   const packages = new Map<string, string>();
   const resolvePath = containedWorkspacePath(workspaceBoundary(workspaceRoot));

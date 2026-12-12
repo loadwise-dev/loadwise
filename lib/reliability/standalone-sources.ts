@@ -12,6 +12,8 @@ import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { checkSwallowedErrors, swallowedErrorApplies } from './swallowed-errors.js';
 import { recordUnparsedFile } from '../shared/reporting/flow-skips.js';
+import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
+import { errorCode } from '../shared/system/error-code.js';
 import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js';
@@ -75,12 +77,17 @@ function sweptFolders({ config, scope, explicit, fileNames }: VisitedConfig): st
 }
 
 function checkStandaloneFile(absolute: string, skippedFiles: SkippedFile[]): Finding[] {
-  const sourceFile = bundled.createSourceFile(
-    absolute,
-    fs.readFileSync(absolute, 'utf8'),
-    bundled.ScriptTarget.Latest,
-    true,
-  );
+  let text: string;
+  try {
+    text = fs.readFileSync(absolute, 'utf8');
+  } catch (error) {
+    const file = relativePosix(process.cwd(), absolute);
+    const code = errorCode(error);
+    const reason = 'Could not read standalone source' + (code ? ` (${code})` : '');
+    recordSkippedFile(skippedFiles, { file, reason }, `${file}: ${reason}. Skipped that file.`);
+    return [];
+  }
+  const sourceFile = bundled.createSourceFile(absolute, text, bundled.ScriptTarget.Latest, true);
   const relative = normalizeSlashes(relativeToProject(absolute));
   const diagnostics = remainingSyntaxFailures(
     absolute,

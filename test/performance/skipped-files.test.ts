@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { analyzeSources, performanceAnalyzers } from '../../lib/performance/projects.js';
+import { analyzeSources, performanceAnalyzers, reliabilityAnalyzer } from '../../lib/performance/projects.js';
 import { pillarReport } from '../../lib/performance/analysis/source-pillars.js';
 import type { AnalyzerSkips } from '../../lib/performance/types/program-scan.js';
 import type { SourceFile } from 'typescript';
@@ -133,16 +133,53 @@ test('shared scans attribute analyzer failures separately and share parser error
     analyzers: [failing('performance'), failing('reliability'), failing('security')],
     analyzerSkips,
   });
-  const reasons = (pillar: SourceAnalyzer['pillar']) =>
-    pillarReport(result, pillar, analyzerSkips).skippedFiles?.map(({ reason }) => reason);
+  const skips = (pillar: SourceAnalyzer['pillar']) =>
+    pillarReport(result, pillar, analyzerSkips).skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]);
   const syntax = result.skippedFiles?.[0].reason;
   assert.match(syntax ?? '', /broken\.ts/);
-  assert.deepEqual(reasons('performance'), [syntax, 'performance failed']);
-  assert.deepEqual(reasons('reliability'), [syntax, 'performance failed', 'reliability failed']);
-  assert.deepEqual(reasons('security'), [syntax, 'security failed']);
-  assert.deepEqual(reasons('accessibility'), [syntax]);
+  const parserSkip = ['broken.ts', syntax];
+  const performanceSkip = ['clean.ts', 'performance failed'];
+  assert.deepEqual(skips('performance'), [parserSkip, performanceSkip]);
+  assert.deepEqual(skips('reliability'), [parserSkip, performanceSkip, ['clean.ts', 'reliability failed']]);
+  assert.deepEqual(skips('security'), [parserSkip, ['clean.ts', 'security failed']]);
+  assert.deepEqual(skips('accessibility'), [parserSkip]);
   delete result.skippedFiles;
-  assert.equal(reasons('accessibility'), undefined);
+  assert.equal(skips('accessibility'), undefined);
+});
+
+test('a selected standalone file disappearing after inventory only affects reliability', (context) => {
+  const directory = tempDirectory(context, 'loadwise-standalone-read-');
+  fs.writeFileSync(path.join(directory, 'tsconfig.json'), '{"files":["app.ts"]}');
+  fs.writeFileSync(path.join(directory, 'app.ts'), 'export {};');
+  const script = path.join(directory, 'script.ts');
+  fs.writeFileSync(script, 'export {};');
+  const analyzerSkips: AnalyzerSkips = {};
+  const security: SourceAnalyzer = {
+    pillar: 'security',
+    analyzeFile: () => [{ ruleId: 'fixture', message: 'Preserved finding' }],
+  };
+  context.mock.method(console, 'error', () => {});
+  const result = analyzeSources({
+    project: directory,
+    files: [],
+    analyzers: [security, reliabilityAnalyzer],
+    analyzerSkips,
+    onlyFiles(filename) {
+      if (path.basename(filename) === 'script.ts') fs.renameSync(script, script + '.moved');
+      return true;
+    },
+  });
+  const reliability = pillarReport(result, 'reliability', analyzerSkips);
+  assert.deepEqual(reliability.standaloneCoverage, { checked: 0, skipped: 1, excluded: 0 });
+  assert.equal(path.basename(reliability.skippedFiles?.[0].file ?? ''), 'script.ts');
+  assert.match(reliability.skippedFiles?.[0].reason ?? '', /ENOENT/);
+  const preserved = pillarReport(result, 'security', analyzerSkips);
+  assert.equal(preserved.skippedFiles, undefined);
+  assert.equal(preserved.standaloneCoverage, undefined);
+  assert.deepEqual(
+    preserved.findings.map(({ ruleId }) => ruleId),
+    ['fixture'],
+  );
 });
 
 test('--write-baseline with a skipped file still writes the baseline and exits 2', (context) => {
