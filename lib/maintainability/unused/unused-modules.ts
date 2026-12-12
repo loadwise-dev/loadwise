@@ -52,6 +52,7 @@ interface ImportBatch {
 interface MakePrivateFix {
   changes: FixChange[];
   requiresReview: boolean;
+  requiresExplicitSelection?: boolean;
   note: string;
 }
 
@@ -61,13 +62,15 @@ const listEntryFixes = new WeakMap<FindingFix, ExportedName>();
 /**
  * Selected unused entries of one `export { a, b, c }` line share one edit that removes them all. Separate edits would
  * each rewrite the whole line, so after one is applied the others no longer match it. Only the selected ids share it,
- * so choosing one id still removes only that name; without `selectedIds` every entry is selected.
+ * so choosing one id still removes only that name. Without named IDs the unified interactive
+ * prompt can still decline individual entries, so keep explicit approvals separate.
  */
 function shareListRemovals(findings: readonly Finding[], selectedIds?: ReadonlySet<string>): void {
   const groups = new Map<string, { exported: ExportedName; fix: FindingFix }[]>();
   for (const { fix, id } of findings) {
     const exported = fix && listEntryFixes.get(fix);
     if (!fix || !exported?.makePrivate || !exported.namedList) continue;
+    if (!selectedIds && fix.requiresExplicitSelection) continue;
     if (selectedIds && (id === undefined || !selectedIds.has(id))) continue;
     const key = `${exported.makePrivate.file}:${exported.makePrivate.line}:${exported.namedList.spans[0][0]}`;
     groups.set(key, [...(groups.get(key) ?? []), { exported, fix }]);
@@ -137,6 +140,18 @@ const indexExtensions = [
 ];
 const sourceSuffixes = ['', ...sourceFileExtensions, ...indexExtensions.map((extension) => `/index${extension}`)];
 
+function workspaceSource(fileSet: ReadonlySet<string>, directory: string, subpath: string): string | undefined {
+  const bases = subpath
+    ? [`${directory}/${subpath}`, `${directory}/src/${subpath}`]
+    : [`${directory}/src/index`, `${directory}/index`];
+  for (const base of bases) {
+    for (const suffix of sourceSuffixes) {
+      const candidate = base + suffix;
+      if (fileSet.has(candidate)) return candidate;
+    }
+  }
+}
+
 // Finds the project file a workspace package name points at when TypeScript could not (dependencies
 // not installed). Packages that are named but not found are collected, because usage inside them is
 // then incomplete.
@@ -145,19 +160,20 @@ function createWorkspaceResolver(
   workspacePackages: ReadonlyMap<string, string>,
 ): WorkspaceResolver {
   const incompleteDirectories = new Set<string>();
+  // Every consumer uses the same inventory. Reuse misses too, including external packages.
+  const resolutions = new Map<string, string | undefined>();
   function resolveSpecifier(specifier: string): string | undefined {
+    if (!workspacePackages.size) return;
+    if (!resolutions.has(specifier)) resolutions.set(specifier, lookup(specifier));
+    return resolutions.get(specifier);
+  }
+  function lookup(specifier: string): string | undefined {
     for (const [name, directory] of workspacePackages) {
       if (specifier !== name && !specifier.startsWith(name + '/')) continue;
       const subpath = specifier.slice(name.length + 1).replace(/\.[cm]?js$/, '');
-      const bases = subpath
-        ? [`${directory}/${subpath}`, `${directory}/src/${subpath}`]
-        : [`${directory}/src/index`, `${directory}/index`];
-      for (const base of bases) {
-        const found = sourceSuffixes.map((suffix) => base + suffix).find((candidate) => fileSet.has(candidate));
-        if (found) return found;
-      }
-      incompleteDirectories.add(directory);
-      return;
+      const source = workspaceSource(fileSet, directory, subpath);
+      if (source === undefined) incompleteDirectories.add(directory);
+      return source;
     }
   }
   return { resolveSpecifier, incompleteDirectories };
@@ -295,6 +311,7 @@ function checkUnusedModules({
           ? {
               changes: [exported.makePrivate],
               requiresReview: true,
+              ...(exported.runtime && { requiresExplicitSelection: true }),
               note: exported.forwardsImportedType
                 ? 'Removes the re-export and the type-only import that only it used. Check external TypeScript consumers before removing it.'
                 : 'This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export.',

@@ -1,5 +1,6 @@
 import { validRoleNames } from './aria-tables.js';
-import { attributeNamed, staticAttributeText } from './markup.js';
+import { styleMayHide } from './document-reference-rules.js';
+import { attributeNamed, keyboardHandlerNames, staticAttributeText } from './markup.js';
 import type { MarkupElement } from './markup.js';
 import { finding, hasAttribute, isPossiblyHidden, isStaticValue } from './rule-utilities.js';
 import type { ElementRule } from './rules.js';
@@ -111,4 +112,115 @@ const roleMissingChecked: ElementRule = (element, { document, ancestors }) => {
   ];
 };
 
-export { placeholderLinkAction, roleMissingChecked };
+// Elements with no built-in keyboard behaviour; a click handler on one needs a role and a key handler.
+const nonInteractiveTags: ReadonlySet<string> = new Set([
+  'div',
+  'span',
+  'p',
+  'li',
+  'ul',
+  'ol',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'main',
+  'nav',
+  'aside',
+  'td',
+  'tr',
+  'img',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+]);
+
+function hasNonnegativeTabindex(text: string): boolean {
+  return /^[\t\n\f\r ]*(?:\+?\d+|-0+)[\t\n\f\r ]*$/.test(text);
+}
+
+function disabledByFieldset(ancestors: readonly MarkupElement[]): boolean {
+  return ancestors.some((ancestor, index) => {
+    if (ancestor.tagName !== 'fieldset' || !hasAttribute(ancestor, 'disabled')) return false;
+    // Only descendants of the fieldset's first direct legend are exempt.
+    const branch = ancestors[index + 1];
+    return branch?.tagName !== 'legend' || ancestor.children.find((child) => child.tagName === 'legend') !== branch;
+  });
+}
+
+function canDelegateActivation(child: MarkupElement | undefined, ancestors: readonly MarkupElement[]): boolean {
+  if (
+    !child ||
+    isPossiblyHidden(child) ||
+    styleMayHide(child) ||
+    hasAttribute(child, 'inert') ||
+    hasAttribute(child, 'disabled') ||
+    (hasAttribute(child, 'aria-disabled') && !isStaticValue(child, 'aria-disabled', 'false')) ||
+    disabledByFieldset(ancestors)
+  )
+    return false;
+  const tabindex = attributeNamed(child, 'tabindex');
+  return !tabindex || (tabindex.value.kind === 'static' && hasNonnegativeTabindex(tabindex.value.text));
+}
+
+const clickableNonInteractive: ElementRule = (element, { document, ancestors }) => {
+  if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
+  if (!element.attributes.some(({ name, nonActivating }) => name === 'onclick' && !nonActivating)) return [];
+  if (isPossiblyHidden(element)) return [];
+  const role = attributeNamed(element, 'role');
+  const hasKeyHandler = element.attributes.some(({ name }) => keyboardHandlerNames.has(name));
+  if (role) {
+    if (!isStaticValue(element, 'role', 'button')) return [];
+    if (
+      ancestors.some((ancestor) => !ancestor.isIntrinsic || ancestor.hasSpreadAttributes || isPossiblyHidden(ancestor))
+    )
+      return [];
+    const focus = attributeNamed(element, 'tabindex');
+    if (focus?.value.kind === 'dynamic' || hasAttribute(element, 'contenteditable')) return [];
+    const hasTabStop = focus?.value.kind === 'static' && hasNonnegativeTabindex(focus.value.text);
+    // A negative tabindex may be intentional for a roving focus pattern.
+    if (!hasTabStop && focus?.value.kind === 'static' && /^-\d+$/.test(focus.value.text.trim())) return [];
+    if (hasTabStop && hasKeyHandler) return [];
+    const missing = [!hasTabStop && 'a Tab stop', !hasKeyHandler && 'a keyboard activation handler']
+      .filter(Boolean)
+      .join(' and ');
+    return [
+      finding(
+        document,
+        element,
+        'a11y-clickable-non-interactive',
+        `This custom button has a click handler, but its markup does not show ${missing}. Check for delegated handling. Prefer a native button, or support focus and activation with Enter and Space.`,
+      ),
+    ];
+  }
+  if (hasKeyHandler) return [];
+  if (canDelegateActivation(element.repeatedStateChild, ancestors)) {
+    const review = finding(
+      document,
+      element,
+      'a11y-clickable-non-interactive',
+      'Verify that activating the child with a keyboard also clears the wrapper’s visual state.',
+    );
+    review.contextualReason = 'The wrapper and its only child both clear the same state used for styling.';
+    return [review];
+  }
+  return [
+    finding(
+      document,
+      element,
+      'a11y-clickable-non-interactive',
+      `A click handler on <${element.tagName}> cannot be reached or activated with a keyboard or announced by a screen reader. Use a <button>, or add a role, tabIndex and a key handler.`,
+    ),
+  ];
+};
+
+export {
+  clickableNonInteractive,
+  hasNonnegativeTabindex,
+  nonInteractiveTags,
+  placeholderLinkAction,
+  roleMissingChecked,
+};

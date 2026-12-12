@@ -14,6 +14,8 @@ A class has more than 30 methods, accessors, constructors or function-valued fie
 
 ## How to review or fix
 
+Each method or constructor implementation counts once, even if it has several overload signatures. Abstract members and signatures without a body do not count. A getter and setter with separate bodies count as two implementations.
+
 Override with `limits.largeClassMembers`.
 
 ## Configuration

@@ -83,6 +83,7 @@ function uploadLimitFix(site: SiteFixInput): FixResult | undefined {
   return {
     edits: [edit, declaration],
     requiresReview: true,
+    requiresExplicitSelection: true,
     // Every upload site in a file adds the same declaration, so it has to stay a separate,
     // shareable hunk.
     separateEdits: true,

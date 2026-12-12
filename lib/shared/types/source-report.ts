@@ -17,6 +17,8 @@ export interface SourceReportResult extends ScanResult {
 /** The command-line values that decide the fix command a report prints. */
 export interface FixCommandValues {
   readOnly?: boolean;
+  staged?: boolean;
+  'changed-since'?: string;
   workspace: readonly string[];
   policy?: string;
   'loadwise-config'?: string;

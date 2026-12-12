@@ -55,7 +55,11 @@ function inlineWinner(previous: VisibilityDeclaration | undefined, next: Visibil
   return previous?.important && !next.important ? previous : next;
 }
 
-function hasHiddenInlineStyle(element: MarkupElement, requiresPriority: boolean): boolean {
+function hasHiddenInlineStyle(
+  element: MarkupElement,
+  requiresPriority: boolean,
+  target: 'self' | 'descendants' = 'self',
+): boolean {
   const style = staticAttributeText(element, 'style');
   // Compound CSS values can contain semicolons. Only interpret simple literal declarations.
   if (!style || /[^\t\n\f\r a-z0-9_%#:;.,!-]/i.test(style)) return false;
@@ -85,7 +89,9 @@ function hasHiddenInlineStyle(element: MarkupElement, requiresPriority: boolean)
       visibility = inlineWinner(visibility, { hidden: value === 'hidden' || value === 'collapse', important });
     }
   }
-  return [display, visibility].some((winner) => winner?.hidden && (!requiresPriority || winner.important));
+  // A descendant can override inherited visibility, but cannot undo an ancestor's display:none.
+  const winners = target === 'descendants' ? [display] : [display, visibility];
+  return winners.some((winner) => winner?.hidden && (!requiresPriority || winner.important));
 }
 
 function isPresentationalRole(element: MarkupElement): boolean {
