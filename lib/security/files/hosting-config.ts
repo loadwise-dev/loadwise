@@ -58,13 +58,11 @@ function checkVercel(text: string): FileFinding[] {
 }
 
 function tomlString(raw: string): string {
-  const lastQuote = Math.max(raw.lastIndexOf('"'), raw.lastIndexOf("'"));
-  const comment = raw.slice(lastQuote + 1).search(/\s#/);
-  const value = (comment < 0 ? raw : raw.slice(0, lastQuote + 1 + comment)).trim();
-  if (value.startsWith("'")) return value.slice(1, value.lastIndexOf("'") > 0 ? value.lastIndexOf("'") : undefined);
-  if (!value.startsWith('"')) return value;
-  const end = value.lastIndexOf('"');
-  return value.slice(1, end > 0 ? end : undefined).replaceAll(/\\(.)/g, '$1');
+  if (raw.startsWith("'")) return raw.slice(1).split("'", 1)[0];
+  if (!raw.startsWith('"')) return raw.split('#', 1)[0].trimEnd();
+  // Stop at the first unescaped closing quote, regardless of any quotes in a trailing comment.
+  const value = /^"((?:[^"\\]|\\.)*)/.exec(raw)?.[1] ?? '';
+  return value.replaceAll(/\\(.)/g, '$1');
 }
 
 interface TomlTable {
