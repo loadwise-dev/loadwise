@@ -226,7 +226,6 @@ Edits marked `requiresExplicitSelection` need a named `--id` or an individual `y
 - Sharing a private helper between sibling TypeScript modules changes the files included in the build.
 - Narrowing a whole-table Drizzle update can affect locking, triggers and affected-row counts.
 - An upload size limit can reject valid requests. Compare the default 10 MiB or configured `maxBytes` with your gateway and Multer limits.
-- Mongoose `.lean()` skips document defaults, getters and virtuals. Loadwise only suggests a generated rewrite for a directly mapped `find()` result where it can also remove the per-document conversion.
 
 For private TypeScript applications that control their consumers, `npx loadwise fix --all --recipe verified-private-types` also makes locally used type declarations private after checking the edits with the bundled TypeScript compiler. Omit it when other repositories import your types.
 
