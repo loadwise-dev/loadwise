@@ -1,5 +1,5 @@
 import { ts } from '../engine/compiler.js';
-import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, identifiersByName, memberAccess, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { walkSkippingFunctions } from './frontend-helpers.js';
 import { isTimerGlobal } from './lifecycle-frameworks.js';
 import type { Expression, Node, ReturnStatement, Statement } from 'typescript';
@@ -35,11 +35,15 @@ export function sameValue(
     const symbol = checker.getSymbolAtLocation(left);
     return !!symbol && symbol === checker.getSymbolAtLocation(right);
   }
+  const leftMember = memberAccess(left);
+  const rightMember = memberAccess(right);
+  if (leftMember && rightMember)
+    return leftMember.name === rightMember.name && sameValue(leftMember.receiver, rightMember.receiver, checker);
   return (
-    ts.isPropertyAccessExpression(left) &&
-    ts.isPropertyAccessExpression(right) &&
-    left.name.text === right.name.text &&
-    sameValue(left.expression, right.expression, checker)
+    ts.isElementAccessExpression(left) &&
+    ts.isElementAccessExpression(right) &&
+    sameValue(left.expression, right.expression, checker) &&
+    sameValue(left.argumentExpression, right.argumentExpression, checker)
   );
 }
 
@@ -51,6 +55,17 @@ export function aliasTarget(expression: Expression | undefined, checker: Checker
     seen.add(current);
     const value = constInitializer(current, checker);
     if (!value || !ts.isIdentifier(value)) break;
+    // A const alias snapshots a value. A later write changes only the original binding.
+    const references = identifiersByName(value.getSourceFile()).get(value.text);
+    if (
+      references?.some(
+        (reference) =>
+          reference.pos > value.pos &&
+          ts.isAssignmentTarget(reference) &&
+          symbolOf(reference, checker) === symbolOf(value, checker),
+      )
+    )
+      break;
     current = value;
   }
   return current;

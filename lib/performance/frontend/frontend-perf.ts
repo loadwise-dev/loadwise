@@ -27,7 +27,7 @@ import { angularTeardown, subscriptionField } from './angular-teardown.js';
 import { inZonelessAngularApp } from './angular-bootstrap.js';
 import { isTestSource } from '../analysis/review-context.js';
 import { initializerOf, propertyName } from '../schema/ts-helpers.js';
-import { isUnshadowedGlobal, outermostExpression } from '../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, memberAccess, outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import {
   checkComponentInComponent,
   checkNgForTrackBy,
@@ -37,7 +37,13 @@ import {
 import { checkTemplateMethodCalls } from './angular-template-calls.js';
 import { checkForTrackIndex } from './angular-for-track.js';
 import { checkJsxElement } from './jsx-element-perf.js';
-import { effectiveOptions, optionsHookBody, teardownBodies, teardownMayRelease } from './vue-options-hooks.js';
+import {
+  effectiveOptions,
+  optionsHookBody,
+  teardownBodies,
+  teardownMayRelease,
+  walkVueExecution,
+} from './vue-options-hooks.js';
 import { checkNavigationWithoutLink } from './seo/navigation-without-link.js';
 import { returnedExpressions, unmanagedSubscription } from './rxjs-subscriptions.js';
 import { SUBSCRIBE_MAY_COMPLETE_REASON, leakOfNode, type Leak } from './lifecycle-leaks.js';
@@ -426,7 +432,7 @@ function enclosingScope(node: Node) {
 
 function scopeUnmountBodies(scope: Node, checker: CheckerAdapter): (Node | 'unknown')[] {
   const bodies: (Node | 'unknown')[] = [];
-  walkSkippingFunctions(scope, (node: Node) => {
+  walkVueExecution(scope, checker, (node: Node) => {
     if (!ts.isCallExpression(node)) return;
     const name = importedName(node.expression, checker, VUE_MODULES);
     if (name !== 'onUnmounted' && name !== 'onBeforeUnmount' && name !== 'onScopeDispose') return;
@@ -447,6 +453,13 @@ function vueTarget(node: Node): Expression | undefined {
 // Only straight-line assignments prove that a later interval overwrites an earlier one.
 function assignmentBlock(node: Node) {
   const owner = outermostExpression(node).parent;
+  if (
+    ts.isVariableDeclaration(owner) &&
+    ts.isVariableDeclarationList(owner.parent) &&
+    ts.isVariableStatement(owner.parent.parent) &&
+    ts.isBlock(owner.parent.parent.parent)
+  )
+    return owner.parent.parent.parent;
   if (ts.isBinaryExpression(owner) && ts.isExpressionStatement(owner.parent) && ts.isBlock(owner.parent.parent))
     return owner.parent.parent;
 }
@@ -456,31 +469,39 @@ function matchingVueRelease(node: Node, release: string, call: CallExpression, c
   const timer = release === 'clearInterval';
   const callee = ts.skipOuterExpressions(call.expression);
   if (timer && (!isTimerGlobal(callee, checker) || !call.arguments.length)) return false;
-  const target = vueTarget(node);
-  // A helper or collection can retain the handle, but a discarded handle cannot be recovered.
-  if (!target) return !ts.isExpressionStatement(outermostExpression(node).parent);
-  const receiver = timer ? call.arguments[0] : ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
-  if (!receiver || ts.isElementAccessExpression(receiver) || ts.isElementAccessExpression(target)) return true;
-  return sameValue(target, aliasTarget(receiver, checker), checker);
+  const receiver = aliasTarget(timer ? call.arguments[0] : memberAccess(callee)?.receiver, checker);
+  if (!receiver) return false;
+  const acquisition = outermostExpression(node);
+  const owner = acquisition.parent;
+  if (ts.isArrayLiteralExpression(owner)) {
+    const slot = memberAccess(receiver);
+    return (
+      !!slot &&
+      sameValue(vueTarget(owner), slot.receiver, checker) &&
+      slot.name === String(owner.elements.findIndex((item) => item === acquisition))
+    );
+  }
+  return sameValue(vueTarget(node), receiver, checker);
 }
 
 function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns: () => (Node | 'unknown')[]) {
-  const acquired: { node: Node; leak: Leak }[] = [];
+  // Invoked helpers can be declared after their call sites, so compare traversal order.
+  const acquired: { node: Node; leak: Leak; firstCall: number }[] = [];
   const calls: CallExpression[] = [];
-  walkSkippingFunctions(callback, (node: Node) => {
+  walkVueExecution(callback, checker, (node: Node) => {
     const leak = leakOfNode(node, checker);
-    if (leak) acquired.push({ node, leak });
+    if (leak) acquired.push({ node, leak, firstCall: calls.length });
     if (ts.isCallExpression(node)) calls.push(node);
   });
   if (!acquired.length) return;
   const teardowns = getTeardowns();
-  return acquired.find(({ node, leak }) => {
+  return acquired.find(({ node, leak, firstCall }, index) => {
     const block = leak.release === 'clearInterval' && assignmentBlock(node);
     const overwritten =
       block &&
       acquired.find(
-        (next) =>
-          next.node.pos > node.pos &&
+        (next, nextIndex) =>
+          nextIndex > index &&
           next.leak.release === leak.release &&
           assignmentBlock(next.node) === block &&
           sameValue(vueTarget(node), vueTarget(next.node), checker),
@@ -488,15 +509,15 @@ function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns:
     const matches = (call: CallExpression) => matchingVueRelease(node, leak.release, call, checker);
     if (
       calls.some(
-        (call) =>
-          call.pos > node.pos &&
-          (!overwritten || call.pos < overwritten.node.pos) &&
+        (call, callIndex) =>
+          callIndex >= firstCall &&
+          (!overwritten || callIndex < overwritten.firstCall) &&
           calleeName(call) === leak.release &&
           matches(call),
       )
     )
       return false;
-    return !!overwritten || !teardowns.some((body) => teardownMayRelease(body, leak.release, matches));
+    return !!overwritten || !teardowns.some((body) => teardownMayRelease(body, checker, leak.release, matches));
   });
 }
 

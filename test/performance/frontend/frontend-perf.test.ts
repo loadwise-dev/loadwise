@@ -851,6 +851,78 @@ test('Vue ignores unregistered cleanup and distinguishes socket receivers', () =
   assert.deepEqual(check('onUnmounted(() => second.close());'), []);
 });
 
+test('Vue follows invoked setup, mount and teardown helpers, skipping unreachable releases', () => {
+  const check = (mounted: string, cleanup: string) =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+      export function setup() {
+        let timer: number;
+        function start() { timer = setInterval(() => {}, 1000); }
+        onMounted(() => { ${mounted} });
+        ${cleanup}
+      }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  const stop = 'onUnmounted(() => clearInterval(timer));';
+  assert.equal(check('start();', '').length, 1);
+  assert.equal(check('clearInterval(timer); start();', '').length, 1);
+  assert.deepEqual(check('start(); clearInterval(timer);', ''), []);
+  assert.equal(check('(() => start())();', '').length, 1);
+  assert.deepEqual(check('start();', `function register() { ${stop} } register();`), []);
+  assert.deepEqual(check('start();', `(() => { ${stop} })();`), []);
+  assert.deepEqual(check('start();', 'onUnmounted(() => { const stop = () => clearInterval(timer); stop(); });'), []);
+  for (const exit of ['return;', 'throw 1;']) {
+    assert.equal(
+      check('timer = setInterval(() => {}, 1000);', `onUnmounted(() => { ${exit} clearInterval(timer); });`).length,
+      1,
+    );
+  }
+  assert.equal(
+    check('start();', 'onUnmounted(() => { function stop() { return; clearInterval(timer); } stop(); });').length,
+    1,
+  );
+  assert.equal(
+    check('timer = setInterval(() => {}, 1); timer = setInterval(() => {}, 2); clearInterval(timer);', stop).length,
+    1,
+  );
+  assert.equal(
+    check('let handle = setInterval(() => {}, 1); handle = setInterval(() => {}, 2); clearInterval(handle);', '')
+      .length,
+    1,
+  );
+});
+
+test('Vue checks indexed handles and preserves the callback captured by a const alias', () => {
+  const check = (mounted: string, cleanup: string) =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+      export function setup() {
+        let sockets: WebSocket[] = [], timers: number[] = [], first: WebSocket;
+        let listener = () => {};
+        const original = listener;
+        onMounted(() => { ${mounted} });
+        onUnmounted(() => { ${cleanup} });
+      }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  const indexed = 'sockets[0] = new WebSocket("a");';
+  const close = 'sockets[0].close();';
+  assert.equal(check(indexed, 'sockets[1].close();').length, 1);
+  assert.deepEqual(check(indexed, close), []);
+  assert.equal(check('timers[0] = setInterval(() => {}, 1);', 'clearInterval(timers[1]);').length, 1);
+  assert.equal(check('first = new WebSocket("a");', 'close();').length, 1);
+  const array = 'sockets = [new WebSocket("a"), new WebSocket("b")];';
+  assert.equal(check(array, close).length, 1);
+  assert.deepEqual(check(array, close + 'sockets[1].close();'), []);
+  const listen = 'window.addEventListener("click", original);';
+  const remove = 'window.removeEventListener("click", listener);';
+  assert.deepEqual(check(listen, remove), []);
+  assert.equal(check(listen + 'listener = () => {};', remove).length, 1);
+  assert.deepEqual(check(listen + 'listener = () => {};', 'window.removeEventListener("click", original);'), []);
+});
+
 test('Vue Options teardown must match individual timer fields and listener callbacks', () => {
   const check = (mounted: string, cleanup: string) =>
     only(

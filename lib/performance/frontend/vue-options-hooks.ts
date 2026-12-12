@@ -3,7 +3,8 @@
 import { ts } from '../engine/compiler.js';
 import { constInitializer, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { propertyName } from '../schema/ts-helpers.js';
-import { calleeName, walkAll, walkSkippingFunctions } from './frontend-helpers.js';
+import { calleeName, walkAll } from './frontend-helpers.js';
+import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import type {
   CallExpression,
   Identifier,
@@ -97,16 +98,64 @@ function teardownBody(property: ObjectLiteralElementLike, checker: CheckerAdapte
 
 const VUE_RELEASE_METHODS = new Set(['clearInterval', 'removeEventListener', 'close', 'disconnect', 'unsubscribe']);
 
+// A directly called local closure shares the hook's bindings. Parameterized helpers need
+// argument substitution, so leave those calls opaque.
+function invokedBody(call: CallExpression, checker: CheckerAdapter) {
+  const callee = ts.skipOuterExpressions(call.expression);
+  const target = ts.isIdentifier(callee)
+    ? (constInitializer(callee, checker) ?? symbolOf(callee, checker)?.valueDeclaration)
+    : callee;
+  if (!target || !(ts.isFunctionDeclaration(target) || ts.isArrowFunction(target) || ts.isFunctionExpression(target)))
+    return;
+  if (
+    target.parameters.length ||
+    target.asteriskToken ||
+    isAsyncFunction(target) ||
+    target.getSourceFile() !== call.getSourceFile()
+  )
+    return;
+  return target.body;
+}
+
+export function walkVueExecution(root: Node, checker: CheckerAdapter, visit: (node: Node) => void): void {
+  const expanded = new Set<Node>([root]);
+  function walk(node: Node): void {
+    if (node !== root && ts.isFunctionLike(node)) return;
+    if (ts.isBlock(node) || ts.isSourceFile(node)) {
+      for (const statement of node.statements) {
+        walk(statement);
+        if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) break;
+      }
+      return;
+    }
+    if (ts.isCallExpression(node)) {
+      const body = invokedBody(node, checker);
+      if (body) {
+        for (const argument of node.arguments) walk(argument);
+        if (!expanded.has(body)) {
+          expanded.add(body);
+          walk(body);
+        }
+        return;
+      }
+    }
+    visit(node);
+    ts.forEachChild(node, walk);
+  }
+  walk(root);
+}
+
 // A teardown may release the resource when it calls that release or any helper whose effect is not known
 // (`this.stopPolling()`); one that only releases other kinds of resource, or calls nothing, leaves it running.
 function teardownMayRelease(
   teardown: Node | 'unknown',
+  checker: CheckerAdapter,
   release: string,
   matches: (call: CallExpression) => boolean,
 ): boolean {
   if (teardown === 'unknown') return true;
   let mayRelease = false;
-  walkSkippingFunctions(teardown, (node: Node) => {
+  walkVueExecution(teardown, checker, (node: Node) => {
     if (!ts.isCallExpression(node)) return;
     const name = calleeName(node);
     mayRelease ||= name === release ? matches(node) : name === undefined || !VUE_RELEASE_METHODS.has(name);
