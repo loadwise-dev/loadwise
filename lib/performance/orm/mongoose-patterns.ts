@@ -243,7 +243,7 @@ function checkHydrateForToObject(call: CallExpression, context: PerformanceRuleC
   context.report(
     call,
     HYDRATE_RULE,
-    'This Mongoose query hydrates full Document instances only to convert them to plain objects with `.toObject()` / `.toJSON()`. If callers can use lean results, add `.lean()` and remove the document conversions together.',
+    'This query hydrates Mongoose documents only to convert them to plain objects. Before using `.lean()`, verify that the output preserves field redactions and other schema or plugin transformations.',
   );
 }
 

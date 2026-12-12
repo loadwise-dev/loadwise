@@ -2,4 +2,4 @@
 section: Fixed
 ---
 
-Offer a review-only Mongoose lean edit for immediate document conversions and remove the conversion in the same edit.
+Keep Mongoose document conversion findings manual because switching to `.lean()` can bypass field redactions and other schema or plugin transformations.

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { detectFramework } from '../migrations/extract-code.js';
 import { readConfigStrings } from '../migrations/discover.js';
-import { requireReview, ts, calleeCall, hasCommentBetween } from './helpers.js';
+import { requireReview } from './helpers.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 import type { FileTarget, Finding, FixResult, SiteFixInput } from '../../shared/types.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
@@ -556,59 +556,10 @@ const reviewedMigration = requireReview(
   newMigration,
 );
 
-// A lean result no longer has Document methods. Only rewrite an immediate conversion that
-// we can remove completely. Stored documents and nullable reads need caller-specific edits.
-function mongooseLeanFix({ node, sourceFile }: SiteFixInput): FixResult | undefined {
-  if (!node || !sourceFile) return;
-  const call = calleeCall(node);
-  if (!call || !ts.isPropertyAccessExpression(call.expression) || call.expression.name.text !== 'find') return;
-  const awaited = call.parent;
-  if (!ts.isAwaitExpression(awaited) || !ts.isParenthesizedExpression(awaited.parent)) return;
-  const result = awaited.parent;
-  const access = result.parent;
-  if (!ts.isPropertyAccessExpression(access) || access.name.text !== 'map' || access.questionDotToken) return;
-  const map = access.parent;
-  if (!ts.isCallExpression(map) || map.arguments.length !== 1 || map.questionDotToken) return;
-  const callback = map.arguments[0];
-  if (!ts.isArrowFunction(callback) || callback.modifiers?.length || callback.parameters.length !== 1) return;
-  const [parameter] = callback.parameters;
-  if (!ts.isIdentifier(parameter.name) || parameter.initializer || parameter.dotDotDotToken) return;
-  const conversion = callback.body;
-  if (
-    !ts.isCallExpression(conversion) ||
-    conversion.arguments.length ||
-    !ts.isPropertyAccessExpression(conversion.expression)
-  )
-    return;
-  const method = conversion.expression;
-  if (
-    !ts.isIdentifier(method.expression) ||
-    method.expression.text !== parameter.name.text ||
-    !['toObject', 'toJSON'].includes(method.name.text) ||
-    hasCommentBetween(sourceFile.text, result.end, map.end)
-  )
-    return;
-  return {
-    edits: [
-      { start: call.end, end: call.end, text: '.lean()' },
-      { start: result.end, end: map.end, text: '' },
-    ],
-    requiresExplicitSelection: true,
-    note: 'Requests plain objects and removes the map that converted hydrated documents.',
-  };
-}
-
-// A lean result skips schema defaults, getters and virtuals, so a field the caller reads can disappear.
-const reviewedLeanFix = requireReview(
-  'A lean result skips schema defaults, getters and virtuals; check that callers do not read them.',
-  mongooseLeanFix,
-);
-
 export default {
   'db-unindexed-foreign-key': reviewedMigration,
   'db-missing-index': reviewedMigration,
   'db-slow-query-plan': reviewedMigration,
   'db-unused-index': reviewedMigration,
   'db-duplicate-index': reviewedMigration,
-  'mongoose-hydrate-for-to-object': reviewedLeanFix,
 };
