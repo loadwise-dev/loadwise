@@ -4,7 +4,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { runNpm } from '../../scripts/pack-smoke.js';
 import { tempProject } from './temp-project.js';
+
+test('npm ships only live bindings and their documentation after an interrupted refresh', (context) => {
+  const vendor = 'lib/performance/vendor';
+  const root = tempProject(context, {
+    'package.json': fs.readFileSync(packagePath('package.json'), 'utf8'),
+    [`${vendor}/README.md`]: 'bindings',
+    [`${vendor}/typescript/sync.js`]: 'live',
+    [`${vendor}/typescript-stage-abc123/sync.js`]: 'partial',
+    [`${vendor}/typescript-stage-abc123-previous/sync.js`]: 'old',
+  });
+  const pack = runNpm(['pack', '--dry-run', '--json', '--ignore-scripts'], root);
+  assert.equal(pack.status, 0, pack.stderr);
+  const [{ files }]: { files: { path: string }[] }[] = JSON.parse(pack.stdout);
+  const shipped = files.map((file) => file.path).filter((name) => name.startsWith(vendor + '/'));
+  assert.deepEqual(shipped.sort(), [`${vendor}/README.md`, `${vendor}/typescript/sync.js`]);
+});
 
 function vendorFixture(context: test.TestContext, secondaryVersion: string) {
   const sourceVersion = '7.2.0-beta';
