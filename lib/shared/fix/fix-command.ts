@@ -14,7 +14,9 @@ function changedFixCommand(command: string, project: string | undefined, values:
     directory = path.dirname(project);
     // A directory scan can include workspace packages excluded by the explicit root config.
     if (hasWorkspaceDeclaration(directory)) return;
-    if (path.basename(project) === 'jsconfig.json' && fs.existsSync(path.join(directory, 'tsconfig.json'))) return;
+    // A directory scan can also include a companion config that an explicit file scan skips.
+    const companion = path.basename(project) === 'jsconfig.json' ? 'tsconfig.json' : 'jsconfig.json';
+    if (fs.existsSync(path.join(directory, companion))) return;
   }
   const args = ['npx', 'loadwise', 'fix', '--only', command];
   if (directory && directory !== '.') args.push(path.isAbsolute(directory) ? directory : './' + directory);

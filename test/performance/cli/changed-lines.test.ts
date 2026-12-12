@@ -59,6 +59,15 @@ test('a changed-line fix command cannot turn an explicit root config into a work
   assert.match(fixAllCommand('perf', root, [], values) ?? '', /--staged$/);
 });
 
+test('a changed-line fix command cannot widen an explicit config to include its companion', (context) => {
+  const root = tempDirectory(context, 'loadwise-changed-companion-');
+  const configs = ['tsconfig.json', 'jsconfig.json'].map((name) => path.join(root, name));
+  for (const config of configs) fs.writeFileSync(config, '{}');
+  const values = { 'changed-since': 'HEAD', workspace: [], engine: 'js' };
+  for (const config of configs) assert.equal(fixAllCommand('perf', config, [], values), undefined);
+  assert.match(fixAllCommand('perf', root, [], values) ?? '', /--changed-since HEAD$/);
+});
+
 test('--staged exits before loading TypeScript when nothing is staged', (context) => {
   const { run } = gitRepository(context);
   const result = run('--staged', '--json');

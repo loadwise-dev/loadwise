@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
 import { applyFix } from './apply-fix.js';
+import { combineApprovedExports } from '../unused/module-usage-named-exports.js';
 import type { WrittenByFile } from './apply-fix.js';
 import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
 import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
@@ -294,7 +295,12 @@ async function applyFixes(
   let applyRest = all;
   const tally: FixTally = { applied: 0, alreadyApplied: [], failed: [] };
   const guard = scope && fixScopeGuard(scope);
-  const approved: Finding[] = [];
+  const approved: FixableFinding[] = [];
+  function applyApproved(finding: FixableFinding) {
+    const capture = captureFor(tracker, root, history);
+    const result = applyFinding(finding, finding.fix, { root, files, tracker, capture, written });
+    recordOutcome(finding, result, tally, { capture, history });
+  }
   for (const [index, finding] of fixable.entries()) {
     printFix(finding, finding.fix, index + 1, fixable.length);
     const needsReview = needsFixReview(finding.fix);
@@ -308,20 +314,19 @@ async function applyFixes(
       if (decision === 'skip') continue;
       if (decision === 'all') applyRest = true;
     }
-    if (guard) {
-      approved.push(finding);
-      continue;
-    }
-    const capture = captureFor(tracker, root, history);
-    const result = applyFinding(finding, finding.fix, { root, files, tracker, capture, written });
-    recordOutcome(finding, result, tally, { capture, history });
+    if (guard || (finding.ruleId === 'unused-export' && finding.fix.requiresExplicitSelection)) approved.push(finding);
+    else applyApproved(finding);
   }
+  combineApprovedExports(approved);
   if (guard) {
     const batch = applyScoped(approved, { root, guard, reviewReservations: findings, format, history });
     tally.applied = batch.applied.length;
     tally.failed.push(...batch.failed);
     for (const failure of tally.failed) printChosenOutcome(failure.id, failure.reason);
-  } else if (format !== false && tally.applied) tracker.format(root);
+  } else {
+    for (const finding of approved) applyApproved(finding);
+    if (format !== false && tally.applied) tracker.format(root);
+  }
   history?.finish(tally.alreadyApplied, tally.failed, findings);
   const review = all ? findings.filter((finding: Finding) => needsFixReview(finding.fix)).length : 0;
   const manual = findings.length - fixable.length - review;

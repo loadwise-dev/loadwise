@@ -247,6 +247,61 @@ test(
   },
 );
 
+test('a competing fix cannot replace the target between the final check and rename', (context) => {
+  const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
+  const file = path.join(root, 'target.txt');
+  fs.writeFileSync(file, 'original');
+  const rename = fs.renameSync;
+  let competing = false;
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === file && !competing) {
+      competing = true;
+      assert.throws(() => writeFixUpdates([{ file, before: 'original', after: 'competing' }]), /already in progress/);
+    }
+    rename(from, to);
+  });
+  writeFixUpdates([{ file, before: 'original', after: 'first' }]);
+  assert.equal(competing, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'first');
+  assert.deepEqual(fs.readdirSync(root), ['target.txt']);
+});
+
+test('failed rollback preserves complete original copies and reports their locations', (context) => {
+  const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
+  const replaced = path.join(root, 'replaced.txt');
+  const removed = path.join(root, 'removed.txt');
+  fs.writeFileSync(replaced, 'first original');
+  fs.writeFileSync(removed, 'second original');
+  const updates = [
+    { file: replaced, before: 'first original', after: 'replacement' },
+    { file: removed, before: 'second original', after: undefined },
+  ];
+  const failCommit = () => {
+    fs.writeFileSync(removed, 'owner edit');
+    context.mock.method(fs, 'renameSync', () => {
+      throw new Error('rollback failed');
+    });
+    throw new Error('commit failed');
+  };
+  assert.throws(
+    () => writeFixUpdates(updates, failCommit),
+    (error: Error) => {
+      const backups = fs
+        .readdirSync(root)
+        .filter((name) => name.endsWith('.tmp'))
+        .map((name) => path.join(root, name));
+      assert.deepEqual(backups.map((file) => fs.readFileSync(file, 'utf8')).sort(), [
+        'first original',
+        'second original',
+      ]);
+      for (const backup of backups) assert.ok(error.message.includes(backup));
+      return true;
+    },
+  );
+  assert.equal(fs.readFileSync(replaced, 'utf8'), 'replacement');
+  assert.equal(fs.readFileSync(removed, 'utf8'), 'owner edit');
+});
+
 test('maintainability refuses hard-linked targets and continues to the next chosen fix', (context) => {
   const root = folder(context, 'loadwise-file-access-');
   const original = path.join(root, 'original.txt');

@@ -1,7 +1,7 @@
 // The file access `--fix` gives a checker's applyFix. Every path must stay inside a project root, also after
 // resolving links, a byte order mark is kept out of the matched text and written back, and each write replaces the
 // file atomically so a crash or a full disk leaves either the old text or the new text.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { renameWithRetry, temporarySibling, unlinkWithRetry } from '../system/atomic-write.js';
@@ -9,6 +9,8 @@ import { errorCode, errorMessage } from '../system/error-code.js';
 import { isPathInside, isPathInsideOrEqual } from '../system/path-inside.js';
 import { currentText, readBoundedFixText, readFixText } from './read-fix-text.js';
 import { realTarget } from '../system/real-target.js';
+import { fileKey } from '../system/file-key.js';
+import { withReversalLock } from './reversal-lock.js';
 import { CliUsageError } from '../system/sentry.js';
 import type { FileUpdate, ProjectEdit } from '../types/fix-run.js';
 
@@ -130,7 +132,7 @@ function writeStagedFile(temporary: string, text: string, creationMode: number, 
   }
 }
 
-type StagedUpdate = ProjectEdit & { temporary: string };
+type StagedUpdate = ProjectEdit & { temporary: string; keepBackup?: boolean };
 
 // A hard link makes the complete staged file appear at once and never replaces an existing one. The exclusive copy
 // used where links are unavailable does not replace one either. Returns whether the file was linked.
@@ -155,20 +157,30 @@ function assertSingleLinkTarget(file: string, expected: string, action: 'remove'
   if (fs.lstatSync(file).nlink !== 1) throw new CliUsageError(`Refusing to ${action} a hard-linked file: ${file}`);
 }
 
+// Hold the same claim across the final content check and replacement in competing Loadwise runs.
+function withTargetClaim(file: string, write: () => void): void {
+  const directory = path.dirname(file);
+  if (realTarget(directory) !== directory) throw new Error('File changed while applying fixes: ' + file);
+  const key = createHash('sha256').update(fileKey(file)).digest('hex');
+  withReversalLock(directory, '.loadwise-' + key, write);
+}
+
 function commitStagedUpdates(staged: readonly StagedUpdate[], written: StagedUpdate[]): void {
   for (const update of staged) {
     const { file, before, after, temporary } = update;
-    let linked = false;
-    if (before === undefined) {
-      assertCurrentTarget(file, before);
-      linked = publishNewFile(temporary, file);
-    } else if (after === undefined) {
-      assertSingleLinkTarget(file, before, 'remove');
-      unlinkWithRetry(file, () => assertSingleLinkTarget(file, before, 'remove'));
-    } else renameWithRetry(temporary, file, () => assertSingleLinkTarget(file, before, 'replace'));
-    written.push(update);
-    // Drop the staged name at once: later fixes refuse a file with two names. A failure here rolls the run back.
-    if (linked) unlinkWithRetry(temporary);
+    withTargetClaim(file, () => {
+      let linked = false;
+      if (before === undefined) {
+        assertCurrentTarget(file, before);
+        linked = publishNewFile(temporary, file);
+      } else if (after === undefined) {
+        assertSingleLinkTarget(file, before, 'remove');
+        unlinkWithRetry(file, () => assertSingleLinkTarget(file, before, 'remove'));
+      } else renameWithRetry(temporary, file, () => assertSingleLinkTarget(file, before, 'replace'));
+      written.push(update);
+      // Drop the staged name at once: later fixes refuse a file with two names. A failure here rolls the run back.
+      if (linked) unlinkWithRetry(temporary);
+    });
   }
 }
 
@@ -197,19 +209,26 @@ function stageUpdates(updates: readonly ProjectEdit[], staged: StagedUpdate[]): 
 
 function restoreWrittenUpdates(written: StagedUpdate[]): string[] {
   const unrestored: string[] = [];
-  for (const { file, before, after, temporary } of written.reverse()) {
+  for (const update of written.reverse()) {
+    const { file, before, after, temporary } = update;
+    // Deletes already staged the original. Replacements need a fresh copy for rollback.
+    let hasBackup = after === undefined;
     const assertStillApplied = (): void => assertCurrentTarget(file, after);
     try {
-      assertStillApplied();
-      if (before === undefined) unlinkWithRetry(file, assertStillApplied);
-      else if (after === undefined) publishNewFile(temporary, file);
-      else {
-        const mode = fs.statSync(file).mode;
-        writeStagedFile(temporary, before, mode, mode);
-        renameWithRetry(temporary, file, assertStillApplied);
-      }
+      withTargetClaim(file, () => {
+        assertStillApplied();
+        if (before === undefined) unlinkWithRetry(file, assertStillApplied);
+        else if (after === undefined) publishNewFile(temporary, file);
+        else {
+          const mode = fs.statSync(file).mode;
+          writeStagedFile(temporary, before, mode, mode);
+          hasBackup = true;
+          renameWithRetry(temporary, file, assertStillApplied);
+        }
+      });
     } catch {
-      unrestored.push(file);
+      update.keepBackup = hasBackup;
+      unrestored.push(hasBackup ? `${file} (original saved at ${temporary})` : file);
     }
   }
   return unrestored;
@@ -241,7 +260,8 @@ function writeFixUpdates(
     if (error instanceof CliUsageError) throw error;
     throw new Error(errorMessage(error));
   } finally {
-    for (const { temporary } of staged) {
+    for (const { temporary, keepBackup } of staged) {
+      if (keepBackup) continue;
       try {
         fs.rmSync(temporary, { force: true });
       } catch (error) {

@@ -126,7 +126,7 @@ test('choosing a subset keeps the remaining name when the trailing comma is on t
   assert.equal(exportLine(directory), 'export { keep');
 });
 
-test('unified prompts keep declined export names even when two fixes share a line', (context) => {
+test('unified prompts combine only individually approved removals from one export list', (context) => {
   const original = 'export { first, second, keep };';
   const directory = project(context, original, 'keep');
   const args = ['fix', '--only', 'maint', '--rule', 'unused-export', '--no-format'];
@@ -136,36 +136,48 @@ test('unified prompts keep declined export names even when two fixes share a lin
   assert.equal(exportLine(directory), original);
   const terminal = path.join(directory, 'tty.cjs');
   fs.writeFileSync(terminal, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
-  const result = spawnSync(process.execPath, ['--require', terminal, cli, ...args, '--interactive'], {
-    cwd: directory,
-    encoding: 'utf8',
-    input: 'y\nn\n',
-    windowsHide: true,
-  });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal(exportLine(directory), 'export { second, keep };');
+  for (const [input, expected] of [
+    ['y\nn\n', 'export { second, keep };'],
+    ['y\ny\n', 'export { keep };'],
+  ]) {
+    const result = spawnSync(process.execPath, ['--require', terminal, cli, ...args, '--interactive'], {
+      cwd: directory,
+      encoding: 'utf8',
+      input,
+      windowsHide: true,
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(exportLine(directory), expected);
+    const helpers = path.join(directory, 'src', 'helpers.mjs');
+    fs.writeFileSync(helpers, fs.readFileSync(helpers, 'utf8').replace(expected, original));
+  }
 });
 
-test('maint --fix keeps an export list name whose prompt was declined', async (context) => {
-  const directory = project(context, 'export { first, second, keep };', 'keep');
-  const simulateTerminal = path.join(directory, 'tty.cjs');
-  fs.writeFileSync(simulateTerminal, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
-  const child = spawn(process.execPath, ['--require', simulateTerminal, cli, 'maint', '.', '--fix', '--no-format'], {
-    cwd: directory,
+for (const [secondAnswer, expected] of [
+  ['n', 'export { second, keep };'],
+  ['y', 'export { keep };'],
+]) {
+  test('maint --fix combines approved export removals with second answer ' + secondAnswer, async (context) => {
+    const directory = project(context, 'export { first, second, keep };', 'keep');
+    const simulateTerminal = path.join(directory, 'tty.cjs');
+    fs.writeFileSync(simulateTerminal, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
+    const child = spawn(process.execPath, ['--require', simulateTerminal, cli, 'maint', '.', '--fix', '--no-format'], {
+      cwd: directory,
+    });
+    context.after(() => child.kill());
+    const answers = ['y', secondAnswer];
+    let output = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      output += chunk;
+      if (!output.includes('uit: ')) return;
+      output = '';
+      child.stdin.write(`${answers.shift() ?? 'q'}\n`);
+    });
+    await new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', resolve);
+    });
+    assert.deepEqual(answers, []);
+    assert.equal(exportLine(directory), expected);
   });
-  context.after(() => child.kill());
-  const answers = ['y', 'n'];
-  let output = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-    output += chunk;
-    if (!output.includes('uit: ')) return;
-    output = '';
-    child.stdin.write(`${answers.shift() ?? 'q'}\n`);
-  });
-  await new Promise((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', resolve);
-  });
-  assert.deepEqual(answers, []);
-  assert.equal(exportLine(directory), 'export { second, keep };');
-});
+}

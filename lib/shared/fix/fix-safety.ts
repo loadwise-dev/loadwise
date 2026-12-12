@@ -97,7 +97,7 @@ function explainPassLimit<Refused extends { reason: string }>(
 function applyFixSafely<Fix, Options extends unknown[], Result extends { error?: unknown }>(
   applyFix: (fix: Fix, files: FixFiles, ...options: Options) => Result,
   fix: Fix,
-  { readFile, writeFile, writeFiles }: FixFiles & { writeFiles(updates: readonly FileUpdate[]): void },
+  { readFile, writeFiles }: Pick<FixFiles, 'readFile'> & { writeFiles(updates: readonly FileUpdate[]): void },
   ...options: Options
 ): Result | { error: string } {
   const originals = new Map<string, string>();
@@ -121,9 +121,9 @@ function applyFixSafely<Fix, Options extends unknown[], Result extends { error?:
     const syntaxError = introducedSyntaxError(file, originals.get(file), text);
     if (syntaxError) return { error: refusalReason(file, syntaxError) };
   }
-  if (pending.length > 1) {
+  if (pending.length) {
     writeFiles(pending.map(([file, after]) => ({ file, before: originals.get(file), after })));
-  } else if (pending.length) writeFile(...pending[0]);
+  }
   return result;
 }
 

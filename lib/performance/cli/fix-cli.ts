@@ -83,23 +83,8 @@ function fileAccessFor(roots: readonly string[]) {
         );
       if (!matches()) return;
       if (!fix.sourceSnapshot) return files;
-      const seen = new Map<string, string>();
       return {
         ...files,
-        readFile(file) {
-          const text = files.readFile(file);
-          seen.set(realTarget(path.resolve(file)), text);
-          return text;
-        },
-        writeFile(file, text) {
-          const filename = realTarget(path.resolve(file));
-          const before = seen.get(filename);
-          if (before === undefined || files.readFile(file) !== before || !matches())
-            throw new Error(staleSourceSnapshot);
-          const originalText = original(file, before, proof);
-          files.writeFile(file, text);
-          if (proof) writes.set(filename, { before: originalText, after: text, proof });
-        },
         writeFiles(updates) {
           files.writeFiles(updates, () => {
             if (!matches()) throw new Error(staleSourceSnapshot);
