@@ -188,7 +188,7 @@ function readArguments(text = ''): PrismaArguments {
   const positional: string[] = [];
   const named: Record<string, string> = {};
   for (const part of splitTopLevel(text)) {
-    const namedMatch = /^(\w+)\s*:\s*([\s\S]*)$/.exec(part);
+    const namedMatch = /^(\w+)\s*:([\s\S]*)$/.exec(part);
     if (namedMatch) named[namedMatch[1]] = namedMatch[2].trim();
     else positional.push(part);
   }
@@ -269,7 +269,7 @@ function readBlocks(source: SchemaSource): SchemaBlock[] {
 }
 
 function readField(entry: LogicalLine): PrismaField | undefined {
-  const match = /^(\w+)\s+(\w+)(\([^)]*\))?(\?|\[\])?\s*(.*)$/.exec(entry.text);
+  const match = /^(\w+)\s+(\w+)(\([^)]*\))?(\?|\[\])?(.*)$/.exec(entry.text);
   if (!match) return;
   return {
     name: match[1],

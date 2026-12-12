@@ -103,7 +103,7 @@ function namedIndex(identifier: string | undefined): NamedIndex {
 const createIndexPattern =
   /CREATE\s+(UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:([`"\w.]+)\s+)?ON\s+(?:ONLY\s+)?([`"\w.]+)\s*(?:USING\s+(\w+)\s*)?\(/gi;
 const alterTablePattern = /ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([`"\w.]+)\s+([^;]*)/gi;
-const addColumnPattern = /^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\s\S]+)$/i;
+const addColumnPattern = /^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(\S[\s\S]*)$/i;
 // An `ADD` that adds a key rather than a column; those are read by the constraint patterns.
 const keyDefinition = /^(?:UNIQUE|PRIMARY|INDEX|KEY|FULLTEXT|SPATIAL|EXCLUDE)\b/i;
 const builderTablePattern =
@@ -434,9 +434,12 @@ function addIndexEvents(text: string): MigrationEvent[] {
     const close = closingParenthesis(text, open);
     if (close < 0) continue;
     const call = text.slice(open + 1, close);
-    const list = /\[([^\]]*)\]/.exec(call.slice(call.indexOf(',') + 1));
-    if (!list) continue;
-    const keys = [...list[1].matchAll(/['"`](\w+)['"`]/g)].map((item) => ({
+    const listStart = call.indexOf('[', call.indexOf(',') + 1);
+    if (listStart < 0) continue;
+    const listEnd = call.indexOf(']', listStart + 1);
+    if (listEnd < 0) continue;
+    const list = call.slice(listStart + 1, listEnd);
+    const keys = [...list.matchAll(/['"`](\w+)['"`]/g)].map((item) => ({
       column: item[1].toLowerCase(),
       spelling: item[1],
     }));
@@ -444,7 +447,7 @@ function addIndexEvents(text: string): MigrationEvent[] {
     const columns = keys.map((key) => key.column);
     // Object fields (`{ name: 'a', order: 'DESC' }`) carry ordering that the quoted-name scan
     // cannot read.
-    const plainKeys = !list[1].includes('{');
+    const plainKeys = !list.includes('{');
     const [, , positionalUnique, positionalName, positionalWhere] = splitTopLevel(call);
     const special =
       /\bwhere\b|\busing\b|\boperator\b|fulltext/i.test(call) ||

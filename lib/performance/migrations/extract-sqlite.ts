@@ -264,10 +264,8 @@ function extractSqlite(sql: string, file: string, mapOffset: OffsetMapper): SqlE
     invalid = false;
     endsStatement = sqliteStatementEnd();
   };
-  for (const match of sql.matchAll(sqliteTokens)) {
-    const [text, trivia, identifier, literal, rawWord, punctuation] = match;
+  for (const { text, offset, trivia, identifier, literal, word: rawWord, punctuation } of sqliteTokens(sql)) {
     if (trivia) continue;
-    const offset = match.index;
     invalid ||= Boolean(punctuation && ('"\'`[]'.includes(punctuation) || sql.startsWith('/*', offset)));
     // Semicolons inside a trigger body do not end the CREATE TRIGGER statement.
     if (endsStatement(text)) {

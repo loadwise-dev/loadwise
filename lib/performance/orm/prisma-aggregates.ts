@@ -62,7 +62,7 @@ function parsePrismaSchema(rawContent: string): PrismaSchemaInfo {
 }
 
 // Commas inside `field(length: 10, sort: Desc)` arguments do not separate fields.
-function splitTopLevel(list: string): string[] {
+export function splitTopLevel(list: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;

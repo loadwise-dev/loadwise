@@ -36,7 +36,7 @@ const transactionHandle =
 function overlapSafe(finding: Finding): boolean {
   if (
     !/ can run (?:a )?Redis commands? while processing an item \(/.test(finding.message) ||
-    /listed operations may be incomplete|\d+ more(?:\)|, reached through )/.test(finding.message)
+    /listed operations may be incomplete|\d more(?:\)|, reached through )/.test(finding.message)
   )
     return false;
   const related = relatedLocations(finding);

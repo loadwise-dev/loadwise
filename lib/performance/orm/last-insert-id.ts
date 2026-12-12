@@ -29,7 +29,7 @@ interface InsertedIdSite {
   next: Statement | undefined;
 }
 
-const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)\s+(?:as\s+)?([A-Za-z_]\w*)\s*;?\s*$/i;
+const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)\s+(?:as\s+)?([A-Za-z_]\w*)\s*(?:;\s*)?$/i;
 
 function method(call: Node | undefined, name: string): Expression | undefined {
   if (

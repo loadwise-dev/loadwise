@@ -108,9 +108,9 @@ const DERIVED_FROM = /\bfrom\s*$/i;
 const CTE_START = /^\s*with\s+(?:recursive\s+)?/i;
 const CTE_NAME_AS = /^\s*([\w$]+|"[\w$]+"|"")\s*(?:\([^()]*\)\s*)?as\s+(?:not\s+)?(?:materialized\s+)?\(/i;
 const SOLE_CTE_SOURCE =
-  /\bfrom\s+([\w$]+|"[\w$]+")(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
+  /\bfrom\s+([\w$]+|"[\w$]+")(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)/i;
 const SOLE_DERIVED_SOURCE =
-  /\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|;?\s*$)/i;
+  /\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
 const SQL_PINNED_ROW = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
 const SQL_ID_IN_SUBQUERY = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s+in\s*\(/i;

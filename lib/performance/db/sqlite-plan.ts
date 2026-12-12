@@ -7,7 +7,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 const largeTableRows = 1_000;
 const sqliteScanRule = 'db-sqlite-large-scan';
-const unaliasedFilteredTable = /^SELECT\s+[\w.*\s,]+\s+FROM\s+([a-z_]\w*)\s+WHERE\b/i;
+const unaliasedFilteredTable = /^SELECT\s[\w.*\s,]+\sFROM\s+([a-z_]\w*)\s+WHERE\b/i;
 const asciiTableName = /^[a-z_]\w*$/i;
 
 /** The database file could not be opened or its catalog read; a usage error, not a crash. */

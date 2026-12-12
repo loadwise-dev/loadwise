@@ -14,6 +14,7 @@ import {
   lineStart,
 } from './helpers.js';
 import { formatComment } from '../../shared/fix/fix-presentation.js';
+import { withoutPrismaComment } from './prisma-fields.js';
 import type {
   Block,
   CallExpression,
@@ -433,7 +434,7 @@ function prismaIndexFix(context: SiteFixInput): FixResult | undefined {
   const newline = text.indexOf('\n', start);
   const end = newline === -1 ? text.length : newline + 1;
   const line = text.slice(start, end);
-  if (!/^\s*@@index\(/.test(line) || !balanced(line.replace(/\/\/.*$/, ''))) return;
+  if (!/^\s*@@index\(/.test(line) || !balanced(withoutPrismaComment(line))) return;
   return indexLinesFix(context, start, end, prismaIndexNote);
 }
 

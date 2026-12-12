@@ -350,11 +350,18 @@ interface OperationSource {
   operationSegments: string[];
 }
 
-const normalizePathTemplate = (pathName: string): string => pathName.replaceAll(/\{[^}]+\}/g, '{}');
+// Consume an unterminated parameter once and leave its text intact.
+const pathParameter = /\{([^}]+)(?:\}|$)/g;
+
+function normalizePathTemplate(pathName: string): string {
+  return pathName.replaceAll(pathParameter, (token) => (token.endsWith('}') ? '{}' : token));
+}
 
 function pathParamPositions(pathName: string) {
   const positions = new Map<string, number>();
-  for (const match of pathName.matchAll(/\{([^}]+)\}/g)) positions.set(match[1], positions.size);
+  for (const match of pathName.matchAll(pathParameter)) {
+    if (match[0].endsWith('}')) positions.set(match[1], positions.size);
+  }
   return positions;
 }
 

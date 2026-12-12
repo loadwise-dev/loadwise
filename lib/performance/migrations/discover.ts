@@ -174,7 +174,7 @@ function normalizeDialect(name: unknown): MigrationDialect | null {
 
 function prismaProvider(migrationsDirectory: string) {
   const lock = readText(path.join(migrationsDirectory, 'migration_lock.toml'));
-  const provider = lock && /^\s*provider\s*=\s*"([^"]+)"/m.exec(lock);
+  const provider = lock && /^[^\S\r\n\u2028\u2029]*provider\s*=\s*"([^"]+)"/m.exec(lock);
   return provider ? provider[1] : null;
 }
 

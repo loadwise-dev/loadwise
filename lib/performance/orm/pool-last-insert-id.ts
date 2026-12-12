@@ -44,7 +44,7 @@ import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../
 type TrackedLiteral = ObjectLiteralExpression | ArrayLiteralExpression;
 
 const RULE = 'mysql-last-insert-id-on-pool';
-const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)(?:\s+(?:as\s+)?[`'"]?\w+[`'"]?)?\s*;?\s*$/i;
+const idQuery = /^\s*select\s+last_insert_id\s*\(\s*\)(?:\s+(?:as\s+)?[`'"]?\w+[`'"]?)?\s*(?:;\s*)?$/i;
 const insertText = /^\s*insert\s/i;
 const mysql2Queries = new Set(['query', 'execute']);
 const kyselyExecutes = new Set(['execute', 'executeTakeFirst', 'executeTakeFirstOrThrow']);

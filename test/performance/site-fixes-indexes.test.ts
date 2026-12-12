@@ -543,6 +543,16 @@ test('Prisma: free-text fields are left out of a B-tree index but kept in a trig
   assert.equal(requiredFixOf(finding(root, { ...base, suggestion: trigram })).changes[0]?.after, `  ${trigram}\n}`);
 });
 
+test('Prisma: trimming a text field preserves commas in index arguments and ignores commented attributes', (context) => {
+  const schema = prismaSchema
+    .replace('storeId  String', 'storeId  String // @db.Text')
+    .replace('  @@map', '  payload  String? @db.Text\n  @@map');
+  const root = project(context, { 'schema.prisma': schema });
+  const suggestion = '@@index([storeId(length: 10, sort: Desc), payload], map: "orders_idx")';
+  const fix = requiredFixOf(finding(root, { ...prismaOrder, declarationMessage: orderDeclared, suggestion }));
+  assert.equal(fix.changes[0].after, '  @@index([storeId(length: 10, sort: Desc)], map: "orders_idx")\n}');
+});
+
 test('fix notes tell migration-driven projects to generate a migration, per ORM', (context) => {
   const prismaRoot = project(context, { 'schema.prisma': prismaSchema });
   const prisma = requiredFixOf(

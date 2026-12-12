@@ -124,7 +124,7 @@ function usesSqlFilter(declaration: FunctionWithBody, checker: CheckerAdapter): 
         return (
           predicate !== undefined &&
           /\bWHERE\s*$/i.test(precedingSql) &&
-          /^\s*;?\s*$/.test(predicate.literal.text) &&
+          /^;?$/.test(predicate.literal.text.trim()) &&
           checker.getSymbolAtLocation(predicate.expression) === binding
         );
       }
