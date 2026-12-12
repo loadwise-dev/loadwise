@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { packageRoot } from '../package-root.js';
 import { realExistingPrefix } from '../project-root.js';
 import { loadwisePackages } from './scan-cache-loadwise-packages.js';
+import { forwardObservations, observeRepositoryInputs } from './scan-cache-observations.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 
 /** What a cached run hands its child so the child can report sources read from outside the repository. */
@@ -16,6 +17,7 @@ export interface SourceWatch {
   /** Files outside the repository whose contents the cache key already holds, such as tsconfig bases. */
   keyedFiles: readonly string[];
   onOutsideSource(): void;
+  onMessage?(message: unknown): void;
 }
 
 const topLevelVariable = 'LOADWISE_INTERNAL_SCAN_CACHE_TOP_LEVEL';
@@ -94,9 +96,18 @@ function resolvedPath(absolute: string): string | undefined {
   }
 }
 
+let observeInput: ReturnType<typeof observeRepositoryInputs> | undefined;
+
 function isOutsideSource(argument: unknown, roots: () => Roots): boolean {
   const file = pathText(argument);
-  return file !== undefined && sourceExtension.test(file) && isOutside(file, roots);
+  if (file === undefined) return false;
+  if (sourceExtension.test(file)) return isOutside(file, roots);
+  // A missing parent can stop module resolution. Existing markers such as pyvenv.cfg can
+  // exclude a whole subtree, so their removal must invalidate the report too.
+  const absolute = path.resolve(file);
+  const { topLevel } = roots();
+  if (isPathInsideOrEqual(topLevel, absolute)) observeInput?.(topLevel, absolute, true);
+  return false;
 }
 
 // A folder listing, such as a tsconfig `include` walk, finds sources that may not exist yet, so listing any folder
@@ -112,7 +123,14 @@ function isOutside(file: string, roots: () => Roots): boolean {
   const resolved = resolvedPath(absolute);
   if (resolved === undefined) return true;
   const watched = roots();
-  if (isPathInsideOrEqual(watched.topLevel, resolved) || isLoadwiseInstall(resolved, watched)) return false;
+  if (isPathInsideOrEqual(watched.topLevel, resolved)) {
+    observeInput?.(watched.topLevel, resolved);
+    // A Git-ignored link can be repointed to another in-repository module between scans.
+    if (path.relative(absolute, resolved) && isPathInsideOrEqual(watched.topLevel, absolute))
+      observeInput?.(watched.topLevel, absolute);
+    return false;
+  }
+  if (isLoadwiseInstall(resolved, watched)) return false;
   return !keyedInstall(resolved, watched) && !watched.keyedFiles.has(resolved);
 }
 
@@ -152,6 +170,7 @@ let noteRead: ((file: unknown) => void) | undefined;
 
 function watchSourceReads(topLevel: string): void {
   let reported = false;
+  observeInput = observeRepositoryInputs();
   // Resolved once, on the first watched read.
   let roots: Roots | undefined;
   const watchedRoots = () => (roots ??= realRoots(topLevel));
@@ -245,7 +264,12 @@ function sourceWatchSpawn(watch: SourceWatch): { execArgv: string[]; env: Record
 function inheritedSourceWatch(): SourceWatch | undefined {
   const topLevel = process.env[topLevelVariable];
   return topLevel
-    ? { topLevel, keyedFiles: keyedFilesFromEnvironment(), onOutsideSource: reportOutsideSource }
+    ? {
+        topLevel,
+        keyedFiles: keyedFilesFromEnvironment(),
+        onOutsideSource: reportOutsideSource,
+        onMessage: forwardObservations,
+      }
     : undefined;
 }
 

@@ -9,6 +9,8 @@ import type { TestContext } from 'node:test';
 
 import { runChecker, runPillars, selectPillars } from '../../../lib/shared/reporting/pillars.js';
 import { cachedRun, stats } from '../../../lib/shared/analysis/scan-cache.js';
+import { gitFileListing, unmodifiedBlobIds } from '../../../lib/shared/analysis/scan-cache-git.js';
+import { extraInputs } from '../../../lib/shared/analysis/scan-cache-observations.js';
 import { nextPublishedEnvKeys } from '../../../lib/shared/analysis/next-env-config.js';
 import { resetCoverageNotes } from '../../../lib/shared/reporting/coverage-notes.js';
 import { scanProjectFiles } from '../../../lib/security/files/index.js';
@@ -113,6 +115,121 @@ test('an identical rerun replays the stored report byte for byte', async (contex
   assert.deepEqual(delta(before), { hits: 1, misses: 1, bypasses: 0 });
   assert.ok([0, 1].includes(first.code), first.stderr);
   assert.deepEqual(second, first);
+});
+
+test('removing an ignored virtual environment marker restores cached-out sources', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  const marker = path.join(root, 'venv', 'pyvenv.cfg');
+  fs.mkdirSync(path.dirname(marker));
+  fs.writeFileSync(path.join(root, '.gitignore'), 'pyvenv.cfg\n');
+  fs.writeFileSync(marker, '');
+  fs.writeFileSync(path.join(root, 'venv', 'client.ts'), 'export const client = 1;');
+  const scan = () => runChecker(['maint', '.', '--json'], root);
+  const before = counts();
+  const excluded = await scan();
+  assert.doesNotMatch(excluded.stdout, /venv\/client\.ts/);
+  assert.deepEqual(await scan(), excluded);
+  fs.unlinkSync(marker);
+  const included = await scan();
+  assert.match(included.stdout, /venv\/client\.ts/);
+  assert.deepEqual(delta(before), { hits: 1, misses: 2, bypasses: 0 });
+});
+
+test('the mixed Git inventory discards stale blob ids if the index changes during a scan', (context) => {
+  const root = project(context);
+  const name = 'math with spaces.ts';
+  const file = path.join(root, name);
+  const stage = (text: string) => {
+    fs.writeFileSync(file, text);
+    const run = spawnSync('git', ['add', '--', name], { cwd: root, windowsHide: true });
+    assert.equal(run.status, 0, run.stderr.toString());
+  };
+  stage('export const n = 1;');
+  const listing = gitFileListing(root);
+  assert.ok(listing);
+  assert.deepEqual(listing.names, new Set(['math.ts', 'package.json', name]));
+  assert.deepEqual(listing.tracked, new Set([name]));
+  assert.ok(unmodifiedBlobIds(root, listing.indexed).has(name));
+  stage('export const n = 2;');
+  assert.equal(unmodifiedBlobIds(root, listing.indexed).size, 0);
+});
+
+test('missing module probes share parent resolution but check every candidate on every pass', (context) => {
+  const root = project(context, { git: false });
+  const parent = path.join(root, 'generated');
+  fs.mkdirSync(parent);
+  const names = ['generated/client.ts', 'generated/client.js', 'generated/client.d.ts'];
+  const seen = new Map(names.map((name) => [name, 'missing']));
+  const resolves = context.mock.method(fs.realpathSync, 'native');
+  const check = () => extraInputs(root, new Set(), seen);
+  assert.deepEqual(check()?.names, names);
+  assert.equal(resolves.mock.calls.filter((call) => call.arguments[0] === parent).length, 1);
+  fs.writeFileSync(path.join(root, names[2]), 'export function save(): void;');
+  assert.equal(check(), undefined);
+  assert.equal(resolves.mock.calls.filter((call) => call.arguments[0] === parent).length, 2);
+});
+
+test('ignored modules invalidate cached callers on creation, change, deletion and resolution', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'generated/\n');
+  fs.writeFileSync(
+    path.join(root, 'tsconfig.json'),
+    '{"compilerOptions":{"target":"ES2022","types":[]},"files":["app.ts"]}',
+  );
+  fs.writeFileSync(
+    path.join(root, 'app.ts'),
+    "import { persist } from './generated/client.js';\nexport async function save() { persist(); }\n",
+  );
+  const generated = path.join(root, 'generated');
+  const client = path.join(generated, 'client.ts');
+  const asynchronous = "export async function persist() { throw new Error('unavailable'); }\n";
+  const scan = () => runChecker(['rel', '-p', '.', '--json'], root);
+  async function check(expected: boolean) {
+    const before = counts();
+    const updated = await scan();
+    assert.equal(delta(before).hits, 0, updated.stderr);
+    assert.equal(updated.code, expected ? 1 : 0, updated.stdout + updated.stderr);
+    assert.equal(
+      JSON.parse(updated.stdout).findings.some(
+        (finding: { ruleId: string; line: number }) => finding.ruleId === 'floating-promise' && finding.line === 2,
+      ),
+      expected,
+    );
+    assert.deepEqual(await scan(), updated);
+    assert.equal(delta(before).hits, 1, 'unchanged inputs should replay');
+    process.env.LOADWISE_NO_CACHE = '1';
+    try {
+      assert.deepEqual(updated, await scan());
+    } finally {
+      delete process.env.LOADWISE_NO_CACHE;
+    }
+  }
+  await check(false);
+  fs.mkdirSync(generated);
+  fs.writeFileSync(client, asynchronous);
+  await check(true);
+  fs.writeFileSync(client, 'export function persist() {}\n');
+  await check(false);
+  fs.unlinkSync(client);
+  await check(false);
+  fs.writeFileSync(client, asynchronous);
+  await check(true);
+});
+
+test('a missing dependency that appears before a scan finishes prevents storage', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'generated.ts\n');
+  const args = ['rel', '--json'];
+  await cachedRun(args, root, async (_receive, watch) => {
+    watch?.onMessage?.({ kind: 'loadwise:repository-inputs', entries: [['generated.ts', 'missing']] });
+    fs.writeFileSync(path.join(root, 'generated.ts'), 'export const id = 1;');
+    return { code: 0, stdout: 'before creation', stderr: '' };
+  });
+  const second = await cachedRun(args, root, async () => ({ code: 1, stdout: 'after creation', stderr: '' }));
+  assert.equal(second.stdout, 'after creation');
 });
 
 test('editing only a re-exported webhook handler refreshes the cached route finding', async (context) => {

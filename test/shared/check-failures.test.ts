@@ -206,11 +206,7 @@ test('a failed security file scan in the shared pass is kept for the security re
   assert.match(String(inputs.filesError), /ENOENT/);
 });
 
-test('check keeps the finished reports of a shared child whose other checker failed', (context) => {
-  const envelope = {
-    performance: { code: 1, stdout: JSON.stringify({ scannedFiles: 1, findings: [{ id: 'kept' }] }) },
-    security: { code: 2, stdout: '' },
-  };
+function runWithEnvelope(context: TestContext, envelope: unknown, code: number) {
   const mockLauncher = `
     import childProcess from 'node:child_process';
     import { EventEmitter } from 'node:events';
@@ -224,7 +220,7 @@ test('check keeps the finished reports of a shared child whose other checker fai
       setImmediate(() => {
         child.stdout.end(${JSON.stringify(JSON.stringify(envelope))});
         child.stderr.end('The security checker failed: boom\\n');
-        child.emit('close', 2, null);
+        child.emit('close', ${code}, null);
       });
       return child;
     };
@@ -232,7 +228,7 @@ test('check keeps the finished reports of a shared child whose other checker fai
     process.argv.splice(1, 0, ${JSON.stringify(cli)});
     await import(${JSON.stringify(pathToFileURL(cli).href)});
   `;
-  const run = spawnSync(
+  return spawnSync(
     process.execPath,
     ['--input-type=module', '-e', mockLauncher, 'check', '--only', 'perf,sec', '--json'],
     {
@@ -240,6 +236,26 @@ test('check keeps the finished reports of a shared child whose other checker fai
       encoding: 'utf8',
       env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
     },
+  );
+}
+
+test('check treats a malformed shared response as incomplete even with exit 1', (context) => {
+  const run = runWithEnvelope(context, {}, 1);
+  assert.equal(run.status, 2, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout)._coverage, {
+    performance: { status: 'incomplete', exitCode: 2 },
+    security: { status: 'incomplete', exitCode: 2 },
+  });
+});
+
+test('check keeps the finished reports of a shared child whose other checker failed', (context) => {
+  const run = runWithEnvelope(
+    context,
+    {
+      performance: { code: 1, stdout: JSON.stringify({ scannedFiles: 1, findings: [{ id: 'kept' }] }) },
+      security: { code: 2, stdout: '' },
+    },
+    2,
   );
   assert.equal(run.status, 2, run.stderr);
   const report = JSON.parse(run.stdout);

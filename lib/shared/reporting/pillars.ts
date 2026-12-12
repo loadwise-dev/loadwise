@@ -1,8 +1,6 @@
 // The checkers `loadwise check` can run, in report order. Each runs as a child process of the loadwise CLI, so it keeps
-// its own process-wide state and output. A new checker registers by adding one entry here.
-import { spawn } from 'node:child_process';
-import { cliEntryPath } from '../package-root.js';
-import { allowedHeapMegabytes, childHeapFlags, isHeapExhaustion } from '../system/heap-limit.js';
+// its own process-wide state and output.
+import { spawnChecker } from './spawn-checker.js';
 import { conventionalProjects } from '../conventional-projects.js';
 import {
   configlessSources,
@@ -16,9 +14,8 @@ import type { PillarName } from '../types/pillar-name.js';
 import type { ChildRun, PillarDefinition, PillarRunOptions } from '../types/checker-run.js';
 import { cachedRun, withSharedInputFingerprint } from '../analysis/scan-cache.js';
 import { isRecord } from '../system/is-record.js';
-import { automaticFixSignal, collectFixSignals, findingCountSignal, isFindingCount } from './automatic-fix-signal.js';
-import { collectRulePackFingerprint, readRulePackFingerprint } from './rule-pack-fingerprint.js';
-import { isOutsideSourceSignal, sourceWatchSpawn, type SourceWatch } from '../analysis/scan-cache-sources.js';
+import { isFindingCount } from './automatic-fix-signal.js';
+import { checkerDetails, pillarNames, titleList } from './checker-names.js';
 import { rulesByPillar } from '../rule-registry.js';
 import { hasInfrastructureFiles } from '../../security/files/index.js';
 import { hasFrontendSourcesInWorkspaces, mayHavePerfMarkup } from '../../accessibility/frontend-detect.js';
@@ -57,108 +54,13 @@ function isSharedEnvelope(value: unknown, keys: readonly PillarName[]): value is
   return isRecord(value) && keys.every((key) => isChildRun(value[key]));
 }
 
-// "performance and security", or "performance, reliability and security".
-function titleList(names: readonly string[]): string {
-  const titles = names.map((name) => pillars.find((pillar) => pillar.name === name)?.title.toLowerCase() ?? name);
-  return titles.length < 2 ? titles.join('') : `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}`;
-}
-
 const invalidInputCode = 2;
 
-// An unchanged project replays the stored report; see scan-cache.cjs for what invalidates it.
+// An unchanged project replays the stored report; see scan-cache.ts for what invalidates it.
 function runChecker(args: readonly string[], cwd = process.cwd()): Promise<ChildRun> {
   return cachedRun(args, cwd, (receiveFingerprint, sourceWatch) =>
     spawnChecker(args, cwd, receiveFingerprint, sourceWatch),
   );
-}
-
-// Names the checker a child ran, for messages about it.
-function checkerLabel(args: readonly string[]): string {
-  const withIndex = args.indexOf('--with');
-  if (withIndex >= 0) return `${titleList([args[0], ...(args[withIndex + 1] ?? '').split(',')])} checkers`;
-  const pillar = pillars.find(({ name }) => name === args[0]);
-  return `${pillar ? pillar.title.toLowerCase() : args[0]} checker`;
-}
-
-function heapExhaustionMessage(args: readonly string[], heapFlags: readonly string[]): string {
-  return (
-    `The ${checkerLabel(args)} ran out of memory (allowed ${allowedHeapMegabytes(heapFlags)} MB). ` +
-    'Raise the limit with NODE_OPTIONS=--max-old-space-size=<megabytes> and run again.\n'
-  );
-}
-
-function spawnChecker(
-  args: readonly string[],
-  cwd: string,
-  receiveFingerprint?: (fingerprint: string) => void,
-  sourceWatch?: SourceWatch,
-): Promise<ChildRun> {
-  return new Promise<ChildRun>((resolve) => {
-    // The parent owns the review and its scope, including when several checkers run in child
-    // processes.
-    const heapFlags = childHeapFlags();
-    const collect = pillarNames.includes(args[0]) && !args.includes('--json');
-    const watching = sourceWatch && sourceWatchSpawn(sourceWatch);
-    const child = spawn(process.execPath, [...heapFlags, ...(watching?.execArgv ?? []), cliEntryPath, ...args], {
-      cwd,
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe', collect || receiveFingerprint || watching ? 'ipc' : 'ignore'],
-      env: {
-        ...process.env,
-        ...watching?.env,
-        LOADWISE_AGENT: '0',
-        NO_COLOR: '1',
-        FORCE_COLOR: '0',
-        [collectFixSignals]: collect ? '1' : '0',
-        [collectRulePackFingerprint]: receiveFingerprint ? '1' : '0',
-      },
-    });
-    const maxOutputBytes = 64 * 1024 * 1024;
-    let stdout = '';
-    let stderr = '';
-    let overflowed = false;
-    let hasAutomaticFixes = false;
-    let findingCount: number | undefined;
-    child.on('message', (message) => {
-      if (message === automaticFixSignal) hasAutomaticFixes = true;
-      if (isRecord(message) && message.kind === findingCountSignal && isFindingCount(message.count))
-        findingCount = message.count;
-      const fingerprint = readRulePackFingerprint(message);
-      if (fingerprint !== undefined) receiveFingerprint?.(fingerprint);
-      if (isOutsideSourceSignal(message)) sourceWatch?.onOutsideSource();
-    });
-    child.stdout?.setEncoding('utf8').on('data', (text: string) => {
-      if (stdout.length + text.length > maxOutputBytes) {
-        overflowed = true;
-        child.kill('SIGKILL');
-        return;
-      }
-      stdout += text;
-    });
-    child.stderr?.setEncoding('utf8').on('data', (text: string) => {
-      if (stderr.length + text.length <= maxOutputBytes) stderr += text;
-    });
-    child.on('error', (error: Error) =>
-      resolve({ code: invalidInputCode, stdout, stderr: stderr + error.message + '\n' }),
-    );
-    child.on('close', (code, signal) => {
-      if (overflowed) {
-        resolve({ code: invalidInputCode, stdout: '', stderr: 'Checker output exceeded buffer limit.\n' });
-        return;
-      }
-      if (isHeapExhaustion({ code, signal, stderr })) {
-        resolve({ code: invalidInputCode, stdout: '', stderr: heapExhaustionMessage(args, heapFlags) });
-        return;
-      }
-      resolve({
-        code: code ?? invalidInputCode,
-        stdout,
-        stderr,
-        ...(hasAutomaticFixes && { hasAutomaticFixes: true }),
-        ...(findingCount !== undefined && { findingCount }),
-      });
-    });
-  });
 }
 
 // With --changed-since, API contract breaks join the reliability report: the same deploy-safety
@@ -245,8 +147,11 @@ const noFrontendNote = (directory: string): string =>
   `Note: no frontend sources (JSX, HTML, Vue, Svelte or Angular templates) in ${directory}; skipped the accessibility checker.`;
 
 // A project of plain markup has no tsconfig.json; the checker then reads its markup files alone.
-function runAccessibilityChecker(options: PillarRunOptions): Promise<ChildRun | undefined> {
-  if (!hasFrontendSourcesInWorkspaces(options.directory, options.workspaces)) {
+function runAccessibilityChecker(
+  options: PillarRunOptions,
+  applicable = hasFrontendSourcesInWorkspaces(options.directory, options.workspaces),
+): Promise<ChildRun | undefined> {
+  if (!applicable) {
     return Promise.resolve({
       code: 0,
       stdout: '',
@@ -284,17 +189,13 @@ function runFileSecurity(options: PillarRunOptions): Promise<ChildRun | undefine
 // undefined when the pillar does not apply to the directory.
 const pillars: PillarDefinition[] = [
   {
-    name: 'perf',
-    title: 'Performance',
-    jsonKey: 'performance',
+    ...checkerDetails('perf'),
     ruleIds: () => rulesByPillar.performance.knownRules,
     findingRoot: () => process.cwd(),
     run: (options: PillarRunOptions) => runSourceChecker('perf', options),
   },
   {
-    name: 'rel',
-    title: 'Reliability',
-    jsonKey: 'reliability',
+    ...checkerDetails('rel'),
     ruleIds: () => rulesByPillar.reliability.knownRules,
     findingRoot: () => process.cwd(),
     async run(options: PillarRunOptions) {
@@ -303,9 +204,7 @@ const pillars: PillarDefinition[] = [
     },
   },
   {
-    name: 'maint',
-    title: 'Maintainability',
-    jsonKey: 'maintainability',
+    ...checkerDetails('maint'),
     ruleIds: () => rulesByPillar.maintainability.knownRules,
     findingRoot: (directory: string) => directory,
     run: ({ directory, flags, workspaces, relative }) =>
@@ -317,9 +216,7 @@ const pillars: PillarDefinition[] = [
       ]),
   },
   {
-    name: 'sec',
-    title: 'Security',
-    jsonKey: 'security',
+    ...checkerDetails('sec'),
     ruleIds: () => rulesByPillar.security.knownRules,
     findingRoot: () => process.cwd(),
     run({ directory, flags, relative, workspaces, online }) {
@@ -344,16 +241,12 @@ const pillars: PillarDefinition[] = [
     },
   },
   {
-    name: 'a11y',
-    title: 'Accessibility',
-    jsonKey: 'accessibility',
+    ...checkerDetails('a11y'),
     ruleIds: () => rulesByPillar.accessibility.knownRules,
     findingRoot: () => process.cwd(),
     run: (options: PillarRunOptions) => runAccessibilityChecker(options),
   },
 ];
-
-const pillarNames: readonly string[] = pillars.map(({ name }) => name);
 
 function namesIn(list: string, flag: string): Set<string> {
   const names = new Set<string>();
@@ -385,10 +278,7 @@ function selectPillars({ only, skip }: { only?: string; skip?: string }): Pillar
   return selected;
 }
 
-// Every rule id of every registered pillar, which is what the config file and --ignore may name.
-function registeredRuleIds() {
-  return new Set(pillars.flatMap((pillar) => [...pillar.ruleIds()]));
-}
+export { registeredRuleIds } from './pillar-rules.js';
 
 // perf, rel and sec read the same project, so when two or more are selected one child type-checks it
 // once and prints every report as { performance: { code, stdout }, reliability: ..., security: ... }.
@@ -397,15 +287,26 @@ async function runPillars(
   selected: readonly PillarDefinition[],
   options: (pillar: PillarDefinition) => PillarRunOptions,
 ): Promise<(ChildRun | undefined)[]> {
-  const shared = selected.filter(
-    (pillar) =>
-      sourcePillarNames.has(pillar.name) &&
-      (pillar.name !== 'a11y' || hasFrontendSourcesInWorkspaces(options(pillar).directory, options(pillar).workspaces)),
-  );
+  const sources = selected.filter((pillar) => sourcePillarNames.has(pillar.name));
+  // A standalone checker performs its own probe. For a shared run, decide once, even on
+  // backend-only projects where the probe must visit the entire source tree.
+  const shared =
+    sources.length < 2
+      ? sources
+      : sources.filter((pillar) => {
+          if (pillar.name !== 'a11y') return true;
+          const { directory, workspaces } = options(pillar);
+          return hasFrontendSourcesInWorkspaces(directory, workspaces);
+        });
   const runs = await withSharedInputFingerprint(() => {
-    if (shared.length < 2) return Promise.all(selected.map((pillar) => pillar.run(options(pillar))));
-    const sharedRun = runSharedSourceCheck(shared, options);
-    return Promise.all(selected.map((pillar) => (shared.includes(pillar) ? sharedRun : pillar.run(options(pillar)))));
+    const sharedRun = shared.length >= 2 && runSharedSourceCheck(shared, options);
+    return Promise.all(
+      selected.map((pillar) => {
+        if (sharedRun && shared.includes(pillar)) return sharedRun;
+        if (pillar.name === 'a11y' && !shared.includes(pillar)) return runAccessibilityChecker(options(pillar), false);
+        return pillar.run(options(pillar));
+      }),
+    );
   });
   return runs.map((run, index) => (run && 'reports' in run ? run.reports[selected[index].jsonKey] : run));
 }
@@ -432,7 +333,7 @@ async function runWithoutSourceConfig(
     shared.map((pillar) => {
       if (pillar.name === 'sec') return fileSecurity;
       if (pillar.name === 'rel') return runContractChecks(options(pillar));
-      if (pillar.name === 'a11y') return runAccessibilityChecker(options(pillar));
+      if (pillar.name === 'a11y') return runAccessibilityChecker(options(pillar), true);
       if (pillar.name === 'perf' && markupPerformance) return runSourceChecker('perf', options(pillar));
       return undefined;
     }),
@@ -485,7 +386,8 @@ async function runSharedSourceCheck(
     contractOptions && runContractChecks(contractOptions),
   ]);
   const keys = shared.map(({ jsonKey }) => jsonKey);
-  const failed: ChildRun = { code: run.code === 0 ? invalidInputCode : run.code, stdout: '', stderr: run.stderr };
+  // Exit 1 means findings only when the child actually returned its reports.
+  const failed: ChildRun = { code: invalidInputCode, stdout: '', stderr: run.stderr };
   let envelope: SharedEnvelope;
   try {
     const parsed: unknown = JSON.parse(run.stdout);
@@ -520,4 +422,4 @@ async function runSharedSourceCheck(
   return { reports: Object.fromEntries(keys.map((key, index) => [key, reports[index]])) };
 }
 
-export { pillars, registeredRuleIds, selectPillars, runPillars, runChecker, spawnChecker };
+export { pillars, selectPillars, runPillars, runChecker, spawnChecker };

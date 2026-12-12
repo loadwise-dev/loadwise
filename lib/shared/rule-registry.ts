@@ -1,5 +1,6 @@
 // Every pillar's rule tables in one place, keyed by the report name. Baselines, report formats, explain and fix
 // presentation read rule impacts and descriptions from here, so a new pillar registers its tables once.
+import { pillarOrder } from './reporting/checker-names.js';
 import * as performance from '../performance/rule-ids.js';
 import * as reliability from '../reliability/rule-ids.js';
 import * as maintainability from '../maintainability/rule-ids.js';
@@ -56,14 +57,6 @@ const rulesByPillar: Readonly<Record<PillarName, PillarRules>> = {
     contractRules: new Set<string>(),
   },
 };
-
-const pillarOrder: readonly PillarName[] = [
-  'performance',
-  'reliability',
-  'maintainability',
-  'security',
-  'accessibility',
-];
 
 /** The pillar whose tables list `ruleId`, or undefined for an id no pillar registers. */
 function pillarOfRule(ruleId: string): PillarName | undefined {
