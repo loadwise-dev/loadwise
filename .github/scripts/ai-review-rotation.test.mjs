@@ -65,12 +65,11 @@ test('fallback walks the rotation, wraps around and ends after every reviewer wa
   );
 });
 
-test('drafts, closed pull requests and bot authors are not eligible', () => {
+test('drafts, closed pull requests and unlisted bot authors are not eligible', () => {
   const pull = { state: 'open', draft: false, user: { login: 'IbrahimHafez1', type: 'User' } };
   assert.equal(isEligible(pull), true);
   assert.equal(isEligible({ ...pull, draft: true }), false);
   assert.equal(isEligible({ ...pull, state: 'closed' }), false);
-  assert.equal(isEligible({ ...pull, user: { login: 'dependabot[bot]', type: 'Bot' } }), false);
   assert.equal(isEligible({ ...pull, user: { login: 'some-app[bot]', type: 'User' } }), false);
   assert.equal(isEligible({ ...pull, user: { login: 'renovate[bot]', type: 'Bot' } }), false);
 });
@@ -1002,10 +1001,25 @@ test('an allowlisted bot pull request is reviewed without asking CodeRabbit', as
   assert.ok(world.minutes() < 15, "a bot refusal must not wait out the reviewer's timeout");
 });
 
-test('other bot pull requests get no rotation', async () => {
+test('Dependabot pull requests use the enabled bot-compatible reviewers', async () => {
   const world = simulate({
     prNumber: 1200,
     author: { login: 'dependabot[bot]', type: 'Bot' },
+    reviewers: REVIEWERS,
+    behaviours: { sourcery: succeeds('sourcery'), revix: succeeds('revix') },
+  });
+  const state = await world.run();
+  assert.ok(['sourcery', 'revix'].includes(state.reviewedBy));
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    [state.reviewedBy],
+  );
+});
+
+test('other bot pull requests get no rotation', async () => {
+  const world = simulate({
+    prNumber: 1200,
+    author: { login: 'renovate[bot]', type: 'Bot' },
     behaviours: { coderabbit: succeeds('coderabbit') },
   });
   const state = await world.run();
