@@ -32,14 +32,16 @@ Vue (`.vue`) and Svelte (`.svelte`) components that the config's `include` lists
 
 The default `--engine auto` and explicit `--engine js` use TypeScript 6.0.3. Select Microsoft's Go-based [TypeScript 7](https://github.com/microsoft/typescript-go) compiler with `--engine native` (alias `--native`) and install the optional native package for your platform. The engines can differ in coverage and speed. Native mode exits 2 when the optional binary is absent or the project uses an incompatible option such as `moduleResolution: "classic"`. `perf --json` names the compiler in `engine` (`"js"` or `"native"`). `--watch` uses TypeScript 6.0.3 on a single project. With `--watch --json` each completed scan writes one JSON line.
 
-If your npm registry omits the optional native TypeScript packages, install with those dependencies omitted and scan with the JavaScript compiler:
+### Optional dependencies
+
+For a smaller installation or a registry without native TypeScript packages, use the JavaScript compiler. `--omit=optional` affects all optional dependencies in the install.
 
 ```sh
 npm install --save-dev --omit=optional loadwise
 npx loadwise perf --engine js --json
 ```
 
-`--omit=optional` also removes `@ast-grep/cli`. JavaScript and TypeScript source checks still run, but polyglot checks skip Python, Go, Java, C#, and Rust until the optional scanner is installed.
+Without the optional packages, JavaScript and TypeScript source checks still run. The native compiler and all polyglot checks that require `@ast-grep/cli` are unavailable. Check stderr and skipped-file counts before interpreting a clean result. Run `npm install --include=optional` to restore the optional dependencies.
 
 {/* loadwise:rules:start checker=performance group=source-checks */}
 

@@ -4,21 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tempDirectory } from '../shared/temp-project.js';
 import { analyzePolyglot } from '../../lib/maintainability/polyglot.js';
+import { checkPolyglot } from '../../lib/performance/polyglot.js';
+import { checkSecurityPolyglot } from '../../lib/security/polyglot.js';
 import { relatedFilesOf } from '../types/polyglot-report.js';
-import * as postinstall from '@ast-grep/cli/postinstall.js';
-
-let nativeAvailable = false;
-try {
-  nativeAvailable = Boolean(postinstall.resolveBinaryPath());
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
-}
-const nativeOnly = { skip: !nativeAvailable && 'Optional parser is unavailable' };
+import { nativeOnly } from '../shared/optional-ast-grep.js';
 
 async function scan(context: TestContext, sources: Record<string, string>) {
   const root = tempDirectory(context, 'maintainability-grammar-gaps-');
   for (const [name, source] of Object.entries(sources)) fs.writeFileSync(path.join(root, name), source);
-  return analyzePolyglot({ root, files: Object.keys(sources) });
+  return { root, ...(await analyzePolyglot({ root, files: Object.keys(sources) })) };
 }
 
 const deepGo = (name: string) => `package main
@@ -40,7 +34,7 @@ func ${name}(items []int, limit int) *int {
 `;
 
 test('Go 1.26 new(expr) calls parse and keep their findings', nativeOnly, async (context) => {
-  const { findings, unparsable } = await scan(context, {
+  const { root, findings, unparsable } = await scan(context, {
     'deep.go': deepGo('Deep'),
     'values.go': `package main
 
@@ -63,6 +57,40 @@ func paths() { move("app", new("/"), new("parent")) }
     findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
     [['deep.go', 7, 'deep-control-flow']],
   );
+  for (const result of [
+    await checkPolyglot([root]),
+    await checkPolyglot([root], 'reliability'),
+    await checkSecurityPolyglot([root]),
+  ]) {
+    assert.deepEqual(result, { scannedFiles: 2, skippedFiles: 0, findings: [] });
+  }
+});
+
+test('standalone Go retries preserve source locations and per-rule test exclusions', nativeOnly, async (context) => {
+  const source = `package main
+import ("crypto/tls"; "regexp"; "strconv")
+func scan(values []string) {
+    _ = new("dev")
+    for _, value := range values {
+        _ = regexp.MustCompile("ab").MatchString(value)
+    }
+    number, _ := strconv.Atoi(values[0])
+    _ = number
+    _ = &tls.Config{InsecureSkipVerify: true}
+}
+`;
+  const { root } = await scan(context, { 'probe.go': source, 'probe_test.go': source });
+  const positions = (report: Awaited<ReturnType<typeof checkPolyglot>>) => {
+    assert.equal(report.scannedFiles, 2);
+    assert.equal(report.skippedFiles, 0);
+    return report.findings.map(({ file, line, ruleId }) => [path.basename(file), line, ruleId]);
+  };
+  assert.deepEqual(positions(await checkPolyglot([root])).sort(), [
+    ['probe.go', 6, 'go-fixed-regexp-in-loop'],
+    ['probe_test.go', 6, 'go-fixed-regexp-in-loop'],
+  ]);
+  assert.deepEqual(positions(await checkPolyglot([root], 'reliability')), [['probe.go', 8, 'go-error-discarded']]);
+  assert.deepEqual(positions(await checkSecurityPolyglot([root])), [['probe.go', 10, 'go-tls-insecure-skip-verify']]);
 });
 
 test('duplicate Go bodies compare their original new(expr) text', nativeOnly, async (context) => {
@@ -92,7 +120,7 @@ test(
   'Kotlin annotated function types parse in parameters, properties and type arguments',
   nativeOnly,
   async (context) => {
-    const { findings, unparsable } = await scan(context, {
+    const { root, findings, unparsable } = await scan(context, {
       'Screen.kt': `fun Screen(content: @Composable () -> Unit) {}
 fun Row(content: @Composable RowScope.() -> Unit = {}) {}
 val slot: @Composable (Int) -> Unit = {}
@@ -114,6 +142,22 @@ fun Slots(items: List<@Composable () -> Unit>, fallback: (@Composable () -> Unit
     assert.deepEqual(
       findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
       [['Screen.kt', 9, 'deep-control-flow']],
+    );
+    assert.deepEqual(await checkPolyglot([root], 'reliability'), { scannedFiles: 1, skippedFiles: 0, findings: [] });
+    const annotated =
+      'import kotlinx.coroutines.runBlocking\nsuspend fun work(render: @Composable () -> Unit) {\n    runBlocking { Unit }\n}\n';
+    fs.writeFileSync(path.join(root, 'Valid.kt'), annotated);
+    fs.writeFileSync(path.join(root, 'Invalid.kt'), annotated + '??? broken syntax !!!\n');
+    const actual = await checkPolyglot([root], 'reliability');
+    assert.equal(actual.scannedFiles, 2);
+    assert.ok(Array.isArray(actual.skippedFiles));
+    assert.deepEqual(
+      actual.skippedFiles.map(({ file }) => path.basename(file)),
+      ['Invalid.kt'],
+    );
+    assert.deepEqual(
+      actual.findings.map(({ file, line, ruleId }) => [path.basename(file), line, ruleId]),
+      [['Valid.kt', 3, 'kotlin-run-blocking-in-suspend']],
     );
   },
 );
