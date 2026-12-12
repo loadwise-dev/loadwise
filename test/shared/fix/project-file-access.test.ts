@@ -266,6 +266,24 @@ test('a competing fix cannot replace the target between the final check and rena
   assert.deepEqual(fs.readdirSync(root), ['target.txt']);
 });
 
+test('a concurrent edit during rollback keeps both the owner edit and the original backup', (context) => {
+  const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
+  const file = path.join(root, 'target.txt');
+  fs.writeFileSync(file, 'original');
+  const failCommit = () => {
+    fs.writeFileSync(file, 'owner edit');
+    throw new Error('commit failed');
+  };
+  assert.throws(
+    () => writeFixUpdates([{ file, before: 'original', after: 'replacement' }], failCommit),
+    /original saved at/,
+  );
+  assert.equal(fs.readFileSync(file, 'utf8'), 'owner edit');
+  const backups = fs.readdirSync(root).filter((name) => name.endsWith('.tmp'));
+  assert.equal(backups.length, 1);
+  assert.equal(fs.readFileSync(path.join(root, backups[0]), 'utf8'), 'original');
+});
+
 test('failed rollback preserves complete original copies and reports their locations', (context) => {
   const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
   const replaced = path.join(root, 'replaced.txt');

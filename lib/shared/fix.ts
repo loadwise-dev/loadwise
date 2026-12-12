@@ -276,7 +276,7 @@ function classifyFixes(
   }: Pick<BulkFixOptions, 'guard' | 'reviewReservations' | 'selectedById'>,
 ) {
   const reviewedRanges = new Map<string, [number, number][]>();
-  // A scoped selection approves its own review edits, never a different explicit-only edit.
+  // A scoped selection approves only its own review edits.
   const selection = guard && selectedById && reviewReservations !== findings ? new Set(findings) : undefined;
   const target = (change: FixChange) => {
     const file = realTarget(path.resolve(directory, change.file));
@@ -284,7 +284,7 @@ function classifyFixes(
   };
   for (const finding of reviewReservations) {
     if (!finding.fix || !needsFixReview(finding.fix)) continue;
-    if (selection && (!finding.fix.requiresExplicitSelection || selection.has(finding))) continue;
+    if (selection?.has(finding)) continue;
     for (const change of finding.fix.changes) {
       const file = target(change);
       const ranges = reviewedRanges.get(file) ?? [];

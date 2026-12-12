@@ -4,7 +4,6 @@ import { printTerminalLine } from '../system/terminal-safe.js';
 import { writeFixes } from './fix-convergence.js';
 import { diffLines, openChoicePrompt } from './fix-terminal.js';
 import type { FixScopeGuard } from './fix-scope.js';
-import { combineApprovedExports } from '../../maintainability/unused/module-usage-named-exports.js';
 
 const INCOMPATIBLE_FLAGS = [
   'apply',
@@ -83,7 +82,10 @@ export async function applyInteractiveFixes(
 ) {
   const { automatic, manual, review, outsideScope } = classified;
   const approved = await askForApprovals(classified, showFinding);
-  combineApprovedExports(approved);
+  if (approved.some(({ ruleId }) => ruleId === 'unused-export')) {
+    const { combineApprovedExports } = await import('../../maintainability/unused/module-usage-named-exports.js');
+    combineApprovedExports(approved);
+  }
   const written = writeFixes(approved, directory, {
     format: options.format ?? false,
     verifyTypes: options.verifyTypes ?? true,

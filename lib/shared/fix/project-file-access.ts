@@ -132,7 +132,7 @@ function writeStagedFile(temporary: string, text: string, creationMode: number, 
   }
 }
 
-type StagedUpdate = ProjectEdit & { temporary: string; keepBackup?: boolean };
+type StagedUpdate = ProjectEdit & { temporary: string; backup: string; keepBackup?: boolean };
 
 // A hard link makes the complete staged file appear at once and never replaces an existing one. The exclusive copy
 // used where links are unavailable does not replace one either. Returns whether the file was linked.
@@ -201,40 +201,48 @@ function stageUpdates(updates: readonly ProjectEdit[], staged: StagedUpdate[]): 
     else fs.accessSync(file, fs.constants.W_OK);
     // A fixed-length name also fits when the target name is near the filesystem limit.
     const temporary = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
-    staged.push({ ...update, temporary });
+    const backup = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
+    staged.push({ ...update, temporary, backup });
     const mode = before === undefined ? undefined : fs.statSync(file).mode;
-    writeStagedFile(temporary, update.after ?? update.before, before === undefined ? 0o666 : 0o600, mode);
+    if (update.after !== undefined)
+      writeStagedFile(temporary, update.after, before === undefined ? 0o666 : 0o600, mode);
+    // A concurrent edit or a full disk can prevent us from recreating the original during rollback.
+    if (before !== undefined) writeStagedFile(backup, before, 0o600, mode);
   }
 }
 
 function restoreWrittenUpdates(written: StagedUpdate[]): string[] {
   const unrestored: string[] = [];
   for (const update of written.reverse()) {
-    const { file, before, after, temporary } = update;
-    // Deletes already staged the original. Replacements need a fresh copy for rollback.
-    let hasBackup = after === undefined;
+    const { file, before, after, backup } = update;
     const assertStillApplied = (): void => assertCurrentTarget(file, after);
     try {
       withTargetClaim(file, () => {
         assertStillApplied();
         if (before === undefined) unlinkWithRetry(file, assertStillApplied);
-        else if (after === undefined) publishNewFile(temporary, file);
         else {
-          const mode = fs.statSync(file).mode;
-          writeStagedFile(temporary, before, mode, mode);
-          hasBackup = true;
-          renameWithRetry(temporary, file, assertStillApplied);
+          assertCurrentTarget(backup, before);
+          if (after === undefined) publishNewFile(backup, file);
+          else renameWithRetry(backup, file, assertStillApplied);
         }
       });
     } catch {
-      update.keepBackup = hasBackup;
-      unrestored.push(hasBackup ? `${file} (original saved at ${temporary})` : file);
+      update.keepBackup = before !== undefined;
+      unrestored.push(update.keepBackup ? `${file} (original saved at ${backup})` : file);
     }
   }
   return unrestored;
 }
 
 export class UnrestoredFixError extends Error {}
+
+function removeStagedFile(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch (error) {
+    console.error(`Could not remove ${file}: ${errorMessage(error)}`);
+  }
+}
 
 // Stage all writes before replacing any file so a later failure can roll back earlier replacements.
 function writeFixUpdates(
@@ -260,13 +268,9 @@ function writeFixUpdates(
     if (error instanceof CliUsageError) throw error;
     throw new Error(errorMessage(error));
   } finally {
-    for (const { temporary, keepBackup } of staged) {
-      if (keepBackup) continue;
-      try {
-        fs.rmSync(temporary, { force: true });
-      } catch (error) {
-        console.error(`Could not remove ${temporary}: ${errorMessage(error)}`);
-      }
+    for (const { temporary, backup, before, after, keepBackup } of staged) {
+      if (after !== undefined) removeStagedFile(temporary);
+      if (before !== undefined && !keepBackup) removeStagedFile(backup);
     }
   }
 }

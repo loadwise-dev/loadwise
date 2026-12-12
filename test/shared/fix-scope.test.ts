@@ -155,6 +155,26 @@ test('scoped maint reserves unapproved explicit edits without blocking unrelated
   assert.equal(fs.readFileSync(files[0], 'utf8'), 'after\n');
 });
 
+test('scoped maint keeps review-marked lines reserved during automatic application', async (context) => {
+  const { root, files, findings, options } = stagedPair(context);
+  const review = { ...findings[0], id: 'review', fix: { ...findings[0].fix, requiresReview: true } };
+  assert.equal(await applyFixes([...findings, review], root, { ...options, all: true }), 2);
+  assert.equal(fs.readFileSync(files[0], 'utf8'), 'before\n');
+  assert.equal(fs.readFileSync(files[1], 'utf8'), 'after\n');
+});
+
+test('scoped maint rejects the full selection for unknown or manual IDs', (context) => {
+  const { root, files, findings, options, log } = stagedPair(context);
+  const manual = { id: 'manual', ruleId: 'demo', message: 'manual only' };
+  for (const id of ['unknown', manual.id]) {
+    assert.equal(applyChosenFixes([...findings, manual], [findings[0].id, id], root, options), 2);
+    const result = JSON.parse(log.mock.calls.at(-1)?.arguments[0]);
+    assert.deepEqual(result.applied, []);
+    assert.deepEqual(result.failed.map((failure: { id: string }) => failure.id).sort(), [findings[0].id, id]);
+    assert.equal(fs.readFileSync(files[0], 'utf8'), 'before\n');
+  }
+});
+
 test('scoped maint checks the current index after staging replacements', (context) => {
   const { root, files, findings, options, log, ids } = stagedPair(context);
   const chmod = fs.fchmodSync;
