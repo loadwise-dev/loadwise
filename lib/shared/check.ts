@@ -200,7 +200,7 @@ function parsedReport(run: CheckRun, confidence = false): CheckerReport | null {
     if (run.code === invalidInputCode) return null;
     throw error;
   }
-  if (!Array.isArray(report?.findings)) return run.code === invalidInputCode ? null : report;
+  if (!Array.isArray(report?.findings)) return null;
   if (confidence) report.findings.forEach(explainFinding);
   return report;
 }

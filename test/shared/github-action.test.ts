@@ -48,6 +48,7 @@ function fixture(context: TestContext) {
     observer,
     "if (require('node:path').basename(process.argv[1] ?? '') === 'loadwise.js') {\n" +
       "  require('node:fs').appendFileSync(process.env.LOADWISE_TEST_INVOCATIONS, process.argv[2] + '\\n');\n" +
+      "  if (process.env.LOADWISE_TEST_EMPTY_REPORT) { process.stdout.write('{}'); process.exit(0); }\n" +
       '}\n',
   );
   fs.copyFileSync(path.join(repository, 'examples/slow.ts'), path.join(project, 'slow.ts'));
@@ -406,6 +407,16 @@ test('a SARIF write failure preserves completed scan coverage', (context) => {
   const { outputs, stderr } = fixture(context).run({ RUNNER_TEMP: '' });
   assert.match(stderr, /RUNNER_TEMP is not set/);
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'complete' });
+});
+
+test('strict coverage rejects a successful JSON response without a findings array', (context) => {
+  const { outputs, stderr } = fixture(context).run({
+    LOADWISE_TEST_EMPTY_REPORT: '1',
+    LOADWISE_STRICT_COVERAGE: 'true',
+    LOADWISE_ANNOTATIONS: 'false',
+  });
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+  assert.match(stderr, /strict-coverage requires a report/);
 });
 
 test('strict coverage keeps partial checker diagnostics without claiming a missing report', (context) => {
