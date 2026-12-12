@@ -28,8 +28,10 @@ function privateField(node: Expression): string | undefined {
 function documentedModels(ctor: ConstructorDeclaration): Set<string> {
   const fields = new Set<string>();
   const leading = ctor.getSourceFile().text.slice(ctor.pos, ctor.getStart()).trim();
-  const comment = leading.slice(leading.lastIndexOf('/**'));
-  if (!comment.endsWith('*/') || comment.indexOf('*/') !== comment.length - 2) return fields;
+  const start = leading.lastIndexOf('/**');
+  if (start < 0 || !leading.endsWith('*/')) return fields;
+  const comment = leading.slice(start, -2);
+  if (comment.includes('*/')) return fields;
   for (const tag of comment.split(/\r?\n/)) {
     const match = /^\s*\*\s*@param\s+\{object\}\s+(\w+\.\w+)\s+(?:-\s+)?bookshelf\s+model\s*$/i.exec(tag);
     if (match) fields.add(match[1]);

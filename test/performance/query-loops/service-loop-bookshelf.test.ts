@@ -71,6 +71,8 @@ test('a dependency alone, an unrelated model, in-memory collections and overwrit
   const root = tempProject(context, { 'package.json': manifest });
   const file = path.join(root, 'invoices.js');
   for (const [from, to] of [
+    ['/**', '/*'],
+    ['*/', '*/ /* unrelated */'],
     ['models.Customer - Bookshelf Model', 'models.Customer - Local cache'],
     ['models.Invoice Bookshelf Model', 'models.Invoices Bookshelf Model'],
     ['this.#customers = models.Customer', 'this.#customers = models.Local'],
