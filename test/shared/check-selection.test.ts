@@ -12,6 +12,16 @@ test('check selection normalizes checker names and keeps report order', (context
   assert.deepEqual(keys('--only', 'maint,performance,maintainability'), ['performance', 'maintainability']);
   assert.deepEqual(keys('--only', 'rel'), ['reliability']);
   assert.deepEqual(keys('--only', 'sec'), ['security']);
+  for (const [short, long] of [
+    ['perf', 'performance'],
+    ['rel', 'reliability'],
+    ['maint', 'maintainability'],
+    ['sec', 'security'],
+    ['a11y', 'accessibility'],
+  ]) {
+    assert.deepEqual(keys('--only', short, '--ignore', 'floating-promise'), [long]);
+    assert.deepEqual(keys('--only', long, '--ignore', 'floating-promise'), [long]);
+  }
   assert.deepEqual(keys('--skip', 'performance'), ['reliability', 'maintainability', 'security', 'accessibility']);
   assert.deepEqual(keys('--skip', 'sec'), ['performance', 'reliability', 'maintainability', 'accessibility']);
 });

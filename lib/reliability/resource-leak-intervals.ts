@@ -13,7 +13,7 @@ import {
   referenceKind,
   referencesTo,
   sameMembers,
-} from './resource-leaks.js';
+} from './resource-leak-acquisitions.js';
 import { findingAt } from './source-helpers.js';
 import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
 import { frameworkMountHook, svelteEffectRune } from '../performance/frontend/lifecycle-frameworks.js';

@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { analyzeSources, performanceAnalyzers } from '../../lib/performance/projects.js';
+import { pillarReport } from '../../lib/performance/analysis/source-pillars.js';
+import type { AnalyzerSkips } from '../../lib/performance/types/program-scan.js';
 import type { SourceFile } from 'typescript';
 import type { SourceAnalyzer } from '../../lib/performance/types/source-analyzer.js';
 import type { Finding, ProgramAdapter, RulePolicy, ScanResult, SkippedFile } from '../../lib/shared/types.js';
@@ -112,6 +114,35 @@ test('an analyzer that throws skips only that file and is named in a note', (con
     [['clean.ts', 'rule exploded']],
   );
   assert.ok(notes.some((note) => /clean\.ts failed \(rule exploded\)/.test(note)));
+});
+
+test('shared scans attribute analyzer failures separately and share parser errors', (context) => {
+  const directory = createProject(context);
+  const analyzerSkips: AnalyzerSkips = {};
+  const failing = (pillar: SourceAnalyzer['pillar']): SourceAnalyzer => ({
+    pillar,
+    analyzeFile(_program, source) {
+      if (source.fileName.endsWith('clean.ts')) throw new Error(pillar + ' failed');
+      return [];
+    },
+  });
+  context.mock.method(console, 'error', () => {});
+  const result = analyzeSources({
+    project: path.join(directory, 'tsconfig.json'),
+    files: [],
+    analyzers: [failing('performance'), failing('reliability'), failing('security')],
+    analyzerSkips,
+  });
+  const reasons = (pillar: SourceAnalyzer['pillar']) =>
+    pillarReport(result, pillar, analyzerSkips).skippedFiles?.map(({ reason }) => reason);
+  const syntax = result.skippedFiles?.[0].reason;
+  assert.match(syntax ?? '', /broken\.ts/);
+  assert.deepEqual(reasons('performance'), [syntax, 'performance failed']);
+  assert.deepEqual(reasons('reliability'), [syntax, 'performance failed', 'reliability failed']);
+  assert.deepEqual(reasons('security'), [syntax, 'security failed']);
+  assert.deepEqual(reasons('accessibility'), [syntax]);
+  delete result.skippedFiles;
+  assert.equal(reasons('accessibility'), undefined);
 });
 
 test('--write-baseline with a skipped file still writes the baseline and exits 2', (context) => {

@@ -125,6 +125,26 @@ test('nearest inherited aliases and emitted .js imports resolve only to inventor
   assert.equal(resolve('node:fs', primary), undefined);
 });
 
+test('repeated external imports share a physical lookup but still notify every caller', (context) => {
+  const root = fixture(context, {
+    'src/a.ts': '',
+    'src/b.ts': '',
+    'node_modules/library/package.json': '{"main":"index.js"}',
+    'node_modules/library/index.js': '',
+  });
+  const files = ['src/a.ts', 'src/b.ts'];
+  const resolve = createResolver(root, files);
+  const physical = context.mock.method(fs.realpathSync, 'native');
+  const outside = context.mock.fn();
+  const lookup = (file: string) => resolve('library', path.join(root, file), undefined, outside);
+  assert.equal(lookup(files[0]), undefined);
+  const initial = physical.mock.callCount();
+  assert.ok(initial > 0);
+  assert.equal(lookup(files[1]), undefined);
+  assert.equal(physical.mock.callCount(), initial);
+  assert.equal(outside.mock.callCount(), 2);
+});
+
 test('a base config from an uninstalled package keeps local settings while a missing relative base fails', (context) => {
   const root = fixture(context, {
     'tsconfig.json':

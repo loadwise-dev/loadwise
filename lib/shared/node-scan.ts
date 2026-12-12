@@ -1,15 +1,26 @@
 import path from 'node:path';
-import { spawnChecker } from './reporting/pillars.js';
+import { scanResponse } from './reporting/scan-response.js';
 import { optionArguments } from './system/shell-argument.js';
-import { isProjectDirectory } from './workspaces.js';
-import type { ScanOptions, ScanReport, ScanResult } from '../../types/scan.js';
+import { isProjectDirectory } from './system/project-directory.js';
+import type { ScanOptions, ScanResult } from '../../types/scan.js';
 
-function scanArguments({ checkers, config, workspace = [], staged, uncommitted, changedSince }: ScanOptions): string[] {
+function scanArguments({
+  checkers,
+  config,
+  workspace = [],
+  staged,
+  uncommitted,
+  changedSince,
+  confidence,
+  includeContextual,
+}: ScanOptions): string[] {
   return [
     ...(checkers ? optionArguments('--only', checkers.join(',')) : []),
     ...(config === undefined ? [] : optionArguments('--config', config)),
     ...workspace.flatMap((selector) => optionArguments('--workspace', selector)),
     ...(staged ? ['--staged'] : []),
+    ...(confidence ? ['--confidence'] : []),
+    ...(includeContextual ? ['--include-contextual'] : []),
     ...(uncommitted ? ['--uncommitted'] : []),
     ...(changedSince === undefined ? [] : optionArguments('--changed-since', changedSince)),
   ];
@@ -23,7 +34,9 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
     [options.directory, options.config, options.changedSince].some(
       (value) => value !== undefined && typeof value !== 'string',
     ) ||
-    [options.staged, options.uncommitted].some((value) => value !== undefined && typeof value !== 'boolean') ||
+    [options.staged, options.uncommitted, options.confidence, options.includeContextual].some(
+      (value) => value !== undefined && typeof value !== 'boolean',
+    ) ||
     [options.checkers, options.workspace].some(
       (values) => values !== undefined && (!Array.isArray(values) || values.some((value) => typeof value !== 'string')),
     )
@@ -31,7 +44,7 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
     return {
       status: 'invalid-input',
       exitCode: 2,
-      notes: 'Expected scan options with string paths, lists of names and boolean Git scope flags.',
+      notes: 'Expected scan options with string paths, lists of names and boolean scope and reporting flags.',
     };
   const root = path.resolve(options.directory ?? process.cwd());
   if (!(await isProjectDirectory(root)))
@@ -40,6 +53,7 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
     ...options,
     config: options.config === undefined ? undefined : path.resolve(root, options.config),
   });
+  const { spawnChecker } = await import('./reporting/spawn-checker.js');
   const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root);
   const notes = stderr.trim();
   if (!stdout.trim()) {
@@ -52,22 +66,5 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
     }
     return { status: 'incomplete', exitCode: 2, report: null, notes };
   }
-  let report: ScanReport;
-  try {
-    report = JSON.parse(stdout);
-  } catch {
-    return {
-      status: 'incomplete',
-      exitCode: 2,
-      report: null,
-      notes: [notes, 'The checker returned unreadable JSON.'].filter(Boolean).join('\n'),
-    };
-  }
-  const exitCode = code === 0 || code === 1 ? code : 2;
-  const missing = Object.entries(report).some(
-    ([name, result]) => result === null && report._coverage?.[name]?.status !== 'not-applicable',
-  );
-  return exitCode === 2 || missing
-    ? { status: 'incomplete', exitCode, report, notes }
-    : { status: 'complete', exitCode, report, notes };
+  return scanResponse(code, stdout, notes);
 }

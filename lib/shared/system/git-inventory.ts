@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { runGit } from '../../shared/system/git.js';
-import { toPosixPath } from '../../shared/system/posix-path.js';
+import { runGit } from './git.js';
+import { toPosixPath } from './posix-path.js';
 import type { GitEntrySource } from '../types/git-entry-source.js';
 
 interface RepositoryInventory {

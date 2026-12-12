@@ -10,6 +10,7 @@ import { findPrismaSchemaFiles } from '../../lib/performance/schema/prisma-schem
 import {
   formatMissingPackagesNote,
   formatUninstalledDependencyNote,
+  missingPackageNotes,
 } from '../../lib/performance/analysis/missing-packages.js';
 import type { FileMap } from '../types/project-files.js';
 import { loadSyntax, selectNativeSyntax } from '../../lib/performance/engine/compiler.js';
@@ -258,6 +259,35 @@ test('package.json#prisma.schema is read before prisma.config', () => {
     fs.writeFileSync(path.join(root, 'two.prisma'), 'model Two { id Int @id }');
     fs.writeFileSync(path.join(root, 'prisma.config.js'), "module.exports = { schema: 'two.prisma' };");
     assert.deepEqual(findPrismaSchemaFiles(root), [path.join(root, 'one.prisma')]);
+  });
+});
+
+test('shared workspace dependencies are visited once per scan and import notes take precedence', (context) => {
+  withTemporaryRoot((root) => {
+    const packages = new Map<string, string>();
+    function add(name: string, dependencies: string[]): void {
+      const directory = path.join(root, name);
+      packages.set(name, directory);
+      fs.mkdirSync(directory);
+      fs.writeFileSync(
+        path.join(directory, 'package.json'),
+        JSON.stringify({ dependencies: Object.fromEntries(dependencies.map((key) => [key, '*'])) }),
+      );
+    }
+    add('app', ['shared']);
+    add('worker', ['shared', 'knex']);
+    add('shared', ['app', 'pg', 'mongoose']);
+    const entries = ['app', 'worker'].map((name) => ({ config: path.join(root, name, 'tsconfig.json') }));
+    const lookups = context.mock.method(packages, 'get');
+    const notes = () => missingPackageNotes(entries, packages, new Set(['mongoose']));
+    assert.deepEqual(notes(), [
+      formatMissingPackagesNote('mongoose'),
+      formatUninstalledDependencyNote('pg'),
+      formatUninstalledDependencyNote('knex'),
+    ]);
+    assert.equal(lookups.mock.calls.filter(({ arguments: args }) => args[0] === 'pg').length, 1);
+    fs.writeFileSync(path.join(root, 'shared', 'package.json'), '{}');
+    assert.deepEqual(notes(), [formatMissingPackagesNote('mongoose'), formatUninstalledDependencyNote('knex')]);
   });
 });
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 import { packagePath } from '../../shared/package-root.js';
+import { CliUsageError } from '../../shared/system/sentry.js';
 import type { NativeModules, PackageManifest } from '../types/native-modules.js';
 
 // Resolve the upstream package's own exports from its vendored location. Its
@@ -34,4 +35,12 @@ function executable(): string {
   }
 }
 
-export { requireNative, executable };
+// The Windows sync client only reports this timeout during its initial pipe handshake.
+function nativeStartupError(error: unknown): unknown {
+  if (!(error instanceof Error) || error.message !== 'SyncRpcChannel: timed out connecting to named pipe') return error;
+  return new CliUsageError(
+    'The native TypeScript compiler timed out connecting to its named pipe. Check local pipe permissions or run with --engine js.',
+  );
+}
+
+export { requireNative, executable, nativeStartupError };

@@ -232,10 +232,14 @@ function withReviewedReasons(text: string, findings: Finding[]): Finding[] {
   });
 }
 
-function analyzeTemplateFile(file: string, text: string): { findings: Finding[]; skipReason?: string } {
+function analyzeTemplateFile(
+  file: string,
+  text: string,
+  parsed?: MarkupDocument,
+): { findings: Finding[]; skipReason?: string } {
   try {
     // Checked before the markup filter so an unsupported template is reported even in a file the filter would drop.
-    if (path.extname(file).toLowerCase() === '.vue') vueTemplateStart(text);
+    if (!parsed && path.extname(file).toLowerCase() === '.vue') vueTemplateStart(text);
     if (isSkippedMarkup(file, text)) return { findings: [] };
     if (jinjaHtmlFile.test(file)) {
       const markup = maskJinja(text);
@@ -249,7 +253,7 @@ function analyzeTemplateFile(file: string, text: string): { findings: Finding[];
         ? { findings: withReviewedReasons(text, checkMarkup(astro)) }
         : { findings: [], skipReason: 'Astro compiler could not parse the static template' };
     }
-    const document = markupDocument(file, text);
+    const document = parsed ?? markupDocument(file, text);
     if (!document) return { findings: [] };
     const findings = checkMarkup(document);
     for (const finding of competingAutofocusFindings(document)) findings.push(finding);

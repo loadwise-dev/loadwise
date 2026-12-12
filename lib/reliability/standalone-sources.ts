@@ -6,13 +6,14 @@ import path from 'node:path';
 import * as bundled from 'typescript';
 import { withSyntax } from '../performance/engine/compiler.js';
 import { relativeToProject, reviewedReason, reviewMarkers } from '../performance/analysis/review-context.js';
-import { listFiles } from '../maintainability/cli/inputs.js';
+import { listFiles } from '../shared/system/project-files.js';
+import { fileKey } from '../shared/system/file-key.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { checkSwallowedErrors, swallowedErrorApplies } from './swallowed-errors.js';
 import { recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
-import type { Finding, SkippedFile } from '../shared/types.js';
+import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js';
 
 const implementationFile = /(?<!\.d)\.[cm]?[jt]sx?$/i;
@@ -36,9 +37,21 @@ function holdingFolders(files: readonly string[]): string[] {
   const folders = [...new Set(files.map((file) => path.dirname(path.resolve(file))))].sort(
     (left, right) => left.length - right.length,
   );
-  const kept: string[] = [];
-  for (const folder of folders) if (!kept.some((parent) => isPathInsideOrEqual(parent, folder))) kept.push(folder);
-  return kept;
+  // Check path ancestors instead of comparing every pair of sibling directories.
+  const kept = new Set<string>();
+  return folders.filter((folder) => {
+    const key = fileKey(folder);
+    let current = key;
+    while (!kept.has(current)) {
+      const parent = path.dirname(current);
+      if (parent === current) {
+        kept.add(key);
+        return true;
+      }
+      current = parent;
+    }
+    return false;
+  });
 }
 
 interface VisitedConfig {
@@ -97,27 +110,55 @@ function checkStandaloneFile(absolute: string, skippedFiles: SkippedFile[]): Fin
   });
 }
 
+type StandaloneCoverage = NonNullable<ScanResult['standaloneCoverage']>;
+
+export interface StandaloneOptions {
+  roots: Iterable<string>;
+  filesIn?: (directory: string) => readonly string[];
+  isScanned: (file: string) => boolean;
+  skippedFiles: SkippedFile[];
+  excludedFiles?: readonly string[];
+  coverage?: StandaloneCoverage;
+  onlyFiles?: (filename: string) => boolean;
+}
+
+export function countsWithStandalone(
+  scannedFiles: number,
+  standaloneCoverage: StandaloneCoverage,
+): Pick<ScanResult, 'scannedFiles' | 'standaloneCoverage'> {
+  const { checked, skipped, excluded } = standaloneCoverage;
+  return { scannedFiles: scannedFiles + checked, ...((checked || skipped || excluded) && { standaloneCoverage }) };
+}
+
 // `roots` are the folders to list; `isScanned` takes an absolute file name and says whether any
-// program analyzed it. Findings carry their absolute file name, and `checkedFiles` collects the files read.
-function standaloneFindings(
-  roots: Iterable<string>,
-  isScanned: (file: string) => boolean,
-  skippedFiles: SkippedFile[],
-  excludedFiles: readonly string[] = [],
-  checkedFiles = new Set<string>(),
-): Finding[] {
+// program analyzed it. A file filter limits individual candidates, never the entire sweep.
+function standaloneFindings({
+  roots,
+  filesIn = listFiles,
+  isScanned,
+  skippedFiles,
+  excludedFiles = [],
+  coverage = { checked: 0, skipped: 0, excluded: 0 },
+  onlyFiles,
+}: StandaloneOptions): Finding[] {
   const checked = new Set(excludedFiles.map(normalizedPath));
   for (const { file } of skippedFiles) checked.add(normalizedPath(file));
   const findings: Finding[] = [];
   for (const root of roots) {
-    for (const relative of listFiles(root)) {
+    for (const relative of filesIn(root)) {
+      if (!implementationFile.test(relative)) continue;
       const absolute = path.resolve(root, relative);
       const key = normalizedPath(absolute);
-      if (!implementationFile.test(relative) || checked.has(key) || isScanned(absolute) || isVendoredMinified(absolute))
-        continue;
+      if (checked.has(key) || isScanned(absolute) || isVendoredMinified(absolute)) continue;
       checked.add(key);
-      checkedFiles.add(absolute);
+      if (onlyFiles && !onlyFiles(absolute)) {
+        coverage.excluded++;
+        continue;
+      }
+      const previousSkips = skippedFiles.length;
       findings.push(...checkStandaloneFile(absolute, skippedFiles));
+      if (skippedFiles.length === previousSkips) coverage.checked++;
+      else coverage.skipped++;
     }
   }
   return findings;

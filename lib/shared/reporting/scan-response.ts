@@ -1,0 +1,38 @@
+import { isRecord } from '../system/is-record.js';
+import { pillarOrder } from './checker-names.js';
+import type { ScanReport, ScanResult } from '../../../types/scan.js';
+
+/** The CLI owns checker selection. Only explicit no-frontend coverage makes a null section complete. */
+export function scanResponse(code: number, stdout: string, notes: string): ScanResult {
+  let report: ScanReport;
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    if (!isRecord(parsed) || !pillarOrder.some((key) => Object.hasOwn(parsed, key)))
+      throw new Error('Missing checker results.');
+    for (const key of pillarOrder) {
+      const section = parsed[key];
+      if (section !== undefined && section !== null && (!isRecord(section) || !Array.isArray(section.findings)))
+        throw new Error('Malformed checker result.');
+    }
+    report = parsed;
+  } catch {
+    return {
+      status: 'incomplete',
+      exitCode: 2,
+      report: null,
+      notes: [notes, 'The checker returned unreadable JSON.'].filter(Boolean).join('\n'),
+    };
+  }
+  const exitCode = code === 0 || code === 1 ? code : 2;
+  const missing = pillarOrder.some((key) => {
+    const coverage = report._coverage?.[key];
+    if (coverage?.status === 'incomplete') return true;
+    if (report[key] !== null) return false;
+    return (
+      key !== 'accessibility' || coverage?.status !== 'not-applicable' || coverage.reason !== 'no-frontend-sources'
+    );
+  });
+  return exitCode === 2 || missing
+    ? { status: 'incomplete', exitCode, report, notes }
+    : { status: 'complete', exitCode, report, notes };
+}

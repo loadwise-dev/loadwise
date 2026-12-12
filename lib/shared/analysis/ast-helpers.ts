@@ -1,7 +1,7 @@
 // Small syntax helpers that rules share. They read `ts` from the engine at call time, so they work on
 // trees from both the bundled and the native compiler; trees parsed directly with bundled TypeScript
 // (the maintainability site fixes) need their own copies.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import { isUnshadowedGlobal, staticPropertyName } from './ast-semantics.js';
 import type {
   BindingElement,

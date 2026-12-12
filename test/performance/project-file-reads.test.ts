@@ -5,7 +5,11 @@ import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import ts from 'typescript';
 import { analyzeSources, preReadSources } from '../../lib/performance/projects.js';
-import { excludedBy } from '../../lib/performance/analysis/unscanned-javascript.js';
+import {
+  excludedBy,
+  sourceSweepFiles,
+  unscannedJavaScript,
+} from '../../lib/performance/analysis/unscanned-javascript.js';
 
 test('a file loaded by several configs is read from disk once per run', (context) => {
   const root = tempDirectory(context, 'loadwise-reads-');
@@ -160,4 +164,35 @@ test('left-out JavaScript applies inherited exclusions with one directory walk',
     assert.equal(excluded(path.join(root, 'ignored', 'entry' + extension)), true);
   }
   assert.equal(projectListings, 1);
+});
+
+test('a filtered JS fallback skips config globs and shares the folder listing only within its scan', (context) => {
+  const root = tempDirectory(context, 'loadwise-sweep-reads-');
+  const config = path.join(root, 'tsconfig.json');
+  fs.writeFileSync(config, JSON.stringify({ exclude: ['ignored.js'] }));
+  fs.writeFileSync(path.join(root, 'source.ts'), '');
+  fs.writeFileSync(path.join(root, 'script.js'), '');
+  fs.writeFileSync(path.join(root, 'ignored.js'), '');
+  const scopes = new Map([[root, { configs: [config], checksLeftOut: true }]]);
+  const roots = new Set([root]);
+  const filesIn = sourceSweepFiles(scopes, roots);
+  const read = context.mock.method(ts.sys, 'readDirectory');
+  const filtered = unscannedJavaScript(
+    scopes,
+    () => false,
+    (file) => file.endsWith('.ts'),
+    filesIn,
+  );
+  assert.deepEqual(filtered.files, []);
+  assert.equal(read.mock.callCount(), 0);
+  const first = filesIn(root);
+  fs.writeFileSync(path.join(root, 'later.js'), '');
+  assert.equal(filesIn(root), first);
+  assert.equal(first.includes('later.js'), false);
+  const fresh = unscannedJavaScript(scopes, () => false, undefined, sourceSweepFiles(scopes, roots));
+  assert.deepEqual(
+    fresh.files,
+    ['later.js', 'script.js'].map((file) => path.join(root, file)),
+  );
+  assert.equal(read.mock.callCount(), 1);
 });

@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
 import { ancestorAliasOptions } from '../unused/ancestor-aliases.js';
-import { isBuildOutputFolder } from '../../shared/system/build-output.js';
 import type {
   CompilerOptions,
   Diagnostic,
@@ -14,9 +13,7 @@ import type {
 } from 'typescript';
 import type { ModuleResolver } from '../types/module-resolver.js';
 import { coveringConfig, missingPackageBase } from '../../shared/workspaces.js';
-import { listWorkingTree } from './git-inventory.js';
-import type { GitEntrySource } from '../types/git-entry-source.js';
-import { normalizeSlashes, toPosixPath } from '../../shared/system/posix-path.js';
+import { toPosixPath } from '../../shared/system/posix-path.js';
 
 // The compiler settings that apply to one folder, with the caches that make resolving under them
 // cheap.
@@ -26,22 +23,6 @@ interface ResolutionSettings {
   formats: Map<string, ResolutionMode>;
 }
 
-const ignoredFolders = new Set([
-  '.git',
-  '.hg',
-  '.svn',
-  'node_modules',
-  '.next',
-  '.nuxt',
-  '.turbo',
-  '.yarn',
-  '.cache',
-  '.worktrees',
-  '.venv',
-  '__pycache__',
-  '.tox',
-  '.pytest_cache',
-]);
 const implementation = /(?<!\.d)\.[cm]?[jt]sx?$/i;
 const notedBases = new Set<string | undefined>();
 
@@ -57,87 +38,6 @@ function noteMissingBase(diagnostic: Diagnostic): void {
     location = diagnostic.file.fileName + '(' + (line + 1) + ',' + (character + 1) + ') ';
   }
   console.error(`Note: ${location}${message} Checked with this config's own settings until it is installed.`);
-}
-
-function listFiles(
-  root: string,
-  exclude: readonly string[] = [],
-  isIgnored: (file: string, subtree?: boolean) => boolean = () => false,
-  gitEntries?: GitEntrySource,
-  coverage?: { skippedLink: boolean },
-): string[] {
-  const directory = path.resolve(root);
-  const exclusions = new Set(exclude.map((value) => path.posix.normalize(normalizeSlashes(value)).replace(/\/$/, '')));
-  const files = new Set<string>();
-  const folders = new Map<string, boolean>([['.', true]]);
-
-  function noteLink(entry: fs.Dirent | fs.Stats | undefined): void {
-    if (coverage && entry?.isSymbolicLink()) coverage.skippedLink = true;
-  }
-
-  function ignoredFolder(relative: string): boolean {
-    const name = path.posix.basename(relative);
-    return (
-      isIgnored(relative, true) ||
-      ignoredFolders.has(name) ||
-      isBuildOutputFolder(directory, relative) ||
-      (name === 'venv' && fs.existsSync(path.join(directory, relative, 'pyvenv.cfg')))
-    );
-  }
-
-  // Git can still list an indexed child after its parent directory was replaced by a symlink.
-  function safeFolder(relative: string): boolean {
-    const known = folders.get(relative);
-    if (known !== undefined) return known;
-    const visible = !ignoredFolder(relative) && !exclusions.has(relative) && safeFolder(path.posix.dirname(relative));
-    const stat = visible ? fs.lstatSync(path.join(directory, relative), { throwIfNoEntry: false }) : undefined;
-    noteLink(stat);
-    const permitted = stat?.isDirectory() === true;
-    folders.set(relative, permitted);
-    return permitted;
-  }
-  function ignoredPath(relative: string, subtree = false): boolean {
-    return (
-      exclusions.has(relative) || isIgnored(relative, subtree) || /(?:\.min\.(?:[cm]?js|css)|\.map)$/i.test(relative)
-    );
-  }
-  function addGitEntries(relative: string, entries: readonly string[]): void {
-    for (const name of entries) {
-      if (!name) continue;
-      const file = path.posix.join(relative, name);
-      const ignored = ignoredPath(file);
-      if ((ignored && ignoredPath(file, true)) || !safeFolder(path.posix.dirname(file))) continue;
-      const absolute = path.join(directory, file);
-      const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
-      noteLink(stat);
-      if (stat?.isFile() && !ignored) files.add(file);
-      else if (stat?.isDirectory() && safeFolder(file) && fs.existsSync(path.join(absolute, '.git'))) scan(file, true);
-    }
-  }
-  function scan(relative: string, probeGit: boolean): void {
-    const absolute = path.join(directory, relative);
-    if (probeGit) {
-      const known = gitEntries?.(absolute);
-      if (known) return addGitEntries(relative, known);
-      const result = listWorkingTree(absolute);
-      if (result.status === 0) return addGitEntries(relative, result.stdout.split('\0'));
-      const spawnCode = result.error && 'code' in result.error ? result.error.code : undefined;
-      if (spawnCode !== 'ENOENT' && !/not a git repository/i.test(result.stderr || '')) {
-        throw result.error || new Error('Cannot inventory Git working tree ' + absolute + ': ' + result.stderr.trim());
-      }
-    }
-    for (const entry of fs.readdirSync(absolute, { withFileTypes: true })) {
-      const file = path.posix.join(relative, entry.name);
-      if (ignoredPath(file, entry.isDirectory())) continue;
-      if (entry.isSymbolicLink() && !ignoredFolder(file)) noteLink(entry);
-      if (entry.isFile()) files.add(file);
-      else if (entry.isDirectory() && !ignoredFolder(file)) {
-        scan(file, fs.existsSync(path.join(directory, file, '.git')));
-      }
-    }
-  }
-  if (!exclusions.has('.')) scan('.', true);
-  return [...files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 // `declarationFiles` are .d.ts files that are never import targets but still resolve their own
@@ -175,6 +75,9 @@ function createResolver(
     };
   }
   const readJsonFile = memoized((file: string) => ts.sys.readFile(file));
+  // Multiple importers can resolve to the same external file. Check its physical target once
+  // per resolver, even when it is not a workspace link. A failed realpath is still retried.
+  const linkedSource = memoized((file: string) => indexed.get(canonical(fs.realpathSync.native(file))));
   const host = {
     ...ts.sys,
     readFile: (file: string) => (path.basename(file) === 'package.json' ? readJsonFile(file) : undefined),
@@ -270,7 +173,7 @@ function createResolver(
       let local = indexed.get(canonical(path.resolve(resolved.resolvedFileName)));
       if (!local) {
         try {
-          local = indexed.get(canonical(fs.realpathSync.native(resolved.resolvedFileName)));
+          local = linkedSource(resolved.resolvedFileName);
         } catch {
           // Missing symlink target stays unindexed.
         }
@@ -286,4 +189,5 @@ function createResolver(
   return resolve;
 }
 
-export { listFiles, createResolver };
+export { listFiles } from '../../shared/system/project-files.js';
+export { createResolver };
