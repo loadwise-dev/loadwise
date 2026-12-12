@@ -3,7 +3,8 @@
 // a,b]
 //        [--rules a,b] [--concurrency n] [--heavy-concurrency n] [--min-precision <0..1>] [--write-scores]
 //        [--strict] [--save-reports <dir>] [--json] [--sample <n>] [--scorecard]
-// --write-scores promotes only a reviewed --from batch, with all strict checks enabled.
+// --save-reports requires a new directory for each candidate. --write-scores promotes only
+// a reviewed --from batch, with all strict checks enabled.
 // --rules scans only the repositories with labels for those rules (`rule` or `pillar/rule`), with only
 // their checkers, and reports only those rules: a quick check while changing a detector.
 // Scans run in parallel, up to 4 at once by default; lower --concurrency when memory is short. The
@@ -136,7 +137,7 @@ async function writeScorecard(): Promise<number> {
   const repoNames = manifest.repos.map((repo) => repo.name);
   if (!stored.labels) {
     console.error(
-      'Cannot write scorecard: scores.json has no label snapshot. Review a saved run and promote it with --from <directory> --write-scores first.',
+      'Cannot write scorecard: scores.json has no label snapshot. Restore the reviewed label baseline first.',
     );
     return 1;
   }
@@ -161,13 +162,13 @@ async function writeScorecard(): Promise<number> {
   const { missing, extra } = findStaleLabelKeys(diskKeys, stored.labels);
   if (missing.length > 0 || extra.length > 0) {
     console.error(
-      `Cannot write scorecard: scores.json labels are stale (${missing.length} missing, ${extra.length} extra vs bench/corpus/labels). Review a saved run and promote it with --from <directory> --write-scores first.`,
+      `Cannot write scorecard: scores.json labels are stale (${missing.length} missing, ${extra.length} extra vs bench/corpus/labels). Reconcile the reviewed label baseline first.`,
     );
     return 1;
   }
   if (stored.labelDigest && stored.labelDigest !== computeLabelDigest(labelsByRepo, repoNames)) {
     console.error(
-      'Cannot write scorecard: scores.json label verdicts are stale vs bench/corpus/labels. Review a saved run and promote it with --from <directory> --write-scores first.',
+      'Cannot write scorecard: scores.json label verdicts are stale vs bench/corpus/labels. Review the label changes separately.',
     );
     return 1;
   }
@@ -233,7 +234,13 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   const labelDigest = computeLabelDigest(allLabels, repoNames);
   const strict = Boolean(options.strict || options['write-scores']);
   const root = path.resolve(options.loadwise ?? packageRoot);
-  const source = producer(root, strict || options['save-reports'] ? gitHead(root) : undefined, manifest, labelDigest);
+  const source = producer(
+    root,
+    strict || options['save-reports'] ? gitHead(root) : undefined,
+    manifest,
+    labelDigest,
+    packageRoot,
+  );
   let targets: RuleTargets | undefined;
   try {
     if (options.rules !== undefined && options['write-scores']) throw new Error('--rules cannot write scores.');
@@ -331,6 +338,8 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   const baselineRules = requestedRules ? pickRules(baseline.rules, requestedRules) : baseline.rules;
   const regressions = findRegressions(comparable, { ...baseline, rules: baselineRules }, { compareMetrics });
   if (strict && !baseline.labels) strictFailures.push('A reviewed label baseline is required.');
+  if (strict && baseline.labelDigest !== labelDigest)
+    strictFailures.push('Missing or changed baseline label digest. Review the label changes separately.');
   if (strict && sameUnits && baseline.labels) {
     const active = new Set(current.labelResults.map(({ key }) => key));
     for (const key of Object.keys(baseline.labels))
@@ -345,7 +354,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
       : undefined;
   const slowdowns = findSlowdowns(comparableTimings, baseline.timings, schedule);
   const belowFloor = findBelowFloor(current.rules, readFloorExceptions());
-  const incompleteRun = !options.from && !options['allow-partial'] && failedChecks;
+  const incompleteRun = !options['allow-partial'] && failedChecks;
   const exitCode =
     regressions.length > 0 ||
     belowFloor.length > 0 ||
@@ -376,7 +385,15 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
         provenance: evidence,
         ...(storedTimings ? { timings: storedTimings } : {}),
       };
-      writeFileAtomic(scoresPath, JSON.stringify(snapshot, null, 2) + '\n');
+      const lock = scoresPath + '.lock';
+      fs.closeSync(fs.openSync(lock, 'wx'));
+      try {
+        if (JSON.stringify(readBaseline(scoresPath)) !== JSON.stringify(baseline))
+          throw new Error('The reviewed scores changed during promotion. Compare with the new baseline first.');
+        writeFileAtomic(scoresPath, JSON.stringify(snapshot, null, 2) + '\n');
+      } finally {
+        fs.unlinkSync(lock);
+      }
       console.error('Wrote ' + path.relative(process.cwd(), scoresPath));
     }
   }
