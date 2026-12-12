@@ -230,7 +230,9 @@ Settings the repository files cannot hold (a portal setting is not overridden by
 - Sourcery has no repository config file. In its dashboard (Review Settings, Labels filter) allow only the `sourcery-review` label, so it stops reviewing every PR on open and every push.
 - Qodo's portal "Code review trigger" must not be set to run on every PR, because it would run alongside `.pr_agent.toml`.
 - In Revix's repository settings, disable **Use organization settings**, **Automatic reviews**, **Generate descriptions**, and **Status emoji in title**, and leave **Auto-approve** off. The rotation requests reviews with `@revix-ai-review review`. If Revix reports a free-tier cooldown, the rotation tries the next reviewer.
-- Optional secret `AI_REVIEW_TRIGGER_TOKEN`: a fine-grained personal access token or GitHub App token with pull requests write access. Without it the trigger label or comment comes from `github-actions[bot]`, which some reviewers ignore. Set it if a reviewer never reacts to the trigger.
+- For reviewers that ignore `github-actions[bot]`, set the repository Actions secret `AI_REVIEW_TRIGGER_TOKEN`. To send requests as a user, use a fine-grained personal access token limited to this repository with **Pull requests** set to **Read and write**. Renew it before expiry. The workflow uses this credential to manage request labels and comments. The status comment still comes from GitHub Actions. Without the secret, requests also come from GitHub Actions.
+
+To verify Revix, watch a ready PR when the rotation reaches Revix. Leave the request to the workflow. Check the author of the temporary command comment before the workflow removes it. An acknowledgement only means the request was received. Look for a completed `Revix Review` check with a successful conclusion on the PR head or a qualifying submitted review, then confirm the rotation records Revix for that commit. A green workflow alone can also mean the review was deferred.
 
 ## Review comments
 
