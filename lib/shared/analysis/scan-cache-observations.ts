@@ -108,6 +108,23 @@ function missingParentInside(root: string, file: string, checked: Set<string>): 
   return true;
 }
 
+const maxInputBytes = 16 * 1024 * 1024;
+
+function fileDigest(file: string, expected: string): Buffer | undefined {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const descriptor = fs.openSync(file, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  try {
+    const opened = fs.fstatSync(descriptor);
+    if (!opened.isFile() || opened.size > maxInputBytes || stamp(opened) !== expected) return;
+    const contents = Buffer.allocUnsafe(opened.size);
+    if (fs.readSync(descriptor, contents, 0, opened.size, 0) !== opened.size) return;
+    if (stamp(fs.fstatSync(descriptor)) !== expected) return;
+    return crypto.createHash('sha256').update(contents).digest();
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
 function fingerprint(
   root: string,
   names: readonly string[],
@@ -122,8 +139,7 @@ function fingerprint(
       const entry = stat(file, { throwIfNoEntry: false });
       const current = stamp(entry);
       if (observed && observed.get(name) !== current) return;
-      // Timestamps detect changes during a scan. Replays depend on content, so restoring
-      // an identical config or directory listing can reuse the original report.
+      // Restoring identical file contents can reuse the original report.
       hash.update(JSON.stringify([name, entry?.mode]));
       if (!entry) {
         if (!missingParentInside(root, file, checkedParents)) return;
@@ -131,12 +147,14 @@ function fingerprint(
       }
       if (!isPathInsideOrEqual(root, realExistingPrefix(file))) return;
       if (entry.isDirectory()) {
-        const listing = fs.readdirSync(file, { withFileTypes: true });
-        hash.update(JSON.stringify(listing.map((item) => [item.name, item.isDirectory(), item.isSymbolicLink()])));
+        // Directory metadata changes with membership. Avoid reopening a directory by pathname.
+        hash.update(current);
         continue;
       }
-      if (!entry.isFile() || entry.size > 16 * 1024 * 1024) return;
-      hash.update(crypto.createHash('sha256').update(fs.readFileSync(file)).digest());
+      if (!entry.isFile()) return;
+      const digest = fileDigest(file, current);
+      if (!digest) return;
+      hash.update(digest);
     }
     return hash.digest('hex');
   } catch {
