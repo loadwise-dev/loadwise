@@ -58,6 +58,9 @@ test('a documented Bookshelf model reads by a field of each fetched row only in 
   assert.match(findings[0].message, /Bookshelf/);
   assert.equal(findings[0].contextualReason, undefined);
   assert.equal(findings[0].fix, undefined);
+  const inspected = path.join(root, 'src/inspected.js');
+  fs.writeFileSync(inspected, source.replace('for (const row', 'const count = invoices.models.length; for (const row'));
+  assert.equal(scanFile(inspected)().length, 1);
   const inner = path.join(root, 'src/package.json');
   fs.writeFileSync(inner, '{');
   assert.deepEqual(scan(), []);
@@ -82,6 +85,9 @@ test('a dependency alone, an unrelated model, in-memory collections and overwrit
     ['const invoices =', 'this.#customers.findOne = options.lookup; const invoices ='],
     ['await this.#entries.findAll(options)', 'options.rows'],
     ['for (const row', 'invoices.models = options.rows; for (const row'],
+    ['for (const row', 'invoices.models.splice(1); for (const row'],
+    ['for (const row', "invoices['models']['splice'](1); for (const row"],
+    ['for (const row', 'const rows = invoices.models; rows.splice(1); for (const row'],
     ['invoices.models', 'invoices.models.slice(0, 1)'],
     ["{ id: row.get('customer_id') }", "{ __proto__: row.get('customer_id') }"],
   ]) {

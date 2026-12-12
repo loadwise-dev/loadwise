@@ -1,7 +1,8 @@
 import { ts } from '../engine/compiler.js';
 import { mayChangeBefore, unchangedConstant, writtenBindings } from '../collections/collection-bindings.js';
 import { isRecord } from '../../shared/system/is-record.js';
-import { findRepeatOwner } from '../collections/repeated.js';
+import { findRepeatOwner, outerExpression } from '../collections/repeated.js';
+import { referencesOf, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { insideCatch, sourceManifest } from './service-call-resolution.js';
 import type {
   CallExpression,
@@ -13,6 +14,8 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
+
+const shrinkingMethods = new Set(['pop', 'shift', 'splice']);
 
 function privateField(node: Expression): string | undefined {
   if (
@@ -153,6 +156,15 @@ function bookshelfRowRead(call: CallExpression, owner: RepeatOwner, checker: Che
   )
     return false;
   if (!usesRowField(call, owner, checker) || !stableModels(method.parent, [source, target], checker)) return false;
+  // A constant collection can still expose its models for mutation before iteration.
+  for (const reference of referencesOf(rows.expression, method, checker)) {
+    if (reference.pos >= owner.pos) continue;
+    const member = outerExpression(reference).parent;
+    if (staticMemberName(member) !== 'models') continue;
+    const use = outerExpression(member).parent;
+    const name = staticMemberName(use);
+    if (!name || shrinkingMethods.has(name) || ts.isAssignmentTarget(use)) return false;
+  }
   const dependencies = sourceManifest(call.getSourceFile())?.dependencies;
   return (
     isRecord(dependencies) && typeof dependencies.bookshelf === 'string' && dependencies.bookshelf.trim().length > 0

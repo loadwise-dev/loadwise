@@ -822,6 +822,32 @@ test('reports loop-exiting catches while retaining context for handlers that con
   );
 });
 
+test('Medusa list lookups stay contextual when the injected service or its method is replaced', () => {
+  const source = `import { ModulesSdkTypes, InferEntityType } from '@medusajs/framework/types';
+    import { ModulesSdkUtils, InjectTransactionManager } from '@medusajs/framework/utils';
+    import { Line } from './models';
+    class Store extends ModulesSdkUtils.MedusaService({ Line }) {
+      protected lines: ModulesSdkTypes.IMedusaInternalService<InferEntityType<typeof Line>>;
+      constructor({lines}: Dependencies) { super(); this.lines = lines; }
+      @InjectTransactionManager()
+      async update(ids: string[]) {
+        for (const id of ids) await this.lines.list({ id });
+      }
+    }`;
+  const check = (input: string) => {
+    const findings = lint(input, { 'models.ts': 'export const Line = {};' }).filter(({ ruleId }) => ruleId === RULE_ID);
+    assert.equal(findings.length, 1, input);
+    return Boolean(findings[0].contextualReason);
+  };
+  assert.equal(check(source), false);
+  const variants = [
+    source.replace('super();', 'super(); lines = memory;'),
+    source.replace('for (const id', "this.lines['list'] = memory.list; for (const id"),
+    source.replace('for (const id', 'const reader = this.lines; reader.list = memory.list; for (const id'),
+  ];
+  assert.deepEqual(variants.map(check), [true, true, true]);
+});
+
 test('Payload source lookups require adapter reads on both draft and live paths', (context) => {
   const client = `type Drafts = (args: object) => Promise<{ docs: object[] }>;
   type Read = (args: object) => Promise<object>;
@@ -854,6 +880,8 @@ test('Payload source lookups require adapter reads on both draft and live paths'
     'packages/payload/client.ts': client,
     'packages/payload/cached.ts': client.replace('const request =', 'if (args.id) return {}; const request ='),
     'packages/payload/preloaded.ts': client.replace('let doc:', 'if (args.id) return {}; let doc:'),
+    'packages/payload/iterator.ts': client.replace('function operation', 'function* operation'),
+    'packages/payload/lazy.ts': client.replace('function local', 'function* local'),
     'packages/payload/partial.ts': client.replace('doc = await db.findOne(args);', 'doc = args.data ?? {};'),
     'src/main.ts': `import type {BasePayload} from '../packages/payload/client.js';
     import type {BasePayload as PartialClient} from '../packages/payload/partial.js';
@@ -865,6 +893,10 @@ test('Payload source lookups require adapter reads on both draft and live paths'
       for (const id of ids) await cached.findByID({id});
       const preloaded = client as import('../packages/payload/preloaded.js').BasePayload;
       for (const id of ids) await preloaded.findByID({id});
+      const iterator = client as import('../packages/payload/iterator.js').BasePayload;
+      for (const id of ids) await iterator.findByID({id});
+      const lazy = client as import('../packages/payload/lazy.js').BasePayload;
+      for (const id of ids) await lazy.findByID({id});
     }`,
   });
   const file = path.join(root, 'src/main.ts');
@@ -885,6 +917,8 @@ test('Payload source lookups require adapter reads on both draft and live paths'
       [7, true],
       [8, true],
       [10, true],
+      [12, true],
+      [14, true],
     ],
   );
 });

@@ -87,6 +87,7 @@ function wrapperSetup(statement: Statement): boolean {
 }
 
 function forwardsPayloadLookup(entry: FunctionWithBody, checker: CheckerAdapter): boolean {
+  if ('asteriskToken' in entry && entry.asteriskToken) return false;
   let fn = entry;
   // Follow only the direct public method -> local wrapper -> collection operation path.
   for (let depth = 0; depth < 2; depth++) {
@@ -98,7 +99,7 @@ function forwardsPayloadLookup(entry: FunctionWithBody, checker: CheckerAdapter)
     const call = last.expression;
     if (!ts.isIdentifier(call.expression) || call.questionDotToken) return false;
     const target = serviceSignatureDeclaration(call, checker);
-    if (!isProjectFunction(target)) return false;
+    if (!isProjectFunction(target) || ('asteriskToken' in target && target.asteriskToken)) return false;
     fn = target;
   }
   return payloadReadBranches(fn, checker);
@@ -107,7 +108,7 @@ function forwardsPayloadLookup(entry: FunctionWithBody, checker: CheckerAdapter)
 // Only follow direct returns and a fallback on the untouched, omitted `data` binding. A
 // transitive summary alone cannot exclude a guard that returns before the database call.
 function reachesPayloadLookup(declaration: FunctionWithBody, checker: CheckerAdapter, depth = 0): boolean {
-  if (depth > 3) return false;
+  if (depth > 3 || ('asteriskToken' in declaration && declaration.asteriskToken)) return false;
   const body = declaration.body;
   const statement = ts.isBlock(body) && body.statements.length === 1 ? body.statements[0] : undefined;
   let result = unwrapExpression(

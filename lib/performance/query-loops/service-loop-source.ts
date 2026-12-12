@@ -1,10 +1,11 @@
 import { ts } from '../engine/compiler.js';
 import { packageSchemaDelegates } from '../schema/prisma-owners.js';
-import { declaredTypeNode, unchangedConstant } from '../collections/collection-bindings.js';
+import { declaredTypeNode, unchangedConstant, writtenBindings } from '../collections/collection-bindings.js';
+import { outerExpression } from '../collections/repeated.js';
 import { consumesPrismaQuery, isGeneratedPrismaFile } from '../orm/prisma.js';
 import { hasInheritedSequelizeScopedRead } from '../models/index.js';
 import { identifiersByName, singleUseConstSource } from '../request/phase5-ast.js';
-import { resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
+import { resolveImportedBinding, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import type {
   CallExpression,
   Expression,
@@ -89,19 +90,28 @@ function registeredEntity(owner: ClassDeclaration, field: PropertyDeclaration, c
   );
 }
 
+// A service that escapes to an alias can have its list implementation replaced there.
+function stableServiceUse(member: PropertyAccessExpression): boolean {
+  const receiver = outerExpression(member);
+  const use = receiver.parent;
+  if ((!ts.isPropertyAccessExpression(use) && !ts.isElementAccessExpression(use)) || use.expression !== receiver)
+    return member.expression.kind !== ts.SyntaxKind.ThisKeyword;
+  const name = staticMemberName(use);
+  if (name && name !== 'list') return true;
+  const property = outerExpression(use);
+  return !ts.isAssignmentTarget(property) && !ts.isDeleteExpression(property.parent);
+}
+
 function injectedField(owner: ClassDeclaration, field: PropertyDeclaration, checker: CheckerAdapter): boolean {
   if (field.initializer || !ts.isIdentifier(field.name)) return false;
   let injected = false;
   for (const ref of identifiersByName(owner).get(field.name.text) ?? []) {
     const member = ref.parent;
     if (!ts.isPropertyAccessExpression(member) || member.name !== ref) continue;
-    if (
-      ts.isPropertyAccessExpression(member.parent) &&
-      member.parent.name.text === 'list' &&
-      ts.isAssignmentTarget(member.parent)
-    )
-      return false;
-    if (!ts.isAssignmentTarget(member)) continue;
+    if (!ts.isAssignmentTarget(member)) {
+      if (!stableServiceUse(member)) return false;
+      continue;
+    }
     const write = member.parent;
     if (
       injected ||
@@ -111,7 +121,8 @@ function injectedField(owner: ClassDeclaration, field: PropertyDeclaration, chec
       !ts.isIdentifier(write.right)
     )
       return false;
-    const source = checker.getSymbolAtLocation(write.right)?.valueDeclaration;
+    const binding = checker.getSymbolAtLocation(write.right);
+    const source = binding?.valueDeclaration;
     if (!source || !ts.isBindingElement(source) || source.initializer || !ts.isObjectBindingPattern(source.parent))
       return false;
     const param = source.parent.parent;
@@ -119,7 +130,8 @@ function injectedField(owner: ClassDeclaration, field: PropertyDeclaration, chec
       !ts.isParameter(param) ||
       !ts.isConstructorDeclaration(param.parent) ||
       param.parent.parent !== owner ||
-      write.parent.parent !== param.parent.body
+      write.parent.parent !== param.parent.body ||
+      writtenBindings(param.parent, checker).reassigned.has(binding)
     )
       return false;
     injected = true;
