@@ -23,8 +23,8 @@ export async function lookup(ids: number[]) {
     await people.findById(id).exec(); // expect loop exec
     people.findById(id); // clean
     people.find({ id }).lean(); // clean
-    await knex('people').where('id', id); // expect loop where
-    await knex('people'); // expect loop knex
+    await knex('people').where('id', id); // expect loop where; star knex
+    await knex('people'); // expect loop knex; star knex
     knex('people').select('id').then(() => {}); // expect loop then
     knex('people').where('id', id).toSQL(); // clean
     const query = kysely.selectFrom('people').selectAll().where('id', '=', id);
@@ -43,8 +43,8 @@ export async function lookup(ids: number[]) {
     (await people.find().limit(1)).length, // clean
     (await Person6.findAll({ limit: 1 })).length, // clean
     (await knex('people').where('id', 1).select('id')).length, // expect count length
-    (await kysely.selectFrom('people').selectAll().where('id', '=', 1).execute()).length, // expect count length
-    (await kysely.selectFrom('people').selectAll().limit(3).execute()).length, // clean
+    (await kysely.selectFrom('people').selectAll().where('id', '=', 1).execute()).length, // expect count length; star selectAll
+    (await kysely.selectFrom('people').selectAll().limit(3).execute()).length, // expect star selectAll
     (await knex('people').limit(1).select('id')).length, // clean
   ];
 }

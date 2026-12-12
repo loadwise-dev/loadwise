@@ -191,6 +191,7 @@ The **scanner benchmark trends** workflow runs the scanner, security, trace and 
 To repeat the optional six-package ORM declaration integration, run the commands below. The fixture typechecks the application, compares exact diagnostic locations and checks that clean controls stay quiet.
 
 ```sh
+npm run build
 npm --prefix test/performance/integration/orms install --ignore-scripts --omit=optional --no-audit --no-fund
 npm --prefix test/performance/integration/orms run verify -- --native
 ```
