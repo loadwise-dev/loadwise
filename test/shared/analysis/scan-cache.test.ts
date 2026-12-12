@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,6 +10,8 @@ import type { TestContext } from 'node:test';
 
 import { runChecker, runPillars, selectPillars } from '../../../lib/shared/reporting/pillars.js';
 import { cachedRun, stats } from '../../../lib/shared/analysis/scan-cache.js';
+import { gitFileListing, unmodifiedBlobIds } from '../../../lib/shared/analysis/scan-cache-git.js';
+import { collectObservations, extraInputs } from '../../../lib/shared/analysis/scan-cache-observations.js';
 import { nextPublishedEnvKeys } from '../../../lib/shared/analysis/next-env-config.js';
 import { resetCoverageNotes } from '../../../lib/shared/reporting/coverage-notes.js';
 import { scanProjectFiles } from '../../../lib/security/files/index.js';
@@ -113,6 +116,144 @@ test('an identical rerun replays the stored report byte for byte', async (contex
   assert.deepEqual(delta(before), { hits: 1, misses: 1, bypasses: 0 });
   assert.ok([0, 1].includes(first.code), first.stderr);
   assert.deepEqual(second, first);
+});
+
+test('removing an ignored virtual environment marker restores cached-out sources', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  const marker = path.join(root, 'venv', 'pyvenv.cfg');
+  fs.mkdirSync(path.dirname(marker));
+  fs.writeFileSync(path.join(root, '.gitignore'), 'pyvenv.cfg\n');
+  fs.writeFileSync(marker, '');
+  fs.writeFileSync(path.join(root, 'venv', 'client.ts'), 'export const client = 1;');
+  const scan = () => runChecker(['maint', '.', '--json'], root);
+  const before = counts();
+  const excluded = await scan();
+  assert.doesNotMatch(excluded.stdout, /venv\/client\.ts/);
+  assert.deepEqual(await scan(), excluded);
+  fs.unlinkSync(marker);
+  const included = await scan();
+  assert.match(included.stdout, /venv\/client\.ts/);
+  assert.deepEqual(delta(before), { hits: 1, misses: 2, bypasses: 0 });
+});
+
+test('the mixed Git inventory discards stale blob ids if the index changes during a scan', (context) => {
+  const root = project(context);
+  const name = 'math with spaces.ts';
+  const file = path.join(root, name);
+  const stage = (text: string) => {
+    fs.writeFileSync(file, text);
+    const run = spawnSync('git', ['add', '--', name], { cwd: root, windowsHide: true });
+    assert.equal(run.status, 0, run.stderr.toString());
+  };
+  stage('export const n = 1;');
+  const listing = gitFileListing(root);
+  assert.ok(listing);
+  assert.deepEqual(listing.names, new Set(['math.ts', 'package.json', name]));
+  assert.deepEqual(listing.tracked, new Set([name]));
+  assert.ok(unmodifiedBlobIds(root, listing.indexed).has(name));
+  stage('export const n = 2;');
+  assert.equal(unmodifiedBlobIds(root, listing.indexed).size, 0);
+});
+
+test('missing module probes share parent resolution but check every candidate on every pass', (context) => {
+  const root = fs.realpathSync.native(project(context, { git: false }));
+  const parent = path.join(root, 'generated');
+  fs.mkdirSync(parent);
+  const names = ['generated/client.ts', 'generated/client.js', 'generated/client.d.ts'];
+  const seen = new Map(names.map((name) => [name, 'missing']));
+  const resolves = context.mock.method(fs.realpathSync, 'native');
+  const check = () => extraInputs(root, new Set(), seen);
+  assert.deepEqual(check()?.names, names);
+  assert.equal(resolves.mock.calls.filter((call) => call.arguments[0] === parent).length, 1);
+  fs.writeFileSync(path.join(root, names[2]), 'export function save(): void;');
+  assert.equal(check(), undefined);
+  assert.equal(resolves.mock.calls.filter((call) => call.arguments[0] === parent).length, 2);
+});
+
+test('ignored modules invalidate cached callers on creation, change, deletion and resolution', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'generated/\n');
+  fs.writeFileSync(
+    path.join(root, 'tsconfig.json'),
+    '{"compilerOptions":{"target":"ES2022","types":[]},"files":["app.ts"]}',
+  );
+  fs.writeFileSync(
+    path.join(root, 'app.ts'),
+    "import { persist } from './generated/client.js';\nexport async function save() { persist(); }\n",
+  );
+  const generated = path.join(root, 'generated');
+  const client = path.join(generated, 'client.ts');
+  const asynchronous = "export async function persist() { throw new Error('unavailable'); }\n";
+  const scan = () => runChecker(['rel', '-p', '.', '--json'], root);
+  async function check(expected: boolean) {
+    const before = counts();
+    const updated = await scan();
+    assert.equal(delta(before).hits, 0, updated.stderr);
+    assert.equal(updated.code, expected ? 1 : 0, updated.stdout + updated.stderr);
+    assert.equal(
+      JSON.parse(updated.stdout).findings.some(
+        (finding: { ruleId: string; line: number }) => finding.ruleId === 'floating-promise' && finding.line === 2,
+      ),
+      expected,
+    );
+    assert.deepEqual(await scan(), updated);
+    assert.equal(delta(before).hits, 1, 'unchanged inputs should replay');
+    process.env.LOADWISE_NO_CACHE = '1';
+    try {
+      assert.deepEqual(updated, await scan());
+    } finally {
+      delete process.env.LOADWISE_NO_CACHE;
+    }
+  }
+  await check(false);
+  fs.mkdirSync(generated);
+  fs.writeFileSync(client, asynchronous);
+  await check(true);
+  fs.writeFileSync(client, 'export function persist() {}\n');
+  await check(false);
+  fs.unlinkSync(client);
+  await check(false);
+  fs.writeFileSync(client, asynchronous);
+  await check(true);
+});
+
+test('a missing dependency that appears before a scan finishes prevents storage', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'generated.ts\n');
+  const args = ['rel', '--json'];
+  const before = counts();
+  await cachedRun(args, root, async (_receive, watch) => {
+    assert.ok(watch?.onMessage);
+    watch.onMessage({ kind: 'loadwise:repository-inputs', entries: [['generated.ts', 'missing']] });
+    fs.writeFileSync(path.join(root, 'generated.ts'), 'export const id = 1;');
+    return { code: 0, stdout: 'before creation', stderr: '' };
+  });
+  const second = await cachedRun(args, root, async () => ({ code: 1, stdout: 'after creation', stderr: '' }));
+  assert.equal(second.stdout, 'after creation');
+  assert.deepEqual(await cachedRun(args, root, async () => assert.fail('the stable report should replay')), second);
+  assert.deepEqual(delta(before), { hits: 1, misses: 2, bypasses: 0 });
+});
+
+test('a nested install below an ignored owner cannot reuse a stale report', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'generated/\n');
+  const dependency = path.join(root, 'generated', 'node_modules', 'lookup', 'index.d.ts');
+  fs.mkdirSync(path.dirname(dependency), { recursive: true });
+  fs.writeFileSync(dependency, 'export type Lookup = number;');
+  const scan = () =>
+    cachedRun(['rel', '--json'], root, async (_receive, watch) => {
+      const seen = new Map<string, string>();
+      if (await watchedReadSignals(root, [], syncRead, dependency, seen)) watch?.onOutsideSource();
+      watch?.onMessage?.({ kind: 'loadwise:repository-inputs', entries: [...seen] });
+      return { code: 0, stdout: fs.readFileSync(dependency, 'utf8'), stderr: '' };
+    });
+  assert.match((await scan()).stdout, /number/);
+  fs.writeFileSync(dependency, 'export type Lookup = string;');
+  assert.match((await scan()).stdout, /string/);
 });
 
 test('editing only a re-exported webhook handler refreshes the cached route finding', async (context) => {
@@ -714,9 +855,12 @@ for (const configName of ['tsconfig.json', 'jsconfig.json']) {
 
     fs.writeFileSync(nestedConfig, '{}');
     assert.deepEqual(await scan(), initial);
+    // Recreating the entry changes the directory stamp. The refreshed result must then be reusable.
+    assert.deepEqual(delta(before), { hits: 2, misses: 3, bypasses: 0 });
+    assert.deepEqual(await scan(), initial);
     fs.writeFileSync(nestedConfig, '{"compilerOptions":{"strict":true}}');
     assert.deepEqual(await scan(), initial);
-    assert.deepEqual(delta(before), { hits: 3, misses: 3, bypasses: 0 });
+    assert.deepEqual(delta(before), { hits: 3, misses: 4, bypasses: 0 });
   });
 }
 
@@ -1691,21 +1835,110 @@ test('an imported JSON module outside the repository keeps the scan uncached end
   assert.deepEqual(delta(before), { hits: 0, misses: 2, bypasses: 0 });
 });
 
-function watchedReadSignals(repository: string, keyedFiles: string[], read: string, file: string) {
+function watchedReadSignals(
+  repository: string,
+  keyedFiles: string[],
+  read: string,
+  file: string,
+  seen?: Map<string, string>,
+) {
   const watch = sourceWatchSpawn({ topLevel: repository, keyedFiles, onOutsideSource() {} });
-  return new Promise<boolean>((resolve) => {
+  return new Promise<boolean>((resolve, reject) => {
     const child = spawn(process.execPath, [...watch.execArgv, '--input-type=module', '-e', read, file], {
       env: { ...process.env, ...watch.env },
       stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
       windowsHide: true,
     });
     let outside = false;
-    child.on('message', (message) => (outside ||= isOutsideSourceSignal(message)));
-    child.on('exit', () => resolve(outside));
+    child.on('message', (message) => {
+      outside ||= isOutsideSourceSignal(message);
+      if (seen && !collectObservations(message, seen)) reject(new Error('Inconsistent read observations'));
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => (code === 0 ? resolve(outside) : reject(new Error('Read probe exited with ' + code))));
   });
 }
 
 const syncRead = "import fs from 'node:fs'; fs.readFileSync(process.argv[1]);";
+
+test('probing a directory tracks its identity while a later listing also tracks membership', async (context) => {
+  const repository = fs.realpathSync.native(project(context, { git: false }));
+  const directory = path.join(repository, 'generated');
+  fs.mkdirSync(directory);
+  const probe = "import fs from 'node:fs'; fs.existsSync(process.argv[1]);";
+  const probes = new Map<string, string>();
+  const listings = new Map<string, string>();
+  await watchedReadSignals(repository, [], probe, directory, probes);
+  await watchedReadSignals(repository, [], probe + ' fs.readdirSync(process.argv[1]);', directory, listings);
+  const inputs = (seen: Map<string, string>) => extraInputs(repository, new Set(), seen);
+  const original = inputs(probes);
+  assert.ok(original);
+  assert.ok(inputs(listings));
+  fs.writeFileSync(path.join(directory, 'new.ts'), '');
+  const changed = new Date(Date.now() + 2000);
+  fs.utimesSync(directory, changed, changed);
+  assert.deepEqual(inputs(probes), original);
+  assert.equal(inputs(listings), undefined);
+  fs.renameSync(directory, path.join(repository, 'moved'));
+  assert.equal(inputs(probes), undefined);
+});
+
+test('a marker probe follows a link before resolving a parent segment', async (context) => {
+  if (process.platform === 'win32') return context.skip('Windows normalizes parent segments before following links.');
+  const repository = fs.realpathSync.native(project(context, { git: false }));
+  const inner = path.join(repository, 'actual', 'inner');
+  fs.mkdirSync(inner, { recursive: true });
+  fs.symlinkSync(inner, path.join(repository, 'linked'), 'dir');
+  const marker = path.join(repository, 'actual', 'pyvenv.cfg');
+  fs.writeFileSync(marker, '');
+  const seen = new Map<string, string>();
+  assert.ok(
+    await watchedReadSignals(repository, [], syncRead, [repository, 'linked', '..', 'pyvenv.cfg'].join(path.sep), seen),
+  );
+  assert.ok(seen.has('actual/pyvenv.cfg'));
+  fs.unlinkSync(marker);
+  assert.equal(extraInputs(repository, new Set(), seen), undefined);
+});
+
+test('an unkeyed alias into the repository and a directory link probe prevent reuse', async (context) => {
+  const repository = project(context, { git: false });
+  const external = project(context, { git: false });
+  const target = path.join(repository, 'generated');
+  fs.mkdirSync(target);
+  const inside = path.join(repository, 'linked');
+  const outside = path.join(external, 'linked');
+  for (const link of [inside, outside]) fs.symlinkSync(target, link, 'junction');
+  const probe = "import fs from 'node:fs'; fs.existsSync(process.argv[1]);";
+  assert.ok(await watchedReadSignals(repository, [], probe, inside));
+  for (const name of ['pyvenv.cfg', 'index.ts']) {
+    fs.writeFileSync(path.join(target, name), '');
+    assert.ok(await watchedReadSignals(repository, [], syncRead, path.join(outside, name)), name);
+  }
+});
+
+test(
+  'the source watch leaves the Windows compiler pipe connection to its caller',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const repository = project(context, { git: false });
+    const pipe = '\\\\.\\pipe\\loadwise-test-' + process.pid;
+    let connections = 0;
+    const server = net.createServer((client) => {
+      connections++;
+      client.destroy();
+    });
+    context.after(() => {
+      server.close();
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(pipe, resolve);
+    });
+    const open = "import fs from 'node:fs'; fs.closeSync(fs.openSync(process.argv[1], 'r+'));";
+    assert.equal(await watchedReadSignals(repository, [], open, pipe), false);
+    assert.equal(connections, 1);
+  },
+);
 
 test('the source watch reports outside sources read asynchronously', async (context) => {
   const repository = project(context);

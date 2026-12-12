@@ -3,7 +3,7 @@ import { polyglotRules as performancePolyglotRules } from '../../performance/rul
 import { polyglotRules as reliabilityPolyglotRules } from '../../reliability/rule-ids.js';
 import { polyglotRules as securityPolyglotRules } from '../../security/rule-ids.js';
 
-const pillarNames: readonly string[] = ['perf', 'rel', 'maint', 'sec', 'a11y'];
+export { pillarNames } from './checker-names.js';
 
 function registeredRuleIds(): Set<string> {
   return new Set(pillarOrder.flatMap((pillar) => [...rulesByPillar[pillar].knownRules]));
@@ -19,4 +19,4 @@ function configuredRuleIds(): Set<string> {
   ]);
 }
 
-export { configuredRuleIds, pillarNames, registeredRuleIds };
+export { configuredRuleIds, registeredRuleIds };

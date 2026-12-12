@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
-import { isGeneratedCacheFile, readCacheEntry, trustedCacheDirectory, writeCacheEntry } from './scan-cache-storage.js';
+import { isGeneratedCacheFile, trustedCacheDirectory, writeCacheEntry } from './scan-cache-storage.js';
 import { packageManifest, packagePath, packageRoot } from '../package-root.js';
 import { defaultCacheDirectory } from '../../security/deps/osv.js';
 import { lockfileNames } from '../../security/deps/lockfiles.js';
@@ -17,7 +17,6 @@ import { configFileName, loadConfig } from '../config.js';
 import { noteOnce } from '../reporting/coverage-notes.js';
 import { parseMaintainabilityArguments } from '../../maintainability/cli/scan-arguments.js';
 import { rulePackFingerprint } from '../reporting/rule-pack-fingerprint.js';
-import { isFindingCount } from '../reporting/automatic-fix-signal.js';
 import { normalizeSlashes, relativePosix, toPosixPath } from '../system/posix-path.js';
 import {
   addAncestorDirectories,
@@ -31,12 +30,14 @@ import {
   registryConfigFingerprint,
   scannedProject,
   targetsOutside,
+  unkeyedInstall,
 } from './scan-cache-project-inputs.js';
 import { loadwisePackageVersions } from './scan-cache-loadwise-packages.js';
 import { inheritedSourceWatch, reportOutsideSource, type SourceWatch } from './scan-cache-sources.js';
+import { collectObservations, extraInputs, readObservedRun } from './scan-cache-observations.js';
 
 // Legacy bare reports must not share a filename with the owned record format.
-const formatVersion = 4;
+const formatVersion = 5;
 const defaultMaxEntries = 20;
 const maximumMaxEntries = 1000;
 const cacheEnvironment = new Set([
@@ -78,6 +79,7 @@ let toolFingerprint: string | undefined;
 type ProjectConfigReader = (filename: string) => string | undefined;
 type InputSnapshot = {
   topLevel: string;
+  listed: ReadonlySet<string>;
   fingerprint: string;
   workspaceInstallFingerprint(directory: string): string | undefined;
   readProjectConfig: ProjectConfigReader;
@@ -270,7 +272,7 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
   const readProjectConfig = projectConfigReader();
   const configFiles = new Set<string>();
   const readKeyedConfig = recordingReader(readProjectConfig, configFiles);
-  const blobIds = unmodifiedBlobIds(topLevel);
+  const blobIds = unmodifiedBlobIds(topLevel, listing.indexed);
   let realTopLevel: string | undefined;
   const resolveTopLevel = () => (realTopLevel ??= fs.realpathSync.native(topLevel));
   for (const name of names) {
@@ -297,6 +299,7 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
   hashUnindexedDirectoryInputs(hash, new Set([topLevel, path.resolve(cwd)]));
   return {
     topLevel,
+    listed: names,
     fingerprint: hash.digest('hex'),
     workspaceInstallFingerprint: workspaceInstalls(topLevel, names),
     readProjectConfig,
@@ -480,7 +483,15 @@ function cacheKey(
   args: readonly string[],
   cwd: string,
   cacheDirectory: string,
-): { key: string; packFingerprint: string | undefined; topLevel: string; keyedFiles: string[] } | undefined {
+):
+  | {
+      key: string;
+      packFingerprint: string | undefined;
+      topLevel: string;
+      keyedFiles: string[];
+      listed: ReadonlySet<string>;
+    }
+  | undefined {
   const directory = path.resolve(cwd);
   let packFingerprint: string | undefined;
   if (args[0] === 'maint') {
@@ -550,7 +561,7 @@ function cacheKey(
     launchConfigs,
     registryConfig.fingerprint,
   ];
-  // Files inside the repository are not watched, unless they are links that a checker reads through to an outside target.
+  // Outside files are allowed only when the key already covers them.
   const keyedFiles = [...configFiles].filter((file) => !isPathInsideOrEqual(topLevel, file) || isLink(file));
   // Too many to hand to the checker: scanning uncached beats failing to start it.
   if (!fitsKeyedFiles(keyedFiles)) return undefined;
@@ -559,6 +570,7 @@ function cacheKey(
     packFingerprint,
     topLevel,
     keyedFiles,
+    listed: inputs.listed,
   };
 }
 
@@ -597,21 +609,6 @@ function noteUntrustedCache(command: string): ((folder: string) => void) | undef
     noteOnce('scan-cache-untrusted', `Note: the scan cache is off because ${JSON.stringify(folder)} ${reason}.`);
 }
 
-function isStoredRun(value: unknown): value is ChildRun {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'code' in value &&
-    typeof value.code === 'number' &&
-    'stdout' in value &&
-    typeof value.stdout === 'string' &&
-    'stderr' in value &&
-    typeof value.stderr === 'string' &&
-    (!('hasAutomaticFixes' in value) || value.hasAutomaticFixes === true) &&
-    (!('findingCount' in value) || isFindingCount(value.findingCount))
-  );
-}
-
 function trackedCacheEntries(directory: string): ReadonlySet<string> | undefined {
   for (let ancestor = directory; ; ancestor = path.dirname(ancestor)) {
     if (process.env.GIT_DIR || fs.lstatSync(path.join(ancestor, '.git'), { throwIfNoEntry: false })) {
@@ -630,17 +627,19 @@ async function cachedRun(
   cwd: string,
   run: (receiveFingerprint?: (fingerprint: string) => void, sourceWatch?: SourceWatch) => Promise<ChildRun>,
 ): Promise<ChildRun> {
+  // One outer check owns the dependency inventory for all its children, including cache hits.
+  const inherited = inheritedSourceWatch();
+  if (inherited) return run(undefined, inherited);
   const cacheable = isCacheable(args);
   const directory = cacheable ? trustedCacheDirectory(cacheDirectory(), false, noteUntrustedCache(args[0])) : undefined;
   const cache = directory && cacheKey(args, cwd, directory);
   if (!directory || !cache) {
     stats.bypasses++;
     cacheDiagnostic('bypass', args[0], cacheable && !directory);
-    // A run nested in a watched child still owes that child's parent word of sources read outside the repository.
-    return run(undefined, inheritedSourceWatch());
+    return run();
   }
   const name = `${cache.key}.json`;
-  const stored = readCacheEntry(path.join(directory, name), isStoredRun);
+  const stored = readObservedRun(path.join(directory, name), cache.topLevel);
   if (stored) {
     stats.hits++;
     cacheDiagnostic('hit', args[0]);
@@ -658,20 +657,24 @@ async function cachedRun(
         };
   // The key covers the repository only, so a report that read sources outside it is not stored.
   let readOutsideSource = false;
+  const seen = new Map<string, string>();
   const sourceWatch: SourceWatch = {
     topLevel: cache.topLevel,
     keyedFiles: cache.keyedFiles,
+    onMessage(message) {
+      if (!collectObservations(message, seen)) readOutsideSource = true;
+    },
     onOutsideSource() {
       readOutsideSource = true;
       reportOutsideSource();
     },
   };
   const result = await run(receiveFingerprint, sourceWatch);
-  // Known limit: the key is the inputs' state when the scan started. An input edited during the scan and restored
-  // byte for byte before the next one can replay this report; a cheap post-run stat check is the planned follow-up,
-  // since re-fingerprinting here would double every cached scan's reads.
-  if (cacheableExitCodes.has(result.code) && cache.packFingerprint === usedPackFingerprint && !readOutsideSource)
-    writeCacheEntry(directory, name, result, maxCacheEntries(), trackedCacheEntries);
+  if (cacheableExitCodes.has(result.code) && cache.packFingerprint === usedPackFingerprint && !readOutsideSource) {
+    if (unkeyedInstall(cache.listed, seen)) return result;
+    const inputs = extraInputs(cache.topLevel, cache.listed, seen);
+    if (inputs) writeCacheEntry(directory, name, { ...result, inputs }, maxCacheEntries(), trackedCacheEntries);
+  }
   return result;
 }
 
