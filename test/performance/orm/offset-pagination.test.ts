@@ -5,7 +5,10 @@ import type { Finding } from '../../../lib/shared/types.js';
 
 const RULE_ID = 'orm-deep-offset';
 const files = {
-  'node_modules/pg/index.d.ts': 'export class Pool { query(text: string, values: unknown[]): Promise<unknown>; }',
+  'node_modules/pg/index.d.ts': `export class Pool {
+    query(text: string, values: unknown[]): Promise<unknown>;
+    query(config: { text: string, values: unknown[] }): Promise<unknown>;
+  }`,
   'node_modules/@nestjs/common/index.d.ts': `export declare function Controller(path?: string): ClassDecorator;
     export declare function Get(path?: string): MethodDecorator;
     export declare function Query(name?: string): ParameterDecorator;
@@ -83,6 +86,39 @@ test('PostgreSQL offsets ignore quoted text and comments and require an unambigu
   assert.deepEqual(
     found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
     ['15000', '16000'],
+  );
+});
+
+test('PostgreSQL checks each offset binding and reports once per statement', () => {
+  const found = findings(`import type { Pool } from 'pg';
+    declare const pool: Pool, options: object;
+    pool.query('SELECT * FROM (SELECT 1 OFFSET $1) t OFFSET $2', [0, 17_000]);
+    pool.query('SELECT * FROM (SELECT 1 OFFSET $1) t OFFSET $2', [18_000, 19_000]);
+    pool.query('SELECT 1 OFFSET ( /* page */ $1 )', [20_000]);
+    pool.query({ ...options, text: 'SELECT 1 OFFSET $1', values: [21_000] });
+    pool.query({ text: 'SELECT 1 OFFSET $1', values: [22_000], ...options });
+    pool.query({ text: 'SELECT 1 OFFSET $1', values: [23_000], ...{ values: [0] } });
+    pool.query('SELECT 1 OFFSET ($1 % 10)', [24_000]);`);
+  assert.deepEqual(
+    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
+    ['17000', '18000', '20000', '21000'],
+  );
+});
+
+test('PostgreSQL traces request offsets in query configs directly and through a service', () => {
+  const found = findings(`import type { Pool } from 'pg';
+    declare const pool: Pool;
+    function page(offset: number) {
+      return pool.query({ text: 'SELECT * FROM (SELECT 1 OFFSET $1) t OFFSET ($2)', values: [0, offset] });
+    }
+    export async function list(req: { query: { page: string } }, res: typeof response) {
+      const offset = Number(req.query.page);
+      await pool.query({ text: 'SELECT * FROM (SELECT 1 OFFSET $1) t OFFSET ($2)', values: [0, offset] });
+      res.json(await page(offset));
+    }`);
+  assert.deepEqual(
+    found.map((finding) => Boolean(finding.contextualReason)),
+    [false, true],
   );
 });
 

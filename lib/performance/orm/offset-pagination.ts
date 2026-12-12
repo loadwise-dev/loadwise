@@ -20,7 +20,7 @@ const RULE_ID = 'orm-deep-offset';
 const MAX_LITERAL_OFFSET = 10000;
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
-const SQL_OFFSET_PARAMETER = /\boffset\s+\$(\d+)/i;
+const SQL_OFFSET_PARAMETER = /\boffset(?:\s+\$(\d+)|\s*\(\s*\$(\d+)\s*\))/gi;
 
 // An ORM list call that takes its offset as a named option.
 interface OptionSite {
@@ -69,34 +69,47 @@ function optionValue(options: Expression | undefined, name: string): Expression 
   if (ts.isPropertyAssignment(property)) return property.initializer;
 }
 
-function pgOffsetValue(
+function pgOffsetValues(
   call: CallExpression,
   access: PropertyAccessExpression,
   context: PerformanceRuleContext,
-): Expression | undefined {
-  const [text, values] = call.arguments;
+): Expression[] | undefined {
+  const [first, second] = call.arguments;
+  const config = first && ts.skipOuterExpressions(first);
+  if (!config) return;
+  const objectForm = ts.isObjectLiteralExpression(config);
+  const text = objectForm ? optionValue(config, 'text') : config;
   const sql = text && ts.skipOuterExpressions(text);
-  if (!sql || !ts.isStringLiteralLike(sql) || !context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS))
-    return;
-  if (!/\boffset\b/i.test(sql.text)) return;
-  const parameter = SQL_OFFSET_PARAMETER.exec(sqlCode(sql.text));
+  if (!sql || !ts.isStringLiteralLike(sql) || !/\boffset\b/i.test(sql.text)) return;
+  const values = objectForm && !second ? optionValue(config, 'values') : second;
   const list = values && ts.skipOuterExpressions(values);
-  if (!parameter || !list || !ts.isArrayLiteralExpression(list)) return;
-  const index = Number(parameter[1]) - 1;
+  if (!list || !ts.isArrayLiteralExpression(list)) return;
+  if (!context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return;
   // Only a spread up to the placeholder can change which argument is bound there.
-  if (!list.elements.slice(0, index + 1).some(ts.isSpreadElement)) return list.elements[index];
+  const spread = list.elements.findIndex(ts.isSpreadElement);
+  const offsets = new Set<Expression>();
+  for (const parameter of sqlCode(sql.text).matchAll(SQL_OFFSET_PARAMETER)) {
+    const index = Number(parameter[1] ?? parameter[2]) - 1;
+    const binding = list.elements[index];
+    if (binding && (spread < 0 || index < spread) && !ts.isOmittedExpression(binding)) offsets.add(binding);
+  }
+  if (offsets.size) return [...offsets];
 }
 
-// The expression holding the offset of an ORM list call, or undefined when the call does not page
-// by offset.
-function offsetValue(call: CallExpression, context: PerformanceRuleContext): Expression | undefined {
+// A SQL statement can page both a subquery and its outer result.
+function offsetValues(call: CallExpression, context: PerformanceRuleContext): Expression[] | undefined {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
+  const value = ormOffsetValue(call, access, context);
+  if (value) return [value];
+  if (access.name.text === 'query') return pgOffsetValues(call, access, context);
+}
+
+function ormOffsetValue(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const fromLibrary = libraryOffset(call, access, context);
   if (fromLibrary)
     return 'value' in fromLibrary ? fromLibrary.value : optionValue(fromLibrary.options, fromLibrary.option);
   const method = access.name.text;
-  if (method === 'query') return pgOffsetValue(call, access, context);
   const chainSite = CHAIN_SITES.find((site) => site.method === method);
   if (chainSite && declaredInPackage(access, context.checker, chainSite.packages)) return call.arguments[0];
   const optionSite = OPTION_SITES.find((site) => site.methods.has(method));
@@ -140,11 +153,14 @@ function literalOffset(value: Expression, context: PerformanceRuleContext): numb
 function checkHandlerOffset(
   reportNode: Node,
   label: string,
-  value: Expression,
+  value: Expression | Expression[],
   handler: FunctionWithBody,
   context: PerformanceRuleContext,
 ): void {
-  const sources = traceInputs(value, handler, requestInputOf(handler));
+  const input = requestInputOf(handler);
+  const sources = Array.isArray(value)
+    ? value.flatMap((offset) => traceInputs(offset, handler, input))
+    : traceInputs(value, handler, input);
   const statuses = statusesOf(sources, handler, context);
   if (statuses.includes('unbounded')) return context.report(reportNode, RULE_ID, inputMessage(label));
   if (!statuses.includes('unknown')) return;
@@ -157,14 +173,13 @@ function isProjectFunction(declaration: FunctionWithBody): boolean {
   return !file.isDeclarationFile && !/[\\/]node_modules[\\/]/.test(file.fileName) && !isRequestHandler(declaration);
 }
 
-function offsetCallsIn(
-  method: FunctionWithBody,
-  context: PerformanceRuleContext,
-): { call: CallExpression; value: Expression }[] {
-  const found: { call: CallExpression; value: Expression }[] = [];
+function offsetsIn(method: FunctionWithBody, context: PerformanceRuleContext): Expression[] {
+  const found: Expression[] = [];
   (function visit(node: Node): void {
-    const value = ts.isCallExpression(node) ? offsetValue(node, context) : undefined;
-    if (ts.isCallExpression(node) && value) found.push({ call: node, value });
+    if (ts.isCallExpression(node)) {
+      const values = offsetValues(node, context);
+      for (const value of values ?? []) found.push(value);
+    }
     if (!ts.isFunctionLike(node) || node === method) ts.forEachChild(node, visit);
   })(method);
   return found;
@@ -178,8 +193,8 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
   const parameterInput = (parameter: ParameterDeclaration): { parameterIndex: number; schema?: Expression } => ({
     parameterIndex: method.parameters.indexOf(parameter),
   });
-  for (const site of offsetCallsIn(method, context)) {
-    const methodSources = traceInputs(site.value, method, parameterInput);
+  for (const value of offsetsIn(method, context)) {
+    const methodSources = traceInputs(value, method, parameterInput);
     const open = methodSources.filter((source) => boundOf(source, method, context) !== 'bounded');
     for (const source of open) {
       // `traceInputs` keeps what `parameterInput` returned beside each source.
@@ -200,11 +215,12 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const access = call.expression;
-  const value = offsetValue(call, context);
+  const values = offsetValues(call, context);
   const handler = enclosingRequestHandler(call);
-  if (!value || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
-  const literal = literalOffset(value, context);
-  if (literal !== undefined) {
+  if (!values || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
+  for (const value of values) {
+    const literal = literalOffset(value, context);
+    if (literal === undefined) continue;
     const size = objectionPageSize(call, access, context);
     const literalSize = size && literalOffset(size, context);
     const offset = literal * (literalSize ?? 1);
@@ -218,11 +234,10 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
       );
     }
     if (handler && size && literal > 0 && literalSize === undefined) {
-      checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
+      return checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
     }
-    return;
   }
-  if (handler) checkHandlerOffset(access.name, offsetLabel(access), value, handler, context);
+  if (handler) checkHandlerOffset(access.name, offsetLabel(access), values, handler, context);
 }
 
 export { check, checkHandlerOffset };

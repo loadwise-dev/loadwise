@@ -404,6 +404,27 @@ async function read(db: SqlClient, ids: number[], chunks: number[][]) {
   }
 });
 
+test('Knex raw filters preserve chunk batches but an independent key list does not batch a per-tenant read', () => {
+  const source = `import type { Knex } from 'knex';
+async function read(db: Knex, ids: number[], chunks: number[][], tenants: number[]) {
+  for (const chunk of chunks) await db('items').whereIn('id', chunk).whereRaw('active = true').select('id');
+  for (const id of tenants) await db('items').whereIn('id', ids).where('tenant_id', id).select('id');
+  for (const id of tenants) await db('items').whereIn('id', ids).whereRaw('tenant_id = ?', [id]).select('id');
+}`;
+  const knexTypes = 'node_modules/knex/index.d.ts';
+  const dependencies = {
+    [knexTypes]: paginationStubs[knexTypes].replace(
+      'where(...',
+      'whereRaw(sql: string, bindings?: unknown[]): QueryBuilder<T>; where(...',
+    ),
+  };
+  const findings = lint(source, dependencies).filter((finding) => finding.ruleId === 'orm-query-in-loop');
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [4, 5],
+  );
+});
+
 test('Knex del retries and singleton chunks that grow stay quiet while unchanged singletons are reported', () => {
   const source = `import type { Knex as SqlClient } from 'knex';
 import type { Database as StrapiDatabase } from '@strapi/database';
