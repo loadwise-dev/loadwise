@@ -226,9 +226,18 @@ function repeatsChildStateChange(node: JsxElement, checker: CheckerAdapter): boo
   return repeated && stylesOnly(reset.state, style, node, checker);
 }
 
-// Calls such as event.stopPropagation(save()) still perform work. Accept only zero-argument
-// calls on the event parameter or its underlying React nativeEvent.
 type HandlerEffect = 'activates' | 'inert' | 'cancels';
+
+function isInertValue(value: Expression, checker: CheckerAdapter | undefined): boolean {
+  return (
+    staticExpressionText(value) !== undefined ||
+    ts.isBigIntLiteral(value) ||
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    (!!checker && isUnshadowedGlobal(value, 'undefined', checker))
+  );
+}
 
 function expressionEffect(
   expression: Expression,
@@ -237,16 +246,8 @@ function expressionEffect(
 ): HandlerEffect {
   let value = ts.skipOuterExpressions(expression);
   while (ts.isVoidExpression(value)) value = ts.skipOuterExpressions(value.expression);
-  if (
-    staticExpressionText(value) !== undefined ||
-    ts.isBigIntLiteral(value) ||
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    value.kind === ts.SyntaxKind.TrueKeyword ||
-    value.kind === ts.SyntaxKind.FalseKeyword ||
-    (checker && isUnshadowedGlobal(value, 'undefined', checker))
-  )
-    return 'inert';
-  if (!event || !ts.isCallExpression(value) || value.arguments.length !== 0) return 'activates';
+  if (isInertValue(value, checker)) return 'inert';
+  if (!event || !ts.isCallExpression(value)) return 'activates';
   const method = value.expression;
   if (!ts.isPropertyAccessExpression(method)) return 'activates';
   const receiver = ts.skipOuterExpressions(method.expression);
@@ -255,8 +256,12 @@ function expressionEffect(
       ? ts.skipOuterExpressions(receiver.expression)
       : receiver;
   if (!ts.isIdentifier(owner) || owner.text !== event) return 'activates';
+  // Event methods ignore extra arguments, but evaluating them can still perform work.
+  if (value.arguments.some((argument) => !isInertValue(ts.skipOuterExpressions(argument), checker))) return 'activates';
   if (method.name.text === 'preventDefault') return 'cancels';
-  return method.name.text === 'stopPropagation' ? 'inert' : 'activates';
+  return method.name.text === 'stopPropagation' || method.name.text === 'stopImmediatePropagation'
+    ? 'inert'
+    : 'activates';
 }
 
 function handlerEffect(attribute: JsxAttribute, checker: CheckerAdapter | undefined): HandlerEffect {

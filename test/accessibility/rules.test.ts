@@ -763,10 +763,16 @@ test('custom JSX buttons need more than a no-op keyboard handler and support cap
     'const effectInArgument = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => event.stopPropagation(activate())} />;',
     'declare const other: { preventDefault: () => void };',
     'const differentReceiver = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => other.preventDefault()} />;',
+    'const ignored = <div onClick={activate} onKeyDown={event => event.stopPropagation(false)} />;',
+    'const cancelled = <div onClick={activate} onKeyDown={event => event.preventDefault("Enter", 0)} />;',
+    'const immediate = <div onClick={activate} onKeyDown={event => event.nativeEvent.stopImmediatePropagation()} />;',
+    'const direct = <div onClick={activate} onKeyDown={event => event.stopImmediatePropagation()} />;',
+    'const work = <div onClick={activate} onKeyDown={event => event.nativeEvent.stopImmediatePropagation(false, activate())} />;',
+    'const unrelated = <div onClick={activate} onKeyDown={event => other.stopImmediatePropagation()} />;',
   ]);
   assert.deepEqual(
     findings.map(({ ruleId, line }) => [ruleId, line]),
-    [2, 3, 4, 5, 6].map((line) => ['a11y-clickable-non-interactive', line]),
+    [2, 3, 4, 5, 6, 12, 13, 14, 15].map((line) => ['a11y-clickable-non-interactive', line]),
   );
 });
 test('iframe-missing-title skips hidden noscript tracking iframes while flagging visible noscript fallback iframes', () => {
