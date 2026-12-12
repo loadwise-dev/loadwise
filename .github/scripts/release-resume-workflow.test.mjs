@@ -59,7 +59,13 @@ test('tag release retains release verification and gates on main CI instead of r
   assert.equal(jobs['main-ci-green'].if, "github.event_name == 'push'");
   assert.equal(jobs.verify.if, "github.event_name == 'push'");
   assert.equal(jobs.verify['continue-on-error'], undefined);
-  for (const command of ['npm ci', 'npm run format:check', 'npm run lint', 'npm run build', 'npm run bench:recall']) {
+  for (const command of [
+    'npm ci --ignore-scripts',
+    'npm run format:check',
+    'npm run lint',
+    'npm run build',
+    'npm run bench:recall',
+  ]) {
     const step = jobs.verify.steps.find((candidate) => candidate.run === command);
     assert.ok(step, `Missing release command: ${command}`);
     assert.equal(step.if, undefined, `Conditional release command: ${command}`);
