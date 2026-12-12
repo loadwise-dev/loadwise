@@ -538,6 +538,7 @@ test('Drizzle same-boolean update skips rows that already hold the value only af
   );
   assert.match(noteOf(finding), /affected-row count/);
   assert.equal(fixOf(finding).requiresReview, true);
+  assert.equal(fixOf(finding).requiresExplicitSelection, true);
   await applyFixes([finding], { all: true });
   assert.equal(fs.readFileSync(fileOf(finding), 'utf8'), source);
   assert.equal(findingsFor(context, 'drizzle-unfiltered-write', fixed, drizzleStubs).length, 0);

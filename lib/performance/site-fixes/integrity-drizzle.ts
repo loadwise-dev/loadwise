@@ -209,6 +209,7 @@ export function drizzleUnfilteredWrite({ finding, node, sourceFile }: SiteFixInp
   return {
     edits: [...imports.edits, edit],
     requiresReview: true,
+    requiresExplicitSelection: true,
     note: 'Rows that already hold this value are no longer rewritten, so the affected-row count drops and update triggers or row locks no longer apply to them. Keep the old form if anything depends on those.',
   };
 }

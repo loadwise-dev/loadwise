@@ -1,9 +1,15 @@
 import * as ts from 'typescript';
 import type { Declaration, Node } from 'typescript';
+import type { FileUpdate } from '../types/fix-run.js';
+import type { FindingFix } from '../types.js';
 // Safety net for every generated fix: the new text of a JavaScript or TypeScript file must not parse worse than the
 // original did. A builder bug that leaves a stray token then refuses that file instead of breaking the project.
 
 const javaScriptFile = /\.[cm]?[jt]sx?$/i;
+
+export function needsFixReview(fix: FindingFix | undefined): boolean {
+  return Boolean(fix?.requiresReview || fix?.requiresExplicitSelection);
+}
 
 /** The file access a checker's applyFix is given. */
 interface FixFiles {
@@ -91,7 +97,7 @@ function explainPassLimit<Refused extends { reason: string }>(
 function applyFixSafely<Fix, Options extends unknown[], Result extends { error?: unknown }>(
   applyFix: (fix: Fix, files: FixFiles, ...options: Options) => Result,
   fix: Fix,
-  { readFile, writeFile }: FixFiles,
+  { readFile, writeFile, writeFiles }: FixFiles & { writeFiles(updates: readonly FileUpdate[]): void },
   ...options: Options
 ): Result | { error: string } {
   const originals = new Map<string, string>();
@@ -115,7 +121,9 @@ function applyFixSafely<Fix, Options extends unknown[], Result extends { error?:
     const syntaxError = introducedSyntaxError(file, originals.get(file), text);
     if (syntaxError) return { error: refusalReason(file, syntaxError) };
   }
-  for (const [file, text] of pending) writeFile(file, text);
+  if (pending.length > 1) {
+    writeFiles(pending.map(([file, after]) => ({ file, before: originals.get(file), after })));
+  } else if (pending.length) writeFile(...pending[0]);
   return result;
 }
 

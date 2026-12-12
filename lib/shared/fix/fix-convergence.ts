@@ -2,6 +2,7 @@ import path from 'node:path';
 import { realTarget } from '../system/real-target.js';
 import { explainPassLimit } from './fix-safety.js';
 import { errorCode, errorMessage } from '../system/error-code.js';
+import { CliUsageError } from '../system/sentry.js';
 import { isPureImportChange } from './fix-imports.js';
 import { checkStagedTypes } from './fix-typecheck.js';
 import { changeKey, matchingChange, showFormattedChanges, stageFixes, withoutByteOrderMark } from './fix-staging.js';
@@ -464,16 +465,19 @@ function validateSourceSnapshots(findings: readonly FixableFinding[], directory:
   if (!reviews.length) return;
   const { readSnapshotText, resolveDirectory } = projectFileAccess([directory], directory);
   const checked = new Set<string>();
+  const checkedProofs = new Set<string>();
   for (const finding of reviews) {
     const snapshot = finding.fix.sourceSnapshot;
     if (!snapshot) continue;
-    const key = JSON.stringify(snapshot);
     const proof = compatibleSnapshotKey(finding);
+    // Compatible edits with the same proof exclude exactly the same peers from conflict checks.
+    if (proof && checkedProofs.has(proof)) continue;
+    const key = proof ?? JSON.stringify(snapshot);
     if (
       !checked.has(key) &&
       !sourceSnapshotMatches(snapshot, boundedSnapshotReader(readSnapshotText), resolveDirectory)
     )
-      throw new Error(`#${finding.id}: ${staleSourceSnapshot}. No files changed.`);
+      throw new CliUsageError(`#${finding.id}: ${staleSourceSnapshot}. No files changed.`);
     checked.add(key);
     const conflicts = findings.some(
       (other) =>
@@ -482,7 +486,10 @@ function validateSourceSnapshots(findings: readonly FixableFinding[], directory:
         other.fix.changes.some((change) => affectsSnapshot(change, snapshot, directory)),
     );
     if (conflicts)
-      throw new Error(`#${finding.id}: another selected edit changes its project sources. No files changed.`);
+      throw new CliUsageError(
+        `#${finding.id}: another selected edit changes its project sources. No files changed. Select one edit and rescan.`,
+      );
+    if (proof) checkedProofs.add(proof);
   }
 }
 
@@ -540,7 +547,7 @@ export function writeFixes(
 
   if (requireAll && allRefused.length) {
     const reasons = allRefused.map(({ finding, reason }) => `#${finding.id}: ${reason}`);
-    throw new Error('Selected fixes could not all be applied. No files changed. ' + reasons.join('\n'));
+    throw new CliUsageError('Selected fixes could not all be applied. No files changed. ' + reasons.join('\n'));
   }
   const finalUpdates: FileUpdate[] = [];
   for (const [file, before] of diskOriginals) {
@@ -548,7 +555,10 @@ export function writeFixes(
     if (after !== undefined && after !== before) finalUpdates.push({ file, before, after });
   }
   validateUpdates?.(finalUpdates);
-  if (!dryRun && finalUpdates.length)
-    commitUpdates(allApplied, finalUpdates, () => validateSourceSnapshots(allApplied, directory));
+  if (finalUpdates.length) {
+    const validateSources = () => validateSourceSnapshots(allApplied, directory);
+    if (dryRun) validateSources();
+    else commitUpdates(allApplied, finalUpdates, validateSources);
+  }
   return { applied: allApplied, refused: allRefused, changedFiles: finalUpdates.length, updates: finalUpdates };
 }

@@ -27,6 +27,7 @@ import type {
   Expression,
   Identifier,
   ImportDeclaration,
+  JSDocImportTag,
   NamedExportBindings,
   NewExpression,
   Node,
@@ -455,7 +456,7 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     for (const item of clause.elements) usage.exports.push({ name: item.name.text, ...position(item.name) });
   }
 
-  function recordImportDeclaration(statement: ImportDeclaration, literal: StringLiteralLike): void {
+  function recordImportDeclaration(statement: ImportDeclaration | JSDocImportTag, literal: StringLiteralLike): void {
     const clause = statement.importClause;
     const names: string[] = [];
     const bindings = clause?.namedBindings;
@@ -584,8 +585,26 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     if (!reflectsModule && mayReflectModule(node)) reflectsModule = true;
     if (ts.isIdentifier(node)) inspectPrivateExportUse(candidates, node);
   }
+  function recordTypeImport(node: Node): void {
+    if (ts.isJSDocImportTag(node) && ts.isStringLiteralLike(node.moduleSpecifier))
+      return recordImportDeclaration(node, node.moduleSpecifier);
+    if (
+      !ts.isImportTypeNode(node) ||
+      !ts.isLiteralTypeNode(node.argument) ||
+      !ts.isStringLiteral(node.argument.literal)
+    )
+      return;
+    // Only the root of import('./types').Shapes.Square is an export of the module.
+    let name = node.qualifier;
+    while (name && ts.isQualifiedName(name)) name = name.left;
+    addImport(node.argument.literal, name ? [name.text] : 'all', true);
+  }
+
+  // JavaScript type imports live on attached doc comments, outside the ordinary child walk.
+  const checkDocs = hasBitFlag(sourceFile.flags, ts.NodeFlags.JavaScriptFile) && sourceFile.text.includes('import');
   // Dynamic loads, workers, and import types can sit anywhere below the top level.
   walkNodes(sourceFile, (node: Node) => {
+    if (checkDocs && node.jsDoc) for (const doc of node.jsDoc) walkNodes(doc, recordTypeImport);
     if (ts.isIdentifier(node) && declarationByLocal.size) recordModuleUse(node);
     if (candidates.size || namedExports.lists.length) trackPrivateExportUse(node);
     if (!sourceFile.isDeclarationFile && ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name))
@@ -593,14 +612,7 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     if (sourceFile.isDeclarationFile) recordDeclarationReferences(node);
     if (ts.isNewExpression(node)) recordWorker(node);
     else if (ts.isCallExpression(node)) recordCallLoad(node);
-    else if (
-      ts.isImportTypeNode(node) &&
-      ts.isLiteralTypeNode(node.argument) &&
-      ts.isStringLiteral(node.argument.literal)
-    ) {
-      const qualifier = node.qualifier && ts.isIdentifier(node.qualifier) ? [node.qualifier.text] : 'all';
-      addImport(node.argument.literal, qualifier, true);
-    }
+    else if (ts.isImportTypeNode(node)) recordTypeImport(node);
   });
   for (const exported of usage.exports) {
     if (usedInModule.has(exported.name) && !namedExports.names.has(exported.name)) exported.usedInModule = true;

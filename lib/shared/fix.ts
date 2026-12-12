@@ -6,7 +6,8 @@ import { parseArgs } from 'node:util';
 import { scanForFixes } from './check.js';
 import { pillars } from './reporting/pillars.js';
 import { realTarget } from './system/real-target.js';
-import type { Finding, FindingFix, FixChange } from './types.js';
+import type { Finding, FixChange } from './types.js';
+import { needsFixReview } from './fix/fix-safety.js';
 import type { FileUpdate, FixableFinding } from './types/fix-run.js';
 import { ruleWhy, withoutWhyComment } from './fix/fix-presentation.js';
 import { labelledLines, previewDiff } from './fix/fix-terminal.js';
@@ -23,6 +24,7 @@ import { printTerminalLine, terminalSafe } from './system/terminal-safe.js';
 import { optionArguments, quoteArgument } from './system/shell-argument.js';
 import { relativePosix } from './system/posix-path.js';
 import { fixUsage } from './fix/fix-usage.js';
+import { CliUsageError } from './system/sentry.js';
 
 interface BulkFixOptions {
   reviewReservations?: readonly Finding[];
@@ -38,10 +40,6 @@ interface BulkFixOptions {
 
 function hasFix(finding: Finding): finding is FixableFinding {
   return Boolean(finding.fix);
-}
-
-function needsFixReview(fix: FindingFix): boolean {
-  return Boolean(fix.requiresReview || fix.requiresExplicitSelection);
 }
 
 function parseFixArgs(args: string[]) {
@@ -302,7 +300,7 @@ function classifyFixes(
       outsideScope.push({
         finding,
         reason:
-          'The complete fix extends outside the selected workspace or changed lines, or the staged file has unstaged edits.',
+          'The complete fix extends outside the selected workspace or changed lines, or the staged file has unstaged edits. Review the diff and rescan the selected scope.',
       });
     else if (needsFixReview(finding.fix) || finding.fix.changes.some(touchesReviewedLines)) review.push(finding);
     else automatic.push(finding);
@@ -327,7 +325,7 @@ function applyBulkFixes(
 ) {
   const { automatic, manual, review, outsideScope } = classifyFixes(findings, directory, { guard, reviewReservations });
   if (requireAll && outsideScope.length)
-    throw new Error(outsideScope.map(({ finding, reason }) => `#${finding.id}: ${reason}`).join('\n'));
+    throw new CliUsageError(outsideScope.map(({ finding, reason }) => `#${finding.id}: ${reason}`).join('\n'));
   const canApplyReview = ({ fix }: FixableFinding) => includeReview && (selectedById || !fix.requiresExplicitSelection);
   const pendingReview = review.filter((finding) => !canApplyReview(finding));
   let reversalId: string | undefined;

@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { createTempDirectory, removeTempDirectory } from '../../shared/temp-project.js';
 import { scan } from '../../../lib/maintainability/scan.js';
+import { createWorkspaceResolver } from '../../../lib/maintainability/unused/unused-modules.js';
 import { defaultLimits } from '../../../lib/maintainability/quality/limits.js';
 import type { MaintainabilityPolicy } from '../../../lib/maintainability/types/policy.js';
 import type { FileMap } from '../../types/project-files.js';
@@ -29,6 +30,15 @@ async function scanProject(files: FileMap) {
 }
 
 const summary = (findings: Finding[]) => findings.map((finding: Finding) => `${finding.ruleId} ${finding.file}`).sort();
+
+test('test-only imports do not hide unused exports in mock modules', async () => {
+  const findings = await scanProject({
+    'src/data.mock.ts': 'export const used = 1; export const spare = 2; export const legacy = 3;',
+    'src/data.test.ts': 'import { used } from "./data.mock"; console.log(used);',
+  });
+  assert.deepEqual(findings.map((f) => f.exportName).sort(), ['legacy', 'spare']);
+  assert.ok(findings.every((f) => !f.contextualReason));
+});
 
 const privateApp: FileMap = {
   'package.json': '{"private":true}',
@@ -99,6 +109,7 @@ test('reviews direct internal function calls and primitive constants, leaving ru
   ].join('\n');
   const findings = await scanProject({ ...privateApp, 'src/helpers.ts': source });
   assert.equal(findings.filter((item) => item.fix?.requiresReview).length, 2);
+  assert.ok(findings.every((item) => item.fix?.requiresExplicitSelection));
   for (const specifier of ['../dist/helpers.js', 'unresolved-alias']) {
     const actual = await scanProject({
       ...privateApp,
@@ -226,6 +237,54 @@ test('type imports, namespace imports, require and literal dynamic imports count
     'src/lazy.ts': 'export default 1;',
   });
   assert.deepEqual(findings, []);
+});
+
+test('JavaScript JSDoc type imports keep their exports without claiming unrelated names', async () => {
+  const findings = await scanProject({
+    'package.json': '{"private":true,"main":"src/index.js"}',
+    'src/index.js': [
+      '/** @import { Ticket as Item } from "./records" */',
+      '/** @typedef {import("./types").Queue.Job} Job */',
+      '/** @param {Item} value @returns {import("./types").Receipt} */',
+      'export function send(value) { return { id: value.id }; }',
+      '/** An example in prose: import("./demo").send */',
+      'export const example = 1;',
+    ].join('\n'),
+    'src/records.ts': 'export interface Ticket { id: string }\nexport interface Spare {}',
+    'src/types.ts':
+      'export namespace Queue { export type Job = string }\nexport type Receipt = { id: string };\nexport type Other = number;',
+    'src/demo.ts': 'export const send = 1;',
+  });
+  assert.deepEqual(summary(findings), [
+    'unreferenced-file src/demo.ts',
+    'unused-export src/records.ts',
+    'unused-export src/types.ts',
+  ]);
+  assert.deepEqual(findings.flatMap((finding) => finding.exportName ?? []).sort(), ['Other', 'Spare']);
+});
+
+test('a JSDoc consumer prevents a private export edit for its type alone', async () => {
+  const findings = await scanProject({
+    ...privateApp,
+    'src/index.ts': privateApp['src/index.ts'] + '\nimport "./client.js";',
+    'src/client.js': '/** @type {import("./helpers").Options} */\nconst opts = {retry: true};',
+  });
+  assert.deepEqual(
+    findings.map((finding) => finding.exportName),
+    ['Payload'],
+  );
+  assert.equal(fixOf(findings[0]).requiresReview, true);
+});
+
+test('qualified TypeScript import types consume their root export and ignore comments in TypeScript', async () => {
+  const findings = await scanProject({
+    'src/index.ts': ['/** @type {import("./types").Other} */', 'export type Work = import("./types").Queue.Job;'].join(
+      '\n',
+    ),
+    'src/types.ts': 'export namespace Queue { export type Job = string }\nexport type Other = number;',
+  });
+  assert.deepEqual(summary(findings), ['unused-export src/types.ts']);
+  assert.equal(findings[0].exportName, 'Other');
 });
 
 test('an awaited dynamic import destructured by name uses only those exports', async () => {
@@ -602,6 +661,24 @@ test('HTML scripts following self-closing <svg/> or <math/> stay reachable while
     'src/app.ts': 'export const boot = true;\n',
   });
   assert.deepEqual(summary(findings), []);
+});
+
+test('workspace lookup reuses hits and misses only for the current inventory', (context) => {
+  const packages = new Map([['@app/ui', 'ui']]);
+  const files = new Set(['ui/src/widget.ts']);
+  const probe = context.mock.method(files, 'has');
+  const resolver = createWorkspaceResolver(files, packages);
+  const imports = ['@app/ui/widget.js', '@app/ui/icon', 'external'];
+  const expected = ['ui/src/widget.ts', undefined, undefined];
+  assert.deepEqual(imports.map(resolver.resolveSpecifier), expected);
+  const initial = probe.mock.callCount();
+  assert.ok(initial > 0);
+  assert.deepEqual(imports.map(resolver.resolveSpecifier), expected);
+  assert.equal(probe.mock.callCount(), initial);
+  assert.deepEqual([...resolver.incompleteDirectories], ['ui']);
+
+  const next = createWorkspaceResolver(new Set(['ui/src/icon.ts']), packages);
+  assert.deepEqual(imports.map(next.resolveSpecifier), [undefined, 'ui/src/icon.ts', undefined]);
 });
 
 test('uninstalled workspace package subpaths resolve directory index.jsx and index.mts fallbacks', async () => {

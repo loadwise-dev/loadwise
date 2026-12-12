@@ -234,10 +234,13 @@ test('direct and unified CLI preserve compatible edits from one throw proof', as
       ],
     },
   };
-  assert.throws(
-    () => writeFixes([...selected, peer], root, { format: false, verifyTypes: false }),
-    /another selected edit changes its project sources/,
-  );
+  for (const dryRun of [true, false]) {
+    assert.throws(
+      () => writeFixes([...selected, peer], root, { format: false, verifyTypes: false, dryRun }),
+      /another selected edit changes its project sources/,
+    );
+    assert.equal(fs.existsSync(path.join(root, 'setup.ts')), false);
+  }
   for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), source);
   assert.equal(writeFixes(selected, root, { format: false, verifyTypes: false }).applied.length, 2);
   for (const file of files) assert.match(fs.readFileSync(file, 'utf8'), /new Error/);

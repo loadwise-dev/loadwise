@@ -7,8 +7,9 @@ import { gitOutputOrThrow } from '../system/git.js';
 import type { FixChange } from '../types.js';
 import type { FileUpdate } from '../types/fix-run.js';
 import { hunkRange } from './fix-convergence.js';
+import { CliUsageError } from '../system/sentry.js';
 
-interface FixScope {
+export interface FixScope {
   directory: string;
   workspace: readonly string[];
   staged?: boolean;
@@ -82,14 +83,16 @@ export function fixScopeGuard(scope: FixScope): FixScopeGuard | undefined {
       // A link can be retargeted after classification, so recheck the final write set.
       for (const { file } of updates) {
         if (!inWorkspace(realTarget(file)))
-          throw new Error(`${file} is outside the selected workspace. No fixes applied.`);
+          throw new CliUsageError(`${file} is outside the selected workspace. No fixes applied. Rescan the workspace.`);
       }
       if (!updates.length || !ranges) return;
       const latest = currentRanges();
       for (const { file, before, after } of updates) {
         const permitted = latest?.get(fileKey(realTarget(file)));
         if (!permitted?.length || before === undefined || !preservesOutsideRanges(before, after, permitted))
-          throw new Error(`Final edits to ${file} extend outside the verified changed lines. No fixes applied.`);
+          throw new CliUsageError(
+            `Final edits to ${file} extend outside the verified changed lines. No fixes applied. Review the diff and rescan.`,
+          );
       }
     },
   };

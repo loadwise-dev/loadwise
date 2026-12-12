@@ -10,7 +10,7 @@ import {
   staleSourceSnapshot,
 } from '../../shared/fix/fix-source-snapshot.js';
 import { diffLines, findingLabel } from './finding-text.js';
-import { applyFixSafely } from '../../shared/fix/fix-safety.js';
+import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
 import { projectFileAccess } from '../../shared/fix/project-file-access.js';
 import { errorMessage } from '../../shared/system/error-code.js';
 import { findRepositoryRoot } from '../../shared/formats/finding-location.js';
@@ -99,6 +99,18 @@ function fileAccessFor(roots: readonly string[]) {
           const originalText = original(file, before, proof);
           files.writeFile(file, text);
           if (proof) writes.set(filename, { before: originalText, after: text, proof });
+        },
+        writeFiles(updates) {
+          files.writeFiles(updates, () => {
+            if (!matches()) throw new Error(staleSourceSnapshot);
+          });
+          if (proof) {
+            for (const { file, before, after } of updates) {
+              if (before === undefined) continue;
+              const filename = realTarget(path.resolve(file));
+              writes.set(filename, { before: original(file, before, proof), after, proof });
+            }
+          }
         },
       };
     },
@@ -256,8 +268,6 @@ async function applyChosenFixes(
   return failed.length ? 2 : 0;
 }
 
-const applyPrompt = '  Apply this fix? [y]es / [n]o / [a]ll remaining / [q]uit: ';
-
 interface AutomaticSummary {
   readonly applied: number;
   readonly failed: number;
@@ -268,7 +278,7 @@ interface AutomaticSummary {
 }
 
 function printAutomaticSummary({ applied, failed, fixable, findings, all, deferredReview }: AutomaticSummary): void {
-  const review = all ? deferredReview + findings.filter((finding: Finding) => finding.fix?.requiresReview).length : 0;
+  const review = all ? deferredReview + findings.filter((finding: Finding) => needsFixReview(finding.fix)).length : 0;
   const manual = findings.length - fixable - review;
   console.log(
     `\nApplied ${applied} of ${fixable} automatic fix(es)` +
@@ -290,9 +300,10 @@ async function applyInteractiveFixLoop(
   const failed: FixFailure[] = [];
   for (const [index, finding] of fixable.entries()) {
     printFix(finding, index + 1, fixable.length);
-    if (!applyRest || finding.fix.requiresReview) {
-      const choice = await askChoice(applyPrompt);
-      if (choice === 'q') break;
+    const needsReview = needsFixReview(finding.fix);
+    if (!applyRest || needsReview) {
+      const choice = await askChoice(needsReview);
+      if (choice === undefined || choice === 'q') break;
       if (choice === 'n') continue;
       if (choice === 'a') applyRest = true;
     }
@@ -333,7 +344,7 @@ async function applyFixes(
   withoutComments(findings, comments);
   const tracker = createWriteTracker();
   const fixable = findings.filter(
-    (finding): finding is FixableFinding => hasFix(finding) && (!all || !finding.fix.requiresReview),
+    (finding): finding is FixableFinding => hasFix(finding) && (!all || !needsFixReview(finding.fix)),
   );
   if (!all && !process.stdin.isTTY)
     throw new Error('--fix asks before each change; use --fix --yes without a terminal.');

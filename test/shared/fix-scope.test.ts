@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
+import readline from 'node:readline/promises';
+import { PassThrough } from 'node:stream';
+import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { applyChosenFixes, applyFixes } from '../../lib/maintainability/cli/fix-cli.js';
 import { fixScopeGuard } from '../../lib/shared/fix/fix-scope.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
@@ -86,6 +90,151 @@ test('final write validation rejects a target that left the selected workspace',
     () => guard.validateUpdates([{ ...update, file: path.join(root, 'packages/other/orders.ts') }]),
     /outside the selected workspace/,
   );
+});
+
+test('direct maint checks every selected id against the workspace before writing any of them', (context) => {
+  const before = 'export const orders = [];';
+  const root = tempProject(context, {
+    'package.json': '{"workspaces":["packages/*"]}',
+    'packages/app/package.json': '{"name":"app"}',
+    'packages/app/orders.ts': before,
+    'packages/other/package.json': '{"name":"other"}',
+    'packages/other/orders.ts': before,
+  });
+  const findings = ['app', 'other'].map((id) => ({
+    id,
+    ruleId: 'demo',
+    message: 'demo',
+    fix: { changes: [{ file: 'packages/' + id + '/orders.ts', line: 1, before, after: 'export const orders = [1];' }] },
+  }));
+  const options = { json: true, format: false, scope: { directory: root, workspace: ['app'] } };
+  const log = context.mock.method(console, 'log', () => {});
+  assert.equal(applyChosenFixes(findings, ['app', 'other'], root, options), 2);
+  assert.match(log.mock.calls[0].arguments[0], /outside the selected workspace/);
+  const read = (id: string) => fs.readFileSync(path.join(root, 'packages', id, 'orders.ts'), 'utf8');
+  assert.equal(read('app'), before);
+  assert.equal(read('other'), before);
+  assert.equal(applyChosenFixes(findings, ['app'], root, options), 0);
+  assert.equal(read('app'), 'export const orders = [1];');
+  assert.equal(read('other'), before);
+});
+
+function stagedPair(context: TestContext) {
+  const root = tempProject(context, { 'a.txt': 'old\n', 'b.txt': 'old\n' });
+  commitFixture(root);
+  const ids = ['a', 'b'];
+  const files = ids.map((id) => path.join(root, id + '.txt'));
+  for (const file of files) fs.writeFileSync(file, 'before\n');
+  git(root, 'add', '.');
+  const findings = ids.map((id, index) => ({
+    id,
+    ruleId: 'demo',
+    message: 'demo',
+    fix: { changes: [{ file: files[index], line: 1, before: 'before', after: 'after' }] },
+  }));
+  const options = { json: true, format: false, scope: { directory: root, workspace: [], staged: true } };
+  const log = context.mock.method(console, 'log', () => {});
+  return { root, files, findings, options, log, ids };
+}
+
+test('direct maint cancels queued approvals on Ctrl+C but keeps them on q', async (context) => {
+  const { root, files, findings, options } = stagedPair(context);
+  const prior = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+  Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+  const create = readline.createInterface;
+  const answers = ['y\n', '\x03', 'y\n', 'q\n'];
+  const terminal = context.mock.method(readline, 'createInterface', () => {
+    const input = new PassThrough();
+    const prompt = create({ input, output: new PassThrough(), terminal: true });
+    setImmediate(() => input.end(answers.shift()));
+    return prompt;
+  });
+  syncBuiltinESMExports();
+  context.after(() => {
+    terminal.mock.restore();
+    syncBuiltinESMExports();
+    if (prior) Object.defineProperty(process.stdin, 'isTTY', prior);
+    else Reflect.deleteProperty(process.stdin, 'isTTY');
+  });
+  for (const first of ['before\n', 'after\n']) {
+    await applyFixes(findings, root, options);
+    assert.equal(fs.readFileSync(files[0], 'utf8'), first);
+    assert.equal(fs.readFileSync(files[1], 'utf8'), 'before\n');
+    for (const file of files) assert.equal(git(root, 'show', ':' + path.basename(file)), 'before\n');
+  }
+  assert.deepEqual(answers, []);
+});
+
+for (const fault of ['linked', 'linked during commit', 'stale', 'I/O']) {
+  test('direct maint reports every selected ID after a scoped batch failure: ' + fault, (context) => {
+    const { root, files, findings, options, log, ids } = stagedPair(context);
+    const [first, second] = files;
+    let linked = fault === 'linked';
+    const lstat = fs.lstatSync;
+    context.mock.method(fs, 'lstatSync', (...args: Parameters<typeof lstat>) => {
+      const stat = lstat(...args);
+      return linked && args[0] === second && stat ? Object.assign(stat, { nlink: 2 }) : stat;
+    });
+    const rename = fs.renameSync;
+    const writes = context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+      if (to === second && fault === 'I/O') {
+        fs.writeFileSync(first, 'owner edit\n');
+        throw new Error('injected write failure');
+      }
+      rename(from, to);
+      if (to === first && fault === 'linked during commit') linked = true;
+    });
+    if (fault === 'stale') findings[1].fix.changes[0].before = 'old';
+    assert.equal(applyChosenFixes(findings, ids, root, options), 2);
+    const result = JSON.parse(log.mock.calls[0].arguments[0]);
+    assert.deepEqual(result.applied, []);
+    assert.deepEqual(
+      result.failed.map((failure: { id: string }) => failure.id),
+      ids,
+    );
+    const reason = result.failed[0].reason;
+    if (fault === 'I/O') {
+      assert.match(reason, /injected write failure.*could not be restored/);
+      assert.ok(reason.includes(first));
+    } else if (fault === 'stale') assert.match(reason, /changed since the scan/);
+    else assert.match(reason, /hard-linked/);
+    if (fault === 'linked') assert.equal(writes.mock.callCount(), 0);
+    assert.equal(fs.readFileSync(first, 'utf8'), fault === 'I/O' ? 'owner edit\n' : 'before\n');
+    assert.equal(fs.readFileSync(second, 'utf8'), 'before\n');
+    for (const file of files) assert.equal(git(root, 'show', ':' + path.basename(file)), 'before\n');
+  });
+}
+
+test('direct maint validates formatted bytes before replacing a staged file', (context) => {
+  const initial = 'export const keep=1;\nexport const value = 1;\n';
+  const root = tempProject(context, { 'app.ts': initial });
+  commitFixture(root);
+  const file = path.join(root, 'app.ts');
+  const before = 'export const value = 2;';
+  const after = 'export const value = 3;';
+  const edited = initial.replace('export const value = 1;', before);
+  fs.writeFileSync(file, edited);
+  git(root, 'add', 'app.ts');
+  const originalSpawn = childProcess.spawnSync;
+  const spawn = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
+    if (call[0] === process.execPath && call[1]?.some((arg) => arg.endsWith('fix-presentation.js'))) {
+      const formatted = edited.replace(before, after).replace('keep=1', 'keep = 1');
+      return { stdout: JSON.stringify({ results: [{ file, steps: [formatted] }] }) };
+    }
+    return originalSpawn(...call);
+  });
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const log = context.mock.method(console, 'log', () => {});
+  const finding = { id: 'f', ruleId: 'demo', message: 'demo', fix: { changes: [{ file, line: 2, before, after }] } };
+  const options = { json: true, format: true, scope: { directory: root, workspace: [], staged: true } };
+  assert.equal(applyChosenFixes([finding], ['f'], root, options), 2);
+  assert.match(log.mock.calls[0].arguments[0], /outside the verified changed lines/);
+  assert.equal(fs.readFileSync(file, 'utf8'), edited);
+  assert.equal(git(root, 'show', ':app.ts'), edited);
 });
 
 test('fix applies the named directory, config and workspace together', (context) => {

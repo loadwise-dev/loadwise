@@ -491,6 +491,7 @@ async function main(args: string[]): Promise<number> {
       report,
       await applyChosenFixes(report.findings, onlyIds, root, {
         json: format === 'json',
+        scope: { directory: root, workspace: values.workspace, staged: values.staged, ref: values['changed-since'] },
         ...fixPresentation(values),
       }),
     );
@@ -521,6 +522,7 @@ async function main(args: string[]): Promise<number> {
     ]);
     const fixCode = await applyFixes(report.findings, root, {
       all: values.yes,
+      scope: { directory: root, workspace: values.workspace, staged: values.staged, ref: values['changed-since'] },
       ...fixPresentation(values),
     });
     return exitCodeWithSkips(report, fixCode);

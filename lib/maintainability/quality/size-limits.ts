@@ -29,19 +29,22 @@ function linesOfCode(sourceFile: SourceFile, root: Node = sourceFile): number {
   return codeLines.size;
 }
 
-// Plain data properties (entities, DTOs) are not behaviour, so only methods, accessors and
-// function-valued fields count.
+// Count implementations. Overload signatures and abstract members have no body. A getter
+// and setter with their own bodies each contribute one implementation.
 function behaviourMembers(classNode: ClassLikeDeclaration): number {
-  return classNode.members.filter(
-    (member) =>
-      ts.isMethodDeclaration(member) ||
-      ts.isGetAccessor(member) ||
-      ts.isSetAccessor(member) ||
-      ts.isConstructorDeclaration(member) ||
-      (ts.isPropertyDeclaration(member) &&
-        member.initializer &&
-        (ts.isArrowFunction(member.initializer) || ts.isFunctionExpression(member.initializer))),
-  ).length;
+  return classNode.members.filter((member) => {
+    if (ts.isPropertyDeclaration(member)) {
+      const value = member.initializer && ts.skipOuterExpressions(member.initializer);
+      return value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value));
+    }
+    return (
+      (ts.isMethodDeclaration(member) ||
+        ts.isGetAccessor(member) ||
+        ts.isSetAccessor(member) ||
+        ts.isConstructorDeclaration(member)) &&
+      member.body !== undefined
+    );
+  }).length;
 }
 
 // Constructor parameter lists are injection lists when a decorator or parameter property is

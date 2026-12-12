@@ -1,4 +1,5 @@
 import type { FixChange } from '../../shared/types.js';
+import type { FixScope } from '../../shared/fix/fix-scope.js';
 
 /** How a fix reads and writes the project files it changes. */
 export interface FileAccessors {
@@ -16,6 +17,7 @@ export interface ChangeCapture extends CaptureChange {
 
 /** What `--fix` takes from the command line besides the findings. */
 export interface FixRunOptions {
+  scope?: FixScope;
   json?: boolean;
   /** `false` leaves out the why-comment above each fixed statement. */
   comments?: boolean;

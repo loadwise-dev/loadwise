@@ -212,6 +212,66 @@ function twoFileProjectFixture(context: TestContext) {
   return { root, files, finding };
 }
 
+test('standalone multi-file edits roll back only the failed ID and report failed restoration', async (context) => {
+  context.mock.method(console, 'log', () => {});
+  for (const checker of ['maint', 'perf']) {
+    for (const concurrentEdit of [false, true]) {
+      const { root, files, finding } = twoFileProjectFixture(context);
+      enableHistory(root);
+      const independent = path.join(root, 'independent.txt');
+      fs.writeFileSync(independent, 'previous');
+      const first = {
+        id: 'first',
+        ruleId: 'first',
+        message: 'First',
+        checker,
+        fix: { changes: [{ file: independent, line: 1, before: 'previous', after: 'accepted' }] },
+      };
+      const second = {
+        ...finding,
+        checker,
+        fix: {
+          changes: finding.fix.changes.map((change) => ({
+            ...change,
+            file: path.resolve(root, change.file),
+          })),
+        },
+      };
+      const rename = fs.renameSync;
+      const fault = context.mock.method(fs, 'renameSync', (source: string, destination: string) => {
+        if (destination === files[1]) {
+          if (concurrentEdit) fs.writeFileSync(files[0], 'owner edit\n');
+          throw new Error('injected write failure');
+        }
+        rename(source, destination);
+      });
+      const options = { json: true, project: root, format: false };
+      const ids = ['first', 'test'];
+      try {
+        const status =
+          checker === 'maint'
+            ? maintainability.applyChosenFixes([first, second], ids, root, options)
+            : await performance.applyChosenFixes([first, second], ids, options);
+        assert.equal(status, 2);
+      } finally {
+        fault.mock.restore();
+      }
+      assert.equal(fs.readFileSync(independent, 'utf8'), 'accepted');
+      assert.equal(fs.readFileSync(files[0], 'utf8'), concurrentEdit ? 'owner edit\n' : 'original\n');
+      assert.equal(fs.readFileSync(files[1], 'utf8'), 'original\n');
+      const [run] = historyReport(root, [checker]).runs;
+      assert.deepEqual(
+        run.applied?.map(({ id }) => id),
+        ['first'],
+      );
+      const reason = String(run.failed?.[0]?.reason);
+      assert.match(reason, /injected write failure/);
+      assert.equal(reason.includes('could not be restored'), concurrentEdit);
+      if (concurrentEdit) assert.ok(reason.includes(files[0]));
+    }
+  }
+});
+
 test('a one-off recorded apply does not turn history on for a project that never opted in', (context) => {
   const root = tempDirectory(context, 'loadwise-one-off-reversal-');
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
@@ -300,6 +360,34 @@ test('history lists the receipt of a failed recorded apply in a project that nev
   const runId = report.runs[0].reversalId;
   assert.ok(runId);
   assert.equal(readReversalReceipt(root, runId).state, 'applying');
+  // Check real history output both before and after opting into routine history.
+  for (const enabled of [false, true]) {
+    if (enabled) enableHistory(root);
+    const history = historyReport(root, ['perf']);
+    assert.equal(history.enabled, enabled);
+    assert.deepEqual(history.runs[0].applied, []);
+    fs.writeFileSync(path.join(root, 'history.json'), JSON.stringify(history));
+    const verify = (outcomes: object[]) => {
+      fs.writeFileSync(path.join(root, 'outcomes.json'), JSON.stringify({ outcomes }));
+      return spawnSync(process.execPath, [bin, 'agent', 'verify', '--outcomes', 'outcomes.json', 'history.json'], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+    };
+    const empty = verify([]);
+    assert.equal(empty.status, 1, empty.stderr);
+    assert.equal(JSON.parse(empty.stdout).missing[0].id, finding.id);
+    const reviewed = verify([
+      {
+        checker: 'perf',
+        id: finding.id,
+        status: 'deferred',
+        evidence: 'Check the interrupted write against the owner edit.',
+      },
+    ]);
+    assert.equal(reviewed.status, enabled ? 0 : 1, reviewed.stderr);
+    assert.equal(JSON.parse(reviewed.stdout).reviewed, 1);
+  }
 });
 
 test('a competing reversal must wait until the active run commits and releases its claim', (context) => {

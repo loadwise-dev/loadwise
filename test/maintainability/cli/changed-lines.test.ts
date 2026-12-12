@@ -121,6 +121,57 @@ test('--staged reports a function finding for an edit inside it and exits 1', (c
   assert.match(result.stdout, /^1 new finding\(s\) in changed lines\. Apply fixes, then `git add`/m);
 });
 
+test('a function-level finding cannot expand a scoped edit to the rest of its function', (context) => {
+  const root = tempRepo(context);
+  const file = path.join(root, 'app.js');
+  const edited = deepFunction.replace('"none"', '"empty"') + '\n';
+  fs.writeFileSync(file, edited);
+  git(root, 'add', 'app.js');
+  for (const selection of [['--staged'], ['--changed-since', 'HEAD']]) {
+    const scan = run(root, ...selection, '--json');
+    const [finding] = parseReport(scan.stdout).findings;
+    assert.equal(finding?.ruleId, 'deep-control-flow');
+    assert.ok(finding.id && finding.fix);
+    const targeted = run(root, ...selection, '--fix', '--only', finding.id, '--json');
+    assert.equal(targeted.status, 2, targeted.stdout + targeted.stderr);
+    assert.match(JSON.parse(targeted.stdout).failed[0].reason, /outside.*changed lines/);
+    const unified = spawnSync(process.execPath, [bin, 'fix', '--only', 'maint', ...selection, '--id', finding.id], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    assert.equal(unified.status, 2, unified.stdout + unified.stderr);
+    assert.match(unified.stderr, /outside.*changed lines/);
+    assert.doesNotMatch(unified.stderr, /Unexpected Loadwise error|crash report/i);
+    const automatic = run(root, ...selection, '--fix', '--yes');
+    assert.equal(automatic.status, 2, automatic.stdout + automatic.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), edited);
+    assert.equal(git(root, 'show', ':app.js'), edited);
+  }
+});
+
+test('a staged maint fix defers a partially staged file and accepts a fully staged replacement', (context) => {
+  const root = tempRepo(context);
+  const file = path.join(root, 'new.js');
+  const source = deepFunction + '\n';
+  fs.writeFileSync(file, source);
+  git(root, 'add', 'new.js');
+  const [finding] = parseReport(run(root, '--staged', '--json').stdout).findings;
+  assert.ok(finding?.id && finding.fix);
+  const args = ['--staged', '--fix', '--only', finding.id, '--json'];
+  const partial = source + '// pending\n';
+  fs.writeFileSync(file, partial);
+  const rejected = run(root, ...args);
+  assert.equal(rejected.status, 2, rejected.stdout + rejected.stderr);
+  assert.match(JSON.parse(rejected.stdout).failed[0].reason, /unstaged edits/);
+  assert.equal(fs.readFileSync(file, 'utf8'), partial);
+  fs.writeFileSync(file, source);
+  const accepted = run(root, ...args);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.deepEqual(JSON.parse(accepted.stdout).applied, [finding.id]);
+  assert.notEqual(fs.readFileSync(file, 'utf8'), source);
+  assert.equal(git(root, 'show', ':new.js'), source);
+});
+
 test('--staged ignores an edit outside the flagged function and prints nothing', (context) => {
   const root = tempRepo(context);
   fs.writeFileSync(path.join(root, 'app.js'), deepFunction.replace('return 1', 'return 2') + '\n');

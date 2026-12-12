@@ -126,6 +126,26 @@ test('choosing a subset keeps the remaining name when the trailing comma is on t
   assert.equal(exportLine(directory), 'export { keep');
 });
 
+test('unified prompts keep declined export names even when two fixes share a line', (context) => {
+  const original = 'export { first, second, keep };';
+  const directory = project(context, original, 'keep');
+  const args = ['fix', '--only', 'maint', '--rule', 'unused-export', '--no-format'];
+  const bulk = run(directory, ...args, '--all', '--json');
+  assert.equal(bulk.status, 0, bulk.stderr);
+  assert.equal(JSON.parse(bulk.stdout).pendingReview.length, 2);
+  assert.equal(exportLine(directory), original);
+  const terminal = path.join(directory, 'tty.cjs');
+  fs.writeFileSync(terminal, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
+  const result = spawnSync(process.execPath, ['--require', terminal, cli, ...args, '--interactive'], {
+    cwd: directory,
+    encoding: 'utf8',
+    input: 'y\nn\n',
+    windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(exportLine(directory), 'export { second, keep };');
+});
+
 test('maint --fix keeps an export list name whose prompt was declined', async (context) => {
   const directory = project(context, 'export { first, second, keep };', 'keep');
   const simulateTerminal = path.join(directory, 'tty.cjs');

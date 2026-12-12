@@ -7,7 +7,7 @@ import type { FileUpdate, FixableFinding, UpdateHunk } from '../types/fix-run.js
 import { coalesceImportChanges } from './fix-imports.js';
 import { formatUpdates } from './fix-presentation.js';
 import { bindingError, introducedSyntaxError, refusalReason } from './fix-safety.js';
-import { currentText } from './project-file-access.js';
+import { currentText, projectFileAccess } from './project-file-access.js';
 
 const byteOrderMark = '\uFEFF';
 
@@ -31,6 +31,7 @@ export const changeKey = (file: string, change: FixChange): string =>
 
 function collectChanges(findings: readonly FixableFinding[], directory: string): FixChange[] {
   const root = fs.realpathSync.native(directory);
+  const access = projectFileAccess([directory]);
   const changes = new Map<string, FixChange>();
   for (const finding of findings) {
     for (const change of finding.fix.changes) {
@@ -39,6 +40,8 @@ function collectChanges(findings: readonly FixableFinding[], directory: string):
       if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
         throw new Error(`Fix #${finding.id} targets a file outside the current project: ${change.file}`);
       }
+      // Check the original path before reading the resolved target, including in previews.
+      access.assertCanFix(change.file);
       const matching = matchingChange(change);
       changes.set(changeKey(file, matching), { ...matching, file });
     }

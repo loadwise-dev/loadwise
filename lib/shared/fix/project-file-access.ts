@@ -9,7 +9,8 @@ import { errorCode, errorMessage } from '../system/error-code.js';
 import { isPathInside, isPathInsideOrEqual } from '../system/path-inside.js';
 import { currentText, readBoundedFixText, readFixText } from './read-fix-text.js';
 import { realTarget } from '../system/real-target.js';
-import type { ProjectEdit } from '../types/fix-run.js';
+import { CliUsageError } from '../system/sentry.js';
+import type { FileUpdate, ProjectEdit } from '../types/fix-run.js';
 
 const byteOrderMark = '\uFEFF';
 // What `link` reports when a filesystem or a system policy does not allow hard links. Windows reports a volume
@@ -22,6 +23,7 @@ interface ProjectFileAccess {
   readSnapshotText(file: string, maximumBytes: number): string | undefined;
   readFile(file: string): string;
   writeFile(file: string, text: string): void;
+  writeFiles(updates: readonly FileUpdate[], beforeWrite?: () => void): void;
 }
 
 // `base` is the folder fix paths are relative to: the project root for maint, the working directory for the
@@ -45,7 +47,7 @@ function projectFileAccess(roots: readonly string[], base = roots[0]): ProjectFi
     }
     // Fixes read their files before writing. Check the entire fix before any writes begin.
     const target = fs.lstatSync(real, { throwIfNoEntry: false });
-    if (target?.isFile() && target.nlink > 1) throw new Error('Refusing to fix a hard-linked file: ' + file);
+    if (target?.isFile() && target.nlink > 1) throw new CliUsageError('Refusing to fix a hard-linked file: ' + file);
     if (!target && fs.lstatSync(absolute, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw new Error('Refusing to fix a dangling symbolic link: ' + file);
     }
@@ -77,6 +79,22 @@ function projectFileAccess(roots: readonly string[], base = roots[0]): ProjectFi
       const written = (marked.has(absolute) ? byteOrderMark : '') + text;
       writeVerifiedFile(real, written, () => {
         if (realTarget(real) !== real) throw new Error('File changed while applying fixes: ' + file);
+      });
+    },
+    writeFiles(updates, beforeWrite) {
+      // Standalone checker changes use project-relative names and omit the BOM from matches.
+      // Stage and roll back a single finding as a unit, preserving separately accepted IDs.
+      const resolved = updates.map(({ file, before, after }) => {
+        const { absolute, real } = resolveSafe(file);
+        const prefix = marked.has(absolute) ? byteOrderMark : '';
+        return { file: real, before: before === undefined ? undefined : prefix + before, after: prefix + after };
+      });
+      writeFixUpdates(resolved, undefined, () => {
+        for (const [index, { file }] of updates.entries()) {
+          if (resolveSafe(file).real !== resolved[index].file)
+            throw new Error('File changed while applying fixes: ' + file);
+        }
+        beforeWrite?.();
       });
     },
   };
@@ -132,9 +150,9 @@ function assertCurrentTarget(file: string, expected: string | undefined): void {
     throw new Error('File changed while applying fixes: ' + file);
 }
 
-function assertRemovalTarget(file: string, expected: string): void {
+function assertSingleLinkTarget(file: string, expected: string, action: 'remove' | 'replace'): void {
   assertCurrentTarget(file, expected);
-  if (fs.lstatSync(file).nlink !== 1) throw new Error('Refusing to remove a hard-linked file: ' + file);
+  if (fs.lstatSync(file).nlink !== 1) throw new CliUsageError(`Refusing to ${action} a hard-linked file: ${file}`);
 }
 
 function commitStagedUpdates(staged: readonly StagedUpdate[], written: StagedUpdate[]): void {
@@ -145,9 +163,9 @@ function commitStagedUpdates(staged: readonly StagedUpdate[], written: StagedUpd
       assertCurrentTarget(file, before);
       linked = publishNewFile(temporary, file);
     } else if (after === undefined) {
-      assertRemovalTarget(file, before);
-      unlinkWithRetry(file, () => assertRemovalTarget(file, before));
-    } else renameWithRetry(temporary, file, () => assertCurrentTarget(file, before));
+      assertSingleLinkTarget(file, before, 'remove');
+      unlinkWithRetry(file, () => assertSingleLinkTarget(file, before, 'remove'));
+    } else renameWithRetry(temporary, file, () => assertSingleLinkTarget(file, before, 'replace'));
     written.push(update);
     // Drop the staged name at once: later fixes refuse a file with two names. A failure here rolls the run back.
     if (linked) unlinkWithRetry(temporary);
@@ -162,7 +180,42 @@ function notifyRestored(onRestored: () => void): void {
   }
 }
 
-// Stage the unified run's writes before replacing any file so a later failure can roll back earlier replacements.
+// Register each temporary before writing it so cleanup also covers a partial write.
+function stageUpdates(updates: readonly ProjectEdit[], staged: StagedUpdate[]): void {
+  for (const update of updates) {
+    const { file, before } = update;
+    assertCurrentTarget(file, before);
+    if (before === undefined) fs.mkdirSync(path.dirname(file), { recursive: true });
+    else fs.accessSync(file, fs.constants.W_OK);
+    // A fixed-length name also fits when the target name is near the filesystem limit.
+    const temporary = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
+    staged.push({ ...update, temporary });
+    const mode = before === undefined ? undefined : fs.statSync(file).mode;
+    writeStagedFile(temporary, update.after ?? update.before, before === undefined ? 0o666 : 0o600, mode);
+  }
+}
+
+function restoreWrittenUpdates(written: StagedUpdate[]): string[] {
+  const unrestored: string[] = [];
+  for (const { file, before, after, temporary } of written.reverse()) {
+    const assertStillApplied = (): void => assertCurrentTarget(file, after);
+    try {
+      assertStillApplied();
+      if (before === undefined) unlinkWithRetry(file, assertStillApplied);
+      else if (after === undefined) publishNewFile(temporary, file);
+      else {
+        const mode = fs.statSync(file).mode;
+        writeStagedFile(temporary, before, mode, mode);
+        renameWithRetry(temporary, file, assertStillApplied);
+      }
+    } catch {
+      unrestored.push(file);
+    }
+  }
+  return unrestored;
+}
+
+// Stage all writes before replacing any file so a later failure can roll back earlier replacements.
 function writeFixUpdates(
   updates: readonly ProjectEdit[],
   onCommit?: () => void,
@@ -172,39 +225,14 @@ function writeFixUpdates(
   const staged: StagedUpdate[] = [];
   const written: StagedUpdate[] = [];
   try {
-    for (const update of updates) {
-      const { file, before } = update;
-      assertCurrentTarget(file, before);
-      if (before === undefined) fs.mkdirSync(path.dirname(file), { recursive: true });
-      else fs.accessSync(file, fs.constants.W_OK);
-      // Not temporarySibling: a fixed-length name still fits when the target's own name is near the filesystem limit.
-      const temporary = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
-      staged.push({ ...update, temporary });
-      const mode = before === undefined ? undefined : fs.statSync(file).mode;
-      writeStagedFile(temporary, update.after ?? update.before, before === undefined ? 0o666 : 0o600, mode);
-    }
+    stageUpdates(updates, staged);
     beforeWrite?.();
     commitStagedUpdates(staged, written);
     onCommit?.();
   } catch (error) {
-    const unrestored: string[] = [];
-    for (const { file, before, after, temporary } of written.reverse()) {
-      const assertStillApplied = (): void => assertCurrentTarget(file, after);
-      try {
-        assertStillApplied();
-        if (before === undefined) unlinkWithRetry(file, assertStillApplied);
-        else if (after === undefined) {
-          publishNewFile(temporary, file);
-        } else {
-          const mode = fs.statSync(file).mode;
-          writeStagedFile(temporary, before, mode, mode);
-          renameWithRetry(temporary, file, assertStillApplied);
-        }
-      } catch {
-        unrestored.push(file);
-      }
-    }
+    const unrestored = restoreWrittenUpdates(written);
     if (!unrestored.length && onRestored) notifyRestored(onRestored);
+    if (!unrestored.length && error instanceof CliUsageError) throw error;
     const detail = unrestored.length ? ' Review files that could not be restored: ' + unrestored.join(', ') : '';
     throw new Error(errorMessage(error) + detail);
   } finally {

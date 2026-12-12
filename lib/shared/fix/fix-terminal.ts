@@ -32,10 +32,17 @@ function openChoicePrompt() {
   };
 }
 
-async function askChoice(prompt: string): Promise<string> {
+// Unlike q, an interruption cancels approvals that have not been written yet.
+async function askChoice(needsReview: boolean): Promise<string | undefined> {
   const reader = openChoicePrompt();
   try {
-    return await reader.ask(prompt);
+    const answer = await reader.ask(
+      needsReview
+        ? '  Apply this review-marked fix? [y]es / [n]o / [q]uit: '
+        : '  Apply this fix? [y]es / [n]o / [a]ll remaining / [q]uit: ',
+      !needsReview,
+    );
+    return reader.interrupted ? undefined : answer;
   } finally {
     reader.close();
   }

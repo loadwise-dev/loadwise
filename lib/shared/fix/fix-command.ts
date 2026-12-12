@@ -1,5 +1,27 @@
-import { quoteArgument } from '../system/shell-argument.js';
+import path from 'node:path';
+import fs from 'node:fs';
+import { optionArguments, quoteArgument } from '../system/shell-argument.js';
 import type { FixCommandValues } from '../types/source-report.js';
+
+// Direct source checkers cannot combine their Git filters with --fix. Show a guarded unified
+// command only when it can reproduce the original project and checker settings.
+function changedFixCommand(command: string, project: string | undefined, values: FixCommandValues) {
+  if (values.policy || values.schema || values.native || values.engine === 'native') return;
+  let directory = project;
+  if (project && !fs.statSync(project, { throwIfNoEntry: false })?.isDirectory()) {
+    if (!['tsconfig.json', 'jsconfig.json'].includes(path.basename(project))) return;
+    directory = path.dirname(project);
+    if (path.basename(project) === 'jsconfig.json' && fs.existsSync(path.join(directory, 'tsconfig.json'))) return;
+  }
+  const args = ['npx', 'loadwise', 'fix', '--only', command];
+  if (directory && directory !== '.') args.push(path.isAbsolute(directory) ? directory : './' + directory);
+  if (values['loadwise-config']) args.push(...optionArguments('--config', values['loadwise-config']));
+  for (const workspace of values.workspace) args.push(...optionArguments('--workspace', workspace));
+  if (values.staged) args.push('--staged');
+  else if (values['changed-since'] !== undefined)
+    args.push(...optionArguments('--changed-since', values['changed-since']));
+  return args.map(quoteArgument).join(' ');
+}
 
 // The same inputs make `--fix --only` rescan what was reported, so the ids it is given still match.
 function fixAllCommand(
@@ -9,6 +31,8 @@ function fixAllCommand(
   values: FixCommandValues,
 ): string | undefined {
   if (values.readOnly) return;
+  if (values.staged || values['changed-since'] !== undefined)
+    return files.length ? undefined : changedFixCommand(command, project, values);
   const inputs: string[] = [];
   if (project !== undefined) inputs.push('-p', project);
   for (const name of values.workspace) inputs.push('--workspace', name);

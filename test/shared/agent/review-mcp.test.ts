@@ -94,6 +94,12 @@ function textOf(result: McpResult, index: number): string {
 }
 import { runReviewMcp } from '../../../lib/shared/agent/review-mcp.js';
 import { savePendingReview, pendingReviews } from '../../../lib/shared/agent/pending-review.js';
+import {
+  checkerHistory,
+  enableHistory,
+  historyReport,
+  saveReviewOutcomes,
+} from '../../../lib/shared/fix/fix-history.js';
 
 async function exchange(directory: string, lines: readonly (string | JsonRpcRequest)[]): Promise<McpReply[]> {
   let transcript = '';
@@ -290,6 +296,94 @@ test('MCP rejects a declared workspace linked outside the configured project', a
   const result = resultOf(reply);
   assert.equal(result.isError, true);
   assert.match(textOf(result, 0), /Workspace packages must stay within the configured project/);
+});
+
+test('paginated handoffs, history and verification retain partial outcomes and checker identity', async (context) => {
+  const project = tempProject(context, {});
+  const variable = process.platform === 'win32' ? 'LOCALAPPDATA' : 'XDG_STATE_HOME';
+  const previous = process.env[variable];
+  process.env[variable] = tempProject(context, {}, { isolate: false });
+  context.after(() => {
+    if (previous === undefined) delete process.env[variable];
+    else process.env[variable] = previous;
+  });
+  enableHistory(project);
+  const applied = { checker: 'perf', id: 'same', ruleId: 'array-repeated-membership', message: 'Use a set' };
+  const failed = { checker: 'perf', id: 'refused', reason: 'File changed during review' };
+  const other = { checker: 'rel', id: 'same', ruleId: 'floating-promise' };
+  const receipt = checkerHistory(project, project, 'perf');
+  assert.ok(receipt);
+  receipt.begin();
+  receipt.accept(applied);
+  receipt.finish([], [failed]);
+  saveReviewOutcomes(project, [{ ...applied, status: 'verified', evidence: 'Compared the previous implementation.' }]);
+  const event = {
+    version: 1,
+    command: 'fix',
+    directory: project,
+    exitCode: 2,
+    notes: 'ملاحظة 🧭'.repeat(3100),
+    report: { applied: [applied], manual: [], pendingReview: [], failed: [failed] },
+  };
+  const file = await savePendingReview(project, JSON.stringify(event));
+  const id = path.basename(path.dirname(file));
+  const send = openSession(context, project);
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  let document = '';
+  let offset: number | null = 0;
+  while (offset !== null) {
+    const result = await send(call(2, 'loadwise_read_report', { id, offset }));
+    const page: ReportPage = JSON.parse(textOf(result, 0));
+    document += page.text;
+    assert.ok(page.nextOffset === null || page.nextOffset > offset);
+    offset = page.nextOffset;
+  }
+  assert.deepEqual(JSON.parse(document), event);
+  await fs.writeFile(path.join(project, 'paged.json'), document);
+  await fs.writeFile(path.join(project, 'history.json'), JSON.stringify(historyReport(project, [])));
+  await fs.writeFile(
+    path.join(project, 'scan.json'),
+    JSON.stringify({
+      reliability: { findings: [other] },
+      _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
+    }),
+  );
+  const verify = async (decisions: object[]) => {
+    await fs.writeFile(path.join(project, 'outcomes.json'), JSON.stringify({ outcomes: decisions }));
+    const result = spawnSync(
+      process.execPath,
+      [
+        packagePath('dist/bin/loadwise.js'),
+        'agent',
+        'verify',
+        '--outcomes',
+        'outcomes.json',
+        'history.json',
+        'scan.json',
+        'paged.json',
+        file,
+      ],
+      { cwd: project, encoding: 'utf8' },
+    );
+    assert.equal(result.status, 1, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const missing = await verify([]);
+  assert.equal(missing.expected, 3);
+  assert.equal(missing.reviewed, 0);
+  assert.equal(missing.missing.length, 3);
+  const current = await verify(
+    [applied, failed, other].map(({ checker, id }) => ({
+      checker,
+      id,
+      status: 'deferred',
+      evidence: 'Review the remaining changes against the full project.',
+    })),
+  );
+  assert.equal(current.reviewed, 3);
+  assert.equal(current.complete, false);
+  assert.deepEqual(current.unavailable, [{ source: 'scan.json', checker: 'rel' }]);
+  assert.ok(current.failedApplications.some(({ reason }: { reason: string }) => reason === failed.reason));
 });
 
 test('MCP negotiates the client protocol and keeps notifications and diagnostics out of stdout', async () => {
