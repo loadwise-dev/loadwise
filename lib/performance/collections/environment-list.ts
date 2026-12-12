@@ -11,6 +11,10 @@ import type { CheckerAdapter } from '../../shared/types.js';
 import type { Expression, Node } from 'typescript';
 
 function isEnvironmentRead(value: Expression, checker: CheckerAdapter): boolean {
+  if (ts.isBinaryExpression(value) && fallbackOperators.has(value.operatorToken.kind)) {
+    if (!isEmptyString(ts.skipOuterExpressions(value.right))) return false;
+    value = ts.skipOuterExpressions(value.left);
+  }
   const field = memberAccess(value);
   const env = field && memberAccess(field.receiver);
   return env?.name === 'env' && isUnshadowedGlobal(env.receiver, 'process', checker);
@@ -25,8 +29,6 @@ function isEmptyString(value: Expression): boolean {
 function readsEnvironment(expression: Expression, checker: CheckerAdapter): boolean {
   const value = ts.isIdentifier(expression) ? constInitializer(expression, checker) : expression;
   if (!value) return false;
-  if (ts.isBinaryExpression(value) && fallbackOperators.has(value.operatorToken.kind))
-    return isEnvironmentRead(value.left, checker) && isEmptyString(value.right);
   if (!ts.isCallExpression(value)) return isEnvironmentRead(value, checker);
   if (value.arguments.length || !ts.isIdentifier(value.expression)) return false;
   const symbol = checker.getSymbolAtLocation(value.expression);

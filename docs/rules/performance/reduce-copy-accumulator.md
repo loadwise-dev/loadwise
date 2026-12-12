@@ -36,7 +36,9 @@ Other forms, such as `const other = fn.bind(this)`, are not checked.
 
 ## How to review or fix
 
-Check whether another part of the program observes intermediate results. For a fresh, private array, append each row with `push` and return the same array. Preserve ordering, duplicates and any branch that skips a group. If callers retain earlier versions, mutating the shared accumulator can change their results.
+Check whether another part of the program observes intermediate results. For a fresh, private array, replace `[...all, item]` with `all.push(item)` and return the same array. Preserve duplicates and any branch that skips a group. If callers retain earlier versions, mutating the shared accumulator can change their results.
+
+`reduceRight` visits items from right to left. If the original callback prepends one item with `[item, ...all]`, pushing alone reverses the output. For an initially empty array, push each item and reverse the completed array once. If the callback prepends groups of rows, preserve the order within each group as well.
 
 ## Configuration
 

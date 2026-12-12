@@ -26,6 +26,11 @@ test('membership over lists from static environment keys retains configuration-s
       return text + missing.join(',');
     }`;
   assert.match(membership(source) ?? '', /environment configuration/);
+  for (const operator of ['??', '||']) {
+    const fallback = source.replace("return '';", `return process.env.NAMES ${operator} '';`);
+    assert.match(membership(fallback) ?? '', /environment configuration/);
+    assert.equal(membership(fallback.replace(`${operator} ''`, `${operator} 'other'`)), undefined);
+  }
   assert.match(
     membership(source.replace('readList();', 'process.env.NAMES ?? "";')) ?? '',
     /environment configuration/,

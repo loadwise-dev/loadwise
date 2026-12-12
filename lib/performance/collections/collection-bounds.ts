@@ -252,10 +252,11 @@ function isShortLiteralList(list: ArrayLiteralExpression): boolean {
 }
 
 function enumMemberCount(enumSymbol: SymbolAdapter): number {
-  const members = enumSymbol.declarations?.flatMap((declaration) =>
-    ts.isEnumDeclaration(declaration) ? [...declaration.members] : [],
-  );
-  if (!members?.length) return Infinity;
+  // A merged namespace can add enumerable properties outside the enum declarations.
+  const declarations = enumSymbol.declarations;
+  if (!declarations?.every(ts.isEnumDeclaration)) return Infinity;
+  const members = declarations.flatMap((declaration) => [...declaration.members]);
+  if (!members.length) return Infinity;
   const allStrings = members.every((member) => member.initializer && ts.isStringLiteralLike(member.initializer));
   // A numeric enum also exposes reverse-mapped names.
   const count = allStrings ? members.length : members.length * 2;

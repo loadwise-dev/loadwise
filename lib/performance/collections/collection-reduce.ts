@@ -2,7 +2,6 @@ import { ts, isDefaultLibrary } from '../engine/compiler.js';
 import { isStandardArrayCall } from './repeated.js';
 import { clientHookContext, clientSourcePattern, isTestSource } from '../analysis/review-context.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { fallsThrough } from '../../shared/analysis/function-syntax.js';
 import { allProjectCallers, callersOf, inspectCaller } from '../../shared/analysis/hot-path-graph.js';
 import {
   constantListLimit,
@@ -38,6 +37,7 @@ import type {
   Node,
   ObjectLiteralElementLike,
   ParameterDeclaration,
+  Statement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, TypeAdapter } from '../../shared/types.js';
 import type { CallbackFunction } from '../types/collections.js';
@@ -406,6 +406,14 @@ function singleIndexBranch(
   return symbol?.valueDeclaration === parameter && !mayChange(symbol, callback.body, checker);
 }
 
+function exitsReducer(statement: Statement | undefined): boolean {
+  if (!statement) return false;
+  if (ts.isBlock(statement)) return exitsReducer(statement.statements.at(-1));
+  if (ts.isIfStatement(statement))
+    return exitsReducer(statement.thenStatement) && exitsReducer(statement.elseStatement);
+  return ts.isReturnStatement(statement) || ts.isThrowStatement(statement);
+}
+
 function returnedCopies(callback: CallbackFunction, checker: CheckerAdapter): Node[] {
   const accumulator = callback.parameters[0]?.name;
   if (!accumulator || !ts.isIdentifier(accumulator)) return [];
@@ -461,13 +469,7 @@ function returnedCopies(callback: CallbackFunction, checker: CheckerAdapter): No
         visit(child);
         if (!ts.isIfStatement(child) || !singleIndexBranch(child.expression, false, callback, checker)) continue;
         // After a terminating `if (index !== n)`, only index n reaches the rest of this block.
-        const branch = child.thenStatement;
-        if (
-          ts.isReturnStatement(branch) ||
-          ts.isThrowStatement(branch) ||
-          (ts.isBlock(branch) && !fallsThrough(branch))
-        )
-          break;
+        if (exitsReducer(child.thenStatement)) break;
       }
       return;
     }

@@ -44,10 +44,12 @@ test('only a terminating index guard limits later reducer copies to a single ste
       items.${method}<number[]>((out, item, i) => { if (i !== 0) item += 1; return [...out, item]; }, []);
       items.${method}<number[]>((out, item, i) => { if (i !== 0) return [...out, item]; return out; }, []);
       items.${method}<number[]>((out, item, i) => { i = 0; if (i !== 0) return out; return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) { if (item) return out; else throw Error(); } return [...out, item]; }, []);
+      items.${method}<number[]>((out, item, i) => { if (i !== 0) { if (item) return out; } return [...out, item]; }, []);
     }`;
     assert.deepEqual(
       copyingReducers(source).map(({ line }) => line),
-      [4, 5, 6],
+      [4, 5, 6, 8],
       method,
     );
   }
@@ -232,6 +234,20 @@ test('a mutable alias or an object spread prevents a small literal from proving 
     [7, false],
     [11, false],
     [13, true],
+  ]);
+});
+
+test('an enum merged with a namespace can expose more entries than its enum members', () => {
+  const source = `enum Channel { A, B }
+    enum Extended { A, B }
+    namespace Extended { export const a=1, b=2, c=3, d=4, e=5, f=6, g=7, h=8, i=9, j=10, k=11, l=12, m=13; }
+    export function list() {
+      Object.entries(Channel).reduce<string[]>((out, [name]) => [...out, name], []);
+      Object.entries(Extended).reduce<string[]>((out, [name]) => [...out, name], []);
+    }`;
+  assert.deepEqual(reducerContexts(source), [
+    [5, true],
+    [6, false],
   ]);
 });
 
