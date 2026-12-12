@@ -81,11 +81,18 @@ test(
     const generated = path.join(root, 'generated.txt');
     fs.writeFileSync(generated, newText, { mode: 0o600 });
     const writeFile = fs.writeFileSync;
-    context.mock.method(fs, 'writeFileSync', (descriptor: number, text: string) => {
-      assert.equal(fs.fstatSync(descriptor).mode & 0o077, 0);
-      writeFile(descriptor, text);
+    let checkedBackup = false;
+    context.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof fs.writeFileSync>) => {
+      const [target, text] = args;
+      if (text === newText) {
+        assert.ok(typeof target === 'number');
+        assert.equal(fs.fstatSync(target).mode & 0o077, 0);
+        checkedBackup = true;
+      }
+      writeFile(...args);
     });
     writeFixUpdates([{ file: generated, before: newText, after: undefined }]);
+    assert.ok(checkedBackup);
     assert.deepEqual(fs.readdirSync(root), []);
   },
 );
