@@ -1595,8 +1595,8 @@ test('the workflow keeps the security-sensitive shape', () => {
     workflow,
     /group: ai-review-rotation-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\}/,
   );
-  assert.match(workflow, /cancel-in-progress: true/);
-  // An obsolete re-run stops in a job outside the cancelling group, so it cannot cancel the current head's rotation.
+  assert.match(workflow, /concurrency:\s*\n\s*group: ai-review-rotation-[^\n]+\n\s*queue: max/);
+  assert.doesNotMatch(workflow, /cancel-in-progress: true/);
   assert.match(workflow, /rotate:\n\s*needs: current-head\n\s*if: needs\.current-head\.outputs\.current == 'true'/);
   assert.ok(workflow.indexOf('concurrency:') > workflow.indexOf('rotate:'));
   assert.match(workflow, /REVIEW_HEAD_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);

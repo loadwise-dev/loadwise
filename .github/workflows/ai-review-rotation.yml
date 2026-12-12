@@ -20,8 +20,7 @@ permissions:
   contents: read
 
 jobs:
-  # Outside the cancelling group below: a re-run of an older commit's rotation must stop here, before entering the
-  # group would cancel the rotation for the current head.
+  # Filter obsolete events before they occupy a slot in the per-PR queue.
   current-head:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
@@ -66,10 +65,11 @@ jobs:
       contents: read
       pull-requests: write
       checks: read
-    # One rotation per PR at a time: a newer push cancels the run for the older commit. Other PRs stay independent.
+    # Preflight checks can finish out of order. Never let an older event replace a pending or active review.
+    # The rotation checks the live head again after leaving the queue.
     concurrency:
       group: ai-review-rotation-${{ github.event.workflow_run.pull_requests[0].number }}
-      cancel-in-progress: true
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
