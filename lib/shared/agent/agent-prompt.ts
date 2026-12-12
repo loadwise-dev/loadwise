@@ -2,6 +2,7 @@
 // (Claude Code, Grok Build (formerly Cursor), Codex, Copilot, Devin (formerly Windsurf), Gemini CLI, etc.) to get
 // high-signal Loadwise reviews.
 import { parseArgs } from 'node:util';
+import { optionArguments, quoteArgument } from '../system/shell-argument.js';
 
 interface AgentPromptOptions {
   pr?: boolean;
@@ -20,13 +21,12 @@ function buildAgentPrompt(options: AgentPromptOptions = {}): string {
   if (!checkersRe.test(checkers)) throw new Error(promptUsage);
   const changedSince = options.changedSince ?? (options.pr ? 'origin/main' : undefined);
   if (changedSince !== undefined && !changedSinceRe.test(changedSince)) throw new Error(promptUsage);
-  const scanCmd = [
-    'npx loadwise check',
+  const selection = [
     `--only ${checkers}`,
-    ...(changedSince ? [`--changed-since ${changedSince}`] : []),
-    '--min-impact high',
-    '--json',
+    ...(changedSince ? optionArguments('--changed-since', changedSince).map(quoteArgument) : []),
   ].join(' ');
+  const scanCmd = `npx loadwise check ${selection} --min-impact high --json`;
+  const previewCmd = `npx loadwise fix ${selection} --id FINDING_ID --dry-run`;
 
   const lines = [
     'Review this repository with Loadwise using the following workflow:',
@@ -43,10 +43,14 @@ function buildAgentPrompt(options: AgentPromptOptions = {}): string {
     '',
     '3. Verify every finding against callers, ordering, duplicate-key semantics, and tests before editing:',
     '   - For check-only requests, report recommended fixes vs. false positives and wait for the user to choose before editing.',
-    '   - Never run blind bulk fixes (`--fix --all`). Apply only verified IDs with per-ID `--fix --only <id>` (or write a manual fix if that preserves behavior better).',
+    `   - For an authorized fix, replace FINDING_ID with a verified ID from the scan and preview it with \`${previewCmd}\`.`,
+    '   - Check each hunk against the original scope. Remove `--dry-run` only after approval for the selected finding. Keep any directory, config, workspace and Git filters. Leave the index untouched.',
+    '   - Applying a fix rescans the project and can format the edits. The preview shows the generated changes before formatting. If approval covers only the exact previewed text, stop before applying.',
+    '   - Skip bulk application. Edits marked `requiresExplicitSelection` need individual approval even with `--all`. Write a manual change only within the authorized scope.',
     '   - Use judgment on context-sensitive rules: leave intentional small-object merges (`reduce-copy-accumulator` on 2-4 keys), intentional per-row JSON formatting (`json-stringify-in-loop`), and static/build-time `Promise.all` (`unbounded-promise-all`) alone unless they are on a real hot path.',
     '',
     '4. Verify after any edit:',
+    '   - Compare the actual diff with the preview and confirm every change stays within the approved scope.',
     '   - Run the project tests and typecheck, then re-run the same scoped Loadwise scan to confirm the targeted findings cleared with no regressions.',
   ];
 

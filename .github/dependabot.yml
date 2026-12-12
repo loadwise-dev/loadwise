@@ -18,8 +18,8 @@ updates:
       # The native engine binaries must match the vendored API in lib/performance/vendor/typescript and each other, so
       # they move together by hand; Dependabot proposed per-platform nightlies.
       - dependency-name: '@typescript/typescript-*'
-      # Node types stay on the oldest supported major (engines.node >=22.13), so APIs from Node 23+ fail the typecheck.
-      # Minor updates can add APIs newer than 22.13; the node-minimum job in check.yml catches those at runtime.
+      # Node types stay on the oldest supported major (engines.node >=22.24.0), so APIs from Node 23+ fail the typecheck.
+      # Minor updates can add APIs newer than 22.24.0; the node-minimum job in check.yml catches those at runtime.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
   - package-ecosystem: cargo

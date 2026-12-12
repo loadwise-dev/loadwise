@@ -6,7 +6,7 @@ body:
     id: what-happened
     attributes:
       label: What happened
-      description: Include the command you ran and the output or error. For a wrong fix, include the code before and after.
+      description: Include the command, engine, checker, config, workspace and Git filters, along with output and coverage notes. For an incorrect edit, include the fix mode, finding ID and before/after code. Remove secrets and private paths.
     validations:
       required: true
   - type: textarea

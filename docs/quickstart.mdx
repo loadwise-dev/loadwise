@@ -3,22 +3,24 @@ title: "Quickstart"
 description: "Install Loadwise, run a first check and apply a fix to a bundled example."
 ---
 
-Use Node.js 22.24.0 or later. From the project root, install Loadwise from npm and run a check.
+Use Node.js 22.24.0 or later. From the project root, run a read-only check and preview the available automatic edits.
 
 ```sh
-npm install --save-dev loadwise
 npx loadwise check
+npx loadwise fix
 ```
 
-For a one-off scan, run `npx loadwise check` without adding a project dependency. Run `npx loadwise --version` to check the installed version. [Editor integration](/editor) is optional.
+To pin Loadwise in the project, run `npm install --save-dev loadwise`. Run `npx loadwise --version` to check the installed version. [Editor integration](/editor) is optional.
 
-To try Loadwise without installing it, open the [browser demo](https://loadwise.192-248-182-211.sslip.io/). Its sample output is from 0.9.0, and its live snippet checks use the latest release.
+The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved Loadwise 0.9.0 sample with no recorded engine. For a reproducible comparison, run `npx loadwise --version` and check `engine` in `npx loadwise perf --json` locally.
+
+For a smaller installation, `npm install --save-dev --omit=optional loadwise` keeps JavaScript and TypeScript checks but omits the native compiler and ast-grep polyglot checks. See [optional dependencies](/checkers/performance#optional-dependencies).
 
 By default `loadwise check` runs all five checkers; see the [corpus rule scorecard](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/scorecard.md) for measured precision and recall across real-world open-source backends.
 
 Use `npx loadwise explain <rule-id>` to understand a finding and `npx loadwise fix` to preview automatic edits. To focus on local changes, pass `--uncommitted` to both `check` and `fix`.
 
-**Autofix example:** `npx loadwise fix --apply` rewrites eligible issues in place and verifies TypeScript projects with a post-edit typecheck:
+When you are ready to edit, `npx loadwise fix --apply` writes automatic fixes and runs a post-edit typecheck for TypeScript projects. [Fix modes](/commands#fixes) explains how to approve review-marked edits. Here is a typical change.
 
 ```diff
 - const names = visible.map((order) => customers.find((c) => c.id === order.customerId)?.name ?? 'Unknown');

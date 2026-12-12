@@ -34,19 +34,45 @@ node --import ./dist/test/manual-session.js --test dist/test/shared/fix-resilien
 
 The property-based fuzz tests use [fast-check](https://fast-check.dev) and live in `test/shared/fuzz-properties.test.ts`. Run them with `node --import ./dist/test/manual-session.js --test dist/test/shared/fuzz-properties.test.js`. A failure prints the seed and a shrunk counterexample; turn the counterexample into a plain regression test.
 
-For the language server and editor module tests:
+After the root build, run the language server tests. The desktop extension under `editor/` has a separate lockfile, build and test suite. Install its optional bundler and run its tests from the repository root.
 
 ```sh
 node --import ./dist/test/manual-session.js --test dist/test/editor/*.test.js
+npm ci --prefer-offline --prefix editor --include=optional --ignore-scripts
+npm test --prefix editor
 ```
+
+For a packaging change, also run `npm run editor:package` and verify the generated VSIX on the target platform.
 
 Open this repository folder as a trusted workspace in VS Code or Grok Build (formerly Cursor) and enable the recommended Prettier extension; `.vscode/settings.json` formats supported files on save. Run `npm run format` to format files, `npm run lint` for correctness checks, or `npm run check` to verify formatting, lint and tests together.
 
-To scan Loadwise itself, run `node dist/bin/loadwise.js check --config scripts/self-scan/loadwise.config.json`. That config excludes vendored files, tests, examples and benchmark workloads so they keep their intended behavior. `node dist/bin/loadwise.js perf -p examples` scans the bundled examples.
+After building, run `npm run selfscan` for a read-only project check. It runs `node dist/bin/loadwise.js check . --config scripts/self-scan/loadwise.config.json` and leaves the baseline intact. That config excludes vendored files, tests, examples and benchmark workloads so they keep their intended behavior. `node dist/bin/loadwise.js perf -p examples` scans the bundled examples.
 
 Baseline fingerprints come from the text of each finding's line, so a refactor that rewrites a baselined line moves its fingerprint. Only in that case, run `npm run selfscan:baseline` to rewrite `scripts/self-scan/loadwise-baseline.json`. Never use it to hide a new finding; fix the code instead. [scripts/self-scan/README.md](https://github.com/loadwise-dev/loadwise/blob/main/scripts/self-scan/README.md) records the current baseline audit.
 
 Follow the [rule and fix walkthrough](#walkthrough-from-a-rule-to-a-verified-fix) below or use the [rule request form](https://github.com/loadwise-dev/loadwise/issues/new?template=rule-request.yml) to propose a rule or edit.
+
+### Workflow tests and Windows troubleshooting
+
+Run `npm run test:workflows` with Bash on your PATH. The release-resume tests execute shell fragments. If Windows selects the WSL launcher without a working distribution, point `LOADWISE_TEST_BASH` at Git for Windows. Verify the executable first.
+
+```powershell
+$env:LOADWISE_TEST_BASH = 'C:\Program Files\Git\bin\bash.exe'
+& $env:LOADWISE_TEST_BASH --version
+npm run test:workflows
+```
+
+For timing-sensitive failures, build once and run the four Windows CI shards separately. A single Windows run uses compact glob patterns to fit the command-line limit, so it cannot isolate timing suites.
+
+```powershell
+npm run build
+foreach ($shard in 1..4) {
+  node dist/scripts/run-tests.js "--ci-shard=$shard/4"
+  if ($LASTEXITCODE -ne 0) { throw "Shard $shard failed" }
+}
+```
+
+File-link tests need a writable temporary directory on a filesystem that supports the requested link type. Windows symlink creation may require Developer Mode or a user with link privileges. The native compiler also needs its optional binary and permission to open local named pipes. Record blocked and skipped tests separately, then repeat them on a capable runner. Keep the CI requirements intact.
 
 ## Source conventions
 
@@ -54,7 +80,7 @@ The CLI, checkers and security example tables are TypeScript (`.ts`) compiled by
 
 Run `npm run test:unit` for the isolated unit suites. To rerun just those tests after a build, use `node dist/scripts/run-tests.js --unit`. The full `npm test` command includes the unit suites and integration tests.
 
-CI measures statement coverage with Node's built-in test coverage and fails below 80%. The merged total is in the job summary of the `coverage total` job of the `coverage` workflow, which runs on pushes to main and weekly.
+The `coverage` workflow measures statement coverage nightly at 04:17 UTC, on manual dispatch and on pull requests changing `.github/workflows/coverage.yml` or `scripts/merge-coverage.ts`. Its `coverage total` job reports the merged result and fails below 80%. The separate `CI passed` check excludes this workflow.
 
 - Write ES `import`/`export`, with imports at the top of the file. Oxlint rejects `require()`. Where load order or startup cost forbids a top-level import (the compiler must be chosen before the rules load, and `maint --staged` must not load TypeScript), load lazily in an async function with `await import()`.
 - No `any` and no `as` assertions (`as const` is fine) in new code. Narrow with type guards, give a function a precise type, or use overloads. A deliberate exception needs a lint-disable comment that says why.
@@ -137,16 +163,22 @@ Before opening the pull request, run `npm run check` (format, lint, build and th
 
 For everyday development, use the focused regression tests above and run `npm run check` before submitting a change. Benchmarks run locally when a change raises a specific question.
 
-| Question                                                         | Local command                                                                                                                                                                                                            |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Did a rule change affect a reviewed upstream location?           | Run `npm run bench:holdout -- --strict` on the cached pinned files. Add `--fetch` when hydrating a new manifest.                                                                                                         |
-| Did the rule miss a known bug or mishandle a specialized input?  | Use `npm run bench:recall -- --case <id>` for a known bug, or `npm run bench:evidence` for migrations, API contracts and query plans.                                                                                    |
-| How did accuracy change across projects?                         | Start with `npm run bench:corpus -- --rules <rule-id>`, which scans only the repositories with labels for that rule, with only its checker. Use the full corpus for broad detector changes or a release accuracy review. |
-| Did the scanner slow down?                                       | Use `npm run bench:scan` for the scanner. Add `-- --large` for the 3,200-file workload. The `bench:security` and `bench:traces` commands isolate those subsystems.                                                       |
-| Do the two engines agree, or does a suggested optimization help? | Use `npm run bench:parity -- <projectDir>` to compare the `perf`, `rel` and `sec` results of both engines on one project. Use `npm run bench:patterns` to compare application patterns with equal outputs.               |
-| Do automatic fixes keep real projects compiling?                 | Run `npm run bench:fix-sweep -- --repos juice-shop` after changing a fix builder. Use the full corpus before a release.                                                                                                  |
+| Question                                                         | Local command                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Did a rule change affect a reviewed upstream location?           | Run `npm run bench:holdout -- --strict` on the cached pinned files. Add `--fetch` when hydrating a new manifest.                                                                                                                                                                 |
+| Did the rule miss a known bug or mishandle a specialized input?  | Use `npm run bench:recall -- --case <id>` for a known bug, or `npm run bench:evidence` for migrations, API contracts and query plans.                                                                                                                                            |
+| How did accuracy change across projects?                         | Start with `npm run bench:corpus -- --rules <rule-id>`, which scans only the repositories with labels for that rule, with only its checker. Use the full corpus for broad detector changes or a release accuracy review.                                                         |
+| Did the scanner slow down?                                       | Use `npm run bench:scan` for the scanner. Add `-- --large` for the 3,200-file workload. The `bench:security` and `bench:traces` commands isolate those subsystems.                                                                                                               |
+| Do the two engines agree, or does a suggested optimization help? | Use `npm run bench:parity -- <projectDir>` to compare the `perf`, `rel`, `sec` and `a11y` results of both engines on one project, including exit status, repeated findings and fix eligibility. Use `npm run bench:patterns` to compare application patterns with equal outputs. |
+| Do automatic fixes keep real projects compiling?                 | Run `npm run bench:fix-sweep -- --repos juice-shop` after changing a fix builder. Use the full corpus before a release.                                                                                                                                                          |
 
-The public rule scorecard is a snapshot. `npm run bench:scorecard` renders it from saved scores and labels without scanning repositories. Refresh it when publishing new accuracy measurements. Read precision and recall alongside the sample counts and known misses.
+Use clean pinned checkouts for strict runs and saved reports. Tracked changes and untracked files, including ignored files, invalidate the checkout. Strict replay checks a digest of the compiled checkers, scoring scripts, rule packs, lockfile and installed direct dependency manifests. Build from a clean output directory so stale files do not change the measured runtime.
+
+Choose a new directory outside the repository for each candidate. The scorer creates it and refuses to reuse an existing directory. For a full measurement, run `npm run bench:corpus -- --strict --save-reports ../loadwise-candidate --json`. Review every missing or partial checker, labelled regression, rule below the 80% floor, large count change and timing outlier. Compare precision and recall on matched coverage for each checker. Each needs at least 90% labelled precision. Use `--sample 20 --json` for a sample of unreviewed results per checker. Keep unreviewed examples separate from the measured rates.
+
+Strict checks require every pinned checker run. The scheduled workflow uses `--strict --allow-partial` to accept parser exclusions already recorded in the reviewed baseline. Missing checkers, newly skipped files and narrower standalone coverage still fail. Reports without run metadata are for exploration.
+
+Fix regressions and repeat the measurement before updating the public snapshot. Promote a reviewed candidate with `npm run bench:corpus -- --from ../loadwise-candidate --write-scores`. If the candidate still has parser exclusions, verify each one against the baseline and append `--allow-partial` to both the strict measurement and promotion commands. If the saved scores lack provenance, independently verify that the original checkout pins and checker engines match the candidate before adding `--reviewed-legacy-baseline` to the first promotion. After promotion succeeds, run `npm run bench:scorecard` to render the saved scores and labels.
 
 The corpus expects pinned checkouts from `bench/corpus/manifest.json` under `../loadwise-corpus/<name>`; pass `--corpus <dir>` when they live elsewhere. Check the run's skipped-project list before interpreting results. The corpus run also prints the wall time of each repository and checker scan (`timings` with `--json`); add `--concurrency 1` when comparing them. The four largest repositories run one at a time after the others; on a machine with memory to spare, `--heavy-concurrency 2` runs them two at a time alongside the rest, which shortens a full run. A full run whose timings were recorded by `--write-scores` with the same scheduling prints `SLOWER` for any repository scan that took more than half again as long as recorded and at least 30 seconds more, so a slow detector shows up before it ships. The existing precision floor is 80% for default-level rules with at least ten reported findings, subject to the recorded exceptions. See [PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) for the timing methodology.
 
@@ -238,6 +270,8 @@ When branches touch the same behavior, coordinate the order of edits. Resolve ov
 Loadwise is precision-first: a false alarm costs more than a missed detection. These block a merge until fixed: false positives, crashes, wrong output, wrong fixes, and docs that misstate behavior. A missed case (recall widening) or a new syntax family does not block. Reply to it, open an issue or a tracked follow-up, and resolve the thread.
 
 ## Releasing (maintainers)
+
+Before updating demonstrations, rerun the documented commands on the release build and record `loadwise --version` and the `engine` from `loadwise perf --json`. Compare the screenshots, browser sample, README and Quickstart against the new output. Keep historical versions visible until their corresponding samples are refreshed.
 
 1. In a pull request, bump the root and editor package versions and their lockfiles, verify the editor accepts the release version, and add the new minor line to the supported versions in `SECURITY.md`, and, once its first stable release is live on npm, remove the previous line and raise the unsupported cutoff to the start of the new line in a follow-up pull request. Then run `npm run changelog -- X.Y.Z`. It folds the fragments in `changes/`, moves the `[Unreleased]` notes in `CHANGELOG.md` under a new `## [X.Y.Z]` heading, and adds that version's compare link.
 

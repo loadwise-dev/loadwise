@@ -143,10 +143,7 @@ test('ask and auto instructions assess all findings and verify actual changes wi
     assert.match(text, /A unified `check --config <file>` maps to `--loadwise-config <file>`/);
     assert.match(text, /same scan use the same checker and project settings.*approved ids.*`--only <id>,<id>`/);
     assert.match(text, /overlapping changes need a rescan.*original scoped check.*review the updated fix/);
-    assert.match(
-      text,
-      /Performance, reliability, security and accessibility use the ids from that filtered scan without those change flags/,
-    );
+    assert.match(text, /npx loadwise fix --only <checker> --id <id>.*--staged.*--uncommitted.*--changed-since/);
     assert.match(text, /bare `loadwise fix` previews automatic edits/);
     assert.match(text, /Preserve `--dry-run`.*Show the preview and stop before making edits/);
     assert.match(text, /`loadwise fix --apply`.*original scope.*`--uncommitted`/);
