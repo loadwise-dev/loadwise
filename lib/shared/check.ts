@@ -29,6 +29,7 @@ import { optionArguments, quoteArgument } from './system/shell-argument.js';
 import { styleSectionHeader, styleTerminalText } from './system/terminal-style.js';
 import { formatCheckText } from './reporting/check-text.js';
 import { explainFinding } from './reporting/confidence.js';
+import { hasRequiredFindingFields } from './reporting/scan-response.js';
 import { relativePosix } from './system/posix-path.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
@@ -200,7 +201,7 @@ function parsedReport(run: CheckRun, confidence = false): CheckerReport | null {
     if (run.code === invalidInputCode) return null;
     throw error;
   }
-  if (!Array.isArray(report?.findings)) return null;
+  if (!Array.isArray(report?.findings) || !report.findings.every(hasRequiredFindingFields)) return null;
   if (confidence) report.findings.forEach(explainFinding);
   return report;
 }

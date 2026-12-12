@@ -102,7 +102,8 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   args.push(...comparison.flags);
   if (LOADWISE_FAIL_ON) args.push('--fail-on', LOADWISE_FAIL_ON);
   args.push(...policyArgs(directory));
-  if (upload || annotate || GITHUB_STEP_SUMMARY) args.push('--format', upload ? 'sarif' : 'github');
+  const strictCoverage = LOADWISE_STRICT_COVERAGE === 'true';
+  if (upload || annotate || GITHUB_STEP_SUMMARY || strictCoverage) args.push('--format', upload ? 'sarif' : 'github');
   args.push('--', directory);
 
   let reportsForUpload: ReportEntries | undefined;
@@ -126,10 +127,7 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   });
   // A failed checker can still return a partial report. Its own diagnostic explains the failure.
   const strictFailure =
-    LOADWISE_STRICT_COVERAGE === 'true' &&
-    !comparison.incomplete &&
-    sourceExitCode !== incompleteScanCode &&
-    coverage === 'incomplete';
+    strictCoverage && !comparison.incomplete && sourceExitCode !== incompleteScanCode && coverage === 'incomplete';
   const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : sourceExitCode;
   if (strictFailure) console.error('Loadwise: strict-coverage requires a report from every applicable checker.');
   if (reportsForSummary && GITHUB_STEP_SUMMARY) await writeSummary(GITHUB_STEP_SUMMARY, reportsForSummary);
