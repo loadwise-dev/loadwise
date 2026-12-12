@@ -619,6 +619,23 @@ function trackedCacheEntries(directory: string): ReadonlySet<string> | undefined
   }
 }
 
+// hashListedFolderInstalls covers every ancestor of a Git-listed file. An ignored source can
+// also resolve through a private install in a folder outside that inventory.
+function unkeyedInstall(listed: ReadonlySet<string>, seen: ReadonlyMap<string, string>): boolean {
+  let owners: Set<string> | undefined;
+  for (const name of seen.keys()) {
+    if (!name.endsWith('/node_modules/')) continue;
+    const owner = path.posix.dirname(name);
+    if (listed.has(owner + '/package.json')) continue;
+    if (!owners) {
+      owners = new Set();
+      for (const file of listed) addAncestorDirectories(owners, path.posix.dirname(file));
+    }
+    if (!owners.has(owner)) return true;
+  }
+  return false;
+}
+
 // Replays a stored { code, stdout, stderr } for identical inputs, otherwise runs and stores reports
 // that completed.
 async function cachedRun(
@@ -670,6 +687,7 @@ async function cachedRun(
   };
   const result = await run(receiveFingerprint, sourceWatch);
   if (cacheableExitCodes.has(result.code) && cache.packFingerprint === usedPackFingerprint && !readOutsideSource) {
+    if (unkeyedInstall(cache.listed, seen)) return result;
     const inputs = extraInputs(cache.topLevel, cache.listed, seen);
     if (inputs) writeCacheEntry(directory, name, { ...result, inputs }, maxCacheEntries(), trackedCacheEntries);
   }
