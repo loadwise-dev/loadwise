@@ -20,7 +20,9 @@ const RULE_ID = 'orm-deep-offset';
 const MAX_LITERAL_OFFSET = 10000;
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
-const SQL_OFFSET_PARAMETER = /\boffset(?:\s+\$(\d+)|\s*\(\s*\$(\d+)\s*\))/gi;
+// Require a clause boundary so arithmetic on a binding cannot be mistaken for its raw value.
+const SQL_OFFSET_PARAMETER =
+  /\boffset(?:\s+\$(\d+)|\s*\(\s*\$(\d+)\s*\))(?:\s*::\s*(?:int(?:eger|[248])?|bigint|smallint)\b)?(?=\s*(?:$|[);]|(?:rows?|limit|fetch|for)\b))/gi;
 
 // An ORM list call that takes its offset as a named option.
 interface OptionSite {
@@ -131,8 +133,8 @@ function inputMessage(label: string): string {
   return `${label} comes from request input with no upper bound, so ${SKIPPED_ROWS}`;
 }
 
-function literalMessage(label: string, offset: number, maxOffset: number, minimum = false): string {
-  return `${label} is ${minimum ? 'at least ' : ''}${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
+function literalMessage(label: string, offset: number, maxOffset: number): string {
+  return `${label} is ${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
 }
 
 function offsetLabel(access: PropertyAccessExpression): string {
@@ -221,21 +223,21 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   for (const value of values) {
     const literal = literalOffset(value, context);
     if (literal === undefined) continue;
-    const size = objectionPageSize(call, access, context);
-    const literalSize = size && literalOffset(size, context);
-    const offset = literal * (literalSize ?? 1);
+    let offset = literal;
+    if (access.name.text === 'page') {
+      const size = objectionPageSize(call, access, context);
+      if (!size) continue;
+      const literalSize = literalOffset(size, context);
+      if (literalSize === undefined) {
+        if (handler && literal > 0) return checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
+        continue;
+      }
+      offset *= literalSize;
+    }
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;
-    if (offset > maxOffset) {
-      return context.report(
-        access.name,
-        RULE_ID,
-        literalMessage(offsetLabel(access), offset, maxOffset, !!size && literalSize === undefined),
-      );
-    }
-    if (handler && size && literal > 0 && literalSize === undefined) {
-      return checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
-    }
+    if (offset > maxOffset)
+      return context.report(access.name, RULE_ID, literalMessage(offsetLabel(access), offset, maxOffset));
   }
   if (handler) checkHandlerOffset(access.name, offsetLabel(access), values, handler, context);
 }

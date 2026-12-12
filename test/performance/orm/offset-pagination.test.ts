@@ -105,6 +105,21 @@ test('PostgreSQL checks each offset binding and reports once per statement', () 
   );
 });
 
+test('PostgreSQL only uses a placeholder when it is the complete offset expression', () => {
+  const found = findings(`import type { Pool } from 'pg';
+    declare const pool: Pool;
+    pool.query('SELECT 1 OFFSET ($1) % 10', [24_000]);
+    pool.query('SELECT 1 OFFSET $1 /* bounded */ * 0', [25_000]);
+    pool.query('SELECT 1 OFFSET ($1) ROWS FETCH NEXT 2 ROWS ONLY', [26_000]);
+    pool.query('SELECT 1 OFFSET $1; -- end', [27_000]);
+    pool.query('SELECT 1 OFFSET $1::bigint', [28_000]);
+    pool.query('SELECT 1 OFFSET $1::integer % 10', [29_000]);`);
+  assert.deepEqual(
+    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
+    ['26000', '27000', '28000'],
+  );
+});
+
 test('PostgreSQL traces request offsets in query configs directly and through a service', () => {
   const found = findings(`import type { Pool } from 'pg';
     declare const pool: Pool;
