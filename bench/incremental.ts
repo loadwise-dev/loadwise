@@ -153,7 +153,8 @@ function assertCacheState({ stderr, report }: ReturnType<typeof scan>, expected:
   const events = [...stderr.matchAll(/Loadwise scan cache (hit|miss|bypass) for (\w+) at /g)].map(
     ([, action, command]) => `${command} ${action}`,
   );
-  assert.deepEqual(events.sort(), [`maint ${expected}`, `perf ${expected}`], `${step}: incomplete cache ${expected}`);
+  events.sort((left, right) => left.localeCompare(right));
+  assert.deepEqual(events, [`maint ${expected}`, `perf ${expected}`], `${step}: incomplete cache ${expected}`);
 }
 
 function findingsOf(report: Report): ReportedFinding[] {
