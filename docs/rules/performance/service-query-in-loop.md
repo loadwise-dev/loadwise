@@ -18,7 +18,11 @@ Without driver typings, the rule also follows a constant initialized with `db.co
 
 The source-only check can also follow a MongoDB 2.x connection from a private package entry through direct DAO constructors and a cursor callback. It requires the cursor and per-row lookup to use the same database.
 
-The rule can flag a consumed Medusa internal service list through an `IMedusaInternalService` type annotation imported from the Medusa SDK. This is contextual advice until the registered implementation is known. A selector that already batches the items stays quiet.
+For Bookshelf plugins, the rule checks for an awaited `findOne` that reads a field from each row in a `findAll` collection. It requires a runtime Bookshelf dependency, documented model parameters and stable private fields. Confirm that the plugin performs a database read before batching the lookups.
+
+The rule treats an imported Medusa `IMedusaInternalService` annotation alone as contextual evidence. A direct list call in a method decorated with the framework's `InjectTransactionManager` can produce a default warning when the module registers the matching entity and assigns the service from a constructor dependency. Check runtime overrides and caching before batching. A selector that already batches the items stays quiet.
+
+For Payload source projects, the checker can follow `BasePayload.findByID` through its local wrapper to a collection operation. When the caller supplies no document and both the draft and regular branches await database adapter reads, the loop can issue a query per eligible ID. Check access rules and hooks before batching. A supplied document, unresolved options spread or early cache return in the wrapper keeps this path contextual.
 
 ## How to review or fix
 
