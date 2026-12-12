@@ -18,7 +18,8 @@ const maxObservations = 200_000;
 // Capture before the file watchers are installed so taking a stamp does not recurse.
 const stat = fs.lstatSync;
 
-function stamp(entry: fs.Stats | undefined): string {
+function stamp(entry: fs.Stats | undefined, directoryProbe = false): string {
+  if (directoryProbe && entry?.isDirectory()) return [entry.dev, entry.ino, entry.mode].join(':');
   return entry ? [entry.dev, entry.ino, entry.mode, entry.size, entry.mtimeMs, entry.ctimeMs].join(':') : 'missing';
 }
 
@@ -51,12 +52,14 @@ export function observeRepositoryInputs() {
     const name = toPosixPath(path.relative(root, resolved)) || '.';
     if (seen.has(name) || /(?:^|\/)(?:node_modules|\.git)(?:\/|$)/.test(name)) return;
     const entry = stat(resolved, { throwIfNoEntry: false });
-    // The contents of existing directories matter only when the checker lists them.
-    if (probeOnly && entry?.isDirectory()) return;
+    // A trailing slash distinguishes a directory probe from a later listing of the same path.
+    const directoryProbe = probeOnly && entry?.isDirectory();
+    const key = directoryProbe ? name + '/' : name;
+    if (seen.has(key)) return;
     if (seen.size >= maxObservations) throw new Error('Too many inputs to cache.');
-    seen.add(name);
+    seen.add(key);
     if (!pending.length) queueMicrotask(flush);
-    pending.push([name, stamp(entry)]);
+    pending.push([key, stamp(entry, directoryProbe)]);
     if (pending.length >= 256) flush();
   };
 }
@@ -137,7 +140,7 @@ function fingerprint(
       const file = path.resolve(root, name);
       if (!isPathInsideOrEqual(root, file)) return;
       const entry = stat(file, { throwIfNoEntry: false });
-      const current = stamp(entry);
+      const current = stamp(entry, name.endsWith('/'));
       if (observed && observed.get(name) !== current) return;
       // Restoring identical file contents can reuse the original report.
       hash.update(JSON.stringify([name, entry?.mode]));
@@ -147,7 +150,7 @@ function fingerprint(
       }
       if (!isPathInsideOrEqual(root, realExistingPrefix(file))) return;
       if (entry.isDirectory()) {
-        // Directory metadata changes with membership. Avoid reopening a directory by pathname.
+        // Only listings include membership-sensitive timestamps.
         hash.update(current);
         continue;
       }

@@ -33,6 +33,7 @@ import {
   configlessCoverage,
   isProjectDirectory,
   requireCompleteConfiglessSources,
+  sourceSettingsDirectory,
 } from '../shared/workspaces.js';
 import { enableCompileCache } from 'node:module';
 import { noteOffline, main as mainCli } from './deps/cli.js';
@@ -332,7 +333,7 @@ function assertBaselineAndScopeCompatible(
 // loading the compiler.
 function printEmptyChangedScope(values: SecurityFlags, scope: ChangedScope | undefined, format: string) {
   if (!scope || scope.changedLines.size || values.online || !['text', 'json'].includes(format)) return false;
-  if (values.ignore.length) loadSourceSettings(values);
+  if (values.ignore.length) loadSourceSettings(values, sourceSettingsDirectory(values.project));
   const engine = values.sourceEngine === 'native' ? 'native' : 'js';
   console.log(
     format === 'json'

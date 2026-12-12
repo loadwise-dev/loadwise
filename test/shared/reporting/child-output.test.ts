@@ -6,7 +6,8 @@ import { ChildOutput } from '../../../lib/shared/reporting/child-output.js';
 test('child output accepts split UTF-8 sequences at the exact byte boundary', async () => {
   const text = 'أب🌐';
   const output = new ChildOutput(8);
-  const stream = Readable.from([...Buffer.from(text)].map((byte) => Buffer.from([byte]))).setEncoding('utf8');
+  const bytes = [...Buffer.from(text)].map((byte) => Buffer.from([byte]));
+  const stream = Readable.from(bytes, { objectMode: false }).setEncoding('utf8');
   for await (const chunk of stream) assert.equal(output.append(chunk), false);
   assert.equal(output.value, text);
 });

@@ -511,14 +511,9 @@ function unknownRuleIds(ignore: readonly string[], rules: readonly DeclarativeIm
 // Source commands apply --ignore during reporting so explicit fix IDs can still name those
 // findings. Validate against the same built-in and project rules as other commands.
 export function loadSourceSettings(
-  values: { ignore: readonly string[]; project?: string; 'loadwise-config'?: string },
-  directory?: string,
+  values: { ignore: readonly string[]; 'loadwise-config'?: string },
+  directory: string,
 ): LoadwiseSettings {
-  // Empty changed-line scans can validate flags without resolving a TypeScript program.
-  if (!directory) {
-    const project = path.resolve(values.project ?? '.');
-    directory = fs.statSync(project, { throwIfNoEntry: false })?.isFile() ? path.dirname(project) : project;
-  }
   const settings = loadSettings({ directory, explicit: values['loadwise-config'] });
   const [unknown] = unknownRuleIds(values.ignore, settings.declarativeRules);
   if (unknown !== undefined) throw new Error('Unknown source rule: ' + unknown);
