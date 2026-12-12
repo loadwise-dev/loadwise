@@ -299,7 +299,8 @@ const nodeScriptCommand =
 function collectOtherScriptFiles(command: string, root: string, files: Set<string>): void {
   // Other commands can add flags, environment assignments or shell wrappers around the same entry.
   for (const token of command.matchAll(/(?:^|[\s"'=])([^\s"';&|]+)/g)) {
-    if (/^.+\.[cm]?[jt]sx?$/i.test(token[1])) files.add(path.resolve(root, token[1]));
+    const entry = token[1].replace(/^[\w-]+=/, '');
+    if (/^.+\.[cm]?[jt]sx?$/i.test(entry)) files.add(path.resolve(root, entry));
   }
 }
 
