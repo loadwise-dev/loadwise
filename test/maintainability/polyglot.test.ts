@@ -7,15 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { analyzePolyglot } from '../../lib/maintainability/polyglot.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { relatedFilesOf, type CliJsonReport } from '../types/polyglot-report.js';
-import * as postinstall from '@ast-grep/cli/postinstall.js';
-
-let nativeAvailable = false;
-try {
-  nativeAvailable = Boolean(postinstall.resolveBinaryPath());
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
-}
-const nativeOnly = { skip: !nativeAvailable && 'Optional parser is unavailable' };
+import { nativeOnly } from '../shared/optional-ast-grep.js';
 
 function fixture(context: TestContext) {
   const root = tempDirectory(context, 'maintainability-polyglot-');

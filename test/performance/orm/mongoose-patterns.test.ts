@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lint } from '../helpers.js';
+import { scanWithFixes } from '../site-fix-helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { FileMap } from '../../types/project-files.js';
 
@@ -60,6 +61,27 @@ test('reports an awaited findOne converted inline and a find mapped to toJSON()'
       'export async function load() {\n  const one = (await User.findOne({}))?.toJSON();\n  const all = (await User.find({})).map((doc) => doc.toJSON());\n  return { one, all };\n}',
   );
   assert.equal(found.length, 2);
+});
+
+test('document conversions stay manual when an imported schema can transform the output', (context) => {
+  const result = scanWithFixes(context, {
+    ...files,
+    'main.ts': `import { model } from 'mongoose';
+    import { schema } from 'account-model';
+    const User = model<object>('User', schema);
+    export async function load() {
+      const objects = (await User.find({})).map(doc => doc.toObject());
+      const json = (await User.find({})).map(doc => doc.toJSON());
+      return { objects, json };
+    }`,
+    'node_modules/account-model/index.d.ts': 'export declare const schema: object;',
+  });
+  const found = result.findings.filter(({ ruleId }) => ruleId === 'mongoose-hydrate-for-to-object');
+  assert.equal(found.length, 2);
+  for (const finding of found) {
+    assert.equal(finding.fix, undefined);
+    assert.match(finding.message, /redact/i);
+  }
 });
 
 test('reports through a select() chain', () => {

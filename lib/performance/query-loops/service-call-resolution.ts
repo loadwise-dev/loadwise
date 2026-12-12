@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createManifestReader } from '../../reliability/manifest-snapshot.js';
+import { isRecord } from '../../shared/system/is-record.js';
 import { ts } from '../engine/compiler.js';
 import { isFunctionLikeDeclaration } from '../request/request-handlers.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
@@ -45,6 +47,17 @@ function methodName(call: CallExpression): string | undefined {
   if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
 }
 
+function calleeLabel(call: CallExpression): string {
+  const text = call.expression.getText().replaceAll(/\s+/g, '');
+  return text.length <= 60 ? text : (methodName(call) ?? text);
+}
+
+function insideCatch(node: Node, owner: Node): boolean {
+  for (let current = node.parent; current && current !== owner; current = current.parent)
+    if (ts.isCatchClause(current)) return true;
+  return false;
+}
+
 const payloadAdapterOperations = new Set([
   ...payloadOperations,
   'findOne',
@@ -67,52 +80,22 @@ const payloadAdapterOperations = new Set([
   'copy',
 ]);
 
-const directoryPackageNames = new Map<string, string | null>();
-const MAX_MANIFEST_BYTES = 1 << 20;
-
-// A stat error (`false`) still ends the package lookup with no proven name, so an ancestor package
-// never claims a directory whose own boundary cannot be checked; `undefined` means no manifest.
-function manifestStats(manifestPath: string): fs.Stats | false | undefined {
-  try {
-    return fs.statSync(manifestPath, { throwIfNoEntry: false });
-  } catch {
-    return false;
-  }
-}
-
-function manifestName(manifestPath: string, manifest: fs.Stats): string | undefined {
-  // A device or oversized file behind a scanned package.json must not stall the analysis.
-  if (!manifest.isFile() || manifest.size > MAX_MANIFEST_BYTES) return;
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    if (parsed && typeof parsed === 'object' && 'name' in parsed && typeof parsed.name === 'string') return parsed.name;
-  } catch {
-    // Malformed manifest cannot prove package identity.
-  }
-}
-
-function sourcePackageName(file: SourceFile): string | undefined {
+// A manifest can change between scans even when a watch build keeps the same source file.
+// Stop at the first boundary, including an unreadable or malformed package.
+function sourceManifest(file: SourceFile): Record<string, unknown> | undefined {
   let current = path.dirname(path.resolve(file.fileName));
-  const visited: string[] = [];
   while (true) {
-    if (directoryPackageNames.has(current)) {
-      const cached = directoryPackageNames.get(current) ?? undefined;
-      for (const dir of visited) directoryPackageNames.set(dir, cached ?? null);
-      return cached;
-    }
-    visited.push(current);
     const manifestPath = path.join(current, 'package.json');
-    const manifest = manifestStats(manifestPath);
-    if (manifest !== undefined) {
-      const name = manifest ? manifestName(manifestPath, manifest) : undefined;
-      for (const dir of visited) directoryPackageNames.set(dir, name ?? null);
-      return name;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) {
-      for (const dir of visited) directoryPackageNames.set(dir, null);
+    try {
+      if (fs.statSync(manifestPath, { throwIfNoEntry: false })) {
+        const manifest = createManifestReader()(manifestPath);
+        return isRecord(manifest) ? manifest : undefined;
+      }
+    } catch {
       return;
     }
+    const parent = path.dirname(current);
+    if (parent === current) return;
     current = parent;
   }
 }
@@ -128,7 +111,7 @@ function isSourcePayloadFindByID(declaration: Node): boolean {
     ts.isClassDeclaration(member.parent) &&
     member.parent.name?.text === 'BasePayload' &&
     !packageOf(declaration) &&
-    sourcePackageName(declaration.getSourceFile()) === 'payload'
+    sourceManifest(declaration.getSourceFile())?.name === 'payload'
   );
 }
 
@@ -146,7 +129,7 @@ function operationFamily(method: string, declaration: Node): string | undefined 
     if (
       typeName === 'BaseDatabaseAdapter' &&
       payloadAdapterOperations.has(method) &&
-      sourcePackageName(declaration.getSourceFile()) === 'payload'
+      sourceManifest(declaration.getSourceFile())?.name === 'payload'
     )
       return 'payload';
     return;
@@ -174,11 +157,14 @@ function enclosingTypeName(declaration: Node): string | undefined {
 }
 
 export {
+  calleeLabel,
   familyEntry,
+  insideCatch,
   isProjectFunction,
   isSourcePayloadFindByID,
   methodName,
   operationFamily,
   serviceSignatureDeclaration,
   signatureDeclaration,
+  sourceManifest,
 };

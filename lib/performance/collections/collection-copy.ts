@@ -1,5 +1,6 @@
 import { ts } from '../engine/compiler.js';
-import { findRepeatOwner, isStandardArrayCall } from './repeated.js';
+import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { findRepeatOwner, isStandardArrayCall, outerExpression } from './repeated.js';
 import { isDotSplitCall } from './collection-bounds.js';
 import {
   arrays,
@@ -11,7 +12,14 @@ import {
   typeParts,
   writtenBindings,
 } from './collection-bindings.js';
-import type { BinaryExpression, Expression, Identifier, Node, ObjectLiteralElementLike } from 'typescript';
+import type {
+  BinaryExpression,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralElementLike,
+  ParameterDeclaration,
+} from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { ObjectAssignCopy } from '../types/collections.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
@@ -28,6 +36,33 @@ export function addsAnotherItem(elements: readonly Node[], copied: Node): boolea
   return elements.some(
     (element) => element !== copied && (!ts.isSpreadElement(element) || !emptySpreadSource(element.expression)),
   );
+}
+
+// In [...acc, ...group.rows] both the group count and the number of rows per group can vary.
+// A tuple, an untyped value or a spread from outside this iteration is weaker evidence.
+export function copiesNestedArray(
+  input: Expression,
+  copied: Node,
+  item: ParameterDeclaration | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  if (!item || !ts.isSpreadElement(copied) || !ts.isArrayLiteralExpression(copied.parent)) return false;
+  if (ts.isArrayLiteralExpression(input) && !input.elements.some(ts.isSpreadElement)) return false;
+  const isArray = (value: Expression) =>
+    typeParts(checker.getTypeAtLocation(value)).every((part) => checker.isArrayType(part));
+  return copied.parent.elements.some((element) => {
+    if (element === copied || !ts.isSpreadElement(element)) return false;
+    const value = ts.skipOuterExpressions(element.expression);
+    const origin = ts.isPropertyAccessExpression(value) ? ts.skipOuterExpressions(value.expression) : value;
+    if (!ts.isIdentifier(origin)) return false;
+    const binding = checker.getSymbolAtLocation(origin);
+    return (
+      binding?.valueDeclaration === item &&
+      !writtenBindings(item.parent, checker).reassigned.has(binding) &&
+      isArray(value) &&
+      isArray(input)
+    );
+  });
 }
 
 // `target.concat(...)` that adds at least one item. Returns the copied receiver.
@@ -140,10 +175,25 @@ function growingObjectCopy(
   return assigned !== undefined && addsDynamicKey(assigned.properties, varies, checker);
 }
 
-function isImmediateExit(statement: Node | undefined): boolean {
-  return Boolean(
-    statement && (ts.isReturnStatement(statement) || ts.isThrowStatement(statement) || ts.isBreakStatement(statement)),
-  );
+// Returning from a callback such as forEach ends only the current invocation. Predicate
+// methods can stop on its return value, so keep their existing conservative treatment.
+const continuingCallbacks = new Set([
+  'forEach',
+  'map',
+  'flatMap',
+  'filter',
+  'reduce',
+  'reduceRight',
+  'sort',
+  'toSorted',
+]);
+
+function isImmediateExit(statement: Node | undefined, owner: RepeatOwner): boolean {
+  if (!statement) return false;
+  if (!ts.isReturnStatement(statement)) return ts.isThrowStatement(statement) || ts.isBreakStatement(statement);
+  if (!ts.isFunctionExpression(owner) && !ts.isArrowFunction(owner)) return true;
+  const parent = outerExpression(owner).parent;
+  return !ts.isCallExpression(parent) || !continuingCallbacks.has(staticMemberName(parent.expression) ?? '');
 }
 
 function exitsLoopImmediately(assignment: BinaryExpression, owner: RepeatOwner): boolean {
@@ -151,7 +201,7 @@ function exitsLoopImmediately(assignment: BinaryExpression, owner: RepeatOwner):
   if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return false;
   const statements = statement.parent.statements;
   const index = statements.indexOf(statement);
-  if (index >= 0 && index + 1 < statements.length && isImmediateExit(statements[index + 1])) {
+  if (index >= 0 && index + 1 < statements.length && isImmediateExit(statements[index + 1], owner)) {
     return statement.parent.parent === owner || ts.isIfStatement(statement.parent.parent);
   }
   // If the assignment is the last statement of an `if` block immediately followed by `return`/`break`/`throw`.
@@ -160,7 +210,7 @@ function exitsLoopImmediately(assignment: BinaryExpression, owner: RepeatOwner):
     if (ts.isBlock(ifStmt.parent)) {
       const parentStmts = ifStmt.parent.statements;
       const ifIndex = parentStmts.indexOf(ifStmt);
-      if (ifIndex >= 0 && ifIndex + 1 < parentStmts.length && isImmediateExit(parentStmts[ifIndex + 1])) {
+      if (ifIndex >= 0 && ifIndex + 1 < parentStmts.length && isImmediateExit(parentStmts[ifIndex + 1], owner)) {
         return true;
       }
     }
@@ -208,6 +258,10 @@ function singleArraySeed(declaration: Node | undefined, owner: Node): number | u
     return seed.elements.length;
 }
 
+function onlyLoopStatement(body: Node, statement: Node): boolean {
+  return body === statement || (ts.isBlock(body) && body.statements.length === 1 && body.statements[0] === statement);
+}
+
 function fixedLoopCopy(
   assignment: BinaryExpression,
   owner: RepeatOwner,
@@ -217,10 +271,8 @@ function fixedLoopCopy(
   if (
     !ts.isForOfStatement(owner) ||
     owner.awaitModifier ||
-    !ts.isBlock(owner.statement) ||
-    owner.statement.statements.length !== 1 ||
     !ts.isExpressionStatement(assignment.parent) ||
-    owner.statement.statements[0] !== assignment.parent ||
+    !onlyLoopStatement(owner.statement, assignment.parent) ||
     !ts.isArrayLiteralExpression(result)
   )
     return false;

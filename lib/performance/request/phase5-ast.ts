@@ -209,7 +209,23 @@ function freshSelectedProperty(
   if (ts.isShorthandPropertyAssignment(property)) return property.name;
 }
 
+// Additional references can create aliases or modify the initializer before this use.
+function singleUseConstSource(reference: Identifier, checker: CheckerAdapter): Expression | undefined {
+  const source = constSource(reference, checker);
+  if (!source) return;
+  const binding = valueSymbol(reference, checker);
+  const declaration = binding?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
+  const references = identifiersByName(reference.getSourceFile()).get(reference.text) ?? [];
+  if (
+    references.some((node) => node !== declaration.name && node !== reference && valueSymbol(node, checker) === binding)
+  )
+    return;
+  return source;
+}
+
 export {
+  singleUseConstSource,
   ARRAY_LOOP_METHODS,
   MAX_SOURCE_DEPTH,
   bindingIdentifiers,

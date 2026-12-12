@@ -384,6 +384,78 @@ test('words Promise.all fan-out as concurrent and gives per-item transaction ste
   assert.match(requireEntry(byMarker, 'default').message, /the loop can repeat this work/);
 });
 
+test('only the original injected element qualifies for the service loop exemption', () => {
+  const source = `import { ContentService } from './services.js';
+    class Registry {
+      constructor(private readonly stores: ContentService[] | undefined, private content: ContentService) {}
+      async flush(id: string, incoming: ContentService[]) {
+        for (const store of this.stores ?? []) await store.approve(id);
+        for (const store of this.stores || []) await store.approve(id);
+        for (const store of this.stores ?? incoming) await store.approve(id); // report
+        for (const store of this.stores || [...incoming]) await store.approve(id); // report
+        for (const store of this.stores ?? []) {
+          if (id) {
+            const store = this.content;
+            await store.approve(id); // report
+          }
+        }
+        for (let store of this.stores ?? []) {
+          store = this.content;
+          await store.approve(id); // report
+        }
+        this.stores?.forEach(store => store.approve(id));
+        (this.stores ?? []).forEach(store => {
+          store = this.content;
+          store.approve(id); // report
+        });
+        (this.stores ?? []).reduce((selected, store) => {
+          selected.approve(id); // report
+          store.approve(id);
+          return store;
+        }, this.content);
+        (this.stores ?? []).reduceRight((selected, store) => {
+          selected.approve(id); // report
+          store.approve(id);
+          return selected;
+        }, this.content);
+      }
+    }`;
+  assert.deepEqual(
+    findingsFor(source).map(({ line }) => line),
+    reportedLines(source),
+  );
+});
+
+test('reducers over records supplied by a dependency still report per-record queries', () => {
+  const source = `import { ContentService } from './services.js';
+    class Worker {
+      constructor(private readonly feed: { records: ContentService[] }, private records: ContentService[],
+        private readonly jobs: { service: ContentService }[]) {}
+      run(id: string) {
+        this.feed.records.reduce((count, record) => {
+          record.approve(id); // report
+          return count + 1;
+        }, 0);
+        this.feed.records.reduceRight((count, record) => {
+          record.approve(id); // report
+          return count + 1;
+        }, 0);
+        this.records.reduce((count, record) => {
+          record.approve(id); // report
+          return count + 1;
+        }, 0);
+        this.jobs.reduce((count, job) => {
+          job.service.approve(id); // report
+          return count + 1;
+        }, 0);
+      }
+    }`;
+  assert.deepEqual(
+    findingsFor(source).map(({ line }) => line),
+    reportedLines(source),
+  );
+});
+
 test('skips calls on the injected stores a service walks and keeps wording accurate for ordered loops', () => {
   const source = `import { ContentService } from './services.js';
     declare const ids: string[];
@@ -776,6 +848,115 @@ test('reports loop-exiting catches while retaining context for handlers that con
       ['firm', false],
       ['isolated', true],
       ['isolated', true],
+    ],
+  );
+});
+
+test('Medusa list lookups stay contextual when the injected service or its method is replaced', () => {
+  const source = `import { ModulesSdkTypes, InferEntityType } from '@medusajs/framework/types';
+    import { ModulesSdkUtils, InjectTransactionManager } from '@medusajs/framework/utils';
+    import { Line } from './models';
+    class Store extends ModulesSdkUtils.MedusaService({ Line }) {
+      protected lines: ModulesSdkTypes.IMedusaInternalService<InferEntityType<typeof Line>>;
+      constructor({lines}: Dependencies) { super(); this.lines = lines; }
+      @InjectTransactionManager()
+      async update(ids: string[]) {
+        for (const id of ids) await this.lines.list({ id });
+      }
+    }`;
+  const check = (input: string) => {
+    const findings = lint(input, { 'models.ts': 'export const Line = {};' }).filter(({ ruleId }) => ruleId === RULE_ID);
+    assert.equal(findings.length, 1, input);
+    return Boolean(findings[0].contextualReason);
+  };
+  assert.equal(check(source), false);
+  const variants = [
+    source.replace('super();', 'super(); lines = memory;'),
+    source.replace('{lines}:', '{memory: lines}:'),
+    source.replace('super();', 'super(); lines.list = memory.list;'),
+    source.replace('super();', "super(); lines['list'] = memory.list;"),
+    source.replace('for (const id', "this['lines'] = memory; for (const id"),
+    source.replace('for (const id', "const reader = this['lines']; reader.list = memory.list; for (const id"),
+    source.replace('for (const id', "this.lines['list'] = memory.list; for (const id"),
+    source.replace('for (const id', 'const reader = this.lines; reader.list = memory.list; for (const id'),
+  ];
+  for (const variant of variants) assert.equal(check(variant), true, variant);
+  const renamed = source.replace('{lines}:', '{lines: reader}:').replace('this.lines = lines;', 'this.lines = reader;');
+  assert.equal(check(renamed), false);
+  assert.equal(check(source.replace('this.lines = lines;', "this['lines'] = lines;")), false);
+});
+
+test('Payload source lookups require adapter reads on both draft and live paths', (context) => {
+  const client = `type Drafts = (args: object) => Promise<{ docs: object[] }>;
+  type Read = (args: object) => Promise<object>;
+  interface BaseDatabaseAdapter {
+    queryDrafts: Drafts;
+    findOne: Read;
+  }
+  declare const db: BaseDatabaseAdapter;
+  type Args = {id: string; data?: object; draft?: boolean};
+  async function operation(args: Args) {
+    let doc: object;
+    if (args.draft) {
+      const {docs} = await db.queryDrafts(args);
+      doc = docs[0];
+    } else {
+      doc = await db.findOne(args);
+    }
+    return doc;
+  }
+  function local(args: Args) {
+    const request = {...args};
+    return operation(request);
+  }
+  export class BasePayload {
+    findByID = async (args: Args) => {return local(args)};
+  }`;
+  const root = tempProject(context, {
+    ...packages,
+    'packages/payload/package.json': '{"name":"payload"}',
+    'packages/payload/client.ts': client,
+    'packages/payload/cached.ts': client.replace('const request =', 'if (args.id) return {}; const request ='),
+    'packages/payload/preloaded.ts': client.replace('let doc:', 'if (args.id) return {}; let doc:'),
+    'packages/payload/iterator.ts': client.replace('function operation', 'function* operation'),
+    'packages/payload/lazy.ts': client.replace('function local', 'function* local'),
+    'packages/payload/partial.ts': client.replace('doc = await db.findOne(args);', 'doc = args.data ?? {};'),
+    'src/main.ts': `import type {BasePayload} from '../packages/payload/client.js';
+    import type {BasePayload as PartialClient} from '../packages/payload/partial.js';
+    async function work(ids: string[], client: BasePayload, partial: PartialClient, options: object, cached: import('../packages/payload/cached.js').BasePayload) {
+      for (const id of ids) await client.findByID({id});
+      for (const id of ids) await client.findByID({id, data:{id}});
+      for (const id of ids) await client.findByID({id, ...options});
+      for (const id of ids) await partial.findByID({id});
+      for (const id of ids) await cached.findByID({id});
+      const preloaded = client as import('../packages/payload/preloaded.js').BasePayload;
+      for (const id of ids) await preloaded.findByID({id});
+      const iterator = client as import('../packages/payload/iterator.js').BasePayload;
+      for (const id of ids) await iterator.findByID({id});
+      const lazy = client as import('../packages/payload/lazy.js').BasePayload;
+      for (const id of ids) await lazy.findByID({id});
+    }`,
+  });
+  const file = path.join(root, 'src/main.ts');
+  const program = ts.createProgram([file], {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.NodeNext,
+    types: [],
+  });
+  const parsed = program.getSourceFile(file);
+  assert.ok(parsed);
+  const findings = analyzeFile(program, parsed).filter((f) => f.ruleId === RULE_ID);
+  assert.deepEqual(
+    findings.map((f) => [f.line, Boolean(f.contextualReason)]),
+    [
+      [4, false],
+      [5, true],
+      [6, true],
+      [7, true],
+      [8, true],
+      [10, true],
+      [12, true],
+      [14, true],
     ],
   );
 });

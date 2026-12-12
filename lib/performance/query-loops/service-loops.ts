@@ -1,8 +1,10 @@
 import path from 'node:path';
 import { ts } from '../engine/compiler.js';
-import { elementBinding, findRepeatOwner, promiseCombinatorOf } from '../collections/repeated.js';
+import { findRepeatOwner, promiseCombinatorOf } from '../collections/repeated.js';
 import {
+  calleeLabel,
   familyEntry,
+  insideCatch,
   isProjectFunction,
   operationFamily,
   serviceSignatureDeclaration,
@@ -23,10 +25,13 @@ import { wrappedQueueAdd } from './queue-loops.js';
 import { isThrowOnMissValidation } from './throw-on-miss-loops.js';
 import {
   hasMedusaListAnnotation,
+  transactionalMedusaList,
   provenSourcePrismaRead,
   provenSourceSequelizeScopeRead,
 } from './service-loop-source.js';
 import { provenSourceMongoOperation } from './service-loop-mongo.js';
+import { callsInjectedInstance } from './service-loop-injection.js';
+import { bookshelfReadLoop } from './service-loop-bookshelf.js';
 import { legacyMongoServiceLoop } from './service-loop-mongo-entry.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import { reviewServiceOperationPath } from './service-loop-path-review.js';
@@ -93,7 +98,6 @@ interface TaggedQuery {
 const RULE_ID = 'service-query-in-loop';
 // The message names a few operations; the rest are summarized by the count.
 const MAX_LISTED_OPERATIONS = 4;
-const MAX_LABEL_LENGTH = 60;
 // Wrappers up to this many statements are followed into the project functions they call.
 const MAX_WRAPPER_STATEMENTS = 5;
 
@@ -377,12 +381,6 @@ function operationPath(operations: readonly LoopOperation[]): string | undefined
   return first.via?.length ? first.via.map((name) => `\`${name}\``).join(' -> ') : undefined;
 }
 
-function calleeLabel(call: CallExpression): string {
-  const text = call.expression.getText().replaceAll(/\s+/g, '');
-  const name = ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : text;
-  return text.length <= MAX_LABEL_LENGTH ? text : name;
-}
-
 const batchReads: Readonly<Record<string, string>> = {
   prisma: 'one `{ in: ids }` read',
   typeorm: 'one `In(ids)` read',
@@ -463,12 +461,6 @@ function describe(operations: readonly LoopOperation[]): string {
   return parts.join('; ') + (unlisted > 0 ? ` and ${unlisted} more` : '');
 }
 
-function insideCatch(node: Node, owner: Node): boolean {
-  for (let current = node.parent; current && current !== owner; current = current.parent)
-    if (ts.isCatchClause(current)) return true;
-  return false;
-}
-
 // A callee that commits or locks in its own transaction step, called one item at a time on purpose:
 // - ids sorted before the loop and the caller's transaction client passed in, so every caller takes
 // the
@@ -487,53 +479,6 @@ function perItemTransactionReason(
     return 'The loop walks ids sorted just before it and hands each call the transaction client, and the callee runs its own transaction step that locks rows, so the fixed order keeps concurrent writers from deadlocking. A batch version must lock every row in the same order in one statement (for example `SELECT ... ORDER BY id FOR UPDATE`). Review if the list can grow large.';
   if (stopsOnLostLease(owner, checker))
     return 'The job stops between items once its lease is lost, and each call commits in its own transaction, so finished items stay done and the next run resumes the rest. A batch version must keep those commit points. Review if the list can grow large.';
-}
-
-// `a ?? []` and `a || []` walk `a`; the fallback only keeps the loop valid.
-function withoutFallback(expression: Expression): Expression {
-  const value = ts.skipOuterExpressions(expression);
-  const isFallback =
-    ts.isBinaryExpression(value) &&
-    (value.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
-      value.operatorToken.kind === ts.SyntaxKind.BarBarToken);
-  return isFallback ? withoutFallback(value.left) : value;
-}
-
-function chainRoot(expression: Expression): Expression {
-  let current = ts.skipOuterExpressions(expression);
-  while (
-    ts.isPropertyAccessExpression(current) ||
-    ts.isElementAccessExpression(current) ||
-    ts.isNonNullExpression(current)
-  )
-    current = ts.skipOuterExpressions(current.expression);
-  return current;
-}
-
-// `this.dependency.stores`: the first property read from `this` is a constructor-injected
-// dependency.
-function isInjectedDependencyMember(collection: Expression, checker: CheckerAdapter): boolean {
-  let current = withoutFallback(collection);
-  let field: PropertyAccessExpression | undefined;
-  while (ts.isPropertyAccessExpression(current)) {
-    field = current;
-    current = ts.skipOuterExpressions(current.expression);
-  }
-  if (!field || current.kind !== ts.SyntaxKind.ThisKeyword) return false;
-  const declaration = resolvedSymbol(field.name, checker)?.valueDeclaration;
-  return !!declaration && ts.isParameter(declaration) && ts.isConstructorDeclaration(declaration.parent);
-}
-
-// Walking the handful of clients or stores a service was constructed with and calling each one is
-// not a per-record loop: the number of iterations is fixed by how the application is wired, not by
-// the data.
-function callsInjectedInstance(node: CallExpression, owner: RepeatOwner, checker: CheckerAdapter): boolean {
-  const collection = iteratedCollection(owner);
-  const element = elementBinding(owner);
-  const callee = node.expression;
-  if (!collection || !element || !ts.isIdentifier(element) || !ts.isPropertyAccessExpression(callee)) return false;
-  const receiver = chainRoot(callee.expression);
-  return ts.isIdentifier(receiver) && receiver.text === element.text && isInjectedDependencyMember(collection, checker);
 }
 
 function shouldSkipLoop(node: CallExpression, owner: RepeatOwner, checker: CheckerAdapter): boolean {
@@ -647,11 +592,21 @@ function reportLegacyMongoLoop(node: CallExpression, context: PerformanceRuleCon
   return false;
 }
 
-function checkMedusaList(node: CallExpression, context: PerformanceRuleContext): void {
+function checkSourceRead(node: CallExpression, context: PerformanceRuleContext): void {
   const access = node.expression;
   const { checker } = context;
-  if (!ts.isPropertyAccessExpression(access) || access.name.text !== 'list' || !consumesLazyQuery(node, checker))
+  if (!ts.isPropertyAccessExpression(access)) return;
+  if (access.name.text === 'findOne') {
+    const owner = bookshelfReadLoop(node, checker);
+    if (owner && !shouldSkipLoop(node, owner, checker))
+      context.report(
+        access.name,
+        RULE_ID,
+        `\`${calleeLabel(node)}()\` can query a Bookshelf model for each row in the collection. Consider fetching the matching rows together while preserving order and handling missing records.`,
+      );
     return;
+  }
+  if (access.name.text !== 'list' || !consumesLazyQuery(node, checker)) return;
   const owner = findRepeatOwner(node, checker);
   if (!owner || !iteratedCollection(owner) || !hasMedusaListAnnotation(access, checker)) return;
   if (shouldSkipLoop(node, owner, checker) || batchPredicate(node.arguments[0], owner, checker, 'Medusa')) return;
@@ -659,7 +614,9 @@ function checkMedusaList(node: CallExpression, context: PerformanceRuleContext):
     access.name,
     RULE_ID,
     `\`${calleeLabel(node)}()\` can query the database separately for each item. If the service reads from the database, fetch matching rows together where the selectors can be batched and preserve matching, order and transaction scope.`,
-    'An imported Medusa internal service annotation identifies the interface. Check which implementation is registered at runtime.',
+    transactionalMedusaList(access, checker)
+      ? undefined
+      : 'An imported Medusa internal service annotation identifies the interface. Check which implementation is registered at runtime.',
   );
 }
 
@@ -668,7 +625,7 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   const callee = node.expression;
   const loopCall = loopCallOf(node, checker);
   if (!loopCall) {
-    if (!reportLegacyMongoLoop(node, context)) checkMedusaList(node, context);
+    if (!reportLegacyMongoLoop(node, context)) checkSourceRead(node, context);
     return;
   }
   const reached = reachedOperations(node, loopCall.declaration, context);
