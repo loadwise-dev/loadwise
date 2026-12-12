@@ -60,7 +60,7 @@ function readsEnvironment(expression: Expression, checker: CheckerAdapter): bool
 // Environment lists can be large. Keep the advisory and distinguish their
 // configuration-dependent size from a list parsed from request or stored data.
 export function isEnvironmentList(receiver: Expression, checker: CheckerAdapter): boolean {
-  if (!receiver.getSourceFile().text.includes('process')) return false;
+  // A const array can still be modified through an alias or an escaped reference.
   let value = singleUseConstValue(receiver, checker);
   for (let depth = 0; value && depth < maxBoundDepth; depth++) {
     if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
