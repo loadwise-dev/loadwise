@@ -177,7 +177,7 @@ Use Tab after a command or option. For example, `loadwise check --cha` suggests 
 | `loadwise fix --interactive`               | Review one diff at a time. Each review-marked edit needs its own `y`.                                        |
 | `loadwise fix --all --dry-run`             | Preview bulk edits. Add `--dry-run` to `--apply` or `--id` to preview those modes too.                       |
 
-`loadwise fix --help` lists examples and flags. The preview prints the diff and a matching apply command for automatic edits. To narrow a bulk preview to two checkers, run `npx loadwise fix --all performance security --dry-run`.
+`loadwise fix --help` lists examples and flags. The preview prints the diff and an apply command for the same selection. Applying rescans the project and may format the edits, so the final diff can differ from the preview. To narrow a bulk preview to two checkers, run `npx loadwise fix --all performance security --dry-run`.
 
 Run `loadwise fix --interactive` in a terminal to preview all hunks for each finding. Enter `y` to approve, `n` to skip, or `a` to approve the remaining automatic edits. Review-marked edits each need their own `y`. Enter `q` or end input to stop prompting and apply the approved edits. Scope, source and type checks still apply before writing.
 

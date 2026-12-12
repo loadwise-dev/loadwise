@@ -20,6 +20,9 @@ test('loadwise agent prompt builds default and PR-scoped prompts with high-signa
   assert.ok(base.includes('For check-only requests, report recommended fixes vs. false positives'));
   assert.ok(!base.includes('report-fp'));
   assert.ok(base.includes('npx loadwise fix --only perf,rel --id FINDING_ID --dry-run'));
+  assert.match(base, /approval for the selected finding/);
+  assert.match(base, /rescans the project and can format the edits/);
+  assert.match(base, /Compare the actual diff with the preview/);
   assert.ok(base.includes('requiresExplicitSelection'));
 
   const prRun = spawnSync(

@@ -112,7 +112,9 @@ This loop runs on a copy of [`examples/slow.ts`](https://github.com/loadwise-dev
 npx loadwise check --only perf --json > ../before.json
 ```
 
-In your own project, narrow the scope the same way: pass a directory such as `npx loadwise check src`, or limit the scan to changed lines with `--uncommitted`, `--staged` or `--changed-since origin/main`, which need a Git repository with at least one commit. In a monorepo, `--workspace <name|path>` limits the scan to packages. Repeat the directory, checker, config, workspace and Git filter on `fix` and the final scan. For example, preview an ID from a staged performance scan with `npx loadwise fix --only perf --staged --id FINDING_ID --dry-run`. Get individual approval for edits marked `requiresExplicitSelection` before removing `--dry-run`. See [fix modes](/commands#fixes).
+In your own project, narrow the scope the same way: pass a directory such as `npx loadwise check src`, or limit the scan to changed lines with `--uncommitted`, `--staged` or `--changed-since origin/main`, which need a Git repository with at least one commit. In a monorepo, `--workspace <name|path>` limits the scan to packages. Repeat the directory, checker, config, workspace and Git filter on `fix` and the final scan. For example, preview an ID from a staged performance scan with `npx loadwise fix --only perf --staged --id FINDING_ID --dry-run`.
+
+Get individual approval for each finding marked `requiresExplicitSelection` before removing `--dry-run`. Applying a fix rescans the project and may format the edits, so the final diff can differ from the preview. Compare the actual changes with the approved scope. If approval covers only the exact previewed text, stop before applying and review the [patch export option](/commands#fixes).
 
 **2. Read the findings.** The report has one key per checker. Each finding has `ruleId`, `file`, `line`, `column`, `id`, `impactLevel` and `message` (the evidence and suggested change). A generated edit is in `fix.changes` with the exact `before` and `after` text and a `note` naming its assumption; `fixable: false` means a manual finding. Trimmed:
 

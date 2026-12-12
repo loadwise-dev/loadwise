@@ -44,11 +44,13 @@ function buildAgentPrompt(options: AgentPromptOptions = {}): string {
     '3. Verify every finding against callers, ordering, duplicate-key semantics, and tests before editing:',
     '   - For check-only requests, report recommended fixes vs. false positives and wait for the user to choose before editing.',
     `   - For an authorized fix, replace FINDING_ID with a verified ID from the scan and preview it with \`${previewCmd}\`.`,
-    '   - Check each hunk against the original scope. Only remove `--dry-run` after approval. Keep any directory, config, workspace and Git filters. Leave the index untouched.',
+    '   - Check each hunk against the original scope. Remove `--dry-run` only after approval for the selected finding. Keep any directory, config, workspace and Git filters. Leave the index untouched.',
+    '   - Applying a fix rescans the project and can format the edits. The preview shows the generated changes before formatting. If approval covers only the exact previewed text, stop before applying.',
     '   - Skip bulk application. Edits marked `requiresExplicitSelection` need individual approval even with `--all`. Write a manual change only within the authorized scope.',
     '   - Use judgment on context-sensitive rules: leave intentional small-object merges (`reduce-copy-accumulator` on 2-4 keys), intentional per-row JSON formatting (`json-stringify-in-loop`), and static/build-time `Promise.all` (`unbounded-promise-all`) alone unless they are on a real hot path.',
     '',
     '4. Verify after any edit:',
+    '   - Compare the actual diff with the preview and confirm every change stays within the approved scope.',
     '   - Run the project tests and typecheck, then re-run the same scoped Loadwise scan to confirm the targeted findings cleared with no regressions.',
   ];
 
