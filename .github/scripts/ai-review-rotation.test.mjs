@@ -958,7 +958,7 @@ test('a delayed rotation counts a completed exact-head review after the workflow
   }
 });
 
-test('an early Sourcery success must identify the app, PR and head within the workflow window', async () => {
+test('an early Sourcery review must identify the app, PR and head within the workflow window', async () => {
   const prNumber = 1558;
   const check = {
     name: 'Sourcery review',
@@ -975,9 +975,11 @@ test('an early Sourcery success must identify the app, PR and head within the wo
     workflowRequestedAt: isoAfter(-120_000),
     pullCreatedAtMs: -125_000,
   };
-  const early = simulate({ ...scenario, extraChecks: [check] });
-  assert.equal((await early.run()).reviewedBy, 'sourcery');
-  assert.deepEqual(early.requested, []);
+  for (const conclusion of ['success', 'failure']) {
+    const early = simulate({ ...scenario, extraChecks: [{ ...check, conclusion }] });
+    assert.equal((await early.run()).reviewedBy, 'sourcery');
+    assert.deepEqual(early.requested, []);
+  }
   for (const change of [
     { head_sha: NEXT_SHA },
     { app: { slug: 'other' } },

@@ -205,12 +205,13 @@ function hasReviewSummaryOrVerdict(review) {
   return Boolean(review.body?.trim()) || review.state === 'APPROVED' || review.state === 'CHANGES_REQUESTED';
 }
 
-// Sourcery can finish before Actions even queues the source workflow. Only reuse a success
+// Sourcery can finish before Actions even queues the source workflow. Only reuse a review
 // tied to this app, PR and commit, allowing the usual clock slack around the source event.
-function isEarlySourcerySuccess(check, evidence, headSha, requestedAtMs) {
+function isEarlySourceryReview(reviewer, check, evidence, headSha, requestedAtMs) {
   return (
+    reviewer.id === 'sourcery' &&
     check.app?.slug === 'sourcery-ai' &&
-    check.conclusion === 'success' &&
+    reviewer.checkRun.success.includes(check.conclusion) &&
     check.head_sha === headSha &&
     check.pull_requests?.some((pull) => pull.number === evidence.prNumber) &&
     laterThan(check.completed_at, Math.max(evidence.pullCreatedAtMs, requestedAtMs - CLOCK_SLACK_MS))
@@ -249,7 +250,7 @@ export function evaluateReviewer(reviewer, evidence, sinceMs, headSha, requested
           reviewer.checkRun.name.test(check.name) &&
           check.status === 'completed' &&
           (laterThan(check.completed_at ?? check.started_at, sinceMs) ||
-            (reviewer.id === 'sourcery' && isEarlySourcerySuccess(check, evidence, headSha, requestedAtMs))),
+            isEarlySourceryReview(reviewer, check, evidence, headSha, requestedAtMs)),
       )
     : [];
   if (checks.some((check) => reviewer.checkRun.failure.includes(check.conclusion))) return 'failed';
