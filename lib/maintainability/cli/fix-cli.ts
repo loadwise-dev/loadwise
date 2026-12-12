@@ -260,6 +260,11 @@ interface UnfixedCounts {
   readonly manual: number;
 }
 
+function unfixedCounts(findings: Finding[], automatic: number, all: boolean): UnfixedCounts {
+  const review = all ? findings.filter((finding) => needsFixReview(finding.fix)).length : 0;
+  return { automatic, review, manual: findings.length - automatic - review };
+}
+
 function printSummary(tally: FixTally, counts: UnfixedCounts): void {
   const { applied, alreadyApplied, failed } = tally;
   const { automatic, review, manual } = counts;
@@ -328,9 +333,7 @@ async function applyFixes(
     if (format !== false && tally.applied) tracker.format(root);
   }
   history?.finish(tally.alreadyApplied, tally.failed, findings);
-  const review = all ? findings.filter((finding: Finding) => needsFixReview(finding.fix)).length : 0;
-  const manual = findings.length - fixable.length - review;
-  printSummary(tally, { automatic: fixable.length, review, manual });
+  printSummary(tally, unfixedCounts(findings, fixable.length, all));
   return tally.failed.length ? 2 : 0;
 }
 
