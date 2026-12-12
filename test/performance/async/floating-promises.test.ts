@@ -253,6 +253,7 @@ test('floating calls follow a literal flag through a re-export only when it skip
     import { publish } from './entry';
     export async function run(dynamic: boolean) {
       publish({ pause: false });
+      publish({ 'pause': false });
       publish({ pause: true });
       publish({ pause: dynamic });
       publish();
@@ -261,9 +262,10 @@ test('floating calls follow a literal flag through a re-export only when it skip
     }`,
     files,
   ).filter((finding) => finding.ruleId === rule);
-  assert.equal(findings.length, 6);
+  assert.equal(findings.length, 7);
   assert.match(findings[0].contextualReason ?? '', /literal option/);
-  assert.ok(findings.slice(1).every((finding) => !finding.contextualReason));
+  assert.equal(findings[1].contextualReason, findings[0].contextualReason);
+  assert.ok(findings.slice(2).every((finding) => !finding.contextualReason));
 });
 
 test('a disabled branch does not contain an independently failing logger factory', () => {
@@ -271,6 +273,7 @@ test('a disabled branch does not contain an independently failing logger factory
     'declare function logger(): any;',
     'declare function logger(): { warn(): void; then: (resolve: Function, reject: Function) => void };',
     'function logger(): { warn(): void } { throw Error("missing config"); }',
+    'function logger(): { warn(): void }; function logger(): { warn(): void } { throw Error(); }',
     'declare function logger(): never;',
     'function logger() { return { warn(): void { throw Error("failed"); } }; }',
     'function logger() { return { get warn(): () => void { throw Error("failed"); } }; }',
@@ -308,6 +311,28 @@ test('synchronous recovery calls can reject the helper, including arguments to d
   assert.deepEqual(check('formatError(error); log.warn("failed");'), [undefined]);
   assert.match(check('log.warn(fallback());')[0] ?? '', /literal option/);
   assert.match(check('log.warn("failed");')[0] ?? '', /literal option/);
+});
+
+test('recovery can throw through immediate calls, constructors, getters and a shadowed Promise', () => {
+  for (const action of [
+    '((): void => { throw Error(); })();',
+    'new Failure();',
+    'return status.message;',
+    'await Promise.resolve();',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      class Failure { constructor() { throw Error(); } }
+      const status = { get message(): string { throw Error(); } };
+      async function work(Promise: PromiseConstructor) {
+        try { await sendEmail("first"); } catch { ${action} }
+      }
+      export async function run(source: PromiseConstructor) { work(source); }
+    `),
+      [undefined],
+      action,
+    );
+  }
 });
 
 test('a dropped diagnostic promise is reported at the actual call that drops it', () => {

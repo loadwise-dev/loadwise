@@ -3,7 +3,7 @@ import { isDefaultLibrary, ts } from '../engine/compiler.js';
 import { primitiveValue } from '../../reliability/async-executor-values.js';
 import { importedFrom, moduleName } from '../../security/bindings.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
-import { referencesOf } from '../../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { isRequestHandler } from '../request/request-handlers.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
 import { isTestSource } from '../analysis/review-context.js';
@@ -286,6 +286,7 @@ function escapesGuard(block: Block, checker: CheckerAdapter, recovery = false): 
       (ts.isThrowStatement(child) ||
         (ts.isAwaitExpression(child) && !awaitsPlainValue(child, checker)) ||
         (ts.isCallExpression(child) && throwsSynchronously(child, checker)) ||
+        ((ts.isPropertyAccessExpression(child) || ts.isNewExpression(child)) && throwsOnAccess(child, checker)) ||
         (ts.isForOfStatement(child) && child.awaitModifier))
     )
       found = true;
@@ -318,21 +319,37 @@ function containedByTryCatch(callee: CalleeImplementation, checker: CheckerAdapt
   return catchesWithoutRethrow(body.statements[0], checker);
 }
 
-function throwsSynchronously(call: CallExpression, checker: CheckerAdapter): boolean {
-  if (checker.getTypeAtLocation(call).flags & ts.TypeFlags.Never) return true;
-  const implementation = calleeImplementation(call, checker);
-  if (
-    implementation &&
-    !implementation.asteriskToken &&
-    !isAsyncFunction(implementation) &&
-    throwsOutsideNestedFunctions(implementation)
-  )
-    return true;
+function throwsOnAccess(node: Node, checker: CheckerAdapter): boolean {
+  if (ts.isNewExpression(node)) {
+    const declaration = checker.getResolvedSignature(node)?.declaration;
+    return !!declaration && ts.isConstructorDeclaration(declaration) && throwsOutsideNestedFunctions(declaration);
+  }
   return !!checker
-    .getSymbolAtLocation(call.expression)
+    .getSymbolAtLocation(node)
     ?.declarations?.some(
       (declaration) => ts.isGetAccessorDeclaration(declaration) && throwsOutsideNestedFunctions(declaration),
     );
+}
+
+function throwsSynchronously(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (checker.getTypeAtLocation(call).flags & ts.TypeFlags.Never) return true;
+  const target = ts.skipOuterExpressions(call.expression);
+  const implementation =
+    ts.isArrowFunction(target) || ts.isFunctionExpression(target)
+      ? target
+      : (calleeImplementation(call, checker) ??
+        checker
+          .getSymbolAtLocation(target)
+          ?.declarations?.find(
+            (declaration): declaration is FunctionDeclaration | MethodDeclaration =>
+              (ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration)) && !!declaration.body,
+          ));
+  return (
+    !!implementation &&
+    !implementation.asteriskToken &&
+    !isAsyncFunction(implementation) &&
+    throwsOutsideNestedFunctions(implementation)
+  );
 }
 
 // A logger acquired before the guard may still throw synchronously. Only credit a
@@ -377,7 +394,7 @@ function disabledOption(call: CallExpression): string | undefined {
   const property = argument.properties[0];
   if (
     !ts.isPropertyAssignment(property) ||
-    !ts.isIdentifier(property.name) ||
+    !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ||
     property.name.text === '__proto__' ||
     property.initializer.kind !== ts.SyntaxKind.FalseKeyword
   )
@@ -559,8 +576,7 @@ function resolvesWithoutRejection(call: CallExpression, checker: CheckerAdapter)
   const callee = skipParentheses(call.expression);
   if (
     !ts.isPropertyAccessExpression(callee) ||
-    !ts.isIdentifier(callee.expression) ||
-    callee.expression.text !== 'Promise' ||
+    !isUnshadowedGlobal(callee.expression, 'Promise', checker) ||
     callee.name.text !== 'resolve'
   )
     return false;
