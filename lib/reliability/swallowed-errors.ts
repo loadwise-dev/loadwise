@@ -22,7 +22,7 @@ import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
 // Static assets and bundled third-party code are copied as they are, not maintained here.
 const vendoredFolder = /(?:^|\/)(?:vendors?|vendored|third[-_]party|assets|compiled)\//i;
 const javaScriptFile = /\.[cm]?jsx?$/i;
-const bundleVersion = /^\/\*+!?\s*\*?\s*(?:@license\s+)?[\w@][\w@./-]*[ \t]+v?\d+\.\d+\.\d+\b/i;
+const bundleVersion = /^\/\*+!?\s*(?:\*\s*)?(?:@license\s+)?[\w@][\w@./-]*[ \t]+v?\d+\.\d+\.\d+\b/i;
 // The whole comment webpack's minifier writes when it extracts licenses; the same words in prose are authored.
 const bundleLicenseNotice = /^\/\*! For license information please see \S+\.LICENSE\.txt(?:\?\S*)? \*\/$/;
 const loggerNames = new Set(['console', 'logger', 'log']);

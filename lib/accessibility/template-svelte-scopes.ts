@@ -20,7 +20,7 @@ interface SvelteBraceContext {
 }
 
 // `{#if}`, `{:else if}`, `{/each}`, `{@html}` and `{@const}` all start with one of these markers and a word.
-const blockMarker = /^([#:/@])(\w+)\s*([\s\S]*)$/;
+const blockMarker = /^([#:/@])(\w+)/;
 const conditionalOpeners = /^([#/])(if|each|await|snippet)\b/;
 // Names bound past the nesting limit are still tracked so a local helper that shadows an import hides no URL
 // binding. Past this budget every name counts as unknown, so a pathological template cannot grow each scope snapshot.
@@ -52,7 +52,8 @@ class SvelteScopeTracker {
   observeBrace(at: number, content: string, context: SvelteBraceContext): void {
     const marker = blockMarker.exec(content);
     if (!marker) return;
-    const [, prefix, block, expression] = marker;
+    const [, prefix, block] = marker;
+    const expression = content.slice(marker[0].length).trimStart();
     if (prefix === '#') this.openBlock(block, expression, context);
     else if (prefix === '/') this.closeBlock(block);
     else if (prefix === ':') this.rebindBlock(block, expression);

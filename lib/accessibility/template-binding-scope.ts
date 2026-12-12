@@ -89,7 +89,7 @@ function eachBindingPattern(expression: string): string | undefined {
 function svelteScopeNames(block: string, expression: string): string[] {
   if (block === 'each') return bindingNames(eachBindingPattern(expression));
   if (block === 'snippet') return bindingNames(/^[\w$]+\(([\s\S]*)\)$/.exec(expression.trim())?.[1]);
-  if (block === 'await') return bindingNames(/\s(?:then|catch)\s+([\s\S]+)$/.exec(expression)?.[1]);
+  if (block === 'await') return bindingNames(/\s(?:then|catch)\s([\s\S]+)/.exec(expression)?.[1]);
   if (block === 'then' || block === 'catch') return bindingNames(expression);
   return [];
 }

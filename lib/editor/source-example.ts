@@ -5,7 +5,7 @@ import type { SourceDocument } from './types/source-document.js';
 const scriptLanguages = new Set(['javascript', 'javascriptreact', 'typescript', 'typescriptreact']);
 // An omitted semicolon can continue the expression on the next line.
 const membershipExpression =
-  /^\s*(return\s+)?(!?)\s*([$A-Z_a-z][$\w]*)\.(every|some)\(\s*(\()?([$A-Z_a-z][$\w]*)(\))?\s*=>\s*([$A-Z_a-z][$\w]*(?:\.[$A-Z_a-z][$\w]*)?)\.includes\(\s*([$A-Z_a-z][$\w]*)\s*\)\s*\);\s*$/;
+  /^\s*(return\s+)?(?:(!)\s*)?([$A-Z_a-z][$\w]*)\.(every|some)\(\s*(\()?([$A-Z_a-z][$\w]*)(\))?\s*=>\s*([$A-Z_a-z][$\w]*(?:\.[$A-Z_a-z][$\w]*)?)\.includes\(\s*([$A-Z_a-z][$\w]*)\s*\)\s*\);\s*$/;
 
 function sourceExampleFor(document: SourceDocument, diagnostic: FindingDiagnostic): SourceRewrite | undefined {
   if (diagnostic.source !== 'loadwise perf' || !scriptLanguages.has(document.languageId) || document.isDirty) return;
@@ -21,7 +21,7 @@ function sourceExampleFor(document: SourceDocument, diagnostic: FindingDiagnosti
   if (line.lastIndexOf('.includes(') + 1 !== position.character) return;
   const match = membershipExpression.exec(line);
   if (!match) return;
-  const [, returns, negate, values, quantifier, open, parameter, close, lookup, argument] = match;
+  const [, returns, negate = '', values, quantifier, open, parameter, close, lookup, argument] = match;
   const receiver = lookup.split('.')[0];
   const setName = lookup.split('.').at(-1) + 'Set';
   if (

@@ -54,7 +54,7 @@ function insertionOffset(entry: LoadedFile): number | null {
   // Additional wording can identify a different owner even when all input attributes say "email".
   if (
     !jsx &&
-    Array.from(('>' + entry.text).matchAll(/>([^<]+)(?=<|$)/g), (match) => match[1].trim()).some(
+    Array.from(('>' + entry.text).matchAll(/>([^<]+)/g), (match) => match[1].trim()).some(
       (copy) => copy && !neutralCopy.test(copy),
     )
   )
