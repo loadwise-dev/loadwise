@@ -244,8 +244,9 @@ function relationAttribute(rest: string): RelationAttribute | undefined {
 function parseModels(text: string): Map<string, ModelField[]> {
   const models = new Map<string, ModelField[]>();
   // Scan each closed block once. The final segment has no closing brace.
-  for (const block of text.split(/^[ \t]*\}/m).slice(0, -1)) {
-    const model = /^[ \t\uFEFF]*model\s+(\w+)\s*\{/m.exec(block);
+  // Match Unicode indentation without letting a whitespace run cross line boundaries.
+  for (const block of text.split(/^[^\S\r\n\u2028\u2029]*\}/m).slice(0, -1)) {
+    const model = /^[^\S\r\n\u2028\u2029]*model\s+(\w+)\s*\{/m.exec(block);
     if (!model) continue;
     const fields: ModelField[] = [];
     const body = block.slice(model.index + model[0].length);

@@ -152,6 +152,37 @@ function relationCountFindings(context: TestContext, body: string, schema = rela
   return scanned.filter((finding) => finding.ruleId === 'prisma-relation-count-in-list');
 }
 
+test('relation-count fixes recognize model headers indented with nonbreaking spaces', (context) => {
+  const query = 'return db.user.findMany({ take: 10, select: { id: true, _count: { select: { posts: true } } } });';
+  const schema = relationSchema.replace('model Post', '\u00a0model Post');
+  const [finding] = relationCountFindings(context, query, schema);
+  assert.match(requireOnlyChange(finding).after, /db\.post\.groupBy\(\{ by: \["authorId"\]/);
+});
+
+test('a nonbreaking space before a closing brace keeps unrelated Prisma fields out of a composite relation', (context) => {
+  const query = 'return db.user.findMany({ take: 10, select: { id: true, _count: { select: { posts: true } } } });';
+  const schema = `model User {
+  id Int @id
+  tenantId Int
+  posts Post[]
+  notes Note[]
+  @@unique([id, tenantId])
+}
+model Post {
+  id Int @id
+  authorId Int
+  tenantId Int
+  author User @relation(fields: [authorId, tenantId], references: [id, tenantId])
+\u00a0}
+model Note {
+  id Int @id
+  writerId Int
+  writer User @relation(fields: [writerId], references: [id])
+}`;
+  const [finding] = relationCountFindings(context, query, schema);
+  assert.equal(finding.fix, undefined);
+});
+
 test('relation-count map joins require both key fields to materialize as the same primitive', (context) => {
   const query = 'return db.user.findMany({ take: 10, select: { id: true, _count: { select: { posts: true } } } });';
   for (const scalar of ['DateTime', 'Bytes', 'Decimal', 'String']) {
