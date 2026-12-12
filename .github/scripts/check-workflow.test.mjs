@@ -14,6 +14,18 @@ const editor = workflow('editor-package');
 const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
+test('CI installs skip lifecycle scripts and retain optional binaries for native checks', () => {
+  for (const definition of [check, workflow('coverage'), release]) {
+    for (const [name, job] of Object.entries(definition.jobs)) {
+      const commands = job.steps?.flatMap((step) => step.run?.split('\n') ?? []) ?? [];
+      for (const command of commands.filter((line) => /^\s*npm ci\b/.test(line))) {
+        assert.match(command, /\s--ignore-scripts(?:\s|$)/, `${definition.name} / ${name}`);
+        if (job.env?.LOADWISE_REQUIRE_AST_GREP === '1') assert.doesNotMatch(command, /--omit=optional/);
+      }
+    }
+  }
+});
+
 test('only jobs that compare the parent commit fetch extra history', () => {
   for (const [name, job] of Object.entries(check.jobs)) {
     const checkout = job.steps?.find((step) => step.uses?.startsWith('actions/checkout@'));
