@@ -4,6 +4,36 @@ import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import { walkNodes } from './walk.js';
 
+// Object conversion can execute valueOf, toString or Symbol.toPrimitive outside the catch.
+function safeConversion(node: Node, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(node);
+  const members = type.isUnion() ? (type.types ?? []) : [type];
+  const safe =
+    ts.TypeFlags.NumberLike |
+    ts.TypeFlags.StringLike |
+    ts.TypeFlags.BooleanLike |
+    ts.TypeFlags.Null |
+    ts.TypeFlags.Undefined;
+  return members.every((member) => !!(member.flags & safe));
+}
+
+function unsafeConversion(node: Node, checker: CheckerAdapter): boolean {
+  if (ts.isTemplateSpan(node)) return !safeConversion(node.expression, checker);
+  if (ts.isPrefixUnaryExpression(node))
+    return node.operator !== ts.SyntaxKind.ExclamationToken && !safeConversion(node.operand, checker);
+  if (!ts.isBinaryExpression(node)) return false;
+  switch (node.operatorToken.kind) {
+    case ts.SyntaxKind.EqualsEqualsEqualsToken:
+    case ts.SyntaxKind.ExclamationEqualsEqualsToken:
+    case ts.SyntaxKind.AmpersandAmpersandToken:
+    case ts.SyntaxKind.BarBarToken:
+    case ts.SyntaxKind.QuestionQuestionToken:
+      return false;
+    default:
+      return !safeConversion(node.left, checker) || !safeConversion(node.right, checker);
+  }
+}
+
 // A status result constructed after a catch can itself fail. Permit only reads and data
 // construction. The contextual finding still asks about properties supplied at runtime.
 function performsWork(root: Node, checker: CheckerAdapter): boolean {
@@ -13,6 +43,7 @@ function performsWork(root: Node, checker: CheckerAdapter): boolean {
       ts.isCallExpression(node) ||
       ts.isAwaitExpression(node) ||
       ts.isDeleteExpression(node) ||
+      unsafeConversion(node, checker) ||
       ((ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) && ts.isAssignmentTarget(node)) ||
       ts.isTaggedTemplateExpression(node) ||
       ts.isElementAccessExpression(node) ||
@@ -23,7 +54,9 @@ function performsWork(root: Node, checker: CheckerAdapter): boolean {
       (ts.isPropertyAccessExpression(node) &&
         !!checker.getSymbolAtLocation(node.name)?.declarations?.some(ts.isGetAccessorDeclaration)) ||
       (ts.isNewExpression(node) &&
-        (!isUnshadowedGlobal(node.expression, 'Error', checker) || (node.arguments?.length ?? 0) > 1));
+        (!isUnshadowedGlobal(node.expression, 'Error', checker) ||
+          (node.arguments?.length ?? 0) > 1 ||
+          (!!node.arguments?.[0] && !safeConversion(node.arguments[0], checker))));
     return unsafe;
   });
   return unsafe;

@@ -188,11 +188,18 @@ function assignedBindings(sourceFile: SourceFile, checker: CheckerAdapter): Weak
     } else if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'assign' &&
-      isUnshadowedGlobal(node.expression.expression, 'Object', checker) &&
       node.arguments.length > 1
     ) {
-      markAssignedProperties(node);
+      const method = node.expression.name.text;
+      const receiver = node.expression.expression;
+      if (method === 'assign' && isUnshadowedGlobal(receiver, 'Object', checker)) markAssignedProperties(node);
+      else if (
+        (method === 'defineProperty' && isUnshadowedGlobal(receiver, 'Object', checker)) ||
+        (method === 'set' && isUnshadowedGlobal(receiver, 'Reflect', checker))
+      ) {
+        const key = ts.skipOuterExpressions(node.arguments[1]);
+        markMember(node.arguments[0], ts.isStringLiteralLike(key) ? key.text : undefined);
+      }
     }
     if (symbol) assigned.add(symbol);
   });

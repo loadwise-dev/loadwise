@@ -111,10 +111,24 @@ test('callbacks account for a private static health check that returns a status 
     }`;
   const [guarded] = callbackFindings(source);
   assert.match(reasonOf(guarded) ?? '', /handles the awaited rejection/);
+  const [safeMessage] = callbackFindings(source.replace("message: 'delayed'", 'message: new Error("delayed")'));
+  assert.match(reasonOf(safeMessage) ?? '', /handles the awaited rejection/);
   for (const unsafe of [
     source.replace('private static async', 'public static async'),
     source.replace('private static async', 'private async').replace('static start', 'start'),
     source.replace('static start() {', 'static start() { this.check = async () => { throw Error(); };'),
+    source.replace('static start() {', 'static start() { Reflect.set(this, "check", async () => { throw Error(); });'),
+    source.replace(
+      'static start() {',
+      'static start() { Object.defineProperty(this, "check", { value: async () => { throw Error(); } });',
+    ),
+    source.replace('readonly maximum = 10;', 'readonly maximum: any = { valueOf() { throw Error(); } };'),
+    source
+      .replace(
+        'readonly maximum = 10;',
+        'readonly maximum = 10; private static detail: any = { toString() { throw Error(); } };',
+      )
+      .replace("message: 'delayed'", 'message: new Error(this.detail)'),
     source.replace('let waiting: number;', 'let waiting = await count();'),
     source.replace('return undefined;', 'return count();'),
     source.replace('return undefined;', 'throw Error();'),

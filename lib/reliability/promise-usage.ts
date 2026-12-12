@@ -4,6 +4,7 @@ import {
   constInitializer,
   isUnshadowedGlobal,
   staticMemberName,
+  staticPropertyName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
 import { awaitsPlainDelay, evaluatesSafely, primitiveValue, safeTimerDelay } from './async-executor-values.js';
@@ -97,6 +98,8 @@ interface SourceWrites {
   arrayMembers: Map<Node | SymbolAdapter, Set<string>>;
   globalPromiseProperty: boolean;
   raceWritten?: boolean;
+  timerWritten?: boolean;
+  thenTargets: Set<SymbolAdapter>;
 }
 
 type GetSourceWrites = (sourceFile: SourceFile) => SourceWrites;
@@ -167,6 +170,54 @@ function arrayMemberIdentity(expression: Expression, name: string, checker: Chec
   return { receiver, path: JSON.stringify(path) };
 }
 
+function recordPromiseWrite(
+  writes: SourceWrites,
+  receiver: Expression,
+  name: string | undefined,
+  checker: CheckerAdapter,
+): void {
+  if (name === 'Promise' || name === 'setTimeout') {
+    if (!isUnshadowedGlobal(constAliasTarget(receiver, checker), 'globalThis', checker)) return;
+    if (name === 'Promise') writes.globalPromiseProperty = true;
+    else writes.timerWritten = true;
+  } else if (name === 'then') {
+    const symbol = checker.getSymbolAtLocation(constAliasTarget(receiver, checker));
+    if (symbol) writes.thenTargets.add(symbol);
+  } else if (name === 'race') {
+    const target = constAliasTarget(receiver, checker);
+    writes.raceWritten ||=
+      isUnshadowedGlobal(target, 'Promise', checker) ||
+      !!checker
+        .getTypeAtLocation(target)
+        .getProperty('race')
+        ?.declarations?.some(
+          (declaration) =>
+            ts.isInterfaceDeclaration(declaration.parent) &&
+            declaration.parent.name.text === 'PromiseConstructor' &&
+            isDefaultLibrary(checker, declaration.getSourceFile()),
+        );
+  }
+}
+
+function recordPropertyCall(call: CallExpression, writes: SourceWrites, checker: CheckerAdapter): void {
+  if (call.arguments.length < 2 || !ts.isPropertyAccessExpression(call.expression)) return;
+  const method = call.expression.name.text;
+  const receiver = call.expression.expression;
+  if (method === 'assign' && isUnshadowedGlobal(receiver, 'Object', checker)) {
+    for (const source of call.arguments.slice(1)) {
+      if (!ts.isObjectLiteralExpression(source)) continue;
+      for (const property of source.properties)
+        recordPromiseWrite(writes, call.arguments[0], staticPropertyName(property.name), checker);
+    }
+  } else if (
+    (method === 'defineProperty' && isUnshadowedGlobal(receiver, 'Object', checker)) ||
+    (method === 'set' && isUnshadowedGlobal(receiver, 'Reflect', checker))
+  ) {
+    const key = unwrapExpression(call.arguments[1]);
+    if (ts.isStringLiteralLike(key)) recordPromiseWrite(writes, call.arguments[0], key.text, checker);
+  }
+}
+
 function sourceWriteLookup(checker: CheckerAdapter): GetSourceWrites {
   const writtenByFile = sourceWritesByChecker.get(checker) ?? new WeakMap<SourceFile, SourceWrites>();
   sourceWritesByChecker.set(checker, writtenByFile);
@@ -174,10 +225,17 @@ function sourceWriteLookup(checker: CheckerAdapter): GetSourceWrites {
     const cached = writtenByFile.get(sourceFile);
     if (cached) return cached;
     // Textual order cannot establish runtime order across callbacks; any matching write makes the built-in uncertain.
-    const writes: SourceWrites = { bindings: new Set(), arrayMembers: new Map(), globalPromiseProperty: false };
+    const writes: SourceWrites = {
+      bindings: new Set(),
+      arrayMembers: new Map(),
+      globalPromiseProperty: false,
+      thenTargets: new Set(),
+    };
     walkNodes(sourceFile, (node) => {
+      if (ts.isCallExpression(node)) return recordPropertyCall(node, writes, checker);
       if (ts.isIdentifier(node)) {
         if (!ts.isAssignmentTarget(node)) return;
+        if (isUnshadowedGlobal(node, 'setTimeout', checker)) writes.timerWritten = true;
         const parent = node.parent;
         const symbol =
           ts.isShorthandPropertyAssignment(parent) && parent.name === node
@@ -186,31 +244,8 @@ function sourceWriteLookup(checker: CheckerAdapter): GetSourceWrites {
         if (symbol) writes.bindings.add(symbol);
       } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
         const name = staticMemberName(node);
-        if (!name || (name !== 'Promise' && name !== 'race' && !predicates.has(name)) || !ts.isAssignmentTarget(node))
-          return;
-        if (name === 'race') {
-          const receiver = constAliasTarget(node.expression, checker);
-          writes.raceWritten ||=
-            isUnshadowedGlobal(receiver, 'Promise', checker) ||
-            !!checker
-              .getTypeAtLocation(receiver)
-              .getProperty('race')
-              ?.declarations?.some(
-                (declaration) =>
-                  ts.isInterfaceDeclaration(declaration.parent) &&
-                  declaration.parent.name.text === 'PromiseConstructor' &&
-                  isDefaultLibrary(checker, declaration.getSourceFile()),
-              );
-          return;
-        }
-        if (name === 'Promise') {
-          writes.globalPromiseProperty ||= isUnshadowedGlobal(
-            constAliasTarget(node.expression, checker),
-            'globalThis',
-            checker,
-          );
-          return;
-        }
+        if (!name || !ts.isAssignmentTarget(node)) return;
+        if (!predicates.has(name)) return recordPromiseWrite(writes, node.expression, name, checker);
         const key = arrayMemberIdentity(node.expression, name, checker);
         if (!key) return;
         const members = writes.arrayMembers.get(key.receiver) ?? new Set<string>();
@@ -322,6 +357,7 @@ function executorParameter(executor: ExecutorFunction, index: number, checker: C
 
 interface FailureScan {
   checker: CheckerAdapter;
+  writes: SourceWrites;
   resolve: SymbolAdapter | undefined;
   reject: SymbolAdapter | undefined;
   raceFallback?: boolean;
@@ -394,6 +430,7 @@ function failureScan(executor: ExecutorFunction, checker: CheckerAdapter, writes
   };
   return {
     checker,
+    writes,
     resolve: originalParameter(0),
     reject: originalParameter(1),
   };
@@ -456,13 +493,14 @@ function definitelySettles(expression: Expression | undefined, scan: FailureScan
   if (!call || !ts.isCallExpression(call) || !settlesSafely(call, scan)) return false;
   if (scan.reject && isCallTo(call, scan.reject, scan.checker)) return true;
   const value = unwrapExpression(call.arguments[0]);
-  // A resolve call can adopt a pending thenable. Only a primitive proves immediate settlement.
-  return (
-    !value || primitiveValue(value, scan.checker) || (!!scan.raceFallback && typedRacePayload(value, scan.checker))
-  );
+  if (!value || primitiveValue(value, scan.checker)) return true;
+  if (!scan.raceFallback || !typedRacePayload(value, scan.checker)) return false;
+  const binding = scan.checker.getSymbolAtLocation(value);
+  return !!binding && !scan.writes.thenTargets.has(binding) && !scan.writes.bindings.has(binding);
 }
 
 function timerSettles(expression: Expression | undefined, scan: FailureScan): boolean {
+  if (scan.writes.timerWritten) return false;
   const call = expression && unwrapExpression(expression);
   if (
     !call ||
