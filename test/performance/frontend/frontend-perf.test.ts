@@ -869,14 +869,24 @@ test('Vue follows invoked setup, mount and teardown helpers, skipping unreachabl
     'if (Math.random()) { timer = setInterval(() => {}, 1); } else { timer = setInterval(() => {}, 2); }';
   assert.equal(check(alternatives, stop).length, 0);
   assert.equal(check(alternatives, '').length, 1);
+  const cases = 'switch (mode) { case 1: timer = setInterval(tick, 1); break; default: timer = setInterval(tick, 2); }';
+  assert.equal(check(cases, stop).length, 0);
+  assert.equal(check(cases.replace('break;', ''), stop).length, 1);
   assert.equal(check('start(); if (Math.random()) console.log("tick"); start();', stop).length, 1);
   assert.equal(check('start();', 'onUnmounted(() => { if (true) { return; } clearInterval(timer); });').length, 1);
+  assert.equal(
+    check('start();', 'onUnmounted(() => { if (done) return; else throw 1; clearInterval(timer); });').length,
+    1,
+  );
   assert.equal(
     check('start();', 'onUnmounted(() => { if (false) {} else throw 1; clearInterval(timer); });').length,
     1,
   );
   assert.equal(check('start();', '').length, 1);
   assert.equal(check('start(); start();', stop).length, 1);
+  assert.equal(check('if (Math.random()) start(); start();', stop).length, 1);
+  assert.equal(check('start(); if (Math.random()) { start(); }', stop).length, 1);
+  assert.deepEqual(check('if (Math.random()) { start(); return; } start();', stop), []);
   assert.deepEqual(check('start(); clearInterval(timer); start();', stop), []);
   assert.deepEqual(check('if (Math.random()) start(); else start();', stop), []);
   assert.equal(check('const run = start; run();', '').length, 1);
@@ -889,6 +899,9 @@ test('Vue follows invoked setup, mount and teardown helpers, skipping unreachabl
   assert.deepEqual(check('start();', `function register() { ${stop} } register();`), []);
   assert.deepEqual(check('start();', `(() => { ${stop} })();`), []);
   assert.deepEqual(check('start();', 'onUnmounted(() => { const stop = () => clearInterval(timer); stop(); });'), []);
+  assert.equal(check('start();', 'function stop() {} onUnmounted(stop);').length, 1);
+  assert.deepEqual(check('start();', 'const stop = () => clearInterval(timer); onUnmounted(stop);'), []);
+  assert.deepEqual(check('start();', 'onUnmounted(externalCleanup);'), []);
   for (const exit of ['return;', 'throw 1;']) {
     assert.equal(
       check('timer = setInterval(() => {}, 1000);', `onUnmounted(() => { ${exit} clearInterval(timer); });`).length,
@@ -932,6 +945,10 @@ test('Vue checks indexed handles and preserves the callback captured by a const 
   assert.equal(check('timers[0] = setInterval(() => {}, 1);', 'clearInterval(timers[1]);').length, 1);
   assert.equal(check('first = new WebSocket("a");', 'close();').length, 1);
   assert.equal(check('first = new WebSocket("a"); first = new WebSocket("b");', 'first.close();').length, 1);
+  assert.equal(
+    check('first = new WebSocket("a"); const saved = first; first = new WebSocket("b"); saved.close();', '').length,
+    1,
+  );
   assert.deepEqual(
     check(
       'first = new WebSocket("a"); const saved = first; first = new WebSocket("b"); saved.close();',
@@ -972,6 +989,7 @@ test('Vue Options lifecycle arrows capture lexical this instead of the component
       'component.ts',
     );
   assert.equal(check('beforeUnmount: () => clearInterval(this.timer)').length, 1);
+  assert.equal(check('beforeUnmount: (() => clearInterval(this.timer))').length, 1);
   assert.equal(check('beforeUnmount: function () { clearInterval(this.timer); }').length, 0);
   assert.equal(check('beforeUnmount() { const stop = () => clearInterval(this.timer); stop(); }').length, 0);
 });
@@ -989,9 +1007,12 @@ test('Vue Options teardown must match individual timer fields and listener callb
     );
   const timers = 'this.first = setInterval(() => {}, 1); this.second = setInterval(() => {}, 2);';
   const clear = 'clearInterval(this.first);';
+  assert.equal(check('this.first = setInterval(tick, 1); this.first = setInterval(tick, 2);', clear).length, 1);
   assert.equal(check('setInterval(() => {}, 1);', clear).length, 1);
   assert.equal(check(timers, clear).length, 1);
   assert.deepEqual(check(timers, clear + 'clearInterval(this.second);'), []);
+  assert.equal(check('this.first = setInterval(() => {}, 1);', 'clearTimeout(this.other);').length, 1);
+  assert.deepEqual(check('this.first = setInterval(() => {}, 1);', 'clearTimeout(this.first);'), []);
   const listeners = 'window.addEventListener("click", this.first); window.addEventListener("click", this.second);';
   const remove = 'window.removeEventListener("click", this.first);';
   assert.equal(check(listeners, remove).length, 1);

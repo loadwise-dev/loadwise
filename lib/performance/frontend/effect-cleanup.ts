@@ -1,8 +1,15 @@
 import { ts } from '../engine/compiler.js';
-import { constInitializer, identifiersByName, memberAccess, symbolOf } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  identifiersByName,
+  memberAccess,
+  outermostExpression,
+  symbolOf,
+} from '../../shared/analysis/ast-semantics.js';
+import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
 import { walkSkippingFunctions } from './frontend-helpers.js';
 import { isTimerGlobal } from './lifecycle-frameworks.js';
-import type { Expression, Node, ReturnStatement, Statement } from 'typescript';
+import type { CaseOrDefaultClause, Expression, Node, ReturnStatement, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 // Unknown options can run getters or change between registration and removal.
@@ -27,7 +34,8 @@ function arrowOptionOwner(node: Node): Node | undefined {
   for (let current = node.parent; current; current = current.parent) {
     if (!ts.isFunctionLike(current)) continue;
     if (!ts.isArrowFunction(current)) return;
-    if (ts.isPropertyAssignment(current.parent)) return current.parent.parent;
+    const owner = outermostExpression(current).parent;
+    if (ts.isPropertyAssignment(owner)) return owner.parent;
   }
 }
 
@@ -71,9 +79,20 @@ export function aliasTarget(expression: Expression | undefined, checker: Checker
   return current;
 }
 
+function separateCases(read: Node, clause: CaseOrDefaultClause): boolean {
+  const clauses = clause.parent.clauses;
+  const other = clauses.find((candidate) => candidate.pos <= read.pos && read.end <= candidate.end);
+  if (!other || other === clause) return false;
+  const earlier = other.pos < clause.pos ? other : clause;
+  return earlier.statements.some(
+    (statement) => ts.isBreakStatement(statement) || ts.isThrowStatement(statement) || ts.isReturnStatement(statement),
+  );
+}
+
 function inOppositeBranch(read: Node, write: Node): boolean {
   for (let branch = write; branch.parent && !ts.isFunctionLike(branch.parent); branch = branch.parent) {
     const parent = branch.parent;
+    if (ts.isCaseOrDefaultClause(parent) && separateCases(read, parent)) return true;
     if (!ts.isIfStatement(parent) || !parent.elseStatement) continue;
     const other =
       branch === parent.thenStatement
@@ -104,7 +123,8 @@ export function sameSnapshot(
     ?.some(
       (reference) =>
         reference.pos > start &&
-        reference.pos < end &&
+        // A saved alias in this callback predates the write itself. Separate hooks can be declared in either order.
+        (reference.pos < end || (reference === first && enclosingFunction(first) === enclosingFunction(second))) &&
         ts.isAssignmentTarget(reference) &&
         symbolOf(reference, checker) === symbolOf(first, checker) &&
         !inOppositeBranch(first, reference),

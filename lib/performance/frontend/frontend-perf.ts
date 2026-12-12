@@ -39,10 +39,12 @@ import { checkTemplateMethodCalls } from './angular-template-calls.js';
 import { checkForTrackIndex } from './angular-for-track.js';
 import { checkJsxElement } from './jsx-element-perf.js';
 import {
+  cleanupBody,
   effectiveOptions,
   optionsHookBody,
   teardownBodies,
   teardownMayRelease,
+  vueReleaseName,
   walkVueExecution,
 } from './vue-options-hooks.js';
 import { checkNavigationWithoutLink } from './seo/navigation-without-link.js';
@@ -60,7 +62,6 @@ import {
   ANGULAR_MODULES,
   REACT_MODULES,
   VUE_MODULES,
-  calleeName,
   effectCallback,
   importedName,
   isBrowserGlobal,
@@ -439,8 +440,7 @@ function scopeUnmountBodies(scope: Node, checker: CheckerAdapter): (Node | 'unkn
     const name = importedName(node.expression, checker, VUE_MODULES);
     if (name !== 'onUnmounted' && name !== 'onBeforeUnmount' && name !== 'onScopeDispose') return;
     const cleanup = node.arguments[0] && ts.skipOuterExpressions(node.arguments[0]);
-    if (cleanup)
-      bodies.push(ts.isArrowFunction(cleanup) || ts.isFunctionExpression(cleanup) ? cleanup.body : 'unknown');
+    if (cleanup) bodies.push(cleanupBody(cleanup, checker));
   });
   return bodies;
 }
@@ -529,7 +529,7 @@ function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns:
         (call, callIndex) =>
           callIndex >= firstCall &&
           (!overwritten || callIndex < overwritten.firstCall || canCompareSnapshots) &&
-          calleeName(call) === leak.release &&
+          vueReleaseName(call, checker) === leak.release &&
           matches(call),
       )
     )
