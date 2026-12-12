@@ -11,7 +11,14 @@ Sample text finding with its fix diff:
 examples/slow.ts:7:48 [array-repeated-find #9ab891a8b8f7] medium: Each item can rescan the lookup array with find(), so cost grows with items times rows. Build `const byKey = new Map()` once (first match wins) and call `byKey.get(key)`; keep the original key-equality semantics.
   Fix (examples/slow.ts:7):
     - const names = visible.map(order => customers.find(customer => customer.id === order.customerId)?.name ?? 'Unknown');
-    + const customersById = new Map(customers.map((customer) => [customer.id, customer] as const).reverse());
+    + // Loadwise array-repeated-find: A Map answers each lookup in constant time,
+    + // where find scanned the whole array.
+    + const customersById = new Map(
+    +   customers
+    +     .map((customer) => [customer.id, customer] as const)
+    +     .filter(([key]) => !Number.isNaN(key))
+    +     .reverse(),
+    + );
     + const names = visible.map(order => customersById.get(order.customerId)?.name ?? 'Unknown');
 ```
 
