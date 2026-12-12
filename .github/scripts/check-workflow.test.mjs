@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { parse } from 'yaml';
+
+function workflow(name) {
+  return parse(fs.readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8'));
+}
+
+const check = workflow('check');
+const editor = workflow('editor-package');
+const release = workflow('release');
+const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+
+test('only jobs that compare the parent commit fetch extra history', () => {
+  for (const [name, job] of Object.entries(check.jobs)) {
+    const checkout = job.steps?.find((step) => step.uses?.startsWith('actions/checkout@'));
+    if (!checkout) continue;
+    const needsParent = job.steps.some((step) => step.run?.includes('HEAD^1'));
+    assert.equal(checkout.with?.['fetch-depth'] ?? 1, needsParent ? 2 : 1, name);
+  }
+});
+
+test('the shared TypeScript build covers every editor entry with the same compiler options', () => {
+  function readConfig(name) {
+    const file = fileURLToPath(new URL('../../' + name, import.meta.url));
+    const config = ts.getParsedCommandLineOfConfigFile(
+      file,
+      {},
+      {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (diagnostic) => assert.fail(String(diagnostic.messageText)),
+      },
+    );
+    assert.deepEqual(config.errors, []);
+    const options = { ...config.options };
+    delete options.configFilePath;
+    delete options.tsBuildInfoFile;
+    return { options, files: new Set(config.fileNames) };
+  }
+  const build = readConfig('tsconfig.json');
+  const packaging = readConfig('editor/tsconfig.package.json');
+  assert.deepEqual(packaging.options, build.options);
+  for (const source of packaging.files) assert.ok(build.files.has(source), source);
+});
+
+test('check packages each editor target from the build artifact of the same run', () => {
+  const job = check.jobs['editor-package'];
+  const upload = check.jobs.build.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.ok(job.needs.includes('build'));
+  assert.equal(job.with['dist-artifact'], upload.with.name);
+  assert.ok(check.jobs.passed.needs.includes('editor-package'));
+  const { steps } = editor.jobs.vsix;
+  const download = steps.find((step) => step.uses?.startsWith('actions/download-artifact@'));
+  assert.deepEqual(download.with, { name: '${{ inputs.dist-artifact }}', path: upload.with.path });
+  assert.equal(download.if, "inputs.dist-artifact != ''");
+  const pack = steps.find((step) => step.run === 'npm run editor:package:compiled');
+  assert.equal(pack.if, download.if);
+  assert.equal(manifest.scripts['editor:package:compiled'], 'node editor/package-vsix.mjs');
+  const smoke = steps.find((step) => step.run?.includes('node .github/scripts/smoke-editor-package.mjs'));
+  assert.ok(steps.indexOf(download) < steps.indexOf(pack) && steps.indexOf(pack) < steps.indexOf(smoke));
+  assert.equal(smoke.if, undefined);
+  assert.equal(smoke['continue-on-error'], undefined);
+});
+
+test('release builds the editor from its checkout and every target still tests the editor client', () => {
+  assert.equal(release.jobs['editor-package'].with?.['dist-artifact'], undefined);
+  assert.equal(editor.on.workflow_call.inputs['dist-artifact'].default, '');
+  const { steps } = editor.jobs.vsix;
+  const install = steps.find((step) => step.run?.startsWith('npm ci ') && !step.run.includes('--prefix editor'));
+  const pack = steps.find((step) => step.run === 'npm run editor:package');
+  assert.equal(install.if, "inputs.dist-artifact == ''");
+  assert.equal(pack.if, install.if);
+  assert.match(manifest.scripts['editor:package'], /^tsc -p editor\/tsconfig\.package\.json && /);
+  const client = steps.find((step) => step.run === 'npm test --prefix editor');
+  assert.equal(client.if, undefined);
+  assert.ok(steps.indexOf(install) < steps.indexOf(client) && steps.indexOf(client) < steps.indexOf(pack));
+});

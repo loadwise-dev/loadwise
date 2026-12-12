@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+# Reuse the lockfile-keyed setup-node cache on every shard. Cache misses still fetch from npm.
+env:
+  npm_config_prefer_offline: 'true'
+
 # A new push to a pull request cancels its superseded run. On main the running check always finishes and only the
 # newest commit waits behind it, so merging many pull requests in a row does not queue a full matrix for each.
 concurrency:
@@ -143,7 +147,7 @@ jobs:
           # The npm package ships compiled runtime code as well as source assets.
           if git diff --quiet --no-renames "$base" HEAD -- package.json package-lock.json npm-shrinkwrap.json .npmrc \
             ':(top,glob)tsconfig*.json' scripts/pack-smoke.ts .github/workflows/check.yml \
-            agent/ bin/ lib/ polyglot/ integrations/sublime/ integrations/zed/ schema/ examples/ \
+            agent/ bin/ lib/ polyglot/ integrations/sublime/ integrations/zed/ schema/ types/ examples/ \
             docs/assets/cli-workflow.gif ':(glob)docs/assets/cli-workflow-*.png' README.md LICENSE PERFORMANCE.md \
             ':(glob)**/.npmignore' ':(glob)**/.gitignore'; then
             echo "package-smoke=false" >> "$GITHUB_OUTPUT"
@@ -153,7 +157,7 @@ jobs:
           fi
 
           # Detection depends on the checkers, the CLI, the polyglot engine and the analyzer dependency versions.
-          if git diff --quiet --no-renames "$base" HEAD -- lib/ bench/ bin/ polyglot/ package.json package-lock.json \
+          if git diff --quiet --no-renames "$base" HEAD -- lib/ bench/ bin/ polyglot/ scripts/engine-parity.ts package.json package-lock.json \
             npm-shrinkwrap.json ':(top,glob)tsconfig*.json' .github/workflows/check.yml; then
             echo "detection-bench=false" >> "$GITHUB_OUTPUT"
           else
@@ -243,7 +247,7 @@ jobs:
           path: node_modules/.cache/prettier
           key: prettier-${{ hashFiles('.prettierrc*', '.prettierignore', 'package-lock.json') }}-${{ github.sha }}
           restore-keys: prettier-${{ hashFiles('.prettierrc*', '.prettierignore', 'package-lock.json') }}-
-      - run: node --test .github/scripts/*.test.mjs
+      - run: npm run test:workflows
       # A release commit must fold every fragment. HEAD^1 is the base branch for a pull request, the commit queued ahead
       # in a merge group and the previous main commit on a push, so a fragment merged after the fold fails before tagging.
       - name: Require folded changelog fragments when the version changes
@@ -296,7 +300,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.shard == 1 && 2 || 1 }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -333,7 +336,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.os == 'windows-latest' && matrix.shard == 1 && 2 || 1 }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
@@ -360,7 +362,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Keep in step with engines.node in package.json.
@@ -407,6 +408,8 @@ jobs:
           name: dist
           path: dist
       - run: npm run bench:detection -- --expected bench/detection/known-failures.json
+      - run: npm run bench:incremental
+      - run: npm run bench:parity:fixtures
 
   # Two macOS runners cover platform-sensitive suites on main code pushes, and full macOS shards when `full-ci` is set.
   macos:
@@ -509,10 +512,11 @@ jobs:
           PERF_CHECK_TEST_NATIVE: '1'
 
   editor-package:
-    needs: scope
+    needs: [scope, build]
     if: needs.scope.outputs.build-vsix != 'false'
     uses: ./.github/workflows/editor-package.yml
     with:
+      dist-artifact: dist
       macos: ${{ needs.scope.outputs.macos != 'false' }}
       arm64: ${{ needs.scope.outputs.full-matrix != 'false' }}
 
@@ -530,7 +534,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
