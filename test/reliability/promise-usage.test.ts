@@ -566,6 +566,8 @@ test('a separate timeout narrows the warning only for a promise consumed by that
   }
   for (const unsafe of [
     source.replace('Promise.race', 'Promise.all'),
+    source.replace('resolve =>', '(...resolve) =>'),
+    source.replace('resolve =>', '(_, ...resolve) =>'),
     source.replace('const target', 'let target'),
     source.replace('const fallback', 'let fallback'),
     source.replace('setTimeout(()', 'if (payload) setTimeout(()'),

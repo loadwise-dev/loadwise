@@ -190,8 +190,9 @@ function rejectsFirst(
 }
 
 function executorParameter(executor: ExecutorFunction, index: number, checker: CheckerAdapter) {
-  const name = executor.parameters[index]?.name;
-  return name && ts.isIdentifier(name) ? checker.getSymbolAtLocation(name) : undefined;
+  const parameter = executor.parameters[index];
+  if (!parameter || parameter.dotDotDotToken || !ts.isIdentifier(parameter.name)) return;
+  return checker.getSymbolAtLocation(parameter.name);
 }
 
 interface FailureScan {
