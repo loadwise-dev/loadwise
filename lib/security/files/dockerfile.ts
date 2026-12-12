@@ -24,7 +24,7 @@ const nonRootImage = /nonroot|unprivileged|rootless/i;
 const secretFile =
   /^(?:\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:key|p12|pfx)|.*(?:priv|key|secret).*\.pem)$/i;
 const templateEnvFile = /^\.env\.(?:example|sample|template|dist)$/i;
-const keyValuePair = /([A-Za-z_][\w.]*)=("[^"]*"|'[^']*'|\S*)/g;
+const keyValuePair = /(?<![\w.])[\d.]*([A-Za-z_][\w.]*)=("[^"]*"|'[^']*'|\S*)/g;
 
 function baseNameOf(file: string) {
   return file.split('/').at(-1) ?? '';
@@ -104,7 +104,7 @@ function logicalInstructions(text: string) {
     }
     const trimmed = rawLine.trim();
     if (readingDirectives) {
-      const directive = /^#\s*(syntax|escape|check)\s*=\s*(.+)$/i.exec(trimmed);
+      const directive = /^#\s*(syntax|escape|check)\s*=\s*(\S.*)$/i.exec(trimmed);
       readingDirectives = Boolean(directive);
       if (directive?.[1].toLowerCase() === 'escape' && ['\\', '`'].includes(directive[2])) {
         escape = directive[2];
@@ -116,9 +116,13 @@ function logicalInstructions(text: string) {
     if (pending) pending.text += ' ' + content;
     else pending = { line: index + 1, text: content };
     if (continued) return;
-    const match = /^(\w+)\s*(.*)$/.exec(pending.text);
-    if (match) {
-      const instruction: DockerInstruction = { line: pending.line, name: match[1].toUpperCase(), args: match[2] };
+    const name = /^\w+/.exec(pending.text)?.[0];
+    if (name) {
+      const instruction: DockerInstruction = {
+        line: pending.line,
+        name: name.toUpperCase(),
+        args: pending.text.slice(name.length).trimStart(),
+      };
       delimiters = heredocDelimiters(instruction);
       if (delimiters.length && instruction.name === 'RUN') instruction.heredocLines = [];
       instructions.push(instruction);

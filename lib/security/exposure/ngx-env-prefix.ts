@@ -60,7 +60,9 @@ function owningProject(workspace: Workspace, fileName: string): unknown {
   let ownerRootLength = -1;
   for (const project of Object.values(projects)) {
     if (!isRecord(project) || typeof project.root !== 'string') continue;
-    const root = normalizeSlashes(project.root).replace(/^\.\//, '').replace(/\/+$/, '');
+    const root = normalizeSlashes(project.root)
+      .replace(/^\.\//, '')
+      .replace(/(?<!\/)\/+$/, '');
     const holdsFile = root === '' || root === '.' || relative.startsWith(`${root}/`);
     if (holdsFile && root.length > ownerRootLength) {
       owner = project;

@@ -27,12 +27,14 @@ interface TagLine {
 // The index of the `}` (or `)`) that closes a bracket opened just before `start`, skipping quoted strings.
 function closingBracket(text: string, start: number, open: string, close: string): number {
   let depth = 1;
-  for (let index = start; index < text.length; index++) {
+  let index = start;
+  while (index < text.length) {
     const character = text[index];
     if (character === '"' || character === "'" || character === '`') index = closingQuote(text, index);
     else if (character === open) depth++;
     else if (character === close && --depth === 0) return index;
     if (index < 0) return -1;
+    index++;
   }
   return -1;
 }
@@ -41,12 +43,16 @@ function closingBracket(text: string, start: number, open: string, close: string
 // itself rejects it.
 function pugInterpolations(rest: string, restStart: number): RawOutput[] {
   const outputs: RawOutput[] = [];
-  for (let marker = rest.indexOf('!{'); marker >= 0; marker = rest.indexOf('!{', marker + 2)) {
+  let cursor = 0;
+  while (cursor < rest.length) {
+    const marker = rest.indexOf('!{', cursor);
+    if (marker < 0) break;
+    cursor = marker + 2;
     if (rest[marker - 1] === '\\') continue;
-    const close = closingBracket(rest, marker + 2, '{', '}');
+    const close = closingBracket(rest, cursor, '{', '}');
     if (close < 0) break;
-    outputs.push({ offset: restStart + marker, expression: rest.slice(marker + 2, close).trim() });
-    marker = close - 1;
+    outputs.push({ offset: restStart + marker, expression: rest.slice(cursor, close).trim() });
+    cursor = close + 1;
   }
   return outputs;
 }

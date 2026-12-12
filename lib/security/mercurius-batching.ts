@@ -85,12 +85,12 @@ function resolveConstExpression(expression: Expression, checker: CheckerAdapter)
 const NUMBER_PROPERTIES: Record<string, number> = {
   POSITIVE_INFINITY: Infinity,
   NEGATIVE_INFINITY: -Infinity,
-  NaN,
+  NaN: Number.NaN,
 };
 
 function specialNumberValue(value: Expression, checker: CheckerAdapter): number | typeof UNKNOWN_LITERAL {
   if (isUnshadowedGlobal(value, 'Infinity', checker)) return Infinity;
-  if (isUnshadowedGlobal(value, 'NaN', checker)) return NaN;
+  if (isUnshadowedGlobal(value, 'NaN', checker)) return Number.NaN;
   if (
     ts.isPropertyAccessExpression(value) &&
     isUnshadowedGlobal(unwrapExpression(value.expression), 'Number', checker)
@@ -127,7 +127,7 @@ function literalValue(expression: Expression, checker: CheckerAdapter, depth = 0
 }
 
 function orderedLiteral(value: Exclude<LiteralValue, typeof UNKNOWN_LITERAL>): string | number | bigint {
-  if (value === undefined) return NaN;
+  if (value === undefined) return Number.NaN;
   if (value === null || typeof value === 'boolean') return Number(value);
   return value;
 }

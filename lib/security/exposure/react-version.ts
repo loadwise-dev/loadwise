@@ -13,8 +13,11 @@ const UPPER_BOUND_OPERATORS = new Set(['<', '<=']);
 // The lowest major one `||` alternative allows. Space-separated comparators all apply, so the
 // highest lower bound wins: `>=18 >=19` allows no React 18. In `18 - 19` only the start bounds it.
 function alternativeMinimumMajor(alternative: string): number | undefined {
-  const [start] = alternative.trim().split(/\s+-\s+/);
-  const comparators = start.replaceAll(/([<>=^~])\s+(?=v?\d)/g, '$1').split(/\s+/);
+  const [start] = alternative.trim().split(/\s-\s/, 1);
+  const comparators = start
+    .trimEnd()
+    .replaceAll(/([<>=^~])\s+(?=v?\d)/g, '$1')
+    .split(/\s+/);
   let minimum = 0;
   for (const comparator of comparators) {
     const match = COMPARATOR.exec(comparator);

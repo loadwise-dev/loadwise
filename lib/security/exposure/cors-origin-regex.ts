@@ -13,8 +13,9 @@ const withoutCredentialsReason =
 const fixNote =
   'Anchors the host so only the listed domain and its subdomains match, and escapes its dots. Check that every origin you serve still matches, including ports.';
 // Host labels joined by `\.`, `[.]` or an unescaped `.` that is not a wildcard, ending in a
-// top-level domain.
-const hostPattern = /(?:[a-z0-9-]+(?:\\\.|\[\.\]|\.(?![*+?{])))+[a-z][a-z0-9-]*/gi;
+// top-level domain. Start only at the first label, to avoid retrying every suffix of a long host.
+const hostPattern =
+  /(?<![a-z0-9-])(?<![a-z0-9-](?:\\\.|\[\.\]|\.))(?:[a-z0-9-]+(?:\\\.|\[\.\]|\.(?![*+?{])))+[a-z][a-z0-9-]*/gi;
 // What may follow the host before `$`: a port, a trailing slash and group closings.
 const portSuffixPattern = /^(?:[():?]|\\d|\[0-9\]|[+*]|\{\d+(?:,\d*)?\}|\\\/|\\:)*$/;
 // What may precede the host: a scheme separator, a subdomain dot or a group such as `(www\.)?` or

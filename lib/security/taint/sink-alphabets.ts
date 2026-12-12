@@ -90,12 +90,14 @@ function classEnd(source: string, start: number) {
 // The index after the `)` closing the group opened at `start`, skipping escapes and classes.
 function groupEnd(source: string, start: number) {
   let depth = 0;
-  for (let index = start; index < source.length; index++) {
+  let index = start;
+  while (index < source.length) {
     if (source[index] === '\\') index++;
     else if (source[index] === '[') index = classEnd(source, index);
     else if (source[index] === '(') depth++;
     else if (source[index] === ')' && --depth === 0) return index + 1;
     if (index < 0) return -1;
+    index++;
   }
   return -1;
 }

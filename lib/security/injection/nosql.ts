@@ -50,7 +50,7 @@ const maxBranchDepth = 3;
 // Request parts that a body parser or query-string parser can turn into objects. Route parameters,
 // headers, URLs and `request.text()` are always strings.
 const objectCapableSource =
-  /\.(?:body|query|cookies|signedCookies|input)\b|\.(?:json|parseBody|formData|queries)\(|^\s*\{?\s*input\b|@(?:Body|Query|Args|MessageBody)\(/;
+  /\.(?:body|query|cookies|signedCookies|input)\b|\.(?:json|parseBody|formData|queries)\(|^\s*(?:\{\s*)?input\b|@(?:Body|Query|Args|MessageBody)\(/;
 
 function message(label: string) {
   return `\`${label}\` is used as a query filter value and can be an object such as \`{ "$ne": null }\`, changing what the query matches. Pass \`String(value)\` or wrap it as \`{ $eq: value }\`, or validate the body with a schema.`;

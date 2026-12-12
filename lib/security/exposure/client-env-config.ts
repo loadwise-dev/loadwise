@@ -79,7 +79,7 @@ function keyName(name: PropertyName): string | undefined {
 // `stripeSecretKey` and `stripe-secret-key` read as `STRIPE_SECRET_KEY`, `clientIDSecret` as `CLIENT_ID_SECRET`.
 function envStyleName(key: string): string {
   return key
-    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .replaceAll(/([A-Z])([A-Z][a-z])/g, '$1_$2')
     .replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replaceAll(/[-.]/g, '_')
     .toUpperCase();

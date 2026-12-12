@@ -158,7 +158,7 @@ function createParser(source: string, flags: string): () => PatternNode {
     const digits = source.slice(position, position + length);
     if (digits.length !== length || !/^[0-9a-fA-F]+$/.test(digits)) throw new Unsupported();
     position += length;
-    return parseInt(digits, 16);
+    return Number.parseInt(digits, 16);
   }
 
   // A single code point escape (`\n`, `\x41`, `A`, `\u{41}`, `\.`), or a class escape's ranges.
@@ -178,7 +178,7 @@ function createParser(source: string, flags: string): () => PatternNode {
       const digits = source.slice(position + 1, close);
       if (!/^[0-9a-fA-F]{1,6}$/.test(digits)) throw new Unsupported();
       position = close + 1;
-      return { code: parseInt(digits, 16) };
+      return { code: Number.parseInt(digits, 16) };
     }
     if (letter === 'u') return { code: readHex(4) };
     if (inClass && letter === 'b') return { code: 0x08 };

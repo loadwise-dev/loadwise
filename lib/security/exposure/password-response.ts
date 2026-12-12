@@ -269,11 +269,11 @@ function responseThroughCall(
 function reachesResponse(value: Node, handler: Node, checker: CheckerAdapter, depth = 0): boolean {
   const frameworkHandler = isFunctionLikeDeclaration(handler) ? handler : undefined;
   const sendsReturnValue = !frameworkHandler || frameworkHandlerKind(frameworkHandler) !== 'koa';
-  for (
-    let current: Node = value, parent: Node | undefined = value.parent;
-    parent;
-    current = parent, parent = parent.parent
-  ) {
+  let next = value;
+  while (next.parent) {
+    const current = next;
+    const parent: Node = current.parent;
+    next = parent;
     if (ts.isReturnStatement(parent)) return sendsReturnValue && ts.findAncestor(parent, ts.isFunctionLike) === handler;
     if (ts.isArrowFunction(parent) && parent.body === current) return sendsReturnValue && parent === handler;
     if (
@@ -292,7 +292,7 @@ function reachesResponse(value: Node, handler: Node, checker: CheckerAdapter, de
       return parent.initializer === current && aliasReachesResponse(parent.name, handler, checker, depth);
     if (ts.isPropertyAccessExpression(parent)) {
       if (parent.expression !== current || !isPassThroughChain(parent)) return false;
-      parent = parent.parent;
+      next = parent.parent;
       continue;
     }
     if (ts.isObjectLiteralExpression(parent) && overridesPassword(parent)) return false;

@@ -58,10 +58,12 @@ function closingQuote(text: string, start: number): number {
 // The index of the first `closer` at or after `start` outside quoted strings, or -1 when there is none
 // or a string never closes (the engine rejects both).
 function unquotedIndexOf(text: string, closer: string, start: number, quotes = `'"`): number {
-  for (let index = start; index < text.length; index++) {
+  let index = start;
+  while (index < text.length) {
     if (text.startsWith(closer, index)) return index;
     if (quotes.includes(text[index])) index = closingQuote(text, index);
     if (index < 0) return -1;
+    index++;
   }
   return -1;
 }

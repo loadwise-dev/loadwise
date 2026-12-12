@@ -28,7 +28,7 @@ const tlsDisabled = new RegExp(
   'i',
 );
 // curl's short -k, alone or in a flag group such as -fsSLk; case-sensitive because -K reads a config file.
-const curlInsecureFlag = /^-[a-zA-Z]*k[a-zA-Z]*$/;
+const curlShortFlags = /^-[a-zA-Z]+$/;
 // A > redirect of standard output; 2> and &> are other streams.
 const stdoutRedirect = /(?:^|[^\d&])>/;
 const teeStage = /^\s*(?:sudo\s+)?tee\b/;
@@ -93,7 +93,7 @@ function runsInsecureCurl(script: string): boolean {
   for (const command of script.split(/[|;&\n]/)) {
     const words = command.trim().split(/\s+/);
     const curl = words.indexOf('curl');
-    if (curl >= 0 && words.slice(curl + 1).some((word) => curlInsecureFlag.test(word))) return true;
+    if (curl >= 0 && words.slice(curl + 1).some((word) => word.includes('k') && curlShortFlags.test(word))) return true;
   }
   return false;
 }

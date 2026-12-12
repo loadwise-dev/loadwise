@@ -13,7 +13,7 @@ const externalDestination = /^(?:https?:)?\/\/([^/?#]*)/i;
 const placeholderHost = /(?:^|\.)(?::[A-Za-z_]\w*\*?|\*|\$\d+)$/;
 const redirectStatus = /^30[1-8]!?$/;
 const tomlTable = /^\s*(\[\[?)\s*([\w."-]+)\s*\]\]?\s*(?:#.*)?$/;
-const tomlKey = /^\s*("(?:[^"\\]|\\.)*"|'[^']*'|[\w.-]+)\s*=\s*(.*)$/;
+const tomlKey = /^\s*("(?:[^"\\]|\\.)*"|'[^']*'|[\w.-]+)\s*=(.*)$/;
 
 function baseName(file: string) {
   return file.split(/[\\/]/).at(-1) ?? '';
@@ -58,7 +58,9 @@ function checkVercel(text: string): FileFinding[] {
 }
 
 function tomlString(raw: string): string {
-  const value = raw.replace(/\s+#[^"']*$/, '').trim();
+  const lastQuote = Math.max(raw.lastIndexOf('"'), raw.lastIndexOf("'"));
+  const comment = raw.slice(lastQuote + 1).search(/\s#/);
+  const value = (comment < 0 ? raw : raw.slice(0, lastQuote + 1 + comment)).trim();
   if (value.startsWith("'")) return value.slice(1, value.lastIndexOf("'") > 0 ? value.lastIndexOf("'") : undefined);
   if (!value.startsWith('"')) return value;
   const end = value.lastIndexOf('"');
@@ -127,11 +129,11 @@ function checkHeadersFile(text: string): FileFinding[] {
       blocks.push([]);
       return;
     }
-    const header = /^(\s*)([\w-]+)\s*:\s*(.*)$/.exec(line);
+    const header = /^(\s*)([\w-]+)\s*:(.*)$/.exec(line);
     if (header && blocks.length)
       blocks[blocks.length - 1].push({
         name: header[2],
-        value: header[3],
+        value: header[3].trimStart(),
         line: index + 1,
         column: header[1].length + 1,
       });

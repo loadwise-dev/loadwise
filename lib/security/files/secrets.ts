@@ -21,8 +21,8 @@ const templateEnvSuffix = /\.(?:example|sample|template|dist)$/i;
 const testEnvironmentName = /(?:^|[._-])(?:test|tests|mock|fake|e2e|emulated)(?:[._-]|$)/i;
 // A file that declares itself a local or test environment holds that environment's values.
 const developmentEnvironment =
-  /^\s*(?:export\s+)?NODE_ENV\s*=\s*["']?(?:local|development|dev|test)["']?\s*(?:#.*)?$/im;
-const envLine = /^\s*(?:export\s+)?([A-Za-z_][\w.]*)\s*=\s*(.*)$/;
+  /^[^\S\r\n\u2028\u2029]*(?:export\s+)?NODE_ENV\s*=\s*["']?(?:local|development|dev|test)["']?\s*(?:#.*)?$/im;
+const envLine = /^\s*(?:export\s+)?([A-Za-z_][\w.]*)\s*=(.*)$/;
 const localCredentialsReason = 'Default credentials for a local service.';
 const testEnvReason = 'Test environment file.';
 const developmentEnvReason = 'Local development environment file.';
@@ -99,7 +99,7 @@ function unquote(rawValue: string) {
     const end = trimmed.indexOf(quote, 1);
     return end === -1 ? trimmed.slice(1) : trimmed.slice(1, end);
   }
-  return trimmed.replace(/\s+#.*$/, '');
+  return trimmed.split(/\s#/, 1)[0].trimEnd();
 }
 
 function firebaseBrowserApiKey(line: string): string | undefined {

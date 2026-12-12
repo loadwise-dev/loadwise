@@ -19,11 +19,13 @@ const other: JsonValue = { kind: 'other' };
 function nestingDepth(text: string): number {
   let depth = 0;
   let deepest = 0;
-  for (let index = 0; index < text.length; index++) {
+  let index = 0;
+  while (index < text.length) {
     const char = text[index];
     if (char === '"') index = stringClose(text, index);
     else if (char === '{' || char === '[') deepest = Math.max(deepest, ++depth);
     else if (char === '}' || char === ']') depth--;
+    index++;
   }
   return deepest;
 }

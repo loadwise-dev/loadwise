@@ -130,7 +130,8 @@ function maskSubstitution(line: string, states: Uint8Array, start: number, subst
 function quoteStates(line: string, substitutions?: Substitution[]): Uint8Array {
   const states = new Uint8Array(line.length);
   let state = unquoted;
-  for (let index = 0; index < line.length; index++) {
+  let index = 0;
+  while (index < line.length) {
     const character = line[index];
     if (state === singleQuoted) {
       states[index] = singleQuoted;
@@ -147,6 +148,7 @@ function quoteStates(line: string, substitutions?: Substitution[]): Uint8Array {
       state = character === "'" ? singleQuoted : doubleQuoted;
       states[index] = state;
     }
+    index++;
   }
   return states;
 }
