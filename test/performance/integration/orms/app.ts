@@ -27,7 +27,7 @@ export async function lookup(ids: number[]) {
     await knex('people'); // expect loop knex; star knex
     knex('people').select('id').then(() => {}); // expect loop then
     knex('people').where('id', id).toSQL(); // clean
-    const query = kysely.selectFrom('people').selectAll().where('id', '=', id);
+    const query = kysely.selectFrom('people').selectAll().where('id', '=', id); // expect star selectAll
     query.executeTakeFirst(); // expect loop executeTakeFirst
     await query.execute(); // expect loop execute
     query.compile(); // clean

@@ -600,6 +600,17 @@ function isKyselyClearingOrTransformStep(name: string, call: CallExpression, che
   return (name === '$call' || name === '$if') && callbackClearsOrReplacesProjection(call, checker);
 }
 
+// Kysely builders are immutable. Compiling or narrowing a second use cannot undo a direct execution.
+function executesStoredKyselyQuery(top: CallExpression, checker: CheckerAdapter): boolean {
+  const outer = outermostExpression(top);
+  const declaration = outer.parent;
+  if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== outer || !ts.isIdentifier(declaration.name))
+    return false;
+  const list = declaration.parent;
+  if (!ts.isVariableDeclarationList(list) || !hasBitFlag(list.flags, ts.NodeFlags.Const)) return false;
+  return bindingUses(declaration, checker).some((use) => nextChainStep(use)?.name === 'execute');
+}
+
 // `db.selectFrom('users').selectAll()` or `.selectAll('users')`.
 function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleContext): void {
   const access = memberAccess(ts.skipOuterExpressions(call.expression));
@@ -623,12 +634,13 @@ function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleCont
   if (
     chain.steps.some((step) => KYSELY_NON_ROW_STEPS.has(step.name) && step.name !== 'clearSelect') ||
     laterSteps.some((step) => isKyselyClearingOrTransformStep(step.name, step.call, context.checker)) ||
-    hasDownstreamStep(
+    (hasDownstreamStep(
       chain.top,
       context.checker,
       (name, nextCall) =>
         KYSELY_NON_ROW_STEPS.has(name) || isKyselyClearingOrTransformStep(name, nextCall, context.checker),
-    )
+    ) &&
+      !executesStoredKyselyQuery(chain.top, context.checker))
   ) {
     return;
   }
