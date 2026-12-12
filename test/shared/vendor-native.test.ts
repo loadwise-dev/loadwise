@@ -100,6 +100,24 @@ test('vendoring rejects mismatched platform pins before changing the existing ve
   assert.equal(fs.readFileSync(path.join(fixture.destination, 'preserve.txt'), 'utf8'), 'existing vendor file');
 });
 
+test('vendoring identifies the preserved backup when swap and restoration both fail', (context) => {
+  const fixture = vendorFixture(context, '7.2.0-beta');
+  const prelude = `import io from 'node:fs';
+    const rename = io.renameSync;
+    io.renameSync = (from, to) => {
+      if (to === ${JSON.stringify(fixture.destination)}) throw new Error('injected failure');
+      return rename(from, to);
+    };`;
+  const run = fixture.run(['--import', 'data:text/javascript,' + encodeURIComponent(prelude)]);
+  assert.equal(run.status, 1);
+  const parent = path.dirname(fixture.destination);
+  const backups = fs.readdirSync(parent).filter((name) => name.endsWith('-previous'));
+  assert.equal(backups.length, 1);
+  const backup = path.join(parent, backups[0]);
+  assert.ok(run.stderr.includes(backup));
+  assert.equal(fs.readFileSync(path.join(backup, 'preserve.txt'), 'utf8'), 'existing vendor file');
+});
+
 for (const failure of ['missing import', 'interrupted copy', 'failed swap', 'outside export']) {
   test('vendoring preserves existing bindings after ' + failure, (context) => {
     const fixture = vendorFixture(context, '7.2.0-beta');

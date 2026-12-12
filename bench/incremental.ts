@@ -145,12 +145,15 @@ function scan(root: string, cacheRoot: string | undefined, ...flags: string[]) {
   return { report, stdout: run.stdout, stderr: run.stderr, exitCode: run.status, milliseconds };
 }
 
-function assertCacheState(stderr: string, expected: 'miss' | 'hit', step: string) {
-  const events = [...stderr.matchAll(/Loadwise scan cache (hit|miss|bypass) /g)].map((match) => match[1]);
-  assert.ok(
-    events.length > 0 && events.every((event) => event === expected),
-    `${step}: expected cache ${expected} for every checker, received ${events.join(', ')}`,
+function assertCacheState({ stderr, report }: ReturnType<typeof scan>, expected: 'miss' | 'hit', step: string) {
+  // The backend fixture runs performance, reliability and security in one child and maintainability separately.
+  for (const key of reportKeys) {
+    if (key !== 'accessibility') assert.ok(report[key], `${step}: missing ${key} report`);
+  }
+  const events = [...stderr.matchAll(/Loadwise scan cache (hit|miss|bypass) for (\w+) at /g)].map(
+    ([, action, command]) => `${command} ${action}`,
   );
+  assert.deepEqual(events.sort(), [`maint ${expected}`, `perf ${expected}`], `${step}: incomplete cache ${expected}`);
 }
 
 function findingsOf(report: Report): ReportedFinding[] {
@@ -197,12 +200,12 @@ function main() {
       step.apply(root);
       const clean = scan(root, undefined);
       const warm = scan(root, cacheRoot);
-      assertCacheState(warm.stderr, 'miss', step.name);
+      assertCacheState(warm, 'miss', step.name);
       assert.equal(warm.exitCode, clean.exitCode, `${step.name}: the invalidated scan changed the exit code`);
       assert.equal(warm.stdout, clean.stdout, `${step.name}: the cached full scan differs from a clean scan`);
       // The edit made the warm scan a miss, so an unchanged rescan must replay every checker from the cache.
       const replay = scan(root, cacheRoot);
-      assertCacheState(replay.stderr, 'hit', step.name);
+      assertCacheState(replay, 'hit', step.name);
       assert.equal(replay.exitCode, clean.exitCode, `${step.name}: the replayed scan changed the exit code`);
       assert.equal(replay.stdout, clean.stdout, `${step.name}: the replayed scan differs from a clean scan`);
       const cleanFindings = findingsOf(clean.report);

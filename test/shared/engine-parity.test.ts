@@ -65,6 +65,16 @@ test('parity preserves duplicate counts, contextual visibility, exit status and 
   }
 });
 
+test('parity compares proposed edits and selection keys within an approval tier', () => {
+  const change = { file: 'a.ts', line: 1, before: 'foo', after: 'bar' };
+  const site = { ...finding('same-site'), fix: { changes: [change] }, fixSelectionKey: 'first' };
+  const differentEdit = { ...site, fix: { changes: [{ ...change, after: 'baz' }] } };
+  assert.equal(compareRuns(run([site]), native([differentEdit])).kind, 'different');
+  assert.equal(compareRuns(run([site]), native([{ ...site, fixSelectionKey: 'second' }])).kind, 'different');
+  const reordered = { after: 'bar', before: 'foo', file: 'a.ts', line: 1 };
+  assert.equal(compareRuns(run([site]), native([{ ...site, fix: { changes: [reordered] } }])).kind, 'same');
+});
+
 test('an engine exiting 2 makes the project not comparable', () => {
   const failed = { exitCode: 2, stderrFirstLine: 'native binary missing', result: null };
   const comparison = compareRuns(run([]), failed);

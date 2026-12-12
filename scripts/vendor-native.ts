@@ -79,7 +79,16 @@ function replaceBindings(entries: string[]): number {
       fs.renameSync(staging, destination);
     } catch (error) {
       // The backup is intentionally outside the staging tree in case recovery also fails.
-      if (previous) fs.renameSync(backup, destination);
+      if (previous) {
+        try {
+          fs.renameSync(backup, destination);
+        } catch (restoreError) {
+          throw new AggregateError(
+            [error, restoreError],
+            'Could not restore existing bindings. Backup saved at ' + backup,
+          );
+        }
+      }
       throw error;
     }
     if (previous) fs.rmSync(backup, { recursive: true });

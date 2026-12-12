@@ -70,7 +70,7 @@ type EngineComparison =
       exitDiffers: boolean;
     };
 
-function findingKey({ file, line, column, ruleId, fix, fixable, contextualReason }: Finding): string {
+function findingKey({ file, line, column, ruleId, fix, fixable, contextualReason, fixSelectionKey }: Finding): string {
   const approval = fix?.requiresExplicitSelection
     ? 'explicit'
     : fix?.requiresReview
@@ -79,7 +79,16 @@ function findingKey({ file, line, column, ruleId, fix, fixable, contextualReason
         ? 'automatic'
         : '';
   const eligibility = (contextualReason ? 'contextual ' : '') + approval;
-  return `${ruleId}\0${file}\0${line}\0${column}\0${eligibility.trim()}`;
+  // Keep edit order but ignore property order and the optional false create flag.
+  const edits = fix?.changes.map((change) => [
+    change.file,
+    change.line,
+    change.before,
+    change.after,
+    change.create ?? false,
+  ]);
+  const selection = JSON.stringify([fixSelectionKey, edits]);
+  return `${ruleId}\0${file}\0${line}\0${column}\0${eligibility.trim()}\0${selection}`;
 }
 
 function parseKey(key: string): ParsedKey {
