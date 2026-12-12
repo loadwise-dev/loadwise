@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import type { ExportDeclaration, ExportSpecifier, SourceFile, Statement } from 'typescript';
 import type { FixChange } from '../../shared/types.js';
+import type { FixableFinding } from '../../shared/types/fix-run.js';
 import { hasModifier } from '../quality/modifiers.js';
 import type { ExportedName, NamedExportListEntry } from '../types/module-usage.js';
 import { bindingNames } from './module-usage-dynamic.js';
@@ -94,6 +95,43 @@ export function recordLocalNamedExportFixes(
       const namedList = listEntry(sourceFile, elements, index, edit.line);
       if (namedList) exported.namedList = namedList;
     }
+  }
+}
+
+export function isExplicitExportRemoval({ ruleId, fix }: FixableFinding): boolean {
+  return ruleId === 'unused-export' && Boolean(fix.requiresExplicitSelection);
+}
+
+// Interactive approvals arrive after the scan, sometimes across a process boundary. Match
+// each approved edit to a single list entry before combining any removals.
+export function combineApprovedExports(approved: readonly FixableFinding[]): void {
+  const groups = new Map<string, FixChange[]>();
+  for (const finding of approved) {
+    if (!isExplicitExportRemoval(finding) || finding.fix.changes.length !== 1) continue;
+    const [change] = finding.fix.changes;
+    const key = JSON.stringify([change.file, change.line, change.before]);
+    const group = groups.get(key) ?? [];
+    group.push(change);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const { before } = group[0];
+    const source = ts.createSourceFile('exports.ts', before, ts.ScriptTarget.Latest, true);
+    const lists = source.statements.filter(isLocalNamedExportList);
+    if (lists.length !== 1) continue;
+    const { elements } = lists[0].exportClause;
+    const list = listEntry(source, elements, 0, 1);
+    if (!list) continue;
+    const edits = new Set(group.map((change) => change.after));
+    const removed = new Set<number>();
+    for (const [index, element] of elements.entries()) {
+      const edit = canRemoveEntry(element) && removeEntry(source, elements, index);
+      if (edit && edits.has(edit.after)) removed.add(index);
+    }
+    if (removed.size !== group.length) continue;
+    const after = withoutListEntries(before, list.spans, removed);
+    if (after !== undefined) for (const change of group) change.after = after;
   }
 }
 

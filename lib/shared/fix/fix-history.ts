@@ -43,6 +43,7 @@ interface TaggedOutcome {
 
 interface ReceiptGroups {
   applied: ReceiptFinding[];
+  planned?: ReceiptFinding[];
   manual: ReceiptFinding[];
   pendingReview: ReceiptFinding[];
   alreadyApplied: TaggedOutcome[];
@@ -81,6 +82,7 @@ interface BulkFixResult {
 interface CheckerHistory {
   begin(): (change: FixChange) => number;
   accept(finding: Finding): void;
+  plan(finding: Finding, changes?: FixChange[]): void;
   finish(
     alreadyApplied: readonly OutcomeItem[],
     failed: readonly OutcomeItem[],
@@ -273,10 +275,11 @@ function writeReceipt(
   groups: ReceiptGroups,
   reversal?: { proof: ReversalProof; commit?: (runId: string) => void },
 ): string | undefined {
-  if (!history || !groups.applied.length) return;
+  if (!history || (!groups.applied.length && !groups.planned?.length)) return;
   try {
     const inProject = (change: FixChange) => within(history.root, realTarget(path.resolve(directory, change.file)));
-    if (!groups.applied.every((finding: ReceiptFinding) => (finding.fix?.changes ?? []).every(inProject))) {
+    const intended = [...groups.applied, ...(groups.planned ?? [])];
+    if (!intended.every((finding: ReceiptFinding) => (finding.fix?.changes ?? []).every(inProject))) {
       throw new Error('an edited file lies outside the initialized project');
     }
     for (const finding of groups.pendingReview) {
@@ -322,6 +325,7 @@ function checkerHistory(project: string | null, directory: string, checker: stri
   const history = historyForFix(project);
   if (!history) return;
   const applied: ReceiptFinding[] = [];
+  let planned: ReceiptFinding[] | undefined;
   let pending: FixChange[] | undefined;
   return {
     begin() {
@@ -332,12 +336,17 @@ function checkerHistory(project: string | null, directory: string, checker: stri
     accept(finding: Finding) {
       applied.push(receiptFinding(finding, checker, pending));
     },
+    plan(finding, changes) {
+      planned ??= [];
+      planned.push(receiptFinding(finding, checker, changes));
+    },
     finish(alreadyApplied, failed, findings = [], deferredReview) {
-      if (!applied.length) return;
+      if (!applied.length && !planned?.length) return;
       const tagged = (items: readonly OutcomeItem[]): TaggedOutcome[] =>
         items.map((item: OutcomeItem) => ({ ...(typeof item === 'string' ? { id: item } : item), checker }));
       const groups: ReceiptGroups = {
         applied,
+        planned,
         manual: [],
         pendingReview: [],
         alreadyApplied: tagged(alreadyApplied),

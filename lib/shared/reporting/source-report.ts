@@ -174,13 +174,13 @@ function dismissCommentPrefix(file: string | undefined): string {
 function printChangedFindings(findings: Finding[], fixCommand: string | undefined, print: LinePrinter): void {
   for (const finding of findings) {
     print(`${finding.file}:${finding.line} ${findingLabel(finding)} ${finding.impactLevel}: ${finding.message}`);
-    if (fixCommand && finding.fixable) print(`  fix:     ${fixCommand} --fix --only ${finding.id}`);
+    if (fixCommand && finding.fixable) print(`  fix:     ${fixCommand} --id ${finding.id}`);
     print(`  dismiss: ${dismissCommentPrefix(finding.file)} loadwise-reviewed ${finding.ruleId} -- <reason>`);
   }
   const fixableIds = findings
     .filter((finding: Finding) => finding.fixable && !finding.fix?.requiresReview)
     .map((finding: Finding) => finding.id);
-  if (fixCommand && fixableIds.length > 1) print(`Fix all: ${fixCommand} --fix --only ${fixableIds.join(',')}`);
+  if (fixCommand && fixableIds.length > 1) print(`Fix all: ${fixCommand} --id ${fixableIds.join(',')}`);
   print(
     findings.length
       ? `${findings.length} new finding(s) in changed lines. Apply fixes, then \`git add\` the files and commit again.`
