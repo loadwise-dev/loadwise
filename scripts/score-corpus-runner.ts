@@ -276,6 +276,8 @@ export function readFromDirectory(
   pillar: string,
   expectedDigest?: string | null,
 ): ParsedScan | null {
+  // Legacy directories have no index. With an index, skip stale successes and failures alike.
+  if (expectedDigest === null) return null;
   const failedAttempt = path.join(directory, `${repo}.${pillar}.failed.json`);
   if (fs.existsSync(failedAttempt)) {
     const failed = parseScan(fs.readFileSync(failedAttempt, 'utf8'), pillar);
@@ -283,8 +285,6 @@ export function readFromDirectory(
       ? failed
       : { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved failure report' };
   }
-  // Legacy runs have no digest index. With an index, ignore files left over from earlier runs.
-  if (expectedDigest === null) return null;
   const file = path.join(directory, `${repo}.${pillar}.json`);
   if (!fs.existsSync(file))
     return expectedDigest ? { findings: [], skippedFiles: 0, incompleteReason: 'missing recorded report' } : null;

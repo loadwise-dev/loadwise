@@ -291,22 +291,27 @@ test('main skips missing repos and wrong-commit checkouts in json mode', async (
   }
 });
 
+async function assertRejectedPromotion(reports: string, args: string[], baseline = '{"scanned":[],"rules":{}}') {
+  const scores = path.join(reports, 'scores.json');
+  fs.writeFileSync(scores, baseline);
+  assert.equal(await main(args, scores), 1);
+  assert.equal(fs.readFileSync(scores, 'utf8'), baseline);
+}
+
 test('empty corpus input preserves scores and cannot pass an explicit precision gate', async (context) => {
   const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-test-'));
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   const args = ['--from', reports, '--json'];
   const output = context.mock.method(console, 'log', () => {});
   const errors = context.mock.method(console, 'error', () => {});
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
   assert.equal(await main(args), 0);
   assert.equal(await main([...args, '--min-precision', '0']), 1);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
   assert.deepEqual(report.scanned, []);
   assert.equal(report.insufficientPrecisionEvidence, true);
   assert.match(errors.mock.calls.at(-1)?.arguments[0], /no labelled TP or FP/);
-  assert.equal(await main([...args, '--write-scores']), 1);
+  await assertRejectedPromotion(reports, [...args, '--write-scores']);
   assert.match(errors.mock.calls.at(-1)?.arguments[0], /no corpus units were scanned/);
-  assert.equal(writes.mock.callCount(), 0);
 });
 
 test('partial refresh cannot promote even a perfect subset', async (context) => {
@@ -317,17 +322,13 @@ test('partial refresh cannot promote even a perfect subset', async (context) => 
   const truePositive = labels.find(({ pillar, verdict }) => pillar === 'maint' && verdict === 'tp');
   assert.ok(truePositive);
   const reportPath = path.join(reports, repo + '.maint.json');
-  const writeReport = fs.writeFileSync;
   const args = ['--from', reports, '--repos', repo, '--min-precision', '1', '--write-scores', '--allow-partial'];
   context.mock.method(console, 'log', () => {});
   context.mock.method(console, 'error', () => {});
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
-  writeReport(reportPath, JSON.stringify({ maintainability: { findings: [] } }));
-  assert.equal(await main(args), 1);
-  assert.equal(writes.mock.callCount(), 0);
-  writeReport(reportPath, JSON.stringify({ maintainability: { findings: [truePositive] } }));
-  assert.equal(await main(args), 1);
-  assert.equal(writes.mock.callCount(), 0);
+  fs.writeFileSync(reportPath, JSON.stringify({ maintainability: { findings: [] } }));
+  await assertRejectedPromotion(reports, args);
+  fs.writeFileSync(reportPath, JSON.stringify({ maintainability: { findings: [truePositive] } }));
+  await assertRejectedPromotion(reports, args);
 });
 
 test('scorecard displays active denominators and exact one-sided lower confidence bounds', () => {
@@ -466,8 +467,6 @@ test('parseArgs and main reject unknown, misspelled, or malformed options before
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   context.mock.method(console, 'log', () => {});
   context.mock.method(console, 'error', () => {});
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
-
   assert.equal(parseArgs(['--min-precision=0.9', '--json'])['min-precision'], '0.9');
   assert.throws(() => parseArgs(['--min-precsion']), /Unknown option: --min-precsion/);
   assert.throws(() => parseArgs(['--min-precision']), /Missing value for --min-precision/);
@@ -475,8 +474,7 @@ test('parseArgs and main reject unknown, misspelled, or malformed options before
 
   assert.equal(await main(['--from', reports, '--min-precision=2', '--json']), 1);
   assert.equal(await main(['--from', reports, '--min-precision', '2']), 1);
-  assert.equal(await main(['--from', reports, '--min-precsion', '--write-scores']), 1);
-  assert.equal(writes.mock.callCount(), 0);
+  await assertRejectedPromotion(reports, ['--from', reports, '--min-precsion', '--write-scores']);
 });
 
 test('corpus scans with unknown coverage are excluded from precision and recall', async (context) => {
@@ -515,8 +513,6 @@ test('corpus scans with unknown coverage are excluded from precision and recall'
   fs.writeFileSync(path.join(reports, `${repo}.maint.json`), incompleteJson);
   const output = context.mock.method(console, 'log', () => {});
   const errors = context.mock.method(console, 'error', () => {});
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
-
   assert.equal(await main(['--from', reports, '--repos', repo, '--json']), 1);
   assert.equal(await main(['--from', reports, '--repos', repo, '--json', '--allow-partial']), 0);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
@@ -525,8 +521,7 @@ test('corpus scans with unknown coverage are excluded from precision and recall'
   fs.renameSync(path.join(reports, repo + '.maint.json'), path.join(reports, repo + '.maint.failed.json'));
   assert.equal(await main(['--from', reports, '--repos', repo, '--json']), 1);
   assert.equal(await main(['--from', reports, '--repos', repo, '--min-precision', '0', '--json']), 1);
-  assert.equal(await main(['--from', reports, '--repos', repo, '--write-scores']), 1);
-  assert.equal(writes.mock.callCount(), 0);
+  await assertRejectedPromotion(reports, ['--from', reports, '--repos', repo, '--write-scores']);
   assert.ok(errors.mock.calls.length > 0);
 });
 
@@ -557,7 +552,6 @@ test('saved parse skips exclude only the affected files from scores and baseline
   writeSavedReports(reports, repo, report, { onlyPillar: 'maint', status: 2 });
   const output = context.mock.method(console, 'log', () => {});
   context.mock.method(console, 'error', () => {});
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
   const args = ['--from', reports, '--repos', repo];
 
   await main([...args, '--json']);
@@ -576,10 +570,8 @@ test('saved parse skips exclude only the affected files from scores and baseline
     /cal\.com\.maint skipped 1 file\./,
   );
 
-  assert.equal(await main([...args, '--write-scores']), 1);
-  assert.equal(writes.mock.callCount(), 0);
-  assert.equal(await main([...args, '--write-scores', '--allow-partial']), 1);
-  assert.equal(writes.mock.callCount(), 0);
+  await assertRejectedPromotion(reports, [...args, '--write-scores']);
+  await assertRejectedPromotion(reports, [...args, '--write-scores', '--allow-partial']);
 });
 
 test('a known parse skip does not make an interrupted scan scoreable', () => {
@@ -761,10 +753,7 @@ test('--write-scores rejects missing units and findStaleLabelKeys flags drift', 
   );
   context.mock.method(console, 'log', () => {});
   const errors = context.mock.method(console, 'error', () => {});
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
-
-  assert.equal(await main(['--from', reports, '--repos', repo, '--write-scores']), 1);
-  assert.equal(writes.mock.callCount(), 0);
+  await assertRejectedPromotion(reports, ['--from', reports, '--repos', repo, '--write-scores']);
   const errorText = errors.mock.calls.map(({ arguments: [msg] }) => String(msg)).join('\n');
   assert.match(errorText, /skipped cal\.com\.perf: no scan output/);
   assert.match(errorText, /partial scan \(1\/\d+ units scanned, 4 skipped\)/);
@@ -984,6 +973,12 @@ test('a fresh corpus validation exits nonzero when an attempted checker fails', 
   assert.equal(await main([...options, '--strict']), 1);
   assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /untracked files/);
   fs.unlinkSync(untracked);
+  fs.writeFileSync(path.join(checkout, '.git/info/exclude'), 'ignored.ts\n');
+  const ignored = path.join(checkout, 'ignored.ts');
+  fs.writeFileSync(ignored, 'export const ignored = true;');
+  assert.equal(await main([...options, '--strict']), 1);
+  assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /ignored files/);
+  fs.unlinkSync(ignored);
   fs.writeFileSync(tracked, 'export const value = 2;');
   assert.equal(await main([...options, '--strict']), 1);
   assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /modified/);
@@ -1122,15 +1117,12 @@ test('--write-scores preserves an unreadable baseline for investigation', async 
   const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-recovery-'));
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   fs.writeFileSync(path.join(reports, 'cal.com.perf.json'), JSON.stringify({ performance: { findings: [] } }));
-  const scoresPath = packagePath('bench/corpus/scores.json');
-  const read = fs.readFileSync;
-  context.mock.method(fs, 'readFileSync', (filename: fs.PathOrFileDescriptor, options: Parameters<typeof read>[1]) =>
-    filename === scoresPath ? '{ invalid JSON' : read(filename, options),
-  );
-  const writes = context.mock.method(fs, 'writeFileSync', () => {});
   const errors = context.mock.method(console, 'error', () => {});
   context.mock.method(console, 'log', () => {});
-  assert.equal(await main(['--from', reports, '--repos', 'cal.com', '--write-scores', '--allow-partial']), 1);
-  assert.equal(writes.mock.callCount(), 0);
+  await assertRejectedPromotion(
+    reports,
+    ['--from', reports, '--repos', 'cal.com', '--write-scores', '--allow-partial'],
+    '{ invalid JSON',
+  );
   assert.match(errors.mock.calls.at(-1)?.arguments[0], /existing score snapshot is invalid JSON/);
 });

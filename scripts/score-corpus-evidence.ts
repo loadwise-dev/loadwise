@@ -54,6 +54,19 @@ export function runtimeDigest(root: string, scorerRoot: string): string | null {
     }
   }
   if (!files.includes('dist/bin/loadwise.js') || !files.some((file) => file.startsWith('dist/lib/'))) return null;
+  // The lockfile pins transitive packages. Installed parser versions can still drift after an install.
+  if (fs.existsSync(path.join(root, 'package-lock.json'))) files.push('package-lock.json');
+  const manifest = path.join(root, 'package.json');
+  if (fs.existsSync(manifest)) {
+    const { dependencies, optionalDependencies } = parseJsonFile<{
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    }>(manifest);
+    for (const name of Object.keys({ ...dependencies, ...optionalDependencies })) {
+      const installed = `node_modules/${name}/package.json`;
+      if (fs.existsSync(path.join(root, installed))) files.push(installed);
+    }
+  }
   const hash = createHash('sha256');
   // Keep the digest independent of the host's locale and ICU version.
   files.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
@@ -92,7 +105,9 @@ const filename = 'corpus-run.json';
 export function saveEvidence(directory: string, evidence: Provenance, scanned: readonly string[]): void {
   fs.mkdirSync(directory, { recursive: true });
   for (const unit of scanned) {
-    evidence.reports[unit] = digest(fs.readFileSync(path.join(directory, unit + '.json'), 'utf8'));
+    const failed = path.join(directory, unit + '.failed.json');
+    const file = fs.existsSync(failed) ? failed : path.join(directory, unit + '.json');
+    evidence.reports[unit] = digest(fs.readFileSync(file, 'utf8'));
   }
   writeFileAtomic(path.join(directory, filename), JSON.stringify(evidence, null, 2) + '\n');
 }
