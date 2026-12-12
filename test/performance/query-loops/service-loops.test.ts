@@ -384,6 +384,48 @@ test('words Promise.all fan-out as concurrent and gives per-item transaction ste
   assert.match(requireEntry(byMarker, 'default').message, /the loop can repeat this work/);
 });
 
+test('only the original injected element qualifies for the service loop exemption', () => {
+  const source = `import { ContentService } from './services.js';
+    class Registry {
+      constructor(private readonly stores: ContentService[] | undefined, private content: ContentService) {}
+      async flush(id: string, incoming: ContentService[]) {
+        for (const store of this.stores ?? []) await store.approve(id);
+        for (const store of this.stores || []) await store.approve(id);
+        for (const store of this.stores ?? incoming) await store.approve(id); // report
+        for (const store of this.stores || [...incoming]) await store.approve(id); // report
+        for (const store of this.stores ?? []) {
+          if (id) {
+            const store = this.content;
+            await store.approve(id); // report
+          }
+        }
+        for (let store of this.stores ?? []) {
+          store = this.content;
+          await store.approve(id); // report
+        }
+        this.stores?.forEach(store => store.approve(id));
+        (this.stores ?? []).forEach(store => {
+          store = this.content;
+          store.approve(id); // report
+        });
+        (this.stores ?? []).reduce((selected, store) => {
+          selected.approve(id); // report
+          store.approve(id);
+          return store;
+        }, this.content);
+        (this.stores ?? []).reduceRight((selected, store) => {
+          selected.approve(id); // report
+          store.approve(id);
+          return selected;
+        }, this.content);
+      }
+    }`;
+  assert.deepEqual(
+    findingsFor(source).map(({ line }) => line),
+    reportedLines(source),
+  );
+});
+
 test('skips calls on the injected stores a service walks and keeps wording accurate for ordered loops', () => {
   const source = `import { ContentService } from './services.js';
     declare const ids: string[];
@@ -776,6 +818,73 @@ test('reports loop-exiting catches while retaining context for handlers that con
       ['firm', false],
       ['isolated', true],
       ['isolated', true],
+    ],
+  );
+});
+
+test('Payload source lookups require adapter reads on both draft and live paths', (context) => {
+  const client = `type Drafts = (args: object) => Promise<{ docs: object[] }>;
+  type Read = (args: object) => Promise<object>;
+  interface BaseDatabaseAdapter {
+    queryDrafts: Drafts;
+    findOne: Read;
+  }
+  declare const db: BaseDatabaseAdapter;
+  type Args = {id: string; data?: object; draft?: boolean};
+  async function operation(args: Args) {
+    let doc: object;
+    if (args.draft) {
+      const {docs} = await db.queryDrafts(args);
+      doc = docs[0];
+    } else {
+      doc = await db.findOne(args);
+    }
+    return doc;
+  }
+  function local(args: Args) {
+    const request = {...args};
+    return operation(request);
+  }
+  export class BasePayload {
+    findByID = async (args: Args) => {return local(args)};
+  }`;
+  const root = tempProject(context, {
+    ...packages,
+    'packages/payload/package.json': '{"name":"payload"}',
+    'packages/payload/client.ts': client,
+    'packages/payload/cached.ts': client.replace('const request =', 'if (args.id) return {}; const request ='),
+    'packages/payload/preloaded.ts': client.replace('let doc:', 'if (args.id) return {}; let doc:'),
+    'packages/payload/partial.ts': client.replace('doc = await db.findOne(args);', 'doc = args.data ?? {};'),
+    'src/main.ts': `import type {BasePayload} from '../packages/payload/client.js';
+    import type {BasePayload as PartialClient} from '../packages/payload/partial.js';
+    async function work(ids: string[], client: BasePayload, partial: PartialClient, options: object, cached: import('../packages/payload/cached.js').BasePayload) {
+      for (const id of ids) await client.findByID({id});
+      for (const id of ids) await client.findByID({id, data:{id}});
+      for (const id of ids) await client.findByID({id, ...options});
+      for (const id of ids) await partial.findByID({id});
+      for (const id of ids) await cached.findByID({id});
+      const preloaded = client as import('../packages/payload/preloaded.js').BasePayload;
+      for (const id of ids) await preloaded.findByID({id});
+    }`,
+  });
+  const file = path.join(root, 'src/main.ts');
+  const program = ts.createProgram([file], {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.NodeNext,
+    types: [],
+  });
+  const parsed = program.getSourceFile(file);
+  assert.ok(parsed);
+  const findings = analyzeFile(program, parsed).filter((f) => f.ruleId === RULE_ID);
+  assert.deepEqual(
+    findings.map((f) => [f.line, Boolean(f.contextualReason)]),
+    [
+      [4, false],
+      [5, true],
+      [6, true],
+      [7, true],
+      [8, true],
+      [10, true],
     ],
   );
 });
