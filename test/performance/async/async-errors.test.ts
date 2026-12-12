@@ -91,6 +91,29 @@ test('async callbacks distinguish a local helper fallback from reachable rejecti
   );
 });
 
+test('a guarded read can still reject when its nullable result is dereferenced after the catch', () => {
+  const check = (message: string) =>
+    callbackFindings(`
+    type State = { detail: { value: string } } | null | undefined;
+    declare function read(): Promise<State>;
+    async function check() {
+      let state: State;
+      try { state = await read(); }
+      catch (error) { return { message: 'unavailable', error }; }
+      return { message: ${message} };
+    }
+    setInterval(async () => { await check(); }, 1000);
+  `);
+  for (const message of ['state.detail.value', 'state!.detail.value']) {
+    const findings = check(message);
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].contextualReason, undefined, message);
+  }
+  for (const message of ['state?.detail.value', 'state && state.detail.value']) {
+    assert.match(reasonOf(check(message)[0]) ?? '', /handles the awaited rejection/, message);
+  }
+});
+
 test('callbacks account for a private static health check that returns a status after a guarded read', () => {
   const source = `declare function count(): Promise<number>;
     class Monitor {

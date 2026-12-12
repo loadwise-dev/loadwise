@@ -1,4 +1,4 @@
-import type { Block, Node, Statement } from 'typescript';
+import type { Block, Node, PropertyAccessExpression, Statement } from 'typescript';
 import { ts } from '../performance/engine/compiler.js';
 import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
@@ -34,6 +34,15 @@ function unsafeConversion(node: Node, checker: CheckerAdapter): boolean {
   }
 }
 
+function unsafeRead(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  if (checker.getSymbolAtLocation(access.name)?.declarations?.some(ts.isGetAccessorDeclaration)) return true;
+  if (ts.isOptionalChain(access)) return false;
+  // A non-null assertion changes the type but does not guard the runtime read.
+  const receiver = checker.getTypeAtLocation(ts.skipOuterExpressions(access.expression));
+  const members = receiver.isUnion() ? (receiver.types ?? []) : [receiver];
+  return members.some((member) => !!(member.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
+}
+
 // A status result constructed after a catch can itself fail. Permit only reads and data
 // construction. The contextual finding still asks about properties supplied at runtime.
 function performsWork(root: Node, checker: CheckerAdapter): boolean {
@@ -51,8 +60,7 @@ function performsWork(root: Node, checker: CheckerAdapter): boolean {
       ts.isSpreadElement(node) ||
       ts.isFunctionLike(node) ||
       ts.isClassLike(node) ||
-      (ts.isPropertyAccessExpression(node) &&
-        !!checker.getSymbolAtLocation(node.name)?.declarations?.some(ts.isGetAccessorDeclaration)) ||
+      (ts.isPropertyAccessExpression(node) && unsafeRead(node, checker)) ||
       (ts.isNewExpression(node) &&
         (!isUnshadowedGlobal(node.expression, 'Error', checker) ||
           (node.arguments?.length ?? 0) > 1 ||
