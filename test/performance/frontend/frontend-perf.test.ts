@@ -39,6 +39,7 @@ const packages = {
     export declare class HttpClient { get<T>(url: string): Observable<T> }
   `,
   'node_modules/vue/index.d.ts': `
+    export declare function defineComponent<T>(options: T): T;
     export declare function onMounted(callback: () => void): void;
     export declare function onUnmounted(callback: () => void): void;
     export declare function h(tag: string, props?: unknown, children?: unknown): unknown;
@@ -820,6 +821,56 @@ test('Vue Composition API teardown must cover each resource started at mount', (
   assert.equal(check('clearInterval(timer); window.removeEventListener("resize", stop);', listener).length, 1);
   assert.deepEqual(check('clearInterval(timer); window.removeEventListener("click", stop);', listener), []);
   assert.deepEqual(check('stop();'), []);
+  assert.equal(check('const clearInterval = () => {}; clearInterval(timer);').length, 1);
+  assert.equal(check('const fake = { clearInterval() {} }; fake.clearInterval(timer);').length, 1);
+  assert.equal(check('const wrong = other; clearInterval(wrong);').length, 1);
+  assert.deepEqual(check('const handle = timer; window.clearInterval(handle);'), []);
+  assert.equal(check('clearInterval(timer);', 'timer = setInterval(() => {}, 2);').length, 1);
+  assert.deepEqual(check('clearInterval(timer);', 'clearInterval(timer); timer = setInterval(() => {}, 2);'), []);
+  assert.deepEqual(
+    check('clearInterval(timer); const alias = stop; window.removeEventListener("click", alias);', listener),
+    [],
+  );
+});
+
+test('Vue ignores unregistered cleanup and distinguishes socket receivers', () => {
+  const check = (cleanup: string) =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+    export function setup() {
+      let first: WebSocket, second: WebSocket;
+      onMounted(() => { first = new WebSocket('a'); second = new WebSocket('b'); });
+      onUnmounted(() => first.close());
+      ${cleanup}
+    }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  assert.equal(check('').length, 1);
+  assert.equal(check('function unused() { onUnmounted(() => second.close()); }').length, 1);
+  assert.deepEqual(check('onUnmounted(() => second.close());'), []);
+});
+
+test('Vue Options teardown must match individual timer fields and listener callbacks', () => {
+  const check = (mounted: string, cleanup: string) =>
+    only(
+      `import { defineComponent } from 'vue';
+      export const component = defineComponent({
+        mounted() { ${mounted} },
+        beforeUnmount() { ${cleanup} }
+      });`,
+      'vue-watch-missing-cleanup',
+      'component.ts',
+    );
+  const timers = 'this.first = setInterval(() => {}, 1); this.second = setInterval(() => {}, 2);';
+  const clear = 'clearInterval(this.first);';
+  assert.equal(check('setInterval(() => {}, 1);', clear).length, 1);
+  assert.equal(check(timers, clear).length, 1);
+  assert.deepEqual(check(timers, clear + 'clearInterval(this.second);'), []);
+  const listeners = 'window.addEventListener("click", this.first); window.addEventListener("click", this.second);';
+  const remove = 'window.removeEventListener("click", this.first);';
+  assert.equal(check(listeners, remove).length, 1);
+  assert.deepEqual(check(listeners, remove + 'window.removeEventListener("click", this.second);'), []);
 });
 
 test('vue-v-for-missing-key reports a keyless root h() and ignores keyed, nested, foreign, and opaque props', () => {

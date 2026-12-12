@@ -1,4 +1,5 @@
 import { ts } from '../engine/compiler.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { walkSkippingFunctions } from './frontend-helpers.js';
 import { isTimerGlobal } from './lifecycle-frameworks.js';
 import type { Expression, Node, ReturnStatement, Statement } from 'typescript';
@@ -20,7 +21,7 @@ export function listenerCapture(options?: Expression): boolean | undefined {
   return capture;
 }
 
-function sameValue(
+export function sameValue(
   leftExpression: Expression | undefined,
   rightExpression: Expression | undefined,
   checker: CheckerAdapter,
@@ -28,6 +29,7 @@ function sameValue(
   if (!leftExpression || !rightExpression) return false;
   const left = ts.skipOuterExpressions(leftExpression);
   const right = ts.skipOuterExpressions(rightExpression);
+  if (left.kind === ts.SyntaxKind.ThisKeyword) return right.kind === ts.SyntaxKind.ThisKeyword;
   if (ts.isStringLiteralLike(left) && ts.isStringLiteralLike(right)) return left.text === right.text;
   if (ts.isIdentifier(left) && ts.isIdentifier(right)) {
     const symbol = checker.getSymbolAtLocation(left);
@@ -39,6 +41,19 @@ function sameValue(
     left.name.text === right.name.text &&
     sameValue(left.expression, right.expression, checker)
   );
+}
+
+// Follow named aliases only. Two separate function literals or bind calls create distinct callbacks.
+export function aliasTarget(expression: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  let current = expression && ts.skipOuterExpressions(expression);
+  const seen = new Set<Expression>();
+  while (current && ts.isIdentifier(current) && !seen.has(current)) {
+    seen.add(current);
+    const value = constInitializer(current, checker);
+    if (!value || !ts.isIdentifier(value)) break;
+    current = value;
+  }
+  return current;
 }
 
 export function releases(acquisition: Node, method: string, release: Expression, checker: CheckerAdapter): boolean {
@@ -57,7 +72,7 @@ export function releases(acquisition: Node, method: string, release: Expression,
       capture === listenerCapture(release.arguments[2]) &&
       sameValue(acquisition.expression.expression, release.expression.expression, checker) &&
       sameValue(acquisition.arguments[0], release.arguments[0], checker) &&
-      sameValue(acquisition.arguments[1], release.arguments[1], checker)
+      sameValue(aliasTarget(acquisition.arguments[1], checker), aliasTarget(release.arguments[1], checker), checker)
     );
   }
   const owner = acquisition.parent;

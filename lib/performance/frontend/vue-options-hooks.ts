@@ -3,7 +3,7 @@
 import { ts } from '../engine/compiler.js';
 import { constInitializer, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { propertyName } from '../schema/ts-helpers.js';
-import { calleeName, walkAll } from './frontend-helpers.js';
+import { calleeName, walkAll, walkSkippingFunctions } from './frontend-helpers.js';
 import type {
   CallExpression,
   Identifier,
@@ -102,14 +102,14 @@ const VUE_RELEASE_METHODS = new Set(['clearInterval', 'removeEventListener', 'cl
 function teardownMayRelease(
   teardown: Node | 'unknown',
   release: string,
-  matches?: (call: CallExpression) => boolean,
+  matches: (call: CallExpression) => boolean,
 ): boolean {
   if (teardown === 'unknown') return true;
   let mayRelease = false;
-  walkAll(teardown, (node: Node) => {
+  walkSkippingFunctions(teardown, (node: Node) => {
     if (!ts.isCallExpression(node)) return;
     const name = calleeName(node);
-    mayRelease ||= name === release ? matches?.(node) !== false : name === undefined || !VUE_RELEASE_METHODS.has(name);
+    mayRelease ||= name === release ? matches(node) : name === undefined || !VUE_RELEASE_METHODS.has(name);
   });
   return mayRelease;
 }
