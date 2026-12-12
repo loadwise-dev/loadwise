@@ -14,6 +14,7 @@ const {
   LOADWISE_CHECKERS,
   LOADWISE_PATH,
   LOADWISE_FAIL_ON,
+  LOADWISE_STRICT_COVERAGE,
   LOADWISE_UPLOAD_SARIF,
   LOADWISE_ANNOTATIONS,
   LOADWISE_CONFIG,
@@ -79,7 +80,11 @@ async function writeSummary(filename: string, entries: ReportEntries): Promise<v
   }
 }
 
-async function run(): Promise<number> {
+type Coverage = 'complete' | 'incomplete';
+
+async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
+  if (LOADWISE_STRICT_COVERAGE && !['true', 'false'].includes(LOADWISE_STRICT_COVERAGE))
+    throw new Error('strict-coverage must be true or false.');
   const args: string[] = [];
   const directory = path.resolve(LOADWISE_PATH || '.');
   if (LOADWISE_CHECKERS) args.push('--only', LOADWISE_CHECKERS);
@@ -105,8 +110,13 @@ async function run(): Promise<number> {
     return upload ? '' : actionText(entries);
   }
 
-  const sourceExitCode = await runCheck(args, undefined, actionFormats);
-  const exitCode = comparison.incomplete ? incompleteScanCode : sourceExitCode;
+  let coverage: Coverage = 'incomplete';
+  const sourceExitCode = await runCheck(args, undefined, actionFormats, (state) => {
+    if (!comparison.incomplete) coverage = state;
+  });
+  const strictFailure = LOADWISE_STRICT_COVERAGE === 'true' && coverage === 'incomplete';
+  const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : sourceExitCode;
+  if (strictFailure) console.error('Loadwise: strict-coverage requires a report from every applicable checker.');
   if (reportsForSummary && GITHUB_STEP_SUMMARY) await writeSummary(GITHUB_STEP_SUMMARY, reportsForSummary);
   if (reportsForUpload && exitCode !== incompleteScanCode) {
     const directory = await fs.promises.mkdtemp(
@@ -117,16 +127,21 @@ async function run(): Promise<number> {
     await fs.promises.writeFile(sarifFile, renderReports('sarif', reportsForUpload));
     await fs.promises.appendFile(requiredEnvironment(GITHUB_OUTPUT, 'GITHUB_OUTPUT'), `sarif-file=${sarifFile}\n`);
   }
-  return exitCode;
+  return { exitCode, coverage };
 }
 
 run()
   .catch((error: unknown) => {
     reportError(error);
-    return incompleteScanCode;
+    return { exitCode: incompleteScanCode, coverage: 'incomplete' };
   })
   // The composite action uploads SARIF before applying the checker exit code.
-  .then((exitCode) => fs.appendFileSync(requiredEnvironment(GITHUB_OUTPUT, 'GITHUB_OUTPUT'), `exit-code=${exitCode}\n`))
+  .then(({ exitCode, coverage }) =>
+    fs.appendFileSync(
+      requiredEnvironment(GITHUB_OUTPUT, 'GITHUB_OUTPUT'),
+      `exit-code=${exitCode}\ncoverage=${coverage}\n`,
+    ),
+  )
   .catch((error: unknown) => {
     reportError(error);
     process.exitCode = incompleteScanCode;

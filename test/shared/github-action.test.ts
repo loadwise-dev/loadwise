@@ -69,6 +69,7 @@ function fixture(context: TestContext) {
           LOADWISE_CHANGED_ONLY: 'false',
           LOADWISE_BASE_SHA: '',
           LOADWISE_FAIL_ON: '',
+          LOADWISE_STRICT_COVERAGE: 'false',
           LOADWISE_UPLOAD_SARIF: 'true',
           LOADWISE_ANNOTATIONS: 'true',
           ...overrides,
@@ -199,7 +200,7 @@ test('changed-only contract gating reports an incomplete comparison when the bas
   const unavailable = '1'.repeat(40);
   const summary = path.join(actionRun.directory, 'incomplete-summary');
   const incomplete = actionRun.run({ ...gates, GITHUB_STEP_SUMMARY: summary, LOADWISE_BASE_SHA: unavailable });
-  assert.deepEqual(incomplete.outputs, { 'exit-code': '2' });
+  assert.deepEqual(incomplete.outputs, { 'exit-code': '2', coverage: 'incomplete' });
   assert.match(incomplete.stderr, /cannot compare API contracts without a usable base commit/i);
   assert.deepEqual(incomplete.invocations, ['rel']);
   assert.match(fs.readFileSync(summary, 'utf8'), /\| reliability \| 0 \| 0 \| incomplete \|/);
@@ -237,6 +238,9 @@ test('the action installs locked dependencies for its own source in a fresh runn
 
 test('the composite exposes outputs and only post-processes a completed uncancelled scan', () => {
   const metadata = fs.readFileSync(action, 'utf8');
+  assert.ok(metadata.includes('value: ${{ steps.loadwise.outputs.coverage }}'));
+  assert.ok(metadata.includes('LOADWISE_STRICT_COVERAGE: ${{ inputs.strict-coverage }}'));
+  assert.match(metadata, /strict-coverage:\s+description: .*\s+default: 'false'/);
   assert.match(metadata, /outputs:\s+exit-code:[\s\S]*?value: \$\{\{ steps\.loadwise\.outputs\.exit-code \}\}/);
   assert.match(metadata, /sarif-file:[\s\S]*?value: \$\{\{ steps\.loadwise\.outputs\.sarif-file \}\}/);
   assert.match(
@@ -260,6 +264,7 @@ test('the composite exposes outputs and only post-processes a completed uncancel
 test('one report produces SARIF and annotations while preserving a findings exit code', (context) => {
   const { stdout, outputs, invocations } = fixture(context).run();
   assert.equal(outputs['exit-code'], '1');
+  assert.equal(outputs.coverage, 'complete');
   assert.deepEqual(invocations, ['perf']);
   assert.match(stdout, /^::warning file=example app\/slow\.ts,line=\d+,col=\d+,title=/m);
   const sarif: SarifReport = JSON.parse(fs.readFileSync(outputs['sarif-file'] ?? '', 'utf8'));
@@ -274,7 +279,7 @@ test('the action respects text-only output and the contract threshold', (context
     LOADWISE_ANNOTATIONS: 'false',
     LOADWISE_FAIL_ON: 'contract',
   });
-  assert.deepEqual(outputs, { 'exit-code': '0' });
+  assert.deepEqual(outputs, { 'exit-code': '0', coverage: 'complete' });
   assert.deepEqual(invocations, ['perf']);
   assert.match(stdout, /^== Performance ==/m);
   assert.doesNotMatch(stdout, /^::warning/m);
@@ -283,7 +288,14 @@ test('the action respects text-only output and the contract threshold', (context
 test('invalid options report exit code 2 and no SARIF to upload', (context) => {
   const { stderr, outputs, invocations } = fixture(context).run({ LOADWISE_CHECKERS: 'unknown' });
   assert.match(stderr, /Unknown --only name/);
-  assert.deepEqual(outputs, { 'exit-code': '2' });
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+  assert.deepEqual(invocations, []);
+});
+
+test('the Action rejects a mistyped strict coverage setting before scanning', (context) => {
+  const { stderr, outputs, invocations } = fixture(context).run({ LOADWISE_STRICT_COVERAGE: 'ture' });
+  assert.match(stderr, /strict-coverage must be true or false/);
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
   assert.deepEqual(invocations, []);
 });
 
@@ -294,7 +306,7 @@ test('invalid skip selectors stay on a single diagnostic line', (context) => {
   });
   assert.match(stderr, /Unknown --skip name "unknown\\nchecker name"/);
   assert.equal(stderr.trimEnd().split(/[\r\n\u0085\u2028\u2029]/).length, 1);
-  assert.deepEqual(outputs, { 'exit-code': '2' });
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
   assert.deepEqual(invocations, []);
 });
 
@@ -304,7 +316,7 @@ test('the Action logs invalid config errors as one escaped diagnostic', (context
   });
   assert.match(stderr, /^Loadwise: .*missing\\u000aconfig\\u2028\\u005bexample\]\.json/);
   assert.equal(stderr.trimEnd().split(/[\r\n\u0085\u2028\u2029]/).length, 1);
-  assert.deepEqual(outputs, { 'exit-code': '2' });
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
   assert.deepEqual(invocations, []);
 });
 
@@ -387,7 +399,7 @@ test('a checker failure preserves its exit code and withholds incomplete SARIF',
   const actionRun = fixture(context);
   fs.writeFileSync(path.join(actionRun.project, 'tsconfig.json'), '{');
   const { outputs } = actionRun.run({ LOADWISE_CHECKERS: 'perf,maint' });
-  assert.deepEqual(outputs, { 'exit-code': '2' });
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
 });
 
 test('a skipped checker exits successfully without scheduling an empty SARIF upload', (context) => {
@@ -395,7 +407,40 @@ test('a skipped checker exits successfully without scheduling an empty SARIF upl
   const directory = path.join(actionRun.project, 'docs');
   fs.mkdirSync(directory);
   const { outputs } = actionRun.run({ LOADWISE_PATH: directory });
-  assert.deepEqual(outputs, { 'exit-code': '0' });
+  assert.deepEqual(outputs, { 'exit-code': '0', coverage: 'incomplete' });
+  for (const upload of ['true', 'false']) {
+    const strict = actionRun.run({
+      LOADWISE_PATH: directory,
+      LOADWISE_STRICT_COVERAGE: 'true',
+      LOADWISE_ANNOTATIONS: 'false',
+      LOADWISE_UPLOAD_SARIF: upload,
+    });
+    assert.deepEqual(strict.outputs, { 'exit-code': '2', coverage: 'incomplete' });
+    assert.match(strict.stderr, /strict-coverage requires a report/);
+  }
+});
+
+test('strict coverage exempts inapplicable checks and preserves a findings threshold', (context) => {
+  const { outputs } = fixture(context).run({
+    LOADWISE_CHECKERS: 'perf,a11y',
+    LOADWISE_STRICT_COVERAGE: 'true',
+  });
+  assert.equal(outputs.coverage, 'complete');
+  assert.equal(outputs['exit-code'], '1');
+  assert.ok(outputs['sarif-file']);
+});
+
+test('strict coverage withholds partial SARIF when another checker has a usable report', (context) => {
+  const actionRun = fixture(context);
+  const directory = path.join(actionRun.directory, 'static');
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, 'page.html'), '<img src="x">');
+  const { outputs } = actionRun.run({
+    LOADWISE_PATH: directory,
+    LOADWISE_CHECKERS: 'perf,a11y',
+    LOADWISE_STRICT_COVERAGE: 'true',
+  });
+  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
 });
 
 test('package uploads have stable categories distinct from sibling packages across checkouts', (context) => {
@@ -421,6 +466,7 @@ test('a completed clean scan uploads its empty results', (context) => {
   fs.writeFileSync(path.join(actionRun.project, 'slow.ts'), 'export const version = 1;\n');
   const { outputs } = actionRun.run();
   assert.equal(outputs['exit-code'], '0');
+  assert.equal(outputs.coverage, 'complete');
   const sarif: SarifReport = JSON.parse(fs.readFileSync(outputs['sarif-file'] ?? '', 'utf8'));
   assert.deepEqual(
     sarif.runs.map(({ results }) => results),

@@ -22,6 +22,9 @@ inputs:
   fail-on:
     description: Passed to --fail-on (contract or all). Empty keeps each checker's own default.
     default: ''
+  strict-coverage:
+    description: Set to true to fail with exit code 2 if a selected checker did not return a report. Explicitly inapplicable checks are exempt.
+    default: 'false'
   upload-sarif:
     description: Set to true to upload the findings to GitHub code scanning. The job needs the security-events write permission.
     default: 'true'
@@ -57,6 +60,9 @@ outputs:
   exit-code:
     description: Loadwise check exit code, when the scan produces one.
     value: ${{ steps.loadwise.outputs.exit-code }}
+  coverage:
+    description: Complete or incomplete coverage across selected checkers, independent of the findings threshold.
+    value: ${{ steps.loadwise.outputs.coverage }}
   sarif-file:
     description: Local SARIF path when upload is enabled and the scan produces a usable report.
     value: ${{ steps.loadwise.outputs.sarif-file }}
@@ -107,6 +113,7 @@ runs:
         LOADWISE_CHANGED_ONLY: ${{ inputs.changed-only }}
         LOADWISE_BASE_SHA: ${{ inputs.base-sha }}
         LOADWISE_FAIL_ON: ${{ inputs.fail-on }}
+        LOADWISE_STRICT_COVERAGE: ${{ inputs.strict-coverage }}
         LOADWISE_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
         LOADWISE_ANNOTATIONS: ${{ inputs.annotations }}
         LOADWISE_CONFIG: ${{ inputs.config }}
