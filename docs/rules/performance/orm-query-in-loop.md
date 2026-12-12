@@ -15,13 +15,13 @@ related: [drizzle-query-in-loop, typeorm-transaction-in-loop, orm-count-material
 
 ### Libraries covered
 
-Each call is recognized from the package that declares the method, not from its name alone:
+The checker looks for evidence of the client or builder behind each call. When driver types are missing, it can still recognize some clients from their imports, type annotations or construction in source.
 
 - TypeORM `Repository` reads, `Repository` and `EntityManager` writes (`save`, `insert`, `update`, `delete`, `upsert`, `increment`), and raw `query` text on a repository, `EntityManager`, `DataSource` or `QueryRunner` that starts with `UPDATE` or `DELETE`.
 - Sequelize `Model` reads, plus `create`, `update`, `destroy`, `upsert`, `save`, `increment` and `decrement`. For reads and writes alike, an inline `where` that already holds an array of keys or `[Op.in]` is a batch.
 - Mongoose `Model` and `Query` reads, `Model` writes (`create`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, `deleteMany`, `findOneAndUpdate`, `findByIdAndUpdate`, `findOneAndDelete`, `findByIdAndDelete`, `findOneAndReplace`) and `Document.save()`. Query writes count only once awaited or executed. An inline `$in` filter on a `find`, `countDocuments` or `distinct` read, or on an `updateMany` or `deleteMany` write, is a batch. `create()` and `save()` findings are contextual, because they run save middleware that `insertMany()` and `bulkWrite()` skip.
 - MikroORM `EntityManager` and `EntityRepository` reads, plus `insert`, `nativeInsert`, `nativeUpdate`, `nativeDelete`, `upsert`, `flush`, `persistAndFlush` and `removeAndFlush`. An inline `nativeUpdate` or `nativeDelete` filter (on an `EntityManager` or a repository) with an array value is a batch.
-- Knex builders that are awaited or otherwise consumed, including `insert`, `update` and `del` chains on a typed connection.
+- Knex builders that are awaited or otherwise consumed, including `insert`, `update` and `del` chains on a typed connection. A read with `whereIn('id', chunk)` can already batch the keys in the current chunk. A loop over individual IDs that passes `whereIn('id', [id])` still makes a query per ID.
 - Kysely `execute()`, `executeTakeFirst()` and `executeTakeFirstOrThrow()` on select, insert, update and delete builders. `values(rows)` with an array and `where(column, 'in', ids)` are batches.
 - Objection `Model.query()` and `$query()` chains that are awaited, reported once per chain. `findByIds(ids)`, `whereIn(column, ids)` and `insert(rows)` with an array are batches.
 - mysql2 `query()` and `execute()` on a `Connection`, `Pool` or `PoolConnection` (promise or callback API) in a loop over a collection. `query()` statements with `IN (?)` or `VALUES ?`, session and schema commands, and a statement that is the loop item itself are skipped.

@@ -1,7 +1,7 @@
 ---
 id: reduce-copy-accumulator
 title: reduce-copy-accumulator
-description: "A reduce callback copies its growing accumulator on every step."
+description: "A reduce or reduceRight callback can repeatedly copy a growing accumulator."
 checker: performance
 group: "Source checks"
 impact: medium

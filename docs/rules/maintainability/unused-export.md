@@ -5,7 +5,7 @@ description: "An export that no scanned file imports."
 checker: maintainability
 group: "What gets checked"
 impact: low
-fixable: manual
+fixable: inline
 related: [unreferenced-file]
 ---
 
@@ -17,7 +17,9 @@ Review each unused export in a mock module separately. An intentional fixture an
 
 ## Review fixes
 
-Loadwise offers review edits for certain unused names in a private application when its usage inventory supports the change. The edit can remove a declaration's export modifier or one entry in a local export list while retaining the declaration and other exports. Findings with uncertain consumers, public package APIs or ambiguous declarations need manual review. Check external callers and runtime module lookups before applying an edit.
+Loadwise offers review edits for certain unused names in a private application when its usage inventory supports the change. The edit can remove a declaration's export modifier or one entry in a local export list while retaining the declaration and other exports. For a type re-export it can also remove the type-only import used solely by that export.
+
+Removing a runtime export requires selecting that edit explicitly. Check external callers, runtime module lookups and test mocks first. Findings with uncertain consumers, public package APIs or ambiguous declarations need manual review.
 
 ## Configuration
 

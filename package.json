@@ -1,6 +1,6 @@
 {
   "name": "loadwise",
-  "version": "0.10.4",
+  "version": "0.11.0",
   "type": "module",
   "main": "./dist/lib/shared/node-scan.js",
   "types": "./types/scan.d.ts",

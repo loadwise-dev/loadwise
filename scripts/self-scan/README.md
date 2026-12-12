@@ -2,7 +2,7 @@
 
 The self-scan config excludes tests, benchmarks, examples and installed packages. To audit the baseline, match the fingerprints with an unfiltered report from the same config, then check each export across production code, tests, scripts, benchmarks, integrations and documented package entry points.
 
-The audit matched 34 unused-export fingerprints covering 38 bindings. Each has a consumer or enforces a compile-time assertion, so all fingerprints remain in the baseline.
+The current `loadwise-baseline.json` records 34 unused-export fingerprints with a combined count of 39. One fingerprint covers both `csharpCandidate` and `grammarGapCandidate`, which are consumed by the polyglot rules outside the self-scan scope.
 
 The following exports have consumers in scopes the self-scan excludes. Paths in the second column are representative.
 
@@ -10,7 +10,7 @@ The following exports have consumers in scopes the self-scan excludes. Paths in 
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `applyChangesToText` in `lib/editor/apply-fix.ts`                            | `test/editor/apply-fix.test.ts`                                           |
 | `analyzeArchitecture`                                                        | `test/maintainability/architecture/architecture.test.ts`                  |
-| `applyChangesToText` in `lib/maintainability/cli/apply-fix.ts`               | `test/maintainability/cli/site-fix.test.ts`                               |
+| `applyAllChangesToText` in `lib/maintainability/cli/apply-fix.ts`            | `test/maintainability/cli/site-fix.test.ts`                               |
 | `parseChangedRanges`                                                         | `test/shared/changed-lines.test.ts`                                       |
 | `examples` in `lib/maintainability/examples.ts`                              | `test/maintainability/docs-sync.test.ts`                                  |
 | `relativeName` in `lib/maintainability/project.ts`                           | `test/maintainability/architecture/data-access.test.ts`                   |
@@ -28,7 +28,7 @@ The following exports have consumers in scopes the self-scan excludes. Paths in 
 | `createAnalyzer` in `lib/security/analyze.ts`                                | `test/security/helpers.ts`                                                |
 | `fixedRegexLiteral`                                                          | `test/security/round-f-f7.test.ts`                                        |
 | `reviewedReason` from `lib/security/files/review-directive.ts`               | `test/security/files-scope.test.ts`                                       |
-| `csharpCandidate`                                                            | `polyglot/maintainability/rules.ts` registers it in the generated rules   |
+| `csharpCandidate`, `grammarGapCandidate`                                     | `polyglot/maintainability/rules.ts` registers them in the generated rules |
 | `stats` in `lib/shared/analysis/scan-cache.ts`                               | `test/shared/analysis/scan-cache.test.ts`                                 |
 | `ruleOptionSchemas`                                                          | `test/shared/config.test.ts`, `test/shared/docs-sync.test.ts`             |
 | `parseConfigFile`                                                            | `test/shared/config-jsonc.test.ts`, `test/shared/fuzz-properties.test.ts` |
@@ -40,4 +40,4 @@ The following exports have consumers in scopes the self-scan excludes. Paths in 
 
 `TypeScriptCheckerMatches` and `TypeScriptProgramMatches` in `lib/shared/types.ts` are compile-time assertions that keep the bundled TypeScript interfaces compatible with the shared adapters.
 
-The project-discovery routine keeps config traversal, reference deduplication and diagnostic handling in one scope. The editor example module is primarily a table with one entry per rule. Keeping each together makes the control flow and example coverage easier to review.
+The other baseline entries cover the control flow in `lib/performance/projects.ts`, the size of `lib/editor/language-server.ts` and `lib/editor/standalone-performance-examples.ts`, and the package entry point in `lib/shared/node-scan.ts`. The package manifest points to its compiled output, `dist/lib/shared/node-scan.js`. The project-discovery routine keeps config traversal, reference deduplication and diagnostic handling in one scope. The editor example module is primarily a table with one entry per rule.

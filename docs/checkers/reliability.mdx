@@ -15,7 +15,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`angular-signal-mutated-in-place`](/rules/reliability/angular-signal-mutated-in-place) (high): The value of an Angular signal is mutated in place, so the signal sees the same reference and notifies no reader.
 - [`assignment-in-condition`](/rules/reliability/assignment-in-condition) (high): A condition assigns with = where a comparison was probably meant.
 - [`async-array-predicate`](/rules/reliability/async-array-predicate) (high): A native synchronous array predicate definitely returns a promise.
-- [`async-callback-unhandled-rejection`](/rules/reliability/async-callback-unhandled-rejection) (high): An async callback given to an event emitter, timer or scheduler has no error handling, so a rejection is unhandled.
+- [`async-callback-unhandled-rejection`](/rules/reliability/async-callback-unhandled-rejection) (high): An async callback given to an event emitter, timer or scheduler may leave a rejection unhandled.
 - [`async-promise-executor`](/rules/reliability/async-promise-executor) (high): The built-in Promise constructor is given an async executor.
 - [`async-route-unhandled-rejection`](/rules/reliability/async-route-unhandled-rejection) (high): An Express 4 async route handler has no error handling, so a rejection never reaches the error middleware.
 - [`browser-not-closed`](/rules/reliability/browser-not-closed) (high): A Playwright or Puppeteer browser is not closed in a finally block, so an error leaves the process running.
@@ -35,7 +35,7 @@ Some rules moved here from the performance and maintainability checkers and kept
 - [`expo-env-missing-prefix`](/rules/reliability/expo-env-missing-prefix) (high): Expo app code reads an env variable Expo does not inline, such as a custom EXPO\_ variable or a destructured EXPO_PUBLIC\_ variable.
 - [`file-handle-not-closed`](/rules/reliability/file-handle-not-closed) (high): A FileHandle from fs/promises open() is not closed on every path, leaking a file descriptor.
 - [`find-then-create-race`](/rules/reliability/find-then-create-race) (high): A lookup by key is followed by an insert with that key, with no unique constraint to stop duplicates.
-- [`floating-promise`](/rules/reliability/floating-promise) (high): A promise-returning call is neither awaited, returned nor handled, so its failure goes unseen.
+- [`floating-promise`](/rules/reliability/floating-promise) (high): A caller may ignore an asynchronous failure or continue before the work finishes.
 - [`go-defer-before-error-check`](/rules/reliability/go-defer-before-error-check) (high): A Go defer closes a resource before its error is checked, so a failed open dereferences nil.
 - [`go-error-discarded`](/rules/reliability/go-error-discarded) (high): A Go error result is assigned to the blank identifier and never checked.
 - [`go-http-call-without-deadline`](/rules/reliability/go-http-call-without-deadline) (low): A Go HTTP handler calls net/http without a local request timeout or deadline.

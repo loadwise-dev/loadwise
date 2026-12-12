@@ -66,7 +66,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'a11y-button-missing-type':
     'A button associated with a form has a click handler but no explicit type, so clicking it can also submit the form.',
   'a11y-clickable-non-interactive':
-    'A click handler sits on a non-interactive element without a role and keyboard support, so keyboard users cannot activate it.',
+    'A clickable element may lack keyboard focus or activation, even with a button role.',
   'a11y-competing-autofocus': 'More than one visible control requests autofocus in the same static document scope.',
   'a11y-data-table-missing-headers': 'A named rectangular data table has no header cells.',
   'a11y-heading-level-skipped': 'A heading jumps more than one level down, which leaves a gap in the page outline.',

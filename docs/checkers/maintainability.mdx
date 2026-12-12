@@ -43,6 +43,8 @@ description: "loadwise maint: design advisories and the architecture rules a tea
 
 {/* loadwise:rules:end */}
 
+With `--staged` or `--changed-since`, the source scan skips duplicate implementations, unreferenced files, unused exports and any unused-dependency checks that need the whole project. Cycles that pass through unchanged files can also go undetected. Check `skippedRules` and `partialRules` in the JSON report, or run `npx loadwise maint .` for a full scan.
+
 JS and TS use the TypeScript parser; the optional ast-grep executable supplies parsers for Python, Go, Java, C#, Rust, PHP, Ruby, Kotlin, C and C++ (a `.h` file uses the C grammar). Direct import extraction is provided for JS/TS: it resolves project-local modules and TypeScript paths and ignores type-only imports. Discovery uses tracked and nonignored untracked Git files where available and a directory walk elsewhere, skipping dependency directories and minified files; `build`, `dist`, `coverage`, `target` and `vendor` are skipped only at the scanned root or beside a project manifest such as `package.json`.
 
 ## Project rules

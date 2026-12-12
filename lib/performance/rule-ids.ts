@@ -535,7 +535,7 @@ const descriptionByRule = {
   'redis-keys-command': 'A Redis KEYS call blocks the server while it scans the keyspace.',
   'redis-keys-scan': 'A trace shows a Redis KEYS command scanning the keyspace.',
   'redis-repeated-read': 'A trace shows repeated sibling Redis GET or HGET calls.',
-  'reduce-copy-accumulator': 'A reduce callback copies its growing accumulator on every step.',
+  'reduce-copy-accumulator': 'A reduce or reduceRight callback can repeatedly copy a growing accumulator.',
   'repeated-db-span': 'A trace shows many similar sibling database calls under one parent.',
   'repeated-workbook-decode': 'A workflow decodes the same input with ExcelJS more than once.',
   'ruby-active-record-query-in-loop': 'A Ruby loop performs one Active Record lookup per item.',
@@ -576,7 +576,7 @@ const descriptionByRule = {
   'vue-v-for-missing-key': 'A list rendered with h() or v-for has no key, so Vue cannot reliably reuse matching nodes.',
   'vue-v-if-with-v-for':
     'A v-if on the same element as v-for filters by the loop variable, re-checking every item each render instead of using a computed list.',
-  'vue-watch-missing-cleanup': 'onMounted registers a global listener, timer or observer with no unmount cleanup.',
+  'vue-watch-missing-cleanup': 'A Vue mount hook starts a resource without an apparent matching cleanup.',
   'whole-payload-in-memory': 'An operation loads an entire file, stream, or response into memory.',
 };
 

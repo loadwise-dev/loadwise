@@ -10,4 +10,4 @@ npx loadwise editor setup --editor stdio
 2. Under **Preferences → Language Servers → Add**, associate the launch configuration with the text content types you want to check, such as TypeScript or JavaScript. Apply the changes.
 3. Open a matching file with **Open With → Generic Editor**. LSP4E starts Loadwise for that association. Check **Problems** for findings.
 
-Eclipse stores the associations in its workspace. See the [LSP4E setup guide](https://github.com/eclipse-lsp4e/lsp4e/blob/master/documentation/using-language-server-via-configuration-no-code.md) for content types, launch configurations and diagnostics.
+Eclipse stores the associations in its workspace. After upgrading Loadwise, rerun setup and update the launch configuration if the executable or script path has changed. See the [LSP4E setup guide](https://github.com/eclipse-lsp4e/lsp4e/blob/master/documentation/using-language-server-via-configuration-no-code.md) for content types, launch configurations and diagnostics.

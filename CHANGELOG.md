@@ -6,6 +6,88 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-12
+
+### Added
+
+- The GitHub Action reports `coverage` as `complete` or `incomplete`. Set `strict-coverage: true` to exit with code 2 and withhold SARIF when a selected checker returns no report. A checker marked `not-applicable` counts as covered.
+- The corpus benchmark can replay saved reports, check accuracy per checker and sample findings. A monthly GitHub Actions run saves candidate reports separately from reviewed scores.
+- Corpus preparation fetches up to three pinned repositories at once. The monthly workflow runs the scans sequentially.
+- Use `loadwise check --confidence` or `scan({ confidence: true })` for JSON findings with `confidence`, `confidenceReason` and a suggested `verify` step. Include contextual findings with `--include-contextual` or `includeContextual: true`. Confidence describes the evidence for a finding and leaves CI thresholds unchanged.
+- The npm package includes versioned JSON Schemas for individual checker reports, `loadwise check`, `loadwise fix` and Node API scans. The Node types also describe common finding and coverage fields.
+- Combined JSON reports use `_coverage` to distinguish an incomplete checker run from an accessibility check with no applicable frontend sources. Node `scan()` reports incomplete results even if another checker returned findings. Standalone reliability reports also include coverage.
+
+### Changed
+
+- CI reuses the build when packaging editor extensions and checks incremental scans and engine parity on relevant changes. The six-package ORM fixture verifies expected findings against the built CLI and can compare the JavaScript and native engines.
+- CI skips dependency install scripts in the main checks and release workflow. Scorecard grants write permissions only to the jobs that need them.
+- CI shares one build across test jobs, runs a smaller set of checks for documentation changes and measures statement coverage nightly. Release jobs reuse the test results from the tagged commit on `main`.
+- Each new commit on a ready pull request from the same repository starts an automatic review rotation. CodeRabbit, Sourcery and Revix are asked one at a time until a review completes or the rotation runs out of attempts. Follow-up pushes need no label. Dependabot and Mintlify pull requests use Sourcery and Revix.
+- `npm run bench:corpus -- --rules <ids>` scores only the named rules, scanning just the repositories with labels for them and only their checkers.
+- `npm run bench:corpus -- --heavy-concurrency <n>` runs the four largest corpus repositories `n` at a time alongside the others, slowest first, instead of one at a time after them. The default is unchanged.
+- `--write-scores` records completed scan times from full-corpus runs. Later runs with the same scheduling print `SLOWER` when a comparable scan takes well over its recorded time.
+- `npm run bench:scorecard` accepts scores written with `--allow-partial`. Labels for units the run left out no longer count as stale, and `--write-scores --from <dir>` keeps the recorded scan times.
+- Track JSDoc type imports and count wrapped class functions in maintainability checks.
+- The editor refreshes diagnostics for the affected workspace and respects checker settings when sharing template scans. Saving markup and infrastructure files triggers a refresh, including HTML templates with `.jinja`, `.jinja2` or `.j2` suffixes.
+- Resolve component source paths with the native filesystem API when available, while preserving bounded reads and a portable fallback.
+- The contribution guide asks contributors to sign off commits under the Developer Certificate of Origin with `git commit -s` and asks maintainers to sign release tags with `git tag -s`.
+- `loadwise agent prompt` generates a `--dry-run` preview for a selected finding ID using the same checkers and Git reference as the scan. The quick start distinguishes read-only checks from edits and explains which fixes need individual approval.
+- Find JavaScript files left out by TypeScript in one directory walk, preserving inherited exclusions and same-stem files.
+- Source scans in `loadwise perf`, `loadwise rel` and `loadwise a11y` use the TypeScript 6 JavaScript engine by default and with `--engine auto`, matching `loadwise check` and `loadwise sec`. Select the TypeScript 7 native engine with `--engine native` or `--native`.
+
+### Fixed
+
+- Report exposed form controls without a label in complete static pages and require a checked state on ARIA radio controls.
+- Recognize active keyboard handlers on clickable elements and treat canvas as a tab stop only when it has an explicit nonnegative tabindex.
+- Resolve image and iframe name references with static document evidence, and recognize frames rendered by trusted HTML components that do not receive an accessible name.
+- Account for guarded async callback reads and timeout fallback executors while preserving warnings for operations that can still throw.
+- Reliability rule `async-promise-executor` distinguishes discarded rejections that can leave callers pending from contextual cases. It recognizes returned thenables, catches that forward failures and then do more work, and timers that can still settle callers. Awaiting a plain `node:timers/promises` delay is contextual when the delay is numeric, the result is primitive or omitted, and the options cannot abort it.
+- The reviewed `async-callback-unhandled-rejection` fix no longer inserts a bare `logger.error` call based on a class field, object property or unrelated local variable.
+- Detect database checkouts whose release can be skipped by a branch, return, throw, or rejected await before cleanup in a finally block.
+- Recognize runtime imports in first-iteration loops and exclude imports and re-exports erased by TypeScript when checking data access boundaries.
+- Wait for `editor-package` to release its macOS runners before starting `macos` test shards in `check.yml`, and ensure `docs-only` PRs skip the Windows/Node 22 compatibility matrix even when they touch `.github/` template files.
+- Identify growing copies across reducer branches and `reduceRight`, including typed child arrays in UI code. Keep bounded copies and configuration-backed membership checks contextual.
+- Check that Vue unmount handlers clean up each resource acquired on mount.
+- Show documented JavaScript and TypeScript exercise variants as context when a duplicate group has at most one maintained copy.
+- Keep complexity guidance contextual when a verified React memo only declares and localizes a static permission-gated route table.
+- Keep complexity and nesting guidance for licensed vendored source available with contextual findings, while continuing to report the same patterns by default in maintained code.
+- Retain per-item query guidance in known versioned migration source while recognizing operator tooling context.
+- Corpus scoring can use completed maintainability and reliability results when the report identifies every skipped parser input. Partial runs count only covered files and rules, including when saved reports are replayed from custom corpus paths. Score refreshes with file skips require `--allow-partial`.
+- Security rule `express-cookie-auth-missing-csrf` no longer treats every project middleware mounted before a router as a possible CSRF check. A logger factory, an access guard or a page handler that never reads request headers, body, query or cookies keeps the finding at the default level.
+- `loadwise check` avoids repeated file scans for VM and upload checks and unnecessary searches for reducer callers in sibling projects. It also reuses workspace discovery, configuration parsing and module resolution within a scan, and refreshes frontend detection between scans.
+- Recognize Fastify request hooks on freshly constructed servers that call withTypeProvider().
+- Follow literal flags through re-exports when checking floating promises. Keep warnings for independent failures and rejected recovery paths.
+- Follow immutable named callbacks through wrappers that forward the same Express request when checking for cookie-based credential use.
+- Reliability rule `throw-non-error` now asks for review when a guarded error has an unresolved type and the thrown object explicitly copies its stack. It no longer claims the stack is missing in this case.
+- Keep clickable wrappers actionable when the matching child control is hidden or unavailable. Recognize passive JSX handlers and duplicate state resets.
+- Keep Mongoose document conversion findings manual because switching to `.lean()` can bypass field redactions and other schema or plugin transformations.
+- Recognize Nest ValidationPipe namespace imports when checking whether DTO validation strips or rejects undeclared fields.
+- Recheck ignored dependencies before reusing cached reports. Propagate unreadable shared reports and count child output limits in UTF-8 bytes.
+- Retry grammar gaps on affected files and distinguish a missing optional polyglot scanner from successful coverage.
+- Preserve successful checker reports, surface failed children and support custom corpus checkout roots during report replay.
+- Describe operations a service loop can reach without treating mutually exclusive branches as a round-trip count. Keep the cache-only overlap edit available when its operations are fully known.
+- Distinguish Knex batches from per-row reads and check effective pagination offsets in Prisma and SQL.
+- Recognize per-row MongoDB lookups in legacy cursor callbacks when direct constructor forwarding proves both operations use the same connection.
+- `service-query-in-loop` reports per-item Medusa list calls when model registration, constructor injection and a transaction decorator link the call to the database. An internal service type annotation alone gives contextual advice.
+- `service-query-in-loop` follows Payload document lookups through local wrappers when both draft and regular branches read from the database. A preloaded document or an early cache return keeps the guidance contextual.
+- Keep JSON serialization warnings for repeated values while recognizing distinct per-item output objects.
+- Keep per-item query findings firm when the catch leaves the loop or function, and retain contextual guidance when it continues with the next item.
+- Distinguish shared semaphore limits from one-promise-per-item allocation when a catch logs and rethrows the original error.
+- Recognize terminal Node CLI error logging when a sibling JavaScript file writes to process.env. Continue reporting logs that lose the error stack when a handler continues.
+- Report non-batchable Prisma writes performed once per item of a validated tRPC array input.
+- Refresh CLI-only console caller reachability when the same process scans after a production importer is added.
+- Scoped fixes check for changed inputs and reject edits outside the selected lines. If a write fails partway through, the fix history preserves recovery information. Edits marked `requiresExplicitSelection` still need `--id` or individual interactive approval, even with `--all`.
+- Scans avoid repeated work on long identifiers, template expressions, SQL tokens and configuration lines. Vue and Svelte loop checks distinguish the collection from local bindings. Adjacent template expressions are read separately even when the final expression is unfinished.
+- Prisma fixes preserve index arguments and ignore commented attributes. The SQL parser keeps scanning after an unmatched SQLite opening bracket.
+- The pnpm lockfile reader keeps sibling packages and importers after an empty YAML key. Netlify redirect checks ignore quotes inside trailing comments.
+- Maintainability fixes preserve omitted array elements when joining multiline conditions and skip rewrites that could change comments or multiline literals. Production Python files in folders such as `test_services` still receive debugger checks.
+- Treat setup in a dedicated end-to-end test directory as test code when checking double type assertions.
+- Performance rule `service-query-in-loop` now recognizes `db.collection('name')` constants backed by a MongoDB driver connection. It counts cursor reads when they run and keeps in-memory collections quiet.
+- The review workflow validates repository names and API paths, strips line breaks from log messages and limits permissions by job. It recognizes a completed review for the current commit even if Sourcery submitted it while the job was waiting for a runner.
+- Workspace discovery reads package globs one line at a time to avoid repeated scans of long lines. Scan cache fingerprints now use SHA-256.
+- Performance rule `react-component-defined-in-component` keeps nested components in statically rendered React email templates as contextual findings when their only observed use leads to `renderToStaticMarkup`.
+- Trace sensitive URL query values through authentic Express, Next.js and Koa request bindings.
+
 ## [0.10.4] - 2026-12-10
 
 ### Added
@@ -1242,7 +1324,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.10.4...main
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.11.0...main
+[0.11.0]: https://github.com/loadwise-dev/loadwise/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/loadwise-dev/loadwise/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/loadwise-dev/loadwise/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/loadwise-dev/loadwise/compare/v0.10.1...v0.10.2

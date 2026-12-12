@@ -17,7 +17,20 @@ npx loadwise perf loadwise-demo/slow.ts
 npx loadwise perf loadwise-demo/indexed.ts
 ```
 
-The first scan includes `array-repeated-membership`, which identifies an array search that repeats for every order. The control uses a `Set` for membership and a `Map` for customer lookups.
+The first scan reports three findings. `array-repeated-membership` flags the repeated search through allowed IDs, `array-repeated-find` flags the repeated customer lookup and `reduce-copy-accumulator` flags copying the growing list of names. The control uses a `Set` for membership, a `Map` for customer lookups and appends each visible name to one output array.
+
+## Recorded traces and query plans
+
+These commands read local JSON files. They need no database connection.
+
+```sh
+npx loadwise perf traces loadwise-demo/repeated-db.otlp.json
+npx loadwise perf traces loadwise-demo/repeated-db.otlp.json --threshold 6
+npx loadwise perf plan loadwise-demo/postgres-plan.json
+npx loadwise perf plan loadwise-demo/mongo-plan.json
+```
+
+The trace has five similar MongoDB calls. The default threshold reports `repeated-db-span`. Raising it to six leaves the same trace clean. The saved plans report `pg-sequential-scan` and `mongo-collection-scan`, respectively.
 
 ## Reliability, maintainability, security, and accessibility
 

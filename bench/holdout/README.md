@@ -28,7 +28,7 @@ npm run bench:holdout -- --fetch --ci
 
 Run `npm run bench:holdout` to replay using the local cache. The runner only makes network requests with `--fetch`, validates cached bytes on every run and exits 2 when evidence is missing, invalid or unscannable.
 
-Ordinary mode reports all outcomes. `--ci` exits 1 for new mismatches. The manifest allows only the exact documented existing diagnostic counts at their pinned locations, and a repaired location passes immediately. `--strict` also exits 1 for those known accuracy gaps. An unavailable engine or partial scan exits 2 and records incomplete coverage for the checker and engine. Add `--json` to obtain the observed outcomes and finding IDs.
+The runner counts primary findings at each pinned file, line and rule. Contextual findings do not count toward the expected total. Ordinary mode reports all outcomes. `--ci` exits 1 for new mismatches. If a check specifies a `baseline` count, `--ci` tolerates that exact count at the pinned location and `--strict` rejects it. A repaired location passes immediately. The current manifest has no such allowances, so both modes enforce the same expected counts. An unavailable engine or partial scan exits 2 and records incomplete coverage for the checker and engine. Add `--json` to obtain the observed outcomes and finding IDs.
 
 When a location informs a rule change, mark its check with `"purpose": "regression"`, remove any repaired baseline allowance and add a small regression test to the ordinary suite. Mark examples used during development with `"purpose": "tuning"`. The JSON `holdout` counts include only independent checks, with one observation per selected engine. The Node.js socket location and the two Sequelize hook registrations now serve as regressions.
 
