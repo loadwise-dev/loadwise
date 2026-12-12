@@ -55,4 +55,4 @@ body:
     id: expected-edit
     attributes:
       label: Proposed edit, if requesting a fix
-      description: Show the expected code after the edit and explain when a developer should review it.
+      description: Show the expected code and its assumptions. Explain whether bulk application is safe or each edit needs individual approval.

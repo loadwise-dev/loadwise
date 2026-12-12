@@ -282,7 +282,11 @@ async function renderReadme(readmePath: string, readme: string, pages: readonly 
   if (uncovered.length > 0) {
     throw new Error(`No README marker block covers the checker and group of: ${uncovered.join(', ')}`);
   }
-  const withIndex = readme.replaceAll(MARKER_PATTERN, (_block, checker: string, groupKey: string) =>
+  const withSummary = readme.replace(
+    /<summary><strong>Explore \d+ rules across \d+ checkers<\/strong><\/summary>/,
+    `<summary><strong>Explore ${pages.length} rules across ${CHECKERS.length} checkers</strong></summary>`,
+  );
+  const withIndex = withSummary.replaceAll(MARKER_PATTERN, (_block, checker: string, groupKey: string) =>
     indexBlock(checker, groupKey, pages),
   );
   const options = (await prettier.resolveConfig(readmePath)) ?? {};

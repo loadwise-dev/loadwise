@@ -15,6 +15,7 @@ import {
   renderRuleExamples,
   writeRuleExample,
 } from '../../scripts/rule-docs.js';
+import { runNpm } from '../../scripts/pack-smoke.js';
 import { repositoryUrl, ruleDocUrl } from '../../lib/shared/reporting/rule-docs.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { ruleOptionSchemas } from '../../lib/shared/config.js';
@@ -61,6 +62,52 @@ test('editor setup selectors appear in the guide’s Setup name column', () => {
   }
   const missing = selectors.filter((selector) => !documented.has(selector));
   assert.deepEqual(missing, [], `Setup name column is missing: ${missing.join(', ')}`);
+});
+
+test('the quick start stays read-only and the fix modes agree with the command guide', () => {
+  const commands = fs.readFileSync(path.join(root, 'docs/commands.mdx'), 'utf8');
+  const firstBlock = readme.split('## Quick start')[1].split('```sh')[1].split('```')[0];
+  const examples = firstBlock
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.split('#')[0].trim());
+  assert.deepEqual(examples, [
+    'npx loadwise check',
+    'npx loadwise explain service-query-in-loop',
+    'npx loadwise explain --list --checker perf',
+    'npx loadwise fix',
+  ]);
+  const fixModes = (source: string) =>
+    source
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('| `loadwise fix'))
+      .map((line) => line.split('|').map((cell) => cell.trim()));
+  const modes = fixModes(readme);
+  assert.equal(modes.length, 6);
+  assert.deepEqual(modes, fixModes(commands));
+  assert.ok(modes.some((row) => row[1] === '`loadwise fix --all`' && row[2].includes('requiresExplicitSelection')));
+});
+
+test('the editor settings table includes every desktop preference and its default', () => {
+  const guide = fs.readFileSync(path.join(root, 'docs/editor.mdx'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'editor/package.json'), 'utf8'));
+  const preferences: Record<string, { default: string | boolean }> = manifest.contributes.configuration.properties;
+  for (const [name, preference] of Object.entries(preferences)) {
+    const key = name.slice('loadwise.'.length);
+    const row = guide.split(/\r?\n/).find((line) => line.startsWith('| `' + key + '`'));
+    assert.ok(row, name);
+    assert.equal(row.split('|')[2].trim(), '`' + JSON.stringify(preference.default) + '`', name);
+  }
+});
+
+test('the package minimum Node.js version matches the workflow smoke test and contributor notes', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const minimum = manifest.engines.node.replace(/^>=/, '');
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/check.yml'), 'utf8');
+  const smokeTest = workflow.split('  node-minimum:')[1].split(/\n  [\w-]+:/)[0];
+  assert.equal(smokeTest.match(/node-version:\s*(\S+)/)?.[1], minimum);
+  assert.ok(readme.includes('Node.js ' + minimum));
+  assert.ok(fs.readFileSync(path.join(root, '.github/dependabot.yml'), 'utf8').includes(manifest.engines.node));
 });
 
 test('the README names no retired command or package', () => {
@@ -178,11 +225,15 @@ test('every rule documentation link points at an existing page', () => {
 });
 
 test('the compact README catalog links every legacy rule anchor to its absolute URL', () => {
+  const catalog = readme.split('## Full Rule & Checker Reference')[1].split('</details>')[0];
+  assert.ok(catalog.includes('<details>'));
+  assert.ok(catalog.includes(`Explore ${ruleIds.length} rules across ${CHECKERS.length} checkers`));
+  assert.ok(catalog.includes('loadwise explain --list'));
   const missingLinks = ruleIds.filter((ruleId) => {
     const page = pageById.get(ruleId);
     return (
       !page ||
-      !readme.includes(`<a id="${ruleId}"></a>[\`${ruleId}\`](${repositoryUrl}/blob/main/docs/${page.route}.md)`)
+      !catalog.includes(`<a id="${ruleId}"></a>[\`${ruleId}\`](${repositoryUrl}/blob/main/docs/${page.route}.md)`)
     );
   });
   assert.deepEqual(missingLinks, []);
@@ -295,11 +346,7 @@ test('the README demo shows each step image from the repository through a public
 });
 
 test('npm pack ships examples/*.ts and no implementation .ts or .cts source files', () => {
-  const pack = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
-    cwd: root,
-    encoding: 'utf8',
-    shell: process.platform === 'win32',
-  });
+  const pack = runNpm(['pack', '--dry-run', '--json', '--ignore-scripts'], root);
   assert.equal(pack.status, 0, pack.stderr || 'npm pack --dry-run --json failed');
   const parsed: { files?: { path: string }[] }[] = JSON.parse(pack.stdout);
   const packedPaths = (parsed[0]?.files ?? []).map((entry) => entry.path);

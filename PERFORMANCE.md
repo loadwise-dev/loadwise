@@ -2,6 +2,16 @@
 
 These measurements use the actual CLI on Windows x64. Each section records the Loadwise version it measured and the Node version where known. Older sections were not re-run for later releases. Use the commands below to measure on your own code and hardware.
 
+## Profiling checker processes and reliability checks
+
+Run `npm run build` and then `npm run bench:profile -- --files 12`. The benchmark generates 12 TypeScript services and one JSX component in a temporary directory. It runs all five checkers, appends a comment to one service and scans again in a fresh CLI process. The first run starts with an empty scan cache. The OS file cache can be warm. Both runs must cover every generated source, skip no files and produce the same sorted diagnostic signature, including duplicate counts, rule IDs, paths, lines and columns. The benchmark removes its fixture and raw profiles on exit.
+
+Use `npm --silent run bench:profile -- --files 12` for JSON suitable for redirection. Record the commit, Node and compiler versions, worker settings and machine limits. Repeat at each input size on the same runner. Check that signatures match across revisions before comparing medians or investigating a traversal.
+
+- Each Node process reports its lifetime peak resident memory in MiB, including worker threads. `sampledTreeMiB` sums the last RSS reading for each process in the same 25 ms window and reports the largest observed sum. Synchronous analysis can delay samples, shared pages can be counted more than once and non-Node tools are outside this measurement. Use a runner or container memory monitor for hard limits.
+- V8 samples CPU stacks every 250 microseconds and heap allocations at a 16 KiB interval. The report attributes samples to the outermost `check*` function under `lib/reliability`, including its callees. One function can implement several rules. `cpuUs` estimates sampled time. `retainedBytes` estimates sampled allocations still present at profile capture. Short calls can receive no samples. Profiling adds overhead, so use the ordinary timing benchmarks for throughput.
+- `LOADWISE_MAINT_WORKERS` sets a positive upper bound for maintainability workers. The default parallel path starts at 600 JavaScript or TypeScript sources and uses up to eight workers, subject to available CPUs. The small fixture exercises the sequential path. `NODE_OPTIONS=--max-old-space-size=4096` limits V8 old space per process. Total resident memory can exceed that setting.
+
 ## Multi-file fix verification
 
 Build the checkout with `npm run build`, then run `node bench/fix-verification.mjs`. To compare revisions, build a second checkout with the same dependency versions and pass `--baseline <second-checkout>/dist/lib/shared/fix.js`. Each scenario runs in a fresh process against 32 background modules. The clean and formatted batches edit eight files. The third scenario introduces a diagnostic in an earlier staged file and requires the verifier to isolate the responsible fix.

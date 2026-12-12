@@ -19,6 +19,8 @@ test('loadwise agent prompt builds default and PR-scoped prompts with high-signa
   assert.ok(base.includes('if you do not have shell access'));
   assert.ok(base.includes('For check-only requests, report recommended fixes vs. false positives'));
   assert.ok(!base.includes('report-fp'));
+  assert.ok(base.includes('npx loadwise fix --only perf,rel --id FINDING_ID --dry-run'));
+  assert.ok(base.includes('requiresExplicitSelection'));
 
   const prRun = spawnSync(
     process.execPath,
@@ -32,6 +34,15 @@ test('loadwise agent prompt builds default and PR-scoped prompts with high-signa
     ),
   );
   assert.ok(prRun.stdout.includes('npx loadwise report-fp --rule'));
+  assert.ok(
+    prRun.stdout.includes('npx loadwise fix --only perf,rel,sec --changed-since origin/main --id FINDING_ID --dry-run'),
+  );
+  assert.doesNotMatch(prRun.stdout, /--fix --only/);
+  const reflog = spawnSync(process.execPath, [binEntry, 'agent', 'prompt', '--changed-since', 'HEAD@{1}'], {
+    encoding: 'utf8',
+  });
+  assert.equal(reflog.status, 0);
+  assert.equal(reflog.stdout.split("--changed-since 'HEAD@{1}'").length - 1, 2);
 });
 
 test('sanitizeFpText strips Windows/POSIX paths, tokens, credentialed URLs, and emails', () => {
@@ -138,7 +149,7 @@ test('CLI smoke: loadwise agent prompt and loadwise report-fp run without networ
     encoding: 'utf8',
   });
   assert.equal(hotfixRef.status, 0);
-  assert.ok(hotfixRef.stdout.includes('--changed-since release/v1+hotfix'));
+  assert.equal(hotfixRef.stdout.split("--changed-since 'release/v1+hotfix'").length - 1, 2);
 
   const badRef = spawnSync(process.execPath, [binEntry, 'agent', 'prompt', '--changed-since', 'main && id'], {
     encoding: 'utf8',

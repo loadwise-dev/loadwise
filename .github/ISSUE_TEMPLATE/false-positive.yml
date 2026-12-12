@@ -13,7 +13,7 @@ body:
     id: command
     attributes:
       label: Command
-      description: The exact Loadwise command you ran, for example `npx loadwise check --only perf,rel --changed-since main`.
+      description: Include checker, config, workspace and Git filters. For example, `npx loadwise check --only perf,rel --changed-since main`. Redact private paths and secrets.
     validations:
       required: true
   - type: textarea
@@ -27,7 +27,7 @@ body:
     id: code
     attributes:
       label: Code that was reported
-      description: The smallest snippet that still reproduces the finding. Remove anything private.
+      description: Show a minimal reproduction. Include the suggested edit and review label if relevant. Remove anything private.
       render: ts
     validations:
       required: true

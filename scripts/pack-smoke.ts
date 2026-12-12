@@ -216,21 +216,28 @@ function packTarball(destination: string): string {
   const pack = runNpm(['pack', '--json', '--ignore-scripts', '--pack-destination', destination], packageRoot);
   if (pack.status !== 0) throw new Error(`npm pack failed: ${describe(pack)}`);
   const report = parseJson(pack.stdout, 'npm pack --json');
-  const filename = Array.isArray(report) && isRecord(report[0]) ? report[0].filename : undefined;
+  if (!Array.isArray(report) || !isRecord(report[0])) throw new Error('npm pack returned no package');
+  const filename = report[0].filename;
   if (typeof filename !== 'string') throw new Error(`npm pack --json reported no filename:\n${pack.stdout}`);
+  console.log(
+    'Tarball bytes (compressed / unpacked), entries:',
+    report[0].size,
+    report[0].unpackedSize,
+    report[0].entryCount,
+  );
   const tarball = path.join(destination, path.basename(filename));
   if (!fs.existsSync(tarball)) throw new Error(`npm pack did not write ${tarball}`);
   return tarball;
 }
 
-function createProject(project: string, tarball: string): void {
+function createProject(project: string, tarball: string, omitOptional = false): void {
   fs.mkdirSync(path.join(project, 'src'));
   fs.writeFileSync(
     path.join(project, 'package.json'),
     JSON.stringify({ name: 'loadwise-pack-smoke', version: '1.0.0', private: true, type: 'module' }, null, 2) + '\n',
   );
   for (const [file, text] of Object.entries(FIXTURES)) fs.writeFileSync(path.join(project, file), text);
-  // Optional dependencies stay in: they carry the ast-grep binary the polyglot rules run on, as in a user's install,
+  // In the default install, optional dependencies stay in: they carry the ast-grep binary the polyglot rules run on, as in a user's install,
   // and without it every Python check skips. The default engine is TypeScript 6 either way. CI's `npm ci` has already
   // cached the same versions, so --prefer-offline needs no network for them.
   const install = installWithRetry(
@@ -243,6 +250,7 @@ function createProject(project: string, tarball: string): void {
           '--no-fund',
           '--ignore-scripts',
           '--prefer-offline',
+          omitOptional ? '--omit=optional' : '--include=optional',
           `--fetch-retries=${FETCH_RETRIES}`,
           '--no-package-lock',
         ],
@@ -251,6 +259,69 @@ function createProject(project: string, tarball: string): void {
     describe,
   );
   if (install.status !== 0) throw new Error(`npm install of the tarball failed: ${describe(install)}`);
+}
+
+function installedBytes(directory: string): number {
+  let total = 0;
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, entry.name);
+    if (entry.isFile()) total += fs.statSync(filename).size;
+    else if (entry.isDirectory()) total += installedBytes(filename);
+  }
+  return total;
+}
+
+function checkInstalledTypes(project: string): void {
+  const consumer = path.join(project, 'consumer.mts');
+  fs.writeFileSync(
+    consumer,
+    `
+    import { scan, type ImpactLevel, type ScanOptions } from 'loadwise';
+    const options: ScanOptions = {checkers: ['perf','maint']};
+    const result = await scan(options);
+    if (result.status === 'invalid-input') {
+      const code: 2 = result.exitCode;
+      // @ts-expect-error invalid input has no report
+      result.report;
+    } else if (result.status === 'complete') {
+      const code: 0 | 1 = result.exitCode;
+      const checker = result.report.performance;
+      for (const finding of checker?.findings ?? []) {
+        const level: ImpactLevel | undefined = finding.impactLevel;
+        const reason: string | undefined = finding.contextualReason;
+        const review: boolean | undefined = finding.fix?.requiresReview;
+        const change: string | undefined = finding.fix?.changes[0]?.before;
+      }
+      const skipped: readonly string[] | undefined = result.report.maintainability?.skippedRules;
+    } else {
+      const status = result.report?._coverage?.performance?.status;
+    }
+    // @ts-expect-error reject unrecognized checker names
+    await scan({checkers:['wrong']});
+  `,
+  );
+  try {
+    const compiler = path.join(packageRoot, 'node_modules', 'typescript', 'bin', 'tsc');
+    const result = runNode(
+      [
+        compiler,
+        '--noEmit',
+        '--strict',
+        '--noUncheckedIndexedAccess',
+        '--module',
+        'NodeNext',
+        '--moduleResolution',
+        'NodeNext',
+        '--target',
+        'ES2022',
+        consumer,
+      ],
+      project,
+    );
+    if (result.status !== 0) throw new Error('Installed declaration check failed: ' + describe(result));
+  } finally {
+    fs.unlinkSync(consumer);
+  }
 }
 
 function checkBinShim(project: string): void {
@@ -364,12 +435,19 @@ function main(packagedFile?: string): number {
     }
     step(`npm install ${path.basename(tarball)}`, () => createProject(project, tarball));
     const cli = path.join(project, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
+    console.log('Installed bytes including optional dependencies:', installedBytes(path.join(project, 'node_modules')));
+    step('strict NodeNext consumer', () => checkInstalledTypes(project));
     step('npm exec loadwise --version', () => checkBinShim(project));
     step('loadwise check --json reports all five pillars', () => checkAllPillars(cli, project));
     step('installed package exposes the read-only Node scan', () => checkNodeScan(project));
     step('polyglot rule files are installed', () => checkPolyglotFiles(project));
     step('polyglot rules run on Python', () => checkPolyglot(cli, project));
     step('edit hook reports the edited files', () => checkEditHook(project));
+    const minimal = path.join(root, 'minimal');
+    fs.mkdirSync(minimal);
+    step('install without optional dependencies', () => createProject(minimal, tarball, true));
+    console.log('Installed bytes without optional dependencies:', installedBytes(path.join(minimal, 'node_modules')));
+    step('JS engine works without optional dependencies', () => checkNodeScan(minimal));
     console.log(`Package smoke test passed in ${((performance.now() - started) / 1000).toFixed(1)} s.`);
     return 0;
   } catch (error) {
