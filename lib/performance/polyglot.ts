@@ -4,11 +4,23 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import { syntaxError, compatibilityMatch, retryCompatibility } from '../shared/analysis/polyglot-compatibility.js';
+import {
+  syntaxError,
+  compatibilityMatch,
+  retryCompatibility,
+  grammarGapCandidate,
+} from '../shared/analysis/polyglot-compatibility.js';
+import {
+  performanceExtensions,
+  reliabilityExtensions,
+  sharedExtensions,
+} from '../shared/analysis/polyglot-extensions.js';
 import { packagePath } from '../shared/package-root.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
 import type { AstGrepMatch } from './types/ast-grep-match.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
+import { createGlobMatcher } from '../shared/system/glob.js';
+import { isRecord } from '../shared/system/is-record.js';
 
 interface PolyglotFinding extends Finding {
   file: string;
@@ -29,9 +41,6 @@ const configByPillar = {
   performance: packagePath('polyglot/performance/sgconfig.yml'),
   reliability: packagePath('polyglot/reliability/sgconfig.yml'),
 };
-const extensions = new Set(['.py', '.go', '.java', '.cs', '.rs']);
-const performanceExtensions = new Set([...extensions, '.php', '.rb']);
-const reliabilityExtensions = new Set([...extensions, '.kt', '.kts']);
 const skipOnlyParseErrors = new Set([
   'polyglot-parse-error-kotlin',
   'polyglot-parse-error-php',
@@ -132,7 +141,7 @@ async function applyIgnoreFilter(
   return { inputs: filteredInputs, explicitFiles: filteredExplicit };
 }
 
-async function retryRules(configPath: string, language: string, disabledRules: readonly string[]) {
+async function retryRules(configPath: string, language: string, disabledRules: readonly string[], file: string) {
   const name = language.toLowerCase();
   // A rule set may cover fewer languages than the scan globs, so a language without rules retries the parse check alone.
   const rule = await fs.promises
@@ -148,11 +157,20 @@ async function retryRules(configPath: string, language: string, disabledRules: r
     rule: { kind: 'ERROR' },
     message: 'The parser encountered invalid or unsupported syntax.',
   };
-  // ast-grep applies severity flags to project rules, but inline retry rules need to be omitted.
-  if (!disabledRules.length) return rule + '\n---\n' + JSON.stringify(error);
-  const enabled = rule
-    .split(/^---[ \t]*\r?$/m)
-    .filter((document) => !disabledRules.includes(/^id:[ \t]*(\S+)/m.exec(document)?.[1] ?? ''));
+  // Stdin retries have no original path or command-line severity flags. Keep the exclusions
+  // from the bundled rule documents, including test paths like **/*_test.go.
+  const { parse } = await import('yaml');
+  const filename = toPosixPath(path.resolve(file));
+  const enabled = rule.split(/^---[ \t]*\r?$/m).filter((document) => {
+    if (!document.trim() || disabledRules.includes(/^id:[ \t]*(\S+)/m.exec(document)?.[1] ?? '')) return false;
+    if (!/^ignores:/m.test(document)) return true;
+    const metadata: unknown = parse(document);
+    if (!isRecord(metadata) || !Array.isArray(metadata.ignores)) return true;
+    return !createGlobMatcher(metadata.ignores.filter((value): value is string => typeof value === 'string'))(filename);
+  });
+  // A retry can expose a second candidate hidden inside a previous parser error.
+  const candidate = grammarGapCandidate(language);
+  if (candidate) enabled.push(JSON.stringify(candidate));
   return [...enabled, JSON.stringify(error)].join('\n---\n');
 }
 
@@ -248,21 +266,19 @@ async function finalizePolyglotFindings(
     const error = matches.find(syntaxError);
     if (!error) continue;
     replacedFiles.add(file);
-    // These languages have no compatibility retry. Their syntax error only invalidates evidence from this file.
-    if (skipOnlyParseErrors.has(error.ruleId)) {
-      const { line, column, message } = finding(file, error);
-      skippedFiles.push({ file, reason: `Line ${line}, column ${column}: ${message}` });
-      continue;
-    }
     const retry = await retryCompatibility(
       binary,
       configPath,
-      (language) => retryRules(configPath, language, disabledRules),
+      (language) => retryRules(configPath, language, disabledRules, file),
       path.resolve(file),
       matches,
     );
     if (!retry) {
       const { line, column, message } = finding(file, error);
+      if (skipOnlyParseErrors.has(error.ruleId)) {
+        skippedFiles.push({ file, reason: `Line ${line}, column ${column}: ${message}` });
+        continue;
+      }
       throw new Error(`${file}:${line}:${column}: ${message}`);
     }
     for (const match of retry) recoveredFindings.push(finding(file, match));
@@ -415,7 +431,7 @@ async function scanPolyglot(
   paths: readonly string[],
   isIgnored?: IgnoreCheck,
   disabledRules: readonly string[] = [],
-  sourceExtensions: ReadonlySet<string> = extensions,
+  sourceExtensions: ReadonlySet<string> = sharedExtensions,
 ): Promise<PolyglotScan> {
   if (!paths.length) throw new Error('Pass at least one source file or directory to polyglot.');
   const resolved = await resolveInputs(paths, sourceExtensions);

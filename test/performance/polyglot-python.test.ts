@@ -6,15 +6,7 @@ import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { checkPolyglot } from '../../lib/performance/polyglot.js';
 import type { FileMap } from '../types/project-files.js';
-import { resolveBinaryPath } from '@ast-grep/cli/postinstall.js';
-
-let nativeAvailable = false;
-try {
-  nativeAvailable = Boolean(resolveBinaryPath());
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
-}
-const nativeOnly = { skip: nativeAvailable ? false : 'optional ast-grep native binary is absent' };
+import { nativeOnly } from '../shared/optional-ast-grep.js';
 
 function fixture(context: TestContext, files: FileMap) {
   const directory = tempDirectory(context, 'perfcheck polyglot python ');

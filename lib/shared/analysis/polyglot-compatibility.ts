@@ -140,6 +140,14 @@ async function retryCompatibility(
   let source: Buffer = original;
   let pending = evidence;
   let inlineRules: string | undefined;
+  // Standalone scanners initially collect parse errors only. Ask for candidates on the failed
+  // file rather than streaming every Go "new" identifier in a normal scan.
+  const candidate = grammarGapCandidate(language);
+  if (candidate && !evidence.some((match) => candidateIds.has(match.ruleId))) {
+    const probed = await scanInput(binary, config, JSON.stringify(candidate), original);
+    if (!probed?.length) return;
+    pending = [...evidence, ...probed];
+  }
   for (let round = 0; round < maxRetryRounds; round++) {
     const input = applyRewrites(language, pending, source);
     if (!input) return;
