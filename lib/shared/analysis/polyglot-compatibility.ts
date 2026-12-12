@@ -1,9 +1,9 @@
-import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import type { AstGrepMatch } from '../../performance/types/ast-grep-match.js';
+import { readBoundedSourceBytes } from '../system/component-source.js';
 
 const spaceByte = 0x20;
 const maxAssignmentLookaheadBytes = 64;
@@ -136,7 +136,14 @@ async function retryCompatibility(
 ): Promise<AstGrepMatch[] | undefined> {
   const language = evidence.find(syntaxError)?.language;
   if (language !== 'Java' && language !== 'CSharp' && !(language && language in grammarGapCandidates)) return;
-  const original = await fs.readFile(filename);
+  let original: Buffer;
+  try {
+    original = readBoundedSourceBytes(filename, language);
+  } catch (error) {
+    // Keep the original parse error when a compatibility retry would exceed the source limit.
+    if (error instanceof RangeError) return;
+    throw error;
+  }
   let source: Buffer = original;
   let pending = evidence;
   let inlineRules: string | undefined;
