@@ -184,7 +184,7 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
     ];
   }
   if (hasKeyHandler) return [];
-  if (element.repeatsChildStateChange && canDelegateActivation(element.children[0])) {
+  if (canDelegateActivation(element.repeatedStateChild)) {
     const review = finding(
       document,
       element,

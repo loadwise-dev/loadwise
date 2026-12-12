@@ -170,17 +170,23 @@ test('JSX click handlers distinguish inert expressions from work hidden in a pro
   ]);
   assertFlags('a11y-clickable-non-interactive', [
     '<div onClick={event => event.stopPropagation(save())} />',
+    '<div onClick={event => event.nativeEvent.stopPropagation(save())} />',
+    '<div onClick={event => other.nativeEvent.preventDefault()} />',
+    '<div onClick={event => event.controller.stopPropagation()} />',
     '<div onClick={() => getController().preventDefault()} />',
     '<div onClick={event => other.stopPropagation()} />',
     '<div onClick={() => void save()} />',
   ]);
   assertFlags('a11y-button-missing-type', [
     '<form><button onClick={event => event.stopPropagation()}>Close</button></form>',
+    '<form><button onClick={event => event.nativeEvent.stopPropagation()}>Close</button></form>',
     '<form><button onClick={() => false}>Cancel</button></form>',
   ]);
   assertSilent([
     '<form><button onClick={event => { event.preventDefault(); event.stopPropagation(); }}>Cancel</button></form>',
     '<a onClick={event => event.stopPropagation()}>Details</a>',
+    '<div onClick={event => event.nativeEvent.stopPropagation()} />',
+    '<form><button onClick={event => event.nativeEvent.preventDefault()}>Close</button></form>',
   ]);
 });
 
@@ -208,14 +214,16 @@ test('only a repeated React state reset on a single child makes a styled wrapper
     `const inert = ${open}<Action inert onClick={() => reset(false)} /></div>;`,
     `const skipped = ${open}<button tabIndex={-1} onClick={() => reset(false)}>Copy</button></div>;`,
     `const unavailable = ${open}<Action aria-disabled="true" onClick={() => reset(false)} /></div>;`,
+    `const nested = ${open.slice(0, -1)} onKeyDown={() => { return; <i hidden />; }}>${button}</div>;`,
+    `const nestedHidden = ${open.slice(0, -1)} onKeyDown={() => { return; <i />; }}><Action hidden onClick={() => reset(false)} /></div>;`,
   ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
   assert.deepEqual(
     findings.filter((finding) => finding.contextualReason).map(({ line }) => line),
-    [4, 5],
+    [4, 5, 21],
   );
   assert.deepEqual(
     findings.filter((finding) => !finding.contextualReason).map(({ line }) => line),
-    [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+    [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22],
   );
 });
 

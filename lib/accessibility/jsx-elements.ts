@@ -227,8 +227,8 @@ function repeatsChildStateChange(node: JsxElement, checker: CheckerAdapter): boo
   return repeated && stylesOnly(reset.state, style, node, checker);
 }
 
-// Calls such as event.stopPropagation(save()) still perform work. Only a call on the event
-// parameter itself, with no arguments, can be treated as propagation-only.
+// Calls such as event.stopPropagation(save()) still perform work. Accept only zero-argument
+// calls on the event parameter or its underlying React nativeEvent.
 type HandlerEffect = 'activates' | 'inert' | 'cancels';
 
 function expressionEffect(
@@ -249,8 +249,13 @@ function expressionEffect(
     return 'inert';
   if (!event || !ts.isCallExpression(value) || value.arguments.length !== 0) return 'activates';
   const method = value.expression;
-  if (!ts.isPropertyAccessExpression(method) || !ts.isIdentifier(method.expression) || method.expression.text !== event)
-    return 'activates';
+  if (!ts.isPropertyAccessExpression(method)) return 'activates';
+  const receiver = ts.skipOuterExpressions(method.expression);
+  const owner =
+    ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'nativeEvent'
+      ? ts.skipOuterExpressions(receiver.expression)
+      : receiver;
+  if (!ts.isIdentifier(owner) || owner.text !== event) return 'activates';
   if (method.name.text === 'preventDefault') return 'cancels';
   return method.name.text === 'stopPropagation' ? 'inert' : 'activates';
 }
@@ -459,6 +464,7 @@ function translateElement(
   const nestedSink: ElementSink = { sourceFile, into: nested, checker };
   // A JSX element passed as a prop is rendered only if its recipient uses the prop.
   for (const attribute of opening.attributes.properties) collectElements(nestedSink, attribute, true, true);
+  const firstChildIndex = nested.length;
   for (const child of children) collectElements(nestedSink, child, false, false);
   const staticText = tagName === 'a' || tagName === 'title' ? staticChildText(children) : undefined;
   const repeatsState =
@@ -471,7 +477,7 @@ function translateElement(
   return {
     tagName,
     isIntrinsic: intrinsicTagPattern.test(tagName),
-    ...(repeatsState && { repeatsChildStateChange: true }),
+    ...(repeatsState && { repeatedStateChild: nested[firstChildIndex] }),
     ...(ts.isJsxOpeningElement(opening) && passesChildrenThrough(opening, checker) && { passesChildrenThrough: true }),
     attributes,
     hasSpreadAttributes,
