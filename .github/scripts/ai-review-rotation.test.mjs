@@ -4,7 +4,6 @@ import test from 'node:test';
 
 import {
   REVIEWERS,
-  REREVIEW_LABEL,
   createClient,
   enabledReviewers,
   evaluateReviewer,
@@ -404,7 +403,6 @@ function simulate({
   author = { login: 'author', type: 'User' },
   failingDeletes = false,
   failingMinimize = false,
-  initialLabels = [],
 }) {
   let clock = START;
   let pullCalls = 0;
@@ -413,7 +411,7 @@ function simulate({
   // Every write with the PR head at that moment, to prove a superseded run writes nothing.
   const writes = [];
   const record = (kind) => writes.push({ kind, head: headAt(clock, pullCalls) });
-  const labels = new Set(initialLabels);
+  const labels = new Set();
   const comments = [...existing];
   const deleted = [];
   const minimized = [];
@@ -1098,32 +1096,6 @@ test('(a) the first push of a pull request gets a review keyed by its head commi
   assert.match(world.comments.at(-1).body, /AI review of commit aaaaaaa: reviewed by Qodo/);
 });
 
-test('(b) a follow-up push after a completed review skips without asking a reviewer or sleeping', async () => {
-  const reviewed = {
-    sha: SHA,
-    startedAt: isoAfter(-30 * 60_000),
-    status: 'reviewed',
-    reviewedBy: 'qodo',
-    attempts: [{ id: 'qodo', since: isoAfter(-30 * 60_000), outcome: 'success', triggered: true }],
-  };
-  const world = simulate({
-    prNumber: 1201,
-    behaviours: { qodo: succeeds('qodo') },
-    headAt: () => NEXT_SHA,
-    existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
-  });
-  const state = await world.run({ headSha: NEXT_SHA });
-  assert.equal(state.status, 'already-reviewed');
-  assert.equal(state.sha, NEXT_SHA);
-  assert.equal(state.reviewedSha, SHA);
-  assert.equal(state.reviewedBy, 'qodo');
-  assert.equal(exitCodeFor(state), 0);
-  assert.match(statusLine(state), /skipping follow-up commit bbbbbbb/i);
-  assert.deepEqual(world.requested, []);
-  assert.deepEqual(world.writes, []);
-  assert.equal(world.minutes(), 0);
-});
-
 test('(b) a dismissed prior review does not suppress a follow-up push without the ai-review label', async () => {
   const reviewed = {
     sha: SHA,
@@ -1156,7 +1128,7 @@ test('(b) a dismissed prior review does not suppress a follow-up push without th
   );
 });
 
-test('(b) a superseded re-review during the settle wait keeps the ai-review label for the next commit', async () => {
+test('(b) a follow-up superseded during the settle wait requests no review', async () => {
   const reviewed = {
     sha: SHA,
     startedAt: isoAfter(-30 * 60_000),
@@ -1168,17 +1140,15 @@ test('(b) a superseded re-review during the settle wait keeps the ai-review labe
     prNumber: 1201,
     behaviours: { qodo: succeeds('qodo') },
     headAt: (clock) => (clock > START ? 'c'.repeat(40) : NEXT_SHA),
-    initialLabels: [REREVIEW_LABEL],
     existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
   });
   const state = await world.run({ headSha: NEXT_SHA });
   assert.equal(state.status, 'superseded');
-  assert.equal(world.labels.has(REREVIEW_LABEL), true);
   assert.deepEqual(world.requested, []);
   assert.deepEqual(world.writes, []);
 });
 
-test('(b) a push after a completed review with the ai-review label removes the label and gets a new review', async () => {
+test('(b) a push after a completed review automatically gets a new review without a label', async () => {
   const reviewed = {
     sha: SHA,
     startedAt: isoAfter(-30 * 60_000),
@@ -1190,7 +1160,6 @@ test('(b) a push after a completed review with the ai-review label removes the l
     prNumber: 1201,
     behaviours: { qodo: succeeds('qodo') },
     headAt: () => NEXT_SHA,
-    initialLabels: [REREVIEW_LABEL],
     existing: [{ id: 7, body: renderState(reviewed), user: { login: 'github-actions[bot]' } }],
     // A late review of the earlier commit must not count for the new one.
     extraReviews: [
@@ -1206,7 +1175,6 @@ test('(b) a push after a completed review with the ai-review label removes the l
   const state = await world.run({ headSha: NEXT_SHA });
   assert.equal(state.sha, NEXT_SHA);
   assert.equal(state.reviewedBy, 'qodo');
-  assert.equal(world.labels.has(REREVIEW_LABEL), false);
   assert.deepEqual(
     world.requested.map((request) => request.id),
     ['qodo'],
@@ -1338,7 +1306,6 @@ test('reviewers that failed or timed out on the previous commit are asked last',
     prNumber: 1201,
     behaviours: { sourcery: rateLimited('sourcery'), coderabbit: rateLimited('coderabbit'), qodo: succeeds('qodo') },
     headAt: () => NEXT_SHA,
-    initialLabels: [REREVIEW_LABEL],
     existing: [{ id: 7, body: renderState(previous), user: { login: 'github-actions[bot]' } }],
   });
   const state = await world.run({ headSha: NEXT_SHA });
@@ -1628,8 +1595,8 @@ test('the workflow keeps the security-sensitive shape', () => {
     workflow,
     /group: ai-review-rotation-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\}/,
   );
-  assert.match(workflow, /cancel-in-progress: true/);
-  // An obsolete re-run stops in a job outside the cancelling group, so it cannot cancel the current head's rotation.
+  assert.match(workflow, /concurrency:\s*\n\s*group: ai-review-rotation-[^\n]+\n\s*queue: max/);
+  assert.doesNotMatch(workflow, /cancel-in-progress: true/);
   assert.match(workflow, /rotate:\n\s*needs: current-head\n\s*if: needs\.current-head\.outputs\.current == 'true'/);
   assert.ok(workflow.indexOf('concurrency:') > workflow.indexOf('rotate:'));
   assert.match(workflow, /REVIEW_HEAD_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
