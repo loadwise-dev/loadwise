@@ -17,7 +17,7 @@ Include a brief description of the issue, steps to reproduce (or a minimal fixtu
 ### What happens after you report
 
 1. A maintainer confirms receipt and checks whether the issue reproduces and is in scope (see [Scope](#scope)).
-2. For a confirmed vulnerability, the fix is prepared in the private advisory and released in a new version from `main`. Only the latest minor line is supported, so fixes are not backported to older lines. While a new minor line's first stable release is not yet live, the previous line stays listed and fixes still ship from `main` in a new version.
+2. For a confirmed vulnerability, the fix is prepared in the private advisory and released in a new version from `main`. During the transition to 0.11.x, 0.10.x remains supported until the first stable 0.11.x release is live on npm. After that, only 0.11.x is supported. Fixes ship from `main` without separate backports.
 3. The advisory is then published with the affected and fixed versions, and a CVE is requested through GitHub when the issue warrants one.
 
 If a report is not accepted, the maintainer explains why in the advisory thread.
