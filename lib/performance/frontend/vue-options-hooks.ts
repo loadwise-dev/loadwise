@@ -4,7 +4,14 @@ import { ts } from '../engine/compiler.js';
 import { constInitializer, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { calleeName, walkAll } from './frontend-helpers.js';
-import type { Identifier, Node, ObjectLiteralElementLike, ObjectLiteralExpression, SpreadAssignment } from 'typescript';
+import type {
+  CallExpression,
+  Identifier,
+  Node,
+  ObjectLiteralElementLike,
+  ObjectLiteralExpression,
+  SpreadAssignment,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 const VUE_OPTIONS_TEARDOWN_HOOKS = new Set(['beforeUnmount', 'unmounted', 'beforeDestroy', 'destroyed']);
@@ -92,13 +99,17 @@ const VUE_RELEASE_METHODS = new Set(['clearInterval', 'removeEventListener', 'cl
 
 // A teardown may release the resource when it calls that release or any helper whose effect is not known
 // (`this.stopPolling()`); one that only releases other kinds of resource, or calls nothing, leaves it running.
-function teardownMayRelease(teardown: Node | 'unknown', release: string): boolean {
+function teardownMayRelease(
+  teardown: Node | 'unknown',
+  release: string,
+  matches?: (call: CallExpression) => boolean,
+): boolean {
   if (teardown === 'unknown') return true;
   let mayRelease = false;
   walkAll(teardown, (node: Node) => {
     if (!ts.isCallExpression(node)) return;
     const name = calleeName(node);
-    mayRelease ||= name === release || name === undefined || !VUE_RELEASE_METHODS.has(name);
+    mayRelease ||= name === release ? matches?.(node) !== false : name === undefined || !VUE_RELEASE_METHODS.has(name);
   });
   return mayRelease;
 }

@@ -797,6 +797,31 @@ test('vue-watch-missing-cleanup ignores empty teardown callbacks', () => {
   }
 });
 
+test('Vue Composition API teardown must cover each resource started at mount', () => {
+  const check = (cleanup: string, extra = '') =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+    export function setup(other: number, stop: () => void) {
+      let timer: number, second: number, active = true;
+      onMounted(() => { timer = setInterval(() => {}, 1); ${extra} });
+      onUnmounted(() => { ${cleanup} });
+    }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  assert.equal(check('active = false;').length, 1);
+  assert.equal(check('clearInterval(other);').length, 1);
+  assert.equal(check('clearInterval(42);').length, 1);
+  assert.equal(check('window.removeEventListener("click", stop);').length, 1);
+  assert.equal(check('clearInterval(timer);', 'second = setInterval(() => {}, 2);').length, 1);
+  assert.deepEqual(check('clearInterval(timer); clearInterval(second);', 'second = setInterval(() => {}, 2);'), []);
+  assert.deepEqual(check('clearInterval(timer);'), []);
+  const listener = 'window.addEventListener("click", stop);';
+  assert.equal(check('clearInterval(timer); window.removeEventListener("resize", stop);', listener).length, 1);
+  assert.deepEqual(check('clearInterval(timer); window.removeEventListener("click", stop);', listener), []);
+  assert.deepEqual(check('stop();'), []);
+});
+
 test('vue-v-for-missing-key reports a keyless root h() and ignores keyed, nested, foreign, and opaque props', () => {
   const head = "import { h } from 'vue';\n";
   const keyless = `${head}export const render = (rows: string[]) => rows.map((row) => h('li', row));`;

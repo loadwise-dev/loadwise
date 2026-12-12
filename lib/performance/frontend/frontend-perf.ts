@@ -415,28 +415,21 @@ function enclosingScope(node: Node) {
   return current;
 }
 
-function scopeRegistersUnmount(scope: Node | undefined, checker: CheckerAdapter): boolean {
-  if (!scope) return false;
-  let registers = false;
+function scopeUnmountBodies(scope: Node, checker: CheckerAdapter): (Node | 'unknown')[] {
+  const bodies: (Node | 'unknown')[] = [];
   walkAll(scope, (node: Node) => {
     if (!ts.isCallExpression(node)) return;
     const name = importedName(node.expression, checker, VUE_MODULES);
     if (name !== 'onUnmounted' && name !== 'onBeforeUnmount' && name !== 'onScopeDispose') return;
     const cleanup = node.arguments[0] && ts.skipOuterExpressions(node.arguments[0]);
-    if (
-      cleanup &&
-      (ts.isArrowFunction(cleanup) || ts.isFunctionExpression(cleanup)) &&
-      ts.isBlock(cleanup.body) &&
-      cleanup.body.statements.every(ts.isEmptyStatement)
-    )
-      return;
-    if (cleanup) registers = true;
+    if (cleanup)
+      bodies.push(ts.isArrowFunction(cleanup) || ts.isFunctionExpression(cleanup) ? cleanup.body : 'unknown');
   });
-  return registers;
+  return bodies;
 }
 
 // The resources the hook starts and does not release itself, as `clearInterval(timer)` in the same hook does.
-function vueLeaksInCallback(callback: Node, checker: CheckerAdapter): Leak[] {
+function vueLeaksInCallback(callback: Node, checker: CheckerAdapter): { node: Node; leak: Leak }[] {
   const acquired: { node: Node; leak: Leak }[] = [];
   const calls: CallExpression[] = [];
   walkAll(callback, (node: Node) => {
@@ -444,18 +437,50 @@ function vueLeaksInCallback(callback: Node, checker: CheckerAdapter): Leak[] {
     if (leak) acquired.push({ node, leak });
     if (ts.isCallExpression(node)) calls.push(node);
   });
-  return acquired
-    .filter(({ node, leak }) => !calls.some((call) => releases(node, leak.release, call, checker)))
-    .map(({ leak }) => leak);
+  return acquired.filter(({ node, leak }) => !calls.some((call) => releases(node, leak.release, call, checker)));
+}
+
+// Composition hooks commonly assign a timer to a local declared outside both callbacks.
+// Distinguish two such bindings, while leaving indirect storage and unknown aliases alone.
+function matchingVueRelease(node: Node, release: string, call: CallExpression, checker: CheckerAdapter): boolean {
+  if (release === 'removeEventListener') return releases(node, release, call, checker);
+  if (release !== 'clearInterval') return true;
+  const owner = node.parent;
+  if (ts.isExpressionStatement(owner) || !call.arguments.length) return false;
+  if (!ts.isBinaryExpression(owner) || owner.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return true;
+  const target = ts.skipOuterExpressions(owner.left);
+  const cleared = ts.skipOuterExpressions(call.arguments[0]);
+  if (ts.isNumericLiteral(cleared)) return false;
+  if (!ts.isIdentifier(target) || !ts.isIdentifier(cleared)) return true;
+  const timer = checker.getSymbolAtLocation(target);
+  const candidate = checker.getSymbolAtLocation(cleared);
+  if (!timer || !candidate || candidate === timer) return true;
+  const declaration = candidate.valueDeclaration;
+  return (
+    !!declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    !!declaration.initializer &&
+    ts.isIdentifier(ts.skipOuterExpressions(declaration.initializer))
+  );
 }
 
 function checkVueMounted(call: CallExpression, context: PerformanceRuleContext) {
   const callback = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!callback || !ts.isFunctionLike(callback)) return;
   if (!isVueImport(call.expression, context.checker, 'onMounted')) return;
-  if (scopeRegistersUnmount(enclosingScope(call), context.checker)) return;
-  const [leak] = vueLeaksInCallback(callback, context.checker);
-  if (!leak) return;
+  const acquired = vueLeaksInCallback(callback, context.checker);
+  if (!acquired.length) return;
+  const teardowns = scopeUnmountBodies(enclosingScope(call), context.checker);
+  const unmatched = acquired.find(
+    ({ node, leak }) =>
+      !teardowns.some((body) =>
+        teardownMayRelease(body, leak.release, (release) =>
+          matchingVueRelease(node, leak.release, release, context.checker),
+        ),
+      ),
+  );
+  if (!unmatched) return;
+  const { leak } = unmatched;
   context.report(
     call,
     'vue-watch-missing-cleanup',
@@ -475,10 +500,11 @@ function checkVueOptionsMounted(call: CallExpression, context: PerformanceRuleCo
   // Only a `mounted` written in this call is reported, never one a spread brings in.
   if (!effective || !mounted || !body || mounted.parent !== options) return;
   const teardowns = teardownBodies(effective, context.checker);
-  const leak = vueLeaksInCallback(body, context.checker).find(
-    (candidate) => !teardowns.some((teardown) => teardownMayRelease(teardown, candidate.release)),
+  const unmatched = vueLeaksInCallback(body, context.checker).find(
+    ({ leak }) => !teardowns.some((teardown) => teardownMayRelease(teardown, leak.release)),
   );
-  if (!leak) return;
+  if (!unmatched) return;
+  const { leak } = unmatched;
   context.report(
     mounted,
     'vue-watch-missing-cleanup',
