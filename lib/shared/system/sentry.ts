@@ -13,7 +13,7 @@ const DEFAULT_SENTRY_PROJECT_ID = '4512506234273872';
 // Public write-only client ingest key for loadwise-cli (EU); rate-limited via Sentry Spike Protection.
 const DEFAULT_SENTRY_CLIENT_ID = '0230b9fb3fe7211d2f647690dd92f6c2';
 const STACK_LOC_RE = /^(.*):(\d+):(\d+)$/;
-const NORMALIZED_PACKAGE_ROOT = `${normalizeSlashes(packageRoot).replace(/\/+$/, '')}/`;
+const NORMALIZED_PACKAGE_ROOT = `${normalizeSlashes(packageRoot).replace(/\/$/, '')}/`;
 const PACKAGE_FRAME_RE = /^(?:dist|lib|bin)\/(?:[\w-]+\/)*[\w.-]+\.[cm]?[jt]s$/;
 const BUILT_IN_ERROR_NAMES = new Set([
   'AggregateError',

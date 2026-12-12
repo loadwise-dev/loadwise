@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
-import { classifyExecutionContext } from '../../../lib/shared/analysis/execution-context.js';
+import { classifyExecutionContext, isPackageToolingEntry } from '../../../lib/shared/analysis/execution-context.js';
 
 function sourceOf(fileName: string, code: string) {
   return ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true);
@@ -20,6 +20,18 @@ function tempProject(context: test.TestContext, manifest: object): string {
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(manifest));
   return root;
 }
+
+test('runtime script assignments exclude only the referenced entry from tooling', (context) => {
+  const root = tempProject(context, {
+    scripts: {
+      build: 'node ./scripts/build.ts',
+      seed: 'node ./scripts/seed.ts',
+      start: 'ENTRY=./scripts/build.ts node app.js',
+    },
+  });
+  assert.equal(isPackageToolingEntry(path.join(root, 'scripts/build.ts')), false);
+  assert.equal(isPackageToolingEntry(path.join(root, 'scripts/seed.ts')), true);
+});
 
 test('a changed package.json reclassifies files in the same process, including reused SourceFiles', async (context) => {
   const root = tempProject(context, {});

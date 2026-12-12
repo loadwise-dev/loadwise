@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../system/atomic-write.js';
 import { realTarget } from '../system/real-target.js';
-import { replaceBlocks } from './managed-blocks.js';
+import { replaceBlocks, withoutTrailingLineFeeds } from './managed-blocks.js';
 import { errorCode } from '../system/error-code.js';
 import { runGit } from '../system/git.js';
 import type { MarkerPair } from '../types/managed-blocks.js';
@@ -75,7 +75,7 @@ function hookBlock(mode: HookMode, projectPath: string): string {
 
 // An unindented `exit` or `exec command` ends the script, so nothing after it runs. `exec` with
 // only redirections continues; indented lines are taken to sit inside a branch or function.
-const unconditionalExitLine = /^(?:exit(?:\s+[^\s;#]+)?|exec\s+[^\s<>&\d][^;#]*?)\s*;?\s*(?:#.*)?$/;
+const unconditionalExitLine = /^(?:exit(?:\s+[^\s;#]+)?\s*|exec\s+[^\s<>&\d][^;#]*)(?:;\s*)?(?:#.*)?$/;
 const blankOrCommentLine = /^\s*(?:#.*)?$/;
 
 function lineStarts(text: string) {
@@ -102,9 +102,9 @@ function trailingExitOffset(text: string) {
 
 function insertHookBlock(existing: string, block: string): string {
   const exitOffset = trailingExitOffset(existing);
-  if (exitOffset === undefined) return existing.replace(/\n*$/, '\n\n') + block + '\n';
+  if (exitOffset === undefined) return withoutTrailingLineFeeds(existing) + '\n\n' + block + '\n';
   const before = existing.slice(0, exitOffset);
-  return (before ? before.replace(/\n*$/, '\n\n') : '') + block + '\n\n' + existing.slice(exitOffset);
+  return (before ? withoutTrailingLineFeeds(before) + '\n\n' : '') + block + '\n\n' + existing.slice(exitOffset);
 }
 
 // Returns { text, unreachable }: unreachable when an exit the block cannot be placed before still

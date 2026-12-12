@@ -6,7 +6,8 @@ const groupedCount = /^(.*) \((\d+ findings)\)$/;
 const packageHeading = /^-- .+ --$/;
 const summaryLine =
   /^\d+ (?:(?:source |graph )?file\(s\)(?: checked| compared)?, \d+ |(?:new |contextual )?finding\(s\) )/;
-const countedWord = /(\d+) ((?:(?:source|graph|new|contextual|contract|breaking) )?(?:file|finding|change))\(s\)/g;
+const countedWord =
+  /(?<!\d)(\d+) ((?:(?:source|graph|new|contextual|contract|breaking) )?(?:file|finding|change))\(s\)/g;
 const singleWarning = '1 finding(s) are warnings and do not affect the exit code.';
 const explanationLabel = '  Why: ';
 const maximumWidth = 100;

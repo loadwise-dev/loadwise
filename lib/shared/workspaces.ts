@@ -48,7 +48,7 @@ function isPlainWorkspaceGlob(pattern: string): boolean {
 function pnpmFlowPatterns(text: string, filename: string): string[] {
   const patterns: string[] = [];
   const separator = /(?:\s|#[^\r\n]*(?:\r?\n|$))*/y;
-  const value = /"((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\r\n]|'')*)'|([^\n\r,[\]{}"'#]+?)(?=\s*[,\]])/y;
+  const value = /"((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\r\n]|'')*)'|([^\n\r,[\]{}"'#]+)(?=[,\]]|[\r\n]\s*[,\]])/y;
   let offset = 1;
   while (offset < text.length) {
     separator.lastIndex = offset;
@@ -85,7 +85,7 @@ function pnpmPatterns(text: string, filename: string): string[] {
   for (const line of text.split(/\r?\n/)) {
     const content = line.replace(/\s#.*$/, '').trimEnd();
     if (!content.trim() || content.trim().startsWith('#')) continue;
-    const item = inPackages && /^\s*-\s+(.+)$/.exec(content);
+    const item = inPackages && /^\s*-\s+(\S.*)$/.exec(content);
     if (item) {
       patterns.push(item[1].trim().replace(/^(['"])(.*)\1$/, '$2'));
     } else if (/^\S/.test(content)) {
@@ -173,7 +173,6 @@ function expandPattern(
 ): Set<string> {
   const segments = normalizeSlashes(pattern)
     .replace(/^\.\//, '')
-    .replace(/\/+$/, '')
     .split('/')
     .filter((segment) => segment && segment !== '.');
   const matches = new Set<string>();

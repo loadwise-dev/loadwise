@@ -9,7 +9,7 @@ import { errorCode } from '../system/error-code.js';
 import { writeFileAtomic } from '../system/atomic-write.js';
 import { isTempRoot, safeExists } from '../project-root.js';
 import { realTarget } from '../system/real-target.js';
-import { replaceBlocks } from './managed-blocks.js';
+import { replaceBlocks, withoutTrailingLineFeeds } from './managed-blocks.js';
 import type { MarkerPair } from '../types/managed-blocks.js';
 import { runAgentVerify } from './agent-verify.js';
 import { historyReport, enableHistory } from '../fix/fix-history.js';
@@ -94,13 +94,13 @@ function readText(filename: string): string | undefined {
 
 function withBlock(existing: string | undefined, block: string): string {
   if (existing === undefined || existing.trim() === '') return block + '\n';
-  return replaceBlocks(existing, markerPairs, block) ?? existing.replace(/\n*$/, '\n\n') + block + '\n';
+  return replaceBlocks(existing, markerPairs, block) ?? withoutTrailingLineFeeds(existing) + '\n\n' + block + '\n';
 }
 
 function withClaudeImport(existing: string | undefined): string {
   if (existing === undefined) return claudeImport + '\n';
   if (existing.split(/\r?\n/).some((line: string) => line.trim() === claudeImport)) return existing;
-  return existing.replace(/\n*$/, existing.trim() ? '\n\n' : '') + claudeImport + '\n';
+  return withoutTrailingLineFeeds(existing) + (existing.trim() ? '\n\n' : '') + claudeImport + '\n';
 }
 
 // A CLAUDE.md linked to AGENTS.md already shows the block; importing would append a self-import to

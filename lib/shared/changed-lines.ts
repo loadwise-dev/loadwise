@@ -30,7 +30,7 @@ function runGit(directory: string, args: readonly string[], flag: string): strin
 
 // Diff headers end a file's name with a tab when it contains spaces; a quoted name holds no raw tab.
 function newSidePath(headerLine: string): string | undefined {
-  const name = unquoteGitPath(headerLine.slice('+++ '.length).replace(/\t.*$/, ''));
+  const name = unquoteGitPath(headerLine.slice('+++ '.length).split('\t', 1)[0]);
   return name === '/dev/null' ? undefined : name.replace(/^b\//, '');
 }
 

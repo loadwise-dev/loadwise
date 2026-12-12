@@ -296,16 +296,21 @@ const operatorScript = /^(?:(?:pre|post)?(?:build|pack|package)|backup|copy|gene
 const nodeScriptCommand =
   /^\s*(?:node|tsx|ts-node)(?:\s+(?:-r|--require)\s+(?:"[^"]+"|'[^']+'|[\w@./-]+))*\s+("[^"]+"|'[^']+'|[\w@./-]+)\s*$/;
 
+function collectOtherScriptFiles(command: string, root: string, files: Set<string>): void {
+  // Other commands can add flags, environment assignments or shell wrappers around the same entry.
+  for (const token of command.matchAll(/(?:^|[\s"'=])([^\s"';&|]+)/g)) {
+    const entry = token[1].replace(/^[\w-]+=/, '');
+    if (/^.+\.[cm]?[jt]sx?$/i.test(entry)) files.add(path.resolve(root, entry));
+  }
+}
+
 function packageToolingEntries(root: string, scripts?: Record<string, string>): Set<string> {
   const entries = new Set<string>();
   const otherScriptFiles = new Set<string>();
   for (const [name, command] of Object.entries(scripts ?? {})) {
     if (typeof command !== 'string') continue;
     if (!operatorScript.test(name)) {
-      // Other commands can add flags, environment assignments or shell wrappers around the same entry.
-      for (const token of command.matchAll(/(?:^|[\s"'=])([^\s"';&|]+\.[cm]?[jt]sx?)(?=[\s"';&|]|$)/gi)) {
-        otherScriptFiles.add(path.resolve(root, token[1]));
-      }
+      collectOtherScriptFiles(command, root, otherScriptFiles);
       continue;
     }
     const script = nodeScriptCommand.exec(command)?.[1]?.replaceAll(/^['"]|['"]$/g, '');

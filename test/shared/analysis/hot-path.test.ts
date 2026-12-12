@@ -54,7 +54,7 @@ test('overlapping projects match caller names once per scan and rerank edited ca
     ? (await import('../../../lib/performance/engine/native.js')).analyzeNative
     : (await import('../../../lib/performance/projects.js')).analyzeSources;
   const project = ['first.json', 'second.json'].map((file) => path.join(root, file));
-  const matches = context.mock.method(RegExp.prototype, Symbol.match);
+  const matches = context.mock.method(RegExp.prototype, Symbol.matchAll);
   const scanFindings = () => {
     const result = scan({ project, files: [] });
     assert.ok('findings' in result);

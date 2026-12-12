@@ -36,11 +36,11 @@ function characterClassAt(pattern: string, start: number, options: GlobOptions):
 function pairBraces(pattern: string, options: GlobOptions = {}): Map<number, boolean> {
   const closeOfOpen = new Map<number, number>();
   const openIndexes: number[] = [];
-  for (let index = 0; index < pattern.length; index++) {
+  for (let index = 0; index < pattern.length;) {
     const characterClass = characterClassAt(pattern, index, options);
-    if (characterClass) index = characterClass.end;
-    else if (pattern[index] === '{') openIndexes.push(index);
+    if (!characterClass && pattern[index] === '{') openIndexes.push(index);
     else if (pattern[index] === '}' && openIndexes.length) closeOfOpen.set(openIndexes.pop() ?? index, index);
+    index = (characterClass?.end ?? index) + 1;
   }
   // Unmatched openings stay literal and must not count toward the nesting depth of real pairs.
   const pairs = new Map<number, boolean>();
@@ -86,18 +86,19 @@ function parseGlob(rawPattern: string, options: GlobOptions = {}): GlobNode[] {
   const bracePairs = pairBraces(pattern, options);
   // Literal braces only mark their nesting; a group keeps its finished alternatives and the enclosing sequence.
   const openBraces: ({ group: false } | { group: true; options: GlobNode[][]; enclosing: GlobNode[] })[] = [];
-  for (let index = 0; index < pattern.length; index++) {
+  for (let index = 0; index < pattern.length;) {
     const character = pattern[index];
     const characterClass = characterClassAt(pattern, index, options);
     const innermost = openBraces.at(-1);
+    let width = 1;
     if (characterClass) {
       sequence.push({ kind: 'one', accepts: characterClassTest(characterClass.source) });
-      index = characterClass.end;
+      width = characterClass.end - index + 1;
     } else if (character === '*' && pattern[index + 1] === '*') {
       const slashFollows = pattern[index + 2] === '/';
       const anyDepth: GlobNode = { kind: 'many', accepts: notLineTerminator };
       sequence.push(slashFollows ? { kind: 'either', options: [[], [anyDepth, literal('/')]] } : anyDepth);
-      index += slashFollows ? 2 : 1;
+      width = slashFollows ? 3 : 2;
     } else if (character === '*') sequence.push({ kind: 'many', accepts: notSlash });
     else if (character === '?') sequence.push({ kind: 'one', accepts: notSlash });
     else if (character === '{' && bracePairs.has(index)) {
@@ -119,6 +120,7 @@ function parseGlob(rawPattern: string, options: GlobOptions = {}): GlobNode[] {
         sequence.push({ kind: 'either', options: innermost.options });
       } else sequence.push(literal('}'));
     } else sequence.push(literal(character));
+    index += width;
   }
   return sequence;
 }

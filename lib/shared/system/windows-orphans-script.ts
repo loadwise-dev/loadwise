@@ -32,7 +32,7 @@ const imagePathLookup = [
 ];
 
 function normalizeForComparison(filePath: string): string {
-  return path.win32.normalize(filePath).replace(/\\+$/, '').toLowerCase();
+  return path.win32.normalize(filePath).replace(/\\$/, '').toLowerCase();
 }
 
 /**
