@@ -30,6 +30,7 @@ import {
   registryConfigFingerprint,
   scannedProject,
   targetsOutside,
+  unkeyedInstall,
 } from './scan-cache-project-inputs.js';
 import { loadwisePackageVersions } from './scan-cache-loadwise-packages.js';
 import { inheritedSourceWatch, reportOutsideSource, type SourceWatch } from './scan-cache-sources.js';
@@ -670,6 +671,7 @@ async function cachedRun(
   };
   const result = await run(receiveFingerprint, sourceWatch);
   if (cacheableExitCodes.has(result.code) && cache.packFingerprint === usedPackFingerprint && !readOutsideSource) {
+    if (unkeyedInstall(cache.listed, seen)) return result;
     const inputs = extraInputs(cache.topLevel, cache.listed, seen);
     if (inputs) writeCacheEntry(directory, name, { ...result, inputs }, maxCacheEntries(), trackedCacheEntries);
   }
