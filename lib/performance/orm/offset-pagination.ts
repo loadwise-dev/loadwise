@@ -3,7 +3,9 @@
 // big table cost the most.
 import { ts } from '../engine/compiler.js';
 import { prismaModelName } from './prisma.js';
-import { initializerOf, declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { initializerOf, declaredInPackage } from '../schema/ts-helpers.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { sqlCode } from './sql-statement-text.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
@@ -18,7 +20,13 @@ const RULE_ID = 'orm-deep-offset';
 const MAX_LITERAL_OFFSET = 10000;
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
-const SQL_OFFSET_PARAMETER = /\boffset\s+\$(\d+)/i;
+const OPTIONAL_INTEGER_CAST = String.raw`(?:\s*::\s*(?:int(?:eger|[248])?|bigint|smallint)\b)?`;
+// Require a clause boundary so arithmetic on a binding cannot be mistaken for its raw value.
+const SQL_OFFSET_PARAMETER = new RegExp(
+  String.raw`\boffset(?:\s+\$(\d+)|\s*\(\s*\$(\d+)${OPTIONAL_INTEGER_CAST}\s*\))${OPTIONAL_INTEGER_CAST}` +
+    String.raw`(?=\s*(?:$|[);]|(?:rows?|limit|fetch|for)\b))`,
+  'gi',
+);
 
 // An ORM list call that takes its offset as a named option.
 interface OptionSite {
@@ -61,37 +69,55 @@ const CHAIN_SITES: ChainSite[] = [
 function optionValue(options: Expression | undefined, name: string): Expression | undefined {
   const literal = options && ts.skipOuterExpressions(options);
   if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-  for (const property of literal.properties) {
-    if (propertyName(property) !== name) continue;
-    if (ts.isShorthandPropertyAssignment(property)) return property.name;
-    if (ts.isPropertyAssignment(property)) return property.initializer;
-  }
+  const property = effectiveProperty(literal, name, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  if (ts.isPropertyAssignment(property)) return property.initializer;
 }
 
-function pgOffsetValue(
+function pgOffsetValues(
   call: CallExpression,
   access: PropertyAccessExpression,
   context: PerformanceRuleContext,
-): Expression | undefined {
-  const [text, values] = call.arguments;
+): Expression[] | undefined {
+  const [first, second] = call.arguments;
+  const config = first && ts.skipOuterExpressions(first);
+  if (!config) return;
+  const objectForm = ts.isObjectLiteralExpression(config);
+  const text = objectForm ? optionValue(config, 'text') : config;
   const sql = text && ts.skipOuterExpressions(text);
-  if (!sql || !ts.isStringLiteralLike(sql) || !context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS))
-    return;
-  const parameter = SQL_OFFSET_PARAMETER.exec(sql.text);
+  if (!sql || !ts.isStringLiteralLike(sql) || !/\boffset\b/i.test(sql.text)) return;
+  const useConfigValues =
+    objectForm && (!second || context.checker.getTypeAtLocation(second).getCallSignatures().length > 0);
+  const values = useConfigValues ? optionValue(config, 'values') : second;
   const list = values && ts.skipOuterExpressions(values);
-  if (parameter && list && ts.isArrayLiteralExpression(list)) return list.elements[Number(parameter[1]) - 1];
+  if (!list || !ts.isArrayLiteralExpression(list)) return;
+  if (!context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return;
+  // Only a spread up to the placeholder can change which argument is bound there.
+  const spread = list.elements.findIndex(ts.isSpreadElement);
+  const offsets = new Set<Expression>();
+  for (const parameter of sqlCode(sql.text).matchAll(SQL_OFFSET_PARAMETER)) {
+    const index = Number(parameter[1] ?? parameter[2]) - 1;
+    const binding = list.elements[index];
+    if (binding && (spread < 0 || index < spread) && !ts.isOmittedExpression(binding)) offsets.add(binding);
+  }
+  if (offsets.size) return [...offsets];
 }
 
-// The expression holding the offset of an ORM list call, or undefined when the call does not page
-// by offset.
-function offsetValue(call: CallExpression, context: PerformanceRuleContext): Expression | undefined {
+// A SQL statement can page both a subquery and its outer result.
+function offsetValues(call: CallExpression, context: PerformanceRuleContext): Expression[] | undefined {
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
+  const value = ormOffsetValue(call, access, context);
+  if (value) return [value];
+  if (access.name.text === 'query') return pgOffsetValues(call, access, context);
+}
+
+function ormOffsetValue(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const fromLibrary = libraryOffset(call, access, context);
   if (fromLibrary)
     return 'value' in fromLibrary ? fromLibrary.value : optionValue(fromLibrary.options, fromLibrary.option);
   const method = access.name.text;
-  if (method === 'query') return pgOffsetValue(call, access, context);
   const chainSite = CHAIN_SITES.find((site) => site.method === method);
   if (chainSite && declaredInPackage(access, context.checker, chainSite.packages)) return call.arguments[0];
   const optionSite = OPTION_SITES.find((site) => site.methods.has(method));
@@ -113,27 +139,36 @@ function inputMessage(label: string): string {
   return `${label} comes from request input with no upper bound, so ${SKIPPED_ROWS}`;
 }
 
-function literalMessage(label: string, offset: number, maxOffset: number, minimum = false): string {
-  return `${label} is ${minimum ? 'at least ' : ''}${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
+function literalMessage(label: string, offset: number, maxOffset: number): string {
+  return `${label} is ${offset}, above ${maxOffset}, so ${SKIPPED_ROWS}`;
 }
 
 function offsetLabel(access: PropertyAccessExpression): string {
   return `The offset of ${access.name.text}()`;
 }
 
-function literalOffset(value: Node): number | undefined {
-  const literal = ts.skipOuterExpressions(value);
-  return ts.isNumericLiteral(literal) ? Number(literal.text) : undefined;
+function literalOffset(value: Expression, context: PerformanceRuleContext): number | undefined {
+  let raw = ts.skipOuterExpressions(value);
+  if (ts.isIdentifier(raw) && ts.isShorthandPropertyAssignment(raw.parent)) {
+    const target = context.checker.getShorthandAssignmentValueSymbol(raw.parent)?.valueDeclaration;
+    if (!target || !ts.isVariableDeclaration(target) || !ts.isIdentifier(target.name)) return;
+    raw = target.name;
+  }
+  const literal = ts.isIdentifier(raw) ? initializerOf(raw, context.checker) : raw;
+  return literal && ts.isNumericLiteral(literal) ? Number(literal.text) : undefined;
 }
 
 function checkHandlerOffset(
   reportNode: Node,
   label: string,
-  value: Expression,
+  value: Expression | Expression[],
   handler: FunctionWithBody,
   context: PerformanceRuleContext,
 ): void {
-  const sources = traceInputs(value, handler, requestInputOf(handler));
+  const input = requestInputOf(handler);
+  const sources = Array.isArray(value)
+    ? value.flatMap((offset) => traceInputs(offset, handler, input))
+    : traceInputs(value, handler, input);
   const statuses = statusesOf(sources, handler, context);
   if (statuses.includes('unbounded')) return context.report(reportNode, RULE_ID, inputMessage(label));
   if (!statuses.includes('unknown')) return;
@@ -146,14 +181,13 @@ function isProjectFunction(declaration: FunctionWithBody): boolean {
   return !file.isDeclarationFile && !/[\\/]node_modules[\\/]/.test(file.fileName) && !isRequestHandler(declaration);
 }
 
-function offsetCallsIn(
-  method: FunctionWithBody,
-  context: PerformanceRuleContext,
-): { call: CallExpression; value: Expression }[] {
-  const found: { call: CallExpression; value: Expression }[] = [];
+function offsetsIn(method: FunctionWithBody, context: PerformanceRuleContext): Expression[] {
+  const found: Expression[] = [];
   (function visit(node: Node): void {
-    const value = ts.isCallExpression(node) ? offsetValue(node, context) : undefined;
-    if (ts.isCallExpression(node) && value) found.push({ call: node, value });
+    if (ts.isCallExpression(node)) {
+      const values = offsetValues(node, context);
+      for (const value of values ?? []) found.push(value);
+    }
     if (!ts.isFunctionLike(node) || node === method) ts.forEachChild(node, visit);
   })(method);
   return found;
@@ -167,8 +201,8 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
   const parameterInput = (parameter: ParameterDeclaration): { parameterIndex: number; schema?: Expression } => ({
     parameterIndex: method.parameters.indexOf(parameter),
   });
-  for (const site of offsetCallsIn(method, context)) {
-    const methodSources = traceInputs(site.value, method, parameterInput);
+  for (const value of offsetsIn(method, context)) {
+    const methodSources = traceInputs(value, method, parameterInput);
     const open = methodSources.filter((source) => boundOf(source, method, context) !== 'bounded');
     for (const source of open) {
       // `traceInputs` keeps what `parameterInput` returned beside each source.
@@ -189,31 +223,28 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const access = call.expression;
-  const value = offsetValue(call, context);
+  const values = offsetValues(call, context);
   const handler = enclosingRequestHandler(call);
-  if (!value || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
-  const literal = literalOffset(value);
-  if (literal !== undefined) {
-    const size = objectionPageSize(call, access, context);
-    const rawSize = size && ts.skipOuterExpressions(size);
-    const sizeValue = rawSize && ts.isIdentifier(rawSize) ? initializerOf(rawSize, context.checker) : rawSize;
-    const literalSize = sizeValue && literalOffset(sizeValue);
-    const offset = literal * (literalSize ?? 1);
+  if (!values || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
+  for (const value of values) {
+    const literal = literalOffset(value, context);
+    if (literal === undefined) continue;
+    const page = access.name.text === 'page';
+    const size = page ? objectionPageSize(call, access, context) : undefined;
+    if (page && !size) continue;
+    const literalSize = size ? literalOffset(size, context) : 1;
+    if (literalSize === undefined) {
+      if (size && handler && literal > 0)
+        return checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
+      continue;
+    }
+    const offset = literal * literalSize;
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;
-    if (offset > maxOffset) {
-      return context.report(
-        access.name,
-        RULE_ID,
-        literalMessage(offsetLabel(access), offset, maxOffset, !!size && literalSize === undefined),
-      );
-    }
-    if (handler && size && literal > 0 && literalSize === undefined) {
-      checkHandlerOffset(access.name, offsetLabel(access), size, handler, context);
-    }
-    return;
+    if (offset > maxOffset)
+      return context.report(access.name, RULE_ID, literalMessage(offsetLabel(access), offset, maxOffset));
   }
-  if (handler) checkHandlerOffset(access.name, offsetLabel(access), value, handler, context);
+  if (handler) checkHandlerOffset(access.name, offsetLabel(access), values, handler, context);
 }
 
 export { check, checkHandlerOffset };

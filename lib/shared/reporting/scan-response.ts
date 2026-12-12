@@ -2,6 +2,10 @@ import { isRecord } from '../system/is-record.js';
 import { pillarOrder, reportNames } from './checker-names.js';
 import type { ScanChecker, ScanReport, ScanResult } from '../../../types/scan.js';
 
+function hasRequiredFindingFields(value: unknown): boolean {
+  return isRecord(value) && typeof value.ruleId === 'string' && typeof value.message === 'string';
+}
+
 /** The CLI owns config-based selection. Explicit selections must also be present in the response. */
 export function scanResponse(
   code: number,
@@ -16,7 +20,8 @@ export function scanResponse(
       throw new Error('Missing checker results.');
     for (const key of pillarOrder) {
       const section = parsed[key];
-      if (section !== undefined && section !== null && (!isRecord(section) || !Array.isArray(section.findings)))
+      if (section === undefined || section === null) continue;
+      if (!isRecord(section) || !Array.isArray(section.findings) || !section.findings.every(hasRequiredFindingFields))
         throw new Error('Malformed checker result.');
     }
     report = parsed;

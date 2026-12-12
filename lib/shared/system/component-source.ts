@@ -11,7 +11,7 @@ function resolveSourcePath(file: string): string {
   }
 }
 
-function readBoundedSource(file: string, description: string): string {
+export function readBoundedSourceBytes(file: string, description: string): Buffer {
   // Follow a link to its target first, so a link to a device, a FIFO or a folder is rejected before it is opened,
   // while a link to a regular project file reads like the file itself.
   const target = resolveSourcePath(file);
@@ -31,10 +31,14 @@ function readBoundedSource(file: string, description: string): string {
       length += read;
     }
     if (length !== stat.size) throw new Error(`${description} source changed size while being read`);
-    return bytes.toString('utf8', 0, length);
+    return bytes.subarray(0, length);
   } finally {
     fs.closeSync(descriptor);
   }
+}
+
+function readBoundedSource(file: string, description: string): string {
+  return readBoundedSourceBytes(file, description).toString('utf8');
 }
 
 function readComponentSource(file: string, framework: 'Astro' | 'Jinja' | 'Svelte' | 'Vue'): string {

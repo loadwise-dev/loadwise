@@ -1,11 +1,22 @@
 import { ts } from '../engine/compiler.js';
 import { packageSchemaDelegates } from '../schema/prisma-owners.js';
-import { declaredTypeNode, unchangedConstant } from '../collections/collection-bindings.js';
+import { declaredTypeNode, unchangedConstant, writtenBindings } from '../collections/collection-bindings.js';
+import { outerExpression } from '../collections/repeated.js';
 import { consumesPrismaQuery, isGeneratedPrismaFile } from '../orm/prisma.js';
 import { hasInheritedSequelizeScopedRead } from '../models/index.js';
-import { identifiersByName } from '../request/phase5-ast.js';
-import { resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
-import type { CallExpression, Expression, Identifier, PropertyAccessExpression, SourceFile } from 'typescript';
+import { identifiersByName, singleUseConstSource } from '../request/phase5-ast.js';
+import { resolveImportedBinding, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import type {
+  CallExpression,
+  ElementAccessExpression,
+  Expression,
+  Identifier,
+  Node,
+  PropertyAccessExpression,
+  SourceFile,
+  PropertyDeclaration,
+  ClassDeclaration,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 const prismaReads = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count']);
@@ -39,6 +50,130 @@ function hasMedusaListAnnotation(access: PropertyAccessExpression, checker: Chec
   if (typeName.right.text !== 'IMedusaInternalService') return false;
   const binding = resolveImportedBinding(typeName.left, checker);
   return binding?.exported === 'ModulesSdkTypes' && medusaTypeModules.has(binding.module);
+}
+
+function medusaUtility(expression: Expression, name: string, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(expression)) return false;
+  const binding = resolveImportedBinding(expression, checker);
+  return binding?.module === '@medusajs/framework/utils' && binding.exported === name;
+}
+
+function registeredEntity(owner: ClassDeclaration, field: PropertyDeclaration, checker: CheckerAdapter): boolean {
+  const type = field.type;
+  const entity = type && ts.isTypeReferenceNode(type) ? type.typeArguments?.[0] : undefined;
+  if (!entity || !ts.isTypeReferenceNode(entity) || !ts.isIdentifier(entity.typeName)) return false;
+  const infer = resolveImportedBinding(entity.typeName, checker);
+  const query = entity.typeArguments?.[0];
+  if (
+    infer?.exported !== 'InferEntityType' ||
+    !medusaTypeModules.has(infer.module) ||
+    !query ||
+    !ts.isTypeQueryNode(query) ||
+    !ts.isIdentifier(query.exprName)
+  )
+    return false;
+  const model = query.exprName.text;
+  const base = owner.heritageClauses?.find((c) => c.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
+  if (!base || !ts.isCallExpression(base) || !base.arguments.length) return false;
+  const factory = base.expression;
+  if (
+    !ts.isPropertyAccessExpression(factory) ||
+    factory.name.text !== 'MedusaService' ||
+    !medusaUtility(factory.expression, 'ModulesSdkUtils', checker)
+  )
+    return false;
+  const arg = ts.skipOuterExpressions(base.arguments[0]);
+  const models = ts.isIdentifier(arg) ? singleUseConstSource(arg, checker) : arg;
+  return (
+    !!models &&
+    ts.isObjectLiteralExpression(models) &&
+    models.properties.every(ts.isShorthandPropertyAssignment) &&
+    models.properties.some((p) => ts.isShorthandPropertyAssignment(p) && p.name.text === model)
+  );
+}
+
+type ServiceMember = PropertyAccessExpression | ElementAccessExpression;
+
+function serviceMembers(owner: ClassDeclaration, name: string): ServiceMember[] {
+  const members: ServiceMember[] = [];
+  function visit(node: Node): void {
+    if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && staticMemberName(node) === name)
+      members.push(node);
+    ts.forEachChild(node, visit);
+  }
+  visit(owner);
+  return members;
+}
+
+// A service that escapes to an alias can have its list implementation replaced there.
+function stableServiceUse(member: ServiceMember): boolean {
+  const receiver = outerExpression(member);
+  const use = receiver.parent;
+  if ((!ts.isPropertyAccessExpression(use) && !ts.isElementAccessExpression(use)) || use.expression !== receiver)
+    return member.expression.kind !== ts.SyntaxKind.ThisKeyword;
+  const name = staticMemberName(use);
+  if (name && name !== 'list') return true;
+  const property = outerExpression(use);
+  return !ts.isAssignmentTarget(property) && !ts.isDeleteExpression(property.parent);
+}
+
+function injectedField(owner: ClassDeclaration, field: PropertyDeclaration, checker: CheckerAdapter): boolean {
+  if (field.initializer || !ts.isIdentifier(field.name)) return false;
+  let injected = false;
+  for (const member of serviceMembers(owner, field.name.text)) {
+    if (!ts.isAssignmentTarget(member)) {
+      if (!stableServiceUse(member)) return false;
+      continue;
+    }
+    const write = member.parent;
+    if (
+      injected ||
+      member.expression.kind !== ts.SyntaxKind.ThisKeyword ||
+      !ts.isBinaryExpression(write) ||
+      write.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+      !ts.isIdentifier(write.right)
+    )
+      return false;
+    const binding = checker.getSymbolAtLocation(write.right);
+    const source = binding?.valueDeclaration;
+    if (!source || !ts.isBindingElement(source) || source.initializer || !ts.isObjectBindingPattern(source.parent))
+      return false;
+    // A renamed binding can make an unrelated dependency look like the registered service.
+    if (source.dotDotDotToken || (source.propertyName && staticPropertyName(source.propertyName) !== field.name.text))
+      return false;
+    const param = source.parent.parent;
+    if (
+      !ts.isParameter(param) ||
+      !ts.isConstructorDeclaration(param.parent) ||
+      param.parent.parent !== owner ||
+      write.parent.parent !== param.parent.body
+    )
+      return false;
+    const writes = writtenBindings(param.parent, checker);
+    if (writes.reassigned.has(binding) || writes.mutated.has(binding)) return false;
+    injected = true;
+  }
+  return injected;
+}
+
+// An interface alone can describe an in-memory service. Require a matching model registration,
+// constructor wiring and a framework transaction on the method that performs the lookup.
+export function transactionalMedusaList(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
+  const receiver = access.expression;
+  if (!ts.isPropertyAccessExpression(receiver) || receiver.expression.kind !== ts.SyntaxKind.ThisKeyword) return false;
+  const field = checker.getSymbolAtLocation(receiver.name)?.valueDeclaration;
+  if (!field || !ts.isPropertyDeclaration(field) || !ts.isClassDeclaration(field.parent)) return false;
+  const method = ts.findAncestor(access, ts.isMethodDeclaration);
+  if (!method || method.parent !== field.parent) return false;
+  const transactional = ts
+    .getDecorators(method)
+    ?.some(
+      ({ expression }) =>
+        ts.isCallExpression(expression) && medusaUtility(expression.expression, 'InjectTransactionManager', checker),
+    );
+  return (
+    !!transactional && registeredEntity(field.parent, field, checker) && injectedField(field.parent, field, checker)
+  );
 }
 
 function importedClientFile(name: Identifier, checker: CheckerAdapter): SourceFile | undefined {
