@@ -90,4 +90,4 @@ function replaceBindings(entries: string[]): number {
 }
 
 const count = replaceBindings(entryFiles);
-console.log(`Copied ${count} upstream files from ${manifest.name}@${manifest.version}.`);
+console.log(`Copied ${count} upstream TypeScript files.`);
