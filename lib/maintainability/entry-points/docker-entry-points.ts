@@ -41,16 +41,17 @@ function dockerNodeEntry(
   contextDirectory: string,
   known: ReadonlySet<string>,
 ): string | undefined {
-  if (!text || /\\\r?\n|<<|^\s*#\s*(?:escape|syntax)\s*=/im.test(text)) return;
+  if (!text || /\\\r?\n|<<|^[^\S\r\n\u2028\u2029]*#\s*(?:escape|syntax)\s*=/im.test(text)) return;
   const files = new Map<string, string>();
   let workingDirectory: string | undefined;
   let nodeImage = false;
   let entrypoint: string | undefined;
   let command: string | undefined;
   for (const line of text.split(/\r?\n/)) {
-    const instruction = /^\s*([a-z]+)\s+(.+?)\s*$/i.exec(line);
+    const instruction = /^\s*([a-z]+)\s(.+)$/i.exec(line);
     if (!instruction) continue;
-    const [, name, args] = instruction;
+    const [, name, argumentsText] = instruction;
+    const args = argumentsText.trim();
     switch (name.toUpperCase()) {
       case 'FROM':
         files.clear();

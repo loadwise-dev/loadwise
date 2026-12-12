@@ -34,12 +34,13 @@ function collectMarkdown(
   let fence: string | undefined;
   let shell = false;
   for (const line of text.split(/\r?\n/)) {
-    const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (delimiter) {
+      const info = line.slice(delimiter[0].length).trim();
       if (!fence) {
         fence = delimiter[1];
-        shell = /^(?:sh|bash|shell|console|zsh|powershell|pwsh|cmd|bat|text|plaintext)?$/i.test(delimiter[2].trim());
-      } else if (delimiter[1].startsWith(fence) && !delimiter[2].trim()) fence = undefined;
+        shell = /^(?:sh|bash|shell|console|zsh|powershell|pwsh|cmd|bat|text|plaintext)?$/i.test(info);
+      } else if (delimiter[1].startsWith(fence) && !info) fence = undefined;
       continue;
     }
     // Later lines may be heredoc contents or run in a different directory.

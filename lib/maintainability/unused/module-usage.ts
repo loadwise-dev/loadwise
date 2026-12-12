@@ -627,7 +627,7 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     const lineStart = sourceFile.getPositionOfLineAndCharacter(line, 0);
     if (sourceFile.text.slice(lineStart, start).trim()) return;
     const nextLine = sourceFile.getLineStarts()[line + 1] ?? sourceFile.text.length;
-    const before = sourceFile.text.slice(lineStart, nextLine).replace(/[\r\n]+$/, '');
+    const before = sourceFile.text.slice(lineStart, nextLine).replace(/\r?\n$|\r$/, '');
     if (!/^\s*export (?:type|interface|const|function)\s/.test(before)) return;
     const exported = usage.exports.find((item) => item.name === name);
     if (!exported) return;

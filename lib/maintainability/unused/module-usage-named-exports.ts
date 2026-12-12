@@ -70,7 +70,7 @@ function removeEntry(
   if (sourceFile.getLineAndCharacterOfPosition(end).line !== line) return undefined;
   const lineStart = sourceFile.getPositionOfLineAndCharacter(line, 0);
   const nextLine = sourceFile.getLineStarts()[line + 1] ?? sourceFile.text.length;
-  const before = sourceFile.text.slice(lineStart, nextLine).replace(/[\r\n]+$/, '');
+  const before = sourceFile.text.slice(lineStart, nextLine).replace(/\r?\n$|\r$/, '');
   return { line: line + 1, before, after: before.slice(0, start - lineStart) + before.slice(end - lineStart) };
 }
 
@@ -179,14 +179,16 @@ export function withoutListEntries(
     return text.slice(0, spans[0][0]) + close;
   }
   let after = text;
-  for (let last = spans.length - 1; last >= 0; last--) {
+  let remaining = spans.length;
+  while (remaining > 0) {
+    const last = --remaining;
     if (!removed.has(last)) continue;
     let first = last;
     while (removed.has(first - 1)) first--;
     const next = spans[last + 1];
     const [start, end] = next ? [spans[first][0], next[0]] : [spans[first - 1][1], spans[last][1]];
     after = after.slice(0, start) + after.slice(end);
-    last = first;
+    remaining = first;
   }
   return after;
 }

@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import ts from 'typescript';
+import { singleLine } from '../../lib/maintainability/site-fixes/helpers.js';
+
+function compact(text: string) {
+  const source = ts.createSourceFile('sample.ts', text, ts.ScriptTarget.Latest, true);
+  return singleLine(text, source.statements[0]);
+}
+
+test('joining a condition removes trailing commas but preserves array holes and inline spacing', () => {
+  const input = 'matches(\n  [1,,\n  ],\n  {\n    count:  2,\n  },\n)';
+  for (const newline of ['\n', '\r\n']) {
+    assert.equal(compact(input.replaceAll('\n', newline)), 'matches([1,, ], { count:  2 })');
+  }
+});
+
+test('joining a condition keeps comments and multiline literals out of generated rewrites', () => {
+  assert.equal(compact('matches(\n  // preserve this\n  value\n)'), undefined);
+  assert.equal(compact('matches(\n  `two\nlines`\n)'), undefined);
+});

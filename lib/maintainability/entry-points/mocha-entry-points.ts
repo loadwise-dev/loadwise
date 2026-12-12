@@ -72,14 +72,16 @@ function mochaYamlPaths(text: string): string[] {
   const paths: string[] = [];
   let listing = false;
   for (const line of text.split(/\r?\n/)) {
-    const option = line.match(/^(spec|file|require):\s*(.*?)\s*(?:#.*)?$/);
+    const content = line.split('#', 1)[0].trimEnd();
+    const option = content.match(/^(spec|file|require):(.*)$/);
     if (option) {
-      listing = option[2] === '';
-      paths.push(...yamlScalarValues(option[2]));
+      const value = option[2].trimStart();
+      listing = value === '';
+      paths.push(...yamlScalarValues(value));
       continue;
     }
-    const item = listing && line.match(/^\s+-\s*(.*?)\s*(?:#.*)?$/);
-    if (item) paths.push(item[1].replaceAll(/^['"]|['"]$/g, ''));
+    const item = listing && content.match(/^\s+-(.*)$/);
+    if (item) paths.push(item[1].trimStart().replaceAll(/^['"]|['"]$/g, ''));
     else if (/^\S/.test(line)) listing = false;
   }
   return paths;

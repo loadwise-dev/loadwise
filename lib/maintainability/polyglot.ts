@@ -86,7 +86,7 @@ function hasLocalPdb(root: string, file: string): boolean {
 function addPythonDebuggerFindings({ root, file, matches }: FileMatches, findings: LocatedFinding[]): void {
   if (
     !file.endsWith('.py') ||
-    /(?:(?:^|\/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)\/)|(?:(?:^|\/)(?:test_.*|.*_test|__main__|conftest|debug)\.py$)/i.test(
+    /(?:(?:^|\/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)\/)|(?:^|\/)test_|_test\.py$|(?:^|\/)(?:__main__|conftest|debug)\.py$/i.test(
       file,
     )
   )
@@ -163,7 +163,10 @@ function readBlockComment(source: string, index: number, nested: boolean): { com
   if (!nested) {
     const end = source.indexOf('*/', index + 2);
     const raw = source.slice(index + 2, end === -1 ? source.length : end);
-    return { comment: raw.replaceAll(/^\s*[*!]+/gm, ''), nextIndex: end === -1 ? source.length : end + 2 };
+    return {
+      comment: raw.replaceAll(/^[^\S\r\n\u2028\u2029]*[*!]+/gm, ''),
+      nextIndex: end === -1 ? source.length : end + 2,
+    };
   }
   let cursor = index + 2;
   let depth = 1;
@@ -179,7 +182,7 @@ function readBlockComment(source: string, index: number, nested: boolean): { com
     }
   }
   const raw = source.slice(index + 2, depth === 0 ? cursor - 2 : cursor);
-  return { comment: raw.replaceAll(/^\s*[*!]+/gm, ''), nextIndex: cursor };
+  return { comment: raw.replaceAll(/^[^\S\r\n\u2028\u2029]*[*!]+/gm, ''), nextIndex: cursor };
 }
 
 function nextHeaderComment(

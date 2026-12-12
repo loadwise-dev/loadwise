@@ -3,11 +3,11 @@ import path from 'node:path';
 const jobsBlock = /^jobs:\s*(?:#.*)?$/;
 const stepsBlock = /^steps:\s*(?:#.*)?$/;
 const jobBlock = /^[\w-]+:\s*(?:#.*)?$/;
-const runKey = /^run:\s+(.*)$/;
+const runKey = /^run:\s+(\S.*)$/;
 const literalBlock = /^\|[+-]?\s*(?:#.*)?$/;
 const workflowDefaults = /^(?:['"]?defaults['"]?|<<)\s*:/;
 const stepOverrides = /^(?:['"]?(?:working-directory|shell|uses)['"]?|<<)\s*:/;
-const nodeCommand = /^node +(?:([\w./-]+)|'([\w./-]+)'|"([\w./-]+)")(?: +&)?(?: +#.*)? *$/;
+const nodeCommand = /^node +(?:([\w./-]+)|'([\w./-]+)'|"([\w./-]+)")(?: +&)?(?: +#.*)?$/;
 const sourceExtension = /\.[cm]?[jt]sx?$/;
 
 interface WorkflowLine {

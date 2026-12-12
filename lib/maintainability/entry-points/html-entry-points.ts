@@ -38,7 +38,7 @@ function htmlScriptEntries(text = ''): string[] {
   const entries: string[] = [];
   const markup = /<(?:\/?[a-z]|[!?])/gi;
   const element =
-    /<(\/)?([a-z][a-z0-9:-]*)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>|<!--(?:[\s\S]*?--!?>|[\s\S]*$)|<!doctype(?:\s+[^<>]*)?>/iy;
+    /<(\/)?([a-z][a-z0-9:-]*)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>|<!--(?:[\s\S]*?--!?>|[\s\S]*$)|<!doctype(?:\s[^<>]*)?>/iy;
   const inert: string[] = [];
   for (let start = markup.exec(text); start; start = markup.exec(text)) {
     element.lastIndex = start.index;

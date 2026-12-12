@@ -15,7 +15,7 @@ const NON_PRODUCTION_CONFIG =
 const NON_PRODUCTION_FOLDER = /(?:^|\/)(?:templates?|boilerplates?|starters?|samples?|(?:example|sample)[-_][^/]+)\//i;
 const LOOSENED_CHECKS = ['strictNullChecks', 'noImplicitAny'];
 const GENERATED_HEADER =
-  /(?:\/\/|\/\*|^\s*\*)\s*(?:@generated\b|(?:(?:this file (?:is|was)|automatically|auto[- ]?)\s*)?generated\b|do not edit\b)/im;
+  /(?:\/\/|\/\*|^[^\S\r\n\u2028\u2029]*\*)\s*(?:@generated\b|(?:(?:this file (?:is|was)|automatically|auto[- ]?)\s*)?generated\b|do not edit\b)/im;
 const CONFIG_HEADER_LENGTH = 2048;
 // Count reads and bytes across config discovery and both preview checks, including repeated reads.
 const MAX_PREVIEW_FILES = 1024;

@@ -181,11 +181,18 @@ function singleLine(text: string, node: Node) {
   if (hasComments(node) || hasMultilineLiteral(node)) return;
   // A trailing comma goes with its line break, but never one of two commas that mark an array hole.
   return text
-    .replaceAll(/([([])\s*\n\s*/g, '$1')
-    .replaceAll(/\{\s*\n\s*/g, '{ ')
-    .replaceAll(/(?<!,),?\s*\n\s*([)\]])/g, '$1')
-    .replaceAll(/(?<!,),?\s*\n\s*\}/g, ' }')
-    .replaceAll(/\s*\n\s*/g, ' ');
+    .replaceAll(/([([])[^\S\n]*\n\s*/g, '$1')
+    .replaceAll(/\{[^\S\n]*\n\s*/g, '{ ')
+    .replaceAll(/,?\s+/g, (gap: string, offset: number, source: string) => {
+      if (!gap.includes('\n')) return gap;
+      const comma = gap.startsWith(',');
+      const closing = source[offset + gap.length];
+      if (source[offset - 1] !== ',') {
+        if (closing === ')' || closing === ']') return '';
+        if (closing === '}') return ' ';
+      }
+      return comma ? ', ' : ' ';
+    });
 }
 
 const comparisonInverses = new Map([
