@@ -227,6 +227,28 @@ test('only a repeated React state reset on a single child makes a styled wrapper
   );
 });
 
+test('unused event parameters and JSX comments do not change a wrapper reset', () => {
+  const wrapper = (parameter: string, sibling = '') =>
+    `<div className={active ? "pulse" : ""} onClick={(${parameter}) => reset(false)}>${sibling}<button onClick={() => reset(false)}>Copy</button></div>`;
+  const findings = checkTypedJsx([
+    'import { useState } from "react";',
+    'const [active, reset] = useState(false);',
+    ...[
+      wrapper('event'),
+      wrapper('', '{/* Copy action */}'),
+      wrapper('reset'),
+      wrapper('event = save()'),
+      wrapper('{ target }'),
+      wrapper('...args'),
+      wrapper('', '{renderOther()}'),
+    ].map((jsx) => `${jsx};`),
+  ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => !!contextualReason),
+    [true, true, false, false, false, false, false],
+  );
+});
+
 test('a wrapper can delegate its reset only to a button that can receive keyboard input', () => {
   const wrapper = (props = '') =>
     `<div className={active ? "pulse" : ""} onClick={() => reset(false)}><button ${props} onClick={() => reset(false)}>Copy</button></div>`;
@@ -400,6 +422,7 @@ test('a hidden ancestor does not depend on field IDs or unrelated labels', () =>
   for (const label of ['', '<label for="other">Other</label><input id="other">']) {
     for (const field of ['<input>', '<input id="account">', '<select></select>', '<textarea></textarea>']) {
       assert.equal(reports(`${label}<div hidden>${field}</div>`), 0);
+      assert.equal(reports(`${label}<div aria-hidden="true">${field}</div>`), 1);
       assert.equal(reports(`${label}<div>${field}</div>`), 1);
     }
   }

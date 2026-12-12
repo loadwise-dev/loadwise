@@ -252,10 +252,6 @@ function needsFormLabel(element: MarkupElement): boolean {
   return type.value.kind === 'static' && !unlabelledInputTypes.has(type.value.text.trim().toLowerCase());
 }
 
-function mayKeepControlOutOfReach(element: MarkupElement): boolean {
-  return mayPreventTabFocus(element) || isHiddenFromAssistiveTechnology(element);
-}
-
 function hasLabelFromContext(element: MarkupElement, context: RuleContext): boolean {
   const { ancestors, labelledIds } = context;
   // A control in a `<slot>`'s fallback content is labelled by whichever parent fills or wraps the slot.
@@ -272,8 +268,8 @@ function hasLabelFromContext(element: MarkupElement, context: RuleContext): bool
     labelledIds.size === 0 &&
     (!context.documentIds ||
       !context.staticMediaDocument ||
-      mayKeepControlOutOfReach(element) ||
-      svgAncestorMayHide(ancestors, context.svgVisibility, mayKeepControlOutOfReach))
+      mayPreventTabFocus(element) ||
+      svgAncestorMayHide(ancestors, context.svgVisibility, mayPreventTabFocus))
   )
     return true;
   return labelMayTargetId(id, context);
@@ -284,8 +280,11 @@ const missingFormLabel: ElementRule = (element, context) => {
   // A control the user and assistive technology never reach needs no label: a honeypot, a file input behind a button.
   if (hasAttribute(element, 'hidden') || isHiddenFromAssistiveTechnology(element) || isPresentationalRole(element))
     return [];
-  // Visibility does not depend on this control having an ID or a different control having a label.
-  if (context.staticMediaDocument && context.ancestors.some(isHiddenInStaticHtml)) return [];
+  // An aria-hidden ancestor alone does not take an otherwise tabbable control out of keyboard navigation.
+  if (context.staticMediaDocument) {
+    const hidesControl = isKnownTabStop(element) ? isVisuallyHiddenInStaticHtml : isHiddenInStaticHtml;
+    if (context.ancestors.some(hidesControl)) return [];
+  }
   if (context.includesOtherTemplates) return [];
   // A blank aria-label or title, or an aria-labelledby that names nothing, leaves the control unlabelled.
   if (
@@ -354,7 +353,10 @@ const htmlInvalidLang: ElementRule = (element, { document }) => {
 };
 
 function isHiddenInStaticHtml(element: MarkupElement): boolean {
-  if (hasStaticAriaHidden(element)) return true;
+  return hasStaticAriaHidden(element) || isVisuallyHiddenInStaticHtml(element);
+}
+
+function isVisuallyHiddenInStaticHtml(element: MarkupElement): boolean {
   const hidden = staticAttributeText(element, 'hidden');
   // Hidden Until Found can be revealed without script. An entity in the raw attribute can encode that keyword.
   return (

@@ -105,7 +105,9 @@ function stateReset(expression: Expression, checker: CheckerAdapter) {
 
 function reactClickReset(click: JsxAttribute, checker: CheckerAdapter) {
   const handler = inlineHandler(click);
-  if (!handler || handler.asteriskToken || handler.parameters.length) return;
+  if (!handler || handler.asteriskToken || handler.parameters.length > 1) return;
+  const [event] = handler.parameters;
+  if (event && (!ts.isIdentifier(event.name) || event.initializer || event.dotDotDotToken)) return;
   const { body } = handler;
   const call = ts.isBlock(body)
     ? body.statements.length === 1 && ts.isExpressionStatement(body.statements[0]) && body.statements[0].expression
@@ -210,7 +212,10 @@ function repeatsChildStateChange(node: JsxElement, checker: CheckerAdapter): boo
   if (!click || !style) return false;
   const reset = reactClickReset(click, checker);
   if (!reset) return false;
-  const children = node.children.filter((child) => !ts.isJsxText(child) || child.text.trim());
+  const children = node.children.filter((child) => {
+    if (ts.isJsxText(child)) return !!child.text.trim();
+    return !ts.isJsxExpression(child) || !!child.expression;
+  });
   if (children.length !== 1 || !isElementNode(children[0])) return false;
   const child = ts.isJsxElement(children[0]) ? children[0].openingElement : children[0];
   if (!ts.isIdentifier(child.tagName)) return false;
