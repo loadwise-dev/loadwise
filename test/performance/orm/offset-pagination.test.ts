@@ -5,6 +5,7 @@ import type { Finding } from '../../../lib/shared/types.js';
 
 const RULE_ID = 'orm-deep-offset';
 const files = {
+  'node_modules/pg/index.d.ts': 'export class Pool { query(text: string, values: unknown[]): Promise<unknown>; }',
   'node_modules/@nestjs/common/index.d.ts': `export declare function Controller(path?: string): ClassDecorator;
     export declare function Get(path?: string): MethodDecorator;
     export declare function Query(name?: string): ParameterDecorator;
@@ -48,6 +49,41 @@ test('reports a Nest query parameter feeding a Mongoose skip and a decorated obj
 
 test('reports a literal offset above the threshold anywhere', () => {
   assert.equal(findings('export const rows = () => prisma.user.findMany({ skip: 50000, take: 10 });').length, 1);
+});
+
+test('uses the effective Prisma offset and follows only constant literal aliases', () => {
+  const found = findings(`declare const options: object, key: string;
+    const deep = 50_000, alias = deep;
+    let changed = 50_000;
+    changed = 0;
+    prisma.user.findMany({ skip: deep, ...{ skip: 0 } });
+    prisma.user.findMany({ skip: 50_000, ...options });
+    prisma.user.findMany({ skip: 50_000, [key]: 0 });
+    prisma.user.findMany({ skip: changed });
+    prisma.user.findMany({ ...options, skip: alias });
+    prisma.user.findMany({ skip: 1, ...{ skip: 20_000 } });
+    prisma.user.findMany({ ['skip']: 30_000 });
+    const skip = 40_000;
+    prisma.user.findMany({ skip });`);
+  assert.deepEqual(
+    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
+    ['50000', '20000', '30000', '40000'],
+  );
+});
+
+test('PostgreSQL offsets ignore quoted text and comments and require an unambiguous binding', () => {
+  const found = findings(`import type { Pool } from 'pg';
+    declare const pool: Pool, bindings: number[];
+    pool.query("SELECT 'offset $1' AS label, $1::integer", [11_000]);
+    pool.query('SELECT $$offset $1$$, $1::integer', [12_000]);
+    pool.query('SELECT $1::integer -- offset $1', [13_000]);
+    pool.query('SELECT $1::integer OFFSET $2', [...bindings, 14_000, 0]);
+    pool.query('SELECT $1::integer /* offset $1 */ OFFSET $2', [0, 15_000]);
+    pool.query('SELECT 1 OFFSET /* page */ $1 LIMIT $2', [16_000, ...bindings]);`);
+  assert.deepEqual(
+    found.map((finding) => finding.message.match(/is (\d+)/)?.[1]),
+    ['15000', '16000'],
+  );
 });
 
 test('accepts Math.min, an upper-bound comparison, a small literal and non-request offsets', () => {

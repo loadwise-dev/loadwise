@@ -42,6 +42,17 @@ export async function mikroBuilderHit(req: Request, res: typeof response) { res.
   ]);
 });
 
+test('an explicit pagination option after a spread takes precedence for MongoDB and MikroORM', () => {
+  const body = `
+declare const defaults: object;
+export async function mongoHit(req: Request, res: typeof response) { res.json(await users.find({}, { ...defaults, skip: Number(req.query.offset) }).toArray()); }
+export async function mikroHit(req: Request, res: typeof response) { res.json(await repo.findAll({ ...defaults, offset: Number(req.query.offset) })); }
+export async function mongoUnknown(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Number(req.query.offset), ...defaults }).toArray()); }
+export async function mikroOverridden(req: Request, res: typeof response) { res.json(await repo.findAll({ offset: Number(req.query.offset), ...{ offset: 0 } })); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['mongoHit', 'mikroHit']);
+});
+
 test('reports request offsets bound to mysql2, better-sqlite3 and postgres.js placeholders', () => {
   const body = `
 export async function mysqlHit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users LIMIT ? OFFSET ?', [20, Number(req.query.offset)])); }

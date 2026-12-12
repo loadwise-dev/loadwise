@@ -3,7 +3,9 @@
 // big table cost the most.
 import { ts } from '../engine/compiler.js';
 import { prismaModelName } from './prisma.js';
-import { initializerOf, declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { initializerOf, declaredInPackage } from '../schema/ts-helpers.js';
+import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { sqlCode } from './sql-statement-text.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
@@ -61,11 +63,10 @@ const CHAIN_SITES: ChainSite[] = [
 function optionValue(options: Expression | undefined, name: string): Expression | undefined {
   const literal = options && ts.skipOuterExpressions(options);
   if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-  for (const property of literal.properties) {
-    if (propertyName(property) !== name) continue;
-    if (ts.isShorthandPropertyAssignment(property)) return property.name;
-    if (ts.isPropertyAssignment(property)) return property.initializer;
-  }
+  const property = effectiveProperty(literal, name, { guardSpreadGetters: true });
+  if (!property || property === 'unknown') return;
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  if (ts.isPropertyAssignment(property)) return property.initializer;
 }
 
 function pgOffsetValue(
@@ -77,9 +78,13 @@ function pgOffsetValue(
   const sql = text && ts.skipOuterExpressions(text);
   if (!sql || !ts.isStringLiteralLike(sql) || !context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS))
     return;
-  const parameter = SQL_OFFSET_PARAMETER.exec(sql.text);
+  if (!/\boffset\b/i.test(sql.text)) return;
+  const parameter = SQL_OFFSET_PARAMETER.exec(sqlCode(sql.text));
   const list = values && ts.skipOuterExpressions(values);
-  if (parameter && list && ts.isArrayLiteralExpression(list)) return list.elements[Number(parameter[1]) - 1];
+  if (!parameter || !list || !ts.isArrayLiteralExpression(list)) return;
+  const index = Number(parameter[1]) - 1;
+  // Only a spread up to the placeholder can change which argument is bound there.
+  if (!list.elements.slice(0, index + 1).some(ts.isSpreadElement)) return list.elements[index];
 }
 
 // The expression holding the offset of an ORM list call, or undefined when the call does not page
@@ -121,9 +126,15 @@ function offsetLabel(access: PropertyAccessExpression): string {
   return `The offset of ${access.name.text}()`;
 }
 
-function literalOffset(value: Node): number | undefined {
-  const literal = ts.skipOuterExpressions(value);
-  return ts.isNumericLiteral(literal) ? Number(literal.text) : undefined;
+function literalOffset(value: Expression, context: PerformanceRuleContext): number | undefined {
+  let raw = ts.skipOuterExpressions(value);
+  if (ts.isIdentifier(raw) && ts.isShorthandPropertyAssignment(raw.parent)) {
+    const target = context.checker.getShorthandAssignmentValueSymbol(raw.parent)?.valueDeclaration;
+    if (!target || !ts.isVariableDeclaration(target) || !ts.isIdentifier(target.name)) return;
+    raw = target.name;
+  }
+  const literal = ts.isIdentifier(raw) ? initializerOf(raw, context.checker) : raw;
+  return literal && ts.isNumericLiteral(literal) ? Number(literal.text) : undefined;
 }
 
 function checkHandlerOffset(
@@ -192,12 +203,10 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const value = offsetValue(call, context);
   const handler = enclosingRequestHandler(call);
   if (!value || !ts.isPropertyAccessExpression(access)) return handler && checkOneHop(call, handler, context);
-  const literal = literalOffset(value);
+  const literal = literalOffset(value, context);
   if (literal !== undefined) {
     const size = objectionPageSize(call, access, context);
-    const rawSize = size && ts.skipOuterExpressions(size);
-    const sizeValue = rawSize && ts.isIdentifier(rawSize) ? initializerOf(rawSize, context.checker) : rawSize;
-    const literalSize = sizeValue && literalOffset(sizeValue);
+    const literalSize = size && literalOffset(size, context);
     const offset = literal * (literalSize ?? 1);
     const configuredMax = context.ruleOptions?.(RULE_ID)?.maxOffset;
     const maxOffset = typeof configuredMax === 'number' ? configuredMax : MAX_LITERAL_OFFSET;

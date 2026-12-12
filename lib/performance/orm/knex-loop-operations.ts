@@ -75,11 +75,15 @@ export function consumedKnexLoopOperation(call: CallExpression, context: Perform
   if (!chain || chain.base === call || chain.base.arguments.length !== 1) return;
   const connection = chain.base.expression;
   const strapi = isStrapiConnection(connection, context);
-  // Typed Knex reads already follow the usual owner path, which also detects counting opportunities.
-  if (!strapi && (!chain.write || !isKnexConnection(connection, context))) return;
+  // Only intercept ordinary Knex reads when a proven whereIn batch should be skipped.
+  const ordinaryRead = !strapi && !chain.write;
+  if (ordinaryRead && !chain.keyLists.length) return;
+  if (!strapi && !isKnexConnection(connection, context)) return;
   const owner = findRepeatOwner(call, context.checker);
   if (!owner) return;
   const batched = chain.keyLists.some((keys) => isBatchCollection(keys, owner, context.checker));
+  // Keep the usual owner path for independent reads, including counting opportunities.
+  if (ordinaryRead && !batched) return;
   return {
     call,
     writeCall: chain.write?.call,
