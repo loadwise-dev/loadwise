@@ -24,14 +24,16 @@ export interface MountedController {
   prefix: string;
 }
 
-export function joinPaths(prefix: string, path: string): string {
-  return (
-    '/' +
-    [prefix, path]
-      .map((segment) => segment.replaceAll(/^\/+|\/+$/g, ''))
-      .filter(Boolean)
-      .join('/')
-  );
+function trimSlashes(segment: string): string {
+  let start = 0;
+  let end = segment.length;
+  while (segment[start] === '/') start++;
+  while (end > start && segment[end - 1] === '/') end--;
+  return segment.slice(start, end);
+}
+
+export function joinPaths(...segments: readonly string[]): string {
+  return '/' + segments.map(trimSlashes).filter(Boolean).join('/');
 }
 
 export function memberCall(node: Node) {

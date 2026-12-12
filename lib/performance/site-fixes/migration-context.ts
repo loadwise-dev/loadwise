@@ -168,8 +168,9 @@ function decodeRaw(raw: string, quote: string | null): string {
     /\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r?\n|[\s\S])/g,
     (match: string, escape: string) => {
       if (escape.startsWith('u') && escape.length > 1)
-        return String.fromCodePoint(parseInt(escape.replaceAll(/[u{}]/g, ''), 16));
-      if (escape.startsWith('x') && escape.length === 3) return String.fromCharCode(parseInt(escape.slice(1), 16));
+        return String.fromCodePoint(Number.parseInt(escape.replaceAll(/[u{}]/g, ''), 16));
+      if (escape.startsWith('x') && escape.length === 3)
+        return String.fromCharCode(Number.parseInt(escape.slice(1), 16));
       if (escape.includes('\n')) return '';
       return SIMPLE_ESCAPES[escape] ?? escape;
     },

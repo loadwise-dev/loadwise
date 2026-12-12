@@ -12,8 +12,8 @@ const NANOSECONDS_PER_MILLISECOND = 1e6;
 const UNSIGNED_INTEGER = /^\d+$/;
 
 function nanoseconds(value: unknown): number {
-  if (typeof value === 'string') return UNSIGNED_INTEGER.test(value) ? Number(value) : NaN;
-  return typeof value === 'number' && value >= 0 ? value : NaN;
+  if (typeof value === 'string') return UNSIGNED_INTEGER.test(value) ? Number(value) : Number.NaN;
+  return typeof value === 'number' && value >= 0 ? value : Number.NaN;
 }
 
 // Collects the start/end times of one group of spans. A single missing or invalid timestamp

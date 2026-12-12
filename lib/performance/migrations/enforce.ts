@@ -12,9 +12,10 @@ import { gitOutputOrThrow } from '../../shared/system/git.js';
 const BASELINE_VERSION = 1;
 const DEFAULT_BASELINE_NAME = 'loadwise.migrations-baseline.json';
 const GIT_OUTPUT_LIMIT = 64 * 1024 * 1024;
-const SQL_DIRECTIVE = /^[\t ]*--[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*?)[\t ]*$/;
+const SQL_DIRECTIVE =
+  /^[\t ]*--[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S(?:[^\r\n]*[^\r\n\t ])?)[\t ]*$/;
 const CODE_DIRECTIVE =
-  /^[\t ]*(?:\/\/|--)[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*?)[\t ]*$/;
+  /^[\t ]*(?:\/\/|--)[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S(?:[^\r\n]*[^\r\n\t ])?)[\t ]*$/;
 const BASELINE_REASON = 'Migration predates the baseline.';
 
 // Line endings and a byte order mark do not change a migration, so a Windows checkout matches CI.

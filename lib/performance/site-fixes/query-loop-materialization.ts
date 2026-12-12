@@ -42,10 +42,6 @@ interface SingleResult {
 /** Rebuilds one option property of a call, given the existing property when there is one. */
 type OptionChange = (existing?: PlainProperty) => string;
 
-const selectListSql = /^(\s*select\s+)(.+?)(\s+from\s)/is;
-
-const trailingSql = /\s*;?\s*$/;
-
 // `(await db.model.findMany(args))` around `call`, or undefined when anything else sits between
 // them.
 function awaitedFindMany(call: MethodCall): Expression | undefined {
@@ -310,7 +306,8 @@ export function pgFirstMaterialization({ node }: SiteFixInput): FixResult | unde
   const rows = ts.isElementAccessExpression(access) ? ts.skipParentheses(access.expression) : undefined;
   const query = rows && ts.isPropertyAccessExpression(rows) ? pgRowsQuery(rows) : undefined;
   if (!query) return;
-  const end = query.getStart() + 1 + query.text.replace(trailingSql, '').length;
+  const sql = query.text.trimEnd().replace(/;$/, '').trimEnd();
+  const end = query.getStart() + 1 + sql.length;
   return { edits: [{ start: end, end, text: ` ${sqlKeyword(query.text, 'limit')} 1` }] };
 }
 
@@ -319,10 +316,14 @@ export function pgCountMaterialization({ node }: SiteFixInput): FixResult | unde
   const length = node.parent;
   const rows = ts.isPropertyAccessExpression(length) ? ts.skipParentheses(length.expression) : undefined;
   const query = rows && ts.isPropertyAccessExpression(rows) ? pgRowsQuery(rows) : undefined;
-  const list = query && selectListSql.exec(query.text);
-  if (!rows || !query || !list) return;
-  const start = query.getStart() + 1 + list[1].length;
+  const select = query && /^\s*select\s+/i.exec(query.text);
+  if (!rows || !query || !select) return;
+  const remainder = query.text.slice(select[0].length);
+  const from = remainder.search(/\sfrom\s/i);
+  if (from < 0) return;
+  const list = remainder.slice(0, from).trimEnd();
+  const start = query.getStart() + 1 + select[0].length;
   const counted = `${sqlKeyword(query.text, 'count')}(*) ${sqlKeyword(query.text, 'as')} total`;
-  const rowsText = textWith(rows, [{ start, end: start + list[2].length, text: counted }]);
+  const rowsText = textWith(rows, [{ start, end: start + list.length, text: counted }]);
   return { edits: [replaceNode(length, `Number(${rowsText}[0].total)`)] };
 }

@@ -23,8 +23,6 @@ interface PlanFindingInput {
 // generic plan lacks.
 const maxQueryTextLength = 300;
 const maxCandidateEqualityColumns = 3;
-const comparison =
-  /(\(*)("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\)?(?:::[A-Za-z ]+(?:\([0-9, ]+\))?(?:\[\])?)?\s*(=|<=|>=|<|>)\s/g;
 
 function planRoot(document: PlanDocument): PlanNode | undefined {
   const root = Array.isArray(document) ? document[0] : document;
@@ -52,12 +50,24 @@ function filterColumns(filter: string | undefined) {
   const equality: string[] = [];
   const range: string[] = [];
   const text = String(filter ?? '');
-  for (const match of text.matchAll(comparison)) {
-    const before = text.slice(0, match.index);
+  // Read each identifier once, then check for a cast and comparison at its end.
+  const identifier = /"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*/g;
+  const cast = /::[A-Za-z ]+(?:\([0-9, ]+\))?(?:\[\])?/y;
+  const comparison = /\s*(=|<=|>=|<|>)\s/y;
+  let match: RegExpExecArray | null;
+  while ((match = identifier.exec(text))) {
+    cast.lastIndex = identifier.lastIndex + (text[identifier.lastIndex] === ')' ? 1 : 0);
+    const end = cast.lastIndex;
+    comparison.lastIndex = cast.test(text) ? cast.lastIndex : end;
+    const operator = comparison.exec(text);
+    if (!operator) continue;
+    identifier.lastIndex = comparison.lastIndex;
     // `lower(email)`: a name directly before the parenthesis is a function call.
-    if (/[A-Za-z0-9_]$/.test(before)) continue;
-    const column = unquote(match[2]);
-    const target = match[3] === '=' ? equality : range;
+    let start = match.index;
+    while (text[start - 1] === '(') start--;
+    if (start && /\w/.test(text[start - 1])) continue;
+    const column = unquote(match[0]);
+    const target = operator[1] === '=' ? equality : range;
     if (!equality.includes(column) && !range.includes(column)) target.push(column);
   }
   return { equality, range };

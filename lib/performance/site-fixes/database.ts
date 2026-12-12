@@ -340,7 +340,7 @@ function compactTimestamp(now: Date): string {
 
 function snakeName(change: IndexChange): string {
   const words = `${change.action}_${change.indexName}`.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_');
-  return words.replaceAll(/^_+|_+$/g, '').slice(0, MAX_NAME_LENGTH);
+  return words.replaceAll(/^_|_$/g, '').slice(0, MAX_NAME_LENGTH);
 }
 
 function pascalName(change: IndexChange): string {

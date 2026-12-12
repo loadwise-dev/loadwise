@@ -3,6 +3,7 @@ import path from 'node:path';
 import { requireReview, ts, calleeCall, replaceNode, textOf, freshName, indentationAt } from './helpers.js';
 import { findProjectRoot } from '../schema/context.js';
 import { distinctFields, optionProperty, propertyKey, propertyValue } from '../orm/prisma-aggregates.js';
+import { prismaField } from './prisma-fields.js';
 import type {
   ArrayLiteralExpression,
   CallExpression,
@@ -242,14 +243,20 @@ function relationAttribute(rest: string): RelationAttribute | undefined {
 // model name -> [{ name, type, list, relation }]
 function parseModels(text: string): Map<string, ModelField[]> {
   const models = new Map<string, ModelField[]>();
-  for (const match of text.matchAll(/^\s*model\s+(\w+)\s*\{([\s\S]*?)^\s*\}/gm)) {
+  // Scan each closed block once. The final segment has no closing brace.
+  // Match Unicode indentation without letting a whitespace run cross line boundaries.
+  for (const block of text.split(/^[^\S\r\n\u2028\u2029]*\}/m).slice(0, -1)) {
+    const model = /^[^\S\r\n\u2028\u2029]*model\s+(\w+)\s*\{/m.exec(block);
+    if (!model) continue;
     const fields: ModelField[] = [];
-    for (const line of match[2].split('\n')) {
-      const field = /^\s*(\w+)\s+(\w+)(\[\])?\??(.*)$/.exec(line.replace(/\/\/.*$/, ''));
-      if (field)
-        fields.push({ name: field[1], type: field[2], list: Boolean(field[3]), relation: relationAttribute(field[4]) });
+    const body = block.slice(model.index + model[0].length);
+    for (const line of body.split('\n')) {
+      const field = prismaField(line);
+      if (!field) continue;
+      const { name, type, list, attributes } = field;
+      fields.push({ name, type, list, relation: relationAttribute(attributes) });
     }
-    models.set(match[1], fields);
+    models.set(model[1], fields);
   }
   return models;
 }

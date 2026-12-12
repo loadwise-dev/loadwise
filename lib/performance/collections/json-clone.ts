@@ -208,7 +208,7 @@ function hasConversionComment(node: Node): boolean {
   const conversion =
     /^[ \t]*(?:\/\/|\/\*+|\*)[ \t]*(?:JSON(?:\.parse)?[ \t]+(?:is[ \t]+)?(?:needed|required)|(?:serialize|normalize|convert)[ \t]+(?:the[ \t]+)?(?:BSON|ObjectId))\b/im;
   const conversionClause =
-    /^[ \t]*(?:\/\/|\/\*+|\*)[^\r\n]*[,;][ \t]+JSON\.parse[ \t]+(?:is[ \t]+)?(?:needed|required)[ \t]*(?:[.!]|$)/im;
+    /^[ \t]*(?:\/\/|\/\*|\*)[^\r\n]*[,;][ \t]+JSON\.parse[ \t]+(?:is[ \t]+)?(?:needed|required)[ \t]*(?:[.!]|$)/im;
   return (
     ts.getLeadingCommentRanges(text, statement.pos)?.some(({ pos, end }) => {
       const comment = text.slice(pos, end);

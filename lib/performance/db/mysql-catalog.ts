@@ -54,7 +54,8 @@ function validateExplain(sql: string) {
   if (typeof sql !== 'string' || sql.trim() === '') throw new MysqlExplainRefusal('EXPLAIN needs a statement.');
   // Executable comments and DELIMITER directives are refused outright.
   if (sql.includes('/*!')) throw new MysqlExplainRefusal('Executable comments (/*! ... */) are not explained.');
-  if (/^\s*delimiter\b/im.test(sql)) throw new MysqlExplainRefusal('DELIMITER directives are not allowed in EXPLAIN.');
+  if (/^[^\S\r\n\u2028\u2029]*delimiter\b/im.test(sql))
+    throw new MysqlExplainRefusal('DELIMITER directives are not allowed in EXPLAIN.');
   const ranges = splitStatementRanges(sql);
   if (ranges.length !== 1) throw new MysqlExplainRefusal(`Expected one statement, found ${ranges.length}.`);
   const [first] = tokenizeRange(sql, ranges[0].start, ranges[0].end);

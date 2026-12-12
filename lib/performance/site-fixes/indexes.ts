@@ -2,6 +2,8 @@
 // to.
 import { ts, insertLinesBefore, nameTaken, indentationAt, lineStart } from './helpers.js';
 import { drizzleIndex } from './drizzle-index.js';
+import { splitTopLevel } from '../orm/prisma-aggregates.js';
+import { prismaField } from './prisma-fields.js';
 import type {
   ClassDeclaration,
   Decorator,
@@ -151,12 +153,10 @@ function prismaFix(entry: LoadedFile, declaration: DeclarationLink, finding: Fin
 }
 
 function isPrismaFreeText(body: readonly string[], fieldName: string): boolean {
-  const field = body
-    .map((line) => /^\s*(\w+)\s+(\w+)(\[\])?\??(.*)$/.exec(line.replace(/\/\/.*$/, '')))
-    .find((match) => match?.[1] === fieldName);
+  const field = body.map(prismaField).find((candidate) => candidate?.name === fieldName);
   if (!field) return false;
-  if (field[2] === 'Json' || field[2] === 'Bytes') return true;
-  return field[2] === 'String' && (freeTextPrismaAttribute.test(field[4]) || freeTextNames.test(fieldName));
+  if (field.type === 'Json' || field.type === 'Bytes') return true;
+  return field.type === 'String' && (freeTextPrismaAttribute.test(field.attributes) || freeTextNames.test(fieldName));
 }
 
 // The `@@index([...])` suggestion without free-text fields, or undefined when no field is left.
@@ -164,7 +164,7 @@ function withoutPrismaFreeText(suggestion: string, body: readonly string[]): Fre
   if (suggestion.includes('type: Gin')) return { suggestion, dropped: [] };
   const [, list, name] = /^@@index\(\[(.*)\], map: "(\w+)"\)$/.exec(suggestion) ?? [];
   if (list === undefined) return { suggestion, dropped: [] };
-  const fields = list.split(/,\s*(?![^()]*\))/);
+  const fields = splitTopLevel(list).map((field) => field.trimStart());
   const dropped: string[] = [];
   const kept: string[] = [];
   for (const field of fields) {

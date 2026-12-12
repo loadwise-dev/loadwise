@@ -10,7 +10,7 @@ import type { ForOfStatement, ForStatement, Node, SourceFile, Statement } from '
 import type { CheckerAdapter } from '../../shared/types.js';
 
 const reviewMarkers = ['loadwise-reviewed'];
-const directive = /^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*?)[\t ]*$/;
+const directive = /^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*)$/;
 const protectedRules = new Set([
   'pg-transaction-on-pool',
   'prisma-scope-unverified',

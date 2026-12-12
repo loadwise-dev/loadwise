@@ -31,7 +31,7 @@ function roundToEven(value: number): number {
 function timeoutValue(node: PgStatementNode | undefined): LockTimeout['value'] {
   const constant = node?.A_Const;
   const value = constant?.sval?.sval ?? constant?.fval?.fval ?? (constant?.ival ? String(constant.ival.ival ?? 0) : '');
-  const duration = /^\s*([+-]?\d+(?:\.\d+)?)\s*(us|ms|s|min|h|d)?\s*$/.exec(value);
+  const duration = /^([+-]?\d+(?:\.\d+)?)\s*(us|ms|s|min|h|d)?$/.exec(value.trim());
   if (!duration) return 'unknown';
   const unit = duration[2];
   const milliseconds = Number(duration[1]) * MILLISECONDS_PER_UNIT[unit ?? 'ms'];

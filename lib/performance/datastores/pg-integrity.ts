@@ -42,7 +42,7 @@ function transactionControl(text: string) {
     .replace(/;$/, '')
     .trimEnd()
     .replaceAll(/\s+/g, ' ')
-    .replaceAll(/\s*,\s*/g, ',');
+    .replaceAll(/ ?, ?/g, ',');
   return (
     transactionStart.test(statement) ||
     transactionEnd.test(statement) ||

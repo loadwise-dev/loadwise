@@ -30,7 +30,11 @@ const objectionSteps = new Set([...builderFilters, 'orderBy', 'select', 'withGra
 
 function maskSqlLiteralsAndComments(sql: string): string {
   // SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
-  return sqlCodeWithIdentifiers(sql).replaceAll(/\[[^\]]*\]|`[^`]*`/g, '""');
+  const code = sqlCodeWithIdentifiers(sql);
+  // After an unmatched opening bracket, backticks can still quote identifiers.
+  return code.replaceAll(/\[[^\]]*\]?|`[^`]*`/g, (token) =>
+    token.startsWith('[') && !token.endsWith(']') ? token.replaceAll(/`[^`]*`/g, '""') : '""',
+  );
 }
 
 function stripParenthesizedSql(maskedSql: string): string {
@@ -288,7 +292,7 @@ function isPlainColumnSegment(segment: string, allowWildcard: boolean): boolean 
 
 function isPlainColumnText(text: string): boolean {
   const trimmed = text.trim();
-  const aliasMatch = /\s+as\s+([^\s]+)$/i.exec(trimmed);
+  const aliasMatch = /\sas\s+([^\s]+)$/i.exec(trimmed);
   if (aliasMatch && !isPlainColumnSegment(aliasMatch[1], false)) return false;
   const target = aliasMatch ? trimmed.slice(0, aliasMatch.index).trim() : trimmed;
   const parts = target.split('.');

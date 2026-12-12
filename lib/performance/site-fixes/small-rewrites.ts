@@ -322,7 +322,8 @@ function findFirstOptions(options: Expression | undefined, idField: string): str
   const optionText = textOf(options);
   // Rebuilding the literal text would drop a comment, so those stay manual.
   if (/\/[/*]/.test(optionText)) return;
-  return `${optionText.slice(0, -1).replace(/[\s,]+$/, '')}, ${projection} }`;
+  const lastProperty = options.properties[options.properties.length - 1];
+  return `${optionText.slice(0, lastProperty.end - options.getStart())}, ${projection} }`;
 }
 
 function countExistenceFix({ finding, node }: SiteFixInput): FixResult | undefined {

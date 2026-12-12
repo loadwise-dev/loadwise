@@ -18,7 +18,7 @@ export function capitalized(name: string): string {
 }
 
 export function camelCase(name: string): string {
-  return name.replaceAll(/_+([a-z0-9])/g, (_match: string, letter: string) => letter.toUpperCase());
+  return name.replaceAll(/(?<!_)_+([a-z0-9])/g, (_match: string, letter: string) => letter.toUpperCase());
 }
 
 export function usableName(sourceFile: SourceFile, base: string): string | undefined {

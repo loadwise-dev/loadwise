@@ -534,8 +534,11 @@ function followsResponse(
   sendsReturnValue: boolean,
   depth: number,
 ): boolean {
-  let current = value;
-  for (let parent = current.parent; parent; current = parent, parent = parent.parent) {
+  let next = value;
+  while (next.parent) {
+    const current = next;
+    const parent = current.parent;
+    next = parent;
     if (returnsFromHandler(parent, current, handler)) return sendsReturnValue;
     if (ts.isFunctionLike(parent)) return false;
     if (ts.isBinaryExpression(parent) && isKoaBodyWrite(parent, current, handler)) return true;
@@ -549,7 +552,7 @@ function followsResponse(
       const call = parent.parent;
       const isMethodCall = ts.isCallExpression(call) && call.expression === parent;
       if (isMethodCall && SIZE_PRESERVING_METHODS.has(parent.name.text)) {
-        parent = call;
+        next = call;
         continue;
       }
       if (isMethodCall || NARROWING_MEMBERS.has(parent.name.text)) return false;

@@ -4,6 +4,7 @@
 import { ts } from '../engine/compiler.js';
 import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { valueSymbol } from './phase5-ast.js';
+import { joinPaths as joinRoute } from './nest-route-prefixes.js';
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
 import { isConstAssertion } from '../collections/collection-bindings.js';
 import { importedFrom } from '../../security/bindings.js';
@@ -59,16 +60,6 @@ const remixPathlessSegment = /^(?:\(.*\)|_.*)$/;
 // The URL path of a file route, without the segments that never reach the URL.
 function fileRoute(path: string, pathlessSegment = groupSegment): string {
   return joinRoute(...path.split('/').filter((segment) => !pathlessSegment.test(segment)));
-}
-
-function joinRoute(...segments: readonly string[]): string {
-  return (
-    '/' +
-    segments
-      .map((segment) => segment.replaceAll(/^\/+|\/+$/g, ''))
-      .filter(Boolean)
-      .join('/')
-  );
 }
 
 // The strings a string literal type or a union of them holds, such as a constant object's member.

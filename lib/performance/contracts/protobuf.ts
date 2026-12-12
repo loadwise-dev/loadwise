@@ -91,7 +91,7 @@ function messageField(statement: readonly Token[], message: Message): void {
     parts
       .map(({ value }) => value)
       .join(' ')
-      .replaceAll(/\s*\.\s*/g, '.'),
+      .replaceAll(/ ?\. ?/g, '.'),
   );
   if (field) message.fields.set(Number(field[3]), { type: field[1], offset: statement[0].offset });
 }

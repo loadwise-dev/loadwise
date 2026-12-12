@@ -100,7 +100,7 @@ function indexNotConcurrent(operation: MigrationOperation, unit: MigrationUnit):
   if (!holdsRows(operation)) return null;
   const table = displayTable(operation);
   const label =
-    '`' + (operation.builder ? displaySql(operation.sql) : displaySql(operation.sql).split(/\s+ON\s+/i)[0]) + '`';
+    '`' + (operation.builder ? displaySql(operation.sql) : displaySql(operation.sql).split(/ ON /i)[0]) + '`';
   const fixedSql = concurrentIndexSql(operation);
   const fix = operation.builder
     ? builderConcurrentFix(unit.framework, operation)

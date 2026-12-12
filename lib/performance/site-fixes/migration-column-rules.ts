@@ -23,6 +23,7 @@ import type { MigrationContext, SqlStatement, SubcommandRange } from '../types/m
 
 const COLUMN_CONSTRAINT_KEYWORD =
   /(?:NOT\s+NULL|NULL|CHECK|REFERENCES|UNIQUE|PRIMARY|CONSTRAINT|COLLATE|GENERATED)\b/iy;
+const NOT_NULL_CLAUSE = /(?<!\s)\s+NOT\s+NULL\b/i;
 const MYSQL_ADD_COLUMN_TYPE = new RegExp(String.raw`^ADD\s+(?:COLUMN\s+)?${IDENT}\s+(\w+)`, 'i');
 const ADD_COLUMN = new RegExp(String.raw`^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(${IDENT})\s+`, 'id');
 const ALTER_COLUMN_TYPE = new RegExp(String.raw`^ALTER\s+(?:COLUMN\s+)?(${IDENT})\s+(?:SET\s+DATA\s+)?TYPE\s+`, 'id');
@@ -67,7 +68,7 @@ export function notNullWithoutDefault(context: MigrationContext): FixResult | un
   const part = subcommandAt(parts, context.relativeOffset);
   if (!/^ADD\b/i.test(sliceOf(statement, part).masked)) return;
   if (/\bMySQL\b/.test(context.finding.message ?? '')) return mysqlNotNullDefault(context, statement, part);
-  const notNull = /\s+NOT\s+NULL\b/i.exec(outsideParentheses(sliceOf(statement, part).masked));
+  const notNull = NOT_NULL_CLAUSE.exec(outsideParentheses(sliceOf(statement, part).masked));
   if (!notNull) return;
   const start = part.start + notNull.index;
   return place(context, {
@@ -103,13 +104,13 @@ export function volatileDefault(context: MigrationContext): FixResult | undefine
   // serial, identity and stored generated columns have no default to move; they need a manual
   // backfill plan.
   if (!hasIndices(definition) || /\b(?:small|big)?serial\d?\b|\bGENERATED\b/i.test(column.masked)) return;
-  const keyword = /\s+DEFAULT\s+/i.exec(column.masked);
+  const keyword = /(?<!\s)\s+DEFAULT\s+/i.exec(column.masked);
   if (!keyword) return;
   const expressionStart = keyword.index + keyword[0].length;
   const expressionEnd = defaultExpressionEnd(column.masked, expressionStart);
   const expression = column.sql.slice(expressionStart, expressionEnd).trim();
   let definitionSql = splice(column.sql, keyword.index, expressionEnd, '');
-  const notNull = /\s+NOT\s+NULL\b/i.exec(outsideParentheses(mask(definitionSql, context.quote === '`')));
+  const notNull = NOT_NULL_CLAUSE.exec(outsideParentheses(mask(definitionSql, context.quote === '`')));
   if (notNull) definitionSql = splice(definitionSql, notNull.index, notNull.index + notNull[0].length, '');
   const columnName = groupText(column.sql, definition, 1);
   const setDefault = `ALTER TABLE ${parts.table} ALTER COLUMN ${columnName} SET DEFAULT ${expression}`;
@@ -132,7 +133,7 @@ export function columnTypeRewrite(context: MigrationContext): FixResult | undefi
   const command = sliceOf(statement, part);
   const header = ALTER_COLUMN_TYPE.exec(command.masked);
   if (!hasIndices(header)) return;
-  const using = /\s+USING\s+/i.exec(command.masked.slice(header[0].length));
+  const using = /(?<!\s)\s+USING\s+/i.exec(command.masked.slice(header[0].length));
   const typeEnd = using ? header[0].length + using.index : command.sql.length;
   const type = command.sql.slice(header[0].length, typeEnd).trim();
   const column = groupText(command.sql, header, 1);
