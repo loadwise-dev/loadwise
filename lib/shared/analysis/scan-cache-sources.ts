@@ -106,7 +106,9 @@ function isOutsideSource(argument: unknown, roots: () => Roots): boolean {
   // exclude a whole subtree, so their removal must invalidate the report too.
   const absolute = path.resolve(file);
   const { topLevel } = roots();
-  if (isPathInsideOrEqual(topLevel, absolute)) observeInput?.(topLevel, absolute, true);
+  // The child can inherit a short Windows path or an aliased temporary directory.
+  const candidate = isPathInsideOrEqual(topLevel, absolute) ? absolute : realExistingPrefix(absolute);
+  if (isPathInsideOrEqual(topLevel, candidate)) observeInput?.(topLevel, candidate, true);
   return false;
 }
 

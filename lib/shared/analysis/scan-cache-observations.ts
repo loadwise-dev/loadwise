@@ -122,13 +122,19 @@ function fingerprint(
       const entry = stat(file, { throwIfNoEntry: false });
       const current = stamp(entry);
       if (observed && observed.get(name) !== current) return;
-      hash.update(JSON.stringify([name, current]));
+      // Timestamps detect changes during a scan. Replays depend on content, so restoring
+      // an identical config or directory listing can reuse the original report.
+      hash.update(JSON.stringify([name, entry?.mode]));
       if (!entry) {
         if (!missingParentInside(root, file, checkedParents)) return;
         continue;
       }
       if (!isPathInsideOrEqual(root, realExistingPrefix(file))) return;
-      if (entry.isDirectory()) continue;
+      if (entry.isDirectory()) {
+        const listing = fs.readdirSync(file, { withFileTypes: true });
+        hash.update(JSON.stringify(listing.map((item) => [item.name, item.isDirectory(), item.isSymbolicLink()])));
+        continue;
+      }
       if (!entry.isFile() || entry.size > 16 * 1024 * 1024) return;
       hash.update(crypto.createHash('sha256').update(fs.readFileSync(file)).digest());
     }

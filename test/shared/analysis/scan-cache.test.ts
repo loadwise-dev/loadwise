@@ -156,7 +156,7 @@ test('the mixed Git inventory discards stale blob ids if the index changes durin
 });
 
 test('missing module probes share parent resolution but check every candidate on every pass', (context) => {
-  const root = project(context, { git: false });
+  const root = fs.realpathSync.native(project(context, { git: false }));
   const parent = path.join(root, 'generated');
   fs.mkdirSync(parent);
   const names = ['generated/client.ts', 'generated/client.js', 'generated/client.d.ts'];
