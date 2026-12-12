@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { lint } from '../helpers.js';
+
+const environment = { 'process.d.ts': 'declare const process: { env: Record<string, string | undefined> };' };
+
+function membership(source: string) {
+  const findings = lint(source, environment).filter(({ ruleId }) => ruleId === 'array-repeated-membership');
+  assert.equal(findings.length, 1);
+  return findings[0].contextualReason;
+}
+
+test('membership over lists from static environment keys retains configuration-specific advice', () => {
+  const source = `
+    function readList(): string {
+      const first = process.env.primary;
+      if (first !== undefined && first.length > 0) return first;
+      const second = process.env['SECONDARY'];
+      if (second) return second;
+      return '';
+    }
+    export function absent(rows: string[]) {
+      const text = readList();
+      const list = text.split(',').map(row => row.trim()).filter(row => row.length);
+      const missing = rows.filter(row => !list.includes(row));
+      return text + missing.join(',');
+    }`;
+  assert.match(membership(source) ?? '', /environment configuration/);
+  assert.match(
+    membership(source.replace('readList();', 'process.env.NAMES ?? "";')) ?? '',
+    /environment configuration/,
+  );
+  for (const other of [
+    source
+      .replace('return second;', 'return getRows();')
+      .replace('function readList', 'declare function getRows(): string; function readList'),
+    source.replace('return second;', 'return "a,b,c";'),
+    source.replace('const missing', 'list.push(...rows); const missing'),
+    source.replace('const missing', 'const alias = list; alias.push(...rows); const missing'),
+    source.replace('const missing', 'inspect(list); const missing'),
+    source.replace('const text', 'readList = () => rows.join(","); const text'),
+    source.replace('map(row => row.trim())', 'flatMap(row => rows)'),
+    source.replace('function readList', 'const process = {env:{primary:"a",SECONDARY:"b"}}; function readList'),
+  ])
+    assert.equal(membership(other), undefined, other);
+});
+
+test('request, database and mixed input lists stay at default even alongside configuration', () => {
+  const source = (text: string) => `
+    export async function pick(rows: string[], request: { body: string }, db: { read(): Promise<string> }) {
+      const fallback = process.env.NAMES ?? '';
+      const ids = (${text}).split(',');
+      return rows.filter(row => ids.includes(row));
+    }`;
+  for (const text of [
+    'request.body',
+    'await db.read()',
+    'process.env.NAMES || request.body',
+    'fallback + request.body',
+  ]) {
+    assert.equal(membership(source(text)), undefined, text);
+  }
+});
+
+test('returning from a mapping callback does not stop repeated accumulator copies', () => {
+  const source = [
+    'export function build(rows: number[]) {',
+    '  let a: number[] = [], b: number[] = [], c: number[] = [], d: number[] = [], e: number[] = [];',
+    '  rows.forEach(row => { a = [...a, row]; return; });',
+    '  rows["map"](row => { if (row) { b = [...b, row]; } return row; });',
+    '  rows.some(row => { c = [...c, row]; return true; });',
+    '  for (const row of rows) { d = [...d, row]; break; }',
+    '  for (const row of rows) { if (row) { e = [...e, row]; return e; } }',
+    '  return [a,b,c,d,e];',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    lint(source)
+      .filter(({ ruleId }) => ruleId === 'loop-copy-accumulator')
+      .map(({ line }) => line),
+    [3, 4],
+  );
+});
+
+test('a one-statement bounded copy has the same advice with and without braces', () => {
+  const findings = lint(`
+    export function build(rows: number[]) {
+      let a: number[] = [];
+      for (const row of [1, 2]) a = [...a, row];
+      let b: number[] = [];
+      for (const row of [1, 2]) { b = [...b, row]; }
+      let c: number[] = [];
+      for (const row of rows) c = [...c, row];
+      return [a,b,c];
+    }`).filter(({ ruleId }) => ruleId === 'loop-copy-accumulator');
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => Boolean(contextualReason)),
+    [true, true, false],
+  );
+});

@@ -51,6 +51,7 @@ function checkCollectionCall(call: CallExpression, context: PerformanceRuleConte
       if (isMembershipTest(call)) return checkMembership(call, context);
       return;
     case 'reduce':
+    case 'reduceRight':
       return checkReducer(call, context);
     case 'shift':
       return checkArrayDrain(call, context);
