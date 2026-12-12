@@ -272,6 +272,8 @@ test('a disabled branch does not contain an independently failing logger factory
     'declare function logger(): { warn(): void; then: (resolve: Function, reject: Function) => void };',
     'function logger(): { warn(): void } { throw Error("missing config"); }',
     'declare function logger(): never;',
+    'function logger() { return { warn(): void { throw Error("failed"); } }; }',
+    'function logger() { return { get warn(): () => void { throw Error("failed"); } }; }',
   ]) {
     assert.deepEqual(
       contextualReasons(`
@@ -346,6 +348,7 @@ test('promise adoption distinguishes data fields from unknown or callable string
   for (const declaration of [
     'class Status { then = 0; } const result = new Status();',
     'const result = { then: void 0 as void };',
+    'const result = { ["then"]: 0 };',
     'declare const result: Record<string, number>;',
     'declare const result: Record<number, unknown>;',
   ])
@@ -355,6 +358,8 @@ test('promise adoption distinguishes data fields from unknown or callable string
     'declare const result: Record<string, () => void>;',
     'interface Status { then: number; } const result: Status = { get then(): number { throw Error(); } };',
     'class Status { then = () => {}; } const result = new Status();',
+    'const result = { ["then"]: (resolve: Function, reject: Function) => reject() };',
+    'const result: object = Promise.reject(Error());',
   ])
     assert.deepEqual(check(declaration), [undefined], declaration);
 });

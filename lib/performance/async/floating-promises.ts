@@ -214,22 +214,22 @@ function throwsOutsideNestedFunctions(node: Node): boolean {
   return found;
 }
 
+function unknownShape(type: TypeAdapter): boolean {
+  return !!(
+    type.flags &
+    (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive)
+  );
+}
+
 function possiblyCallable(type: TypeAdapter): boolean {
   if (type.isUnion()) return (type.types ?? []).some(possiblyCallable);
-  return (
-    !!(
-      type.flags &
-      (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive)
-    ) ||
-    type.getCallSignatures().length > 0 ||
-    type.getSymbol()?.name === 'Function'
-  );
+  return unknownShape(type) || type.getCallSignatures().length > 0 || type.getSymbol()?.name === 'Function';
 }
 
 // A signature alone cannot prove that reading then is safe. Only trust concrete data fields.
 function mayAdoptThenable(type: TypeAdapter, checker: CheckerAdapter): boolean {
   if (type.isUnion()) return (type.types ?? []).some((member) => mayAdoptThenable(member, checker));
-  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) return true;
+  if (unknownShape(type)) return true;
   const then = type.getProperty('then');
   if (!then)
     return (
@@ -294,6 +294,16 @@ function containedByTryCatch(callee: CalleeImplementation, checker: CheckerAdapt
   return catchesWithoutRethrow(body.statements[0], checker);
 }
 
+function diagnosticThrows(call: CallExpression, checker: CheckerAdapter): boolean {
+  const implementation = calleeImplementation(call, checker);
+  if (implementation && throwsOutsideNestedFunctions(implementation)) return true;
+  return !!checker
+    .getSymbolAtLocation(call.expression)
+    ?.declarations?.some(
+      (declaration) => ts.isGetAccessorDeclaration(declaration) && throwsOutsideNestedFunctions(declaration),
+    );
+}
+
 // A logger acquired before the guard may still throw synchronously. Only credit a
 // zero-argument factory whose result is used exclusively for catch diagnostics.
 function diagnosticSetup(statement: Statement, body: Block, recovery: Block, checker: CheckerAdapter): boolean {
@@ -311,8 +321,7 @@ function diagnosticSetup(statement: Statement, body: Block, recovery: Block, che
     return false;
   const result = checker.getTypeAtLocation(initializer);
   if (result.flags & ts.TypeFlags.Never || mayAdoptThenable(result, checker)) return false;
-  const factory = calleeImplementation(initializer, checker);
-  if (factory && throwsOutsideNestedFunctions(factory)) return false;
+  if (diagnosticThrows(initializer, checker)) return false;
   const uses = referencesOf(name, body, checker);
   return (
     uses.length > 0 &&
@@ -325,7 +334,9 @@ function diagnosticSetup(statement: Statement, body: Block, recovery: Block, che
         access.expression === use &&
         ['warn', 'error', 'log'].includes(access.name.text) &&
         ts.isCallExpression(access.parent) &&
-        access.parent.expression === access
+        access.parent.expression === access &&
+        !(checker.getTypeAtLocation(access.parent).flags & ts.TypeFlags.Never) &&
+        !diagnosticThrows(access.parent, checker)
       );
     })
   );
