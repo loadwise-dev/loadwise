@@ -20,9 +20,13 @@ const RULE_ID = 'orm-deep-offset';
 const MAX_LITERAL_OFFSET = 10000;
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
+const OPTIONAL_INTEGER_CAST = String.raw`(?:\s*::\s*(?:int(?:eger|[248])?|bigint|smallint)\b)?`;
 // Require a clause boundary so arithmetic on a binding cannot be mistaken for its raw value.
-const SQL_OFFSET_PARAMETER =
-  /\boffset(?:\s+\$(\d+)|\s*\(\s*\$(\d+)\s*\))(?:\s*::\s*(?:int(?:eger|[248])?|bigint|smallint)\b)?(?=\s*(?:$|[);]|(?:rows?|limit|fetch|for)\b))/gi;
+const SQL_OFFSET_PARAMETER = new RegExp(
+  String.raw`\boffset(?:\s+\$(\d+)|\s*\(\s*\$(\d+)${OPTIONAL_INTEGER_CAST}\s*\))${OPTIONAL_INTEGER_CAST}` +
+    String.raw`(?=\s*(?:$|[);]|(?:rows?|limit|fetch|for)\b))`,
+  'gi',
+);
 
 // An ORM list call that takes its offset as a named option.
 interface OptionSite {
@@ -83,7 +87,9 @@ function pgOffsetValues(
   const text = objectForm ? optionValue(config, 'text') : config;
   const sql = text && ts.skipOuterExpressions(text);
   if (!sql || !ts.isStringLiteralLike(sql) || !/\boffset\b/i.test(sql.text)) return;
-  const values = objectForm && !second ? optionValue(config, 'values') : second;
+  const useConfigValues =
+    objectForm && (!second || context.checker.getTypeAtLocation(second).getCallSignatures().length > 0);
+  const values = useConfigValues ? optionValue(config, 'values') : second;
   const list = values && ts.skipOuterExpressions(values);
   if (!list || !ts.isArrayLiteralExpression(list)) return;
   if (!context.isPackageType(access.expression, PG_PACKAGES, PG_RECEIVERS)) return;

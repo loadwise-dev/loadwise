@@ -8,6 +8,8 @@ const files = {
   'node_modules/pg/index.d.ts': `export class Pool {
     query(text: string, values: unknown[]): Promise<unknown>;
     query(config: { text: string, values: unknown[] }): Promise<unknown>;
+    query(config: { text: string, values: unknown[] }, callback: () => void): void;
+    query(config: { text: string, values: unknown[] }, values: unknown[]): Promise<unknown>;
   }`,
   'node_modules/@nestjs/common/index.d.ts': `export declare function Controller(path?: string): ClassDecorator;
     export declare function Get(path?: string): MethodDecorator;
@@ -115,9 +117,27 @@ testLiteralOffsets(
     pool.query('SELECT 1 OFFSET ($1) ROWS FETCH NEXT 2 ROWS ONLY', [26_000]);
     pool.query('SELECT 1 OFFSET $1; -- end', [27_000]);
     pool.query('SELECT 1 OFFSET $1::bigint', [28_000]);
-    pool.query('SELECT 1 OFFSET $1::integer % 10', [29_000]);`,
-  [26000, 27000, 28000],
+    pool.query('SELECT 1 OFFSET $1::integer % 10', [29_000]);
+    pool.query('SELECT 1 OFFSET ($1::integer)', [30_000]);
+    pool.query('SELECT 1 OFFSET ($1::integer % 10)', [31_000]);
+    pool.query('SELECT 1 OFFSET ($1::integer) % 10', [32_000]);`,
+  [26000, 27000, 28000, 30000],
 );
+
+test('PostgreSQL config callbacks use the configured bindings and positional arrays override them', () => {
+  const found = findings(`import type { Pool } from 'pg';
+    declare const pool: Pool, done: () => void, bindings: number[];
+    export function list(req: { query: { page: string } }, res: typeof response) {
+      const offset = Number(req.query.page);
+      pool.query({ text: 'SELECT 1 OFFSET ($1::integer)', values: [offset] }, done);
+      pool.query({ text: 'SELECT 1 OFFSET $1', values: [offset] }, () => res.json([]));
+      pool.query({ text: 'SELECT 1 OFFSET $1', values: [offset] }, [0]);
+      pool.query({ text: 'SELECT 1 OFFSET $1', values: [offset] }, bindings);
+      pool.query({ text: 'SELECT 1 OFFSET $1', values: [0] }, [offset]);
+    }`);
+  assert.equal(found.length, 3);
+  for (const finding of found) assert.match(finding.message, /comes from request input/);
+});
 
 test('PostgreSQL traces request offsets in query configs directly and through a service', () => {
   const found = findings(`import type { Pool } from 'pg';
