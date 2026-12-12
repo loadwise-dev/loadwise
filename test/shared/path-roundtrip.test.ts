@@ -26,6 +26,7 @@ test('Git C-quoted paths round-trip Unicode bytes and literal astral characters'
 
 test('copyable command arguments round-trip through the native shell', () => {
   const values = ['Arabic عربي and 🚀', "Ada’s 'quoted' path", '--config=--leading-dash'];
+  values.push('C:\\Work Projects\\shop api', './work projects/shop api', '--workspace', 'my apps');
   const args = values.map(quoteArgument).join(' ');
   if (process.platform === 'win32') {
     const command = `[Console]::OutputEncoding = [Text.Encoding]::UTF8

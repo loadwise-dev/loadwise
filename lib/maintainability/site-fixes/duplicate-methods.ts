@@ -451,7 +451,7 @@ export function shareClassMethods(
   }
   return {
     targets,
-    ...(created && { createdModule: { file: created.file, text: created.text } }),
+    ...(created && { createdModule: { file: created.file, text: created.text }, requiresExplicitSelection: true }),
     requiresReview: true,
     note: existing
       ? 'Calls the exported function the project already has with this implementation, so no new module is created. Verify that these methods should evolve with it and that removed imports had no needed side effects.'

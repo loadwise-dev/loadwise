@@ -14,6 +14,8 @@ onMounted registers a global listener, timer or observer with no unmount cleanup
 
 An empty unmount callback leaves the resource running. Register the resource release with `onUnmounted()`, `onBeforeUnmount()`, or `onScopeDispose()`.
 
+For inline Composition API callbacks, assigning a flag or releasing another resource leaves the original resource running. The rule checks timers, global event listeners, sockets, observers and subscriptions. A helper whose implementation is unknown may perform the teardown, so its call keeps the rule quiet.
+
 The Options API counts too: `defineComponent({ mounted() { ... } })` is flagged when no `beforeUnmount`, `unmounted`, `beforeDestroy` or `destroyed` hook may release what `mounted` starts. A teardown hook counts as releasing a resource when it calls that resource's release (such as `clearInterval` for a timer), calls a helper whose effect is unknown, or is a function the rule cannot read. A hook that only releases other kinds of resource, or calls nothing, does not count. A spread the rule cannot read, or one that replaces `mounted`, keeps the component quiet. A resource the mounted hook releases itself, such as `clearInterval(timer)` on its own timer, is not flagged.
 
 `onMounted` counts when it is imported from `vue`, `@vue/runtime-core`, or Nuxt's `#imports` or `#app`, and when Nuxt auto-imports it: the name resolves to the global that Nuxt declares in `.nuxt/types/imports.d.ts`, so a Nuxt project must have run `nuxi prepare` (or a dev or build command). A function of that name the file declares itself does not count. The rule also reads `<script setup>` and `<script>` blocks of `.vue` components that the project's config includes.

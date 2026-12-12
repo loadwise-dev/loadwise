@@ -41,6 +41,7 @@ test('previews the upload size policy and leaves the endpoint unchanged under --
     `export const a = FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_FILE_SIZE_BYTES } });`,
   );
   assert.equal(fixOf(findings[0]).requiresReview, true);
+  assert.equal(fixOf(findings[0]).requiresExplicitSelection, true);
   assert.match(noteOf(findings[0]), /starting value.*real upload/);
   await applyFixes(findings, { all: true });
   assert.equal(fs.readFileSync(fileOf(findings[0]), 'utf8'), source);

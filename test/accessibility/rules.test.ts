@@ -161,6 +161,146 @@ test('clickable-non-interactive accepts roles, key handlers, native controls, hi
   ]);
 });
 
+test('JSX click handlers distinguish inert expressions from work hidden in a propagation call', () => {
+  assertSilent([
+    '<div onClick={() => null} />',
+    '<div onClick={() => { return false; }} />',
+    '<div onClick={event => void event.stopPropagation()} />',
+    '<div onClick={event => { return event.preventDefault(); }} />',
+  ]);
+  assertFlags('a11y-clickable-non-interactive', [
+    '<div onClick={event => event.stopPropagation(save())} />',
+    '<div onClick={event => event.nativeEvent.stopPropagation(save())} />',
+    '<div onClick={event => other.nativeEvent.preventDefault()} />',
+    '<div onClick={event => event.controller.stopPropagation()} />',
+    '<div onClick={() => getController().preventDefault()} />',
+    '<div onClick={event => other.stopPropagation()} />',
+    '<div onClick={() => void save()} />',
+  ]);
+  assertFlags('a11y-button-missing-type', [
+    '<form><button onClick={event => event.stopPropagation()}>Close</button></form>',
+    '<form><button onClick={event => event.nativeEvent.stopPropagation()}>Close</button></form>',
+    '<form><button onClick={() => false}>Cancel</button></form>',
+  ]);
+  assertSilent([
+    '<form><button onClick={event => { event.preventDefault(); event.stopPropagation(); }}>Cancel</button></form>',
+    '<a onClick={event => event.stopPropagation()}>Details</a>',
+    '<div onClick={event => event.nativeEvent.stopPropagation()} />',
+    '<form><button onClick={event => event.nativeEvent.preventDefault()}>Close</button></form>',
+  ]);
+});
+
+test('only a repeated React state reset on a single child makes a styled wrapper contextual', () => {
+  const open = '<div className={active ? "pulse" : ""} onClick={() => reset(false)}>';
+  const button = '<button onClick={() => reset(false)}>Copy</button>';
+  const findings = checkTypedJsx([
+    'import { useState as state } from "react";',
+    'const [active, reset] = state(false);',
+    'const [other, change] = state(false);',
+    `const action = ${open}<Action onSaveSuccess={() => { notify(); reset(false); }} /></div>;`,
+    `const native = ${open}${button}</div>;`,
+    `const text = ${open}Dismiss${button}</div>;`,
+    `const distinct = ${open}<Action onSaveSuccess={() => change(false)} /></div>;`,
+    `const opposite = ${open}<Action onClick={() => reset(true)} /></div>;`,
+    `const shadowed = ${open}<Action onClick={(reset) => reset(false)} /></div>;`,
+    `const conditional = ${open}<Action onClick={() => { if (ready) reset(false); }} /></div>;`,
+    `const disabled = ${open}<button disabled onClick={() => reset(false)}>Copy</button></div>;`,
+    `const pointer = ${open}<Action onMouseDown={() => reset(false)} /></div>;`,
+    `const independent = <div className={active ? "pulse" : ""} onClick={() => { save(); reset(false); }}>${button}</div>;`,
+    `const dismiss = ${open}Dismiss</div>;`,
+    `const differentStyle = <div className={other ? "pulse" : ""} onClick={() => reset(false)}>${button}</div>;`,
+    `function local() { const [active, reset] = makeState(); return ${open}${button}</div>; }`,
+    `const hidden = ${open}<button hidden onClick={() => reset(false)}>Copy</button></div>;`,
+    `const inert = ${open}<Action inert onClick={() => reset(false)} /></div>;`,
+    `const skipped = ${open}<button tabIndex={-1} onClick={() => reset(false)}>Copy</button></div>;`,
+    `const unavailable = ${open}<Action aria-disabled="true" onClick={() => reset(false)} /></div>;`,
+    `const nested = ${open.slice(0, -1)} onKeyDown={() => { return; <i hidden />; }}>${button}</div>;`,
+    `const nestedHidden = ${open.slice(0, -1)} onKeyDown={() => { return; <i />; }}><Action hidden onClick={() => reset(false)} /></div>;`,
+  ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
+  assert.deepEqual(
+    findings.filter((finding) => finding.contextualReason).map(({ line }) => line),
+    [4, 5, 21],
+  );
+  assert.deepEqual(
+    findings.filter((finding) => !finding.contextualReason).map(({ line }) => line),
+    [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22],
+  );
+});
+
+test('unused event parameters and JSX comments do not change a wrapper reset', () => {
+  const wrapper = (parameter: string, sibling = '') =>
+    `<div className={active ? "pulse" : ""} onClick={(${parameter}) => reset(false)}>${sibling}<button onClick={() => reset(false)}>Copy</button></div>`;
+  const findings = checkTypedJsx([
+    'import { useState } from "react";',
+    'const [active, reset] = useState(false);',
+    ...[
+      wrapper('event'),
+      wrapper('', '{/* Copy action */}'),
+      wrapper('reset'),
+      wrapper('event = save()'),
+      wrapper('{ target }'),
+      wrapper('...args'),
+      wrapper('', '{renderOther()}'),
+    ].map((jsx) => `${jsx};`),
+  ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => !!contextualReason),
+    [true, true, false, false, false, false, false],
+  );
+});
+
+test('a wrapper can delegate its reset only to a button that can receive keyboard input', () => {
+  const wrapper = (props = '') =>
+    `<div className={active ? "pulse" : ""} onClick={() => reset(false)}><button ${props} onClick={() => reset(false)}>Copy</button></div>`;
+  const examples: [string, boolean][] = [
+    [wrapper('disabled={false}'), true],
+    [wrapper('disabled={busy}'), false],
+    [wrapper('aria-disabled={false}'), true],
+    [wrapper('aria-disabled={busy}'), false],
+    [wrapper('style={{display: "none"}}'), false],
+    [wrapper('style={{visibility: "hidden"}}'), false],
+    [`<fieldset disabled>${wrapper()}</fieldset>`, false],
+    [`<fieldset disabled><legend>${wrapper()}</legend></fieldset>`, true],
+    [`<fieldset disabled><legend>First</legend><legend>${wrapper()}</legend></fieldset>`, false],
+    [`<fieldset disabled={false}>${wrapper()}</fieldset>`, true],
+  ];
+  const findings = checkTypedJsx([
+    'import { useState } from "react";',
+    'const [active, reset] = useState(false);',
+    ...examples.map(([jsx]) => `${jsx};`),
+  ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => !!contextualReason),
+    examples.map(([, contextual]) => contextual),
+  );
+});
+
+test('a wrapper reset that also controls content or behavior stays actionable', () => {
+  const setup = 'const [hint, setHint] = useState(true);';
+  const wrapper =
+    '<div className={hint ? "outline" : ""} onClick={() => setHint(false)}><Action onClick={() => setHint(false)} /></div>';
+  const findings = checkTypedJsx([
+    'import { useState } from "react";',
+    `function Visual() { ${setup} return <Layer open={hint && index === 0}><Trigger asChild>${wrapper}</Trigger></Layer>; }`,
+    `function Content() { ${setup} return <main>{hint && <Detail />}${wrapper}</main>; }`,
+    `function Form() { ${setup} return <form onSubmit={() => save(hint)}>${wrapper}</form>; }`,
+    `function Hidden() { ${setup} return hint ? ${wrapper} : null; }`,
+    `function Effect() { ${setup} return <Layer open={hint && save()}><Trigger asChild>${wrapper}</Trigger></Layer>; }`,
+    `function Independent() { ${setup} return <Layer open={hint}>${wrapper}</Layer>; }`,
+  ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, !!contextualReason]),
+    [
+      [2, true],
+      [3, false],
+      [4, false],
+      [5, false],
+      [6, false],
+      [7, false],
+    ],
+  );
+});
+
 test('invalid-aria flags unknown aria attributes with a suggestion', () => {
   const [finding] = check('<div aria-lable="Name" />');
   assert.equal(finding.ruleId, 'a11y-invalid-aria');
@@ -272,6 +412,30 @@ test('a complete static HTML page can prove a control with an ID has no label', 
   assert.deepEqual(labelFindings(page('<input id="postal"><label for="postal">Postal code</label>')), []);
   assert.deepEqual(labelFindings('<input id="imported-snippet">'), []);
   assert.deepEqual(labelFindings(page('<script src="field-labels.js"></script><input id="client-field">')), []);
+});
+
+test('a hidden ancestor does not depend on field IDs or unrelated labels', () => {
+  const reports = (body: string) =>
+    checkTemplateFile('settings.html', `<!doctype html><html lang="en"><body>${body}</body></html>`).filter(
+      ({ ruleId }) => ruleId === 'a11y-missing-form-label',
+    ).length;
+  for (const label of ['', '<label for="other">Other</label><input id="other">']) {
+    for (const field of ['<input>', '<input id="account">', '<select></select>', '<textarea></textarea>']) {
+      assert.equal(reports(`${label}<div hidden>${field}</div>`), 0);
+      assert.equal(reports(`${label}<div aria-hidden="true">${field}</div>`), 1);
+      assert.equal(reports(`${label}<div>${field}</div>`), 1);
+    }
+  }
+  assert.equal(reports('<div hidden="until-found"><input></div>'), 1);
+  assert.equal(reports('<p id="a&amp;b"></p><div hidden><input></div>'), 0);
+  assert.equal(reports('<p id="a&amp;b"></p><div><input></div>'), 1);
+  assert.equal(reports('<div hidden style="display:block"><input></div>'), 1);
+  assert.equal(reports('<div style="display:none"><input></div>'), 0);
+  assert.equal(reports('<div style="display:none !important;display:block"><input id="email"></div>'), 0);
+  assert.equal(reports('<div style="display:none;display:block"><input></div>'), 1);
+  assert.equal(reports('<div style="visibility:hidden"><input style="visibility:visible"></div>'), 1);
+  assert.equal(reports('<style>div {display:block !important}</style><div style="display:none"><input></div>'), 1);
+  assert.equal(reports('<script src="toggle.js"></script><div hidden><input></div>'), 1);
 });
 
 test('complete documents recognize hidden and encoded controls inside SVG and HTML', () => {
@@ -614,6 +778,23 @@ test('custom JSX buttons require an active keyboard handler', () => {
   );
 });
 
+test('a conditional keyboard handler must do more than cancel the event', () => {
+  const button = (body: string) =>
+    `<div role="button" tabIndex={0} onClick={activate} onKeyDown={event => { ${body} }} />;`;
+  const findings = checkTypedJsx([
+    'declare function activate(): boolean;',
+    button('if (event.key === "Enter") event.preventDefault();'),
+    button('if (event.key !== " ") { return; } else { event.stopPropagation(); }'),
+    button('if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }'),
+    button('if (event.key !== "Enter") return; activate();'),
+    button('if (activate()) event.preventDefault();'),
+  ]);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [2, 3],
+  );
+});
+
 test('custom JSX buttons need more than a no-op keyboard handler and support capture', () => {
   const findings = checkTypedJsx([
     'declare function activate(): void;',
@@ -627,10 +808,16 @@ test('custom JSX buttons need more than a no-op keyboard handler and support cap
     'const effectInArgument = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => event.stopPropagation(activate())} />;',
     'declare const other: { preventDefault: () => void };',
     'const differentReceiver = <div role="button" tabIndex={0} onClick={activate} onKeyDown={event => other.preventDefault()} />;',
+    'const ignored = <div onClick={activate} onKeyDown={event => event.stopPropagation(false)} />;',
+    'const cancelled = <div onClick={activate} onKeyDown={event => event.preventDefault("Enter", 0)} />;',
+    'const immediate = <div onClick={activate} onKeyDown={event => event.nativeEvent.stopImmediatePropagation()} />;',
+    'const direct = <div onClick={activate} onKeyDown={event => event.stopImmediatePropagation()} />;',
+    'const work = <div onClick={activate} onKeyDown={event => event.nativeEvent.stopImmediatePropagation(false, activate())} />;',
+    'const unrelated = <div onClick={activate} onKeyDown={event => other.stopImmediatePropagation()} />;',
   ]);
   assert.deepEqual(
     findings.map(({ ruleId, line }) => [ruleId, line]),
-    [2, 3, 4, 5, 6].map((line) => ['a11y-clickable-non-interactive', line]),
+    [2, 3, 4, 5, 6, 12, 13, 14, 15].map((line) => ['a11y-clickable-non-interactive', line]),
   );
 });
 test('iframe-missing-title skips hidden noscript tracking iframes while flagging visible noscript fallback iframes', () => {

@@ -89,6 +89,7 @@ function shareSiblingHelper(
     targets,
     createdModule: { file, text: header + helperDoc + 'export ' + implementation + newlineOf(first.sourceFile.text) },
     requiresReview: true,
+    requiresExplicitSelection: true,
     note: 'Moves identical module-private helpers into a new sibling module. Verify that this helper should evolve with both consumers and is included by your build.',
   };
 }
