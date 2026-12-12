@@ -1,9 +1,9 @@
 // Turn pinned checkouts or saved reports into the same set of scoreable checker results.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { packageRoot } from '../lib/shared/package-root.js';
+import { runGit } from '../lib/shared/system/git.js';
 import type { ScoreOptions } from './score-corpus-args.js';
 import { readEvidence, saveEvidence } from './score-corpus-evidence.js';
 import type { Provenance, Producer } from './score-corpus-evidence.js';
@@ -23,25 +23,17 @@ import type { UnitTiming } from './score-corpus-timings.js';
 const GIT_TIMEOUT_MS = 30 * 1000;
 
 export function gitHead(repoDir: string): string | null {
-  const result = spawnSync('git', ['-C', repoDir, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
-  return result.status === 0 ? result.stdout.trim() : null;
+  const result = runGit(repoDir, ['rev-parse', 'HEAD'], { timeoutMs: GIT_TIMEOUT_MS });
+  return result.ok ? result.stdout.trim() : null;
 }
 
 function cleanCheckout(repoDir: string): boolean {
-  const result = spawnSync(
-    'git',
-    [
-      '--no-optional-locks',
-      '-C',
-      repoDir,
-      'status',
-      '--porcelain=v1',
-      '--untracked-files=normal',
-      '--ignore-submodules=none',
-    ],
-    { encoding: 'utf8', timeout: GIT_TIMEOUT_MS },
+  const result = runGit(
+    repoDir,
+    ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none'],
+    { timeoutMs: GIT_TIMEOUT_MS },
   );
-  return result.status === 0 && !result.error && result.stdout === '';
+  return result.ok && result.stdout === '';
 }
 
 interface CollectionRequest {

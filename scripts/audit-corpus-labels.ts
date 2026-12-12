@@ -29,7 +29,7 @@ function missedEvidence(unit: ScanUnit, label: Label, labelled: ReadonlySet<stri
     }
   }
   return {
-    contextualReasons: [...contextualReasons].sort(),
+    contextualReasons: [...contextualReasons].sort((left, right) => left.localeCompare(right, 'en')),
     nearbyLines: [...nearbyLines].sort((a, b) => Math.abs(a - label.line) - Math.abs(b - label.line) || a - b),
   };
 }

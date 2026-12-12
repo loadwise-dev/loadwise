@@ -45,7 +45,9 @@ function runtimeDigest(root: string): string | null {
   }
   if (!files.includes('dist/bin/loadwise.js') || !files.some((file) => file.startsWith('dist/lib/'))) return null;
   const hash = createHash('sha256');
-  for (const file of files.sort()) {
+  // Keep the digest independent of the host's locale and ICU version.
+  files.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  for (const file of files) {
     const content = fs.readFileSync(path.join(root, file), 'utf8').replaceAll('\r\n', '\n');
     hash.update(file).update('\0').update(digest(content));
   }
