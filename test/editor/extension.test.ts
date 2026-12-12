@@ -233,14 +233,24 @@ test('extension finds unopened inputs in other local roots and defers probing un
   await extension.deactivate();
 });
 
-test('extension starts for a workspace that holds only a Kubernetes manifest', async () => {
+test('extension starts for standalone markup, Kubernetes and polyglot inputs', async () => {
   const extension = await loadExtension();
-  reset();
-  state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: '/cluster' } }];
-  state.filesByFolder.set('/cluster', ['README.md', 'k8s/deployment.yaml']);
-  await extension.activate({ asAbsolutePath: (file) => file, subscriptions: [] });
-  assert.equal(state.startCalls, 1);
-  await extension.deactivate();
+  for (const file of [
+    'k8s/deployment.yaml',
+    'page.astro',
+    'view.html.jinja',
+    'view.htm.j2',
+    'view.html.jinja2',
+    'orders.php',
+    'orders.rb',
+  ]) {
+    reset();
+    state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: '/cluster' } }];
+    state.filesByFolder.set('/cluster', ['README.md', file]);
+    await extension.activate({ asAbsolutePath: (file) => file, subscriptions: [] });
+    assert.equal(state.startCalls, 1, file);
+    await extension.deactivate();
+  }
 });
 
 test('a dormant extension starts when its local workspace gains a custom project setting', async () => {

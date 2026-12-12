@@ -1193,6 +1193,151 @@ function runLog(workspace: Workspace): string {
 
 const finding = (file: string, ruleId: string, line = 1) => ({ file, line, column: 1, ruleId, message: 'Found.' });
 
+test('a live editor policy change keeps Vue findings with their selected checker', async (context) => {
+  const policy = 'loadwise.config.json';
+  const workspace = createWorkspace(temporaryBase(), 'views', {
+    [policy]: '{"checkers":["perf"]}',
+    'View.vue': '<template><span v-for="item in items" /><img src="icon.png" /></template>',
+  });
+  const client = await startServer(context, workspace, {
+    initializationOptions: { loadwise: { cli: packagePath('dist/bin/loadwise.js'), useProjectCheckers: true } },
+  });
+  const uri = fileUri(workspace, 'View.vue');
+  const current = () => codes(client.diagnostics.get(uri)).sort().join(',');
+  const finishes = () =>
+    client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
+      .length;
+  await until(() => finishes() > 0, 'the perf-only scan', rescanTimeoutMs);
+  assert.equal(current(), 'vue-v-for-missing-key', client.logs().join('\n'));
+  for (const [checkers, expected] of [
+    [['a11y'], 'a11y-img-missing-alt'],
+    [['perf', 'a11y'], 'a11y-img-missing-alt,vue-v-for-missing-key'],
+    [['maint'], ''],
+    [['perf'], 'vue-v-for-missing-key'],
+  ] as const) {
+    const previous = finishes();
+    fs.writeFileSync(path.join(workspace.root, policy), JSON.stringify({ checkers }));
+    client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
+    await until(() => finishes() > previous, checkers.join(',') + ' rescan', rescanTimeoutMs);
+    assert.equal(current(), expected, client.logs().join('\n'));
+  }
+});
+
+test('an older project CLI returning mixed template results still respects the editor policy', async (context) => {
+  const policy = 'loadwise.config.json';
+  const workspace = createWorkspace(temporaryBase(), 'views', {
+    [policy]: '{"checkers":["perf","a11y"]}',
+    'View.vue': '<template><img v-for="item in items" src="icon.png" /></template>',
+  });
+  const uri = fileUri(workspace, 'View.vue');
+  writeReport(workspace, 'a11y.json', [
+    finding('View.vue', 'a11y-img-missing-alt'),
+    finding('View.vue', 'vue-v-for-missing-key'),
+    finding('View.vue', 'vue-new-performance-rule'),
+    finding('View.vue', 'a11y-new-accessibility-rule'),
+    { ...finding('View.vue', 'custom-label'), pillar: 'accessibility' },
+  ]);
+  const client = await startServer(context, workspace, {
+    initializationOptions: { loadwise: { cli: workspace.cli, useProjectCheckers: true } },
+  });
+  await until(() => client.diagnostics.get(uri)?.length === 5, 'both template checks', rescanTimeoutMs);
+  assert.ok(client.logs().some((line) => line.includes('loadwise perf-markup') && line.includes('2 finding')));
+  fs.writeFileSync(path.join(workspace.root, policy), '{"checkers":["a11y"]}');
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
+  await until(() => [...runLog(workspace).matchAll(/^a11y /gm)].length === 2, 'second template scan', rescanTimeoutMs);
+  await until(
+    () =>
+      client.notifications.filter(
+        ({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)),
+      ).length >= 2,
+    'policy to take effect',
+    rescanTimeoutMs,
+  );
+  assert.deepEqual(codes(client.diagnostics.get(uri)).sort(), [
+    'a11y-img-missing-alt',
+    'a11y-new-accessibility-rule',
+    'custom-label',
+  ]);
+});
+
+for (const configured of [false, true]) {
+  test(
+    'the editor refreshes templates and Kubernetes files ' + (configured ? 'with' : 'without') + ' a tsconfig',
+    async (context) => {
+      const files: Record<string, string> = {
+        'page.astro': '<img src="photo.png">',
+        'view.html.jinja': '<img src="photo.png">',
+        'pod.yaml': 'apiVersion: v1\nkind: Pod\nspec: {}\n',
+      };
+      if (configured) {
+        files['tsconfig.json'] = '{}';
+        files['main.ts'] = ordersText;
+      }
+      const workspace = createWorkspace(temporaryBase(), 'ui', files);
+      const rule = 'a11y-img-missing-alt';
+      const securityRule = 'kubernetes-privileged-container';
+      writeReport(workspace, 'a11y.json', [finding('page.astro', rule), finding('view.html.jinja', rule)]);
+      writeReport(workspace, 'sec.json', [finding('pod.yaml', securityRule)]);
+      const client = await startServer(context, workspace);
+      const has = (file: string, code = rule) => codes(client.diagnostics.get(fileUri(workspace, file))).includes(code);
+      const changed = (file: string, type: number) =>
+        client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, file), type }] });
+      await until(
+        () => has('page.astro') && has('view.html.jinja') && has('pod.yaml', securityRule),
+        'initial template and YAML input',
+        rescanTimeoutMs,
+      );
+      const uri = fileUri(workspace, 'page.astro');
+      client.notify('textDocument/didOpen', {
+        textDocument: { uri, languageId: 'astro', version: 1, text: files['page.astro'] },
+      });
+      writeReport(workspace, 'a11y.json', [finding('view.html.jinja', rule)]);
+      client.notify('textDocument/didSave', { textDocument: { uri } });
+      await until(() => !has('page.astro'), 'Astro save', rescanTimeoutMs);
+      fs.renameSync(path.join(workspace.root, 'view.html.jinja'), path.join(workspace.root, 'next.htm.j2'));
+      writeReport(workspace, 'a11y.json', [finding('next.htm.j2', rule)]);
+      changed('view.html.jinja', 3);
+      changed('next.htm.j2', 1);
+      await until(() => !has('view.html.jinja') && has('next.htm.j2'), 'Jinja rename', rescanTimeoutMs);
+      fs.unlinkSync(path.join(workspace.root, 'pod.yaml'));
+      writeReport(workspace, 'sec.json', []);
+      changed('pod.yaml', 3);
+      await until(() => !has('pod.yaml', securityRule), 'YAML deletion', rescanTimeoutMs);
+      fs.writeFileSync(path.join(workspace.root, 'workload.yml'), files['pod.yaml']);
+      writeReport(workspace, 'sec.json', [finding('workload.yml', securityRule)]);
+      changed('workload.yml', 1);
+      await until(() => has('workload.yml', securityRule), 'YAML creation', rescanTimeoutMs);
+    },
+  );
+}
+
+test('editing ordinary YAML can add and remove the first Kubernetes input', async (context) => {
+  const file = 'service.yaml';
+  const workspace = createWorkspace(temporaryBase(), 'cluster', { [file]: 'version: 1\n' });
+  const uri = fileUri(workspace, file);
+  const client = await startServer(context, workspace);
+  const rule = 'kubernetes-privileged-container';
+  writeReport(workspace, 'sec.json', [finding(file, rule)]);
+  await until(
+    () =>
+      client.notifications.some(
+        ({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)),
+      ),
+    'initial YAML probe',
+    rescanTimeoutMs,
+  );
+  assert.doesNotMatch(runLog(workspace), /^sec /m);
+  const edit = (text: string) => {
+    fs.writeFileSync(path.join(workspace.root, file), text);
+    client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri, type: 2 }] });
+  };
+  edit('apiVersion: v1\nkind: Pod\nspec: {}\n');
+  await until(() => codes(client.diagnostics.get(uri)).includes(rule), 'YAML becomes a workload', rescanTimeoutMs);
+  edit('version: 1\n');
+  await until(() => client.diagnostics.get(uri)?.length === 0, 'workload removed', rescanTimeoutMs);
+  assert.equal([...runLog(workspace).matchAll(/^sec /gm)].length, 1);
+});
+
 // Reusing polyglot reports needs the selection probe to finish, so tests that prove reuse lengthen
 // its deadline instead of depending on runner I/O latency. The stalled-probe test keeps the
 // production deadline and covers the fallback behavior.
@@ -1466,6 +1611,23 @@ test('a terminal scan refresh picks up a template the editor never reported', as
     () => codes(client.diagnostics.get(fileUri(workspace, 'index.html'))).join() === 'img-alt',
     'the template',
   );
+});
+
+test('saving index.html after ordinary HTML discovers performance markup without a creation event', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'views', { 'page.html': '<img src="photo.png">' });
+  const client = await startServer(context, workspace);
+  await scanFinished(client);
+  const save = (file: string, rule: string) => {
+    const uri = fileUri(workspace, file);
+    const text = fs.readFileSync(path.join(workspace.root, file), 'utf8');
+    writeReport(workspace, 'a11y.json', [finding(file, rule)]);
+    client.notify('textDocument/didOpen', { textDocument: { uri, version: 1, languageId: 'html', text } });
+    client.notify('textDocument/didSave', { textDocument: { uri } });
+    return until(() => codes(client.diagnostics.get(uri)).includes(rule), rule + ' on save');
+  };
+  await save('page.html', 'a11y-img-missing-alt');
+  fs.writeFileSync(path.join(workspace.root, 'index.html'), '<head><script src="main.js"></script></head>');
+  await save('index.html', 'frontend-render-blocking-script');
 });
 
 test('saving the first Python file discovers its checker without a filesystem watch event', async (context) => {
@@ -2687,6 +2849,26 @@ test('partial checker output publishes healthy findings and surfaces skipped cov
     await until(hasFinding, 'the complete report recovers after ' + message);
   }
 });
+
+for (const [file, rule] of [
+  ['orders.php', 'php-eloquent-query-in-loop'],
+  ['orders.rb', 'ruby-active-record-query-in-loop'],
+]) {
+  test(file + ' alone schedules performance before an unrelated Python file appears', async (context) => {
+    const workspace = createWorkspace(temporaryBase(), 'scripts', { [file]: 'hello\n' });
+    writeReport(workspace, 'perf-polyglot.json', [finding(file, rule)]);
+    const client = await startServer(context, workspace);
+    const current = () => codes(client.diagnostics.get(fileUri(workspace, file)));
+    const starts = () => [...runLog(workspace).matchAll(/^(perf|rel|sec) polyglot /gm)].map((match) => match[1]);
+    await until(() => current().includes(rule), 'the standalone performance finding', rescanTimeoutMs);
+    assert.deepEqual(starts(), ['perf']);
+    fs.writeFileSync(path.join(workspace.root, 'empty.py'), 'print(1)\n');
+    client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, 'empty.py'), type: 1 }] });
+    await until(() => starts().includes('rel'), 'all supported scanners after adding Python', rescanTimeoutMs);
+    assert.deepEqual(starts(), ['perf', 'perf', 'sec', 'rel']);
+    assert.deepEqual(current(), [rule]);
+  });
+}
 
 test('a Kotlin-only workspace schedules only the supported standalone reliability scanner', async (context) => {
   const policy = 'loadwise.config.json';

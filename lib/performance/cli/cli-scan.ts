@@ -11,7 +11,7 @@ import { collectFixSignals } from '../../shared/reporting/automatic-fix-signal.j
 import { withReviewFixes } from '../../shared/fix/review-fix-mode.js';
 import { printWatchReport, watchSecurity } from './watch-security.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
-import { isEditorScan } from '../../shared/system/environment.js';
+import { editorSharedMarkupVariable, isEditorScan } from '../../shared/system/environment.js';
 import { fixPresentation } from '../../shared/fix/fix-presentation.js';
 import {
   editorAnalyzers,
@@ -163,8 +163,9 @@ function skipsProgram({
   return !hasFrontendSources(values.projectDirectory);
 }
 
-function markupForSourceScan(input: Parameters<typeof markupScan>[0], command: SourceCommand, editorScan: boolean) {
-  if (command === 'a11y' || (command === 'perf' && !editorScan)) return markupScan(input, command);
+function markupForSourceScan(input: Parameters<typeof markupScan>[0], command: SourceCommand, sharedMarkup: boolean) {
+  if (command === 'a11y') return markupScan(input, sharedMarkup ? 'editor' : command);
+  if (command === 'perf' && !sharedMarkup) return markupScan(input, command);
 }
 
 export function checkCode(args: readonly string[], report: FindingsReporter): Promise<Finding[]>;
@@ -256,7 +257,9 @@ export async function checkCode(
     });
   if (values.watch) return watchSource(values, policyFilename, policyForSettings, policy);
   const markupInput = { values, workspace, scope, markupFiles, hasNamedSources: positionals.length > 0 };
-  const markup = markupForSourceScan(markupInput, pillar.command, isEditorScan());
+  // Older editors omit the flag and rely on a11y to return both sets of template findings.
+  const sharedMarkup = isEditorScan() && (process.env[editorSharedMarkupVariable] ?? '1') === '1' && !values.fix;
+  const markup = markupForSourceScan(markupInput, pillar.command, sharedMarkup);
   const result = await scanSource({
     values,
     positionals,
@@ -267,7 +270,9 @@ export async function checkCode(
     engine,
     report,
     analyzers: analyzersByCommand[pillar.command],
-    allowNoSourceFiles: pillar.command === 'perf' && hasMarkupCoverage(markup),
+    allowNoSourceFiles:
+      (pillar.command === 'perf' && (sharedMarkup || hasMarkupCoverage(markup))) ||
+      (pillar.command === 'a11y' && isEditorScan() && hasMarkupCoverage(markup)),
     skipProgram: skipsProgram({
       command: pillar.command,
       values,
@@ -285,10 +290,9 @@ export async function checkCode(
   if (values.fix && report === printResult) {
     return exitCodeWithSkips(result, await applySourceFixes(result, values, onlyIds, project, namedFiles));
   }
-  // The editor's reporter shows every pillar the pass found; the terminal report shows this checker's.
-  if (report === printResult) result.findings = takePillar(result.findings, pillar.jsonKey);
-  // The editor runs accessibility's markup pass after template changes, separately from the TS watcher.
-  if (pillar.command === 'a11y' && isEditorScan()) appendMarkupFindings(result, markupScan(markupInput, 'perf'));
+  // Only the editor's shared template pass keeps findings from both checkers.
+  if (report === printResult && !(sharedMarkup && pillar.command === 'a11y'))
+    result.findings = takePillar(result.findings, pillar.jsonKey);
   const code = await reportSourceResult({
     result,
     values,

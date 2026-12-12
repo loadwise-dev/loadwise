@@ -2,22 +2,24 @@
 import fs from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { jinjaHtmlFile } from '../accessibility/jinja-template.js';
+import { isMarkupFile, isPerfMarkupFile, markupSuffixes } from '../accessibility/frontend-detect.js';
+import {
+  performanceExtensions,
+  reliabilityExtensions,
+  sharedExtensions,
+} from '../shared/analysis/polyglot-extensions.js';
 import { dismissalsPath } from './dismissals.js';
 import { samePathSpelling } from './workspace-paths.js';
-import { isNamedConfigFile } from '../security/files/index.js';
+import { isNamedConfigFile, yamlFile } from '../security/files/index.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
 
 /** What a changed file means for the folder's scans. */
 type FileChangeKind = 'source' | 'config' | 'dismissals' | 'ignored';
 
-const sourceSuffixes = new Set(
-  'js jsx ts tsx mjs mts cjs cts py go java cs rs rb php kt kts c h cc cpp cxx hpp hh hxx'.split(' '),
-);
-const polyglotSuffixes = new Set(['py', 'go', 'java', 'cs', 'rs']);
-const kotlinSuffixes = new Set(['kt', 'kts']);
-// Templates outside the TypeScript program, which the accessibility checker reads on its own.
-const markupSuffixes = new Set(['html', 'htm', 'vue', 'svelte']);
+const sourceSuffixes = new Set([
+  ...'js jsx ts tsx mjs mts cjs cts c h cc cpp cxx hpp hh hxx'.split(' '),
+  ...[...performanceExtensions, ...reliabilityExtensions].map((extension) => extension.slice(1)),
+]);
 const ignoredFolders = new Set(
   '.git node_modules dist build coverage .next .nuxt .venv venv __pycache__ target vendor'.split(' '),
 );
@@ -47,10 +49,10 @@ const watchedGlobs = [
   '**/loadwise.config.json',
   '**/*.loadwise-rules.json',
   '**/{.gitignore,.ignore}',
-  // The files the security checker reads without a source config: env files, Dockerfiles and Compose files.
+  // A Kubernetes workload is recognized by content, regardless of its YAML filename.
   '**/.env*',
   '**/*{Dockerfile,dockerfile}*',
-  '**/*compose*.{yml,yaml}',
+  '**/*.{yml,yaml}',
   '**/' + toPosixPath(dismissalsPath),
 ];
 
@@ -121,25 +123,29 @@ function classifyChange(root: string, filename: string, project = '', deleted = 
     return 'config';
   }
   const suffix = suffixOf(filename);
-  if (sourceSuffixes.has(suffix) || markupSuffixes.has(suffix) || jinjaHtmlFile.test(name)) return 'source';
+  if (sourceSuffixes.has(suffix) || isMarkupFile(name) || yamlFile.test(name)) return 'source';
   return isNamedConfigFile(filename) ? 'source' : 'ignored';
 }
 
 /** Which source groups have inputs under a workspace root. */
 interface FolderInputs {
   hasSource: boolean;
-  hasPolyglot: boolean;
+  hasPerformancePolyglot: boolean;
+  hasSecurityPolyglot: boolean;
   hasReliabilityPolyglot: boolean;
   hasMarkup: boolean;
+  hasPerformanceMarkup: boolean;
 }
 
 // Breadth first, so we can stop when each source group has a match.
 async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal: AbortSignal): Promise<FolderInputs> {
   const inputs: FolderInputs = {
     hasSource: false,
-    hasPolyglot: false,
+    hasPerformancePolyglot: false,
+    hasSecurityPolyglot: false,
     hasReliabilityPolyglot: false,
     hasMarkup: false,
+    hasPerformanceMarkup: false,
   };
   const pending = [root];
   for (let index = 0; index < pending.length; index++) {
@@ -156,15 +162,23 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
       if (!entry.isFile()) continue;
       const suffix = suffixOf(entry.name);
       inputs.hasSource ||= sourceSuffixes.has(suffix);
-      inputs.hasPolyglot ||= polyglotSuffixes.has(suffix);
-      inputs.hasReliabilityPolyglot ||= inputs.hasPolyglot || (includeKotlin && kotlinSuffixes.has(suffix));
-      inputs.hasMarkup ||= markupSuffixes.has(suffix);
-      if (inputs.hasSource && inputs.hasPolyglot && inputs.hasMarkup) return inputs;
+      const extension = '.' + suffix;
+      inputs.hasSecurityPolyglot ||= sharedExtensions.has(extension);
+      inputs.hasPerformancePolyglot ||= performanceExtensions.has(extension);
+      inputs.hasReliabilityPolyglot ||=
+        inputs.hasSecurityPolyglot || (includeKotlin && reliabilityExtensions.has(extension));
+      if (!inputs.hasPerformanceMarkup && isMarkupFile(entry.name)) {
+        inputs.hasMarkup = true;
+        inputs.hasPerformanceMarkup = isPerfMarkupFile(path.join(pending[index], entry.name));
+      }
+      // Every security language supports all three scans, and performance markup is a subset
+      // of accessibility markup.
+      if (inputs.hasSecurityPolyglot && inputs.hasPerformanceMarkup) return inputs;
     }
   }
   signal.throwIfAborted();
   return inputs;
 }
 
-export { classifyChange, probeWorkspaceFiles, markupSuffixes, sourceSuffixes, watchedGlobs };
+export { classifyChange, probeWorkspaceFiles, sourceSuffixes, watchedGlobs };
 export type { FolderInputs };

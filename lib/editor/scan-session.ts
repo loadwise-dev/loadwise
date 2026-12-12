@@ -10,18 +10,23 @@ import { once } from 'node:events';
 import type { ExecFileOptionsWithStringEncoding } from 'node:child_process';
 import { promisify } from 'node:util';
 import { startPerfWatch } from './perf-watch.js';
-import { markupSuffixes, probeWorkspaceFiles, sourceSuffixes, type FolderInputs } from './workspace-files.js';
-import { isMarkupFile } from '../accessibility/markup-files.js';
+import { probeWorkspaceFiles, sourceSuffixes, type FolderInputs } from './workspace-files.js';
+import { isMarkupFile, isPerfMarkupFile } from '../accessibility/frontend-detect.js';
 import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
 import { hasInfrastructureFiles } from '../security/files/index.js';
 import { createProjectCheckerReader } from './project-policy.js';
 import { createPolyglotSelectionReader } from './polyglot-selection.js';
 import { configlessSources, coveringConfig, hasWorkspaceSources } from '../shared/workspaces.js';
 import { conventionalProjects } from '../shared/conventional-projects.js';
+import { pillarOfRule } from '../shared/rule-registry.js';
 import type { PerfWatchHandle } from './perf-watch.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { errorMessage } from '../shared/system/error-code.js';
-import { editorScanVariable, editorWatchSecurityVariable } from '../shared/system/environment.js';
+import {
+  editorScanVariable,
+  editorSharedMarkupVariable,
+  editorWatchSecurityVariable,
+} from '../shared/system/environment.js';
 import type { Finding } from '../shared/types.js';
 
 /** The `loadwise` settings of one workspace folder. */
@@ -62,6 +67,7 @@ export interface ScanSession {
   schedule(options?: {
     restart?: boolean;
     filesAddedOrRemoved?: boolean;
+    yamlChanged?: boolean;
     savedSource?: string;
     sourceEditsOnly?: boolean;
   }): void;
@@ -84,6 +90,7 @@ interface ScanTask {
   watchSecurity?: boolean;
   /** Keeps only the findings in markup files, because the watcher shows the rest. */
   markupOnly?: boolean;
+  sharedMarkup?: boolean;
 }
 
 type ProbeResult = { files: FolderInputs } | { error: unknown };
@@ -128,6 +135,8 @@ const debounceMs = 650;
 const maxOutstandingWorkspaceProbes = 2;
 const maxReportBytes = 64 * 1024 * 1024;
 const perf = 'loadwise perf';
+const accessibility = perf + '-accessibility';
+const performanceMarkup = perf + '-markup';
 const maint = 'loadwise maint';
 const sec = 'loadwise sec';
 const securityWatch = sec + '-watch';
@@ -242,35 +251,53 @@ function accessibilityArgs(project: string | undefined, inputs: FolderInputs): s
   return inputs.hasMarkup ? ['a11y', '-p', '.'] : null;
 }
 
-function scanTasks(
-  target: SourceTarget | undefined,
-  watching: boolean,
-  watchSecurity: boolean,
-  inputs: FolderInputs,
-  configless: ConfiglessInputs | undefined,
-): ScanTask[] {
+interface ScanTaskOptions {
+  target: SourceTarget | undefined;
+  watching: boolean;
+  watchSecurity: boolean;
+  inputs: FolderInputs;
+  configless: ConfiglessInputs | undefined;
+  selected: readonly string[] | undefined;
+}
+
+function scanTasks({ target, watching, watchSecurity, inputs, configless, selected }: ScanTaskOptions): ScanTask[] {
   const project = target?.project;
   const sourceArgs = (command: string) => (project ? [command, '-p', project] : null);
   const hasMaintainabilityInput = Boolean(project) || inputs.hasSource;
   const securityArgs = project ? sourceArgs('sec') : configless?.hasInfrastructure ? ['sec', '-p', '.'] : null;
+  const sharedMarkup =
+    inputs.hasPerformanceMarkup && (!selected || (selected.includes('perf') && selected.includes('a11y')));
+  const performanceArgs = project
+    ? sourceArgs('perf')
+    : inputs.hasPerformanceMarkup && !sharedMarkup
+      ? ['perf', '-p', '.']
+      : null;
   return [
-    { id: perf, source: perf, args: sourceArgs('perf'), watchProject: watching ? project : undefined, watchSecurity },
+    {
+      id: perf,
+      source: perf,
+      args: performanceArgs,
+      watchProject: watching ? project : undefined,
+      watchSecurity,
+      sharedMarkup,
+    },
     // The watcher reports reliability and accessibility with performance, under the perf label whose fix commands still apply them.
     { id: perf + '-reliability', source: perf, args: watching ? null : sourceArgs('rel') },
     // The watcher reads only the TypeScript program, so templates still need a scan of their own.
     watching
       ? {
-          id: perf + '-accessibility',
+          id: accessibility,
           source: perf,
           args: inputs.hasMarkup ? sourceArgs('a11y') : null,
           markupOnly: true,
+          sharedMarkup,
         }
-      : { id: perf + '-accessibility', source: perf, args: accessibilityArgs(project, inputs) },
+      : { id: accessibility, source: perf, args: accessibilityArgs(project, inputs), sharedMarkup },
     { id: maint, source: maint, args: hasMaintainabilityInput ? ['maint', '.'] : null },
     { id: sec, source: sec, args: securityArgs, watchSecurity },
-    { id: perf + '-polyglot', source: perf, args: inputs.hasPolyglot ? ['perf', 'polyglot', '.'] : null },
+    { id: perf + '-polyglot', source: perf, args: inputs.hasPerformancePolyglot ? ['perf', 'polyglot', '.'] : null },
     // Refresh polyglot security before reliability starts its additional Kotlin work.
-    { id: sec + '-polyglot', source: sec, args: inputs.hasPolyglot ? ['sec', 'polyglot', '.'] : null },
+    { id: sec + '-polyglot', source: sec, args: inputs.hasSecurityPolyglot ? ['sec', 'polyglot', '.'] : null },
     {
       id: perf + '-polyglot-reliability',
       source: perf,
@@ -312,7 +339,23 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function logError(id: string, text: string): void {
     options.logError(name + ' / ' + id + ' — ' + text);
   }
-  function show(id: string, source: string, findings: Finding[]): void {
+  function show(id: string, source: string, findings: Finding[], sharedMarkup = false): void {
+    if (id === accessibility) {
+      // Older project CLIs always append performance findings to the accessibility report.
+      // Publish both owners atomically and discard any unrequested template findings.
+      const groups = Map.groupBy(findings, ({ ruleId, pillar, file }) => {
+        const owner = pillarOfRule(ruleId) ?? pillar;
+        if (owner) return owner === 'performance';
+        // Across CLI versions, unstamped accessibility rules use the a11y- namespace.
+        return !ruleId.startsWith('a11y-') && typeof file === 'string' && isPerfMarkupFile(path.resolve(root, file));
+      });
+      findings = groups.get(false) ?? [];
+      const markup = groups.get(true);
+      if (sharedMarkup && markup) {
+        reports.set(performanceMarkup, { source: perf, findings: markup });
+        log(performanceMarkup, markup.length + ' finding(s)');
+      } else reports.delete(performanceMarkup);
+    }
     reports.set(id, { source, findings });
     log(id, findings.length + ' finding(s)');
     options.onReports();
@@ -320,6 +363,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   }
   function clear(id: string): void {
     completedPolyglot.delete(id);
+    if (id === accessibility) reports.delete(performanceMarkup);
     if (reports.delete(id)) options.onReports();
   }
   function stopWatch(): void {
@@ -380,7 +424,11 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       return ensureWatch(script, task.watchProject, Boolean(task.watchSecurity), restart);
     const polyglot = task.args[1] === 'polyglot';
     if (polyglot && completedPolyglot.get(task.id) === script) return;
-    const env = task.id === sec && task.watchSecurity ? { ...scanEnv, [editorWatchSecurityVariable]: '1' } : scanEnv;
+    const env = {
+      ...scanEnv,
+      [editorSharedMarkupVariable]: task.sharedMarkup ? '1' : '0',
+      ...(task.id === sec && task.watchSecurity && { [editorWatchSecurityVariable]: '1' }),
+    };
     const { findings, coverageNote } = await readFindings(script, task.args, root, scanSignal, env);
     if (scanSignal.aborted || disposed.signal.aborted) return;
     if (coverageNote) logError(task.id, coverageNote);
@@ -388,6 +436,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       task.id,
       task.source,
       task.markupOnly ? findings.filter(({ file }) => file !== undefined && isMarkupFile(file)) : findings,
+      task.sharedMarkup,
     );
     return polyglot && !coverageNote;
   }
@@ -514,7 +563,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     const includeKotlin = !selected || selected.includes('rel');
     const files = await workspaceInputs(includeKotlin, scanSignal);
     if (scanSignal.aborted || disposed.signal.aborted || version !== revision) return;
-    const tasks = scanTasks(target, watching, watchSecurity, files, configless);
+    const tasks = scanTasks({ target, watching, watchSecurity, inputs: files, configless, selected });
+    if (!tasks.some((task) => task.sharedMarkup)) clear(performanceMarkup);
     await runScanTasks(tasks, settings.cli || options.defaultCli, selected, restart, scanSignal);
   }
   async function runScan(): Promise<void> {
@@ -553,7 +603,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function firstSaveOfKind(filename: string | undefined): boolean {
     if (!filename) return false;
     const suffix = path.extname(filename).slice(1).toLowerCase();
-    const kind = sourceSuffixes.has(suffix) || markupSuffixes.has(suffix) ? suffix : 'infrastructure';
+    // A page.html save does not establish that performance markup such as index.html exists.
+    let kind = 'infrastructure';
+    if (sourceSuffixes.has(suffix)) kind = suffix;
+    else if (isMarkupFile(filename)) kind = isPerfMarkupFile(filename) ? 'performance-markup' : 'markup';
     if (savedKinds.has(kind)) return false;
     savedKinds.add(kind);
     return true;
@@ -561,6 +614,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function schedule({
     restart = false,
     filesAddedOrRemoved = false,
+    yamlChanged = false,
     savedSource = '',
     sourceEditsOnly = false,
   } = {}): void {
@@ -568,6 +622,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (restart || filesAddedOrRemoved || !sourceEditsOnly) completedPolyglot.clear();
     restartRequested ||= restart;
     if (restart || filesAddedOrRemoved) savedKinds.clear();
+    // Editing existing YAML can introduce or remove the folder's first Kubernetes workload.
+    if (yamlChanged && !configless?.hasSources) configless = undefined;
     if (restart || filesAddedOrRemoved || firstSaveOfKind(savedSource)) {
       invalidateInputs();
       configless = undefined;

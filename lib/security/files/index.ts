@@ -341,4 +341,4 @@ function scanFiles(
   return { scannedFiles, findings, ...(skippedFiles.size && { skippedFiles: [...skippedFiles.values()] }) };
 }
 
-export { hasInfrastructureFiles, isNamedConfigFile, kubernetesScanFilter, scanDockerfiles, scanProjectFiles };
+export { hasInfrastructureFiles, isNamedConfigFile, kubernetesScanFilter, scanDockerfiles, scanProjectFiles, yamlFile };

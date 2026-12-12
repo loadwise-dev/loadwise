@@ -459,6 +459,29 @@ test('templates, and a project setting with any file name, are inputs that resca
   assert.match(watchedGlobs[0], /svelte/);
 });
 
+test('watch globs and source classification agree on template and infrastructure inputs', () => {
+  const root = path.resolve('workspace');
+  for (const file of [
+    'views/page.astro',
+    'view.html.jinja',
+    'view.htm.j2',
+    'view.html.jinja2',
+    'pod.yml',
+    'deploy/service.yaml',
+    'orders.php',
+    'orders.rb',
+  ]) {
+    assert.ok(
+      watchedGlobs.some((glob) => path.posix.matchesGlob(file, glob)),
+      file,
+    );
+    for (const deleted of [false, true]) {
+      assert.equal(classifyChange(root, path.join(root, file), '', deleted), 'source', file);
+    }
+  }
+  assert.equal(classifyChange(root, path.join(root, 'data.jinja')), 'ignored');
+});
+
 test('the files the security checker reads without a config are inputs that rescan', () => {
   const root = path.resolve('workspace');
   for (const name of ['Dockerfile', 'api.Dockerfile', '.env.production', 'docker-compose.yml', 'compose.yaml']) {
