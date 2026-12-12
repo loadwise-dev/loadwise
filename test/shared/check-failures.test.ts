@@ -206,7 +206,12 @@ test('a failed security file scan in the shared pass is kept for the security re
   assert.match(String(inputs.filesError), /ENOENT/);
 });
 
-function runWithEnvelope(context: TestContext, envelope: unknown, code: number) {
+function runWithEnvelope(
+  context: TestContext,
+  envelope: unknown,
+  code: number,
+  cache?: { directory: string; root: string },
+) {
   const mockLauncher = `
     import childProcess from 'node:child_process';
     import { EventEmitter } from 'node:events';
@@ -232,9 +237,14 @@ function runWithEnvelope(context: TestContext, envelope: unknown, code: number) 
     process.execPath,
     ['--input-type=module', '-e', mockLauncher, 'check', '--only', 'perf,sec', '--json'],
     {
-      cwd: quietProject(context),
+      cwd: cache?.directory ?? quietProject(context),
       encoding: 'utf8',
-      env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+      env: {
+        ...process.env,
+        LOADWISE_AGENT: '0',
+        LOADWISE_NO_CACHE: cache ? '0' : '1',
+        ...(cache && { LOADWISE_SCAN_CACHE_ROOT: cache.root, LOADWISE_SCAN_CACHE_DEBUG: '1' }),
+      },
     },
   );
 }
@@ -246,6 +256,23 @@ test('check treats a malformed shared response as incomplete even with exit 1', 
     performance: { status: 'incomplete', exitCode: 2 },
     security: { status: 'incomplete', exitCode: 2 },
   });
+});
+
+test('a malformed shared response is retried before the complete response is cached', (context) => {
+  const cache = { directory: quietProject(context), root: project(context, {}) };
+  const init = spawnSync('git', ['init', '-q'], { cwd: cache.directory, encoding: 'utf8' });
+  assert.equal(init.status, 0, init.stderr);
+  const first = runWithEnvelope(context, {}, 1, cache);
+  assert.equal(first.status, 2, first.stderr);
+  const clean = { code: 0, stdout: JSON.stringify({ scannedFiles: 1, findings: [] }) };
+  const partial = runWithEnvelope(context, { performance: clean, security: { code: 2, stdout: '' } }, 1, cache);
+  assert.equal(partial.status, 2, partial.stderr);
+  assert.deepEqual(JSON.parse(partial.stdout).performance, JSON.parse(clean.stdout));
+  const retry = runWithEnvelope(context, { performance: clean, security: clean }, 0, cache);
+  assert.equal(retry.status, 0, retry.stderr);
+  const replay = runWithEnvelope(context, {}, 1, cache);
+  assert.equal(replay.status, 0, replay.stderr);
+  assert.match(replay.stderr, /scan cache hit for perf/);
 });
 
 test('check keeps the finished reports of a shared child whose other checker failed', (context) => {

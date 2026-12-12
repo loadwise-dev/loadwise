@@ -31,6 +31,8 @@ const contractExample = (language: string, before: string, after: string, note: 
   note,
 });
 
+const conversionWarning = 'Verify that schema and plugin redactions, getters, defaults and virtuals are preserved.';
+
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 const standaloneExamples: Record<string, FixExample> = {
   'angular-default-change-detection': {
@@ -446,8 +448,8 @@ const standaloneExamples: Record<string, FixExample> = {
   'mongoose-hydrate-for-to-object': {
     language: 'javascript',
     before: 'const doc = await User.findById(id); return doc.toObject();',
-    code: 'return await User.findById(id).lean();',
-    note: 'Using .lean() returns a plain JavaScript object directly without hydrating a Mongoose Document.',
+    code: `// ${conversionWarning}\nreturn await User.findById(id).lean();`,
+    note: `A lean query bypasses document conversion. ${conversionWarning} Keep the conversion if the output differs.`,
   },
   'mysql-last-insert-id-on-pool': {
     language: 'javascript',

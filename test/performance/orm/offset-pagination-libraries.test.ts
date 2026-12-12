@@ -42,6 +42,17 @@ export async function mikroBuilderHit(req: Request, res: typeof response) { res.
   ]);
 });
 
+test('an explicit pagination option after a spread takes precedence for MongoDB and MikroORM', () => {
+  const body = `
+declare const defaults: object;
+export async function mongoHit(req: Request, res: typeof response) { res.json(await users.find({}, { ...defaults, skip: Number(req.query.offset) }).toArray()); }
+export async function mikroHit(req: Request, res: typeof response) { res.json(await repo.findAll({ ...defaults, offset: Number(req.query.offset) })); }
+export async function mongoUnknown(req: Request, res: typeof response) { res.json(await users.find({}, { skip: Number(req.query.offset), ...defaults }).toArray()); }
+export async function mikroOverridden(req: Request, res: typeof response) { res.json(await repo.findAll({ offset: Number(req.query.offset), ...{ offset: 0 } })); }
+`;
+  assert.deepEqual(reportedHandlers(body), ['mongoHit', 'mikroHit']);
+});
+
 test('reports request offsets bound to mysql2, better-sqlite3 and postgres.js placeholders', () => {
   const body = `
 export async function mysqlHit(req: Request, res: typeof response) { res.json(await mysql.query('SELECT * FROM users LIMIT ? OFFSET ?', [20, Number(req.query.offset)])); }
@@ -94,6 +105,23 @@ export async function objectionShallowPage(req: Request, res: typeof response) {
     'objectionRequestSize',
     'objectionConstantSize',
   ]);
+});
+
+test('Objection only calculates a literal depth when the page size is known', () => {
+  const source =
+    paginationHeader +
+    `
+    const page = 20_000, size = Number('0');
+    Person.query().page(page, size);
+    Person.query().page(page, 0);
+    Person.query().page(page, 2);
+    export async function load(req: Request, res: typeof response) {
+      res.json(await Person.query().page(page, Number(req.query.limit)));
+    }`;
+  const findings = lint(source, paginationStubs).filter(({ ruleId }) => ruleId === RULE_ID);
+  assert.equal(findings.length, 2);
+  assert.match(findings[0].message, /is 40000/);
+  assert.match(findings[1].message, /comes from request input/);
 });
 
 test('uses SQLite comment lexical rules for better-sqlite3 statements', () => {

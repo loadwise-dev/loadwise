@@ -78,6 +78,39 @@ test('service-query-in-loop identifies Medusa internal list calls without instal
   );
 });
 
+test('Medusa list in a transaction needs matching entity registration and stable injection', () => {
+  const source = `import { ModulesSdkTypes as SDK, InferEntityType } from '@medusajs/framework/types';
+  import { ModulesSdkUtils as utils, InjectTransactionManager as tx } from '@medusajs/framework/utils';
+  import { Line, Other } from './models';
+  const models = { Line, Other };
+  class Store extends utils.MedusaService(models) {
+    protected lines: SDK.IMedusaInternalService<InferEntityType<typeof Line>>;
+    constructor({lines}: Dependencies) { super(); this.lines = lines; }
+    @tx()
+    async update(ids: string[]) {
+      for (const id of ids) await this.lines.list({ id }, {}, {});
+    }
+  }`;
+  const check = (input: string) => {
+    const matches = rule(
+      lint(input, { 'models.ts': 'export const Line = {}; export const Other = {};' }),
+      'service-query-in-loop',
+    );
+    assert.equal(matches.length, 1, input);
+    return matches[0].contextualReason;
+  };
+  assert.equal(check(source), undefined);
+  for (const variant of [
+    source.replace('{ Line, Other };', '{ Other };'),
+    source.replace('@tx()', ''),
+    source.replace('@medusajs/framework/utils', './fake'),
+    source.replace('this.lines = lines;', 'this.lines = memory;'),
+    source.replace('this.lines = lines;', 'this.lines = lines; this.lines = memory;'),
+    source.replace('typeof Line', 'typeof Unregistered'),
+  ])
+    assert.match(check(variant) ?? '', /registered at runtime/, variant);
+});
+
 test('service-query-in-loop: a slice capped by an imported small constant is a few items', () => {
   const files = {
     ...mongooseStub,

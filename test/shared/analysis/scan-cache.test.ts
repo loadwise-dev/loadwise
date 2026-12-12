@@ -224,13 +224,36 @@ test('a missing dependency that appears before a scan finishes prevents storage'
   const root = project(context);
   fs.writeFileSync(path.join(root, '.gitignore'), 'generated.ts\n');
   const args = ['rel', '--json'];
+  const before = counts();
   await cachedRun(args, root, async (_receive, watch) => {
-    watch?.onMessage?.({ kind: 'loadwise:repository-inputs', entries: [['generated.ts', 'missing']] });
+    assert.ok(watch?.onMessage);
+    watch.onMessage({ kind: 'loadwise:repository-inputs', entries: [['generated.ts', 'missing']] });
     fs.writeFileSync(path.join(root, 'generated.ts'), 'export const id = 1;');
     return { code: 0, stdout: 'before creation', stderr: '' };
   });
   const second = await cachedRun(args, root, async () => ({ code: 1, stdout: 'after creation', stderr: '' }));
   assert.equal(second.stdout, 'after creation');
+  assert.deepEqual(await cachedRun(args, root, async () => assert.fail('the stable report should replay')), second);
+  assert.deepEqual(delta(before), { hits: 1, misses: 2, bypasses: 0 });
+});
+
+test('a nested install below an ignored owner cannot reuse a stale report', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'generated/\n');
+  const dependency = path.join(root, 'generated', 'node_modules', 'lookup', 'index.d.ts');
+  fs.mkdirSync(path.dirname(dependency), { recursive: true });
+  fs.writeFileSync(dependency, 'export type Lookup = number;');
+  const scan = () =>
+    cachedRun(['rel', '--json'], root, async (_receive, watch) => {
+      const seen = new Map<string, string>();
+      if (await watchedReadSignals(root, [], syncRead, dependency, seen)) watch?.onOutsideSource();
+      watch?.onMessage?.({ kind: 'loadwise:repository-inputs', entries: [...seen] });
+      return { code: 0, stdout: fs.readFileSync(dependency, 'utf8'), stderr: '' };
+    });
+  assert.match((await scan()).stdout, /number/);
+  fs.writeFileSync(dependency, 'export type Lookup = string;');
+  assert.match((await scan()).stdout, /string/);
 });
 
 test('editing only a re-exported webhook handler refreshes the cached route finding', async (context) => {
@@ -1869,10 +1892,28 @@ test('a marker probe follows a link before resolving a parent segment', async (c
   const marker = path.join(repository, 'actual', 'pyvenv.cfg');
   fs.writeFileSync(marker, '');
   const seen = new Map<string, string>();
-  await watchedReadSignals(repository, [], syncRead, [repository, 'linked', '..', 'pyvenv.cfg'].join(path.sep), seen);
+  assert.ok(
+    await watchedReadSignals(repository, [], syncRead, [repository, 'linked', '..', 'pyvenv.cfg'].join(path.sep), seen),
+  );
   assert.ok(seen.has('actual/pyvenv.cfg'));
   fs.unlinkSync(marker);
   assert.equal(extraInputs(repository, new Set(), seen), undefined);
+});
+
+test('an unkeyed alias into the repository and a directory link probe prevent reuse', async (context) => {
+  const repository = project(context, { git: false });
+  const external = project(context, { git: false });
+  const target = path.join(repository, 'generated');
+  fs.mkdirSync(target);
+  const inside = path.join(repository, 'linked');
+  const outside = path.join(external, 'linked');
+  for (const link of [inside, outside]) fs.symlinkSync(target, link, 'junction');
+  const probe = "import fs from 'node:fs'; fs.existsSync(process.argv[1]);";
+  assert.ok(await watchedReadSignals(repository, [], probe, inside));
+  for (const name of ['pyvenv.cfg', 'index.ts']) {
+    fs.writeFileSync(path.join(target, name), '');
+    assert.ok(await watchedReadSignals(repository, [], syncRead, path.join(outside, name)), name);
+  }
 });
 
 test(

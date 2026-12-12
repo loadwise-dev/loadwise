@@ -223,3 +223,20 @@ export function hashListedFolderInstalls(hash: Hash, topLevel: string, names: It
   for (const name of names) addAncestorDirectories(directories, path.posix.dirname(name));
   for (const directory of directories) hashMarkersIn(hash, topLevel, directory);
 }
+
+// hashListedFolderInstalls covers every ancestor of a Git-listed file. An ignored source can
+// also resolve through a private install in a folder outside that inventory.
+export function unkeyedInstall(listed: ReadonlySet<string>, seen: ReadonlyMap<string, string>): boolean {
+  let owners: Set<string> | undefined;
+  for (const name of seen.keys()) {
+    if (!name.endsWith('/node_modules/')) continue;
+    const owner = path.posix.dirname(name);
+    if (listed.has(owner + '/package.json')) continue;
+    if (!owners) {
+      owners = new Set();
+      for (const file of listed) addAncestorDirectories(owners, path.posix.dirname(file));
+    }
+    if (!owners.has(owner)) return true;
+  }
+  return false;
+}
