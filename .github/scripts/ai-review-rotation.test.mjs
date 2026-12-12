@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { parse } from 'yaml';
 
 import {
   REVIEWERS,
@@ -1662,6 +1663,20 @@ test('the rotation job reserves time for every enabled reviewer plus setup and p
   // Setup, settle wait, polling overshoot across reviewers, and final state cleanup.
   const overheadMinutes = 10;
   assert.equal(Number(jobTimeout?.[1]), reviewMinutes + pendingDisabledMinutes + overheadMinutes);
+});
+
+test('only the rotation step receives the separate reviewer trigger credential', () => {
+  const definition = parse(workflow);
+  const rotate = definition.jobs.rotate.steps.find((step) =>
+    /^\s*node\s+\.github\/scripts\/ai-review-rotation\.mjs\s*$/.test(step.run ?? ''),
+  );
+  assert.ok(rotate, 'Expected a step running the AI review rotation');
+  assert.equal(rotate.env.GITHUB_TOKEN, '${{ github.token }}');
+  assert.equal(rotate.env.AI_REVIEW_TRIGGER_TOKEN, '${{ secrets.AI_REVIEW_TRIGGER_TOKEN }}');
+
+  // Count direct references across all fields, including inputs and inline commands.
+  const references = JSON.stringify(definition).match(/secrets\s*(?:\.\s*|\[\s*')AI_REVIEW_TRIGGER_TOKEN\b/gi);
+  assert.equal(references?.length, 1);
 });
 
 test('the workflow keeps the security-sensitive shape', () => {
