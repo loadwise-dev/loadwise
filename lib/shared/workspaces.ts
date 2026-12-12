@@ -2,6 +2,7 @@
 // `workspaces` (array or { packages }), pnpm-workspace.yaml and lerna.json, with the globs of lib/shared/system/glob.ts.
 import fs from 'node:fs';
 import path from 'node:path';
+import { hasWorkspaceDeclaration, readJson, readText } from './workspace-manifest.js';
 import { globExpression } from './system/glob.js';
 import { errorCode } from './system/error-code.js';
 import { isRecord } from './system/is-record.js';
@@ -25,30 +26,6 @@ export interface WorkspacePackage extends WorkspaceDirectory {
 const projectConfigs = ['tsconfig.json', 'jsconfig.json'];
 type WorkspacePath = (filename: string) => string | undefined;
 const declaredPath: WorkspacePath = (filename) => filename;
-
-function readText(filename: string | undefined): string | undefined {
-  if (filename === undefined) return undefined;
-  try {
-    return fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '');
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return undefined;
-    throw error;
-  }
-}
-
-// A JSON file that is not an object has none of the manifest fields read here, so it reads as
-// absent fields.
-function readJson(filename: string | undefined): Record<string, unknown> | undefined {
-  if (filename === undefined) return undefined;
-  const text = readText(filename);
-  if (text === undefined) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return isRecord(parsed) ? parsed : undefined;
-  } catch {
-    throw new Error('Invalid JSON in ' + filename);
-  }
-}
 
 function statIfPresent(filename: string | undefined): fs.Stats | undefined {
   return filename === undefined ? undefined : fs.statSync(filename, { throwIfNoEntry: false });
@@ -156,14 +133,6 @@ function workspacePatterns(root: string, resolvePath = declaredPath): string[] {
   const lernaFile = path.join(root, 'lerna.json');
   const lerna = readJson(resolvePath(lernaFile));
   return lerna?.packages === undefined ? [] : patternList(lerna.packages, 'packages', lernaFile);
-}
-
-function hasWorkspaceDeclaration(root: string): boolean {
-  return (
-    readJson(path.join(root, 'package.json'))?.workspaces !== undefined ||
-    fs.existsSync(path.join(root, 'pnpm-workspace.yaml')) ||
-    fs.existsSync(path.join(root, 'lerna.json'))
-  );
 }
 
 function subdirectories(directory: string | undefined): string[] {

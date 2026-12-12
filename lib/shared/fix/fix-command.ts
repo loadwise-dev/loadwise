@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { optionArguments, quoteArgument } from '../system/shell-argument.js';
-import { hasWorkspaceDeclaration } from '../workspaces.js';
+import { hasWorkspaceDeclaration } from '../workspace-manifest.js';
 import type { FixCommandValues } from '../types/source-report.js';
 
 // Direct source checkers cannot combine their Git filters with --fix. Show a guarded unified
