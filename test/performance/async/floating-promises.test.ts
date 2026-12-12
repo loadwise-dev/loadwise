@@ -291,6 +291,40 @@ test('a disabled branch does not contain an independently failing logger factory
   }
 });
 
+test('synchronous recovery calls can reject the helper, including arguments to diagnostics', () => {
+  const check = (action: string) =>
+    contextualReasons(`
+    declare function logger(): { warn(message: string): void };
+    function formatError(error: unknown): string { throw Error("format failed"); }
+    function fallback(): string { try { throw Error(); } catch { return "failed"; } }
+    const record = async (options: { pause: boolean }) => {
+      const log = logger();
+      if (options.pause) await sendEmail("first");
+      try { await sendEmail("guarded"); } catch (error) { ${action} }
+    };
+    export async function run() { record({ pause: false }); }
+  `);
+  assert.deepEqual(check('log.warn(formatError(error));'), [undefined]);
+  assert.deepEqual(check('formatError(error); log.warn("failed");'), [undefined]);
+  assert.match(check('log.warn(fallback());')[0] ?? '', /literal option/);
+  assert.match(check('log.warn("failed");')[0] ?? '', /literal option/);
+});
+
+test('a dropped diagnostic promise is reported at the actual call that drops it', () => {
+  const findings = reported(`
+    declare function logger(): { warn(): Promise<void> };
+    const record = async (options: { pause: boolean }) => {
+      const log = logger();
+      if (options.pause) await sendEmail("first");
+      try { await sendEmail("guarded"); } catch { log.warn(); }
+    };
+    export async function run() { record({ pause: false }); }
+  `);
+  const primary = findings.filter((finding) => !finding.contextualReason);
+  assert.equal(primary.length, 1);
+  assert.match(primary[0].message, /warn\(\)/);
+});
+
 test('a disabled branch does not excuse independent failures or option mutation', () => {
   assert.deepEqual(
     contextualReasons(`
@@ -327,6 +361,8 @@ test('a disabled branch does not excuse independent failures or option mutation'
 test('a data property named then and a locally caught recovery do not escape the helper', () => {
   for (const body of [
     'try { return { then: 0 }; } catch { return null; }',
+    'try { await sendEmail("first"); } catch { await Promise.resolve(); }',
+    'try { await sendEmail("first"); } catch {} finally { await 0; }',
     'try { await sendEmail("first"); } catch { try { await sendEmail("retry"); } catch { return; } }',
     'try { await sendEmail("first"); } catch {} finally { try { await sendEmail("cleanup"); } catch {} }',
   ]) {

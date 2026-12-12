@@ -1,5 +1,6 @@
 import { calleeName, skipParentheses } from '../analysis/call-syntax.js';
 import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { primitiveValue } from '../../reliability/async-executor-values.js';
 import { importedFrom, moduleName } from '../../security/bindings.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { referencesOf } from '../../shared/analysis/ast-semantics.js';
@@ -9,6 +10,7 @@ import { isTestSource } from '../analysis/review-context.js';
 import { prismaModelName } from '../orm/prisma.js';
 import type {
   ArrowFunction,
+  AwaitExpression,
   Block,
   CallExpression,
   FunctionDeclaration,
@@ -208,6 +210,11 @@ function throwsOutsideNestedFunctions(node: Node): boolean {
   let found = false;
   (function visit(child: Node): void {
     if (found || (child !== node && ts.isFunctionLike(child))) return;
+    if (ts.isTryStatement(child) && child.catchClause) {
+      visit(child.catchClause);
+      if (child.finallyBlock) visit(child.finallyBlock);
+      return;
+    }
     if (ts.isThrowStatement(child)) found = true;
     else ts.forEachChild(child, visit);
   })(node);
@@ -251,6 +258,20 @@ function mayAdoptThenable(type: TypeAdapter, checker: CheckerAdapter): boolean {
   return possiblyCallable(checker.getTypeAtLocation(declaration.name));
 }
 
+function awaitsPlainValue(node: AwaitExpression, checker: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(node.expression);
+  if (primitiveValue(value, checker)) return true;
+  if (
+    !ts.isCallExpression(value) ||
+    value.arguments.length > 1 ||
+    !value.arguments.every((argument) => primitiveValue(argument, checker)) ||
+    !resolvesWithoutRejection(value, checker)
+  )
+    return false;
+  const declaration = checker.getResolvedSignature(value)?.declaration;
+  return !!declaration && isDefaultLibrary(checker, declaration.getSourceFile());
+}
+
 // An unawaited return bypasses every enclosing catch, but a nested try can handle recovery awaits.
 function escapesGuard(block: Block, checker: CheckerAdapter, recovery = false): boolean {
   let found = false;
@@ -262,7 +283,10 @@ function escapesGuard(block: Block, checker: CheckerAdapter, recovery = false): 
     }
     if (
       recovery &&
-      (ts.isThrowStatement(child) || ts.isAwaitExpression(child) || (ts.isForOfStatement(child) && child.awaitModifier))
+      (ts.isThrowStatement(child) ||
+        (ts.isAwaitExpression(child) && !awaitsPlainValue(child, checker)) ||
+        (ts.isCallExpression(child) && throwsSynchronously(child, checker)) ||
+        (ts.isForOfStatement(child) && child.awaitModifier))
     )
       found = true;
     else if (
@@ -294,9 +318,16 @@ function containedByTryCatch(callee: CalleeImplementation, checker: CheckerAdapt
   return catchesWithoutRethrow(body.statements[0], checker);
 }
 
-function diagnosticThrows(call: CallExpression, checker: CheckerAdapter): boolean {
+function throwsSynchronously(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (checker.getTypeAtLocation(call).flags & ts.TypeFlags.Never) return true;
   const implementation = calleeImplementation(call, checker);
-  if (implementation && throwsOutsideNestedFunctions(implementation)) return true;
+  if (
+    implementation &&
+    !implementation.asteriskToken &&
+    !isAsyncFunction(implementation) &&
+    throwsOutsideNestedFunctions(implementation)
+  )
+    return true;
   return !!checker
     .getSymbolAtLocation(call.expression)
     ?.declarations?.some(
@@ -319,9 +350,8 @@ function diagnosticSetup(statement: Statement, body: Block, recovery: Block, che
     initializer.arguments.length
   )
     return false;
-  const result = checker.getTypeAtLocation(initializer);
-  if (result.flags & ts.TypeFlags.Never || mayAdoptThenable(result, checker)) return false;
-  if (diagnosticThrows(initializer, checker)) return false;
+  if (mayAdoptThenable(checker.getTypeAtLocation(initializer), checker) || throwsSynchronously(initializer, checker))
+    return false;
   const uses = referencesOf(name, body, checker);
   return (
     uses.length > 0 &&
@@ -334,9 +364,7 @@ function diagnosticSetup(statement: Statement, body: Block, recovery: Block, che
         access.expression === use &&
         ['warn', 'error', 'log'].includes(access.name.text) &&
         ts.isCallExpression(access.parent) &&
-        access.parent.expression === access &&
-        !(checker.getTypeAtLocation(access.parent).flags & ts.TypeFlags.Never) &&
-        !diagnosticThrows(access.parent, checker)
+        access.parent.expression === access
       );
     })
   );
