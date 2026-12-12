@@ -426,6 +426,36 @@ test('only the original injected element qualifies for the service loop exemptio
   );
 });
 
+test('reducers over records supplied by a dependency still report per-record queries', () => {
+  const source = `import { ContentService } from './services.js';
+    class Worker {
+      constructor(private readonly feed: { records: ContentService[] }, private records: ContentService[],
+        private readonly jobs: { service: ContentService }[]) {}
+      run(id: string) {
+        this.feed.records.reduce((count, record) => {
+          record.approve(id); // report
+          return count + 1;
+        }, 0);
+        this.feed.records.reduceRight((count, record) => {
+          record.approve(id); // report
+          return count + 1;
+        }, 0);
+        this.records.reduce((count, record) => {
+          record.approve(id); // report
+          return count + 1;
+        }, 0);
+        this.jobs.reduce((count, job) => {
+          job.service.approve(id); // report
+          return count + 1;
+        }, 0);
+      }
+    }`;
+  assert.deepEqual(
+    findingsFor(source).map(({ line }) => line),
+    reportedLines(source),
+  );
+});
+
 test('skips calls on the injected stores a service walks and keeps wording accurate for ordered loops', () => {
   const source = `import { ContentService } from './services.js';
     declare const ids: string[];
@@ -842,10 +872,13 @@ test('Medusa list lookups stay contextual when the injected service or its metho
   assert.equal(check(source), false);
   const variants = [
     source.replace('super();', 'super(); lines = memory;'),
+    source.replace('for (const id', "this['lines'] = memory; for (const id"),
+    source.replace('for (const id', "const reader = this['lines']; reader.list = memory.list; for (const id"),
     source.replace('for (const id', "this.lines['list'] = memory.list; for (const id"),
     source.replace('for (const id', 'const reader = this.lines; reader.list = memory.list; for (const id'),
   ];
-  assert.deepEqual(variants.map(check), [true, true, true]);
+  assert.deepEqual(variants.map(check), [true, true, true, true, true]);
+  assert.equal(check(source.replace('this.lines = lines;', "this['lines'] = lines;")), false);
 });
 
 test('Payload source lookups require adapter reads on both draft and live paths', (context) => {

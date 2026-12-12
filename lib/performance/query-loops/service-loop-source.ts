@@ -8,8 +8,10 @@ import { identifiersByName, singleUseConstSource } from '../request/phase5-ast.j
 import { resolveImportedBinding, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import type {
   CallExpression,
+  ElementAccessExpression,
   Expression,
   Identifier,
+  Node,
   PropertyAccessExpression,
   SourceFile,
   PropertyDeclaration,
@@ -90,8 +92,21 @@ function registeredEntity(owner: ClassDeclaration, field: PropertyDeclaration, c
   );
 }
 
+type ServiceMember = PropertyAccessExpression | ElementAccessExpression;
+
+function serviceMembers(owner: ClassDeclaration, name: string): ServiceMember[] {
+  const members: ServiceMember[] = [];
+  function visit(node: Node): void {
+    if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && staticMemberName(node) === name)
+      members.push(node);
+    ts.forEachChild(node, visit);
+  }
+  visit(owner);
+  return members;
+}
+
 // A service that escapes to an alias can have its list implementation replaced there.
-function stableServiceUse(member: PropertyAccessExpression): boolean {
+function stableServiceUse(member: ServiceMember): boolean {
   const receiver = outerExpression(member);
   const use = receiver.parent;
   if ((!ts.isPropertyAccessExpression(use) && !ts.isElementAccessExpression(use)) || use.expression !== receiver)
@@ -105,9 +120,7 @@ function stableServiceUse(member: PropertyAccessExpression): boolean {
 function injectedField(owner: ClassDeclaration, field: PropertyDeclaration, checker: CheckerAdapter): boolean {
   if (field.initializer || !ts.isIdentifier(field.name)) return false;
   let injected = false;
-  for (const ref of identifiersByName(owner).get(field.name.text) ?? []) {
-    const member = ref.parent;
-    if (!ts.isPropertyAccessExpression(member) || member.name !== ref) continue;
+  for (const member of serviceMembers(owner, field.name.text)) {
     if (!ts.isAssignmentTarget(member)) {
       if (!stableServiceUse(member)) return false;
       continue;

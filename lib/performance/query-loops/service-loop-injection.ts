@@ -3,7 +3,7 @@ import { writtenBindings } from '../collections/collection-bindings.js';
 import { elementBinding, outerExpression } from '../collections/repeated.js';
 import { resolvedSymbol } from '../schema/ts-helpers.js';
 import { iteratedCollection } from './service-loop-collections.js';
-import type { BindingName, CallExpression, Expression, PropertyAccessExpression } from 'typescript';
+import type { CallExpression, Expression, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
@@ -32,8 +32,9 @@ function chainRoot(expression: Expression): Expression {
 
 // `this.dependency.stores`: the first property read from `this` is a constructor-injected
 // dependency.
-function isInjectedDependencyMember(collection: Expression, checker: CheckerAdapter): boolean {
-  let current = withoutFallback(collection);
+function isInjectedDependencyMember(collection: Expression, checker: CheckerAdapter, reducer: boolean): boolean {
+  const input = withoutFallback(collection);
+  let current = input;
   let field: PropertyAccessExpression | undefined;
   while (ts.isPropertyAccessExpression(current)) {
     field = current;
@@ -41,19 +42,24 @@ function isInjectedDependencyMember(collection: Expression, checker: CheckerAdap
   }
   if (!field || current.kind !== ts.SyntaxKind.ThisKeyword) return false;
   const declaration = resolvedSymbol(field.name, checker)?.valueDeclaration;
-  return !!declaration && ts.isParameter(declaration) && ts.isConstructorDeclaration(declaration.parent);
+  if (!declaration || !ts.isParameter(declaration) || !ts.isConstructorDeclaration(declaration.parent)) return false;
+  // A dependency can expose a different list of records on every read. Only exempt a
+  // reducer walking the readonly collection passed directly to the constructor.
+  return (
+    !reducer ||
+    (field === input && !!declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword))
+  );
 }
 
 // A reducer's first parameter is the accumulator, which may come from a different source.
-function currentElement(owner: RepeatOwner): BindingName | undefined {
+function reducerCallback(owner: RepeatOwner) {
   if (ts.isArrowFunction(owner) || ts.isFunctionExpression(owner)) {
     const call = outerExpression(owner).parent;
     if (ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression)) {
       const method = call.expression.name.text;
-      if (method === 'reduce' || method === 'reduceRight') return owner.parameters[1]?.name;
+      if (method === 'reduce' || method === 'reduceRight') return owner;
     }
   }
-  return elementBinding(owner);
 }
 
 // Walking the handful of clients or stores a service was constructed with and calling each one is
@@ -61,11 +67,16 @@ function currentElement(owner: RepeatOwner): BindingName | undefined {
 // the data.
 export function callsInjectedInstance(node: CallExpression, owner: RepeatOwner, checker: CheckerAdapter): boolean {
   const collection = iteratedCollection(owner);
-  const element = currentElement(owner);
+  const reducer = reducerCallback(owner);
+  const element = reducer ? reducer.parameters[1]?.name : elementBinding(owner);
   const callee = node.expression;
   if (!collection || !element || !ts.isIdentifier(element) || !ts.isPropertyAccessExpression(callee)) return false;
-  const receiver = chainRoot(callee.expression);
-  if (!ts.isIdentifier(receiver) || receiver.text !== element.text || !isInjectedDependencyMember(collection, checker))
+  const receiver = reducer ? ts.skipOuterExpressions(callee.expression) : chainRoot(callee.expression);
+  if (
+    !ts.isIdentifier(receiver) ||
+    receiver.text !== element.text ||
+    !isInjectedDependencyMember(collection, checker, !!reducer)
+  )
     return false;
   const binding = checker.getSymbolAtLocation(receiver);
   return binding?.valueDeclaration === element.parent && !writtenBindings(owner, checker).reassigned.has(binding);
