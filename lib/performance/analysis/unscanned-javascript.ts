@@ -4,7 +4,8 @@
 // checks; a config named on the command line is scanned exactly, and a note names what it leaves out.
 import path from 'node:path';
 import ts from 'typescript';
-import { listFiles } from '../../maintainability/cli/inputs.js';
+import { listFiles } from '../../shared/system/project-files.js';
+import { workspaceFileInventory } from '../../shared/workspaces.js';
 import { isVendoredMinified } from '../../shared/analysis/execution-context.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
@@ -13,6 +14,25 @@ import { relativePosix } from '../../shared/system/posix-path.js';
 interface LeftOutScope {
   configs: string[];
   checksLeftOut: boolean;
+}
+
+// The JS fallback and the standalone reliability sweep use the same file selection. Keep complete
+// lists only for folders visited by both sweeps. Package-specific lists still apply their own
+// directory and symlink checks, but can share the raw Git listing of a whole-workspace sweep.
+function sourceSweepFiles(scopes: ReadonlyMap<string, LeftOutScope>, roots: ReadonlySet<string>) {
+  const [workspace] = roots;
+  if (!workspace || !scopes.size) return listFiles;
+  const shareListing =
+    roots.size === 1 && scopes.size > 1 && [...scopes.keys()].every((scope) => isPathInsideOrEqual(workspace, scope));
+  const inventory = workspaceFileInventory(workspace, shareListing);
+  const listed = new Map<string, readonly string[]>();
+  return (directory: string) => {
+    const previous = listed.get(directory);
+    if (previous) return previous;
+    const files = inventory(directory);
+    if (scopes.has(directory) && roots.has(directory)) listed.set(directory, files);
+    return files;
+  };
 }
 
 const javaScript = /\.[cm]?jsx?$/i;
@@ -60,21 +80,21 @@ function unscannedJavaScript(
   scopes: ReadonlyMap<string, LeftOutScope>,
   isScanned: (filename: string) => boolean,
   onlyFiles?: (filename: string) => boolean,
+  filesIn: (directory: string) => readonly string[] = listFiles,
 ): { files: string[]; note: () => void } {
   const toCheck = new Set<string>();
   const notes: (() => void)[] = [];
   for (const [scope, { configs, checksLeftOut }] of scopes) {
-    const exclusions = configs.map(excludedBy);
-    const leftOut = listFiles(scope)
+    const candidates = filesIn(scope)
       .filter((file) => javaScript.test(file) && !toolConfig.test(file))
       .map((file) => path.resolve(scope, file))
       .filter(
-        (filename) =>
-          !isScanned(filename) &&
-          !isVendoredMinified(filename) &&
-          (!onlyFiles || onlyFiles(filename)) &&
-          !exclusions.some((isExcluded) => isExcluded(filename)),
+        (filename) => !isScanned(filename) && !isVendoredMinified(filename) && (!onlyFiles || onlyFiles(filename)),
       );
+    // Resolving inherited excludes walks the config's tree. TypeScript-only scopes need no walk.
+    if (!candidates.length) continue;
+    const exclusions = configs.map(excludedBy);
+    const leftOut = candidates.filter((filename) => !exclusions.some((isExcluded) => isExcluded(filename)));
     if (checksLeftOut) leftOut.forEach((filename) => toCheck.add(filename));
     notes.push(() => noteLeftOutJavaScript(scope, leftOut, checksLeftOut));
   }
@@ -100,5 +120,5 @@ function noteLeftOutJavaScript(scope: string, filenames: readonly string[], chec
   );
 }
 
-export { excludedBy, unscannedJavaScript };
+export { excludedBy, sourceSweepFiles, unscannedJavaScript };
 export type { LeftOutScope };

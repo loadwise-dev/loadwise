@@ -7,17 +7,9 @@ import type { TestContext } from 'node:test';
 import { checkSecurityPolyglot } from '../../lib/security/polyglot.js';
 import { main as securityMain, usage as securityUsage } from '../../lib/security/cli.js';
 import type { FileMap } from '../types/project-files.js';
-import { resolveBinaryPath } from '@ast-grep/cli/postinstall.js';
+import { nativeOnly } from '../shared/optional-ast-grep.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
-
-let nativeAvailable = false;
-try {
-  nativeAvailable = Boolean(resolveBinaryPath());
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
-}
-const nativeOnly = { skip: nativeAvailable ? false : 'optional ast-grep native binary is absent' };
 
 function fixture(context: TestContext, files: FileMap): string {
   return tempProject(context, files, { isolate: false, prefix: 'loadwise sec polyglot ' });

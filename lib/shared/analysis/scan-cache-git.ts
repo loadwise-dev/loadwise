@@ -12,20 +12,29 @@ function git(directory: string, gitArgs: readonly string[], input?: string): str
 
 // Checkers may read ancestor configs and repository-level files, so the whole repository is the
 // input set. Undefined outside git, where no cache is used.
-function gitFileListing(topLevel: string): { names: Set<string>; tracked: Set<string> } | undefined {
-  const listing = git(topLevel, ['ls-files', '-t', '-z', '--cached', '--others', '--exclude-standard']);
+function gitFileListing(topLevel: string): { names: Set<string>; tracked: Set<string>; indexed: string[] } | undefined {
+  const listing = git(topLevel, ['ls-files', '-s', '-v', '-z', '--cached', '--others', '--exclude-standard']);
   if (listing === undefined) return undefined;
   // Security uses tracked files even when identical working-tree bytes also exist untracked.
   const tracked = new Set<string>();
+  const indexed: string[] = [];
   const paths: string[] = [];
   for (const entry of listing.split('\0')) {
     if (!entry) continue;
     if (entry[1] !== ' ') return undefined;
-    const name = entry.slice(2);
+    if (entry[0] === '?') {
+      paths.push(entry.slice(2));
+      continue;
+    }
+    // Only tracked records have a stage header. Keep that snapshot for the clean-blob check.
+    const separator = entry.indexOf('\t');
+    if (separator < 0) return undefined;
+    const name = entry.slice(separator + 1);
+    indexed.push(entry);
     paths.push(name);
-    if (entry[0] !== '?') tracked.add(name);
+    tracked.add(name);
   }
-  return { names: new Set(paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))), tracked };
+  return { names: new Set(paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))), tracked, indexed };
 }
 
 // Git already compares its index with the working tree by stat data (and by content when timestamps are racy),
@@ -61,9 +70,11 @@ function convertedNames(topLevel: string, names: readonly string[]): Conversions
   // Line-ending conversion needs a text, eol or crlf attribute or core.autocrlf, all of which are metadata.
   // Only then is the per-file line-ending listing, which makes Git read every tracked file, worth running.
   // An unset key makes a plain --get exit 1, so --default keeps an unconfigured clone on the fast path.
-  const autocrlf = git(topLevel, ['config', '--default', '', '--get', 'core.autocrlf']);
-  if (autocrlf === undefined) return undefined;
-  if (!lineEndingsMayConvert && autocrlf.trim() === '') return { converted, crlfCheckouts };
+  if (!lineEndingsMayConvert) {
+    const autocrlf = git(topLevel, ['config', '--default', 'false', '--get', 'core.autocrlf']);
+    if (autocrlf === undefined) return undefined;
+    if (autocrlf.trim().toLowerCase() === 'false') return { converted, crlfCheckouts };
+  }
   const endings = git(topLevel, ['ls-files', '--eol', '-z', '--cached']);
   if (endings === undefined) return undefined;
   for (const entry of endings.split('\0')) {
@@ -80,22 +91,23 @@ function convertedNames(topLevel: string, names: readonly string[]): Conversions
 }
 
 // Values are blob ids, suffixed with :crlf for a checkout that differs from its blob only by CRLF line endings.
-function unmodifiedBlobIds(topLevel: string): Map<string, string> {
+function unmodifiedBlobIds(topLevel: string, indexed: readonly string[]): Map<string, string> {
   const blobIds = new Map<string, string>();
-  const indexed = git(topLevel, ['ls-files', '-s', '-v', '-z', '--cached']);
+  if (indexed.length === 0) return blobIds;
   const modified = git(topLevel, ['diff-files', '--name-only', '-z']);
   // Staging between the two reads would pair an old blob id with a clean check of newer contents.
   const indexedAfter = git(topLevel, ['ls-files', '-s', '-v', '-z', '--cached']);
-  if (indexed === undefined || modified === undefined || indexedAfter !== indexed) return blobIds;
+  if (modified === undefined || indexedAfter !== indexed.join('\0') + '\0') return blobIds;
   const modifiedNames = new Set(modified.split('\0'));
   const candidates: { name: string; blobId: string }[] = [];
-  for (const entry of indexed.split('\0')) {
+  for (const entry of indexed) {
     const match = indexedBlobEntry.exec(entry);
     if (!match || /^0+$/.test(match[2])) continue;
     const name = match[3];
     if (modifiedNames.has(name) || /^[jt]sconfig(?:\..+)?\.json$/i.test(path.posix.basename(name))) continue;
     candidates.push({ name, blobId: match[2] });
   }
+  if (candidates.length === 0) return blobIds;
   const conversions = convertedNames(
     topLevel,
     candidates.map(({ name }) => name),

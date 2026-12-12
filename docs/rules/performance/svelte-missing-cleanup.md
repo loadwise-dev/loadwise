@@ -14,7 +14,7 @@ An `onMount` callback imported from `svelte`, or a `$effect` or `$effect.pre` ru
 
 A handle kept in a variable or field counts as released as soon as anything reads it other than one of its own non-releasing methods (such as `socket.send()` or `observer.observe(el)`), so a cleanup in another hook, a helper or a returned function keeps the rule quiet. A handle that is passed elsewhere, stored in a collection or chained (`new ResizeObserver(cb).observe(el)`) is not followed and is not reported. Return a cleanup function from `onMount` or `$effect`, or release the resource in `onDestroy`. Observers and subscriptions to a source that may complete appear with `--include-contextual`. Event listeners in these hooks are reported by `node-event-listener-leak`, and timers outside them by `interval-not-cleared`. The runes are matched only in rune modules, where they are compiler globals, and a local function named `$effect` is not the rune.
 
-Code inside `.svelte` component files is not read yet, because the analysis does not extract component `<script>` blocks; hooks in `.ts` and `.js` modules, such as shared helpers and stores, are.
+A project scan reads imported `onMount` hooks in `.ts` and `.js` modules and in supported inline script blocks of `.svelte` components included by the project config. The `$effect` check requires a `.svelte.ts` or `.svelte.js` rune module.
 
 ## Configuration
 

@@ -313,6 +313,8 @@ jobs:
 
   # Node 22 and Windows run on main code pushes and on OS/packaging/CI-sensitive PRs (or with the `full-ci` label).
   check-compat:
+    env:
+      LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (${{ matrix.os }}, node ${{ matrix.node }}, shard ${{ matrix.shard }}/4)
     needs: [scope, build]
     if: needs.scope.outputs.full-matrix != 'false'
@@ -419,6 +421,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     env:
+      LOADWISE_REQUIRE_AST_GREP: '1'
       FIRST_SHARD: ${{ matrix.first }}
       SECOND_SHARD: ${{ matrix.second }}
       NATIVE_SHARD: ${{ matrix.native }}

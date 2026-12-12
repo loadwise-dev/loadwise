@@ -1,5 +1,5 @@
 import { baselineNoteLines } from '../../shared/reporting/baseline.js';
-import type { Finding, PackageScope } from '../../shared/types.js';
+import type { Finding, PackageScope, ScanResult } from '../../shared/types.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
 import { printFindings, findingLabel } from '../cli/finding-text.js';
 
@@ -13,6 +13,7 @@ interface FindingGroup {
 /** The result a source check prints. */
 interface SourceReport {
   scannedFiles: number;
+  standaloneCoverage?: ScanResult['standaloneCoverage'];
   findings: Finding[];
   packages?: PackageScope[];
   contractFindingCount?: number;
@@ -62,6 +63,10 @@ function printFullReport(
       ? `${summary}, ${result.contractFindingCount} enforced by --fail-on contract.`
       : summary + '.',
   );
+  if (result.standaloneCoverage) {
+    const { checked, skipped, excluded } = result.standaloneCoverage;
+    print(`Standalone reliability checks: ${checked} included above, ${skipped} skipped, ${excluded} excluded.`);
+  }
   if (result.contextualFindingCount && !values['include-contextual']) {
     print(`${result.contextualFindingCount} contextual finding(s) available with --include-contextual.`);
   }
@@ -78,13 +83,13 @@ function printFullReport(
 function printChangedFindings(findings: Finding[], fixCommand: string | undefined, print: PrintLine): void {
   for (const finding of findings) {
     print(`${finding.file}:${finding.line} ${findingLabel(finding)} ${finding.impactLevel}: ${finding.message}`);
-    if (fixCommand && finding.fixable) print(`  fix:     ${fixCommand} --fix --only ${finding.id}`);
+    if (fixCommand && finding.fixable) print(`  fix:     ${fixCommand} --id ${finding.id}`);
     print(`  dismiss: // loadwise-reviewed ${finding.ruleId} -- <reason>`);
   }
   const fixableIds = findings
     .filter((finding: Finding) => finding.fixable && !finding.fix?.requiresReview)
     .map((finding: Finding) => finding.id);
-  if (fixCommand && fixableIds.length > 1) print(`Fix all: ${fixCommand} --fix --only ${fixableIds.join(',')}`);
+  if (fixCommand && fixableIds.length > 1) print(`Fix all: ${fixCommand} --id ${fixableIds.join(',')}`);
   print(
     findings.length
       ? `${findings.length} new finding(s) in changed lines. Apply fixes, then \`git add\` the files and commit again.`

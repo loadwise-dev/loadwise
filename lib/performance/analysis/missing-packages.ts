@@ -4,6 +4,7 @@ import ts from 'typescript';
 import type { CompilerOptions, ParsedCommandLine, Program, SourceFile } from 'typescript';
 import { parseJsonFile } from '../../shared/system/read-json.js';
 import { packageNameOf } from '../../shared/system/text-helpers.js';
+import type { ScanEntry } from './source-inputs.js';
 
 // The dependency fields of a package.json that name packages.
 interface DependencyManifest {
@@ -71,6 +72,7 @@ function collectUninstalledDependencies(
   directory: string,
   workspacePackages: ReadonlyMap<string, string> | undefined,
   uninstalled: Set<string>,
+  visited: Set<string>,
 ): void {
   let packageDirectory = path.resolve(directory);
   while (!safeExists(path.join(packageDirectory, 'package.json'))) {
@@ -78,7 +80,6 @@ function collectUninstalledDependencies(
     if (parent === packageDirectory || isTempRoot(packageDirectory)) return;
     packageDirectory = parent;
   }
-  const visited = new Set<string>();
   const pending = [packageDirectory];
   for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
     if (visited.has(current)) continue;
@@ -137,6 +138,24 @@ function formatUninstalledDependencyNote(packageName: string): string {
   return `Note: ${packageName} is a dependency but not installed; ${missingOutcome(packageName)}.`;
 }
 
+function missingPackageNotes(
+  entries: readonly ScanEntry[],
+  workspacePackages: ReadonlyMap<string, string> | undefined,
+  unresolved: ReadonlySet<string>,
+): string[] {
+  const notes = Array.from(unresolved, formatMissingPackagesNote);
+  const uninstalled = new Set<string>();
+  // A shared workspace dependency has the same manifest and resolution base for every consumer.
+  const visited = new Set<string>();
+  for (const scope of new Set(entries.map(({ config, scope }) => scope ?? path.dirname(config)))) {
+    collectUninstalledDependencies(scope, workspacePackages, uninstalled, visited);
+  }
+  for (const name of uninstalled) {
+    if (!unresolved.has(name)) notes.push(formatUninstalledDependencyNote(name));
+  }
+  return notes;
+}
+
 // Without the inherited JSX setting, TypeScript can parse JSX roots but drops their JSX imports.
 function optionsWithFallbackJsx(parsed: ParsedCommandLine, missingBase: boolean): CompilerOptions {
   if (!missingBase || parsed.options.jsx !== undefined || !parsed.fileNames.some((file) => /\.[jt]sx$/i.test(file))) {
@@ -146,10 +165,10 @@ function optionsWithFallbackJsx(parsed: ParsedCommandLine, missingBase: boolean)
 }
 
 export {
-  collectUninstalledDependencies,
   collectUnresolvedPackages,
   formatMissingPackagesNote,
   formatUninstalledDependencyNote,
   isInstalled,
+  missingPackageNotes,
   optionsWithFallbackJsx,
 };

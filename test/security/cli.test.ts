@@ -184,10 +184,27 @@ test('a security finding exits 1 with an id, an example and a fix command for se
   assert.equal(finding.pillar, undefined);
 });
 
-test('--ignore takes security and performance ids, --fail-on contract passes and bad input exits 2', (context) => {
+test('--ignore accepts every checker and project rule, --fail-on contract passes and bad input exits 2', (context) => {
   const root = project(context, { 'query.ts': dynamicQuery });
   assert.equal(sec(root, '--ignore', 'pg-dynamic-query-text').code, 0);
   assert.equal(sec(root, '--ignore', 'array-repeated-find').code, 1);
+  fs.writeFileSync(
+    path.join(root, 'loadwise.config.json'),
+    JSON.stringify({ rulePacks: ['team.loadwise-rules.json'] }),
+  );
+  fs.writeFileSync(
+    path.join(root, 'team.loadwise-rules.json'),
+    JSON.stringify({
+      version: 1,
+      namespace: 'team',
+      rules: [{ id: 'no-legacy', kind: 'forbid-static-import', module: 'legacy', message: 'Use the current library.' }],
+    }),
+  );
+  const otherRules = ['floating-promise', 'large-class', 'a11y-img-missing-alt', 'project-team--no-legacy'];
+  const result = sec(root, ...otherRules.flatMap((rule) => ['--ignore', rule]));
+  assert.equal(result.code, 1, result.stderr);
+  assert.match(result.stdout, /pg-dynamic-query-text/);
+  assert.equal(sec(root, '--ignore', 'project-team--unknown').code, 2);
   assert.equal(sec(root, '--fail-on', 'contract').code, 0);
   const unknown = sec(root, '--ignore', 'sql-everything');
   assert.equal(unknown.code, 2);

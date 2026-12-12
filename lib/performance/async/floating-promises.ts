@@ -1,13 +1,16 @@
 import { calleeName, skipParentheses } from '../analysis/call-syntax.js';
 import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { primitiveValue } from '../../reliability/async-executor-values.js';
 import { importedFrom, moduleName } from '../../security/bindings.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { isUnshadowedGlobal, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { isRequestHandler } from '../request/request-handlers.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
 import { isTestSource } from '../analysis/review-context.js';
 import { prismaModelName } from '../orm/prisma.js';
 import type {
   ArrowFunction,
+  AwaitExpression,
   Block,
   CallExpression,
   FunctionDeclaration,
@@ -207,25 +210,94 @@ function throwsOutsideNestedFunctions(node: Node): boolean {
   let found = false;
   (function visit(child: Node): void {
     if (found || (child !== node && ts.isFunctionLike(child))) return;
+    if (ts.isTryStatement(child) && child.catchClause) {
+      visit(child.catchClause);
+      if (child.finallyBlock) visit(child.finallyBlock);
+      return;
+    }
     if (ts.isThrowStatement(child)) found = true;
     else ts.forEachChild(child, visit);
   })(node);
   return found;
 }
 
-// A return inside the try that hands back a promise without awaiting it escapes the catch.
-function returnsUnawaited(block: Block, checker: CheckerAdapter): boolean {
+function unknownShape(type: TypeAdapter): boolean {
+  return !!(
+    type.flags &
+    (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive)
+  );
+}
+
+function possiblyCallable(type: TypeAdapter): boolean {
+  if (type.isUnion()) return (type.types ?? []).some(possiblyCallable);
+  return unknownShape(type) || type.getCallSignatures().length > 0 || type.getSymbol()?.name === 'Function';
+}
+
+// A signature alone cannot prove that reading then is safe. Only trust concrete data fields.
+function mayAdoptThenable(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  if (type.isUnion()) return (type.types ?? []).some((member) => mayAdoptThenable(member, checker));
+  if (unknownShape(type)) return true;
+  const then = type.getProperty('then');
+  if (!then)
+    return (
+      !!(type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) &&
+      checker
+        .getIndexInfosOfType(type)
+        .some((index) => !!(index.keyType.flags & ts.TypeFlags.String) && possiblyCallable(index.type))
+    );
+  const declaration = then.valueDeclaration ?? then.declarations?.[0];
+  if (
+    !declaration ||
+    !(
+      ts.isPropertyAssignment(declaration) ||
+      ts.isPropertyDeclaration(declaration) ||
+      ts.isShorthandPropertyAssignment(declaration)
+    )
+  )
+    return true;
+  return possiblyCallable(checker.getTypeAtLocation(declaration.name));
+}
+
+function awaitsPlainValue(node: AwaitExpression, checker: CheckerAdapter): boolean {
+  const value = ts.skipOuterExpressions(node.expression);
+  if (primitiveValue(value, checker)) return true;
+  if (
+    !ts.isCallExpression(value) ||
+    value.arguments.length > 1 ||
+    !value.arguments.every((argument) => primitiveValue(argument, checker)) ||
+    !resolvesWithoutRejection(value, checker)
+  )
+    return false;
+  const declaration = checker.getResolvedSignature(value)?.declaration;
+  return !!declaration && isDefaultLibrary(checker, declaration.getSourceFile());
+}
+
+// An unawaited return bypasses every enclosing catch, but a nested try can handle recovery awaits.
+function escapesGuard(block: Block, checker: CheckerAdapter, recovery = false): boolean {
   let found = false;
   (function visit(child: Node): void {
     if (found || ts.isFunctionLike(child)) return;
+    if (recovery && ts.isTryStatement(child) && child.catchClause) {
+      found = !catchesWithoutRethrow(child, checker);
+      return;
+    }
     if (
-      ts.isReturnStatement(child) &&
-      child.expression &&
-      !ts.isAwaitExpression(skipParentheses(child.expression)) &&
-      isThenable(checker.getTypeAtLocation(child.expression))
+      recovery &&
+      (ts.isThrowStatement(child) ||
+        (ts.isAwaitExpression(child) && !awaitsPlainValue(child, checker)) ||
+        (ts.isCallExpression(child) && throwsSynchronously(child, checker)) ||
+        ((ts.isPropertyAccessExpression(child) || ts.isNewExpression(child)) && throwsOnAccess(child, checker)) ||
+        (ts.isForOfStatement(child) && child.awaitModifier))
     )
       found = true;
-    else ts.forEachChild(child, visit);
+    else if (
+      ts.isReturnStatement(child) &&
+      child.expression &&
+      !ts.isAwaitExpression(skipParentheses(child.expression))
+    ) {
+      found = mayAdoptThenable(checker.getTypeAtLocation(child.expression), checker);
+      if (!found) visit(child.expression);
+    } else ts.forEachChild(child, visit);
   })(block);
   return found;
 }
@@ -234,9 +306,10 @@ function catchesWithoutRethrow(statement: Statement, checker: CheckerAdapter): b
   return (
     ts.isTryStatement(statement) &&
     statement.catchClause !== undefined &&
-    !returnsUnawaited(statement.tryBlock, checker) &&
-    !throwsOutsideNestedFunctions(statement.catchClause) &&
-    !(statement.finallyBlock && throwsOutsideNestedFunctions(statement.finallyBlock))
+    (!statement.catchClause.variableDeclaration || ts.isIdentifier(statement.catchClause.variableDeclaration.name)) &&
+    !escapesGuard(statement.tryBlock, checker) &&
+    !escapesGuard(statement.catchClause.block, checker, true) &&
+    !(statement.finallyBlock && escapesGuard(statement.finallyBlock, checker, true))
   );
 }
 
@@ -244,6 +317,125 @@ function containedByTryCatch(callee: CalleeImplementation, checker: CheckerAdapt
   const { body } = callee;
   if (!isAsyncFunction(callee) || !body || !ts.isBlock(body) || body.statements.length !== 1) return false;
   return catchesWithoutRethrow(body.statements[0], checker);
+}
+
+function throwsOnAccess(node: Node, checker: CheckerAdapter): boolean {
+  if (ts.isNewExpression(node)) {
+    const declaration = checker.getResolvedSignature(node)?.declaration;
+    return !!declaration && ts.isConstructorDeclaration(declaration) && throwsOutsideNestedFunctions(declaration);
+  }
+  return !!checker
+    .getSymbolAtLocation(node)
+    ?.declarations?.some(
+      (declaration) => ts.isGetAccessorDeclaration(declaration) && throwsOutsideNestedFunctions(declaration),
+    );
+}
+
+function throwsSynchronously(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (checker.getTypeAtLocation(call).flags & ts.TypeFlags.Never) return true;
+  const target = ts.skipOuterExpressions(call.expression);
+  const implementation =
+    ts.isArrowFunction(target) || ts.isFunctionExpression(target)
+      ? target
+      : (calleeImplementation(call, checker) ??
+        checker
+          .getSymbolAtLocation(target)
+          ?.declarations?.find(
+            (declaration): declaration is FunctionDeclaration | MethodDeclaration =>
+              (ts.isFunctionDeclaration(declaration) || ts.isMethodDeclaration(declaration)) && !!declaration.body,
+          ));
+  return (
+    !!implementation &&
+    !implementation.asteriskToken &&
+    !isAsyncFunction(implementation) &&
+    throwsOutsideNestedFunctions(implementation)
+  );
+}
+
+// A logger acquired before the guard may still throw synchronously. Only credit a
+// zero-argument factory whose result is used exclusively for catch diagnostics.
+function diagnosticSetup(statement: Statement, body: Block, recovery: Block, checker: CheckerAdapter): boolean {
+  if (!ts.isVariableStatement(statement)) return false;
+  const { declarations, flags } = statement.declarationList;
+  if (!(flags & ts.NodeFlags.Const) || declarations.length !== 1) return false;
+  const { name, initializer } = declarations[0];
+  if (
+    !ts.isIdentifier(name) ||
+    !initializer ||
+    !ts.isCallExpression(initializer) ||
+    !ts.isIdentifier(initializer.expression) ||
+    initializer.arguments.length
+  )
+    return false;
+  if (mayAdoptThenable(checker.getTypeAtLocation(initializer), checker) || throwsSynchronously(initializer, checker))
+    return false;
+  const uses = referencesOf(name, body, checker);
+  return (
+    uses.length > 0 &&
+    uses.every((use) => {
+      const access = use.parent;
+      return (
+        use.pos >= recovery.pos &&
+        use.end <= recovery.end &&
+        ts.isPropertyAccessExpression(access) &&
+        access.expression === use &&
+        ['warn', 'error', 'log'].includes(access.name.text) &&
+        ts.isCallExpression(access.parent) &&
+        access.parent.expression === access
+      );
+    })
+  );
+}
+
+function disabledOption(call: CallExpression): string | undefined {
+  if (call.arguments.length !== 1 || !ts.isIdentifier(call.expression)) return;
+  const argument = ts.skipOuterExpressions(call.arguments[0]);
+  if (!ts.isObjectLiteralExpression(argument) || argument.properties.length !== 1) return;
+  const property = argument.properties[0];
+  if (
+    !ts.isPropertyAssignment(property) ||
+    !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ||
+    property.name.text === '__proto__' ||
+    property.initializer.kind !== ts.SyntaxKind.FalseKeyword
+  )
+    return;
+  return property.name.text;
+}
+
+// Follow a literal option through a constant binding to an async helper.
+// Only a disabled branch and a final try/catch are allowed after setup.
+function skipsUnguardedBranch(call: CallExpression, callee: CalleeImplementation, checker: CheckerAdapter): boolean {
+  const option = disabledOption(call);
+  const { body, parameters, parent } = callee;
+  if (
+    !option ||
+    !ts.isVariableDeclaration(parent) ||
+    !(parent.parent.flags & ts.NodeFlags.Const) ||
+    !body ||
+    !ts.isBlock(body) ||
+    !isAsyncFunction(callee) ||
+    parameters.length !== 1 ||
+    parameters[0].dotDotDotToken ||
+    !ts.isIdentifier(parameters[0].name)
+  )
+    return false;
+  const statements = body.statements;
+  if (statements.length < 2 || statements.length > 3) return false;
+  const guard = statements[statements.length - 2];
+  const last = statements[statements.length - 1];
+  if (!ts.isIfStatement(guard) || guard.elseStatement || !ts.isTryStatement(last) || !last.catchClause) return false;
+  const test = ts.skipOuterExpressions(guard.expression);
+  if (
+    !ts.isPropertyAccessExpression(test) ||
+    test.name.text !== option ||
+    !ts.isIdentifier(test.expression) ||
+    checker.getSymbolAtLocation(test.expression)?.valueDeclaration !== parameters[0]
+  )
+    return false;
+  return (
+    (statements.length === 2 || diagnosticSetup(statements[0], body, last.catchClause.block, checker)) &&
+    catchesWithoutRethrow(last, checker)
+  );
 }
 
 function containedByCatchHandler(callee: CalleeImplementation, checker: CheckerAdapter): boolean {
@@ -291,11 +483,6 @@ export function calleeImplementation(call: CallExpression, checker: CheckerAdapt
     return implementation;
 }
 
-function containsOwnFailures(call: CallExpression, checker: CheckerAdapter): boolean {
-  const callee = calleeImplementation(call, checker);
-  return callee !== undefined && (containedByTryCatch(callee, checker) || containedByCatchHandler(callee, checker));
-}
-
 // `pubsub.publish(...)` / `eventBus.emit(...)` fan an event out to subscribers; callers
 // deliberately do not wait on it.
 const eventPublishMethods = new Set(['publish', 'emit', 'dispatch']);
@@ -316,7 +503,11 @@ function isEventPublish(call: CallExpression): boolean {
 function contextualReason(call: CallExpression, checker: CheckerAdapter): string | undefined {
   if (isEventPublish(call))
     return 'Publishing to a pub/sub or event bus is usually deliberate fire-and-forget fan-out. Confirm a failed publish may go unnoticed.';
-  return containsOwnFailures(call, checker)
+  const callee = calleeImplementation(call, checker);
+  if (!callee) return;
+  if (skipsUnguardedBranch(call, callee, checker))
+    return 'This literal option skips the branch before the helper catches its awaited failures. Check whether setup or logging can throw and whether the caller must wait for completion.';
+  return containedByTryCatch(callee, checker) || containedByCatchHandler(callee, checker)
     ? 'The called helper catches its own failures without rethrowing, so this is likely deliberate background work. Confirm the caller does not need it to finish first.'
     : undefined;
 }
@@ -385,8 +576,7 @@ function resolvesWithoutRejection(call: CallExpression, checker: CheckerAdapter)
   const callee = skipParentheses(call.expression);
   if (
     !ts.isPropertyAccessExpression(callee) ||
-    !ts.isIdentifier(callee.expression) ||
-    callee.expression.text !== 'Promise' ||
+    !isUnshadowedGlobal(callee.expression, 'Promise', checker) ||
     callee.name.text !== 'resolve'
   )
     return false;

@@ -4,6 +4,7 @@
 // every project root is held to every prefix in the workspace.
 import path from 'node:path';
 import { parseJsonFile } from '../../shared/system/read-json.js';
+import { isRecord } from '../../shared/system/is-record.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 interface Workspace {
@@ -13,10 +14,6 @@ interface Workspace {
 
 type PrefixMatch = 'matches' | 'excludes' | 'unknown';
 const literalPrefix = /^[A-Za-z0-9_]*$/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function readAngularWorkspace(fileName: string): Workspace | undefined {
   let directory = path.dirname(path.resolve(fileName));

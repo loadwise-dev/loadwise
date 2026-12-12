@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   enableHistory,
@@ -23,7 +24,7 @@ import { findProjectRoot } from '../../../lib/shared/agent/agent-init.js';
 import * as performance from '../../../lib/performance/cli/fix-cli.js';
 import * as maintainability from '../../../lib/maintainability/cli/fix-cli.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
-import { tempDirectory } from '../temp-project.js';
+import { tempDirectory, tempProject } from '../temp-project.js';
 isolateHistory();
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
@@ -212,6 +213,157 @@ function twoFileProjectFixture(context: TestContext) {
   return { root, files, finding };
 }
 
+test('scoped maint history captures the formatted hunk written by the shared writer', (context) => {
+  context.mock.method(console, 'log', () => {});
+  const before = 'export const value = 1;';
+  const after = 'export const value=2;';
+  const prettier = path.dirname(fileURLToPath(import.meta.resolve('prettier/package.json')));
+  const root = tempProject(context, {
+    'package.json': '{"workspaces":["app"]}',
+    'app/package.json': '{"name":"app"}',
+    'app/site.ts': before + '\n',
+    '.prettierrc': '{}',
+    'node_modules/prettier/package.json': '{"name":"prettier","main":"index.cjs"}',
+    'node_modules/prettier/index.cjs': `module.exports = require(${JSON.stringify(prettier)});`,
+  });
+  enableHistory(root);
+  const change = { file: 'app/site.ts', line: 1, before, after };
+  const finding = { id: 'test', ruleId: 'demo', message: 'demo', fix: { changes: [change] } };
+  const options = { json: true, format: true, scope: { directory: root, workspace: ['app'] } };
+  assert.equal(maintainability.applyChosenFixes([finding], ['test'], root, options), 0);
+  const written = fs.readFileSync(path.join(root, change.file), 'utf8').trimEnd();
+  assert.equal(written, 'export const value = 2;');
+  const [run] = historyReport(root, ['maint']).runs;
+  assert.deepEqual(run.applied?.[0].fix, { changes: [{ ...change, after: written }] });
+});
+
+test('scoped maint records intended hunks only when a failed batch cannot be restored', (context) => {
+  context.mock.method(console, 'log', () => {});
+  const root = tempProject(context, {
+    'package.json': '{"workspaces":["app"]}',
+    'app/package.json': '{"name":"app"}',
+    'app/first.txt': 'original\n',
+    'app/second.txt': 'original\n',
+  });
+  enableHistory(root);
+  const ids = ['first', 'second'];
+  const findings = ids.map((id) => ({
+    id,
+    ruleId: 'demo',
+    message: 'demo',
+    fix: { changes: [{ file: 'app/' + id + '.txt', line: 1, before: 'original', after: 'updated' }] },
+  }));
+  const options = { json: true, format: false, scope: { directory: root, workspace: ['app'] } };
+  let concurrentEdit = false;
+  const rename = fs.renameSync;
+  const first = path.join(root, 'app', 'first.txt');
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === path.join(root, 'app', 'second.txt')) {
+      if (concurrentEdit) fs.writeFileSync(first, 'owner edit\n');
+      throw new Error('injected write failure');
+    }
+    rename(from, to);
+  });
+  const apply = () => maintainability.applyChosenFixes(findings, ids, root, options);
+  assert.equal(apply(), 2);
+  assert.deepEqual(historyReport(root, ['maint']).runs, []);
+  concurrentEdit = true;
+  assert.equal(apply(), 2);
+  assert.equal(fs.readFileSync(first, 'utf8'), 'owner edit\n');
+  const [run] = historyReport(root, ['maint']).runs;
+  assert.deepEqual(run.applied, []);
+  assert.deepEqual(
+    run.planned?.map(({ id }) => id),
+    ids,
+  );
+  assert.deepEqual(run.planned?.[0].fix, findings[0].fix);
+  assert.match(String(run.failed?.[0].reason), /could not be restored/);
+});
+
+test('standalone checkers combine same-file hunks before committing a multi-file fix', async (context) => {
+  context.mock.method(console, 'log', () => {});
+  for (const checker of ['maint', 'perf']) {
+    const { root, files, finding } = twoFileProjectFixture(context);
+    fs.writeFileSync(files[0], 'original\nsecond\n');
+    const changes = finding.fix.changes.map((change) => ({ ...change, file: path.resolve(root, change.file) }));
+    changes.push({ file: files[0], line: 2, before: 'second', after: 'also updated' });
+    const selected = { ...finding, checker, fix: { changes } };
+    const options = { json: true, project: root, format: false };
+    const status =
+      checker === 'maint'
+        ? maintainability.applyChosenFixes([selected], ['test'], root, options)
+        : await performance.applyChosenFixes([selected], ['test'], options);
+    assert.equal(status, 0);
+    assert.equal(fs.readFileSync(files[0], 'utf8'), 'updated\nalso updated\n');
+    assert.equal(fs.readFileSync(files[1], 'utf8'), 'updated\n');
+  }
+});
+
+test('standalone multi-file edits roll back only the failed ID and report failed restoration', async (context) => {
+  context.mock.method(console, 'log', () => {});
+  for (const checker of ['maint', 'perf']) {
+    for (const concurrentEdit of [false, true]) {
+      const { root, files, finding } = twoFileProjectFixture(context);
+      enableHistory(root);
+      const independent = path.join(root, 'independent.txt');
+      fs.writeFileSync(independent, 'previous');
+      const first = {
+        id: 'first',
+        ruleId: 'first',
+        message: 'First',
+        checker,
+        fix: { changes: [{ file: independent, line: 1, before: 'previous', after: 'accepted' }] },
+      };
+      const second = {
+        ...finding,
+        checker,
+        fix: {
+          changes: finding.fix.changes.map((change) => ({
+            ...change,
+            file: path.resolve(root, change.file),
+          })),
+        },
+      };
+      const rename = fs.renameSync;
+      const fault = context.mock.method(fs, 'renameSync', (source: string, destination: string) => {
+        if (destination === files[1]) {
+          if (concurrentEdit) fs.writeFileSync(files[0], 'owner edit\n');
+          throw new Error('injected write failure');
+        }
+        rename(source, destination);
+      });
+      const options = { json: true, project: root, format: false };
+      const ids = ['first', 'test'];
+      try {
+        const status =
+          checker === 'maint'
+            ? maintainability.applyChosenFixes([first, second], ids, root, options)
+            : await performance.applyChosenFixes([first, second], ids, options);
+        assert.equal(status, 2);
+      } finally {
+        fault.mock.restore();
+      }
+      assert.equal(fs.readFileSync(independent, 'utf8'), 'accepted');
+      assert.equal(fs.readFileSync(files[0], 'utf8'), concurrentEdit ? 'owner edit\n' : 'original\n');
+      assert.equal(fs.readFileSync(files[1], 'utf8'), 'original\n');
+      const [run] = historyReport(root, [checker]).runs;
+      assert.deepEqual(
+        run.applied?.map(({ id }) => id),
+        ['first'],
+      );
+      const reason = String(run.failed?.[0]?.reason);
+      assert.match(reason, /injected write failure/);
+      assert.equal(reason.includes('could not be restored'), concurrentEdit);
+      if (concurrentEdit) {
+        assert.ok(reason.includes(files[0]));
+        assert.equal(run.planned?.length, 1);
+        assert.equal(run.planned?.[0].id, second.id);
+        assert.deepEqual(run.planned?.[0].fix, second.fix);
+      } else assert.equal(run.planned, undefined);
+    }
+  }
+});
+
 test('a one-off recorded apply does not turn history on for a project that never opted in', (context) => {
   const root = tempDirectory(context, 'loadwise-one-off-reversal-');
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
@@ -300,6 +452,34 @@ test('history lists the receipt of a failed recorded apply in a project that nev
   const runId = report.runs[0].reversalId;
   assert.ok(runId);
   assert.equal(readReversalReceipt(root, runId).state, 'applying');
+  // Check real history output both before and after opting into routine history.
+  for (const enabled of [false, true]) {
+    if (enabled) enableHistory(root);
+    const history = historyReport(root, ['perf']);
+    assert.equal(history.enabled, enabled);
+    assert.deepEqual(history.runs[0].applied, []);
+    fs.writeFileSync(path.join(root, 'history.json'), JSON.stringify(history));
+    const verify = (outcomes: object[]) => {
+      fs.writeFileSync(path.join(root, 'outcomes.json'), JSON.stringify({ outcomes }));
+      return spawnSync(process.execPath, [bin, 'agent', 'verify', '--outcomes', 'outcomes.json', 'history.json'], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+    };
+    const empty = verify([]);
+    assert.equal(empty.status, 1, empty.stderr);
+    assert.equal(JSON.parse(empty.stdout).missing[0].id, finding.id);
+    const reviewed = verify([
+      {
+        checker: 'perf',
+        id: finding.id,
+        status: 'deferred',
+        evidence: 'Check the interrupted write against the owner edit.',
+      },
+    ]);
+    assert.equal(reviewed.status, enabled ? 0 : 1, reviewed.stderr);
+    assert.equal(JSON.parse(reviewed.stdout).reviewed, 1);
+  }
 });
 
 test('a competing reversal must wait until the active run commits and releases its claim', (context) => {

@@ -6,15 +6,7 @@ import { tempDirectory } from '../shared/temp-project.js';
 import { analyzePolyglot } from '../../lib/maintainability/polyglot.js';
 import { duplicateRule } from '../../lib/maintainability/polyglot-duplicates.js';
 import { relatedFilesOf } from '../types/polyglot-report.js';
-import * as postinstall from '@ast-grep/cli/postinstall.js';
-
-let available = false;
-try {
-  available = Boolean(postinstall.resolveBinaryPath());
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
-}
-const nativeOnly = { skip: !available && 'Optional parser is unavailable' };
+import { nativeOnly } from '../shared/optional-ast-grep.js';
 
 type FixtureSource = (name: string) => string;
 

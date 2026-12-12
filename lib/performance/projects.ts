@@ -4,7 +4,12 @@ import ts from 'typescript';
 import { analyzeFile } from './analyze.js';
 import { analyzeFile as analyzeReliabilityFile } from '../reliability/analyze.js';
 import { withSourceScanInventories } from './scan-inventories.js';
-import { standaloneFindings, sweptFolders } from '../reliability/standalone-sources.js';
+import {
+  countsWithStandalone,
+  standaloneFindings,
+  sweptFolders,
+  type StandaloneOptions,
+} from '../reliability/standalone-sources.js';
 import { analyzeFile as analyzeAccessibilityFile } from '../accessibility/analyze.js';
 import { sourcePillarOf } from '../shared/rule-registry.js';
 import { withoutEmitOptions } from './cli/emit-options.js';
@@ -12,13 +17,7 @@ import { cacheFileText, cachePathTest, canonicalFileName, maximumCachedCharacter
 import { batchRoots, packageDirectoryFinder, planConfigBatches } from './program-batches.js';
 import { analyzesSchemaTooling, schemaToolingTracker } from './analysis/schema-tooling.js';
 import { emailPrograms } from './analysis/email-programs.js';
-import {
-  collectUninstalledDependencies,
-  collectUnresolvedPackages,
-  formatMissingPackagesNote,
-  formatUninstalledDependencyNote,
-  optionsWithFallbackJsx,
-} from './analysis/missing-packages.js';
+import { collectUnresolvedPackages, missingPackageNotes, optionsWithFallbackJsx } from './analysis/missing-packages.js';
 import {
   compareFindings,
   isInScope,
@@ -45,9 +44,9 @@ import type { SharedLibs } from './shared-libs.js';
 import type { CompilerHost, CompilerOptions, Diagnostic, ParsedCommandLine, Program, SourceFile } from 'typescript';
 import type { BatchedConfig, Finding, ProgramAdapter, ScanResult, SkippedFile } from '../shared/types.js';
 import type { PerformancePolicy } from './types/performance-policy.js';
-import type { ProgramScanOptions } from './types/program-scan.js';
+import type { AnalyzerSkips, ProgramScanOptions } from './types/program-scan.js';
 import type { SourceAnalyzer } from './types/source-analyzer.js';
-import { unscannedJavaScript, type LeftOutScope } from './analysis/unscanned-javascript.js';
+import { sourceSweepFiles, unscannedJavaScript, type LeftOutScope } from './analysis/unscanned-javascript.js';
 
 // The file-system probes a scan caches; they replace the compiler host's own.
 interface HostProbes {
@@ -69,8 +68,8 @@ interface SourceScanOptions {
   standaloneFiles?: readonly string[];
   standaloneScope?: readonly string[];
   standaloneExcluded?: readonly string[];
-  /** Collect standalone reliability skips separately when reporting more than one checker. */
-  standaloneReliabilitySkips?: SkippedFile[];
+  /** Keep analyzer-specific skips out of other checkers' reports. */
+  analyzerSkips?: AnalyzerSkips;
   policy?: PerformancePolicy;
   onlyFiles?: (filename: string) => boolean;
   analyzers?: SourceAnalyzer[];
@@ -99,6 +98,7 @@ async function preReadSources({
 }): Promise<Map<string, string | undefined>> {
   const candidates = new Map<string, string>();
   const addCandidate = (filename: string) => {
+    if (!isSourceInput(filename)) return;
     const resolved = path.resolve(filename);
     // A filtered file can still supply types through the compiler host's on-demand reads.
     if (onlyFiles && !onlyFiles(resolved)) return;
@@ -106,7 +106,7 @@ async function preReadSources({
     if (!candidates.has(canonical)) candidates.set(canonical, resolved);
   };
   if (files.length) {
-    for (const file of files) if (isSourceInput(file)) addCandidate(file);
+    for (const file of files) addCandidate(file);
   } else {
     try {
       for (const { config } of scanEntries(project)) {
@@ -115,7 +115,7 @@ async function preReadSources({
           {},
           { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
         );
-        for (const file of parsed?.fileNames ?? []) if (isSourceInput(file)) addCandidate(file);
+        for (const file of parsed?.fileNames ?? []) addCandidate(file);
       }
     } catch {
       // Invalid or missing configs are surfaced by analyzeSources with its full error context.
@@ -273,6 +273,7 @@ interface AnalyzerRun {
   readonly policy?: PerformancePolicy;
   readonly forEachSourceCandidate?: ProgramAdapter['forEachSourceCandidate'];
   readonly skippedFiles?: SkippedFile[];
+  readonly analyzerSkips?: AnalyzerSkips;
   readonly analyzers: SourceAnalyzer[];
 }
 
@@ -283,6 +284,7 @@ function runAnalyzers({
   policy,
   forEachSourceCandidate,
   skippedFiles,
+  analyzerSkips,
   analyzers,
 }: AnalyzerRun): Finding[] {
   const findings: Finding[] = [];
@@ -295,7 +297,7 @@ function runAnalyzers({
       if (!skippedFiles) throw error;
       const failure = error instanceof Error ? error.message : String(error);
       recordSkippedFile(
-        skippedFiles,
+        analyzerSkips ? (analyzerSkips[analyzer.pillar] ??= []) : skippedFiles,
         { file, reason: failure },
         `The ${analyzer.pillar} analysis of ${file} failed (${failure}). Skipped that file for that analyzer.`,
       );
@@ -323,6 +325,7 @@ function scanProgram({
   unresolvedPackages = new Set<string>(),
   analyzers = performanceAnalyzers,
   skippedFiles,
+  analyzerSkips,
 }: ProgramScanOptions): ScanResult {
   const optionErrors = program.getOptionsDiagnostics();
   const missingLibraries = optionErrors.filter((diagnostic) => diagnostic.code === missingTypeLibraryCode);
@@ -336,7 +339,8 @@ function scanProgram({
     const source = program.getSourceFile(filename);
     if (!source) throw new Error('Unable to load source: ' + filename);
     if (localFiles.has(source)) continue;
-    const analyze = (file: string) => runAnalyzers({ program, source, file, policy, skippedFiles, analyzers });
+    const analyze = (file: string) =>
+      runAnalyzers({ program, source, file, policy, skippedFiles, analyzerSkips, analyzers, forEachSourceCandidate });
     if (addComponentScriptFindings(findings, { program, source, skippedFiles, unresolvedPackages }, analyze)) continue;
     const syntaxErrors = remainingSyntaxFailures(
       source.fileName,
@@ -359,7 +363,7 @@ function scanProgram({
       continue;
     }
     collectUnresolvedPackages(program, source, unresolvedPackages);
-    findings.push(...runAnalyzers({ program, source, file, policy, forEachSourceCandidate, skippedFiles, analyzers }));
+    findings.push(...analyze(file));
     // Symlinked entry paths can resolve their relative imports differently.
     scanned.add(canonicalFileName(path.resolve(directory, source.fileName)));
     localFiles.add(source);
@@ -367,33 +371,13 @@ function scanProgram({
   return { scannedFiles: scanned.size, findings: findings.sort(compareFindings) };
 }
 
-interface StandaloneReliabilitySweep {
-  roots: ReadonlySet<string>;
-  scanned: ReadonlySet<string>;
-  analyzers: SourceScanOptions['analyzers'];
-  skippedFiles: SkippedFile[];
-  excludedFiles: readonly string[] | undefined;
-  /** Collects the files the sweep read. */
-  checkedFiles: Set<string>;
-}
-
 // Reliability rules that need no types also run on source files outside every analyzed program.
-function standaloneReliabilityFindings({
-  roots,
-  scanned,
-  analyzers,
-  skippedFiles,
-  excludedFiles,
-  checkedFiles,
-}: StandaloneReliabilitySweep): Finding[] {
+function standaloneReliabilityFindings(
+  analyzers: SourceScanOptions['analyzers'],
+  options: StandaloneOptions,
+): Finding[] {
   if (!analyzers?.includes(reliabilityAnalyzer)) return [];
-  const findings = standaloneFindings(
-    roots,
-    (file) => scanned.has(canonicalFileName(file)),
-    skippedFiles,
-    excludedFiles,
-    checkedFiles,
-  );
+  const findings = standaloneFindings(options);
   for (const finding of findings) {
     finding.file = relativeToWorkingDirectory(finding.file ?? '');
     if (analyzers.length > 1) finding.pillar = sourcePillarOf(finding.ruleId, reliabilityAnalyzer.pillar);
@@ -414,7 +398,7 @@ function scanSources({
   standaloneFiles = [],
   standaloneScope,
   standaloneExcluded,
-  standaloneReliabilitySkips,
+  analyzerSkips,
   policy,
   onlyFiles,
   analyzers,
@@ -429,7 +413,7 @@ function scanSources({
   // Folders scanned with a config that leaves JavaScript out.
   const scopesWithoutJs = new Map<string, LeftOutScope>();
   // Folders whose files no program may have analyzed, listed once the programs are done.
-  const standaloneRoots = new Set(standaloneScope);
+  const standaloneRoots = new Set(analyzers?.includes(reliabilityAnalyzer) ? standaloneScope : undefined);
   const referenceFindings = new Map<string, Finding>();
   const unresolvedPackages = new Set<string>();
   const skippedFiles: SkippedFile[] = [];
@@ -491,6 +475,7 @@ function scanSources({
         unresolvedPackages,
         analyzers,
         skippedFiles,
+        analyzerSkips,
       });
       for (const finding of programFindings) {
         if (usesReferences || mergesFindings || batches.length > 1) {
@@ -584,7 +569,7 @@ function scanSources({
     // The companion jsconfig only adds what the tsconfig left out.
     const isNew = (filename: string) => !companion || !scanned.has(canonicalFileName(path.resolve(filename)));
     const rootFiles = existingRootFiles(filename, parsed.fileNames, probes.fileExists, notedRootFiles);
-    if (!standaloneScope && !onlyFiles && analyzers?.includes(reliabilityAnalyzer)) {
+    if (!standaloneScope && analyzers?.includes(reliabilityAnalyzer)) {
       const sources = rootFiles.filter((file) => !components.isComponentFile(file));
       for (const folder of sweptFolders({ config: filename, scope, explicit, fileNames: sources })) {
         standaloneRoots.add(folder);
@@ -608,6 +593,8 @@ function scanSources({
     jsx: ts.JsxEmit.Preserve,
     ...(policy && { strictNullChecks: true }),
   };
+  for (const entry of entries) visitConfig(entry);
+  const filesIn = sourceSweepFiles(scopesWithoutJs, standaloneRoots);
   if (files.length) {
     const paths = files.map((filename: string) => {
       if (!ts.sys.fileExists(filename) || !isSourceInput(filename)) {
@@ -617,47 +604,40 @@ function scanSources({
     });
     scan(paths, standaloneOptions);
   } else {
-    for (const entry of entries) visitConfig(entry);
     const isScanned = (filename: string) => scanned.has(canonicalFileName(filename));
-    const leftOut = unscannedJavaScript(scopesWithoutJs, isScanned, onlyFiles);
+    const leftOut = unscannedJavaScript(scopesWithoutJs, isScanned, onlyFiles, filesIn);
     const configless = standaloneFiles.filter(
       (filename) => !isScanned(filename) && (!onlyFiles || onlyFiles(filename)),
     );
     scan([...leftOut.files, ...configless], standaloneOptions);
     leftOut.note();
   }
-  for (const packageName of unresolvedPackages) console.error(formatMissingPackagesNote(packageName));
-  const uninstalled = new Set<string>();
-  for (const scope of new Set(entries.map(({ config, scope }) => scope ?? path.dirname(config)))) {
-    collectUninstalledDependencies(scope, workspacePackages, uninstalled);
-  }
-  for (const packageName of uninstalled) {
-    if (!unresolvedPackages.has(packageName)) console.error(formatUninstalledDependencyNote(packageName));
-  }
+  for (const note of missingPackageNotes(entries, workspacePackages, unresolvedPackages)) console.error(note);
   for (const finding of referenceFindings.values()) findings.push(finding);
   schemaTooling.clear(findings);
   emails.clear(findings);
-  const standaloneChecked = new Set<string>();
+  const standaloneCoverage = { checked: 0, skipped: 0, excluded: 0 };
   const firstStandaloneReliabilitySkip = skippedFiles.length;
-  if (!files.length && !onlyFiles)
+  if (!files.length)
     findings.push(
-      ...standaloneReliabilityFindings({
+      ...standaloneReliabilityFindings(analyzers, {
         roots: standaloneRoots,
-        scanned,
-        analyzers,
+        filesIn,
+        isScanned: (file) => scanned.has(canonicalFileName(file)),
         skippedFiles,
         excludedFiles: standaloneExcluded,
-        checkedFiles: standaloneChecked,
+        coverage: standaloneCoverage,
+        onlyFiles,
       }),
     );
   noteFlowSkips(skippedFiles);
-  const checkedFiles = scanned.size + componentScripts.size + standaloneChecked.size;
+  const checkedFiles = scanned.size + componentScripts.size + standaloneCoverage.checked;
   if (!checkedFiles && !onlyFiles && !skippedFiles.length && !allowNoSourceFiles)
     throw new Error('No JavaScript or TypeScript source files to check.');
-  if (standaloneReliabilitySkips)
-    standaloneReliabilitySkips.push(...skippedFiles.splice(firstStandaloneReliabilitySkip));
+  if (analyzerSkips && skippedFiles.length > firstStandaloneReliabilitySkip)
+    (analyzerSkips.reliability ??= []).push(...skippedFiles.splice(firstStandaloneReliabilitySkip));
   return {
-    scannedFiles: scanned.size,
+    ...countsWithStandalone(scanned.size, standaloneCoverage),
     findings: findings.sort(compareFindings),
     ...(skippedFiles.length > 0 && { skippedFiles }),
     ...(batchedConfigs.length > 0 && { batchedConfigs }),

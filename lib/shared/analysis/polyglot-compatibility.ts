@@ -1,9 +1,9 @@
-import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import type { AstGrepMatch } from '../../performance/types/ast-grep-match.js';
+import { readBoundedSourceBytes } from '../system/component-source.js';
 
 const spaceByte = 0x20;
 const maxAssignmentLookaheadBytes = 64;
@@ -136,10 +136,25 @@ async function retryCompatibility(
 ): Promise<AstGrepMatch[] | undefined> {
   const language = evidence.find(syntaxError)?.language;
   if (language !== 'Java' && language !== 'CSharp' && !(language && language in grammarGapCandidates)) return;
-  const original = await fs.readFile(filename);
+  let original: Buffer;
+  try {
+    original = readBoundedSourceBytes(filename, language);
+  } catch (error) {
+    // Keep the original parse error when a compatibility retry would exceed the source limit.
+    if (error instanceof RangeError) return;
+    throw error;
+  }
   let source: Buffer = original;
   let pending = evidence;
   let inlineRules: string | undefined;
+  // Standalone scanners initially collect parse errors only. Ask for candidates on the failed
+  // file rather than streaming every Go "new" identifier in a normal scan.
+  const candidate = grammarGapCandidate(language);
+  if (candidate && !evidence.some((match) => candidateIds.has(match.ruleId))) {
+    const probed = await scanInput(binary, config, JSON.stringify(candidate), original);
+    if (!probed?.length) return;
+    pending = [...evidence, ...probed];
+  }
   for (let round = 0; round < maxRetryRounds; round++) {
     const input = applyRewrites(language, pending, source);
     if (!input) return;

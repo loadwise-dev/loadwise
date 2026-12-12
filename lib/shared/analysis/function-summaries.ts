@@ -27,7 +27,7 @@
 // calls recursively; a function still being summarised counts as validating and returning nothing.
 // Database, Redis and queue calls are service-query-in-loop's (service-loops.cjs), HTTP calls http-call-without-timeout's,
 // blocking calls node-sync-*'s and password-hash-sync-in-async's, so a rule adopting this keeps its own findings.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import {
   endOfBodySink,
   fallsThrough,

@@ -9,7 +9,6 @@ import fileFixes from '../../lib/security/site-fixes/files.js';
 import frontendPerf from '../../lib/performance/site-fixes/frontend-fixes.js';
 import { addOptionsArgument } from '../../lib/performance/site-fixes/helpers.js';
 import backendPerf from '../../lib/performance/site-fixes/backend-mastery-fixes.js';
-import databasePerf from '../../lib/performance/site-fixes/database.js';
 import type { SiteFixBuilder, TextEdit } from '../../lib/shared/types.js';
 
 function applyEdits(text: string, edits: readonly TextEdit[]): string {
@@ -515,24 +514,6 @@ test('performance & maintainability new fixers + idempotency + no-op', () => {
     'app.listen',
   );
   assert.ok(comp?.requiresReview && comp.after.includes('app.use(compression());'));
-
-  const lean = runBuilder(
-    databasePerf['mongoose-hydrate-for-to-object'],
-    'mongoose-hydrate-for-to-object',
-    'const u = await User.findById(id);\n',
-    'findById',
-  );
-  assert.equal(lean?.after, 'const u = await User.findById(id).lean();\n');
-  assert.equal(lean?.requiresReview, true);
-  assert.equal(
-    runBuilder(
-      databasePerf['mongoose-hydrate-for-to-object'],
-      'mongoose-hydrate-for-to-object',
-      lean?.after ?? '',
-      'findById',
-    ),
-    undefined,
-  );
 });
 
 test('path builders withhold rewrites in CommonJS or when the imported path is shadowed', () => {

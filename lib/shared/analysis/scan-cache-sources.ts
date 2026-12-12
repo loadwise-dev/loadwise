@@ -2,12 +2,14 @@
 // A checker child whose report may be stored loads this module with --import; it watches file reads, and the
 // first source file read from outside the repository tells the parent not to store the report.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { packageRoot } from '../package-root.js';
-import { realExistingPrefix } from '../project-root.js';
+import { realDirectory, realExistingPrefix } from '../project-root.js';
 import { loadwisePackages } from './scan-cache-loadwise-packages.js';
+import { forwardObservations, observeRepositoryInputs } from './scan-cache-observations.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 
 /** What a cached run hands its child so the child can report sources read from outside the repository. */
@@ -16,6 +18,7 @@ export interface SourceWatch {
   /** Files outside the repository whose contents the cache key already holds, such as tsconfig bases. */
   keyedFiles: readonly string[];
   onOutsideSource(): void;
+  onMessage?(message: unknown): void;
 }
 
 const topLevelVariable = 'LOADWISE_INTERNAL_SCAN_CACHE_TOP_LEVEL';
@@ -94,9 +97,35 @@ function resolvedPath(absolute: string): string | undefined {
   }
 }
 
+let observeInput: ReturnType<typeof observeRepositoryInputs> | undefined;
+
 function isOutsideSource(argument: unknown, roots: () => Roots): boolean {
   const file = pathText(argument);
-  return file !== undefined && sourceExtension.test(file) && isOutside(file, roots);
+  if (file === undefined) return false;
+  // On Windows even realpath opens the pipe, consuming the native compiler's one connection.
+  if (process.platform === 'win32' && /^\\\\[.?]\\pipe\\/i.test(file)) return false;
+  if (sourceExtension.test(file)) return isOutside(file, roots);
+  // A missing parent can stop module resolution. Existing markers such as pyvenv.cfg can
+  // exclude a whole subtree, so their removal must invalidate the report too.
+  const { topLevel } = roots();
+  const absolute = absolutePath(file);
+  // Preserve links before parent segments and resolve short Windows paths or aliased temp roots.
+  const needsResolution = !isPathInsideOrEqual(topLevel, absolute) || absolute.split(path.sep).includes('..');
+  const candidate = needsResolution ? resolvedPath(absolute) : absolute;
+  if (candidate === undefined) return true;
+  if (!isPathInsideOrEqual(topLevel, candidate)) return false;
+  observeInput?.(topLevel, candidate, true);
+  return needsResolution && unkeyedAlias(absolute, candidate);
+}
+
+// The OS temporary directory can use a short Windows name or a macOS /var alias.
+// Other aliases outside the repository, and links crossed before '..', cannot be replayed.
+function unkeyedAlias(absolute: string, resolved: string): boolean {
+  if (!path.relative(absolute, resolved)) return false;
+  const temporary = os.tmpdir();
+  if (!isPathInsideOrEqual(temporary, absolute)) return true;
+  const canonical = path.join(realDirectory(temporary), path.relative(temporary, absolute));
+  return path.relative(canonical, resolved) !== '';
 }
 
 // A folder listing, such as a tsconfig `include` walk, finds sources that may not exist yet, so listing any folder
@@ -106,13 +135,27 @@ function isOutsideFolder(argument: unknown, roots: () => Roots): boolean {
   return folder !== undefined && isOutside(folder, roots);
 }
 
-function isOutside(file: string, roots: () => Roots): boolean {
+function absolutePath(file: string): string {
   // `path.resolve` would drop a `..` by its text, while POSIX follows a link before the `..` that comes after it.
-  const absolute = path.isAbsolute(file) ? file : `${process.cwd()}${path.sep}${file}`;
+  return path.isAbsolute(file) ? file : `${process.cwd()}${path.sep}${file}`;
+}
+
+function isOutside(file: string, roots: () => Roots): boolean {
+  const absolute = absolutePath(file);
   const resolved = resolvedPath(absolute);
   if (resolved === undefined) return true;
   const watched = roots();
-  if (isPathInsideOrEqual(watched.topLevel, resolved) || isLoadwiseInstall(resolved, watched)) return false;
+  if (isPathInsideOrEqual(watched.topLevel, resolved)) {
+    observeInput?.(watched.topLevel, resolved);
+    // A Git-ignored link can be repointed to another in-repository module between scans.
+    if (path.relative(absolute, resolved)) {
+      if (!isPathInsideOrEqual(watched.topLevel, absolute) || absolute.split(path.sep).includes('..'))
+        return unkeyedAlias(absolute, resolved);
+      observeInput?.(watched.topLevel, absolute);
+    }
+    return false;
+  }
+  if (isLoadwiseInstall(resolved, watched)) return false;
   return !keyedInstall(resolved, watched) && !watched.keyedFiles.has(resolved);
 }
 
@@ -152,6 +195,12 @@ let noteRead: ((file: unknown) => void) | undefined;
 
 function watchSourceReads(topLevel: string): void {
   let reported = false;
+  const disableCache = () => {
+    if (reported) return;
+    reported = true;
+    reportOutsideSource();
+  };
+  observeInput = observeRepositoryInputs(disableCache);
   // Resolved once, on the first watched read.
   let roots: Roots | undefined;
   const watchedRoots = () => (roots ??= realRoots(topLevel));
@@ -165,9 +214,7 @@ function watchSourceReads(topLevel: string): void {
       // and the report is not stored.
       outside = true;
     }
-    if (!outside) return;
-    reported = true;
-    reportOutsideSource();
+    if (outside) disableCache();
   };
   noteRead = noter(isOutsideSource);
   const note = noteRead;
@@ -245,7 +292,12 @@ function sourceWatchSpawn(watch: SourceWatch): { execArgv: string[]; env: Record
 function inheritedSourceWatch(): SourceWatch | undefined {
   const topLevel = process.env[topLevelVariable];
   return topLevel
-    ? { topLevel, keyedFiles: keyedFilesFromEnvironment(), onOutsideSource: reportOutsideSource }
+    ? {
+        topLevel,
+        keyedFiles: keyedFilesFromEnvironment(),
+        onOutsideSource: reportOutsideSource,
+        onMessage: forwardObservations,
+      }
     : undefined;
 }
 

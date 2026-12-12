@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as bundledTs from 'typescript';
-import { ts, withSyntax } from '../../performance/engine/compiler.js';
+import { ts, withSyntax } from './compiler.js';
 import { isRequestHandler } from '../../performance/request/request-handlers.js';
 import { isTestSource, isSeedSource } from '../../performance/analysis/review-context.js';
 import { callerNames } from './caller-name-inventory.js';

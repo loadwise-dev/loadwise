@@ -1,5 +1,5 @@
 // Reference and single-use local-const resolution shared across rules.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import type { Expression, Identifier, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../types.js';
 

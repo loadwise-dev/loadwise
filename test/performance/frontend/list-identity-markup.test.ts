@@ -5,7 +5,8 @@ import { createRuleContext, withProgram } from '../helpers.js';
 import { checkFrontendFile } from '../../../lib/performance/frontend/frontend-perf.js';
 import { isPerfMarkupFile } from '../../../lib/accessibility/frontend-detect.js';
 import { isFixedList } from '../../../lib/performance/frontend/list-identity.js';
-import { scanPerfMarkup } from '../../../lib/performance/frontend/perf-markup.js';
+import { scanEditorMarkup, scanPerfMarkup } from '../../../lib/performance/frontend/perf-markup.js';
+import { analyzeTemplateFile } from '../../../lib/accessibility/template-file.js';
 import type { Node } from 'typescript';
 import type { ProgramAdapter } from '../../../lib/shared/types.js';
 
@@ -16,6 +17,19 @@ function ruleFindings(file: string, text: string, ruleId: string) {
 function lines(file: string, text: string, ruleId: string): number[] {
   return ruleFindings(file, text, ruleId).map((finding) => finding.line ?? 0);
 }
+
+test('shared editor markup returns the same findings as each checker separately', () => {
+  for (const [file, text] of [
+    ['List.vue', '<template><img v-for="item in rows" src="photo.png" /></template>'],
+    ['List.svelte', '{#each rows as row}<input value={row.title} />{/each}<img src="photo.png" />'],
+    ['index.html', '<head><script src="main.js"></script></head><body><img src="photo.png"></body>'],
+  ]) {
+    const accessibility = analyzeTemplateFile(file, text).findings;
+    const performance = scanPerfMarkup(file, text).findings;
+    assert.ok(accessibility.length && performance.length, file);
+    assert.deepEqual(scanEditorMarkup(file, text).findings, [...accessibility, ...performance], file);
+  }
+});
 
 test('svelte-each-missing-key reports unkeyed blocks whose rows hold form controls, bindings or transitions', () => {
   const text = [

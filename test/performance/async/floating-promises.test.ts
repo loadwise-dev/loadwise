@@ -234,6 +234,222 @@ function contextualReasons(body: string): (string | undefined)[] {
   return reported(body).map((finding: Finding) => finding.contextualReason);
 }
 
+test('floating calls follow a literal flag through a re-export only when it skips the unguarded await', () => {
+  const files = {
+    'entry.ts': "export { record as publish } from './helper';",
+    'helper.ts': `
+      declare function delay(): Promise<void>;
+      declare function logger(): { warn(e: unknown): void };
+      export const record = async (options = { pause: true }) => {
+        const log = logger();
+        if (options.pause) await delay();
+        try { await delay(); return true; }
+        catch (e) { log.warn(e); return false; }
+      };
+    `,
+  };
+  const findings = lint(
+    `
+    import { publish } from './entry';
+    export async function run(dynamic: boolean) {
+      publish({ pause: false });
+      publish({ 'pause': false });
+      publish({ pause: true });
+      publish({ pause: dynamic });
+      publish();
+      publish({ pause: false, ...{ pause: true } });
+      publish({ get pause() { return false; } });
+    }`,
+    files,
+  ).filter((finding) => finding.ruleId === rule);
+  assert.equal(findings.length, 7);
+  assert.match(findings[0].contextualReason ?? '', /literal option/);
+  assert.equal(findings[1].contextualReason, findings[0].contextualReason);
+  assert.ok(findings.slice(2).every((finding) => !finding.contextualReason));
+});
+
+test('a disabled branch does not contain an independently failing logger factory', () => {
+  for (const factory of [
+    'declare function logger(): any;',
+    'declare function logger(): { warn(): void; then: (resolve: Function, reject: Function) => void };',
+    'function logger(): { warn(): void } { throw Error("missing config"); }',
+    'function logger(): { warn(): void }; function logger(): { warn(): void } { throw Error(); }',
+    'declare function logger(): never;',
+    'function logger() { return { warn(): void { throw Error("failed"); } }; }',
+    'function logger() { return { get warn(): () => void { throw Error("failed"); } }; }',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      ${factory}
+      const record = async (options: { pause: boolean }) => {
+        const log = logger();
+        if (options.pause) await sendEmail("first");
+        try { await sendEmail("guarded"); } catch { log.warn(); }
+      };
+      export async function run() { record({ pause: false }); }
+    `),
+      [undefined],
+      factory,
+    );
+  }
+});
+
+test('synchronous recovery calls can reject the helper, including arguments to diagnostics', () => {
+  const check = (action: string) =>
+    contextualReasons(`
+    declare function logger(): { warn(message: string): void };
+    function formatError(error: unknown): string { throw Error("format failed"); }
+    function fallback(): string { try { throw Error(); } catch { return "failed"; } }
+    const record = async (options: { pause: boolean }) => {
+      const log = logger();
+      if (options.pause) await sendEmail("first");
+      try { await sendEmail("guarded"); } catch (error) { ${action} }
+    };
+    export async function run() { record({ pause: false }); }
+  `);
+  assert.deepEqual(check('log.warn(formatError(error));'), [undefined]);
+  assert.deepEqual(check('formatError(error); log.warn("failed");'), [undefined]);
+  assert.match(check('log.warn(fallback());')[0] ?? '', /literal option/);
+  assert.match(check('log.warn("failed");')[0] ?? '', /literal option/);
+});
+
+test('recovery can throw through immediate calls, constructors, getters and a shadowed Promise', () => {
+  for (const action of [
+    '((): void => { throw Error(); })();',
+    'new Failure();',
+    'return status.message;',
+    'await Promise.resolve();',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      class Failure { constructor() { throw Error(); } }
+      const status = { get message(): string { throw Error(); } };
+      async function work(Promise: PromiseConstructor) {
+        try { await sendEmail("first"); } catch { ${action} }
+      }
+      export async function run(source: PromiseConstructor) { work(source); }
+    `),
+      [undefined],
+      action,
+    );
+  }
+});
+
+test('a dropped diagnostic promise is reported at the actual call that drops it', () => {
+  const findings = reported(`
+    declare function logger(): { warn(): Promise<void> };
+    const record = async (options: { pause: boolean }) => {
+      const log = logger();
+      if (options.pause) await sendEmail("first");
+      try { await sendEmail("guarded"); } catch { log.warn(); }
+    };
+    export async function run() { record({ pause: false }); }
+  `);
+  const primary = findings.filter((finding) => !finding.contextualReason);
+  assert.equal(primary.length, 1);
+  assert.match(primary[0].message, /warn\(\)/);
+});
+
+test('a disabled branch does not excuse independent failures or option mutation', () => {
+  assert.deepEqual(
+    contextualReasons(`
+      let record = async (options: { pause: boolean }) => {
+        if (options.pause) await sendEmail("first");
+        try { await sendEmail("guarded"); } catch { return; }
+      };
+      record = async () => { await sendEmail("unguarded"); };
+      export async function run() { record({ pause: false }); }
+    `),
+    [undefined],
+  );
+  for (const prefix of [
+    'options.pause = true;',
+    'await sendEmail("before");',
+    'const result = syncValue();',
+    'if (options.pause) await sendEmail("first");',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      const record = async (options: { pause: boolean }) => {
+        ${prefix}
+        if (options.pause) await sendEmail("first");
+        try { await sendEmail("guarded"); } catch { return false; }
+      };
+      export async function run() { record({ pause: false }); }
+    `),
+      [undefined],
+      prefix,
+    );
+  }
+});
+
+test('a data property named then and a locally caught recovery do not escape the helper', () => {
+  for (const body of [
+    'try { return { then: 0 }; } catch { return null; }',
+    'try { await sendEmail("first"); } catch { await Promise.resolve(); }',
+    'try { await sendEmail("first"); } catch {} finally { await 0; }',
+    'try { await sendEmail("first"); } catch { try { await sendEmail("retry"); } catch { return; } }',
+    'try { await sendEmail("first"); } catch {} finally { try { await sendEmail("cleanup"); } catch {} }',
+  ]) {
+    const [reason] = contextualReasons(`
+      async function work() { ${body} }
+      export async function run() { work(); }
+    `);
+    assert.match(reason ?? '', /catches its own failures/, body);
+  }
+});
+
+test('promise adoption distinguishes data fields from unknown or callable string indexes', () => {
+  const check = (declaration: string) =>
+    contextualReasons(`
+    ${declaration}
+    async function work() { try { await sendEmail("first"); } catch { return result; } }
+    export async function run() { work(); }
+  `);
+  for (const declaration of [
+    'class Status { then = 0; } const result = new Status();',
+    'const result = { then: void 0 as void };',
+    'const result = { ["then"]: 0 };',
+    'declare const result: Record<string, number>;',
+    'declare const result: Record<number, unknown>;',
+  ])
+    assert.match(check(declaration)[0] ?? '', /catches its own failures/, declaration);
+  for (const declaration of [
+    'declare const result: Record<string, unknown>;',
+    'declare const result: Record<string, () => void>;',
+    'interface Status { then: number; } const result: Status = { get then(): number { throw Error(); } };',
+    'class Status { then = () => {}; } const result = new Status();',
+    'const result = { ["then"]: (resolve: Function, reject: Function) => reject() };',
+    'const result: object = Promise.reject(Error());',
+  ])
+    assert.deepEqual(check(declaration), [undefined], declaration);
+});
+
+test('a helper can reject again from recovery or cleanup, even when its first await was caught', () => {
+  for (const end of [
+    'catch { await sendEmail("retry"); }',
+    'catch { return sendEmail("retry"); }',
+    'catch { return; } finally { await sendEmail("cleanup"); }',
+    'catch { return; } finally { return sendEmail("cleanup"); }',
+    'catch { return forBackup ? sendEmail("retry") : false; }',
+    'catch { return { then(resolve: Function, reject: Function) { reject(); } }; }',
+    'catch { return { then: forBackup ? () => {} : 0 }; }',
+    'catch { try { return sendEmail("retry"); } catch { return; } }',
+    'catch { try { await sendEmail("retry"); } catch { throw Error(); } }',
+    'catch { try { await sendEmail("retry"); } catch {} finally { await sendEmail("cleanup"); } }',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      declare const forBackup: boolean;
+      async function work() { try { await sendEmail("first"); } ${end} }
+      export async function run() { work(); }
+    `),
+      [undefined],
+      end,
+    );
+  }
+});
+
 test('a helper that returns a plain value inside its catching try is contextual', () => {
   const [reason] = contextualReasons(`async function touch(id: string) {
   try {

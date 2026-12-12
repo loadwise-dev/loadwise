@@ -4,6 +4,7 @@ import { parse as parseYaml } from 'yaml';
 import { ts, withSyntax } from '../../engine/compiler.js';
 import { effectiveProperty, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { hasBitFlag } from '../../../shared/analysis/ast-helpers.js';
+import { isRecord } from '../../../shared/system/is-record.js';
 import type { Expression, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { readTextOutcome } from './component-pages.js';
 import { configObject } from './nuxt-sitewide-noindex.js';
@@ -11,10 +12,6 @@ import { commonJsConfigObject, finalCjsLiterals, mutatedCjsKeys } from './nuxt-c
 
 // c12 resolves only the first matching config, in its supported extension order.
 const CONFIG_EXTENSIONS = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'toml'];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function nullProtoRecord(): Record<string, unknown> {
   const record: Record<string, unknown> = Object.create(null);

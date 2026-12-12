@@ -200,7 +200,7 @@ function createFileAccess(resolve: (file: string) => string): FileAccessors {
 // `loadwise maint --fix` does.
 function applyMaintainabilityFinding(root: string, finding: FixableFinding) {
   if (finding.fix.changes.some((change: FixChange) => change.create)) {
-    const { refused } = applyBulkFixes([finding], root, { includeReview: true });
+    const { refused } = applyBulkFixes([finding], root, { includeReview: true, selectedById: true });
     return { error: refused[0]?.reason };
   }
   return applyMaintainabilityFix(

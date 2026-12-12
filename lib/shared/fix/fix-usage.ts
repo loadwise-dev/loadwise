@@ -15,6 +15,7 @@ Edit mode
   --apply, --yes                    Apply automatic fixes
   --interactive                     Review and approve fixes one finding at a time in a terminal
   --all                             Apply generated fixes, including review-marked edits eligible for bulk application
+                                    Edits marked requiresExplicitSelection need --id or individual interactive approval
   --id <id>                         Apply exactly the named findings, including review-marked edits
                                     (repeatable or comma-separated)
   --dry-run                         Show generated edits before project formatting, without writing files

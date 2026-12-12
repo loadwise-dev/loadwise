@@ -4,7 +4,6 @@ import { parseMinImpact } from '../../shared/reporting/impact-levels.js';
 import { resolveFormat } from '../../shared/formats/index.js';
 import type { BaselineFlagOptions } from '../../shared/types/baseline.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
-import { registeredRuleIds } from '../../shared/reporting/pillar-rules.js';
 import type { SourceCommand } from '../types/source-command.js';
 
 type BaselineSelection = BaselineFlagOptions;
@@ -100,10 +99,6 @@ function validateSourceOptions(
   if (values.online && !shared.includes('sec')) throw new Error('--online needs the security checker.');
   if (shared.length && (values.watch || values.fix || engine === 'native'))
     throw new Error('--with cannot be combined with --watch, --fix or the native engine.');
-  const knownRules = registeredRuleIds();
-  for (const ruleId of values.ignore) {
-    if (!knownRules.has(ruleId)) throw new Error('Unknown source rule: ' + ruleId);
-  }
   parseMinImpact(values['min-impact']);
   return { engine, onlyIds, withCommands: shared };
 }

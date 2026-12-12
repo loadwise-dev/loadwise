@@ -221,6 +221,74 @@ test('patch export matches a no-format apply when project formatting would chang
   assert.notEqual(preview.read('site.ts'), formatted.read('site.ts'));
 });
 
+test('patch export and dry runs refuse a change invalidating another selected proof', (context) => {
+  const source = example + "\nexport function fail() { throw 'failure'; }\n";
+  const { run, read } = project(context, {
+    'package.json': '{}',
+    'tsconfig.json': '{"files":["site.ts"],"compilerOptions":{"types":[],"target":"es2022"}}',
+    'site.ts': source,
+  });
+  const args = ['fix', '--only', 'perf,rel', '--all', '--no-format', '--no-comments', '--no-verify-types'];
+  for (const mode of [['--patch'], ['--dry-run', '--json'], ['--json']]) {
+    const result = run(...args, ...mode);
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /another selected edit changes its project sources/);
+    assert.doesNotMatch(result.stderr, /Unexpected Loadwise error|crash report/i);
+    assert.equal(read('site.ts'), source);
+  }
+});
+
+test('upload limits need explicit selection or individual interactive approval', (context) => {
+  const source =
+    "import { FileInterceptor } from '@nestjs/platform-express';\nexport const upload = FileInterceptor('file');\n";
+  const { run, read, directory } = project(context, {
+    'package.json': '{"type":"module","dependencies":{"@nestjs/platform-express":"1.0.0"}}',
+    'tsconfig.json': '{"files":["upload.ts"],"compilerOptions":{"module":"NodeNext","target":"ES2022","types":[]}}',
+    'node_modules/@nestjs/platform-express/package.json': '{"name":"@nestjs/platform-express","types":"index.d.ts"}',
+    'node_modules/@nestjs/platform-express/index.d.ts':
+      'export declare function FileInterceptor(field: string, options?: unknown): unknown;',
+    'upload.ts': source,
+    '.loadwise-fixture/tty.cjs': "Object.defineProperty(process.stdin, 'isTTY', { value: true });",
+  });
+  const args = ['fix', '--only', 'rel', '--rule', 'upload-without-size-limit', '--no-format', '--no-comments'];
+  let id = '';
+  for (const mode of [[], ['--apply'], ['--all']]) {
+    const result = run(...args, ...mode, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.applied.length, 0);
+    assert.equal(report.pendingReview.length, 1, result.stdout + result.stderr);
+    assert.equal(report.pendingReview[0].fix.requiresExplicitSelection, true);
+    id = report.pendingReview[0].id;
+    assert.equal(read('upload.ts'), source);
+  }
+  const interactive = (input: string, flags = [...args, '--interactive']) =>
+    spawnSync(process.execPath, ['--require', './.loadwise-fixture/tty.cjs', bin, ...flags], {
+      cwd: directory,
+      input,
+      encoding: 'utf8',
+      env: { ...process.env, LOADWISE_AGENT: '0' },
+    });
+  for (const flags of [
+    [...args, '--interactive'],
+    ['rel', '--fix', '--no-format', '--no-comments'],
+  ]) {
+    const declined = interactive('a\nn\n', flags);
+    assert.equal(declined.status, 0, declined.stderr);
+    assert.match(declined.stdout, /Apply this review-marked fix/);
+    assert.equal(read('upload.ts'), source);
+  }
+  const accepted = interactive('y\n');
+  assert.equal(accepted.status, 0, accepted.stderr);
+  const expected = read('upload.ts');
+  assert.match(expected, /MAX_UPLOAD_FILE_SIZE_BYTES/);
+  fs.writeFileSync(path.join(directory, 'upload.ts'), source);
+  const selected = run(...args, '--id', id, '--json');
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.equal(read('upload.ts'), expected);
+});
+
 test('a patch can create a nested file with exact line endings and no final newline', (context) => {
   const directory = tempDirectory(context, 'loadwise-new-patch-');
   const file = path.join(directory, 'nested folder', 'generated.txt');

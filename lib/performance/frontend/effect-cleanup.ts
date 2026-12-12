@@ -1,7 +1,15 @@
 import { ts } from '../engine/compiler.js';
+import {
+  constInitializer,
+  identifiersByName,
+  memberAccess,
+  outermostExpression,
+  symbolOf,
+} from '../../shared/analysis/ast-semantics.js';
+import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
 import { walkSkippingFunctions } from './frontend-helpers.js';
 import { isTimerGlobal } from './lifecycle-frameworks.js';
-import type { Expression, Node, ReturnStatement, Statement } from 'typescript';
+import type { CaseOrDefaultClause, Expression, Node, ReturnStatement, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 // Unknown options can run getters or change between registration and removal.
@@ -20,7 +28,18 @@ export function listenerCapture(options?: Expression): boolean | undefined {
   return capture;
 }
 
-function sameValue(
+// A lifecycle method receives the component as this. An arrow assigned directly
+// to the hook property captures its surrounding scope, unlike an arrow inside the method.
+function arrowOptionOwner(node: Node): Node | undefined {
+  for (let current = node.parent; current; current = current.parent) {
+    if (!ts.isFunctionLike(current)) continue;
+    if (!ts.isArrowFunction(current)) return;
+    const owner = outermostExpression(current).parent;
+    if (ts.isPropertyAssignment(owner)) return owner.parent;
+  }
+}
+
+export function sameValue(
   leftExpression: Expression | undefined,
   rightExpression: Expression | undefined,
   checker: CheckerAdapter,
@@ -28,17 +47,88 @@ function sameValue(
   if (!leftExpression || !rightExpression) return false;
   const left = ts.skipOuterExpressions(leftExpression);
   const right = ts.skipOuterExpressions(rightExpression);
+  if (left.kind === ts.SyntaxKind.ThisKeyword)
+    return right.kind === ts.SyntaxKind.ThisKeyword && arrowOptionOwner(left) === arrowOptionOwner(right);
   if (ts.isStringLiteralLike(left) && ts.isStringLiteralLike(right)) return left.text === right.text;
   if (ts.isIdentifier(left) && ts.isIdentifier(right)) {
     const symbol = checker.getSymbolAtLocation(left);
     return !!symbol && symbol === checker.getSymbolAtLocation(right);
   }
+  const leftMember = memberAccess(left);
+  const rightMember = memberAccess(right);
+  if (leftMember && rightMember)
+    return leftMember.name === rightMember.name && sameValue(leftMember.receiver, rightMember.receiver, checker);
   return (
-    ts.isPropertyAccessExpression(left) &&
-    ts.isPropertyAccessExpression(right) &&
-    left.name.text === right.name.text &&
-    sameValue(left.expression, right.expression, checker)
+    ts.isElementAccessExpression(left) &&
+    ts.isElementAccessExpression(right) &&
+    sameValue(left.expression, right.expression, checker) &&
+    sameValue(left.argumentExpression, right.argumentExpression, checker)
   );
+}
+
+// Follow named aliases only. Two separate function literals or bind calls create distinct callbacks.
+export function aliasTarget(expression: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  let current = expression && ts.skipOuterExpressions(expression);
+  const seen = new Set<Expression>();
+  while (current && ts.isIdentifier(current) && !seen.has(current)) {
+    seen.add(current);
+    const value = constInitializer(current, checker);
+    if (!value || !ts.isIdentifier(value)) break;
+    current = value;
+  }
+  return current;
+}
+
+function separateCases(read: Node, clause: CaseOrDefaultClause): boolean {
+  const clauses = clause.parent.clauses;
+  const other = clauses.find((candidate) => candidate.pos <= read.pos && read.end <= candidate.end);
+  if (!other || other === clause) return false;
+  const earlier = other.pos < clause.pos ? other : clause;
+  return earlier.statements.some(
+    (statement) => ts.isBreakStatement(statement) || ts.isThrowStatement(statement) || ts.isReturnStatement(statement),
+  );
+}
+
+function inOppositeBranch(read: Node, write: Node): boolean {
+  for (let branch = write; branch.parent && !ts.isFunctionLike(branch.parent); branch = branch.parent) {
+    const parent = branch.parent;
+    if (ts.isCaseOrDefaultClause(parent) && separateCases(read, parent)) return true;
+    if (!ts.isIfStatement(parent) || !parent.elseStatement) continue;
+    const other =
+      branch === parent.thenStatement
+        ? parent.elseStatement
+        : branch === parent.elseStatement
+          ? parent.thenStatement
+          : undefined;
+    if (other && read.pos >= other.pos && read.end <= other.end) return true;
+  }
+  return false;
+}
+
+// Aliases read the original binding at their initializer. A later reassignment does
+// not invalidate two snapshots that both precede it.
+export function sameSnapshot(
+  left: Expression | undefined,
+  right: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  const first = aliasTarget(left, checker);
+  const second = aliasTarget(right, checker);
+  if (!first || !second || !sameValue(first, second, checker)) return false;
+  if (!ts.isIdentifier(first) || !ts.isIdentifier(second) || first === second) return true;
+  const start = Math.min(first.pos, second.pos);
+  const end = Math.max(first.pos, second.pos);
+  return !identifiersByName(first.getSourceFile())
+    .get(first.text)
+    ?.some(
+      (reference) =>
+        reference.pos > start &&
+        // A saved alias in this callback predates the write itself. Separate hooks can be declared in either order.
+        (reference.pos < end || (reference === first && enclosingFunction(first) === enclosingFunction(second))) &&
+        ts.isAssignmentTarget(reference) &&
+        symbolOf(reference, checker) === symbolOf(first, checker) &&
+        !inOppositeBranch(first, reference),
+    );
 }
 
 export function releases(acquisition: Node, method: string, release: Expression, checker: CheckerAdapter): boolean {
@@ -57,7 +147,7 @@ export function releases(acquisition: Node, method: string, release: Expression,
       capture === listenerCapture(release.arguments[2]) &&
       sameValue(acquisition.expression.expression, release.expression.expression, checker) &&
       sameValue(acquisition.arguments[0], release.arguments[0], checker) &&
-      sameValue(acquisition.arguments[1], release.arguments[1], checker)
+      sameSnapshot(acquisition.arguments[1], release.arguments[1], checker)
     );
   }
   const owner = acquisition.parent;

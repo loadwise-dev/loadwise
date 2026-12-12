@@ -183,3 +183,11 @@ test('native array operations have valid examples and review notes', () => {
     }
   }
 });
+
+test('the Mongoose conversion example warns about redactions even when copied without its note', () => {
+  const example = exampleOf('mongoose-hydrate-for-to-object', 'javascript');
+  const [warning, query] = example.code.split('\n');
+  assert.match(warning, /schema and plugin redactions/);
+  assert.match(query, /\.lean\(/);
+  assert.match(example.note ?? '', /schema and plugin redactions/);
+});

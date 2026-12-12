@@ -7,6 +7,7 @@ import { tempDirectory } from '../../shared/temp-project.js';
 import { keepChangedFindings, fileKey } from '../../../lib/performance/cli/changed-lines.js';
 import { parseReport } from '../../types/cli-report.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
+import { fixAllCommand } from '../../../lib/shared/fix/fix-command.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const slowExample = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -47,6 +48,25 @@ function gitRepository(context: TestContext) {
     spawnSync(process.execPath, [bin, 'perf', ...args], { cwd: root, encoding: 'utf8' });
   return { root, git, run };
 }
+
+test('a changed-line fix command cannot turn an explicit root config into a workspace scan', (context) => {
+  const root = tempDirectory(context, 'loadwise-changed-workspaces-');
+  const config = path.join(root, 'tsconfig.json');
+  fs.writeFileSync(config, '{"include":["*.ts"]}');
+  fs.writeFileSync(path.join(root, 'package.json'), '{"workspaces":["packages/*"]}');
+  const values = { staged: true, workspace: [], engine: 'js' };
+  assert.equal(fixAllCommand('perf', config, [], values), undefined);
+  assert.match(fixAllCommand('perf', root, [], values) ?? '', /--staged$/);
+});
+
+test('a changed-line fix command cannot widen an explicit config to include its companion', (context) => {
+  const root = tempDirectory(context, 'loadwise-changed-companion-');
+  const configs = ['tsconfig.json', 'jsconfig.json'].map((name) => path.join(root, name));
+  for (const config of configs) fs.writeFileSync(config, '{}');
+  const values = { 'changed-since': 'HEAD', workspace: [], engine: 'js' };
+  for (const config of configs) assert.equal(fixAllCommand('perf', config, [], values), undefined);
+  assert.match(fixAllCommand('perf', root, [], values) ?? '', /--changed-since HEAD$/);
+});
 
 test('--staged exits before loading TypeScript when nothing is staged', (context) => {
   const { run } = gitRepository(context);
@@ -96,7 +116,8 @@ test('--staged ignores findings on unchanged lines and prints fix and dismiss co
   const noisy = run('--staged', '-p', 'tsconfig.json', '--engine', 'js');
   assert.equal(noisy.status, 1);
   assert.match(noisy.stdout, /^slow\.ts:\d+ \[[a-z-]+ #[0-9a-f]{12}\] /m);
-  assert.match(noisy.stdout, /fix: +npx loadwise perf -p tsconfig\.json --engine js --fix --only [0-9a-f]+/);
+  assert.match(noisy.stdout, /fix: +npx loadwise fix --only perf --staged --id [0-9a-f]+/);
+  assert.doesNotMatch(noisy.stdout, /--fix --only/);
   assert.match(noisy.stdout, /dismiss: \/\/ loadwise-reviewed [a-z-]+ -- <reason>/);
   assert.match(
     noisy.stdout,

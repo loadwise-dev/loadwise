@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import { constInitializer, isUnshadowedGlobal, referencesOf, symbolOf, unwrapExpression } from './ast-semantics.js';
 import type { Expression, Identifier } from 'typescript';
 import type { CheckerAdapter } from '../types.js';

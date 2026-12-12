@@ -10,16 +10,8 @@ import { runPolyglot } from '../../lib/performance/cli.js';
 import { polyglotRules } from '../../lib/reliability/rule-ids.js';
 import type { FileMap } from '../types/project-files.js';
 import { tempProject } from '../shared/temp-project.js';
-import { resolveBinaryPath } from '@ast-grep/cli/postinstall.js';
+import { nativeOnly } from '../shared/optional-ast-grep.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-
-let nativeAvailable = false;
-try {
-  nativeAvailable = Boolean(resolveBinaryPath());
-} catch (error) {
-  if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
-}
-const nativeOnly = { skip: nativeAvailable ? false : 'optional ast-grep native binary is absent' };
 
 function fixture(context: TestContext, files: FileMap): string {
   return tempProject(context, files, { isolate: false, prefix: 'loadwise rel polyglot ' });

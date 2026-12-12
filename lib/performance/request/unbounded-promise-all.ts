@@ -14,6 +14,7 @@ import {
 import {
   MAX_SOURCE_DEPTH,
   constSource,
+  singleUseConstSource,
   containsMatchingNode,
   enclosingLoop,
   identifiersByName,
@@ -466,21 +467,6 @@ function promiseAllInput(expression: Expression): Expression {
   if (!ts.isArrayLiteralExpression(spread) || spread.elements.length !== 1) return value;
   const [element] = spread.elements;
   return ts.isOmittedExpression(element) || ts.isSpreadElement(element) ? value : unwrapExpression(element);
-}
-
-// Reject aliases and writes before treating an awaited array as unchanged.
-function singleUseConstSource(reference: Identifier, checker: CheckerAdapter): Expression | undefined {
-  const source = constSource(reference, checker);
-  if (!source) return;
-  const binding = valueSymbol(reference, checker);
-  const declaration = binding?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
-  const references = identifiersByName(reference.getSourceFile()).get(reference.text) ?? [];
-  if (
-    references.some((node) => node !== declaration.name && node !== reference && valueSymbol(node, checker) === binding)
-  )
-    return;
-  return source;
 }
 
 function pushesSettledBatch(reference: Identifier, checker: CheckerAdapter): boolean {

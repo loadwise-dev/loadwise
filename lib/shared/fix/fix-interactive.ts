@@ -82,6 +82,10 @@ export async function applyInteractiveFixes(
 ) {
   const { automatic, manual, review, outsideScope } = classified;
   const approved = await askForApprovals(classified, showFinding);
+  if (approved.some(({ ruleId }) => ruleId === 'unused-export')) {
+    const { combineApprovedExports } = await import('../../maintainability/unused/module-usage-named-exports.js');
+    combineApprovedExports(approved);
+  }
   const written = writeFixes(approved, directory, {
     format: options.format ?? false,
     verifyTypes: options.verifyTypes ?? true,

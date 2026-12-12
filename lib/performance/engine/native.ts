@@ -14,7 +14,7 @@ import type { ScanEntry, WorkspaceSourceOwnership } from '../analysis/source-inp
 import { fileKey } from '../../shared/system/file-key.js';
 import { withoutEmitOptions } from '../cli/emit-options.js';
 import { selectNativeSyntax } from './compiler.js';
-import { requireNative, executable } from './native-runtime.js';
+import { requireNative, executable, nativeStartupError } from './native-runtime.js';
 import { withWorkspaceSources } from './native-workspaces.js';
 import { recordSkippedFile } from '../../shared/reporting/coverage-notes.js';
 import { noteFlowSkips, recordUnparsedFile } from '../../shared/reporting/flow-skips.js';
@@ -38,12 +38,12 @@ import type { Finding, RulePolicy, ScanResult, SkippedFile } from '../../shared/
 import type { NativeApi, NativeBinding, NativeDiagnostic, NativeProgram } from '../types/native-typescript.js';
 import type { SourceAnalyzer } from '../types/source-analyzer.js';
 import type { ProgramAdapter } from '../../shared/types.js';
-import { unscannedJavaScript, type LeftOutScope } from '../analysis/unscanned-javascript.js';
+import { sourceSweepFiles, unscannedJavaScript, type LeftOutScope } from '../analysis/unscanned-javascript.js';
 import nativeSyntax from './native-syntax.js';
 import * as nativeChecker from './native-checker.js';
 import * as performanceAnalyze from '../analyze.js';
 import { sourcePillarOf } from '../../shared/rule-registry.js';
-import { standaloneFindings, sweptFolders } from '../../reliability/standalone-sources.js';
+import { countsWithStandalone, standaloneFindings, sweptFolders } from '../../reliability/standalone-sources.js';
 import * as schemaTooling from '../analysis/schema-tooling.js';
 import { emailPrograms } from '../analysis/email-programs.js';
 import { normalizeSlashes, relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
@@ -216,7 +216,7 @@ function scanNative({
     compiler = openCompiler();
   } catch (error) {
     if (fallback) return { fallback: true };
-    throw error;
+    throw nativeStartupError(error);
   }
   const { api, binding } = compiler;
   let adaptProgram: (program: NativeProgram, options: CompilerOptions) => ProgramAdapter;
@@ -237,7 +237,9 @@ function scanNative({
   // Folders scanned with a config that leaves JavaScript out.
   const scopesWithoutJs = new Map<string, LeftOutScope>();
   // Folders whose files no program may have analyzed, listed once the programs are done.
-  const standaloneRoots = new Set(standaloneScope);
+  const standaloneRoots = new Set(
+    analyzers?.some(({ pillar }) => pillar === 'reliability') ? standaloneScope : undefined,
+  );
   const scanned = new Set<string>();
   const findings = new Map<string, Finding>();
   const skippedFiles: SkippedFile[] = [];
@@ -501,7 +503,7 @@ function scanNative({
       scopesWithoutJs.set(jsScope, leftOut);
     }
     const existing = existingRootFiles(filename, parsed.fileNames, isExistingFile, notedRootFiles);
-    if (!standaloneScope && !onlyFiles && analyzers?.some(({ pillar }) => pillar === 'reliability')) {
+    if (!standaloneScope && analyzers?.some(({ pillar }) => pillar === 'reliability')) {
       for (const folder of sweptFolders({ config: filename, scope, explicit, fileNames: existing })) {
         standaloneRoots.add(folder);
       }
@@ -561,21 +563,24 @@ function scanNative({
     for (const [roots, options, analyzes] of projects) scan(roots, options, analyzes);
     // The native API starts with the first program, so a scan of only configless sources has nothing to look up.
     const isScanned = (filename: string) => scanned.size > 0 && scanned.has(canonical(filename));
-    const leftOut = unscannedJavaScript(scopesWithoutJs, isScanned, onlyFiles);
+    const filesIn = sourceSweepFiles(scopesWithoutJs, standaloneRoots);
+    const leftOut = unscannedJavaScript(scopesWithoutJs, isScanned, onlyFiles, filesIn);
     const configless = standaloneFiles.filter(
       (filename) => !isScanned(filename) && (!onlyFiles || onlyFiles(filename)),
     );
     scan([...leftOut.files, ...configless], standaloneOptions, () => true);
     leftOut.note();
-    const standaloneChecked = new Set<string>();
-    if (!files.length && !onlyFiles && selectedAnalyzers.some((analyzer) => analyzer.pillar === 'reliability')) {
-      for (const finding of standaloneFindings(
-        standaloneRoots,
-        (file) => scanned.has(canonical(file)),
+    const standaloneCoverage = { checked: 0, skipped: 0, excluded: 0 };
+    if (!files.length && selectedAnalyzers.some((analyzer) => analyzer.pillar === 'reliability')) {
+      for (const finding of standaloneFindings({
+        roots: standaloneRoots,
+        filesIn,
+        isScanned: (file) => scanned.has(canonical(file)),
         skippedFiles,
-        standaloneExcluded,
-        standaloneChecked,
-      )) {
+        excludedFiles: standaloneExcluded,
+        coverage: standaloneCoverage,
+        onlyFiles,
+      })) {
         const file = finding.file ?? '';
         finding.file = relativeToWorkingDirectory(file);
         if (selectedAnalyzers.length > 1) finding.pillar = sourcePillarOf(finding.ruleId, 'reliability');
@@ -594,14 +599,14 @@ function scanNative({
     if (
       !scanned.size &&
       !componentScripts.size &&
-      !standaloneChecked.size &&
+      !standaloneCoverage.checked &&
       !onlyFiles &&
       !skippedFiles.length &&
       !allowNoSourceFiles
     )
       throw new Error('No JavaScript or TypeScript source files to check.');
     return {
-      scannedFiles: scanned.size,
+      ...countsWithStandalone(scanned.size, standaloneCoverage),
       findings: [...findings.values()].sort(compareFindings),
       ...(skippedFiles.length && { skippedFiles }),
     };

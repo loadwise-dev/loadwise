@@ -1,13 +1,17 @@
 // Whether a project has anything the accessibility checker reads. A backend-only repository skips it, so the default
 // checker set costs nothing there.
 import path from 'node:path';
-import { listFiles } from '../maintainability/cli/inputs.js';
+import { listFiles, someProjectFile } from '../shared/system/project-files.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { discoverWorkspaces } from '../shared/workspaces.js';
 import { jinjaHtmlFile } from './jinja-template.js';
 import { parseJsonFile } from '../shared/system/read-json.js';
 
-const frontendFilePattern = /\.(?:[jt]sx|html?|vue|svelte|astro)$/i;
+const markupSuffixes = new Set(['html', 'htm', 'vue', 'svelte', 'astro']);
+
+function isMarkupFile(filename: string): boolean {
+  return markupSuffixes.has(path.extname(filename).slice(1).toLowerCase()) || jinjaHtmlFile.test(filename);
+}
 const frontendPackages: ReadonlySet<string> = new Set([
   'react',
   'react-dom',
@@ -56,9 +60,9 @@ const generatedFolders: ReadonlySet<string> = new Set([
 const rootGeneratedFolders: ReadonlySet<string> = new Set(['site', 'out']);
 
 /** True for a path (relative, with `/` separators) inside a generated or report folder. */
-function isGeneratedPath(relativePath: string): boolean {
+function isGeneratedPath(relativePath: string, subtree = false): boolean {
   const segments = relativePath.split('/');
-  const folders = segments.slice(0, -1);
+  const folders = subtree ? segments : segments.slice(0, -1);
   if (rootGeneratedFolders.has(folders[0] ?? '')) return true;
   return folders.some((segment) => generatedFolders.has(segment));
 }
@@ -94,27 +98,35 @@ function mayHavePerfMarkup(root: string): boolean {
 
 const frontendByDirectory = new Map<string, boolean>();
 
+function isFrontendCandidate(root: string, file: string): boolean {
+  return (
+    /\.[jt]sx$/i.test(file) ||
+    isMarkupFile(file) ||
+    (path.posix.basename(file) === 'package.json' && mayDependOnFrontendPackage(path.join(root, file)))
+  );
+}
+
 /** True when the folder, or any workspace package under it, has JSX, HTML, Vue or Svelte files or a frontend dependency. */
 function hasFrontendSources(directory: string): boolean {
   const resolved = path.resolve(directory);
   const known = frontendByDirectory.get(resolved);
   if (known !== undefined) return known;
-  const found = listFrontendCandidateFiles(resolved).some(
-    (file) =>
-      frontendFilePattern.test(file) ||
-      jinjaHtmlFile.test(file) ||
-      (path.posix.basename(file) === 'package.json' && mayDependOnFrontendPackage(path.join(resolved, file))),
-  );
+  const found = listFrontendCandidateFiles(resolved).some((file) => isFrontendCandidate(resolved, file));
   frontendByDirectory.set(resolved, found);
   return found;
 }
 
-/** Like `hasFrontendSources`, but only the workspace packages the selectors name when there are any. */
+// The parent only decides whether to launch a checker. The child builds its own full markup
+// inventory, so avoid collecting, sorting or retaining that inventory here between checks.
+function probeFrontend(root: string): boolean {
+  return someProjectFile(root, (file) => isFrontendCandidate(root, file), isGeneratedPath);
+}
+
 function hasFrontendSourcesInWorkspaces(directory: string, selectors: readonly string[]): boolean {
-  if (!selectors.length) return hasFrontendSources(directory);
+  if (!selectors.length) return probeFrontend(directory);
   try {
     const { packages, withoutConfig } = discoverWorkspaces(directory, selectors);
-    return [...packages, ...withoutConfig].some((workspace) => hasFrontendSources(workspace.directory));
+    return [...packages, ...withoutConfig].some((workspace) => probeFrontend(workspace.directory));
   } catch {
     // An unmatched selector is reported by the checker itself.
     return true;
@@ -124,6 +136,8 @@ function hasFrontendSourcesInWorkspaces(directory: string, selectors: readonly s
 export {
   hasFrontendSources,
   hasFrontendSourcesInWorkspaces,
+  markupSuffixes,
+  isMarkupFile,
   isPerfMarkupFile,
   mayHavePerfMarkup,
   listFrontendCandidateFiles,

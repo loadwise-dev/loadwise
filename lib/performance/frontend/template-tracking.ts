@@ -166,7 +166,7 @@ function* vueFilteredLoops(
 const vueRule = 'vue-v-for-missing-key';
 const vueFilterRule = 'vue-v-if-with-v-for';
 
-function scanVueTracking(file: string, text: string): { findings: Finding[] } {
+function scanVueTracking(file: string, text: string): { findings: Finding[]; document?: MarkupDocument } {
   const numeric = readVueNumericConstants(file, text);
   const scopes = new WeakMap<MarkupElement, readonly ReadonlySet<string>[]>();
   const document = readVueTemplate(
@@ -197,7 +197,7 @@ function scanVueTracking(file: string, text: string): { findings: Finding[] } {
   const readAttributes = (element: MarkupElement) => openingAttributes(document, element, starts);
   const at = (element: MarkupElement, attribute: Attribute) => attributePosition(element, attribute, starts);
   findings.push(...vueIndexKeyFindings(document, readAttributes, at, numeric, scopes));
-  return { findings: withReviewedReasons(text, findings) };
+  return { findings: withReviewedReasons(text, findings), document };
 }
 
 function vueTrackingPreview(file: string, text: string, line: number, column: number) {

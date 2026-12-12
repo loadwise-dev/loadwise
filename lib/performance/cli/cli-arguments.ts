@@ -67,9 +67,7 @@ export function parseCommand<Options extends NonNullable<ParseArgsConfig['option
   });
 }
 
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+export { errorMessage } from '../../shared/system/error-code.js';
 
 // `text` is another command's usage, such as `loadwise rel`'s, which shares the source check.
 export function showHelp(text: string = usage): number {

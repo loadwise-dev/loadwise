@@ -43,6 +43,26 @@ test('large-class counts methods and accessors but not plain data properties', (
   assert.deepEqual(ruleIds(check(`class Service {\n${fields}\nmethod() {}\n}`, limits)), []);
 });
 
+test('large-class counts wrapped function fields and leaves type assertions on data alone', () => {
+  const limits = limitsOf({ largeClassMembers: 1 });
+  const ids = (body: string) => ruleIds(check(`class Service { ${body} }`, limits));
+  assert.deepEqual(ids('handle = (() => 1) satisfies () => number; run = (function () {}) as () => void;'), [
+    'large-class',
+  ]);
+  assert.deepEqual(ids('start() {} data = (42 as unknown) as () => number;'), []);
+});
+
+test('large-class counts implementations once per overload group and accessor bodies separately', () => {
+  const limits = limitsOf({ largeClassMembers: 1 });
+  const ids = (body: string) => ruleIds(check(`abstract class Service { ${body} }`, limits));
+  assert.deepEqual(ids('run(value: string): void; run(value: number): void; run(value: string | number) {}'), []);
+  assert.deepEqual(ids('constructor(id: string); constructor(id: number); constructor(id: string | number) {}'), []);
+  assert.deepEqual(ids('abstract read(): string; abstract write(): void; start() {}'), []);
+  assert.deepEqual(ids('get id() { return 1; } set id(value: number) {}'), ['large-class']);
+  assert.deepEqual(ids('start() {} stop() {}'), ['large-class']);
+  assert.deepEqual(ids('constructor() {} start() {}'), ['large-class']);
+});
+
 test('long-parameter-list counts positional parameters and treats a destructured object as one', () => {
   assert.deepEqual(ruleIds(check('function send(a, b, c, d, e, f) {}')), ['long-parameter-list']);
   assert.deepEqual(ruleIds(check('const send = (a, b, c, d, e, f, g) => {};')), ['long-parameter-list']);

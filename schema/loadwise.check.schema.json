@@ -1,0 +1,156 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loadwise.dev/schema/v1/loadwise.check.schema.json",
+  "title": "Loadwise combined check report (v1)",
+  "type": "object",
+  "required": [],
+  "properties": {
+    "performance": {
+      "$ref": "#/definitions/result"
+    },
+    "reliability": {
+      "$ref": "#/definitions/result"
+    },
+    "maintainability": {
+      "$ref": "#/definitions/result"
+    },
+    "security": {
+      "$ref": "#/definitions/result"
+    },
+    "accessibility": {
+      "$ref": "#/definitions/result"
+    },
+    "_coverage": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "performance": {
+          "$ref": "#/definitions/incomplete"
+        },
+        "reliability": {
+          "$ref": "#/definitions/incomplete"
+        },
+        "maintainability": {
+          "$ref": "#/definitions/incomplete"
+        },
+        "security": {
+          "$ref": "#/definitions/incomplete"
+        },
+        "accessibility": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/incomplete"
+            },
+            {
+              "type": "object",
+              "required": ["status", "reason"],
+              "properties": {
+                "status": {
+                  "const": "not-applicable"
+                },
+                "reason": {
+                  "const": "no-frontend-sources"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "required": ["performance"]
+    },
+    {
+      "required": ["reliability"]
+    },
+    {
+      "required": ["maintainability"]
+    },
+    {
+      "required": ["security"]
+    },
+    {
+      "required": ["accessibility"]
+    }
+  ],
+  "definitions": {
+    "result": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "loadwise.checker.schema.json"
+        }
+      ]
+    },
+    "incomplete": {
+      "type": "object",
+      "required": ["status", "exitCode"],
+      "properties": {
+        "status": {
+          "const": "incomplete"
+        },
+        "exitCode": {
+          "type": "integer",
+          "minimum": 2
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "performance": {
+        "scannedFiles": 1,
+        "findings": [
+          {
+            "ruleId": "array-repeated-membership",
+            "file": "users.ts",
+            "line": 4,
+            "message": "Repeated array lookup.",
+            "impactLevel": "medium",
+            "contextualReason": "The list is bounded."
+          }
+        ]
+      },
+      "maintainability": {
+        "findings": [],
+        "skippedRules": ["unused-export"],
+        "partialRules": ["dependency-cycle"]
+      }
+    },
+    {
+      "accessibility": null,
+      "_coverage": {
+        "accessibility": {
+          "status": "not-applicable",
+          "reason": "no-frontend-sources"
+        }
+      }
+    },
+    {
+      "security": null
+    },
+    {
+      "reliability": {
+        "findings": [],
+        "skippedFiles": [
+          {
+            "file": "broken.ts",
+            "reason": "Parse error"
+          }
+        ]
+      },
+      "_coverage": {
+        "reliability": {
+          "status": "incomplete",
+          "exitCode": 2
+        }
+      }
+    }
+  ]
+}

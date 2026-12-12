@@ -8,6 +8,7 @@ import path from 'node:path';
 import test, { afterEach, beforeEach } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
+  configlessCoverage,
   configlessSources,
   discoverWorkspaces,
   hasWorkspaceSources,
@@ -15,11 +16,12 @@ import {
 } from '../../lib/shared/workspaces.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { listFiles } from '../../lib/maintainability/cli/inputs.js';
-import { workspaceGitEntries } from '../../lib/maintainability/cli/git-inventory.js';
+import { workspaceGitEntries } from '../../lib/shared/system/git-inventory.js';
 import { executable } from '../../lib/performance/engine/native-runtime.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 
 import { workspaceTarget } from '../../lib/performance/cli/cli-policy.js';
+import { sourceSweepFiles } from '../../lib/performance/analysis/unscanned-javascript.js';
 
 let nativeSkip: string | false = false;
 try {
@@ -137,6 +139,25 @@ test('ambiguous workspace selectors keep both a package name match and a directo
   );
 });
 
+test('nested config lookups are shared for siblings and refreshed between inventories', (context) => {
+  const root = monorepo(context, {
+    'package.json': {},
+    'src/first/a.ts': '',
+    'src/first/b.ts': '',
+    'src/second/c.ts': '',
+  });
+  const files = ['src/first/a.ts', 'src/first/b.ts', 'src/second/c.ts'];
+  const coverage = () => configlessCoverage(root, () => files);
+  const config = path.join(root, 'src', 'jsconfig.json');
+  const stats = context.mock.method(fs, 'statSync');
+  assert.equal(coverage()?.sources.length, 3);
+  assert.equal(stats.mock.calls.filter(({ arguments: [name] }) => name === config).length, 1);
+  fs.writeFileSync(config, '{}');
+  assert.equal(coverage()?.skippedSources.length, 3);
+  fs.unlinkSync(config);
+  assert.equal(coverage()?.sources.length, 3);
+});
+
 test('workspace globs keep manifestless source folders in configless package and root coverage', (context) => {
   const root = monorepo(context, {
     'package.json': { main: 'src/util/index.ts', workspaces: ['src/*', 'packages/*'] },
@@ -249,6 +270,36 @@ test('inferred projects, loose sources and other nested configs share one reposi
   const target = workspaceTarget({ project: root, workspace: [] }, []);
   assert.deepEqual(target?.standaloneFiles, [path.join(root, 'root.ts')]);
   assert.deepEqual(target?.skippedSources, [path.join(root, 'other', 'index.ts')]);
+  const listings = spawn.mock.calls.filter(
+    ({ arguments: [command, args] }) => command === 'git' && Array.isArray(args) && args.includes('ls-files'),
+  );
+  assert.equal(listings.length, 1);
+});
+
+test('package JS fallbacks and a whole-workspace reliability sweep share one Git listing', (context) => {
+  const root = monorepo(context, {
+    'a/first.js': quietSource,
+    'b/second.js': quietSource,
+    'b/.gitignore': 'ignored.js\n',
+    'b/ignored.js': quietSource,
+    'tools/check.ts': quietSource,
+  });
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+  const a = path.join(root, 'a');
+  const b = path.join(root, 'b');
+  const scopes = new Map([a, b].map((scope) => [scope, { configs: [], checksLeftOut: true }]));
+  const expected = [a, b, root].map((directory) => listFiles(directory));
+  const spawn = context.mock.method(childProcess, 'spawnSync');
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const filesIn = sourceSweepFiles(scopes, new Set([root]));
+  assert.deepEqual(
+    [a, b, root].map((directory) => filesIn(directory)),
+    expected,
+  );
   const listings = spawn.mock.calls.filter(
     ({ arguments: [command, args] }) => command === 'git' && Array.isArray(args) && args.includes('ls-files'),
   );

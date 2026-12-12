@@ -5,7 +5,7 @@ description: "A Mongoose query hydrates full Documents only to convert them imme
 checker: performance
 group: "Source checks"
 impact: medium
-fixable: inline
+fixable: manual
 ---
 
 ## What it flags
@@ -14,7 +14,9 @@ A Mongoose `find`, `findOne` or `findById` result is only null-checked and conve
 
 ## How to review or fix
 
-Append `.lean()` to skip hydration. Skipped when a schema customizes `toObject` or `toJSON`. A lean result also skips schema defaults, getters and virtuals, so a stored document that lacks a defaulted field comes back without it; check that callers do not rely on those before applying the change. For that reason the inline fix requires review, and `--yes` does not apply it.
+Loadwise leaves this change to you. It skips findings when it detects custom conversion settings in project source. Imported schemas and plugins can also change the output, including removing fields that callers should never receive.
+
+Before switching to `.lean()`, compare the fields returned to callers with the current `.toObject()` or `.toJSON()` output. Test redactions, defaults, getters and virtuals. Keep the conversion if you cannot preserve those results.
 
 ## Configuration
 

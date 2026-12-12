@@ -51,7 +51,28 @@ test('shell completion emits scripts for supported shells and rejects unknown sh
     assert.equal(output.status, 0, output.stderr);
     assert.equal(output.stderr, '');
     assert.match(output.stdout, registration);
-    assert.match(output.stdout, /--changed-since/);
+    const fixLine = output.stdout
+      .split(/\r?\n/)
+      .find((line) => (index === 0 ? line.includes("'fix') options=") : line.startsWith('{"commands":')));
+    assert.ok(fixLine, 'missing fix completion scope');
+    const options: string[] =
+      index === 0 ? fixLine.split("options='")[1].split("'")[0].split(' ') : JSON.parse(fixLine).scopes.fix.options;
+    for (const flag of [
+      '--apply',
+      '--all',
+      '--yes',
+      '--id',
+      '--interactive',
+      '--dry-run',
+      '--only',
+      '--config',
+      '--workspace',
+      '--staged',
+      '--uncommitted',
+      '--changed-since',
+    ]) {
+      assert.ok(options.includes(flag), `missing ${flag} in ${registrations[index][0]} fix completions`);
+    }
     assert.match(output.stdout, /reliability/);
   }
   assert.deepEqual(fs.readdirSync(directory), []);
@@ -62,8 +83,12 @@ test('shell completion emits scripts for supported shells and rejects unknown sh
 
 test('Bash completion offers commands, scope options, checker names, and project paths', async (context) => {
   const gitForWindows = 'C:/Program Files/Git/bin/bash.exe';
-  const bash = process.platform === 'win32' && fs.existsSync(gitForWindows) ? gitForWindows : 'bash';
-  if (spawnSync(bash, ['--version'], { windowsHide: true }).status !== 0) return context.skip('Bash is unavailable');
+  const configured = process.env.LOADWISE_TEST_BASH;
+  const bash = configured || (process.platform === 'win32' && fs.existsSync(gitForWindows) ? gitForWindows : 'bash');
+  const probeVersion = spawnSync(bash, ['--version'], { windowsHide: true, encoding: 'utf8' });
+  if (!configured && probeVersion.status !== 0) return context.skip('Bash is unavailable');
+  assert.ifError(probeVersion.error);
+  assert.equal(probeVersion.status, 0, `LOADWISE_TEST_BASH failed with status ${probeVersion.status}.`);
 
   const directory = tempDirectory(context, 'loadwise-shell-bash-');
   const completion = await generateOnce('bash', directory);

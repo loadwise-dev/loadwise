@@ -19,7 +19,10 @@ export const unitTestFiles = [
   'dist/test/shared/config-options.test.js',
   'dist/test/shared/fix-selection-unit.test.js',
   'dist/test/shared/github-action-comparison.test.js',
+  'dist/test/shared/reporting/child-output.test.js',
   'dist/test/shared/reporting/impact-levels.test.js',
   'dist/test/shared/reporting/reason-groups.test.js',
+  'dist/test/shared/rule-registry.test.js',
+  'dist/test/shared/scan-contract.test.js',
   'dist/test/shared/system/terminal-safe.test.js',
 ];

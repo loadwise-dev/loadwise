@@ -2,17 +2,20 @@
 import path from 'node:path';
 import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
 import { applyFix } from './apply-fix.js';
+import { combineApprovedExports, isExplicitExportRemoval } from '../unused/module-usage-named-exports.js';
 import type { WrittenByFile } from './apply-fix.js';
-import { applyFixSafely } from '../../shared/fix/fix-safety.js';
-import { projectFileAccess } from '../../shared/fix/project-file-access.js';
+import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
+import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
 import { diffLines } from './fix-text.js';
 import { createWriteTracker, withoutComments } from '../../shared/fix/fix-presentation.js';
 import type { Finding, FindingFix, FixChange } from '../../shared/types.js';
 import type { ChangeCapture, FixRunOptions } from '../types/fix-files.js';
 import { applyBulkFixes } from '../../shared/fix.js';
+import { fixScopeGuard, type FixScopeGuard } from '../../shared/fix/fix-scope.js';
 import { checkerHistory } from '../../shared/fix/fix-history.js';
 import type * as FixHistory from '../../shared/fix/fix-history.js';
 import { printTerminalLine } from '../../shared/system/terminal-safe.js';
+import { errorMessage } from '../../shared/system/error-code.js';
 
 type WriteTracker = ReturnType<typeof createWriteTracker>;
 type CheckerHistory = NonNullable<ReturnType<typeof FixHistory.checkerHistory>>;
@@ -41,6 +44,7 @@ function captureFor(tracker: WriteTracker, root: string, history: CheckerHistory
     written.push(change);
     record?.(change);
   };
+  capture.recover = (finding) => history?.plan(finding, written.length ? written : undefined);
   capture.commit = () => {
     tracker.recordWrites(
       written.map((change) => ({ ...change, file: path.resolve(root, change.file), owner: change })),
@@ -70,11 +74,13 @@ function applyFinding(finding: Finding, findingFix: FindingFix, context: ApplyCo
     for (const change of fix.changes) files.assertCanFix(change.file);
     const { refused } = applyBulkFixes([{ ...finding, fix }], root, {
       includeReview: true,
+      selectedById: true,
     });
     if (refused.length) return { error: refused[0].reason };
     fix.changes.forEach(capture);
     return {};
   } catch (error) {
+    if (error instanceof UnrestoredFixError) capture.recover({ ...finding, fix });
     return { error: error instanceof Error ? error.message : String(error) };
   }
 }
@@ -92,13 +98,84 @@ function printChosenOutcome(id: string, error: string | undefined): void {
   else printTerminalLine(`  ${id}: not applied, ${error}.`);
 }
 
+interface ScopedFixOptions {
+  root: string;
+  guard: FixScopeGuard;
+  reviewReservations: readonly Finding[];
+  format?: boolean;
+  history?: CheckerHistory;
+  requireAll?: boolean;
+}
+
+interface ChosenResults {
+  applied: string[];
+  alreadyApplied: string[];
+  failed: { id: string; reason: string }[];
+}
+
+function failedBatch(approved: Finding[], reason: string) {
+  return { applied: [], failed: approved.map(({ id }) => ({ id: id ?? '', reason })) };
+}
+
+// Validate the complete write set once, before the first edit can make another staged hunk
+// look partially staged. Use the unified writer's final check on the formatted file bytes.
+function applyScoped(
+  approved: Finding[],
+  { root, guard, reviewReservations, format, history, requireAll = false }: ScopedFixOptions,
+) {
+  let batch: ReturnType<typeof applyBulkFixes>;
+  try {
+    batch = applyBulkFixes(approved, root, {
+      guard,
+      reviewReservations,
+      requireAll,
+      format: format !== false,
+      includeReview: true,
+      selectedById: true,
+    });
+  } catch (error) {
+    if (error instanceof UnrestoredFixError) {
+      for (const finding of approved) history?.plan(finding);
+    }
+    return failedBatch(approved, errorMessage(error));
+  }
+  const { applied, refused } = batch;
+  for (const finding of applied) {
+    const capture = history?.begin();
+    if (capture) finding.fix.changes.forEach(capture);
+    history?.accept(finding);
+  }
+  return {
+    applied: applied.map(({ id }) => id ?? ''),
+    failed: refused.map(({ finding, reason }) => ({ id: finding.id ?? '', reason })),
+  };
+}
+
+// A missing or manual ID prevents the entire scoped selection from being written.
+function applyScopedSelection(approved: Finding[], options: ScopedFixOptions, results: ChosenResults, json: boolean) {
+  const batch = results.failed.length
+    ? failedBatch(approved, 'Another selected id is unavailable. Rescan before applying.')
+    : applyScoped(approved, { ...options, requireAll: true });
+  results.applied.push(...batch.applied);
+  results.failed.push(...batch.failed);
+  if (!json) for (const failure of batch.failed) printChosenOutcome(failure.id, failure.reason);
+}
+
+function printChosenResults(results: ChosenResults, total: number, json: boolean): void {
+  if (json) console.log(JSON.stringify(results, null, 2));
+  else {
+    console.log(`\nApplied ${results.applied.length} of ${total} chosen fix(es).`);
+    if (results.applied.length) console.log('Review the changes and run your tests; rerun the check to confirm.');
+  }
+}
+
 // `--fix --only`: applies exactly the named fixes without asking. An id whose change an earlier id
 // in the same run already made counts as done; any other id that cannot be applied is a failure.
 function applyChosenFixes(
   findings: Finding[],
   ids: readonly string[],
   root: string,
-  { json = false, comments, format }: FixRunOptions = {},
+  { json = false, comments, format, scope }: FixRunOptions = {},
 ): number {
   const history = checkerHistory(root, root, 'maint');
   const findingsById = new Map<string, Finding>();
@@ -107,12 +184,17 @@ function applyChosenFixes(
   withoutComments(findings, comments);
   const tracker = createWriteTracker();
   const written: WrittenByFile = new Map();
-  const applied: string[] = [];
-  const alreadyApplied: string[] = [];
-  const failed: { id: string; reason: string }[] = [];
+  const results: ChosenResults = { applied: [], alreadyApplied: [], failed: [] };
+  const { applied, alreadyApplied, failed } = results;
+  const guard = scope && fixScopeGuard(scope);
+  const approved = new Set<Finding>();
   for (const [index, id] of ids.entries()) {
     const finding = findingsById.get(id);
     if (finding?.fix && !json) printFix(finding, finding.fix, index + 1, ids.length);
+    if (guard && finding?.fix) {
+      approved.add(finding);
+      continue;
+    }
     const capture = captureFor(tracker, root, history);
     const error = chosenFixError(finding, { root, files, tracker, capture, written });
     if (finding && !error) {
@@ -123,21 +205,19 @@ function applyChosenFixes(
     else failed.push({ id, reason: error ?? '' });
     if (!json) printChosenOutcome(id, error);
   }
-  if (format !== false && applied.length) tracker.format(root);
+  if (guard)
+    applyScopedSelection([...approved], { root, guard, reviewReservations: findings, format, history }, results, json);
+  else if (format !== false && applied.length) tracker.format(root);
   history?.finish(alreadyApplied, failed);
-  if (json) console.log(JSON.stringify({ applied, alreadyApplied, failed }, null, 2));
-  else {
-    console.log(`
-Applied ${applied.length} of ${ids.length} chosen fix(es).`);
-    if (applied.length) console.log('Review the changes and run your tests; rerun the check to confirm.');
-  }
+  printChosenResults(results, ids.length, json);
   return failed.length ? 2 : 0;
 }
 
-type Confirmation = 'quit' | 'skip' | 'apply' | 'all';
+type Confirmation = 'cancel' | 'quit' | 'skip' | 'apply' | 'all';
 
-async function confirmFix(): Promise<Confirmation> {
-  const choice = await askChoice('  Apply this fix? [y]es / [n]o / [a]ll remaining / [q]uit: ');
+async function confirmFix(needsReview: boolean): Promise<Confirmation> {
+  const choice = await askChoice(needsReview);
+  if (choice === undefined) return 'cancel';
   if (choice === 'q') return 'quit';
   if (choice === 'n') return 'skip';
   if (choice === 'a') return 'all';
@@ -180,6 +260,11 @@ interface UnfixedCounts {
   readonly manual: number;
 }
 
+function unfixedCounts(findings: Finding[], automatic: number, all: boolean): UnfixedCounts {
+  const review = all ? findings.filter((finding) => needsFixReview(finding.fix)).length : 0;
+  return { automatic, review, manual: findings.length - automatic - review };
+}
+
 function printSummary(tally: FixTally, counts: UnfixedCounts): void {
   const { applied, alreadyApplied, failed } = tally;
   const { automatic, review, manual } = counts;
@@ -200,13 +285,13 @@ Applied ${applied} of ${automatic} automatic fix(es)` +
 async function applyFixes(
   findings: Finding[],
   root: string,
-  { all = false, comments, format }: FixRunOptions & { all?: boolean } = {},
+  { all = false, comments, format, scope }: FixRunOptions & { all?: boolean } = {},
 ): Promise<number> {
   if (!all && !process.stdin.isTTY)
     throw new Error('--fix asks before each change; use --fix --yes without a terminal.');
   const history = checkerHistory(root, root, 'maint');
   const fixable = findings.filter(
-    (finding): finding is FixableFinding => Boolean(finding.fix) && (!all || !finding.fix?.requiresReview),
+    (finding): finding is FixableFinding => Boolean(finding.fix) && (!all || !needsFixReview(finding.fix)),
   );
   const files = projectFileAccess([root]);
   withoutComments(findings, comments);
@@ -214,23 +299,41 @@ async function applyFixes(
   const written: WrittenByFile = new Map();
   let applyRest = all;
   const tally: FixTally = { applied: 0, alreadyApplied: [], failed: [] };
-  for (const [index, finding] of fixable.entries()) {
-    printFix(finding, finding.fix, index + 1, fixable.length);
-    if (!applyRest || finding.fix.requiresReview) {
-      const decision = await confirmFix();
-      if (decision === 'quit') break;
-      if (decision === 'skip') continue;
-      if (decision === 'all') applyRest = true;
-    }
+  const guard = scope && fixScopeGuard(scope);
+  const approved: FixableFinding[] = [];
+  function applyApproved(finding: FixableFinding) {
     const capture = captureFor(tracker, root, history);
     const result = applyFinding(finding, finding.fix, { root, files, tracker, capture, written });
     recordOutcome(finding, result, tally, { capture, history });
   }
-  if (format !== false && tally.applied) tracker.format(root);
+  for (const [index, finding] of fixable.entries()) {
+    printFix(finding, finding.fix, index + 1, fixable.length);
+    const needsReview = needsFixReview(finding.fix);
+    if (!applyRest || needsReview) {
+      const decision = await confirmFix(needsReview);
+      if (decision === 'cancel') {
+        approved.length = 0;
+        break;
+      }
+      if (decision === 'quit') break;
+      if (decision === 'skip') continue;
+      if (decision === 'all') applyRest = true;
+    }
+    if (guard || isExplicitExportRemoval(finding)) approved.push(finding);
+    else applyApproved(finding);
+  }
+  combineApprovedExports(approved);
+  if (guard) {
+    const batch = applyScoped(approved, { root, guard, reviewReservations: findings, format, history });
+    tally.applied = batch.applied.length;
+    tally.failed.push(...batch.failed);
+    for (const failure of tally.failed) printChosenOutcome(failure.id, failure.reason);
+  } else {
+    for (const finding of approved) applyApproved(finding);
+    if (format !== false && tally.applied) tracker.format(root);
+  }
   history?.finish(tally.alreadyApplied, tally.failed, findings);
-  const review = all ? findings.filter((finding: Finding) => finding.fix?.requiresReview).length : 0;
-  const manual = findings.length - fixable.length - review;
-  printSummary(tally, { automatic: fixable.length, review, manual });
+  printSummary(tally, unfixedCounts(findings, fixable.length, all));
   return tally.failed.length ? 2 : 0;
 }
 

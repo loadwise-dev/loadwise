@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import type { BindingName, Node } from 'typescript';
 
 function bindingNames(name: BindingName, names = new Set<string>()): Set<string> {

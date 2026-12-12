@@ -28,6 +28,7 @@ import { terminalSafe } from './system/terminal-safe.js';
 import { optionArguments, quoteArgument } from './system/shell-argument.js';
 import { styleSectionHeader, styleTerminalText } from './system/terminal-style.js';
 import { formatCheckText } from './reporting/check-text.js';
+import { explainFinding } from './reporting/confidence.js';
 import { relativePosix } from './system/posix-path.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
@@ -86,8 +87,9 @@ function parseCheckArgs(args: readonly string[]) {
   if (values.staged && values['changed-since'] !== undefined) {
     throw new Error('Choose either --staged or --changed-since.');
   }
-  const defaultReviewJson = values.review && values.format === undefined;
-  const format = resolveFormat({ format: values.format, json: values.json || defaultReviewJson }, true);
+  const defaultJson = (values.review || values.confidence) && values.format === undefined;
+  const format = resolveFormat({ format: values.format, json: values.json || defaultJson }, true);
+  if (values.confidence && format !== 'json') throw new Error('--confidence requires JSON output.');
   if (values.review && format === 'text')
     throw new Error('--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.');
   if (values.watch) {
@@ -189,7 +191,7 @@ function contractArgs(values: CheckValues, format: OutputFormat, settings: Loadw
 // Exit 2 means the checker could not run (invalid input, crash: no report) or ran, printed its
 // report and also skipped files it could not analyze. Only the second has a report with findings,
 // and it must be kept.
-function parsedReport(run: CheckRun): CheckerReport | null {
+function parsedReport(run: CheckRun, confidence = false): CheckerReport | null {
   if (!run || !run.stdout.trim() || ![0, thresholdMetCode, invalidInputCode].includes(run.code)) return null;
   let report: CheckerReport | null;
   try {
@@ -198,14 +200,13 @@ function parsedReport(run: CheckRun): CheckerReport | null {
     if (run.code === invalidInputCode) return null;
     throw error;
   }
-  return run.code === invalidInputCode && !Array.isArray(report?.findings) ? null : report;
+  if (!Array.isArray(report?.findings)) return run.code === invalidInputCode ? null : report;
+  if (confidence) report.findings.forEach(explainFinding);
+  return report;
 }
 
-// A selected checker that ran but left nothing to show: it crashed, ran out of memory or rejected
-// its input.
-function producedNoResult(run: CheckRun, format: OutputFormat): boolean {
-  if (!run || [0, thresholdMetCode].includes(run.code)) return false;
-  return format === 'text' ? !run.stdout.trim() : !parsedReport(run);
+function checkerFailed(run: CheckRun): boolean {
+  return Boolean(run && run.code !== 0 && run.code !== thresholdMetCode);
 }
 
 function printSection(title: string, run: ChildRun, hideBulkFix: boolean): void {
@@ -213,7 +214,7 @@ function printSection(title: string, run: ChildRun, hideBulkFix: boolean): void 
   const noResultNote = `No result: the ${title.toLowerCase()} checker failed (exit code ${run.code}); see the notes below.\n`;
   const text = hideBulkFix ? run.stdout.replaceAll(perCheckerBulkFix, '') : run.stdout;
   const output = styleTerminalText(formatCheckText(terminalSafe(text), undefined, title));
-  process.stdout.write(producedNoResult(run, 'text') ? noResultNote : output || 'Nothing to check.\n');
+  process.stdout.write(checkerFailed(run) && !run.stdout.trim() ? noResultNote : output || 'Nothing to check.\n');
   process.stderr.write(terminalSafe(run.stderr));
 }
 
@@ -264,10 +265,10 @@ function previewCommand({ directory, selected, values, baselineOptions }: CheckO
 function noteMissingResults(
   selected: readonly PillarDefinition[],
   runs: readonly CheckRun[],
-  format: OutputFormat,
+  reports: readonly (CheckerReport | null)[],
 ): void {
   selected.forEach((pillar: PillarDefinition, index: number) => {
-    if (producedNoResult(runs[index], format)) {
+    if (checkerFailed(runs[index]) && !reports[index]) {
       process.stderr.write(`${pillar.title} checker produced no result (exit code ${runs[index]?.code}).\n`);
     }
   });
@@ -464,10 +465,28 @@ function printCheckTextReport(options: CheckOptions, runs: readonly CheckRun[], 
   }
 }
 
+// A checker without project inputs can be unavailable even at exit code 0.
+// Only an explicitly inapplicable checker may omit its report.
+function checkCoverage(
+  runs: readonly CheckRun[],
+  exitCode: number,
+  format: OutputFormat,
+  reports: readonly (CheckerReport | null)[],
+): 'complete' | 'incomplete' {
+  if (exitCode === invalidInputCode) return 'incomplete';
+  for (const [index, run] of runs.entries()) {
+    if (run?.notApplicable) continue;
+    const result = format === 'text' ? run?.stdout.trim() : reports[index];
+    if (!result) return 'incomplete';
+  }
+  return 'complete';
+}
+
 async function runCheck(
   args: readonly string[],
   usage?: string,
   formatReports: typeof renderReports = renderReports,
+  onCoverage?: (coverage: 'complete' | 'incomplete') => void,
 ): Promise<number> {
   const options = parseCheckArgs(args);
   const { values, format, directory, selected } = options;
@@ -508,7 +527,8 @@ async function runCheck(
   const checkStartedAt = Date.now();
   const runs = await scanCheck(options);
   const exitCode = combinedExitCode(runs);
-  const parsedReports = format === 'text' ? [] : runs.map((run) => parsedReport(run));
+  const parsedReports = format === 'text' ? [] : runs.map((run) => parsedReport(run, values.confidence));
+  onCoverage?.(checkCoverage(runs, exitCode, format, parsedReports));
   const reports: Record<string, ChildRun | CheckerReport | null> = {};
   const coverage: Record<string, ReportCoverage> = {};
   selected.forEach(({ jsonKey }, index) => {
@@ -530,7 +550,7 @@ async function runCheck(
     printCheckTextReport(options, runs, exitCode);
   } else {
     for (const run of runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
-    noteMissingResults(selected, runs, format);
+    noteMissingResults(selected, runs, parsedReports);
     if (format === 'json') {
       console.log(JSON.stringify(report, null, 2));
     } else {

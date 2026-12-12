@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { parseReport } from '../types/cli-report.js';
 import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
+import { isExpectedCliError } from '../../lib/shared/system/sentry.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -45,6 +46,17 @@ function fixture(context: TestContext) {
   return (args: string[], nodeOptions: string[] = [], command = 'perf') =>
     spawnSync(process.execPath, [...nodeOptions, bin, command, ...args], { cwd: directory, encoding: 'utf8' });
 }
+
+test('native startup explains the Windows pipe timeout and preserves other failures', () => {
+  const error = nativeRuntime.nativeStartupError(new Error('SyncRpcChannel: timed out connecting to named pipe'));
+  assert.ok(error instanceof Error);
+  assert.equal(isExpectedCliError(error), true);
+  assert.match(error.message, /named pipe.*--engine js/);
+
+  const unrelated = new Error('SyncRpcChannel: timed out reading from named pipe');
+  assert.equal(nativeRuntime.nativeStartupError(unrelated), unrelated);
+  assert.equal(isExpectedCliError(unrelated), false);
+});
 
 test('auto checks configs with legacy options without loading the native engine', (context) => {
   const run = fixture(context);
