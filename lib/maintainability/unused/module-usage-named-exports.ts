@@ -98,13 +98,17 @@ export function recordLocalNamedExportFixes(
   }
 }
 
+export function isExplicitExportRemoval({ ruleId, fix }: FixableFinding): boolean {
+  return ruleId === 'unused-export' && Boolean(fix.requiresExplicitSelection);
+}
+
 // Interactive approvals arrive after the scan, sometimes across a process boundary. Match
 // each approved edit to a single list entry before combining any removals.
 export function combineApprovedExports(approved: readonly FixableFinding[]): void {
   const groups = new Map<string, FixChange[]>();
-  for (const { ruleId, fix } of approved) {
-    if (ruleId !== 'unused-export' || !fix.requiresExplicitSelection || fix.changes.length !== 1) continue;
-    const [change] = fix.changes;
+  for (const finding of approved) {
+    if (!isExplicitExportRemoval(finding) || finding.fix.changes.length !== 1) continue;
+    const [change] = finding.fix.changes;
     const key = JSON.stringify([change.file, change.line, change.before]);
     const group = groups.get(key) ?? [];
     group.push(change);

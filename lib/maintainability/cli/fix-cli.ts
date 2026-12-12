@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
 import { applyFix } from './apply-fix.js';
-import { combineApprovedExports } from '../unused/module-usage-named-exports.js';
+import { combineApprovedExports, isExplicitExportRemoval } from '../unused/module-usage-named-exports.js';
 import type { WrittenByFile } from './apply-fix.js';
 import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
 import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
@@ -314,7 +314,7 @@ async function applyFixes(
       if (decision === 'skip') continue;
       if (decision === 'all') applyRest = true;
     }
-    if (guard || (finding.ruleId === 'unused-export' && finding.fix.requiresExplicitSelection)) approved.push(finding);
+    if (guard || isExplicitExportRemoval(finding)) approved.push(finding);
     else applyApproved(finding);
   }
   combineApprovedExports(approved);
