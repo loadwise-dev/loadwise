@@ -309,7 +309,7 @@ test('empty corpus input preserves scores and cannot pass an explicit precision 
   assert.equal(writes.mock.callCount(), 0);
 });
 
-test('score refresh honours requested precision with a partial set of scanned units', async (context) => {
+test('partial refresh cannot promote even a perfect subset', async (context) => {
   const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-test-'));
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   const repo = 'cal.com';
@@ -326,11 +326,8 @@ test('score refresh honours requested precision with a partial set of scanned un
   assert.equal(await main(args), 1);
   assert.equal(writes.mock.callCount(), 0);
   writeReport(reportPath, JSON.stringify({ maintainability: { findings: [truePositive] } }));
-  assert.equal(await main(args), 0);
-  assert.equal(writes.mock.callCount(), 1);
-  const snapshot = JSON.parse(String(writes.mock.calls[0].arguments[1]));
-  assert.deepEqual(snapshot.scanned, [repo + '.maint']);
-  assert.equal(snapshot.rules['maint/' + truePositive.ruleId].precision, 1);
+  assert.equal(await main(args), 1);
+  assert.equal(writes.mock.callCount(), 0);
 });
 
 test('scorecard displays active denominators and exact one-sided lower confidence bounds', () => {
@@ -578,12 +575,8 @@ test('saved parse skips exclude only the affected files from scores and baseline
 
   assert.equal(await main([...args, '--write-scores']), 1);
   assert.equal(writes.mock.callCount(), 0);
-  assert.equal(await main([...args, '--write-scores', '--allow-partial']), 0);
-  const snapshot = JSON.parse(String(writes.mock.calls.at(-1)?.arguments[1]));
-  assert.deepEqual(snapshot.partial, result.partial);
-  assert.equal(snapshot.labels[`${repo} maint/${measured.ruleId} ${measured.file}:${measured.line}`], true);
-  assert.equal(snapshot.labels[`${repo} maint/${skipped.ruleId} ${skipped.file}:${skipped.line}`], undefined);
-  assert.equal(snapshot.labels[`${repo} maint/${crossFile.ruleId} ${crossFile.file}:${crossFile.line}`], undefined);
+  assert.equal(await main([...args, '--write-scores', '--allow-partial']), 1);
+  assert.equal(writes.mock.callCount(), 0);
 });
 
 test('a known parse skip does not make an interrupted scan scoreable', () => {
@@ -752,7 +745,7 @@ test('main reports no timings for saved reports', async (context) => {
   assert.deepEqual(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).timings, []);
 });
 
-test('--write-scores rejects partial scans unless --allow-partial is passed and findStaleLabelKeys flags drift', async (context) => {
+test('--write-scores rejects missing units and findStaleLabelKeys flags drift', async (context) => {
   const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-partial-'));
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   const repo = 'cal.com';
@@ -943,6 +936,9 @@ test('a fresh corpus validation exits nonzero when an attempted checker fails', 
   const checkout = path.join(corpus, repo);
   fs.mkdirSync(checkout);
   execFileSync('git', ['init', '--quiet'], { cwd: checkout });
+  const tracked = path.join(checkout, 'tracked.ts');
+  fs.writeFileSync(tracked, 'export const value = 1;');
+  execFileSync('git', ['add', '--', 'tracked.ts'], { cwd: checkout });
   execFileSync(
     'git',
     [
@@ -974,6 +970,19 @@ test('a fresh corpus validation exits nonzero when an attempted checker fails', 
   assert.equal(await main(options), 1);
   assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /exited with code 3/);
   assert.equal(await main([...options, '--allow-partial']), 0);
+  assert.equal(await main([...options, '--strict']), 1);
+  assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /exited with code 3/);
+  const untracked = path.join(checkout, 'extra.ts');
+  fs.writeFileSync(untracked, 'export const extra = true;');
+  assert.equal(await main([...options, '--strict']), 1);
+  assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /untracked files/);
+  fs.unlinkSync(untracked);
+  fs.writeFileSync(tracked, 'export const value = 2;');
+  assert.equal(await main([...options, '--strict']), 1);
+  assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /modified/);
+  const candidate = path.join(corpus, 'candidate');
+  await main([...options, '--save-reports', candidate]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(candidate, 'corpus-run.json'), 'utf8')).pins, {});
 });
 
 test('--rules selects only the repositories and checkers that hold labels for the rules', () => {
@@ -1101,7 +1110,7 @@ test('only completed checker runs can update or compare timing measurements', ()
   assert.deepEqual(completedTimings(timings, covered, ['perf', 'rel', 'maint']), [perf]);
 });
 
-test('--write-scores can recover from an invalid older score snapshot', async (context) => {
+test('--write-scores preserves an unreadable baseline for investigation', async (context) => {
   const reports = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-score-recovery-'));
   context.after(() => fs.rmSync(reports, { recursive: true, force: true }));
   fs.writeFileSync(path.join(reports, 'cal.com.perf.json'), JSON.stringify({ performance: { findings: [] } }));
@@ -1113,8 +1122,7 @@ test('--write-scores can recover from an invalid older score snapshot', async (c
   const writes = context.mock.method(fs, 'writeFileSync', () => {});
   const errors = context.mock.method(console, 'error', () => {});
   context.mock.method(console, 'log', () => {});
-  assert.equal(await main(['--from', reports, '--repos', 'cal.com', '--write-scores', '--allow-partial']), 0);
-  assert.equal(writes.mock.callCount(), 1);
-  assert.equal(writes.mock.calls[0].arguments[0], scoresPath);
+  assert.equal(await main(['--from', reports, '--repos', 'cal.com', '--write-scores', '--allow-partial']), 1);
+  assert.equal(writes.mock.callCount(), 0);
   assert.match(errors.mock.calls.at(-1)?.arguments[0], /existing score snapshot is invalid JSON/);
 });

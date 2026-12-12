@@ -1,0 +1,217 @@
+// Turn pinned checkouts or saved reports into the same set of scoreable checker results.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { packageRoot } from '../lib/shared/package-root.js';
+import type { ScoreOptions } from './score-corpus-args.js';
+import { readEvidence, saveEvidence } from './score-corpus-evidence.js';
+import type { Provenance, Producer } from './score-corpus-evidence.js';
+import { resolveUnitFile } from './score-corpus-metrics.js';
+import type { ScanUnit } from './score-corpus-metrics.js';
+import {
+  partitionRepos,
+  readFromDirectory,
+  runLoadwiseCombinedAsync,
+  runLoadwisePillarAsync,
+  runTiered,
+  STANDALONE_RELIABILITY_RULE,
+} from './score-corpus-runner.js';
+import type { CorpusRepo, UnitOutput } from './score-corpus-runner.js';
+import type { UnitTiming } from './score-corpus-timings.js';
+
+const GIT_TIMEOUT_MS = 30 * 1000;
+
+export function gitHead(repoDir: string): string | null {
+  const result = spawnSync('git', ['-C', repoDir, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+function cleanCheckout(repoDir: string): boolean {
+  const result = spawnSync(
+    'git',
+    [
+      '--no-optional-locks',
+      '-C',
+      repoDir,
+      'status',
+      '--porcelain=v1',
+      '--untracked-files=normal',
+      '--ignore-submodules=none',
+    ],
+    { encoding: 'utf8', timeout: GIT_TIMEOUT_MS },
+  );
+  return result.status === 0 && !result.error && result.stdout === '';
+}
+
+interface CollectionRequest {
+  options: ScoreOptions;
+  repos: readonly CorpusRepo[];
+  source: Producer;
+  pillars: readonly string[];
+  heavyConcurrency?: number;
+}
+
+export async function collectUnits({ options, repos, source, pillars, heavyConcurrency }: CollectionRequest): Promise<{
+  units: ScanUnit[];
+  skipped: string[];
+  timings: UnitTiming[];
+  schedule: string;
+  allReposScheduled: boolean;
+  failedChecks: boolean;
+  evidence?: Provenance;
+  engines: Record<string, string>;
+}> {
+  const requestedLoadwiseDir = path.resolve(options.loadwise ?? packageRoot);
+  const loadwiseDir = fs.existsSync(requestedLoadwiseDir)
+    ? fs.realpathSync(requestedLoadwiseDir)
+    : requestedLoadwiseDir;
+  const corpusDir = path.resolve(options.corpus ?? path.join(loadwiseDir, '..', 'loadwise-corpus'));
+  const concurrency = Math.max(1, Number(options.concurrency) || Math.min(4, os.cpus().length || 2));
+  const recorded = options.from ? readEvidence(path.resolve(options.from)) : undefined;
+  const schedule = recorded?.schedule ?? `concurrency ${concurrency}, heavy ${heavyConcurrency ?? 'after the others'}`;
+  const saveReportsDir = options['save-reports'] ? path.resolve(options['save-reports']) : undefined;
+  const units: ScanUnit[] = [];
+  const skipped: string[] = [];
+  const eligible: CorpusRepo[] = [];
+  const pins: Record<string, string> = {};
+  const engines: Record<string, string> = {};
+  const repositoryPaths = new Map<string, string>();
+  const repoPath = (name: string) => repositoryPaths.get(name) ?? path.join(corpusDir, name);
+  for (const repo of repos) {
+    const repoDir = path.join(corpusDir, repo.name);
+    const head = options.from ? recorded?.pins[repo.name] : gitHead(repoDir);
+    if ((!options.from || recorded) && head !== repo.commit) {
+      skipped.push(`${repo.name}: HEAD ${head ?? 'unavailable'} differs from pin ${repo.commit}`);
+      continue;
+    }
+    // A replay can only verify what was captured before the original scan.
+    if (!options.from && (options.strict || saveReportsDir) && !cleanCheckout(repoDir)) {
+      skipped.push(`${repo.name}: modified or untracked files, or Git could not verify a clean checkout`);
+      continue;
+    }
+    if (head) pins[repo.name] = head;
+    if (!options.from) repositoryPaths.set(repo.name, fs.realpathSync(repoDir));
+    eligible.push(repo);
+  }
+  const outputs: UnitOutput[] = [];
+  const timings: UnitTiming[] = [];
+
+  if (options.from) {
+    const fromDir = path.resolve(options.from);
+    for (const { name } of eligible) {
+      for (const pillar of pillars) {
+        outputs.push({
+          name,
+          pillar,
+          scan: readFromDirectory(
+            fromDir,
+            name,
+            pillar,
+            recorded ? recorded.reports[name + '.' + pillar] || null : undefined,
+          ),
+        });
+      }
+    }
+  } else if (options['per-pillar']) {
+    const { light, heavy } = partitionRepos(eligible);
+    const runPillar = (name: string, pillar: string) =>
+      runLoadwisePillarAsync({
+        loadwiseDir,
+        repoDir: repoPath(name),
+        repoName: name,
+        pillar,
+        saveReportsDir,
+      });
+    const lightTasks = light.flatMap(({ name }) =>
+      pillars.map((pillar) => async () => [await runPillar(name, pillar)]),
+    );
+    const heavyTasks = heavy.map(({ name }) => async () => {
+      const scans = [];
+      for (const pillar of pillars) scans.push(await runPillar(name, pillar));
+      return scans;
+    });
+    const settled = await runTiered(lightTasks, heavyTasks, concurrency, heavyConcurrency);
+    for (const { output, timing } of settled.flat()) {
+      outputs.push(output);
+      timings.push(timing);
+    }
+  } else {
+    const { light, heavy } = partitionRepos(eligible);
+    const makeCombinedTasks = (list: readonly CorpusRepo[]) =>
+      list.map(
+        ({ name }) =>
+          () =>
+            runLoadwiseCombinedAsync({
+              loadwiseDir,
+              repoDir: repoPath(name),
+              repoName: name,
+              saveReportsDir,
+              pillars,
+            }),
+      );
+    const settled = await runTiered(makeCombinedTasks(light), makeCombinedTasks(heavy), concurrency, heavyConcurrency);
+    for (const { outputs: repoOutputs, timing } of settled) {
+      outputs.push(...repoOutputs);
+      timings.push(timing);
+    }
+  }
+
+  for (const { name, pillar, scan } of outputs) {
+    if (!scan || scan.incompleteReason) {
+      skipped.push(`${name}.${pillar}: ${scan?.incompleteReason ?? 'no scan output'}`);
+      continue;
+    }
+    const unit: ScanUnit = { repo: name, pillar, findings: scan.findings };
+    if (scan.engine || pillar === 'maint') engines[name + '.' + pillar] = scan.engine ?? 'maint';
+    const paths = {
+      repo: name,
+      pillar,
+      workingDir: scan.savedPaths?.workingDir ?? loadwiseDir,
+      repoDir: scan.savedPaths?.repoDir ?? repoPath(name),
+      legacyReplay: Boolean(options.from && !scan.savedPaths),
+    };
+    const resolveFile = (file: string) => resolveUnitFile(file, paths);
+    if (!scan.unparsedFiles) {
+      units.push(options.from && !scan.savedPaths ? unit : { ...unit, resolveFile });
+      continue;
+    }
+    const unparsed = scan.unparsedFiles.map(resolveFile);
+    if (!unparsed.every((file) => file !== undefined)) {
+      skipped.push(`${name}.${pillar}: incomplete scan (cannot identify every skipped file in the repository)`);
+      continue;
+    }
+    const unparsedFiles = new Set(unparsed);
+    if (
+      scan.standaloneOnly &&
+      !scan.findings.some(({ file, ruleId }) => {
+        const resolved = resolveFile(file);
+        return ruleId === STANDALONE_RELIABILITY_RULE && resolved && !unparsedFiles.has(resolved);
+      })
+    ) {
+      skipped.push(`${name}.${pillar}: incomplete scan (cannot verify a completed standalone finding)`);
+      continue;
+    }
+    units.push({ ...unit, resolveFile, unparsedFiles, standaloneOnly: scan.standaloneOnly });
+  }
+  const evidence = options.from ? recorded : { ...source, pins, engines, timings, schedule, reports: {} };
+  if (evidence && saveReportsDir)
+    saveEvidence(
+      saveReportsDir,
+      evidence,
+      units.map(({ repo, pillar }) => repo + '.' + pillar),
+    );
+  return {
+    units,
+    skipped,
+    evidence,
+    engines,
+    timings:
+      recorded?.timings.filter(
+        (time) => pins[time.repo] && (time.pillar === 'combined' || pillars.includes(time.pillar)),
+      ) ?? timings,
+    schedule,
+    allReposScheduled: eligible.length === repos.length,
+    failedChecks: units.length < outputs.length,
+  };
+}

@@ -10,8 +10,9 @@ const FLAG_NAMES_WITH_VALUE = new Set([
   'heavy-concurrency',
   'min-precision',
   'save-reports',
+  'sample',
 ]);
-const FLAG_NAMES_BOOLEAN = new Set(['scorecard', 'json', 'write-scores', 'allow-partial', 'per-pillar']);
+const FLAG_NAMES_BOOLEAN = new Set(['scorecard', 'json', 'write-scores', 'allow-partial', 'per-pillar', 'strict']);
 
 /**
  * The command-line flags: a flag without a value is `true`, a flag that takes one holds its text.
@@ -27,6 +28,8 @@ export interface ScoreOptions {
   'heavy-concurrency'?: string;
   'min-precision'?: string;
   'save-reports'?: string;
+  sample?: string;
+  strict?: boolean;
   scorecard?: boolean;
   json?: boolean;
   'write-scores'?: boolean;
@@ -55,5 +58,17 @@ export function parseArgs(argv: readonly string[]): ScoreOptions {
       throw new Error(`Unknown option: --${name}`);
     }
   }
+  if (
+    options.sample !== undefined &&
+    (!options.json || !Number.isSafeInteger(Number(options.sample)) || Number(options.sample) < 1)
+  )
+    throw new Error('--sample requires a positive integer and --json.');
+  if (options.from && options['save-reports']) throw new Error('Choose --from or --save-reports.');
+  if (options['write-scores'] && !options.from)
+    throw new Error(
+      'Save a candidate with --save-reports first, then review and promote with --from <directory> --write-scores.',
+    );
+  if (options.scorecard && (options.strict || options['write-scores']))
+    throw new Error('--scorecard is a separate rendering step.');
   return options;
 }

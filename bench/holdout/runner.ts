@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { packagePath } from '../../lib/shared/package-root.js';
 import type { Finding } from '../../lib/shared/types.js';
 
-type Checker = 'perf' | 'rel';
+type Checker = 'perf' | 'rel' | 'sec' | 'a11y' | 'maint';
 type Engine = 'js' | 'native';
 
 interface ReviewCheck {
@@ -32,7 +32,7 @@ interface Entry {
 }
 
 interface CheckerReport {
-  engine: Engine;
+  engine?: Engine;
   scannedFiles: number;
   findings: Finding[];
   skippedFiles?: { file: string; reason: string }[];
@@ -142,7 +142,8 @@ async function loadEvidence(entry: Entry, useNetwork: boolean, cacheDirectory: s
 }
 
 function scan(files: string[], scanDirectory: string, checker: Checker = 'perf', engine: Engine = 'js'): ScanResult {
-  const result = spawnSync(process.execPath, [cliPath, checker, ...files, '--engine', engine, '--json'], {
+  const targets = checker === 'maint' ? ['.'] : [...files, '--engine', engine];
+  const result = spawnSync(process.execPath, [cliPath, checker, ...targets, '--json'], {
     cwd: scanDirectory,
     env: { ...process.env, LOADWISE_CRASH_REPORTS: '0', LOADWISE_SENTRY_DSN: '', LOADWISE_NO_CACHE: '1' },
     encoding: 'utf8',
@@ -162,7 +163,7 @@ function scan(files: string[], scanDirectory: string, checker: Checker = 'perf',
       stderr: `Scanner could not produce JSON. Build Loadwise before running the holdout. ${result.stderr.trim()}`,
     };
   }
-  if (data?.engine !== engine || !Array.isArray(data.findings)) {
+  if (!data || (checker !== 'maint' && data.engine !== engine) || !Array.isArray(data.findings)) {
     return { status: 2, stderr: result.stderr.trim() || `Expected a ${checker}/${engine} report` };
   }
   return { data, status: result.status, stderr: result.stderr };
@@ -227,7 +228,9 @@ function groupChecks(entries: Entry[]) {
       const checker = check.checker ?? 'perf';
       const engines = check.engines ?? ['js' as const];
       if (
-        !['perf', 'rel'].includes(checker) ||
+        !['perf', 'rel', 'sec', 'a11y', 'maint'].includes(checker) ||
+        (checker === 'maint' && engines.includes('native')) ||
+        !['holdout', 'regression', 'tuning'].includes(check.purpose ?? 'holdout') ||
         !engines.length ||
         engines.some((engine) => !['js', 'native'].includes(engine))
       ) {
@@ -274,7 +277,13 @@ async function collectChecks(manifest: Entry[], useNetwork: boolean, cacheDirect
   for (const group of groupChecks(sourceEntries)) {
     const { checker, engine, checks } = group;
     const expectedFiles = new Set(checks.map(({ entry }) => entry.file));
-    const { data, status, stderr } = scan([...expectedFiles], scanDirectory, checker, engine);
+    // Maintainability scans a directory. Do not mix its inventory with files for other checkers.
+    let directory = scanDirectory;
+    if (checker === 'maint') {
+      directory = await mkdtemp(join(scanDirectory, 'maint-'));
+      for (const file of expectedFiles) await copyFile(join(scanDirectory, file), join(directory, file));
+    }
+    const { data, status, stderr } = scan([...expectedFiles], directory, checker, engine);
     if (status === 2 || data?.scannedFiles !== expectedFiles.size || data?.skippedFiles?.length) {
       coverage.push({
         checker,
@@ -290,7 +299,13 @@ async function collectChecks(manifest: Entry[], useNetwork: boolean, cacheDirect
     for (const { entry, check } of checks) diagnostics.push(resultFor(entry, check, group, data.findings));
   }
 
-  return { repositories: new Set(manifest.map((entry) => entry.repository)).size, diagnostics, coverage };
+  const independent = diagnostics.filter(({ purpose }) => purpose === 'holdout');
+  return {
+    repositories: new Set(manifest.map((entry) => entry.repository)).size,
+    diagnostics,
+    coverage,
+    holdout: { checks: independent.length, passed: independent.filter(({ verdict }) => verdict === 'pass').length },
+  };
 }
 
 async function main(args: string[]) {

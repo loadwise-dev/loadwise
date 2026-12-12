@@ -1,0 +1,55 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { isRecord } from '../lib/shared/system/is-record.js';
+import { parseJsonFile } from '../lib/shared/system/read-json.js';
+import { runPool } from './score-corpus-runner.js';
+
+interface Pin {
+  name: string;
+  url: string;
+  commit: string;
+}
+
+const exec = promisify(execFile);
+const git = async (cwd: string, args: string[]) => (await exec('git', args, { cwd, windowsHide: true })).stdout.trim();
+
+function validPin(value: unknown): value is Pin {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.name) &&
+    typeof value.url === 'string' &&
+    /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.git$/.test(value.url) &&
+    typeof value.commit === 'string' &&
+    /^[0-9a-f]{40}$/.test(value.commit)
+  );
+}
+
+// Network waits can overlap without running multiple large compiler processes together.
+// Each task owns a new directory. Never reuse a checkout left by an earlier run.
+export async function prepareCorpus(root: string, manifest: unknown, run = git): Promise<void> {
+  const repos: unknown = isRecord(manifest) ? manifest.repos : undefined;
+  if (!Array.isArray(repos) || !repos.length || !repos.every(validPin)) throw new Error('Invalid corpus manifest.');
+  if (new Set(repos.map(({ name }) => name)).size !== repos.length) throw new Error('Duplicate corpus directory.');
+  fs.mkdirSync(root);
+  await runPool(
+    repos.map(({ name, url, commit }) => async () => {
+      const directory = path.join(root, name);
+      fs.mkdirSync(directory);
+      await run(directory, ['init', '--quiet']);
+      await run(directory, ['fetch', '--quiet', '--no-tags', '--depth=1', url, commit]);
+      await run(directory, ['checkout', '--quiet', '--detach', commit]);
+      if ((await run(directory, ['rev-parse', 'HEAD'])) !== commit)
+        throw new Error('Checkout does not match pin for ' + name);
+    }),
+    3,
+  );
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+  const root = process.argv[2];
+  if (!root) throw new Error('Expected a new corpus directory.');
+  await prepareCorpus(root, parseJsonFile('bench/corpus/manifest.json'));
+}
