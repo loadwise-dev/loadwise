@@ -66,13 +66,13 @@ export function fixScopeGuard(scope: FixScope): FixScopeGuard | undefined {
     return changed;
   }
   const ranges = currentRanges();
-  function inWorkspace(file: string) {
-    return !roots || roots.some((root) => isPathInsideOrEqual(root, file));
+  function inWorkspace(file: string, selectedRoots: string[] | undefined) {
+    return !selectedRoots || selectedRoots.some((root) => isPathInsideOrEqual(root, file));
   }
   return {
     allowsChange(change) {
       const file = realTarget(path.resolve(directory, change.file));
-      if (!inWorkspace(file)) return false;
+      if (!inWorkspace(file, roots)) return false;
       if (!ranges) return true;
       const [first, last] = hunkRange(change);
       return (
@@ -81,8 +81,9 @@ export function fixScopeGuard(scope: FixScope): FixScopeGuard | undefined {
     },
     validateUpdates(updates) {
       // A link can be retargeted after classification, so recheck the final write set.
+      const currentRoots = scopedWorkspaceRoots(scope);
       for (const { file } of updates) {
-        if (!inWorkspace(realTarget(file)))
+        if (!inWorkspace(realTarget(file), currentRoots))
           throw new CliUsageError(`${file} is outside the selected workspace. No fixes applied. Rescan the workspace.`);
       }
       if (!updates.length || !ranges) return;

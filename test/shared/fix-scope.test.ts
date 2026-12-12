@@ -137,6 +137,41 @@ function stagedPair(context: TestContext) {
   return { root, files, findings, options, log, ids };
 }
 
+test('scoped maint reserves unapproved explicit edits without blocking unrelated automatic changes', async (context) => {
+  const { root, files, findings, options, log, ids } = stagedPair(context);
+  const sensitive = {
+    ...findings[0],
+    id: 'sensitive',
+    fix: { ...findings[0].fix, requiresExplicitSelection: true },
+  };
+  const scanned = [...findings, sensitive];
+  assert.equal(applyChosenFixes(scanned, ids, root, options), 2);
+  assert.match(log.mock.calls[0].arguments[0], /individual approval/);
+  for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'before\n');
+  assert.equal(await applyFixes(scanned, root, { ...options, all: true }), 2);
+  assert.equal(fs.readFileSync(files[0], 'utf8'), 'before\n');
+  assert.equal(fs.readFileSync(files[1], 'utf8'), 'after\n');
+  assert.equal(applyChosenFixes(scanned, [sensitive.id], root, options), 0);
+  assert.equal(fs.readFileSync(files[0], 'utf8'), 'after\n');
+});
+
+test('scoped maint checks the current index after staging replacements', (context) => {
+  const { root, files, findings, options, log, ids } = stagedPair(context);
+  const chmod = fs.fchmodSync;
+  let unstaged = false;
+  context.mock.method(fs, 'fchmodSync', (...args: Parameters<typeof chmod>) => {
+    chmod(...args);
+    if (unstaged) return;
+    unstaged = true;
+    git(root, 'restore', '--staged', 'a.txt');
+  });
+  assert.equal(applyChosenFixes(findings, ids, root, options), 2);
+  assert.equal(unstaged, true);
+  assert.match(log.mock.calls[0].arguments[0], /outside the verified changed lines/);
+  for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'before\n');
+  assert.equal(git(root, 'show', ':a.txt'), 'old\n');
+});
+
 test('direct maint cancels queued approvals on Ctrl+C but keeps them on q', async (context) => {
   const { root, files, findings, options } = stagedPair(context);
   const prior = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');

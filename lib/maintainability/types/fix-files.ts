@@ -1,4 +1,4 @@
-import type { FixChange } from '../../shared/types.js';
+import type { Finding, FixChange } from '../../shared/types.js';
 import type { FixScope } from '../../shared/fix/fix-scope.js';
 
 /** How a fix reads and writes the project files it changes. */
@@ -13,6 +13,7 @@ export type CaptureChange = (change: FixChange) => void;
 /** A capture that also records the changes it saw once the write is confirmed. */
 export interface ChangeCapture extends CaptureChange {
   commit(): void;
+  recover(finding: Finding): void;
 }
 
 /** What `--fix` takes from the command line besides the findings. */

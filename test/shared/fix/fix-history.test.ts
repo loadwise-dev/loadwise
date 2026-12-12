@@ -280,6 +280,25 @@ test('scoped maint records intended hunks only when a failed batch cannot be res
   assert.match(String(run.failed?.[0].reason), /could not be restored/);
 });
 
+test('standalone checkers combine same-file hunks before committing a multi-file fix', async (context) => {
+  context.mock.method(console, 'log', () => {});
+  for (const checker of ['maint', 'perf']) {
+    const { root, files, finding } = twoFileProjectFixture(context);
+    fs.writeFileSync(files[0], 'original\nsecond\n');
+    const changes = finding.fix.changes.map((change) => ({ ...change, file: path.resolve(root, change.file) }));
+    changes.push({ file: files[0], line: 2, before: 'second', after: 'also updated' });
+    const selected = { ...finding, checker, fix: { changes } };
+    const options = { json: true, project: root, format: false };
+    const status =
+      checker === 'maint'
+        ? maintainability.applyChosenFixes([selected], ['test'], root, options)
+        : await performance.applyChosenFixes([selected], ['test'], options);
+    assert.equal(status, 0);
+    assert.equal(fs.readFileSync(files[0], 'utf8'), 'updated\nalso updated\n');
+    assert.equal(fs.readFileSync(files[1], 'utf8'), 'updated\n');
+  }
+});
+
 test('standalone multi-file edits roll back only the failed ID and report failed restoration', async (context) => {
   context.mock.method(console, 'log', () => {});
   for (const checker of ['maint', 'perf']) {
@@ -335,7 +354,12 @@ test('standalone multi-file edits roll back only the failed ID and report failed
       const reason = String(run.failed?.[0]?.reason);
       assert.match(reason, /injected write failure/);
       assert.equal(reason.includes('could not be restored'), concurrentEdit);
-      if (concurrentEdit) assert.ok(reason.includes(files[0]));
+      if (concurrentEdit) {
+        assert.ok(reason.includes(files[0]));
+        assert.equal(run.planned?.length, 1);
+        assert.equal(run.planned?.[0].id, second.id);
+        assert.deepEqual(run.planned?.[0].fix, second.fix);
+      } else assert.equal(run.planned, undefined);
     }
   }
 });

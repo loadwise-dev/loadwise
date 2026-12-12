@@ -43,6 +43,7 @@ function captureFor(tracker: WriteTracker, root: string, history: CheckerHistory
     written.push(change);
     record?.(change);
   };
+  capture.recover = (finding) => history?.plan(finding, written.length ? written : undefined);
   capture.commit = () => {
     tracker.recordWrites(
       written.map((change) => ({ ...change, file: path.resolve(root, change.file), owner: change })),
@@ -78,6 +79,7 @@ function applyFinding(finding: Finding, findingFix: FindingFix, context: ApplyCo
     fix.changes.forEach(capture);
     return {};
   } catch (error) {
+    if (error instanceof UnrestoredFixError) capture.recover({ ...finding, fix });
     return { error: error instanceof Error ? error.message : String(error) };
   }
 }
@@ -98,6 +100,7 @@ function printChosenOutcome(id: string, error: string | undefined): void {
 interface ScopedFixOptions {
   root: string;
   guard: FixScopeGuard;
+  reviewReservations: readonly Finding[];
   format?: boolean;
   history?: CheckerHistory;
   requireAll?: boolean;
@@ -115,18 +118,24 @@ function failedBatch(approved: Finding[], reason: string) {
 
 // Validate the complete write set once, before the first edit can make another staged hunk
 // look partially staged. Use the unified writer's final check on the formatted file bytes.
-function applyScoped(approved: Finding[], { root, guard, format, history, requireAll = false }: ScopedFixOptions) {
+function applyScoped(
+  approved: Finding[],
+  { root, guard, reviewReservations, format, history, requireAll = false }: ScopedFixOptions,
+) {
   let batch: ReturnType<typeof applyBulkFixes>;
   try {
     batch = applyBulkFixes(approved, root, {
       guard,
+      reviewReservations,
       requireAll,
       format: format !== false,
       includeReview: true,
       selectedById: true,
     });
   } catch (error) {
-    if (error instanceof UnrestoredFixError) history?.plan(approved);
+    if (error instanceof UnrestoredFixError) {
+      for (const finding of approved) history?.plan(finding);
+    }
     return failedBatch(approved, errorMessage(error));
   }
   const { applied, refused } = batch;
@@ -195,7 +204,8 @@ function applyChosenFixes(
     else failed.push({ id, reason: error ?? '' });
     if (!json) printChosenOutcome(id, error);
   }
-  if (guard) applyScopedSelection([...approved], { root, guard, format, history }, results, json);
+  if (guard)
+    applyScopedSelection([...approved], { root, guard, reviewReservations: findings, format, history }, results, json);
   else if (format !== false && applied.length) tracker.format(root);
   history?.finish(alreadyApplied, failed);
   printChosenResults(results, ids.length, json);
@@ -307,7 +317,7 @@ async function applyFixes(
     recordOutcome(finding, result, tally, { capture, history });
   }
   if (guard) {
-    const batch = applyScoped(approved, { root, guard, format, history });
+    const batch = applyScoped(approved, { root, guard, reviewReservations: findings, format, history });
     tally.applied = batch.applied.length;
     tally.failed.push(...batch.failed);
     for (const failure of tally.failed) printChosenOutcome(failure.id, failure.reason);

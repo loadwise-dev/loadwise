@@ -11,7 +11,7 @@ import {
 } from '../../shared/fix/fix-source-snapshot.js';
 import { diffLines, findingLabel } from './finding-text.js';
 import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
-import { projectFileAccess } from '../../shared/fix/project-file-access.js';
+import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
 import { errorMessage } from '../../shared/system/error-code.js';
 import { findRepositoryRoot } from '../../shared/formats/finding-location.js';
 import { findProjectRoot } from '../schema/context.js';
@@ -145,6 +145,7 @@ function captureFor(tracker: WriteTracker, history: FixHistory) {
     written.push(change);
     record?.(change);
   };
+  capture.recover = (finding: Finding) => history?.plan(finding, written);
   capture.commit = () => {
     tracker.recordWrites(written.map((change) => ({ ...change, file: path.resolve(change.file), owner: change })));
   };
@@ -177,6 +178,7 @@ function applyTracked(
       { capture },
     );
   } catch (error) {
+    if (error instanceof UnrestoredFixError) capture.recover(finding);
     return { error: errorMessage(error) };
   }
 }

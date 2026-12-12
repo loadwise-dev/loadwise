@@ -82,7 +82,7 @@ interface BulkFixResult {
 interface CheckerHistory {
   begin(): (change: FixChange) => number;
   accept(finding: Finding): void;
-  plan(findings: readonly Finding[]): void;
+  plan(finding: Finding, changes?: FixChange[]): void;
   finish(
     alreadyApplied: readonly OutcomeItem[],
     failed: readonly OutcomeItem[],
@@ -336,8 +336,9 @@ function checkerHistory(project: string | null, directory: string, checker: stri
     accept(finding: Finding) {
       applied.push(receiptFinding(finding, checker, pending));
     },
-    plan(findings) {
-      planned = findings.map((finding) => receiptFinding(finding, checker));
+    plan(finding, changes) {
+      planned ??= [];
+      planned.push(receiptFinding(finding, checker, changes));
     },
     finish(alreadyApplied, failed, findings = [], deferredReview) {
       if (!applied.length && !planned?.length) return;

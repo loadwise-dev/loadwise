@@ -481,8 +481,11 @@ async function main(args: string[]): Promise<number> {
       import('../shared/fix/fix-presentation.js'),
       import('./unused/unused-modules.js'),
     ]);
+    // Scoped batches need the unselected findings' hunks to reserve edits requiring individual approval.
     attachSiteFixes(
-      report.findings.filter((finding) => finding.id !== undefined && onlyIds.includes(finding.id)),
+      changes || workspaceFolders
+        ? report.findings
+        : report.findings.filter((finding) => finding.id !== undefined && onlyIds.includes(finding.id)),
       root,
       { identifierIndex },
     );

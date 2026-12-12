@@ -556,9 +556,13 @@ export function writeFixes(
   }
   validateUpdates?.(finalUpdates);
   if (finalUpdates.length) {
-    const validateSources = () => validateSourceSnapshots(allApplied, directory);
-    if (dryRun) validateSources();
-    else commitUpdates(allApplied, finalUpdates, validateSources);
+    if (dryRun) validateSourceSnapshots(allApplied, directory);
+    else
+      commitUpdates(allApplied, finalUpdates, () => {
+        validateSourceSnapshots(allApplied, directory);
+        // The index or selected ref can change while the replacement files are staged.
+        validateUpdates?.(finalUpdates);
+      });
   }
   return { applied: allApplied, refused: allRefused, changedFiles: finalUpdates.length, updates: finalUpdates };
 }

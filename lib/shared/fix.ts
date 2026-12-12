@@ -269,15 +269,22 @@ function printOutstanding(title: string, findings: readonly Finding[]): void {
 function classifyFixes(
   findings: Finding[],
   directory: string,
-  { guard, reviewReservations = findings }: Pick<BulkFixOptions, 'guard' | 'reviewReservations'>,
+  {
+    guard,
+    reviewReservations = findings,
+    selectedById,
+  }: Pick<BulkFixOptions, 'guard' | 'reviewReservations' | 'selectedById'>,
 ) {
   const reviewedRanges = new Map<string, [number, number][]>();
+  // A scoped selection approves its own review edits, never a different explicit-only edit.
+  const selection = guard && selectedById && reviewReservations !== findings ? new Set(findings) : undefined;
   const target = (change: FixChange) => {
     const file = realTarget(path.resolve(directory, change.file));
     return process.platform === 'win32' ? file.toLowerCase() : file;
   };
   for (const finding of reviewReservations) {
     if (!finding.fix || !needsFixReview(finding.fix)) continue;
+    if (selection && (!finding.fix.requiresExplicitSelection || selection.has(finding))) continue;
     for (const change of finding.fix.changes) {
       const file = target(change);
       const ranges = reviewedRanges.get(file) ?? [];
@@ -302,8 +309,14 @@ function classifyFixes(
         reason:
           'The complete fix extends outside the selected workspace or changed lines, or the staged file has unstaged edits. Review the diff and rescan the selected scope.',
       });
-    else if (needsFixReview(finding.fix) || finding.fix.changes.some(touchesReviewedLines)) review.push(finding);
-    else automatic.push(finding);
+    else if (needsFixReview(finding.fix)) review.push(finding);
+    else if (!finding.fix.changes.some(touchesReviewedLines)) automatic.push(finding);
+    else if (selection)
+      outsideScope.push({
+        finding,
+        reason: 'An overlapping edit requires individual approval. Review the overlapping fixes and rescan.',
+      });
+    else review.push(finding);
   }
   return { automatic, manual, review, outsideScope };
 }
@@ -323,7 +336,11 @@ function applyBulkFixes(
     reviewReservations = findings,
   }: BulkFixOptions = {},
 ) {
-  const { automatic, manual, review, outsideScope } = classifyFixes(findings, directory, { guard, reviewReservations });
+  const { automatic, manual, review, outsideScope } = classifyFixes(findings, directory, {
+    guard,
+    reviewReservations,
+    selectedById,
+  });
   if (requireAll && outsideScope.length)
     throw new CliUsageError(outsideScope.map(({ finding, reason }) => `#${finding.id}: ${reason}`).join('\n'));
   const canApplyReview = ({ fix }: FixableFinding) => includeReview && (selectedById || !fix.requiresExplicitSelection);
