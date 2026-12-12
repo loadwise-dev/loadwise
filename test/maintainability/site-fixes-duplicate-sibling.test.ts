@@ -55,6 +55,7 @@ test('duplicate sibling modules share a closed helper without importing each oth
   const fix = build();
   assert.ok(fix);
   assert.equal(fix.requiresReview, true);
+  assert.equal(fix.requiresExplicitSelection, true);
   const created = fix.changes.find((change: FixChange) => change.create);
   assert.ok(created);
   assert.equal(created.file, 'parse-items.ts');

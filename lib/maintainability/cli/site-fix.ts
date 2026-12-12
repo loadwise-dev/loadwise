@@ -251,7 +251,8 @@ function buildFix(
   const fix: FindingFix = {
     changes,
     ...(result.note && { note: result.note }),
-    ...(result.requiresReview && { requiresReview: true }),
+    ...((result.requiresReview || result.requiresExplicitSelection) && { requiresReview: true }),
+    ...(result.requiresExplicitSelection && { requiresExplicitSelection: true }),
     ...(result.sourceSnapshot && { sourceSnapshot: result.sourceSnapshot }),
   };
   if (commentRow !== undefined) rememberCommentRow(fix, finding.file, commentRow);

@@ -39,6 +39,7 @@ const packages = {
     export declare class HttpClient { get<T>(url: string): Observable<T> }
   `,
   'node_modules/vue/index.d.ts': `
+    export declare function defineComponent<T>(options: T): T;
     export declare function onMounted(callback: () => void): void;
     export declare function onUnmounted(callback: () => void): void;
     export declare function h(tag: string, props?: unknown, children?: unknown): unknown;
@@ -795,6 +796,227 @@ test('vue-watch-missing-cleanup ignores empty teardown callbacks', () => {
     assert.ok(warning);
     assert.equal(warning.node.getSourceFile().getLineAndCharacterOfPosition(warning.node.getStart()).line + 1, 3);
   }
+});
+
+test('Vue Composition API teardown must cover each resource started at mount', () => {
+  const check = (cleanup: string, extra = '') =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+    export function setup(other: number, stop: () => void) {
+      let timer: number, second: number, active = true;
+      onMounted(() => { timer = setInterval(() => {}, 1); ${extra} });
+      onUnmounted(() => { ${cleanup} });
+    }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  assert.equal(check('active = false;').length, 1);
+  assert.equal(check('clearInterval(other);').length, 1);
+  assert.equal(check('clearInterval(42);').length, 1);
+  assert.equal(check('window.removeEventListener("click", stop);').length, 1);
+  assert.equal(check('clearInterval(timer);', 'second = setInterval(() => {}, 2);').length, 1);
+  assert.deepEqual(check('clearInterval(timer); clearInterval(second);', 'second = setInterval(() => {}, 2);'), []);
+  assert.deepEqual(check('clearInterval(timer);'), []);
+  const listener = 'window.addEventListener("click", stop);';
+  assert.equal(check('clearInterval(timer); window.removeEventListener("resize", stop);', listener).length, 1);
+  assert.deepEqual(check('clearInterval(timer); window.removeEventListener("click", stop);', listener), []);
+  assert.deepEqual(check('stop();'), []);
+  assert.equal(check('const clearInterval = () => {}; clearInterval(timer);').length, 1);
+  assert.equal(check('const fake = { clearInterval() {} }; fake.clearInterval(timer);').length, 1);
+  assert.equal(check('const wrong = other; clearInterval(wrong);').length, 1);
+  assert.deepEqual(check('const handle = timer; window.clearInterval(handle);'), []);
+  assert.equal(check('clearInterval(timer);', 'timer = setInterval(() => {}, 2);').length, 1);
+  assert.deepEqual(check('clearInterval(timer);', 'clearInterval(timer); timer = setInterval(() => {}, 2);'), []);
+  assert.deepEqual(
+    check('clearInterval(timer); const alias = stop; window.removeEventListener("click", alias);', listener),
+    [],
+  );
+});
+
+test('Vue ignores unregistered cleanup and distinguishes socket receivers', () => {
+  const check = (cleanup: string) =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+    export function setup() {
+      let first: WebSocket, second: WebSocket;
+      onMounted(() => { first = new WebSocket('a'); second = new WebSocket('b'); });
+      onUnmounted(() => first.close());
+      ${cleanup}
+    }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  assert.equal(check('').length, 1);
+  assert.equal(check('function unused() { onUnmounted(() => second.close()); }').length, 1);
+  assert.deepEqual(check('onUnmounted(() => second.close());'), []);
+});
+
+test('Vue follows invoked setup, mount and teardown helpers, skipping unreachable releases', () => {
+  const check = (mounted: string, cleanup: string) =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+      export function setup() {
+        let timer: number;
+        function start() { timer = setInterval(() => {}, 1000); }
+        onMounted(() => { ${mounted} });
+        ${cleanup}
+      }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  const stop = 'onUnmounted(() => clearInterval(timer));';
+  const alternatives =
+    'if (Math.random()) { timer = setInterval(() => {}, 1); } else { timer = setInterval(() => {}, 2); }';
+  assert.equal(check(alternatives, stop).length, 0);
+  assert.equal(check(alternatives, '').length, 1);
+  const cases = 'switch (mode) { case 1: timer = setInterval(tick, 1); break; default: timer = setInterval(tick, 2); }';
+  assert.equal(check(cases, stop).length, 0);
+  assert.equal(check(cases.replace('break;', ''), stop).length, 1);
+  assert.equal(check('start(); if (Math.random()) console.log("tick"); start();', stop).length, 1);
+  assert.equal(check('start();', 'onUnmounted(() => { if (true) { return; } clearInterval(timer); });').length, 1);
+  assert.equal(
+    check('start();', 'onUnmounted(() => { if (done) return; else throw 1; clearInterval(timer); });').length,
+    1,
+  );
+  assert.equal(
+    check('start();', 'onUnmounted(() => { if (false) {} else throw 1; clearInterval(timer); });').length,
+    1,
+  );
+  assert.equal(check('start();', '').length, 1);
+  assert.equal(check('start(); start();', stop).length, 1);
+  assert.equal(check('if (Math.random()) start(); start();', stop).length, 1);
+  assert.equal(check('start(); if (Math.random()) { start(); }', stop).length, 1);
+  assert.deepEqual(check('if (Math.random()) { start(); return; } start();', stop), []);
+  assert.deepEqual(check('start(); clearInterval(timer); start();', stop), []);
+  assert.deepEqual(check('if (Math.random()) start(); else start();', stop), []);
+  assert.equal(check('const run = start; run();', '').length, 1);
+  assert.equal(check('start();', 'if (false) ' + stop).length, 1);
+  assert.equal(check('start();', 'onUnmounted(() => { if (false) clearInterval(timer); });').length, 1);
+  assert.deepEqual(check('start();', 'onUnmounted(() => { if (timer) clearInterval(timer); });'), []);
+  assert.equal(check('clearInterval(timer); start();', '').length, 1);
+  assert.deepEqual(check('start(); clearInterval(timer);', ''), []);
+  assert.equal(check('(() => start())();', '').length, 1);
+  assert.deepEqual(check('start();', `function register() { ${stop} } register();`), []);
+  assert.deepEqual(check('start();', `(() => { ${stop} })();`), []);
+  assert.deepEqual(check('start();', 'onUnmounted(() => { const stop = () => clearInterval(timer); stop(); });'), []);
+  assert.equal(check('start();', 'function stop() {} onUnmounted(stop);').length, 1);
+  assert.deepEqual(check('start();', 'const stop = () => clearInterval(timer); onUnmounted(stop);'), []);
+  assert.deepEqual(check('start();', 'onUnmounted(externalCleanup);'), []);
+  for (const exit of ['return;', 'throw 1;']) {
+    assert.equal(
+      check('timer = setInterval(() => {}, 1000);', `onUnmounted(() => { ${exit} clearInterval(timer); });`).length,
+      1,
+    );
+  }
+  assert.equal(
+    check('start();', 'onUnmounted(() => { function stop() { return; clearInterval(timer); } stop(); });').length,
+    1,
+  );
+  assert.equal(
+    check('timer = setInterval(() => {}, 1); timer = setInterval(() => {}, 2); clearInterval(timer);', stop).length,
+    1,
+  );
+  assert.equal(
+    check('let handle = setInterval(() => {}, 1); handle = setInterval(() => {}, 2); clearInterval(handle);', '')
+      .length,
+    1,
+  );
+});
+
+test('Vue checks indexed handles and preserves the callback captured by a const alias', () => {
+  const check = (mounted: string, cleanup: string) =>
+    only(
+      `import { onMounted, onUnmounted } from 'vue';
+      export function setup() {
+        let sockets: WebSocket[] = [], timers: number[] = [], first: WebSocket;
+        let listener = () => {};
+        const original = listener;
+        onMounted(() => { ${mounted} });
+        onUnmounted(() => { ${cleanup} });
+      }`,
+      'vue-watch-missing-cleanup',
+      'setup.ts',
+    );
+  const indexed = 'sockets[0] = new WebSocket("a");';
+  const close = 'sockets[0].close();';
+  assert.equal(check(indexed + 'sockets[0] = new WebSocket("b");', close).length, 1);
+  assert.equal(check(indexed, 'sockets[1].close();').length, 1);
+  assert.deepEqual(check(indexed, close), []);
+  assert.equal(check('timers[0] = setInterval(() => {}, 1);', 'clearInterval(timers[1]);').length, 1);
+  assert.equal(check('first = new WebSocket("a");', 'close();').length, 1);
+  assert.equal(check('first = new WebSocket("a"); first = new WebSocket("b");', 'first.close();').length, 1);
+  assert.equal(
+    check('first = new WebSocket("a"); const saved = first; first = new WebSocket("b"); saved.close();', '').length,
+    1,
+  );
+  assert.deepEqual(
+    check(
+      'first = new WebSocket("a"); const saved = first; first = new WebSocket("b"); saved.close();',
+      'first.close();',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    check('first = new WebSocket("a"); first.close(); first = new WebSocket("b");', 'first.close();'),
+    [],
+  );
+  const spread = 'sockets = [...[], new WebSocket("a")];';
+  assert.equal(check(spread, 'sockets[1].close();').length, 1);
+  assert.deepEqual(check(spread, close), []);
+  const array = 'sockets = [new WebSocket("a"), new WebSocket("b")];';
+  assert.equal(check(array, close).length, 1);
+  assert.deepEqual(check(array, close + 'sockets[1].close();'), []);
+  const listen = 'window.addEventListener("click", original);';
+  const remove = 'window.removeEventListener("click", listener);';
+  assert.deepEqual(check(listen, remove), []);
+  assert.equal(check(listen + 'listener = () => {};', remove).length, 1);
+  assert.deepEqual(check(listen + 'listener = () => {};', 'window.removeEventListener("click", original);'), []);
+  const changed = 'window.addEventListener("click", listener); listener = () => {};';
+  assert.deepEqual(check(changed, 'window.removeEventListener("click", original);'), []);
+  assert.equal(check(changed, 'const current = listener; window.removeEventListener("click", current);').length, 1);
+  assert.equal(check(changed, remove).length, 1);
+});
+
+test('Vue Options lifecycle arrows capture lexical this instead of the component', () => {
+  const check = (teardown: string) =>
+    only(
+      `import { defineComponent } from 'vue';
+    export const component = defineComponent({
+      mounted() { this.timer = setInterval(() => {}, 1); },
+      ${teardown}
+    });`,
+      'vue-watch-missing-cleanup',
+      'component.ts',
+    );
+  assert.equal(check('beforeUnmount: () => clearInterval(this.timer)').length, 1);
+  assert.equal(check('beforeUnmount: (() => clearInterval(this.timer))').length, 1);
+  assert.equal(check('beforeUnmount: function () { clearInterval(this.timer); }').length, 0);
+  assert.equal(check('beforeUnmount() { const stop = () => clearInterval(this.timer); stop(); }').length, 0);
+});
+
+test('Vue Options teardown must match individual timer fields and listener callbacks', () => {
+  const check = (mounted: string, cleanup: string) =>
+    only(
+      `import { defineComponent } from 'vue';
+      export const component = defineComponent({
+        mounted() { ${mounted} },
+        beforeUnmount() { ${cleanup} }
+      });`,
+      'vue-watch-missing-cleanup',
+      'component.ts',
+    );
+  const timers = 'this.first = setInterval(() => {}, 1); this.second = setInterval(() => {}, 2);';
+  const clear = 'clearInterval(this.first);';
+  assert.equal(check('this.first = setInterval(tick, 1); this.first = setInterval(tick, 2);', clear).length, 1);
+  assert.equal(check('setInterval(() => {}, 1);', clear).length, 1);
+  assert.equal(check(timers, clear).length, 1);
+  assert.deepEqual(check(timers, clear + 'clearInterval(this.second);'), []);
+  assert.equal(check('this.first = setInterval(() => {}, 1);', 'clearTimeout(this.other);').length, 1);
+  assert.deepEqual(check('this.first = setInterval(() => {}, 1);', 'clearTimeout(this.first);'), []);
+  const listeners = 'window.addEventListener("click", this.first); window.addEventListener("click", this.second);';
+  const remove = 'window.removeEventListener("click", this.first);';
+  assert.equal(check(listeners, remove).length, 1);
+  assert.deepEqual(check(listeners, remove + 'window.removeEventListener("click", this.second);'), []);
 });
 
 test('vue-v-for-missing-key reports a keyless root h() and ignores keyed, nested, foreign, and opaque props', () => {

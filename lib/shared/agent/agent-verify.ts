@@ -137,6 +137,8 @@ function recordFixRun(run: unknown, source: string, state: VerifyState): void {
   const fields: JsonRecord = isRecord(run) ? run : {};
   for (const field of ['applied', 'manual', 'pendingReview'])
     recordFindings(fields[field], source + '.' + field, state);
+  // Recovery receipts list intended edits separately until the whole write has completed.
+  if ('planned' in fields) recordFindings(fields.planned, source + '.planned', state);
   // History receipts predate notApplied and never store it.
   if ('notApplied' in fields) recordFindings(fields.notApplied, source + '.notApplied', state);
   if ('alreadyApplied' in fields) recordFindings(fields.alreadyApplied, source + '.alreadyApplied', state);
@@ -156,7 +158,10 @@ function recordHistory(report: JsonRecord, source: string, state: VerifyState): 
   if (typeof enabled !== 'boolean') throw new Error(source + '.enabled must be a boolean.');
   const runs = requireArray(report.runs, source + '.runs');
   const reviews = requireArray(report.reviews === undefined ? [] : report.reviews, source + '.reviews');
-  if (!enabled && (runs.length || reviews.length))
+  // One-off --record-reversal runs are readable even without history opt-in.
+  // Disabled history still makes the final result incomplete and prevents --save.
+  const oneOff = (run: unknown) => isRecord(run) && typeof run.reversalId === 'string' && run.reversalId.length > 0;
+  if (!enabled && (reviews.length || !runs.every(oneOff)))
     throw new Error(source + ' contains records despite history being disabled.');
   state.history.push({ source, enabled, runs: runs.length, reviews: reviews.length });
   runs.forEach((run: unknown, index: number) => recordFixRun(run, `${source}.runs[${index}]`, state));

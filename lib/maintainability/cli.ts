@@ -456,6 +456,12 @@ async function printScanReport(report: MaintainabilityReport, options: PrintCont
   if (format === 'text') reportTextFindings(report.findings);
 }
 
+function fixCandidates(findings: Finding[], onlyIds: string[], scoped: boolean): Finding[] {
+  // Scoped batches need unselected hunks to reserve edits requiring individual approval.
+  if (scoped) return findings;
+  return findings.filter((finding) => finding.id !== undefined && onlyIds.includes(finding.id));
+}
+
 async function main(args: string[]): Promise<number> {
   if (args[0] === 'agent') return (await import('../shared/agent/agent-init.js')).runAgentCommand(args.slice(1));
   const parsed = parseScanOptions(args);
@@ -481,16 +487,15 @@ async function main(args: string[]): Promise<number> {
       import('../shared/fix/fix-presentation.js'),
       import('./unused/unused-modules.js'),
     ]);
-    attachSiteFixes(
-      report.findings.filter((finding) => finding.id !== undefined && onlyIds.includes(finding.id)),
-      root,
-      { identifierIndex },
-    );
+    attachSiteFixes(fixCandidates(report.findings, onlyIds, Boolean(changes || workspaceFolders)), root, {
+      identifierIndex,
+    });
     shareListRemovals(report.findings, new Set(onlyIds));
     return exitCodeWithSkips(
       report,
       await applyChosenFixes(report.findings, onlyIds, root, {
         json: format === 'json',
+        scope: { directory: root, workspace: values.workspace, staged: values.staged, ref: values['changed-since'] },
         ...fixPresentation(values),
       }),
     );
@@ -521,6 +526,7 @@ async function main(args: string[]): Promise<number> {
     ]);
     const fixCode = await applyFixes(report.findings, root, {
       all: values.yes,
+      scope: { directory: root, workspace: values.workspace, staged: values.staged, ref: values['changed-since'] },
       ...fixPresentation(values),
     });
     return exitCodeWithSkips(report, fixCode);
