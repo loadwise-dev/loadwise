@@ -1425,6 +1425,25 @@ ${qodoCommitLink(SHA)}`,
 // PR 1202 asks cubic, the reviewer triggered by a comment, first.
 const triggerComments = (world) => world.comments.filter((comment) => comment.user.login === 'trigger-user');
 
+test('a successful Revix check ends the rotation and removes the trigger without a submitted review', async () => {
+  const world = simulate({
+    prNumber: 1202,
+    reviewers: REVIEWERS,
+    behaviours: {
+      revix: () => ['check', { name: 'Revix Review', conclusion: 'success' }],
+    },
+  });
+  const state = await world.run();
+  assert.equal(state.status, 'reviewed');
+  assert.equal(state.reviewedBy, 'revix');
+  assert.deepEqual(
+    world.requested.map((request) => request.id),
+    ['revix'],
+  );
+  assert.deepEqual(triggerComments(world), []);
+  assert.equal(world.deleted.length, 1);
+});
+
 test('Revix cooldown falls through to the next enabled reviewer and cleans up its request', async () => {
   const world = simulate({
     prNumber: 1202,
