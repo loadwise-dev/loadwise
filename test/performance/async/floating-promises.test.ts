@@ -234,6 +234,91 @@ function contextualReasons(body: string): (string | undefined)[] {
   return reported(body).map((finding: Finding) => finding.contextualReason);
 }
 
+test('floating calls follow a literal flag through a re-export only when it skips the unguarded await', () => {
+  const files = {
+    'entry.ts': "export { record as publish } from './helper';",
+    'helper.ts': `
+      declare function delay(): Promise<void>;
+      declare function logger(): { warn(e: unknown): void };
+      export const record = async (options = { pause: true }) => {
+        const log = logger();
+        if (options.pause) await delay();
+        try { await delay(); return true; }
+        catch (e) { log.warn(e); return false; }
+      };
+    `,
+  };
+  const findings = lint(
+    `
+    import { publish } from './entry';
+    export async function run(dynamic: boolean) {
+      publish({ pause: false });
+      publish({ pause: true });
+      publish({ pause: dynamic });
+      publish();
+      publish({ pause: false, ...{ pause: true } });
+      publish({ get pause() { return false; } });
+    }`,
+    files,
+  ).filter((finding) => finding.ruleId === rule);
+  assert.equal(findings.length, 6);
+  assert.match(findings[0].contextualReason ?? '', /literal option/);
+  assert.ok(findings.slice(1).every((finding) => !finding.contextualReason));
+});
+
+test('a disabled branch does not excuse independent failures or option mutation', () => {
+  assert.deepEqual(
+    contextualReasons(`
+      let record = async (options: { pause: boolean }) => {
+        if (options.pause) await sendEmail("first");
+        try { await sendEmail("guarded"); } catch { return; }
+      };
+      record = async () => { await sendEmail("unguarded"); };
+      export async function run() { record({ pause: false }); }
+    `),
+    [undefined],
+  );
+  for (const prefix of [
+    'options.pause = true;',
+    'await sendEmail("before");',
+    'const result = syncValue();',
+    'if (options.pause) await sendEmail("first");',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      const record = async (options: { pause: boolean }) => {
+        ${prefix}
+        if (options.pause) await sendEmail("first");
+        try { await sendEmail("guarded"); } catch { return false; }
+      };
+      export async function run() { record({ pause: false }); }
+    `),
+      [undefined],
+      prefix,
+    );
+  }
+});
+
+test('a helper can reject again from recovery or cleanup, even when its first await was caught', () => {
+  for (const end of [
+    'catch { await sendEmail("retry"); }',
+    'catch { return sendEmail("retry"); }',
+    'catch { return; } finally { await sendEmail("cleanup"); }',
+    'catch { return; } finally { return sendEmail("cleanup"); }',
+    'catch { return forBackup ? sendEmail("retry") : false; }',
+  ]) {
+    assert.deepEqual(
+      contextualReasons(`
+      declare const forBackup: boolean;
+      async function work() { try { await sendEmail("first"); } ${end} }
+      export async function run() { work(); }
+    `),
+      [undefined],
+      end,
+    );
+  }
+});
+
 test('a helper that returns a plain value inside its catching try is contextual', () => {
   const [reason] = contextualReasons(`async function touch(id: string) {
   try {
