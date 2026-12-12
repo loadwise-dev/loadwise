@@ -257,7 +257,8 @@ export async function checkCode(
     });
   if (values.watch) return watchSource(values, policyFilename, policyForSettings, policy);
   const markupInput = { values, workspace, scope, markupFiles, hasNamedSources: positionals.length > 0 };
-  const sharedMarkup = isEditorScan() && process.env[editorSharedMarkupVariable] === '1' && !values.fix;
+  // Older editors omit the flag and rely on a11y to return both sets of template findings.
+  const sharedMarkup = isEditorScan() && (process.env[editorSharedMarkupVariable] ?? '1') === '1' && !values.fix;
   const markup = markupForSourceScan(markupInput, pillar.command, sharedMarkup);
   const result = await scanSource({
     values,
@@ -289,7 +290,7 @@ export async function checkCode(
   if (values.fix && report === printResult) {
     return exitCodeWithSkips(result, await applySourceFixes(result, values, onlyIds, project, namedFiles));
   }
-  // Only the editor task explicitly assigned both template checkers keeps both sets of findings.
+  // Only the editor's shared template pass keeps findings from both checkers.
   if (report === printResult && !(sharedMarkup && pillar.command === 'a11y'))
     result.findings = takePillar(result.findings, pillar.jsonKey);
   const code = await reportSourceResult({

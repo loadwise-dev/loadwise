@@ -313,7 +313,8 @@ test('Vue-only projects report previews through standalone and combined scans', 
   for (const [checker, shared] of [
     ['perf', '0'],
     ['a11y', '1'],
-  ]) {
+    ['a11y', undefined],
+  ] as const) {
     const editor = run(root, [checker, '-p', '.', '--json'], {
       LOADWISE_EDITOR_SCAN: '1',
       LOADWISE_EDITOR_SHARED_MARKUP: shared,
@@ -323,7 +324,10 @@ test('Vue-only projects report previews through standalone and combined scans', 
     assert.equal(report.scannedFiles, 1);
     assert.ok(report.findings.find(({ ruleId }) => ruleId === 'vue-v-for-missing-key')?.fix?.requiresReview);
   }
-  const accessibility = run(root, ['a11y', '-p', '.', '--json'], { LOADWISE_EDITOR_SCAN: '1' });
+  const accessibility = run(root, ['a11y', '-p', '.', '--json'], {
+    LOADWISE_EDITOR_SCAN: '1',
+    LOADWISE_EDITOR_SHARED_MARKUP: '0',
+  });
   assert.equal(accessibility.status, 0, accessibility.stderr || accessibility.stdout);
   assert.deepEqual(JSON.parse(accessibility.stdout).findings, []);
 });
