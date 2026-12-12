@@ -389,7 +389,7 @@ test('perf and sec selected together share one child whose envelope splits into 
   assert.equal(JSON.parse(envelope.performance.stdout).findings.length, 3);
   assert.deepEqual(envelope.security, {
     code: 0,
-    stdout: JSON.stringify({ scannedFiles: 1, findings: [] }, null, 2) + '\n',
+    stdout: JSON.stringify({ scannedFiles: 1, findings: [], engine: 'js' }, null, 2) + '\n',
   });
   const check = JSON.parse(loadwise(root, '--json', '--only', 'perf,sec').stdout);
   assert.deepEqual(check, {
