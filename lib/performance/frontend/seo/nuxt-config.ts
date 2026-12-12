@@ -84,10 +84,11 @@ function splitTomlList(inner: string): string[] {
   const items: string[] = [];
   let start = 0;
   const state: TomlScanState = { multilineQuote: undefined, singleQuote: undefined, bracketDepth: 0, braceDepth: 0 };
-  for (let index = 0; index < inner.length; index++) {
+  let index = 0;
+  while (index < inner.length) {
     const quotedEnd = advanceTomlQuote(inner, index, state);
     if (quotedEnd !== undefined) {
-      index = quotedEnd;
+      index = quotedEnd + 1;
       continue;
     }
     const char = inner[index];
@@ -98,6 +99,7 @@ function splitTomlList(inner: string): string[] {
     } else {
       updateTomlDepth(char, state);
     }
+    index++;
   }
   const tail = inner.slice(start).trim();
   if (tail) items.push(tail);
@@ -239,15 +241,17 @@ function closingQuoteEnd(line: string, index: number, multilineQuote: '"""' | "'
 
 function scanTomlLine(line: string, state: TomlScanState): string {
   state.singleQuote = undefined;
-  for (let index = 0; index < line.length; index++) {
+  let index = 0;
+  while (index < line.length) {
     const quotedEnd = advanceTomlQuote(line, index, state);
     if (quotedEnd !== undefined) {
-      index = quotedEnd;
+      index = quotedEnd + 1;
       continue;
     }
     const char = line[index];
     if (char === '#') return line.slice(0, index);
     updateTomlDepth(char, state);
+    index++;
   }
   return line;
 }

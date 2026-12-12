@@ -56,16 +56,20 @@ function closingBracket(text: string, open: number): number {
 function splitTopLevel(text: string, separator = ','): string[] | undefined {
   const parts: string[] = [];
   let start = 0;
-  for (let index = 0; index < text.length; index++) {
+  let index = 0;
+  while (index < text.length) {
     const character = text[index];
     if (OPENERS[character] || character === '"' || character === "'" || character === '`') {
       const end = OPENERS[character] ? closingBracket(text, index) : closingQuote(text, index);
       if (end === -1) return undefined;
-      index = end - 1;
-    } else if (character === separator) {
+      index = end;
+      continue;
+    }
+    if (character === separator) {
       parts.push(text.slice(start, index).trim());
       start = index + 1;
     }
+    index++;
   }
   parts.push(text.slice(start).trim());
   return parts;

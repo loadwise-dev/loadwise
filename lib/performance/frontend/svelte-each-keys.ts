@@ -41,23 +41,25 @@ const indexKeyRule = 'svelte-index-as-key';
 function listEnd(body: string): { listEnd: number; aliasStart: number } | undefined {
   let found: { listEnd: number; aliasStart: number } | undefined;
   const separator = /\sas\s+/y;
-  for (let index = 0; index < body.length; index++) {
+  let index = 0;
+  while (index < body.length) {
     const character = body[index];
     if ('([{\'"`'.includes(character)) {
       const end = '([{'.includes(character) ? closingBracket(body, index) : closingQuote(body, index);
       if (end === -1) return undefined;
-      index = end - 1;
+      index = end;
       continue;
     }
     separator.lastIndex = index;
     if (separator.test(body)) found = { listEnd: index, aliasStart: separator.lastIndex };
+    index++;
   }
   return found;
 }
 
 // `items as item`, `items as { id, name }, i` or `items as item, i (item.id)`; undefined for shapes it cannot read.
 function parseEachHeader(content: string): EachHeader | undefined {
-  const body = /^#each\s+([\s\S]*)$/.exec(content)?.[1];
+  const body = /^#each\s+(\S[\s\S]*)$/.exec(content)?.[1];
   const split = body && listEnd(body);
   if (!body || !split) return;
   const rest = body.slice(split.aliasStart);
@@ -102,14 +104,12 @@ function attributeValueEnd(text: string, from: number): number {
   let index = from;
   while (index < text.length && /\s/.test(text[index])) index++;
   const quote = text[index] === '"' || text[index] === "'" ? text[index++] : undefined;
-  for (; index < text.length; index++) {
+  while (index < text.length) {
     const character = text[index];
     if (quote ? character === quote : /[\s>]/.test(character) || text.startsWith('/>', index))
       return quote ? index + 1 : index;
-    if (character !== '{') continue;
-    const end = closingBracket(text, index);
-    if (end === -1) return -1;
-    index = end - 1;
+    index = character === '{' ? closingBracket(text, index) : index + 1;
+    if (index === -1) return -1;
   }
   return -1;
 }

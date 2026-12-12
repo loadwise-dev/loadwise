@@ -45,7 +45,7 @@ const STATIC_ARRAY_SOURCE = new RegExp(
 );
 // A `trackBy` binding in the microsyntax (`trackBy: fn` or `trackBy fn`), not a property or a `let` or `as` local of
 // that name, though one after a member named `as` is still a binding. String literals are blanked before matching.
-const TRACK_BY = /(?<![.\w$])(?<!(?<![.\w$])(?:let|as)\s+)trackBy(?:\s*:|\s+[\w$])/;
+const TRACK_BY = /(?<![.\w$])(?:(let|as)\s+)?trackBy(?=\s*:|\s+[\w$])/g;
 const QUOTED_TEXT = /'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|`(?:\\[\s\S]|[^`\\])*`/g;
 // A terminated comment, or an unterminated `<!--` and everything after it, so no `<!--` survives.
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
@@ -336,8 +336,10 @@ function stringValueOf(initializer: Expression): string | undefined {
 
 function hasTrackByBinding(expression: string): boolean {
   const unquoted = expression.replaceAll(QUOTED_TEXT, "''");
-  if (TRACK_BY.test(unquoted)) return true;
   if (!unquoted.includes('trackBy')) return false;
+  for (const [, local] of unquoted.matchAll(TRACK_BY)) {
+    if (!local) return true;
+  }
 
   // Only an explicit top-level separator makes `trackBy (...)` a clause rather than a function call.
   const parenthesizedClause = /\s*trackBy\s+\(/y;
