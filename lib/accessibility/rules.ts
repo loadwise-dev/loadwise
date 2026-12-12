@@ -6,13 +6,7 @@ import type { Finding } from '../shared/types.js';
 import { closestAttributeName, closestRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { jinjaHtmlFile } from './jinja-template.js';
-import {
-  attributeNamed,
-  isOpaqueWrapper,
-  keyboardHandlerNames,
-  serverTemplateMarker,
-  staticAttributeText,
-} from './markup.js';
+import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 
@@ -20,7 +14,13 @@ import { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId } fro
 import type { FormContext } from './form-context.js';
 import { buttonMissingName, nestedInteractive } from './native-interactive.js';
 import { hasInlineEventHandlers, hasPageScriptingOrStyles, mediaAutoplay, videoCaptionsReview } from './media-rules.js';
-import { placeholderLinkAction, roleMissingChecked } from './interaction-semantics.js';
+import {
+  clickableNonInteractive,
+  hasNonnegativeTabindex,
+  nonInteractiveTags,
+  placeholderLinkAction,
+  roleMissingChecked,
+} from './interaction-semantics.js';
 import {
   indexCompleteDocumentIds,
   invalidIdReference,
@@ -57,31 +57,6 @@ interface RuleContext extends FormContext, DocumentReferenceContext {
 
 type ElementRule = (element: MarkupElement, context: RuleContext) => Finding[];
 
-// Elements with no built-in keyboard behaviour; a click handler on one needs a role and a key handler.
-const nonInteractiveTags: ReadonlySet<string> = new Set([
-  'div',
-  'span',
-  'p',
-  'li',
-  'ul',
-  'ol',
-  'section',
-  'article',
-  'header',
-  'footer',
-  'main',
-  'nav',
-  'aside',
-  'td',
-  'tr',
-  'img',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-]);
 const unlabelledInputTypes: ReadonlySet<string> = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 const labelledControlTags: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
 const minimumZoomLimit = 2;
@@ -129,10 +104,6 @@ const htmlScript = /<script(?=[\s/>])/i;
 const exclusiveBranchMarker = /\{:(?:else|then|catch)\b|\}\s*@else\b/;
 
 const tabbableControls = new Set(['button', 'select', 'textarea', 'input']);
-
-function hasNonnegativeTabindex(text: string): boolean {
-  return /^[\t\n\f\r ]*(?:\+?\d+|-0+)[\t\n\f\r ]*$/.test(text);
-}
 
 function isKnownTabStop(element: MarkupElement): boolean {
   const tabindex = attributeNamed(element, 'tabindex');
@@ -224,69 +195,6 @@ const buttonMissingType: ElementRule = (element, { document, ancestors }) => {
       element,
       'a11y-button-missing-type',
       'This <button> has a click handler but no type, so a click also submits its form. Add type="button" when the handler is all it should do, or type="submit" when it should submit.',
-    ),
-  ];
-};
-
-function canDelegateActivation(child: MarkupElement | undefined): boolean {
-  if (
-    !child ||
-    isPossiblyHidden(child) ||
-    hasAttribute(child, 'inert') ||
-    isStaticValue(child, 'aria-disabled', 'true')
-  )
-    return false;
-  const tabindex = attributeNamed(child, 'tabindex');
-  return !tabindex || (tabindex.value.kind === 'static' && hasNonnegativeTabindex(tabindex.value.text));
-}
-
-const clickableNonInteractive: ElementRule = (element, { document, ancestors }) => {
-  if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
-  if (!element.attributes.some(({ name, nonActivating }) => name === 'onclick' && !nonActivating)) return [];
-  if (isPossiblyHidden(element)) return [];
-  const role = attributeNamed(element, 'role');
-  const hasKeyHandler = element.attributes.some(({ name }) => keyboardHandlerNames.has(name));
-  if (role) {
-    if (!isStaticValue(element, 'role', 'button')) return [];
-    if (
-      ancestors.some((ancestor) => !ancestor.isIntrinsic || ancestor.hasSpreadAttributes || isPossiblyHidden(ancestor))
-    )
-      return [];
-    const focus = attributeNamed(element, 'tabindex');
-    if (focus?.value.kind === 'dynamic' || hasAttribute(element, 'contenteditable')) return [];
-    const hasTabStop = focus?.value.kind === 'static' && hasNonnegativeTabindex(focus.value.text);
-    // A negative tabindex may be intentional for a roving focus pattern.
-    if (!hasTabStop && focus?.value.kind === 'static' && /^-\d+$/.test(focus.value.text.trim())) return [];
-    if (hasTabStop && hasKeyHandler) return [];
-    const missing = [!hasTabStop && 'a Tab stop', !hasKeyHandler && 'a keyboard activation handler']
-      .filter(Boolean)
-      .join(' and ');
-    return [
-      finding(
-        document,
-        element,
-        'a11y-clickable-non-interactive',
-        `This custom button has a click handler, but its markup does not show ${missing}. Check for delegated handling. Prefer a native button, or support focus and activation with Enter and Space.`,
-      ),
-    ];
-  }
-  if (hasKeyHandler) return [];
-  if (element.repeatsChildStateChange && canDelegateActivation(element.children[0])) {
-    const review = finding(
-      document,
-      element,
-      'a11y-clickable-non-interactive',
-      'Verify that activating the child with a keyboard also clears the wrapper’s visual state.',
-    );
-    review.contextualReason = 'The wrapper and its only child both clear the same state used for styling.';
-    return [review];
-  }
-  return [
-    finding(
-      document,
-      element,
-      'a11y-clickable-non-interactive',
-      `A click handler on <${element.tagName}> cannot be reached or activated with a keyboard or announced by a screen reader. Use a <button>, or add a role, tabIndex and a key handler.`,
     ),
   ];
 };
