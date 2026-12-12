@@ -189,7 +189,18 @@ function sourceWriteLookup(checker: CheckerAdapter): GetSourceWrites {
         if (!name || (name !== 'Promise' && name !== 'race' && !predicates.has(name)) || !ts.isAssignmentTarget(node))
           return;
         if (name === 'race') {
-          writes.raceWritten = true;
+          const receiver = constAliasTarget(node.expression, checker);
+          writes.raceWritten ||=
+            isUnshadowedGlobal(receiver, 'Promise', checker) ||
+            !!checker
+              .getTypeAtLocation(receiver)
+              .getProperty('race')
+              ?.declarations?.some(
+                (declaration) =>
+                  ts.isInterfaceDeclaration(declaration.parent) &&
+                  declaration.parent.name.text === 'PromiseConstructor' &&
+                  isDefaultLibrary(checker, declaration.getSourceFile()),
+              );
           return;
         }
         if (name === 'Promise') {

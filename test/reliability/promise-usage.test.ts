@@ -545,6 +545,11 @@ test('a separate timeout narrows the warning only for a promise consumed by that
   const failures = (text: string) => scan(text).filter(({ ruleId }) => ruleId === 'async-promise-executor');
   for (const safe of [
     source,
+    source.replace('const fallback', 'const options = { race: false }; options.race = true; const fallback'),
+    source.replace(
+      'const fallback',
+      'const options = { race: false }; const alias = options; alias["race"] = true; const fallback',
+    ),
     source.replace('resolve(payload)', 'resolve(false)').replace('[target, fallback]', '[fallback, target]'),
     source.replace(
       'resolve => { setTimeout(() => resolve(payload), 500); }',
@@ -571,6 +576,15 @@ test('a separate timeout narrows the warning only for a promise consumed by that
     source.replace('const fallback', 'const leaked = () => ({ target }); const fallback'),
     source.replace('const fallback', 'const setTimeout = (...args: unknown[]) => 0; const fallback'),
     source.replace('const fallback', 'Promise.race = () => new Promise(() => {}); const fallback'),
+    source.replace('const fallback', 'let alias = Promise; alias.race = () => new Promise(() => {}); const fallback'),
+    source.replace(
+      'const fallback',
+      'const alias = Promise; alias["race"] = () => new Promise(() => {}); const fallback',
+    ),
+    source.replace(
+      'const fallback',
+      'const alias = globalThis.Promise; alias.race = () => new Promise(() => {}); const fallback',
+    ),
   ]) {
     const found = failures(unsafe);
     assert.equal(found.length, 1, unsafe);
