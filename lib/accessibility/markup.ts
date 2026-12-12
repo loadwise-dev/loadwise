@@ -67,6 +67,8 @@ export interface MarkupElement {
   vuePre?: boolean;
   /** A local JSX wrapper proven to render its children once, unchanged, in a native container. */
   passesChildrenThrough?: true;
+  /** A JSX wrapper clears the same visual state as a callback on its only child. */
+  repeatsChildStateChange?: true;
   /** The subtree can render a label whose target is not statically known. */
   mayContainLabels?: boolean;
   /** Template-local variable names in scope on this element (e.g. `{#each}`, `{@const}`, `v-for`). */

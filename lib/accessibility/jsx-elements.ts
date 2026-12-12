@@ -3,6 +3,7 @@ import { ts } from '../performance/engine/compiler.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {
   Expression,
+  Identifier,
   JsxAttribute,
   JsxAttributeLike,
   JsxElement,
@@ -15,7 +16,7 @@ import type {
 import { intrinsicTagPattern, keyboardHandlerNames } from './markup.js';
 import type { MarkupAttribute, MarkupAttributeValue, MarkupDocument, MarkupElement } from './markup.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
-import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
+import { identifiersByName, importedMember, isUnshadowedGlobal, symbolOf } from '../shared/analysis/ast-semantics.js';
 import { decodeCharacterReferences } from './template-binding-scope.js';
 
 const htmlNameByJsxProp: Readonly<Record<string, string>> = { htmlFor: 'for', className: 'class' };
@@ -87,18 +88,6 @@ function isFalsyAutoplay(attribute: JsxAttribute): boolean {
   return text !== undefined && Number(text) === 0;
 }
 
-const propagationOnlyCalls: ReadonlySet<string> = new Set(['stopPropagation', 'preventDefault']);
-
-function isPropagationOnlyCall(statement: Node): boolean {
-  if (!ts.isExpressionStatement(statement) && !ts.isCallExpression(statement)) return false;
-  const call = ts.isExpressionStatement(statement) ? statement.expression : statement;
-  return (
-    ts.isCallExpression(call) &&
-    ts.isPropertyAccessExpression(call.expression) &&
-    propagationOnlyCalls.has(call.expression.name.text)
-  );
-}
-
 function inlineHandler(attribute: JsxAttribute) {
   const initializer = attribute.initializer;
   if (!initializer || !ts.isJsxExpression(initializer) || !initializer.expression) return;
@@ -106,22 +95,147 @@ function inlineHandler(attribute: JsxAttribute) {
   if (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) return handler;
 }
 
-// `onClick={(event) => event.stopPropagation()}` keeps a click inside a panel from reaching a backdrop, and an empty
-// `onClick={() => {}}` does nothing; neither is a way to activate the element, so both are left out of the model like a
-// missing handler.
-function isPropagationOnlyHandler(attribute: JsxAttribute): boolean {
-  const handler = inlineHandler(attribute);
-  if (!handler) return false;
-  if (!ts.isBlock(handler.body)) return isPropagationOnlyCall(handler.body);
-  const { statements } = handler.body;
-  return statements.every(isPropagationOnlyCall);
+function stateReset(expression: Expression, checker: CheckerAdapter) {
+  const call = unwrapExpression(expression);
+  if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression) || call.arguments.length !== 1) return;
+  if (call.arguments[0].kind !== ts.SyntaxKind.FalseKeyword) return;
+  const setter = checker.getSymbolAtLocation(call.expression)?.valueDeclaration;
+  return setter && ts.isBindingElement(setter) ? setter : undefined;
 }
 
-function isNonActivatingKeyExpression(
+function reactClickReset(click: JsxAttribute, checker: CheckerAdapter) {
+  const handler = inlineHandler(click);
+  if (!handler || handler.asteriskToken || handler.parameters.length) return;
+  const { body } = handler;
+  const call = ts.isBlock(body)
+    ? body.statements.length === 1 && ts.isExpressionStatement(body.statements[0]) && body.statements[0].expression
+    : body;
+  const setter = call && stateReset(call, checker);
+  if (!setter || !ts.isArrayBindingPattern(setter.parent) || setter.parent.elements[1] !== setter) return;
+  const declaration = setter.parent.parent;
+  if (!ts.isVariableDeclaration(declaration) || !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return;
+  const initializer = declaration.initializer;
+  if (!initializer || !ts.isCallExpression(initializer)) return;
+  const hook = importedMember(initializer.expression, checker);
+  const state = setter.parent.elements[0];
+  if (
+    hook?.module !== 'react' ||
+    hook.exported !== 'useState' ||
+    !ts.isBindingElement(state) ||
+    !ts.isIdentifier(state.name)
+  )
+    return;
+  return { setter, state: state.name };
+}
+
+function presentationGuard(expression: Expression): boolean {
+  if (ts.isIdentifier(expression)) return true;
+  return (
+    ts.isBinaryExpression(expression) &&
+    (expression.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+      expression.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken) &&
+    ts.isIdentifier(expression.left) &&
+    staticExpressionText(expression.right) !== undefined
+  );
+}
+
+// An enclosing component may control its open state while delegating its trigger to this wrapper.
+// Do not accept arbitrary conditional JSX or calls on the right of a short circuit.
+function controlsDelegatedHint(reference: Identifier, wrapper: JsxElement): boolean {
+  const trigger = wrapper.parent;
+  if (!ts.isJsxElement(trigger) || !ts.isJsxElement(trigger.parent)) return false;
+  const delegates = trigger.openingElement.attributes.properties.some(
+    (prop) => ts.isJsxAttribute(prop) && prop.name.getText() === 'asChild' && !prop.initializer,
+  );
+  if (!delegates) return false;
+  const parent = reference.parent;
+  const expression =
+    ts.isBinaryExpression(parent) &&
+    parent.left === reference &&
+    parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+    presentationGuard(parent.right)
+      ? parent
+      : reference;
+  return trigger.parent.openingElement.attributes.properties.some(
+    (prop) =>
+      ts.isJsxAttribute(prop) &&
+      prop.name.getText() === 'open' &&
+      prop.initializer &&
+      ts.isJsxExpression(prop.initializer) &&
+      prop.initializer.expression === expression,
+  );
+}
+
+function stylesOnly(state: Identifier, style: JsxAttribute, node: JsxElement, checker: CheckerAdapter): boolean {
+  const classes = style.initializer && ts.isJsxExpression(style.initializer) && style.initializer.expression;
+  if (!classes || !ts.isConditionalExpression(classes) || !ts.isIdentifier(classes.condition)) return false;
+  const symbol = symbolOf(state, checker);
+  if (!symbol || symbolOf(classes.condition, checker) !== symbol) return false;
+  return (identifiersByName(state.getSourceFile()).get(state.text) ?? []).every((ref) => {
+    if (ref === state || symbolOf(ref, checker) !== symbol) return true;
+    const parent = ref.parent;
+    if (!ts.isConditionalExpression(parent) || parent.condition !== ref) return controlsDelegatedHint(ref, node);
+    const container = parent.parent;
+    return (
+      staticExpressionText(parent.whenTrue) !== undefined &&
+      staticExpressionText(parent.whenFalse) !== undefined &&
+      ts.isJsxExpression(container) &&
+      ts.isJsxAttribute(container.parent) &&
+      container.parent.name.getText() === 'className'
+    );
+  });
+}
+
+function childResetsState(attribute: JsxAttribute, setter: Node, checker: CheckerAdapter): boolean {
+  const handler = inlineHandler(attribute);
+  if (!handler || handler.asteriskToken) return false;
+  if (!ts.isBlock(handler.body)) return stateReset(handler.body, checker) === setter;
+  for (const statement of handler.body.statements) {
+    if (!ts.isExpressionStatement(statement)) return false;
+    if (stateReset(statement.expression, checker) === setter) return true;
+  }
+  return false;
+}
+
+// A wrapper which only clears a visual hint may duplicate an action reachable through its child.
+// Require the same React setter (including its binding), not just similar callback names.
+function repeatsChildStateChange(node: JsxElement, checker: CheckerAdapter): boolean {
+  const props = node.openingElement.attributes.properties;
+  const click = props.find(
+    (prop): prop is JsxAttribute => ts.isJsxAttribute(prop) && prop.name.getText() === 'onClick',
+  );
+  const style = props.find(
+    (prop): prop is JsxAttribute => ts.isJsxAttribute(prop) && prop.name.getText() === 'className',
+  );
+  if (!click || !style) return false;
+  const reset = reactClickReset(click, checker);
+  if (!reset) return false;
+  const children = node.children.filter((child) => !ts.isJsxText(child) || child.text.trim());
+  if (children.length !== 1 || !isElementNode(children[0])) return false;
+  const child = ts.isJsxElement(children[0]) ? children[0].openingElement : children[0];
+  if (!ts.isIdentifier(child.tagName)) return false;
+  const component = /^[A-Z]/.test(child.tagName.text);
+  if (!component && child.tagName.text !== 'button') return false;
+  if (child.attributes.properties.some((prop) => !ts.isJsxAttribute(prop) || prop.name.getText() === 'disabled'))
+    return false;
+  const repeated = child.attributes.properties.some(
+    (prop) =>
+      ts.isJsxAttribute(prop) &&
+      (prop.name.getText() === 'onClick' || (component && /^on[A-Z]\w*Success$/.test(prop.name.getText()))) &&
+      childResetsState(prop, reset.setter, checker),
+  );
+  return repeated && stylesOnly(reset.state, style, node, checker);
+}
+
+// Calls such as event.stopPropagation(save()) still perform work. Only a call on the event
+// parameter itself, with no arguments, can be treated as propagation-only.
+type HandlerEffect = 'activates' | 'inert' | 'cancels';
+
+function expressionEffect(
   expression: Expression,
   event: string | undefined,
   checker: CheckerAdapter | undefined,
-): boolean {
+): HandlerEffect {
   let value = ts.skipOuterExpressions(expression);
   while (ts.isVoidExpression(value)) value = ts.skipOuterExpressions(value.expression);
   if (
@@ -132,32 +246,34 @@ function isNonActivatingKeyExpression(
     value.kind === ts.SyntaxKind.FalseKeyword ||
     (checker && isUnshadowedGlobal(value, 'undefined', checker))
   )
-    return true;
-  if (!event || !ts.isCallExpression(value) || value.arguments.length !== 0) return false;
+    return 'inert';
+  if (!event || !ts.isCallExpression(value) || value.arguments.length !== 0) return 'activates';
   const method = value.expression;
-  return (
-    ts.isPropertyAccessExpression(method) &&
-    ts.isIdentifier(method.expression) &&
-    method.expression.text === event &&
-    propagationOnlyCalls.has(method.name.text)
-  );
+  if (!ts.isPropertyAccessExpression(method) || !ts.isIdentifier(method.expression) || method.expression.text !== event)
+    return 'activates';
+  if (method.name.text === 'preventDefault') return 'cancels';
+  return method.name.text === 'stopPropagation' ? 'inert' : 'activates';
 }
 
-function isNonActivatingKeyboardHandler(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {
+function handlerEffect(attribute: JsxAttribute, checker: CheckerAdapter | undefined): HandlerEffect {
   const handler = inlineHandler(attribute);
   // Parameter defaults and destructuring can do work even with an empty body.
   if (!handler?.parameters.every((parameter) => ts.isIdentifier(parameter.name) && !parameter.initializer))
-    return false;
+    return 'activates';
   const first = handler.parameters[0];
   const event = first && !first.dotDotDotToken && ts.isIdentifier(first.name) ? first.name.text : undefined;
-  if (!ts.isBlock(handler.body)) return isNonActivatingKeyExpression(handler.body, event, checker);
-  return handler.body.statements.every(
-    (statement) =>
-      ts.isEmptyStatement(statement) ||
-      (ts.isExpressionStatement(statement) && isNonActivatingKeyExpression(statement.expression, event, checker)) ||
-      (ts.isReturnStatement(statement) &&
-        (!statement.expression || isNonActivatingKeyExpression(statement.expression, event, checker))),
-  );
+  if (!ts.isBlock(handler.body)) return expressionEffect(handler.body, event, checker);
+  let effect: HandlerEffect = 'inert';
+  for (const statement of handler.body.statements) {
+    if (ts.isEmptyStatement(statement)) continue;
+    if (!ts.isExpressionStatement(statement) && !ts.isReturnStatement(statement)) return 'activates';
+    if (!statement.expression) break;
+    const next = expressionEffect(statement.expression, event, checker);
+    if (next === 'activates') return next;
+    if (next === 'cancels') effect = next;
+    if (ts.isReturnStatement(statement)) break;
+  }
+  return effect;
 }
 
 function isOmittedJsxAttribute(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {
@@ -206,13 +322,20 @@ function translateAttributes(
       unwrapExpression(initializer.expression).kind === ts.SyntaxKind.FalseKeyword
     )
       continue;
-    if (name === 'onclick' && (isOmittedJsxAttribute(attribute, checker) || isPropagationOnlyHandler(attribute)))
-      continue;
-    if (
-      keyboardHandlerNames.has(name) &&
-      (isOmittedJsxAttribute(attribute, checker) || isNonActivatingKeyboardHandler(attribute, checker))
-    )
-      continue;
+    if (name === 'onclick' || keyboardHandlerNames.has(name)) {
+      if (isOmittedJsxAttribute(attribute, checker)) continue;
+      const effect = handlerEffect(attribute, checker);
+      // Stopping propagation does not prevent an untyped form button from submitting.
+      if (name === 'onclick' && effect === 'inert') {
+        attributes.push({
+          name,
+          value: { kind: 'dynamic' },
+          nonActivating: true,
+          ...position(sourceFile, attribute.name),
+        });
+      }
+      if (effect !== 'activates') continue;
+    }
     if (name === 'autoplay' && isFalsyAutoplay(attribute)) continue;
     if ((name === 'alt' || name === 'title') && isOmittedJsxAttribute(attribute, checker)) continue;
     attributes.push({ name, value: attributeValue(attribute, name), ...position(sourceFile, attribute.name) });
@@ -338,9 +461,17 @@ function translateElement(
   for (const attribute of opening.attributes.properties) collectElements(nestedSink, attribute, true, true);
   for (const child of children) collectElements(nestedSink, child, false, false);
   const staticText = tagName === 'a' || tagName === 'title' ? staticChildText(children) : undefined;
+  const repeatsState =
+    checker &&
+    (tagName === 'div' || tagName === 'span') &&
+    ts.isJsxElement(node) &&
+    attributes.length === 2 &&
+    attributes.some(({ name }) => name === 'onclick') &&
+    repeatsChildStateChange(node, checker);
   return {
     tagName,
     isIntrinsic: intrinsicTagPattern.test(tagName),
+    ...(repeatsState && { repeatsChildStateChange: true }),
     ...(ts.isJsxOpeningElement(opening) && passesChildrenThrough(opening, checker) && { passesChildrenThrough: true }),
     attributes,
     hasSpreadAttributes,

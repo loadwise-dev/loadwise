@@ -97,7 +97,7 @@ const genericLinkTexts: ReadonlySet<string> = new Set([
   'link',
   'this link',
 ]);
-// Attributes that put other content into a link than the literal text the source shows.
+// Common personal-data field names, normalized by isPersonalDataName.
 const personalDataNames: ReadonlySet<string> = new Set([
   'email',
   'emailaddress',
@@ -228,6 +228,18 @@ const buttonMissingType: ElementRule = (element, { document, ancestors }) => {
   ];
 };
 
+function canDelegateActivation(child: MarkupElement | undefined): boolean {
+  if (
+    !child ||
+    isPossiblyHidden(child) ||
+    hasAttribute(child, 'inert') ||
+    isStaticValue(child, 'aria-disabled', 'true')
+  )
+    return false;
+  const tabindex = attributeNamed(child, 'tabindex');
+  return !tabindex || (tabindex.value.kind === 'static' && hasNonnegativeTabindex(tabindex.value.text));
+}
+
 const clickableNonInteractive: ElementRule = (element, { document, ancestors }) => {
   if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
   if (!element.attributes.some(({ name, nonActivating }) => name === 'onclick' && !nonActivating)) return [];
@@ -259,6 +271,16 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
     ];
   }
   if (hasKeyHandler) return [];
+  if (element.repeatsChildStateChange && canDelegateActivation(element.children[0])) {
+    const review = finding(
+      document,
+      element,
+      'a11y-clickable-non-interactive',
+      'Verify that activating the child with a keyboard also clears the wrapper’s visual state.',
+    );
+    review.contextualReason = 'The wrapper and its only child both clear the same state used for styling.';
+    return [review];
+  }
   return [
     finding(
       document,
@@ -354,6 +376,8 @@ const missingFormLabel: ElementRule = (element, context) => {
   // A control the user and assistive technology never reach needs no label: a honeypot, a file input behind a button.
   if (hasAttribute(element, 'hidden') || isHiddenFromAssistiveTechnology(element) || isPresentationalRole(element))
     return [];
+  // Visibility does not depend on this control having an ID or a different control having a label.
+  if (context.staticMediaDocument && context.documentIds && context.ancestors.some(isHiddenInStaticHtml)) return [];
   if (context.includesOtherTemplates) return [];
   // A blank aria-label or title, or an aria-labelledby that names nothing, leaves the control unlabelled.
   if (
