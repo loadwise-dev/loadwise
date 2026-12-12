@@ -2,11 +2,10 @@
 
 ## Supported Versions
 
-| Version  | Supported                                    |
-| -------- | -------------------------------------------- |
-| 0.11.x   | From the first stable 0.11.x release on npm  |
-| 0.10.x   | Until the first stable 0.11.x release on npm |
-| < 0.10.0 | No                                           |
+| Version  | Supported |
+| -------- | --------- |
+| 0.11.x   | Yes       |
+| < 0.11.0 | No        |
 
 ## Reporting a Vulnerability
 
