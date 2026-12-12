@@ -36,7 +36,7 @@ function repository(context: TestContext, files: Record<string, string>): string
 // The files a sweep reports, given the files the programs analyzed.
 function reported(directory: string, folders: string[], scanned: string[]): string[] {
   const analyzed = new Set(scanned.map((file) => path.join(directory, file)));
-  return standaloneFindings(folders, (file) => analyzed.has(file), [])
+  return standaloneFindings({ roots: folders, isScanned: (file) => analyzed.has(file), skippedFiles: [] })
     .map((finding) => path.relative(directory, finding.file ?? '').replaceAll('\\', '/'))
     .sort();
 }
@@ -73,6 +73,18 @@ function scan(directory: string, engine: string, ...args: string[]): string[] {
     .map(({ file }) => file)
     .sort();
 }
+
+test('explicit sweeps keep distinct sibling folders and skip nested and duplicate folders', () => {
+  const config = path.resolve('tsconfig.json');
+  const root = path.resolve('packages');
+  const siblings = Array.from({ length: 200 }, (_, i) => path.join(root, 'package-' + i));
+  const fileNames = siblings.flatMap((folder) => [
+    path.join(folder, 'nested', 'child.ts'),
+    path.join(folder, 'index.js'),
+    path.join(folder, 'other.ts'),
+  ]);
+  assert.deepEqual(sweptFolders({ config, explicit: true, fileNames }), siblings);
+});
 
 test('a folder input and the packages of a whole monorepo keep their sweep', (context) => {
   const directory = repository(context, {
@@ -118,6 +130,32 @@ test('an unfiltered workspace sweep is bounded by its requested root', (context)
   }
 });
 
+test('a filtered standalone sweep skips oversized sources and continues at the 1 MiB boundary', (context) => {
+  const limit = 1 << 20;
+  const directory = repository(context, {
+    'large.js': emptyCatch.padEnd(limit + 1),
+    'allowed.js': emptyCatch.padEnd(limit),
+  });
+  const coverage = { checked: 0, skipped: 0, excluded: 0 };
+  const skippedFiles: { file: string; reason: string }[] = [];
+  context.mock.method(console, 'error', () => {});
+  const findings = standaloneFindings({
+    roots: [directory],
+    filesIn: () => ['large.js', 'allowed.js'],
+    isScanned: () => false,
+    onlyFiles: (file) => file.endsWith('.js'),
+    skippedFiles,
+    coverage,
+  });
+  assert.deepEqual(coverage, { checked: 1, skipped: 1, excluded: 0 });
+  assert.equal(path.basename(skippedFiles[0].file), 'large.js');
+  assert.match(skippedFiles[0].reason, /1 MiB/);
+  assert.deepEqual(
+    findings.map(({ file }) => file),
+    [path.join(directory, 'allowed.js')],
+  );
+});
+
 test('malformed standalone reliability files are reported as skipped', (context) => {
   const directory = repository(context, {
     'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
@@ -138,6 +176,71 @@ test('malformed standalone reliability files are reported as skipped', (context)
     );
     assert.deepEqual(findings, []);
   }
+});
+
+test('unrelated ignores preserve standalone findings and parse failures in both engines and shared reports', (context) => {
+  const directory = repository(context, {
+    'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
+    'src/index.ts': 'export {};\n',
+    'tools/run.js': emptyCatch,
+    'tools/bad.ts': 'const = ;\n',
+    'loadwise.config.json': '{"ignore":["unrelated/**"]}',
+  });
+  const commands = [...engines.map((engine) => ['rel', '--engine', engine]), ['check', '--only', 'perf,rel']];
+  for (const args of commands) {
+    const run = spawnSync(process.execPath, [cli, ...args, '--json'], { cwd: directory, encoding: 'utf8' });
+    assert.equal(run.status, 2, run.stderr + run.stdout);
+    // A failed compiler can also exit 2. Surface that failure before parsing the expected partial result.
+    assert.ok(run.stdout.trim(), `${args.join(' ')} returned no report. ${run.stderr}`);
+    const report = JSON.parse(run.stdout);
+    const combined = args[0] === 'check';
+    if (combined) {
+      assert.ok(report.performance, run.stderr);
+      assert.ok(report.reliability, run.stderr);
+    }
+    const reliability = combined ? report.reliability : report;
+    assert.deepEqual(reliability.standaloneCoverage, { checked: 1, skipped: 1, excluded: 0 });
+    assert.equal(reliability.scannedFiles, 2);
+    assert.equal(reliability.findings[0].ruleId, 'swallowed-error');
+    assert.equal(reliability.findings[0].file, 'tools/run.js');
+    assert.equal(reliability.skippedFiles[0].file, 'tools/bad.ts');
+    if (combined) {
+      assert.equal(report.performance.scannedFiles, 1);
+      assert.equal(report.performance.standaloneCoverage, undefined);
+      assert.equal(report.performance.skippedFiles, undefined);
+      assert.deepEqual(report._coverage, { reliability: { status: 'incomplete', exitCode: 2 } });
+    }
+  }
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"ignore":["tools/**"]}');
+  const ignored = spawnSync(process.execPath, [cli, 'rel', '--json'], { cwd: directory, encoding: 'utf8' });
+  assert.equal(ignored.status, 0, ignored.stderr + ignored.stdout);
+  assert.deepEqual(JSON.parse(ignored.stdout).standaloneCoverage, { checked: 0, skipped: 0, excluded: 2 });
+});
+
+test('staged standalone files are checked individually, including parse errors', (context) => {
+  const directory = repository(context, {
+    'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',
+    'src/index.ts': 'export {};\n',
+    'tools/run.js': emptyCatch,
+    'tools/bad.ts': 'const = ;\n',
+  });
+  const git = (...args: string[]) => {
+    const run = spawnSync('git', args, { cwd: directory, encoding: 'utf8', windowsHide: true });
+    assert.equal(run.status, 0, run.stderr);
+  };
+  git('init', '-q');
+  git('add', 'tools/run.js');
+  for (const engine of engines) assert.deepEqual(scan(directory, engine, '--staged'), ['tools/run.js']);
+  git('rm', '--cached', '-q', 'tools/run.js');
+  git('add', 'tools/bad.ts');
+  const run = spawnSync(process.execPath, [cli, 'check', '--only', 'perf,rel', '--staged', '--json'], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 2, run.stderr + run.stdout);
+  const { reliability } = JSON.parse(run.stdout);
+  assert.equal(reliability.skippedFiles[0].file, 'tools/bad.ts');
+  assert.deepEqual(reliability.findings, []);
 });
 
 test('standalone reliability ignores unparsable files outside rule applicability', (context) => {

@@ -9,8 +9,8 @@ import { isRecord } from './system/is-record.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { isTempRoot, realDirectory } from './project-root.js';
 import * as ts from 'typescript';
-import { listFiles } from '../maintainability/cli/inputs.js';
-import { workspaceGitEntries } from '../maintainability/cli/git-inventory.js';
+import { listFiles } from './system/project-files.js';
+import { workspaceGitEntries } from './system/git-inventory.js';
 import { scopedWorkspaceDirectories, workspaceBoundary, workspaceBoundaryError } from './workspace-selection.js';
 import { normalizeSlashes, relativePosix } from './system/posix-path.js';
 
@@ -33,16 +33,6 @@ function statIfPresent(filename: string | undefined): fs.Stats | undefined {
 
 function isFile(filename: string | undefined): boolean {
   return statIfPresent(filename)?.isFile() === true;
-}
-
-async function isProjectDirectory(filename: string): Promise<boolean> {
-  try {
-    return (await fs.promises.stat(filename)).isDirectory();
-  } catch (error) {
-    const code = errorCode(error);
-    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
-    throw error;
-  }
 }
 
 function projectConfig(directory: string, resolvePath = declaredPath): string | undefined {
@@ -334,6 +324,14 @@ function coveringConfig(directory: string): string | undefined {
   return undefined;
 }
 
+// Empty changed-line scans still need project rule packs, even without a compiler program.
+export function sourceSettingsDirectory(project: string | undefined): string {
+  const input = path.resolve(project ?? '.');
+  if (isFile(input)) return path.dirname(input);
+  const config = projectConfig(input) ?? coveringConfig(input);
+  return config ? path.dirname(config) : input;
+}
+
 function packagesByName(workspaceRoot: string, patterns: readonly string[]): Map<string, string> {
   const packages = new Map<string, string>();
   const resolvePath = containedWorkspacePath(workspaceBoundary(workspaceRoot));
@@ -435,16 +433,19 @@ const implementationSource = /(?<!\.d)\.[cm]?[jt]sx?$/i;
 
 // The nearest sub-folder of the package holding a source with its own tsconfig.json or jsconfig.json, found
 // on disk so a git-ignored config counts too.
-function nestedConfigFolder(directory: string, file: string): string | undefined {
+// Siblings share the same nearest config. Keep the cache local to this inventory so the
+// next scan immediately sees a newly added or removed config.
+function nestedConfigLookup(directory: string) {
   const packageRoot = path.resolve(directory);
-  for (
-    let folder = path.dirname(path.resolve(packageRoot, file));
-    folder !== packageRoot && folder !== path.dirname(folder);
-    folder = path.dirname(folder)
-  ) {
-    if (isFile(path.join(folder, 'tsconfig.json')) || isFile(path.join(folder, 'jsconfig.json'))) return folder;
+  const owners = new Map<string, string | undefined>();
+  function owner(folder: string): string | undefined {
+    if (folder === packageRoot || folder === path.dirname(folder)) return;
+    if (owners.has(folder)) return owners.get(folder);
+    const result = projectConfig(folder) ? folder : owner(path.dirname(folder));
+    owners.set(folder, result);
+    return result;
   }
-  return undefined;
+  return (file: string) => owner(path.dirname(path.resolve(packageRoot, file)));
 }
 
 // Whether the package publishes code of its own, rather than only holding its workspace packages.
@@ -478,11 +479,12 @@ function configlessCoverage(directory: string, inventory: WorkspaceFileInventory
   const patterns = workspacePatterns(directory);
   if (patterns.length && !hasOwnEntry(readJson(manifestFile))) return undefined;
   const packageFolders = workspaceFolderExclusions(directory, patterns);
+  const nestedConfig = nestedConfigLookup(directory);
   const sources: string[] = [];
   const skippedSources: string[] = [];
   for (const file of inventory(directory, packageFolders)) {
     if (!implementationSource.test(file)) continue;
-    const destination = nestedConfigFolder(directory, file) ? skippedSources : sources;
+    const destination = nestedConfig(file) ? skippedSources : sources;
     destination.push(path.resolve(directory, file));
   }
   return { sources, skippedSources };
@@ -595,7 +597,7 @@ function workspacePackageCoverage(
 const nestedProjectFolders = ['admin', 'server'];
 
 function nestedProjectCoverage(directory: string, skippedSources: readonly string[]) {
-  const owners = skippedSources.map((file) => nestedConfigFolder(directory, file));
+  const owners = skippedSources.map(nestedConfigLookup(directory));
   const covered = nestedProjectFolders
     .map((folder) => path.resolve(directory, folder))
     .filter((folder) => owners.includes(folder));
@@ -652,7 +654,6 @@ export {
   missingSourcesDetail,
   uncheckedWorkspaces,
   workspacePackageCoverage,
-  isProjectDirectory,
   workspaceFileInventory,
   isWorkspaceMember,
   hasWorkspaceDeclaration,
@@ -662,3 +663,5 @@ export {
   workspaceRootSources,
   workspaceSourceEntry,
 };
+
+export { isProjectDirectory } from './system/project-directory.js';

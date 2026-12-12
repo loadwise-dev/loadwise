@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ParseArgsOptionsConfig } from 'node:util';
-import { securityRules, contractRules } from './rule-ids.js';
+import { contractRules } from './rule-ids.js';
 import { baselineForScan, extractBaselineFlags } from '../shared/reporting/baseline.js';
-import { loadSettings } from '../shared/config.js';
+import { loadSettings, loadSourceSettings } from '../shared/config.js';
 import { resolveFormat } from '../shared/formats/index.js';
 import { parseMinImpact } from '../shared/reporting/impact-levels.js';
 import { fixPresentation } from '../shared/fix/fix-presentation.js';
@@ -18,7 +18,6 @@ import type { ChangedLines, SourceReportPillar, SourceReportResult } from '../sh
 import type { SourceAnalyzer } from '../performance/types/source-analyzer.js';
 import type { PathPredicate } from './types/project-files.js';
 import type { VulnerabilityLookupOptions } from './types/osv-vulnerability.js';
-import { knownRules } from '../performance/rule-ids.js';
 import { collectProjectChangedLines, fileKey } from '../performance/cli/changed-lines.js';
 import { scanFilter } from '../performance/cli/cli-output.js';
 import {
@@ -34,6 +33,7 @@ import {
   configlessCoverage,
   isProjectDirectory,
   requireCompleteConfiglessSources,
+  sourceSettingsDirectory,
 } from '../shared/workspaces.js';
 import { enableCompileCache } from 'node:module';
 import { noteOffline, main as mainCli } from './deps/cli.js';
@@ -156,8 +156,7 @@ interface SourceScan {
 }
 
 const pillar: SourceReportPillar = { command: 'sec', contractRules };
-// Loaded on first use: the rule modules bind the compiler, which `--help` and `--ignore` validation
-// do not need.
+// Both the standalone scan and the shared source pass use the same security analyzer.
 const analyzer: SourceAnalyzer = {
   pillar: 'security',
   analyzeFile: (program, sourceFile, policy) => analyzeSecurityFile(program, sourceFile, policy),
@@ -204,9 +203,6 @@ function parseSecurityArgs(args: readonly string[]): { values: SecurityFlags; po
   const changed = values.staged || values['changed-since'] !== undefined;
   if (changed && (positionals.length || values.fix))
     throw new Error('--staged and --changed-since cannot be combined with explicit files or --fix.');
-  for (const ruleId of values.ignore) {
-    if (!securityRules.includes(ruleId) && !knownRules.has(ruleId)) throw new Error('Unknown source rule: ' + ruleId);
-  }
   return { values, positionals };
 }
 
@@ -264,7 +260,7 @@ async function scanProjectSources(
     !projectConfig(input) &&
     !coveringConfig(input);
   const directory = filesOnly ? input : (workspace?.directory ?? projectDirectory(values.project, positionals));
-  values.settings = loadSettings({ directory, explicit: values['loadwise-config'] });
+  values.settings = loadSourceSettings(values, directory);
   enableCompileCache?.();
   const coverage = filesOnly ? configlessCoverage(input) : undefined;
   const inferredFiles = coverage?.sources.length ? coverage.sources : undefined;
@@ -337,6 +333,7 @@ function assertBaselineAndScopeCompatible(
 // loading the compiler.
 function printEmptyChangedScope(values: SecurityFlags, scope: ChangedScope | undefined, format: string) {
   if (!scope || scope.changedLines.size || values.online || !['text', 'json'].includes(format)) return false;
+  if (values.ignore.length) loadSourceSettings(values, sourceSettingsDirectory(values.project));
   const engine = values.sourceEngine === 'native' ? 'native' : 'js';
   console.log(
     format === 'json'

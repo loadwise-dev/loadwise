@@ -1,6 +1,6 @@
 // Syntax helpers over project functions (own nodes, returns, value leaves, stand-in sinks) used by
 // function-summaries.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import { isProjectSource } from '../../security/taint/summaries.js';
 import { strip } from '../../security/request-forgery/shared.js';
 import type { Block, Expression, Identifier, Node, ReturnStatement, Statement, VariableDeclaration } from 'typescript';

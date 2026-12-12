@@ -501,6 +501,25 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
   };
 }
 
+function unknownRuleIds(ignore: readonly string[], rules: readonly DeclarativeImportRule[] = []): string[] {
+  if (!ignore.length) return [];
+  const known = configuredRuleIds();
+  for (const { ruleId } of rules) known.add(ruleId);
+  return ignore.filter((ruleId) => !known.has(ruleId));
+}
+
+// Source commands apply --ignore during reporting so explicit fix IDs can still name those
+// findings. Validate against the same built-in and project rules as other commands.
+export function loadSourceSettings(
+  values: { ignore: readonly string[]; 'loadwise-config'?: string },
+  directory: string,
+): LoadwiseSettings {
+  const settings = loadSettings({ directory, explicit: values['loadwise-config'] });
+  const [unknown] = unknownRuleIds(values.ignore, settings.declarativeRules);
+  if (unknown !== undefined) throw new Error('Unknown source rule: ' + unknown);
+  return settings;
+}
+
 // The one hook every checker calls. ignore holds rule ids from the command line, which beat the
 // config.
 function loadSettings({
@@ -513,12 +532,8 @@ function loadSettings({
   ignore?: readonly string[];
 }): LoadwiseSettings {
   const loaded = loadConfig({ directory, explicit });
-  if (ignore.length) {
-    const known = configuredRuleIds();
-    for (const { ruleId } of loaded?.declarativeRules ?? []) known.add(ruleId);
-    const unknown = ignore.filter((ruleId) => !known.has(ruleId));
-    if (unknown.length) throw new Error('Unknown rule id: ' + unknown.join(', '));
-  }
+  const unknown = unknownRuleIds(ignore, loaded?.declarativeRules);
+  if (unknown.length) throw new Error('Unknown rule id: ' + unknown.join(', '));
   return createSettings(loaded, ignore);
 }
 

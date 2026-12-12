@@ -35,6 +35,21 @@ function loadwise(root: string, ...args: string[]) {
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
+test('combined JSON preserves the engine for every checker using the shared compiler', (context) => {
+  const root = project(context, {
+    'tsconfig.json': tsconfig,
+    'index.ts': quietSource,
+    'frontend/index.html': '<!doctype html><html lang="en"><title>Fixture</title></html>',
+  });
+  const run = loadwise(root, 'check', '--only', 'perf,rel,maint,sec,a11y', '--json', '--include-contextual');
+  assert.equal(run.code, 0, run.stderr);
+  const report = JSON.parse(run.stdout);
+  for (const key of ['performance', 'reliability', 'security', 'accessibility']) {
+    assert.equal(report[key].engine, 'js', key);
+  }
+  assert.equal(report.maintainability.engine, undefined);
+});
+
 test('standalone JavaScript packages share inferred sources and respect staged-only scans', (context) => {
   const source = "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\n";
   const root = project(context, {
@@ -374,7 +389,7 @@ test('perf and sec selected together share one child whose envelope splits into 
   assert.equal(JSON.parse(envelope.performance.stdout).findings.length, 3);
   assert.deepEqual(envelope.security, {
     code: 0,
-    stdout: JSON.stringify({ scannedFiles: 1, findings: [] }, null, 2) + '\n',
+    stdout: JSON.stringify({ scannedFiles: 1, findings: [], engine: 'js' }, null, 2) + '\n',
   });
   const check = JSON.parse(loadwise(root, '--json', '--only', 'perf,sec').stdout);
   assert.deepEqual(check, {

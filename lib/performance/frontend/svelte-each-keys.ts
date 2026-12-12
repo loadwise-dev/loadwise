@@ -4,8 +4,8 @@
 // Svelte updates an unkeyed (or index-keyed) block in place, so a row's form control state, two-way bindings and
 // transitions stay with the position instead of the item. Both rules report only blocks whose rows hold such state.
 import { walkElements } from '../../accessibility/markup.js';
-import type { MarkupElement } from '../../accessibility/markup.js';
-import { lineStartOffsets, templateDocument } from '../../accessibility/template-elements.js';
+import type { MarkupDocument, MarkupElement } from '../../accessibility/markup.js';
+import { lineStartOffsets } from '../../accessibility/template-elements.js';
 import type { Finding } from '../../shared/types.js';
 import { closingBracket, closingQuote, isFixedList, isFormControl, isUnusedAlias } from './list-identity.js';
 
@@ -169,9 +169,8 @@ function blockFinding(block: EachBlock, at: Pick<Finding, 'file' | 'line' | 'col
 }
 
 /** The svelte-each-missing-key and svelte-index-as-key findings of one .svelte file. */
-function svelteEachFindings(file: string, text: string): Finding[] {
-  const tags: { content: string; start: number; end: number }[] = [];
-  const document = templateDocument(file, text, 'svelte', { observers: { svelteTag: (tag) => tags.push(tag) } });
+function svelteEachFindings(document: MarkupDocument, tags: Parameters<typeof eachBlocks>[0]): Finding[] {
+  const { file, text } = document;
   const blocks = eachBlocks(tags);
   if (!blocks.length) return [];
   const starts = lineStartOffsets(text);

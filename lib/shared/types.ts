@@ -59,6 +59,9 @@ export interface Finding {
   impact?: LoopImpact;
   impactLevel?: ImpactLevel;
   contextualReason?: string;
+  confidence?: 'confirmed' | 'likely' | 'possible';
+  confidenceReason?: string;
+  verify?: string;
   fix?: FindingFix;
   fixable?: boolean;
   trace?: TraceStep[];
@@ -511,6 +514,8 @@ export interface ScanResult {
   scannedFiles: number;
   findings: Finding[];
   skippedFiles?: SkippedFile[];
+  /** Syntax-only reliability sweep. Checked files are included in scannedFiles. */
+  standaloneCoverage?: { checked: number; skipped: number; excluded: number };
   batchedConfigs?: BatchedConfig[];
   packages?: PackageScope[];
 }

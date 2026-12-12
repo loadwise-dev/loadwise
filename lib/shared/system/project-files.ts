@@ -1,0 +1,134 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { isBuildOutputFolder } from './build-output.js';
+import { listWorkingTree } from './git-inventory.js';
+import type { GitEntrySource } from '../types/git-entry-source.js';
+import { normalizeSlashes } from './posix-path.js';
+
+const ignoredFolders = new Set([
+  '.git',
+  '.hg',
+  '.svn',
+  'node_modules',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.yarn',
+  '.cache',
+  '.worktrees',
+  '.venv',
+  '__pycache__',
+  '.tox',
+  '.pytest_cache',
+]);
+
+export function listFiles(
+  root: string,
+  exclude: readonly string[] = [],
+  isIgnored: (file: string, subtree?: boolean) => boolean = () => false,
+  gitEntries?: GitEntrySource,
+  coverage?: { skippedLink: boolean },
+): string[] {
+  const files = new Set<string>();
+  visitFiles(root, { exclude, isIgnored, gitEntries, coverage }, (file) => {
+    files.add(file);
+    return false;
+  });
+  return [...files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+interface InventoryOptions {
+  exclude?: readonly string[];
+  isIgnored: (file: string, subtree?: boolean) => boolean;
+  gitEntries?: GitEntrySource;
+  coverage?: { skippedLink: boolean };
+}
+
+/** Use the same Git, ignore and link checks for a presence probe, stopping at the first match. */
+export function someProjectFile(
+  root: string,
+  matches: (file: string) => boolean,
+  isIgnored: InventoryOptions['isIgnored'],
+): boolean {
+  return visitFiles(root, { isIgnored }, matches);
+}
+
+function visitFiles(
+  root: string,
+  { exclude = [], isIgnored, gitEntries, coverage }: InventoryOptions,
+  stopAt: (file: string) => boolean,
+): boolean {
+  const directory = path.resolve(root);
+  const exclusions = new Set(exclude.map((value) => path.posix.normalize(normalizeSlashes(value)).replace(/\/$/, '')));
+  const folders = new Map<string, boolean>([['.', true]]);
+
+  function noteLink(entry: fs.Dirent | fs.Stats | undefined): void {
+    if (coverage && entry?.isSymbolicLink()) coverage.skippedLink = true;
+  }
+
+  function ignoredFolder(relative: string): boolean {
+    const name = path.posix.basename(relative);
+    return (
+      isIgnored(relative, true) ||
+      ignoredFolders.has(name) ||
+      isBuildOutputFolder(directory, relative) ||
+      (name === 'venv' && fs.existsSync(path.join(directory, relative, 'pyvenv.cfg')))
+    );
+  }
+
+  // Git can still list an indexed child after its parent directory was replaced by a symlink.
+  function safeFolder(relative: string): boolean {
+    const known = folders.get(relative);
+    if (known !== undefined) return known;
+    const visible = !ignoredFolder(relative) && !exclusions.has(relative) && safeFolder(path.posix.dirname(relative));
+    const stat = visible ? fs.lstatSync(path.join(directory, relative), { throwIfNoEntry: false }) : undefined;
+    noteLink(stat);
+    const permitted = stat?.isDirectory() === true;
+    folders.set(relative, permitted);
+    return permitted;
+  }
+  function ignoredPath(relative: string, subtree = false): boolean {
+    return (
+      exclusions.has(relative) || isIgnored(relative, subtree) || /(?:\.min\.(?:[cm]?js|css)|\.map)$/i.test(relative)
+    );
+  }
+  function addGitEntries(relative: string, entries: readonly string[]): boolean {
+    for (const name of entries) {
+      if (!name) continue;
+      const file = path.posix.join(relative, name);
+      const ignored = ignoredPath(file);
+      if ((ignored && ignoredPath(file, true)) || !safeFolder(path.posix.dirname(file))) continue;
+      const absolute = path.join(directory, file);
+      const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
+      noteLink(stat);
+      if (stat?.isFile() && !ignored && stopAt(file)) return true;
+      if (stat?.isDirectory() && safeFolder(file) && fs.existsSync(path.join(absolute, '.git')) && scan(file, true))
+        return true;
+    }
+    return false;
+  }
+  function scan(relative: string, probeGit: boolean): boolean {
+    const absolute = path.join(directory, relative);
+    if (probeGit) {
+      const known = gitEntries?.(absolute);
+      if (known) return addGitEntries(relative, known);
+      const result = listWorkingTree(absolute);
+      if (result.status === 0) return addGitEntries(relative, result.stdout.split('\0'));
+      const spawnCode = result.error && 'code' in result.error ? result.error.code : undefined;
+      if (spawnCode !== 'ENOENT' && !/not a git repository/i.test(result.stderr || '')) {
+        throw result.error || new Error('Cannot inventory Git working tree ' + absolute + ': ' + result.stderr.trim());
+      }
+    }
+    for (const entry of fs.readdirSync(absolute, { withFileTypes: true })) {
+      const file = path.posix.join(relative, entry.name);
+      if (ignoredPath(file, entry.isDirectory())) continue;
+      if (entry.isSymbolicLink() && !ignoredFolder(file)) noteLink(entry);
+      if (entry.isFile() && stopAt(file)) return true;
+      if (entry.isDirectory() && !ignoredFolder(file)) {
+        if (scan(file, fs.existsSync(path.join(directory, file, '.git')))) return true;
+      }
+    }
+    return false;
+  }
+  return !exclusions.has('.') && scan('.', true);
+}

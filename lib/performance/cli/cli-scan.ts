@@ -3,7 +3,7 @@ import path from 'node:path';
 import { rulesByPillar } from '../../shared/rule-registry.js';
 import { sourceCheckOptions, validateSourceOptions } from '../analysis/source-options.js';
 import { annotateImpact, filterMinImpact } from '../../shared/reporting/impact-levels.js';
-import { configFileName, loadSettings } from '../../shared/config.js';
+import { configFileName, loadSourceSettings } from '../../shared/config.js';
 import { baselineForScan } from '../../shared/reporting/baseline.js';
 import { recordSkippedFile } from '../../shared/reporting/coverage-notes.js';
 import { resolveFormat } from '../../shared/formats/index.js';
@@ -20,7 +20,8 @@ import {
   noteEmptyIgnoredScan,
   reportSourceResult,
 } from './scan-outcome.js';
-import type { Finding, SkippedFile } from '../../shared/types.js';
+import type { Finding } from '../../shared/types.js';
+import type { AnalyzerSkips } from '../types/program-scan.js';
 import type { BaselineFlagOptions } from '../../shared/types/baseline.js';
 import type { SourceAnalyzer } from '../types/source-analyzer.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
@@ -29,6 +30,7 @@ import {
   configlessCoverage,
   projectConfig,
   requireCompleteConfiglessSources,
+  sourceSettingsDirectory,
 } from '../../shared/workspaces.js';
 import { enableCompileCache } from 'node:module';
 import { notifyEditor } from '../../shared/agent/notify-editor.js';
@@ -52,6 +54,7 @@ import {
   jsonKeyByCommand,
   performanceCommand,
   pillarOfFinding,
+  pillarReport,
   reliabilityCommand,
   takePillar,
 } from '../analysis/source-pillars.js';
@@ -108,6 +111,22 @@ function isConfiglessDirectory(project: string | undefined): boolean {
   const input = path.resolve(project ?? '.');
   const isDirectory = fs.statSync(input, { throwIfNoEntry: false })?.isDirectory() === true;
   return isDirectory && !projectConfig(input) && !coveringConfig(input);
+}
+
+function reportEmptyScope(
+  scope: ReturnType<typeof readChangedScope>,
+  values: SourceCheckValues,
+  commands: readonly SourceCommand[],
+): boolean {
+  if (!scope || scope.changedLines.size || values.online) return false;
+  if (values.ignore.length) loadSourceSettings(values, sourceSettingsDirectory(values.project));
+  printEmptyChangedReport(values, commands);
+  return true;
+}
+
+function allowsConfiglessMarkup(project: string | undefined, command: SourceCommand, supportsMarkup: boolean): boolean {
+  if (!isConfiglessDirectory(project)) return false;
+  return command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(project ?? '.')));
 }
 
 // The accessibility checker has no program to analyze for a folder of plain markup, for markup files named alone, or
@@ -180,10 +199,7 @@ export async function checkCode(
   const commands = [pillar.command, ...withCommands];
   const { markupFiles, positionals, supportsMarkup } = partitionMarkupInputs(namedFiles, commands);
   const scope = readChangedScope(parsedValues, namedFiles, supportsMarkup);
-  if (scope && !scope.changedLines.size && !parsedValues.online) {
-    printEmptyChangedReport(parsedValues, commands);
-    return 0;
-  }
+  if (reportEmptyScope(scope, parsedValues, commands)) return 0;
   await loadSqlParser();
   loadSchemaSnapshot(parsedValues.schema);
   const workspace = workspaceTarget(parsedValues, namedFiles);
@@ -197,16 +213,14 @@ export async function checkCode(
     parsedValues,
     namedFiles,
     workspace,
-    !namedFiles.length &&
-      isConfiglessDirectory(parsedValues.project) &&
-      (pillar.command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(parsedValues.project ?? '.')))),
+    !namedFiles.length && allowsConfiglessMarkup(parsedValues.project, pillar.command, supportsMarkup),
   );
   const values: ScanValues = {
     ...parsedValues,
     readOnly: workspace?.readOnly,
     // CLI --ignore ids are filtered by selectFindings, so the settings only add the config's own
     // filters.
-    settings: loadSettings({ directory, explicit: parsedValues['loadwise-config'] }),
+    settings: loadSourceSettings(parsedValues, directory),
     // The default baseline file sits in the same folder.
     projectDirectory: directory,
     sourcePillar: pillar.jsonKey,
@@ -339,7 +353,10 @@ async function watchSource(
         read() {
           let candidateSettings: ScanValues['settings'] | undefined;
           try {
-            candidateSettings = loadSettings({ directory: values.projectDirectory, explicit: requiredSettings });
+            candidateSettings = loadSourceSettings(
+              { ignore: values.ignore, 'loadwise-config': requiredSettings },
+              values.projectDirectory,
+            );
             const policy = watchPolicy(candidateSettings);
             current = { settings: candidateSettings, policy };
             return policy;
@@ -513,7 +530,7 @@ async function checkWithPillars({
         files: inferredFiles ?? positionals,
         onlyFiles,
       });
-  const standaloneReliabilitySkips: SkippedFile[] = [];
+  const analyzerSkips: AnalyzerSkips = {};
   const result: PerformanceScanResult = skipProgram
     ? { scannedFiles: 0, findings: [] }
     : withReviewFixes(values.fix || resolveFormat(values) !== 'text', () =>
@@ -524,7 +541,7 @@ async function checkWithPillars({
           standaloneFiles: inferredFiles ?? workspace?.standaloneFiles,
           standaloneScope: workspaceSweepRoots(workspace, values.workspace),
           standaloneExcluded: workspace?.skippedSources,
-          standaloneReliabilitySkips,
+          analyzerSkips,
           policy,
           onlyFiles,
           analyzers: sharedAnalyzers(commands),
@@ -532,6 +549,8 @@ async function checkWithPillars({
           preRead,
         }),
       );
+  // The shared pass always uses the JS compiler. Preserve this evidence when splitting reports.
+  result.engine = 'js';
   const namedFiles = [...positionals, ...markupFiles];
   if (!namedFiles.length && commands.some((command) => command !== 'a11y'))
     appendPrismaSchemaFindings(result, workspace?.configs ?? [project ?? '.'], scope);
@@ -550,12 +569,8 @@ async function checkWithPillars({
       return { code: 2, stdout: '' };
     }
     if (isSecurity && securityInputs.filesError) throw securityInputs.filesError;
-    const findings = takePillar(result.findings, jsonKey);
-    if (isSecurity) findings.push(...(securityFiles?.findings ?? []), ...(dependencies?.findings ?? []));
-    const reportResult: PerformanceScanResult = { ...result, findings };
-    if (command === 'rel' && standaloneReliabilitySkips.length) {
-      reportResult.skippedFiles = [...(result.skippedFiles ?? []), ...standaloneReliabilitySkips];
-    }
+    const reportResult: PerformanceScanResult = pillarReport(result, jsonKey, analyzerSkips);
+    if (isSecurity) reportResult.findings.push(...(securityFiles?.findings ?? []), ...(dependencies?.findings ?? []));
     if (command === 'perf' && performanceMarkup) appendMarkupFindings(reportResult, performanceMarkup);
     if (command === 'a11y') appendMarkupFindings(reportResult, markupScan(markupInput, command));
     if (isSecurity && securityFiles?.skippedFiles?.length) {

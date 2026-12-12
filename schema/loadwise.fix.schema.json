@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loadwise.dev/schema/v1/loadwise.fix.schema.json",
+  "title": "Loadwise unified fix preview or application (v1)",
+  "type": "object",
+  "required": ["changedFiles", "dryRun", "applied", "manual", "pendingReview", "notApplied", "instructions"],
+  "properties": {
+    "changedFiles": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "dryRun": {
+      "type": "boolean"
+    },
+    "applied": {
+      "type": "array",
+      "items": {
+        "$ref": "loadwise.checker.schema.json#/definitions/finding"
+      }
+    },
+    "manual": {
+      "type": "array",
+      "items": {
+        "$ref": "loadwise.checker.schema.json#/definitions/finding"
+      }
+    },
+    "pendingReview": {
+      "type": "array",
+      "items": {
+        "$ref": "loadwise.checker.schema.json#/definitions/finding"
+      }
+    },
+    "notApplied": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["checker", "ruleId", "reason"],
+        "properties": {
+          "checker": {
+            "type": "string"
+          },
+          "ruleId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "instructions": {
+      "type": "string"
+    },
+    "reversalId": {
+      "type": "string"
+    }
+  },
+  "examples": [
+    {
+      "changedFiles": 0,
+      "dryRun": true,
+      "applied": [],
+      "manual": [],
+      "pendingReview": [
+        {
+          "ruleId": "array-repeated-membership",
+          "file": "users.ts",
+          "line": 4,
+          "message": "Repeated array lookup.",
+          "impactLevel": "medium",
+          "contextualReason": "The list is bounded.",
+          "checker": "perf",
+          "fix": {
+            "requiresReview": true,
+            "changes": [
+              {
+                "file": "users.ts",
+                "line": 4,
+                "before": "ids.includes(id)",
+                "after": "ids.has(id)"
+              }
+            ]
+          }
+        }
+      ],
+      "notApplied": [
+        {
+          "checker": "maint",
+          "ruleId": "unused-export",
+          "id": "123456789abc",
+          "reason": "Source changed."
+        }
+      ],
+      "instructions": "Review pending edits."
+    }
+  ]
+}

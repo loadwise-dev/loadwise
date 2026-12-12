@@ -7,16 +7,10 @@ import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { readComponentSource } from '../shared/system/component-source.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
-import { listFrontendCandidateFiles } from './frontend-detect.js';
+import { isMarkupFile, listFrontendCandidateFiles } from './frontend-detect.js';
 import { jinjaHtmlFile } from './jinja-template.js';
 import { analyzeTemplateFile } from './template-file.js';
 import { relativePosix } from '../shared/system/posix-path.js';
-
-const markupFilePattern = /\.(?:html?|vue|svelte|astro)$/i;
-
-function isMarkupFile(filename: string): boolean {
-  return markupFilePattern.test(filename) || jinjaHtmlFile.test(filename);
-}
 
 interface MarkupScanInput {
   /** The folders to list markup files in; empty when files are named explicitly. */

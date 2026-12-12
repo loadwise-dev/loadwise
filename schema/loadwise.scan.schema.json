@@ -1,0 +1,92 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loadwise.dev/schema/v1/loadwise.scan.schema.json",
+  "title": "Loadwise Node scan result (v1)",
+  "type": "object",
+  "required": ["status", "exitCode", "notes"],
+  "properties": {
+    "notes": {
+      "type": "string"
+    },
+    "exitCode": {
+      "enum": [0, 1, 2]
+    },
+    "status": {
+      "enum": ["complete", "incomplete", "invalid-input"]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "complete"
+        },
+        "exitCode": {
+          "enum": [0, 1]
+        },
+        "report": {
+          "$ref": "loadwise.check.schema.json"
+        }
+      },
+      "required": ["report"]
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "incomplete"
+        },
+        "report": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "loadwise.check.schema.json"
+            }
+          ]
+        }
+      },
+      "required": ["report"]
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "invalid-input"
+        },
+        "exitCode": {
+          "const": 2
+        }
+      },
+      "not": {
+        "required": ["report"]
+      }
+    }
+  ],
+  "examples": [
+    {
+      "status": "complete",
+      "exitCode": 0,
+      "notes": "",
+      "report": {
+        "accessibility": null,
+        "_coverage": {
+          "accessibility": {
+            "status": "not-applicable",
+            "reason": "no-frontend-sources"
+          }
+        }
+      }
+    },
+    {
+      "status": "incomplete",
+      "exitCode": 2,
+      "notes": "Checker failed.",
+      "report": null
+    },
+    {
+      "status": "invalid-input",
+      "exitCode": 2,
+      "notes": "Expected a project directory."
+    }
+  ]
+}

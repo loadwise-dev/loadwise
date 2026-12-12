@@ -1,6 +1,6 @@
 // Calls on a logging library's logger, recognised by where the called method is declared rather
 // than by what the receiver is named, so `this.pino.error(...)` and `appLog.info(...)` count too.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import { normalizeSlashes } from '../system/posix-path.js';
 import { packageNameOf } from '../system/text-helpers.js';
 import { resolveImportedBinding, unwrapExpression } from './ast-semantics.js';

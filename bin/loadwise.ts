@@ -63,6 +63,7 @@ Reports and thresholds
                                     With --watch, print one JSON snapshot per line
   --format <format>                 text, json, sarif, github, gitlab, junit, checkstyle, markdown, html, or editor
   --include-contextual              Show contextual findings and their reasons
+  --confidence                      Add confidence, reasoning and verification guidance to check JSON
   --ignore <rule-id>                Hide findings for a rule (repeatable)
   --min-impact <level>              Select low, medium, high, or critical and above
   --fail-on <contract|all>          Override each checker's exit threshold

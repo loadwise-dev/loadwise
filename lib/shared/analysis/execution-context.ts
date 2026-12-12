@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import { isTempRoot, safeExists } from '../project-root.js';
 import { declaredWorkspaceDirectories as workspaceDirectories } from '../workspaces.js';
 import type { SourceFile } from 'typescript';

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isMarkupFile, scanMarkupFiles } from '../../accessibility/markup-files.js';
 import { isPerfMarkupFile } from '../../accessibility/frontend-detect.js';
 import type { ScanResult } from '../../shared/types.js';
-import { scanPerfMarkup } from '../frontend/perf-markup.js';
+import { scanEditorMarkup, scanPerfMarkup } from '../frontend/perf-markup.js';
 import type { ChangedScope } from '../types/source-scan-values.js';
 import type { SourceCommand } from '../types/source-command.js';
 import { scanFilter } from './cli-output.js';
@@ -38,7 +38,7 @@ function partitionMarkupInputs(namedFiles: readonly string[], commands: readonly
 
 function markupScan(
   { values, workspace, scope, markupFiles, hasNamedSources }: MarkupScanInput,
-  mode: 'a11y' | 'perf',
+  mode: 'a11y' | 'perf' | 'editor',
 ): ScanResult {
   const explicitFiles = mode === 'perf' ? markupFiles.filter(isPerfMarkupFile) : markupFiles;
   if ((hasNamedSources || markupFiles.length) && !explicitFiles.length) return { scannedFiles: 0, findings: [] };
@@ -51,6 +51,7 @@ function markupScan(
     explicitFiles,
     isScanned: scanFilter(values.settings, scope),
     ...(mode === 'perf' && { acceptsFile: isPerfMarkupFile, analyze: scanPerfMarkup, checker: 'performance' }),
+    ...(mode === 'editor' && { analyze: scanEditorMarkup, checker: 'accessibility and performance' }),
   });
 }
 

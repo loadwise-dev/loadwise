@@ -1,7 +1,7 @@
 // The options a logger was created with, read from its visible creations: the creating call, the
 // parents of child loggers, `const` aliases, imports, destructurings and object-literal properties,
 // and every write to a class logger property.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import {
   constInitializer,
   effectiveProperty,

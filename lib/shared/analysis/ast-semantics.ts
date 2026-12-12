@@ -1,7 +1,7 @@
 // Syntax and binding semantics that rules share: what a name is bound to rather than its text, the
 // static value behind syntax variants, and which code runs when a body runs. Works on both the
 // bundled and the native compiler.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from './compiler.js';
 import { importedFrom, moduleName } from '../../security/bindings.js';
 import {
   constInitializer,
