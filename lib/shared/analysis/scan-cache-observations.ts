@@ -50,7 +50,7 @@ export function observeRepositoryInputs(disableCache: () => void) {
   }
   return (root: string, resolved: string, probeOnly = false): void => {
     const relative = toPosixPath(path.relative(root, resolved)) || '.';
-    if (/^node_modules(?:\/|$)|(?:^|\/)\.git(?:\/|$)/.test(relative)) return;
+    if (/(?:^node_modules|(?:^|\/)\.git)(?:\/|$)/.test(relative)) return;
     // Report each nested install once. Only the parent knows which owners have keyed markers.
     const install = /^(.+?\/node_modules)(?:\/|$)/.exec(relative)?.[1];
     const name = install ?? relative;
