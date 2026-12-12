@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { parse } from 'yaml';
 
 import {
   REVIEWERS,
@@ -1646,13 +1647,17 @@ test('the rotation job reserves time for every enabled reviewer plus setup and p
 });
 
 test('only the rotation step receives the separate reviewer trigger credential', () => {
-  const assignment = /AI_REVIEW_TRIGGER_TOKEN:\s*\$\{\{\s*secrets\.AI_REVIEW_TRIGGER_TOKEN\s*\}\}/;
-  const steps = workflow.split(/^      - /m);
-  const triggerSteps = steps.filter((step) => step.includes('AI_REVIEW_TRIGGER_TOKEN'));
-  assert.equal(triggerSteps.length, 1);
-  assert.match(triggerSteps[0], assignment);
-  assert.match(triggerSteps[0], /GITHUB_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
-  assert.match(triggerSteps[0], /run: node \.github\/scripts\/ai-review-rotation\.mjs/);
+  const { jobs, env } = parse(workflow);
+  const rotate = jobs.rotate.steps.find((step) => step.run === 'node .github/scripts/ai-review-rotation.mjs');
+  assert.equal(rotate.env.GITHUB_TOKEN, '${{ github.token }}');
+  assert.equal(rotate.env.AI_REVIEW_TRIGGER_TOKEN, '${{ secrets.AI_REVIEW_TRIGGER_TOKEN }}');
+  assert.equal(env?.AI_REVIEW_TRIGGER_TOKEN, undefined);
+  for (const job of Object.values(jobs)) {
+    assert.equal(job.env?.AI_REVIEW_TRIGGER_TOKEN, undefined);
+    for (const step of job.steps ?? []) {
+      if (step !== rotate) assert.equal(step.env?.AI_REVIEW_TRIGGER_TOKEN, undefined);
+    }
+  }
 });
 
 test('the workflow keeps the security-sensitive shape', () => {
