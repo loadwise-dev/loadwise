@@ -14,6 +14,7 @@ const knexQuerySteps = new Set([
   'first',
   'where',
   'whereRaw',
+  'andWhereRaw',
   'orWhereRaw',
   'andWhere',
   'whereIn',

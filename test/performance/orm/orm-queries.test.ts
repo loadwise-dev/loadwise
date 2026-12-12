@@ -413,19 +413,23 @@ async function read(db: Knex, ids: number[], chunks: number[][], tenants: number
   for (const chunk of chunks) await db('items').whereIn('id', chunk).orWhereRaw('featured = true').select('id');
   for (const chunk of chunks) await db('items').whereIn('id', chunk).whereRaw('active = true');
   for (const chunk of chunks) await db('items').whereRaw('id = ANY(?)', [chunk]);
+  for (const chunk of chunks) await db('items').whereIn('id', chunk).andWhereRaw('active = true').select('id');
+  for (const id of ids) await db('items').whereIn('id', ids).where('tenant_id', id).select('id');
+  for (const id of ids) await db('items').whereIn('id', ids).andWhereRaw('tenant_id = ?', [id]).select('id');
 }`;
   const knexTypes = 'node_modules/knex/index.d.ts';
   const dependencies = {
     [knexTypes]: paginationStubs[knexTypes].replace(
       'where(...',
       `whereRaw(sql: string, bindings?: unknown[]): QueryBuilder<T>;
+       andWhereRaw(sql: string, bindings?: unknown[]): QueryBuilder<T>;
        orWhereRaw(sql: string, bindings?: unknown[]): QueryBuilder<T>; where(...`,
     ),
   };
   const findings = lint(source, dependencies).filter((finding) => finding.ruleId === 'orm-query-in-loop');
   assert.deepEqual(
     findings.map((finding) => finding.line),
-    [4, 5],
+    [4, 5, 10, 11],
   );
 });
 
