@@ -59,7 +59,16 @@ Save team decisions in the `maintainability` section of `loadwise.config.json` a
 }
 ```
 
-`limits` sets the thresholds of `large-module`, `large-class` and `long-parameter-list` (positive integers; the values shown are the defaults). `dataAccess` restricts runtime imports of named packages, their subpaths, module aliases (`#models`, `@/db`) or project-local entry points (starting with `./`, matched by resolved file) to the paths in `allowIn`; both lists are required and nonempty, type-only imports are not reported, and findings are contract violations. `dataAccess.typescriptExecution` is `"emit"` (the default) or `"node"`, and any other value is a configuration error. With `"emit"`, a TypeScript import or re-export whose named list is empty or holds only inline `type` names, such as `import { type Pool } from "pg"`, is treated as erased the way the compiler erases it, unless `verbatimModuleSyntax` is enabled; JavaScript files always keep these as runtime imports. Set `"node"` when TypeScript source runs directly in Node.js: those empty or inline-type named imports and re-exports then count as runtime imports, while `import type` and `export type` declarations stay exempt. Paths are project-relative, directory boundaries match complete segments, and the longest matching filename suffix wins.
+`limits` sets the thresholds for `large-module`, `large-class` and `long-parameter-list`. Use positive integers. The example shows the defaults. Paths are project-relative, directory boundaries match complete segments, and the longest matching filename suffix wins.
+
+`dataAccess` restricts runtime imports of named packages, their subpaths, module aliases (`#models`, `@/db`) or project-local entry points (starting with `./`, matched by resolved file) to the paths in `allowIn`. Both `modules` and `allowIn` must be nonempty lists. Violations fail the contract check.
+
+Set `dataAccess.typescriptExecution` to match how you run TypeScript. Only two values are valid.
+
+- `"emit"` (default) ignores empty or inline-type-only named imports and re-exports such as `import {} from "pg"` and `export { type Pool } from "pg"`, unless `verbatimModuleSyntax` is enabled.
+- `"node"` counts those declarations as runtime imports when you run TypeScript directly in Node.js.
+
+In both modes, a default binding keeps the import subject to the rule. For example, `import pg, { type Pool } from "pg"` outside `src/data` violates the example policy. Entire `import type` and `export type` declarations are always exempt. In JavaScript, empty named imports and re-exports always count as runtime imports.
 
 ## A module graph in any language
 
