@@ -50,11 +50,32 @@ function isChildRun(value: unknown): value is ChildRun {
   );
 }
 
-function isSharedEnvelope(value: unknown, keys: readonly PillarName[]): value is SharedEnvelope {
-  return isRecord(value) && keys.every((key) => isChildRun(value[key]));
+function parseSharedEnvelope(stdout: string, keys: readonly PillarName[]): SharedEnvelope | undefined {
+  if (!stdout) return;
+  try {
+    const value: unknown = JSON.parse(stdout);
+    if (isRecord(value) && keys.every((key) => isChildRun(value[key]))) return value;
+  } catch {
+    // Malformed output is reported as incomplete for every requested checker.
+  }
 }
 
 const invalidInputCode = 2;
+
+async function runSharedChecker(args: readonly string[], keys: readonly PillarName[]) {
+  const cwd = process.cwd();
+  let fresh: SharedEnvelope | undefined;
+  const run = await cachedRun(args, cwd, async (receiveFingerprint, sourceWatch) => {
+    const child = await spawnChecker(args, cwd, receiveFingerprint, sourceWatch);
+    // Exit 1 is cacheable only when the child actually returned its reports.
+    const envelope = parseSharedEnvelope(child.stdout, keys);
+    if (!envelope) return { code: invalidInputCode, stdout: '', stderr: child.stderr };
+    fresh = envelope;
+    if (keys.some((key) => envelope[key]?.code === invalidInputCode)) return { ...child, code: invalidInputCode };
+    return child;
+  });
+  return { run, envelope: fresh ?? parseSharedEnvelope(run.stdout, keys) };
+}
 
 // An unchanged project replays the stored report; see scan-cache.ts for what invalidates it.
 function runChecker(args: readonly string[], cwd = process.cwd()): Promise<ChildRun> {
@@ -372,28 +393,25 @@ async function runSharedSourceCheck(
   const security = shared.find(({ name }) => name === 'sec');
   const reliability = shared.find(({ name }) => name === 'rel');
   const contractOptions = reliability && options(reliability);
-  const [run, contracts] = await Promise.all([
-    runChecker([
-      primary.name,
-      '-p',
-      relative(directory),
-      ...workspaceFlags,
-      '--with',
-      others.map(({ name }) => name).join(','),
-      ...sharedFlags,
-      ...(security && options(security).online ? ['--online'] : []),
-    ]),
+  const keys = shared.map(({ jsonKey }) => jsonKey);
+  const [{ run, envelope }, contracts] = await Promise.all([
+    runSharedChecker(
+      [
+        primary.name,
+        '-p',
+        relative(directory),
+        ...workspaceFlags,
+        '--with',
+        others.map(({ name }) => name).join(','),
+        ...sharedFlags,
+        ...(security && options(security).online ? ['--online'] : []),
+      ],
+      keys,
+    ),
     contractOptions && runContractChecks(contractOptions),
   ]);
-  const keys = shared.map(({ jsonKey }) => jsonKey);
-  // Exit 1 means findings only when the child actually returned its reports.
-  const failed: ChildRun = { code: invalidInputCode, stdout: '', stderr: run.stderr };
-  let envelope: SharedEnvelope;
-  try {
-    const parsed: unknown = JSON.parse(run.stdout);
-    if (!isSharedEnvelope(parsed, keys)) throw new Error('Malformed shared envelope.');
-    envelope = parsed;
-  } catch {
+  if (!envelope) {
+    const failed: ChildRun = { code: invalidInputCode, stdout: '', stderr: run.stderr };
     return {
       reports: Object.fromEntries(
         shared.map((pillar, index) => {
