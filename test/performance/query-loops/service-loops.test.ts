@@ -872,12 +872,17 @@ test('Medusa list lookups stay contextual when the injected service or its metho
   assert.equal(check(source), false);
   const variants = [
     source.replace('super();', 'super(); lines = memory;'),
+    source.replace('{lines}:', '{memory: lines}:'),
+    source.replace('super();', 'super(); lines.list = memory.list;'),
+    source.replace('super();', "super(); lines['list'] = memory.list;"),
     source.replace('for (const id', "this['lines'] = memory; for (const id"),
     source.replace('for (const id', "const reader = this['lines']; reader.list = memory.list; for (const id"),
     source.replace('for (const id', "this.lines['list'] = memory.list; for (const id"),
     source.replace('for (const id', 'const reader = this.lines; reader.list = memory.list; for (const id'),
   ];
-  assert.deepEqual(variants.map(check), [true, true, true, true, true]);
+  for (const variant of variants) assert.equal(check(variant), true, variant);
+  const renamed = source.replace('{lines}:', '{lines: reader}:').replace('this.lines = lines;', 'this.lines = reader;');
+  assert.equal(check(renamed), false);
   assert.equal(check(source.replace('this.lines = lines;', "this['lines'] = lines;")), false);
 });
 

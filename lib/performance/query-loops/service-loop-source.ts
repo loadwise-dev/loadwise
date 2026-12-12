@@ -5,7 +5,7 @@ import { outerExpression } from '../collections/repeated.js';
 import { consumesPrismaQuery, isGeneratedPrismaFile } from '../orm/prisma.js';
 import { hasInheritedSequelizeScopedRead } from '../models/index.js';
 import { identifiersByName, singleUseConstSource } from '../request/phase5-ast.js';
-import { resolveImportedBinding, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { resolveImportedBinding, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import type {
   CallExpression,
   ElementAccessExpression,
@@ -138,15 +138,19 @@ function injectedField(owner: ClassDeclaration, field: PropertyDeclaration, chec
     const source = binding?.valueDeclaration;
     if (!source || !ts.isBindingElement(source) || source.initializer || !ts.isObjectBindingPattern(source.parent))
       return false;
+    // A renamed binding can make an unrelated dependency look like the registered service.
+    if (source.dotDotDotToken || (source.propertyName && staticPropertyName(source.propertyName) !== field.name.text))
+      return false;
     const param = source.parent.parent;
     if (
       !ts.isParameter(param) ||
       !ts.isConstructorDeclaration(param.parent) ||
       param.parent.parent !== owner ||
-      write.parent.parent !== param.parent.body ||
-      writtenBindings(param.parent, checker).reassigned.has(binding)
+      write.parent.parent !== param.parent.body
     )
       return false;
+    const writes = writtenBindings(param.parent, checker);
+    if (writes.reassigned.has(binding) || writes.mutated.has(binding)) return false;
     injected = true;
   }
   return injected;
