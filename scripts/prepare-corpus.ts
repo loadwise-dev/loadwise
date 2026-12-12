@@ -14,7 +14,19 @@ interface Pin {
 }
 
 const exec = promisify(execFile);
-const git = async (cwd: string, args: string[]) => (await exec('git', args, { cwd, windowsHide: true })).stdout.trim();
+const GIT_TIMEOUT_MS = 10 * 60 * 1000;
+// Let Git stop an idle HTTP transfer before the overall command deadline.
+const HTTP_STALL_LIMIT = { GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '120' };
+
+async function git(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await exec('git', args, {
+    cwd,
+    windowsHide: true,
+    timeout: GIT_TIMEOUT_MS,
+    env: { ...process.env, ...HTTP_STALL_LIMIT },
+  });
+  return stdout.trim();
+}
 
 function validPin(value: unknown): value is Pin {
   return (

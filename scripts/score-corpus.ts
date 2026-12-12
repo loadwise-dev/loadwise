@@ -5,6 +5,10 @@
 //        [--strict] [--save-reports <dir>] [--json] [--sample <n>] [--scorecard]
 // --save-reports requires a new directory for each candidate. --write-scores promotes only
 // a reviewed --from batch, with all strict checks enabled.
+// For a legacy scores.json without provenance, first replay with --from <dir> --strict.
+// Independently verify the original checkout pins and checker engines against the candidate.
+// Only if they match, use --from <dir> --write-scores --reviewed-legacy-baseline once.
+// Include --allow-partial in both commands for reviewed parser exclusions.
 // --rules scans only the repositories with labels for those rules (`rule` or `pillar/rule`), with only
 // their checkers, and reports only those rules: a quick check while changing a detector.
 // Scans run in parallel, up to 4 at once by default; lower --concurrency when memory is short. The
@@ -320,9 +324,16 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
         ...checkerFailures(checkers),
       ]
     : [];
-  if (strict && baseline.provenance && baseline.provenance.manifestDigest !== source.manifestDigest)
+  const legacyBaseline = baseline.provenance === undefined;
+  if (options['write-scores'] && legacyBaseline && !options['reviewed-legacy-baseline'])
+    strictFailures.push(
+      'Baseline provenance is missing. Verify the original pins and engines before using --reviewed-legacy-baseline.',
+    );
+  if (options['reviewed-legacy-baseline'] && !legacyBaseline)
+    strictFailures.push('--reviewed-legacy-baseline is only valid for scores without provenance.');
+  if (strict && !legacyBaseline && baseline.provenance?.manifestDigest !== source.manifestDigest)
     strictFailures.push('The pinned manifest changed. Re-establish comparable evidence before promotion.');
-  if (strict && baseline.provenance && scanned.some((key) => engines[key] !== baseline.provenance?.engines[key]))
+  if (strict && !legacyBaseline && scanned.some((key) => engines[key] !== baseline.provenance?.engines?.[key]))
     strictFailures.push('The checker engines differ from the baseline.');
   const samples = options.sample
     ? sampleWarnings(units, labelsByRepo, Number(options.sample), requestedRules)
@@ -331,6 +342,8 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     JSON.stringify(partial) === JSON.stringify(baseline.partial ?? {}) &&
     JSON.stringify(partialStandalone) === JSON.stringify(baseline.partialStandalone ?? []);
   const sameUnits = JSON.stringify(scanned) === JSON.stringify(baseline.scanned);
+  if (options['reviewed-legacy-baseline'] && !sameUnits)
+    strictFailures.push('Legacy promotion requires the same reviewed checker runs.');
   const compareRecovered =
     strict && sameUnits && !sameFileCoverage && coverageFailures(coverage, baseline, expectedUnits, true).length === 0;
   const comparable = compareRecovered ? scoreUnits(onBaselineCoverage(units, baseline), labelsByRepo) : current;

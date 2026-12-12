@@ -12,7 +12,15 @@ const FLAG_NAMES_WITH_VALUE = new Set([
   'save-reports',
   'sample',
 ]);
-const FLAG_NAMES_BOOLEAN = new Set(['scorecard', 'json', 'write-scores', 'allow-partial', 'per-pillar', 'strict']);
+const FLAG_NAMES_BOOLEAN = new Set([
+  'scorecard',
+  'json',
+  'write-scores',
+  'reviewed-legacy-baseline',
+  'allow-partial',
+  'per-pillar',
+  'strict',
+]);
 
 /**
  * The command-line flags: a flag without a value is `true`, a flag that takes one holds its text.
@@ -33,6 +41,7 @@ export interface ScoreOptions {
   scorecard?: boolean;
   json?: boolean;
   'write-scores'?: boolean;
+  'reviewed-legacy-baseline'?: boolean;
   'allow-partial'?: boolean;
   'per-pillar'?: boolean;
 }
@@ -64,6 +73,8 @@ export function parseArgs(argv: readonly string[]): ScoreOptions {
   )
     throw new Error('--sample requires a positive integer and --json.');
   if (options.from && options['save-reports']) throw new Error('Choose --from or --save-reports.');
+  if (options['reviewed-legacy-baseline'] && !options['write-scores'])
+    throw new Error('--reviewed-legacy-baseline requires --write-scores.');
   if (options['write-scores'] && !options.from)
     throw new Error(
       'Save a candidate with --save-reports first, then review and promote with --from <directory> --write-scores.',
