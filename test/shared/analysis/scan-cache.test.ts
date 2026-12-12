@@ -832,9 +832,12 @@ for (const configName of ['tsconfig.json', 'jsconfig.json']) {
 
     fs.writeFileSync(nestedConfig, '{}');
     assert.deepEqual(await scan(), initial);
+    // Recreating the entry changes the directory stamp. The refreshed result must then be reusable.
+    assert.deepEqual(delta(before), { hits: 2, misses: 3, bypasses: 0 });
+    assert.deepEqual(await scan(), initial);
     fs.writeFileSync(nestedConfig, '{"compilerOptions":{"strict":true}}');
     assert.deepEqual(await scan(), initial);
-    assert.deepEqual(delta(before), { hits: 3, misses: 3, bypasses: 0 });
+    assert.deepEqual(delta(before), { hits: 3, misses: 4, bypasses: 0 });
   });
 }
 
