@@ -446,8 +446,8 @@ const standaloneExamples: Record<string, FixExample> = {
   'mongoose-hydrate-for-to-object': {
     language: 'javascript',
     before: 'const doc = await User.findById(id); return doc.toObject();',
-    code: 'return await User.findById(id).lean();',
-    note: 'Using .lean() returns a plain JavaScript object directly without hydrating a Mongoose Document.',
+    code: '// Only after verifying identical output, including redactions.\nreturn await User.findById(id).lean();',
+    note: 'A lean query bypasses document conversion. Keep the conversion unless tests confirm that schema and plugin redactions, getters, defaults and virtuals are preserved.',
   },
   'mysql-last-insert-id-on-pool': {
     language: 'javascript',
