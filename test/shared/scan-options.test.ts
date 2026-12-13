@@ -1,3 +1,4 @@
+import { isolatedCliEnvironment } from './test-environment.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -85,7 +86,7 @@ test('a baseline file hides the findings it records', async (context) => {
   const written = spawnSync(
     process.execPath,
     [packagePath('dist/bin/loadwise.js'), 'check', '--only', 'perf', '--write-baseline=base.json'],
-    { cwd: directory, encoding: 'utf8' },
+    { cwd: directory, env: isolatedCliEnvironment(directory), encoding: 'utf8' },
   );
   assert.ok(fs.existsSync(`${directory}/base.json`), written.stderr);
   const after = await scan({ directory, checkers: ['performance'], baseline: 'base.json' });

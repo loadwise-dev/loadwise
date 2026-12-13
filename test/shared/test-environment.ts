@@ -46,3 +46,18 @@ export function nodeModulesAncestorMessage(temporaryRoot: string, ancestor: stri
     'so their findings can differ from CI. Move or remove that folder to match CI.'
   );
 }
+
+/** Keep CLI child processes out of the developer's home, review inbox and scan cache. */
+export function isolatedCliEnvironment(directory: string, parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return {
+    ...parent,
+    HOME: directory,
+    USERPROFILE: directory,
+    LOCALAPPDATA: directory,
+    XDG_STATE_HOME: directory,
+    LOADWISE_NO_CACHE: '1',
+    LOADWISE_AGENT: '0',
+    LOADWISE_CRASH_REPORTS: '0',
+    LOADWISE_SENTRY_DSN: '',
+  };
+}

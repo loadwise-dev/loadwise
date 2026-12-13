@@ -64,7 +64,7 @@ const REQUEST_PARAMETER = /^_?req(?:uest)?$/;
 const RESPONSE_PARAMETER = /^_?res(?:ponse)?$/;
 const ASYNC_ERROR_PACKAGES = /['"]express-async-(?:errors|handler)['"]/;
 const FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS = 5;
-const EXPRESS_MODULE = /(?:\bfrom|\bimport|\brequire\()\s*\(?\s*['"]express['"]/;
+const EXPRESS_MODULE = /(?:\bfrom|\bimport|\brequire\()\s*(?:\(\s*)?['"]express['"]/;
 // Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
 const EXPRESS_TYPE_PACKAGES = ['express', '@types/express', '@types/express-serve-static-core'];
 const WORKER_THREADS_MODULE = /['"](?:node:)?worker_threads['"]/;

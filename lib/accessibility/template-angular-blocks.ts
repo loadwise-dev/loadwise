@@ -62,9 +62,10 @@ class AngularBlockTracker {
     if (text.startsWith('//', at)) return this.source.skipUntil('\n', at + 2);
     const quote = text[at];
     if (quote !== '"' && quote !== "'" && quote !== '`') return at;
-    for (let cursor = at + 1; cursor < end; cursor++) {
+    let cursor = at + 1;
+    while (cursor < end) {
       if (text[cursor] === quote) return cursor + 1;
-      if (text[cursor] === '\\') cursor++;
+      cursor += text[cursor] === '\\' ? 2 : 1;
     }
     return end;
   }
@@ -77,19 +78,22 @@ class AngularBlockTracker {
   private matchParentheses(from: number): Map<number, number> {
     const pairs = new Map<number, number>();
     const unclosed: number[] = [];
-    for (let cursor = from; cursor < this.source.end; cursor++) {
+    let cursor = from;
+    while (cursor < this.source.end) {
       const character = this.source.text[cursor];
       if (unclosed.length > 0) {
         const next = this.skipLiteralOrComment(cursor);
         if (next > cursor) {
-          cursor = next - 1;
+          cursor = next;
           continue;
         }
       }
       if (character === '(') unclosed.push(cursor);
-      if (character !== ')') continue;
-      const open = unclosed.pop();
-      if (open !== undefined) pairs.set(open, cursor + 1);
+      if (character === ')') {
+        const open = unclosed.pop();
+        if (open !== undefined) pairs.set(open, cursor + 1);
+      }
+      cursor++;
     }
     return pairs;
   }

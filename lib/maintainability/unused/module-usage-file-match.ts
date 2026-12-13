@@ -48,7 +48,7 @@ const MAX_MATCHED_PATH_LENGTH = 128;
 // they contain is not mistaken for a group or a quantifier. A group's own `?:` or `?<name>` is part of its
 // opening, and a `?` after a quantifier is the lazy modifier.
 const budgetToken =
-  /(?<backReference>\\(?:[1-9]|k<))|\\.|\[(?:\\.|[^\]\\])*\]|(?<lookaround>\(\?(?:=|!|<=|<!))|(?<open>\((?:\?(?::|<))?)|(?<close>\)[*+?{]?)|(?<alternation>\|)|(?<quantifier>[*+]|\{\d+(?:,\d*)?\}|\?)\??/gs;
+  /(?<backReference>\\(?:[1-9]|k<))|\\.|(?<classStart>\[)|(?<classEnd>\])|(?<lookaround>\(\?(?:=|!|<=|<!))|(?<open>\((?:\?(?::|<))?)|(?<close>\)[*+?{]?)|(?<alternation>\|)|(?<quantifier>[*+]|\{\d+(?:,\d*)?\}|\?)\??/gs;
 const ignoredRegexFlags = /[gy]/g;
 
 function isImportMetaGlob(callee: Expression): boolean {
@@ -200,6 +200,17 @@ function quantifierKind(quantifier: string): QuantifierKind {
   return minimum === '0' && maximum === '1' ? 'optional' : 'variable';
 }
 
+// Track delimiters in one pass so unmatched opening brackets never rescan the rest of the pattern.
+function* budgetTokens(source: string) {
+  let insideClass = false;
+  for (const { groups: token = {} } of source.matchAll(budgetToken)) {
+    if (insideClass) {
+      if (token.classEnd) insideClass = false;
+    } else if (token.classStart) insideClass = true;
+    else yield token;
+  }
+}
+
 function isWithinBacktrackingBudget(source: string): boolean {
   if (source.length > MAX_PATTERN_LENGTH) return false;
   let groups = 0;
@@ -209,7 +220,7 @@ function isWithinBacktrackingBudget(source: string): boolean {
   let insideGroup = false;
   // A top-level `|` leaves the leading `^` covering only the first branch.
   let anchored = source.startsWith('^');
-  for (const { groups: token = {} } of source.matchAll(budgetToken)) {
+  for (const token of budgetTokens(source)) {
     if (token.backReference || token.lookaround) return false;
     if (token.alternation && !insideGroup) anchored = false;
     if (token.alternation && insideGroup && ++alternations > MAX_GROUP_ALTERNATIONS) return false;

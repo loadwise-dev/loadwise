@@ -60,6 +60,15 @@ test('common require.context patterns stay inside the backtracking budget', () =
   for (const pattern of patterns) assert.equal(isNotRun(loadOf(pattern)), false, pattern);
 });
 
+test('only quantifiers outside unescaped character-class delimiters count against the budget', () => {
+  const pattern = String.raw`/^[\][*+?()|]+$/`;
+  const load = loadOf(pattern);
+  assert.ok(typeof load === 'object' && load.kind === 'context');
+  assert.equal(isNotRun(loadOf(String.raw`/^\[a*b*c*$/`)), true);
+  assert.equal(isNotRun(loadOf('/^[ab]a*b*c*$/')), true);
+  assert.equal(isNotRun(loadOf('/^[z-a]$/')), true);
+});
+
 test('variable-length and optional quantifiers are limited, fixed repeats and group syntax are not', () => {
   const rejected = [
     '/^\\.\\/.{0,30}.{0,30}.{0,30}!$/',
