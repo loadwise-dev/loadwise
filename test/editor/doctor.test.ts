@@ -44,7 +44,7 @@ test('editor doctor diagnoses a selected workspace without printing machine path
   assert.equal(fs.readdirSync(directory).length, 3);
 
   for (const [args, reason] of [
-    [['--editor', 'nvim'], /Choose one of the VSIX editors/],
+    [['--editor', 'unknown'], /Choose one of the VSIX editors/],
     [['--workspace', path.join(directory, 'missing')], /Invalid --workspace selector/],
   ] as const) {
     const rejected = spawnSync(process.execPath, [cli, 'editor', 'doctor', directory, ...args], {

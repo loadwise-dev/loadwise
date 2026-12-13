@@ -13,7 +13,8 @@ import {
   isProduct,
 } from '../../lib/editor/editor-launcher.js';
 import { downloadVsix, vsixFilename } from '../../lib/editor/release-vsix.js';
-import { tempDirectory } from '../shared/temp-project.js';
+import { setupWorkspaceTask } from '../../lib/editor/workspace-task.js';
+import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
@@ -112,6 +113,49 @@ test('editor setup detects the terminal, requires a choice for two editors, and 
     '--list-extensions',
   ]);
   assert.equal(run('setup', '--editor', 'invalid', '--vsix', file).status, 2);
+});
+
+test('moving a global task to the project and installing the extension preserves the shared task', (context) => {
+  const root = tempProject(context, {
+    'global/node_modules/loadwise/dist/bin/loadwise.js': 'console.log("global")',
+    'project/.vscode/tasks.json': '{"version":"2.0.0","tasks":[{"label":"Build"}]}',
+    'install/loadwise/dist/bin/loadwise.js': 'console.log("local")',
+    'install/loadwise/dist/lib/shared/formats/editor.js': '',
+    'npm-cli.js': 'process.exitCode = 1;',
+    'loadwise.vsix': '',
+  });
+  const project = path.join(root, 'project');
+  const globalCli = path.join(root, 'global/node_modules/loadwise/dist/bin/loadwise.js');
+  const tasksFile = setupWorkspaceTask(project, globalCli);
+  const initial = fs.readFileSync(tasksFile, 'utf8');
+  assert.ok(initial.includes(JSON.stringify(globalCli)));
+  const localCli = './node_modules/loadwise/dist/bin/loadwise.js';
+  fs.renameSync(path.join(root, 'install'), path.join(project, 'node_modules'));
+  const log = path.join(root, 'arguments.txt');
+  const env = editorTestEnv([fakeEditor(root, 'code')], log);
+  env.EDITOR_TEST_EXTENSIONS = 'loadwise.loadwise';
+  env.npm_execpath = path.join(root, 'npm-cli.js');
+  const setup = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', 'code', ...args], {
+      env,
+      cwd: project,
+      encoding: 'utf8',
+    });
+  const migrated = setup('--no-extension');
+  assert.equal(migrated.status, 0, migrated.stderr);
+  const local = fs.readFileSync(tasksFile, 'utf8');
+  assert.equal(local, initial.replace(JSON.stringify(globalCli), JSON.stringify(localCli)));
+  const vsix = path.join(root, 'loadwise.vsix');
+  const installed = setup('--vsix', vsix);
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), [
+    'code',
+    '--install-extension',
+    vsix,
+    'code',
+    '--list-extensions',
+  ]);
+  assert.equal(fs.readFileSync(tasksFile, 'utf8'), local);
 });
 
 test('editor setup keeps the old extension when a local VSIX installs only the legacy publisher package', (context) => {

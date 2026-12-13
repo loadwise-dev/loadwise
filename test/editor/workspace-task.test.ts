@@ -219,6 +219,40 @@ publisher.writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(published)});`
   });
 }
 
+test('a failed server upgrade keeps the previous task runnable until a successful retry', (context) => {
+  const root = tempDirectory(context, 'loadwise-server-upgrade-');
+  const { env, server, servers } = perUserFixture(root, false);
+  const previous = server.replace(packageManifest.version + '-', '0.0.1-');
+  fs.mkdirSync(path.dirname(previous), { recursive: true });
+  fs.writeFileSync(previous, 'console.log("previous server")');
+  const file = setupWorkspaceTask(root, previous);
+  const original = fs.readFileSync(file, 'utf8');
+  const setup = () =>
+    spawnSync(process.execPath, [cli, 'editor', 'setup', '--no-extension', '--editor', 'codium'], {
+      cwd: root,
+      encoding: 'utf8',
+      env,
+    });
+  const failed = setup();
+  assert.equal(failed.status, 0, failed.stderr);
+  assert.match(failed.stderr, /could not install the Loadwise server/);
+  assert.ok(failed.stdout.includes(previous), failed.stdout);
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+  assert.equal(fs.readdirSync(servers).length, 1);
+  const task = JSON.parse(original).tasks[0];
+  const run = spawnSync(process.execPath, task.args, { cwd: root, encoding: 'utf8', env });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /previous server/);
+
+  perUserFixture(root, true);
+  const retry = setup();
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.ok(retry.stdout.includes(server), retry.stdout);
+  assert.equal(fs.readFileSync(file, 'utf8'), original.replace(JSON.stringify(previous), JSON.stringify(server)));
+  assert.ok(fs.existsSync(server));
+  assert.ok(fs.existsSync(previous));
+});
+
 test('inactive server tasks remain recognizable across upgrades until explicit project migration', async (context) => {
   const directory = tempDirectory(context, 'loadwise-task-upgrade-');
   const { env, server } = perUserFixture(directory, false);

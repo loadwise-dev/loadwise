@@ -3,6 +3,8 @@ title: "Editor (language server)"
 description: "Set up Loadwise diagnostics in your editor and verify a finding."
 ---
 
+Check [editor compatibility](/editor-compatibility) for minimum requirements, tested versions and available features.
+
 Run `npx loadwise check` from any editor's terminal. Findings include source locations you can open directly in terminals that support file links. If you also want the editor's Problems, Issues, or Diagnostics view, the interactive check prints a setup command for your editor when it can identify it. The regular check needs no editor configuration.
 
 After language-server setup, look for sources such as `loadwise perf` in the diagnostics view. The editor's checker selection and saved dismissals can affect which findings are visible. For a complete snapshot of a terminal scan, save an [HTML or SARIF report](/commands#ci-and-shareable-check-reports).
@@ -63,6 +65,25 @@ For a development build, download the matching VSIX artifact from a successful G
 The desktop extension's ID is now `loadwise.loadwise`. Earlier releases installed it as `IbrahimHafez1.loadwise`, and keeping both reports every finding twice. Rerun `npx loadwise@latest editor setup` to install the new extension and remove the old one. If setup cannot verify the installed extensions or remove the old one, check the editor's Extensions view and remove `IbrahimHafez1.loadwise` only after confirming that `loadwise.loadwise` is installed. Follow the same steps after a manual VSIX install. If you use `--vsix` with an older package and the new extension is absent, setup keeps the older package installed. `loadwise editor doctor --editor <name>` reports the old extension while it is still installed.
 
 If you previously launched Loadwise through Simple LSP Client, remove just the `loadwise` entry inside `simpleLspClient.servers` wherever you added it (user settings, workspace settings, or a folder's `.vscode/settings.json`). For another generic LSP client, remove its Loadwise server registration. This prevents two servers reporting the same findings. Keep other language servers and any Loadwise npm dependency used by CI or terminal scripts. Reload the editor window.
+
+Installing the extension preserves shared tasks in `.vscode/tasks.json`. If you previously used the extension-free integration, stop **Loadwise: watch** with **Tasks: Terminate Task**. If it starts again when the folder opens, choose one integration for that workspace. Check with your team before removing a shared task.
+
+To move a task to the project's version, install Loadwise in the project with `npm i -D loadwise`, then rerun `npx loadwise editor setup --no-extension` from the workspace root.
+
+### Diagnose an editor setup
+
+Run the doctor from the folder open in your editor. Use the [setup name](/editor-compatibility) for your client.
+
+```sh
+loadwise editor doctor --editor codium
+loadwise editor doctor --editor nvim --json
+```
+
+The doctor reads local configuration, checks for Node.js and npm, inspects the per-user server and watch task, and looks for a refresh listener. Add `--workspace <name>` to filter the workspace list. A missing project configuration matters for project-aware JavaScript and TypeScript checks. A desktop extension bundles its own server, so it can work without a separate per-user installation.
+
+For desktop extensions, the doctor checks the selected launcher's identity and VS Code API when available. It can list installed extensions and flag a version mismatch or legacy copy. The editor's marketing version can differ from its API version. For language clients, the doctor suggests how to check activation inside the editor.
+
+A registered listener can outlive its editor. An inactive result means no registration was found for that exact folder. Open a supported file and check **Problems** before reinstalling. The doctor does not trigger a rescan or change settings.
 
 ### Verify diagnostics
 

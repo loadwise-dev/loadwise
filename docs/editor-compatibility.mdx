@@ -1,0 +1,78 @@
+---
+title: "Editor compatibility"
+description: "Find the Loadwise setup command, minimum requirements and latest tested version for your editor."
+---
+
+**Last verified on 13 December 2026** with local Loadwise 0.11.0 builds on Windows x64. In each of the 22 editors below, the client displayed a diagnostic, returned hover details, applied a suggested fix and cleared the finding after save and rescan. Some clients ran in headless or batch mode. Tests used sample projects and successive builds, so coverage varies by language and release.
+
+## Choose an integration
+
+| Integration                                                 | What you get                                                                            | Where it runs                                                         |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Desktop extension (VSIX)                                    | Diagnostics, hover, Quick Fix, recommendation comments, inline hints and Tab shortcuts  | Trusted local folders in a compatible desktop host                    |
+| Language server (LSP)                                       | Diagnostics, hover and code actions. Hint display depends on the client.                | Editors with a local language client and a compatible Node.js runtime |
+| [Workspace task](/editor#run-loadwise-without-an-extension) | Problems, source navigation and refresh on save. Use the extension for hover and fixes. | Editors that support VS Code tasks                                    |
+| Terminal                                                    | On-demand checks and saved reports                                                      | Any editor with a terminal, including Visual Studio desktop and Xcode |
+
+**Operating systems.** Loadwise targets Windows, macOS and Linux for desktop extension packages, each on x64 and ARM64. Linux packages require glibc. For LSP setup, check that your editor, its plug-in and Node.js all support your system. This verification covered Windows x64 only.
+
+**CLI requirements.** Loadwise 0.11.0 requires Node.js 22.24.0 or later. The setup commands use npm. Run `npx loadwise@latest editor --help` to check which integrations the published CLI includes. A local test build may support editors that the published release does not yet list.
+
+## Desktop extension
+
+The extension requires the **VS Code API `^1.101.0`**. A fork's own version can differ from its API version. For example, Qoder 0.2.19 exposes API 1.100.0 and cannot load the extension. Qoder 1.44.1 passed both the portable host test and the installed editor's installation checks.
+
+Run the following command with the setup name from the table. Open a trusted project folder after installation.
+
+```sh
+npx loadwise@latest editor setup --editor code
+```
+
+| Editor                   | Setup name               | Last tested build   | Reported VS Code API |
+| ------------------------ | ------------------------ | ------------------- | -------------------- |
+| VS Code                  | `code`                   | 1.149.0             | 1.149.0              |
+| VS Code Insiders         | `code-insiders`          | 1.151.0-insider     | 1.151.0-insider      |
+| VSCodium                 | `codium`                 | 1.143.17232         | 1.143.1              |
+| Grok Build / Cursor      | `grok-build` or `cursor` | Cursor 3.34.14      | 1.147.0              |
+| Devin Desktop / Windsurf | `devin` or `windsurf`    | Devin 3.17.16       | 1.141.2              |
+| Antigravity IDE          | `antigravity-ide`        | 2.10.0              | 1.107.0              |
+| Trae                     | `trae`                   | 3.2.1               | 1.104.3              |
+| Qoder IDE                | `qoder`                  | 1.44.1              | 1.106.3              |
+| Kiro                     | `kiro`                   | 1.4.154             | 1.131.0              |
+| Positron                 | `positron`               | 2026.12.0 build 353 | 1.143.0              |
+
+The ten desktop hosts ran the unpacked extension in development mode. Separate checks installed the same Windows VSIX twice in each editor. On VS Code 1.149.0, we also tested upgrades from local builds of the 0.10.4 extension and the 0.10.2 legacy extension to 0.11.0. See [migration steps](/editor#migrate-an-existing-setup) and [setup diagnostics](/editor#diagnose-an-editor-setup).
+
+## Language server clients
+
+Use the same command with a setup name below, then follow the printed registration steps. For example, this command generates the [JetBrains template](/editor#jetbrains-ides).
+
+```sh
+npx loadwise@latest editor setup --editor jetbrains
+```
+
+Where Loadwise specifies no minimum editor version, use the client requirement in the table. Tested versions are reference points.
+
+| Editor                               | Last tested                                   | Setup name  | Requirement and activation                                                                            |
+| ------------------------------------ | --------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------- |
+| IntelliJ IDEA                        | 2026.3.1                                      | `jetbrains` | Import the template in LSP4IJ. Tested with 0.30.3.                                                    |
+| WebStorm                             | 2026.3.1                                      | `jetbrains` | Import the template in LSP4IJ.                                                                        |
+| PyCharm                              | 2026.3.1                                      | `jetbrains` | Import the template in LSP4IJ. Verified with a TypeScript sample.                                     |
+| Rider                                | 2026.3.1                                      | `jetbrains` | Import the template in LSP4IJ.                                                                        |
+| Android Studio                       | Rabbit 3                                      | `jetbrains` | Import the template in LSP4IJ. Tested with 0.30.3.                                                    |
+| [Neovim](/editor#neovim)             | 0.13.0                                        | `nvim`      | 0.11+ for the generated configuration. Restart and run `:checkhealth vim.lsp`.                        |
+| Vim                                  | 9.1.1365 (Git for Windows), 9.2.1514 (native) | `vim`       | Install vim-lsp, restart and run `:LspStatus`.                                                        |
+| [Helix](/editor#helix)               | 25.07.1                                       | `helix`     | 23.10+. Merge the printed settings if needed and restart.                                             |
+| [Emacs](/editor#emacs)               | 30.2                                          | `emacs`     | Load the generated file and run `M-x loadwise-eglot`. Emacs 29+ includes Eglot.                       |
+| [Zed](/editor#zed)                   | 1.29.3                                        | `zed`       | Restart after setup installs the extension. Include `loadwise` in custom language server lists.       |
+| [Sublime Text](/editor#sublime-text) | Build 4215                                    | `sublime`   | Sublime Text 4 with the LSP package. Tested with LSP 2.16.0.                                          |
+| Eclipse                              | 2026-09                                       | `stdio`     | Associate the command with a content type in LSP4E and use Generic Editor. Tested with LSP4E 0.19.15. |
+
+For Vim with [coc.nvim](/editor#cocnvim) (tested with 0.0.82) or Emacs with [lsp-mode](/editor#emacs-with-lsp-mode) (tested with 10), use `--editor stdio` and register the printed command manually. On Windows, use `node` on `PATH` with coc.nvim to avoid splitting paths at spaces.
+
+## Known limitations
+
+- Browser-only editors and virtual workspaces cannot run the desktop extension. Remote SSH, WSL, Dev Containers and Codespaces require a package for the remote host. These configurations were outside the test matrix.
+- Eglot uses one server per buffer. Use lsp-mode's add-on registration to run Loadwise alongside another server.
+- A nested Loadwise configuration can select the editor's root while TypeScript performance checks still use a parent `tsconfig.json`. Check which project includes the file.
+- Only findings with an available edit offer a fix. Try the [quickstart example](/quickstart#try-a-finding-and-a-fix) and [verify diagnostics](/editor#verify-diagnostics) to check your setup.
