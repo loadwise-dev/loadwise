@@ -52,7 +52,9 @@ const PILLAR_KEYS = {
   sec: 'security',
   a11y: 'accessibility',
 } as const satisfies Record<Pillar, string>;
-const SCAN_CONCURRENCY = Math.max(1, Math.floor(os.availableParallelism() / 2));
+// Each checker owns a compiler process and buffers its output, even on hosts with many cores.
+const MAX_CONCURRENT_SCANS = 4;
+const SCAN_CONCURRENCY = Math.min(MAX_CONCURRENT_SCANS, Math.max(1, Math.floor(os.availableParallelism() / 2)));
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 function parseArgs(argv: readonly string[]): RecallOptions {
