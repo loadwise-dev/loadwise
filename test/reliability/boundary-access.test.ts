@@ -115,89 +115,112 @@ test('accepts a read after the same root was schema-validated in the function', 
   assert.deepEqual(lineCount(analyze(context, body, true).findings), [16]);
 });
 
+function assertBoundaryLines(context: TestContext, source: string, expected: number[]): void {
+  const { findings } = analyze(context, source.trim(), true);
+  assert.deepEqual(lineCount(findings), expected);
+}
+
 test('requires an earlier unconditional check in the same function before trusting a boundary', (context) => {
-  const body = [
-    'declare const schema: { validate(input: unknown): { error?: Error }; parse(input: unknown): unknown };',
-    'export function late(req: Req) { const email = req.body.user.email; schema.parse(req.body); return email; }',
-    'export function ignored(req: Req) { schema.validate(req.body); return req.body.user.email; }',
-    'export function nested(req: Req) { function check() { schema.parse(req.body); } return req.body.user.email; }',
-    'export function branch(req: Req, run: boolean) { if (run) { schema.parse(req.body); } return req.body.user.email; }',
-    'export function parsed(req: Req) { schema.parse(req.body); return req.body.user.email; }',
-    'export function rejected(req: Req) { const { error: failure } = schema.validate(req.body); if (failure) throw failure; return req.body.user.email; }',
-  ].join('\n');
-  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11]);
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: { validate(input: unknown): { error?: Error }; parse(input: unknown): unknown };
+export function late(req: Req) { const email = req.body.user.email; schema.parse(req.body); return email; }
+export function ignored(req: Req) { schema.validate(req.body); return req.body.user.email; }
+export function nested(req: Req) { function check() { schema.parse(req.body); } return req.body.user.email; }
+export function branch(req: Req, run: boolean) { if (run) { schema.parse(req.body); } return req.body.user.email; }
+export function parsed(req: Req) { schema.parse(req.body); return req.body.user.email; }
+export function rejected(req: Req) { const { error: failure } = schema.validate(req.body); if (failure) throw failure; return req.body.user.email; }
+`,
+    [8, 9, 10, 11],
+  );
 });
 
 test('validation follows the same binding and ends when the checked value is replaced', (context) => {
-  const body = [
-    'declare const schema: { parse(value: unknown): unknown; validate(value: unknown): { error?: Error } };',
-    'function replace(req: Req) { schema.parse(req.body); req.body = req.query; return req.body.user.email; }',
-    'function rebind(req: Req, other: Req) { schema.parse(req.body); req = other; return req.body.user.email; }',
-    'function shadow(req: Req, other: Req) { schema.parse(req.body); { const req = other; return req.body.user.email; } }',
-    'function remove(req: Req) { schema.parse(req.body); delete req["body"]; return req.body.user.email; }',
-    'function branch(req: Req, change: boolean) { schema.parse(req.body); if (change) req.body = req.query; return req.body.user.email; }',
-    'function delayed(req: Req) { const {error} = schema.validate(req.body); req.body=req.query; if(error) return; return req.body.user.email; }',
-    'function again(req: Req) { schema.parse(req.body); req.body = req.query; schema.parse(req.body); return req.body.user.email; }',
-    'function sibling(req: Req) { schema.parse(req.body); req.query = {}; return req.body.user.email; }',
-    'function date(req: Req) { Date.parse(req.body); return req.body.user.email; }',
-    'function inner(req: Req) { schema.parse(req.body); function reset() {req.body = {};} return req.body.user.email; }',
-    'function local(req: Req, other: Req) { schema.parse(req.body); { const req = other; req.body = {}; } return req.body.user.email; }',
-  ].join('\n');
-  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11, 12, 13, 16]);
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: { parse(value: unknown): unknown; validate(value: unknown): { error?: Error } };
+function replace(req: Req) { schema.parse(req.body); req.body = req.query; return req.body.user.email; }
+function rebind(req: Req, other: Req) { schema.parse(req.body); req = other; return req.body.user.email; }
+function shadow(req: Req, other: Req) { schema.parse(req.body); { const req = other; return req.body.user.email; } }
+function remove(req: Req) { schema.parse(req.body); delete req["body"]; return req.body.user.email; }
+function branch(req: Req, change: boolean) { schema.parse(req.body); if (change) req.body = req.query; return req.body.user.email; }
+function delayed(req: Req) { const {error} = schema.validate(req.body); req.body=req.query; if(error) return; return req.body.user.email; }
+function again(req: Req) { schema.parse(req.body); req.body = req.query; schema.parse(req.body); return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); req.query = {}; return req.body.user.email; }
+function date(req: Req) { Date.parse(req.body); return req.body.user.email; }
+function inner(req: Req) { schema.parse(req.body); function reset() {req.body = {};} return req.body.user.email; }
+function local(req: Req, other: Req) { schema.parse(req.body); { const req = other; req.body = {}; } return req.body.user.email; }
+`,
+    [8, 9, 10, 11, 12, 13, 16],
+  );
 });
 
 test('a validated receiver must survive until the read and a local parser cannot vouch for it by name', (context) => {
-  const body = [
-    'declare const schema: {parse(value: unknown): unknown; validate(value: unknown): {error?: Error}};',
-    'function replace(req: Req) { schema.parse(req.body); req.body.user = undefined; return req.body.user.email; }',
-    'function remove(req: Req) { schema.parse(req.body); delete req.body["user"]; return req.body.user.email; }',
-    'function identity(req: Req) { const schema = {parse(value: unknown) {return value;}}; schema.parse(req.body); return req.body.user.email; }',
-    'function arrow(req: Req) { const schema = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }',
-    'function unknown(req: Req) { const schema: any = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }',
-    'function partial(req: Req, stop: boolean) { const {error} = schema.validate(req.body); if (error) { if (stop) return; } return req.body.user.email; }',
-    'function later(req: Req) { schema.parse(req.body); const email = req.body.user.email; req.body = {}; return email; }',
-    'function sibling(req: Req) { schema.parse(req.body); req.body.other = undefined; return req.body.user.email; }',
-    'function validated(req: Req) { req.body.user = req.query; schema.parse(req.body); return req.body.user.email; }',
-  ].join('\n');
-  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11, 12, 13]);
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown; validate(value: unknown): {error?: Error}};
+function replace(req: Req) { schema.parse(req.body); req.body.user = undefined; return req.body.user.email; }
+function remove(req: Req) { schema.parse(req.body); delete req.body["user"]; return req.body.user.email; }
+function identity(req: Req) { const schema = {parse(value: unknown) {return value;}}; schema.parse(req.body); return req.body.user.email; }
+function arrow(req: Req) { const schema = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }
+function unknown(req: Req) { const schema: any = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }
+function partial(req: Req, stop: boolean) { const {error} = schema.validate(req.body); if (error) { if (stop) return; } return req.body.user.email; }
+function later(req: Req) { schema.parse(req.body); const email = req.body.user.email; req.body = {}; return email; }
+function sibling(req: Req) { schema.parse(req.body); req.body.other = undefined; return req.body.user.email; }
+function validated(req: Req) { req.body.user = req.query; schema.parse(req.body); return req.body.user.email; }
+`,
+    [8, 9, 10, 11, 12, 13],
+  );
 });
 
 test('local validate methods and computed replacements cannot vouch for a boundary read', (context) => {
-  const body = [
-    'declare const schema: {parse(value: unknown): unknown};',
-    'function fake(req: Req) { const schema = {validate(input: unknown) { return {error: null}; }}; const {error} = schema.validate(req.body); if (error) return; return req.body.user.email; }',
-    'function dynamic(req: Req, key: string) { schema.parse(req.body); req[key] = req.query; return req.body.user.email; }',
-    'function known(req: Req) { schema.parse(req.body); const key = "body"; req[key] = req.query; return req.body.user.email; }',
-    'function nested(req: Req, key: string) { schema.parse(req.body); delete req.body[key]; return req.body.user.email; }',
-    'function sibling(req: Req) { schema.parse(req.body); const key = "query"; req[key] = {}; return req.body.user.email; }',
-    'function later(req: Req, key: string) { schema.parse(req.body); const email = req.body.user.email; req[key] = {}; return email; }',
-    'function other(req: Req, second: Req, key: string) { schema.parse(req.body); second[key] = {}; return req.body.user.email; }',
-  ].join('\n');
-  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11]);
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown};
+function fake(req: Req) { const schema = {validate(input: unknown) { return {error: null}; }}; const {error} = schema.validate(req.body); if (error) return; return req.body.user.email; }
+function dynamic(req: Req, key: string) { schema.parse(req.body); req[key] = req.query; return req.body.user.email; }
+function known(req: Req) { schema.parse(req.body); const key = "body"; req[key] = req.query; return req.body.user.email; }
+function nested(req: Req, key: string) { schema.parse(req.body); delete req.body[key]; return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); const key = "query"; req[key] = {}; return req.body.user.email; }
+function later(req: Req, key: string) { schema.parse(req.body); const email = req.body.user.email; req[key] = {}; return email; }
+function other(req: Req, second: Req, key: string) { schema.parse(req.body); second[key] = {}; return req.body.user.email; }
+`,
+    [8, 9, 10, 11],
+  );
 });
 
 test('only completed schema checks on the original input protect its nested reads', (context) => {
-  const body = [
-    'interface Schema { parse(value: unknown): unknown; parseAsync(value: unknown): Promise<unknown>; transform(fn: Function): Schema; }',
-    'declare const schema: Schema;',
-    'function transformed(req: Req) { const converted = schema.transform(() => ({user:{email:"hi"}})); converted.parse(req.body); return req.body.user.email; }',
-    'async function direct(req: Req) { await schema.transform(String).parseAsync(req.body); return req.body.user.email; }',
-    'async function floating(req: Req) { schema.parseAsync(req.body); return req.body.user.email; }',
-    'async function checked(req: Req) { await schema.parseAsync(req.body); return req.body.user.email; }',
-  ].join('\n');
-  assert.deepEqual(lineCount(analyze(context, body, true).findings), [9, 10, 11]);
+  assertBoundaryLines(
+    context,
+    `
+interface Schema { parse(value: unknown): unknown; parseAsync(value: unknown): Promise<unknown>; transform(fn: Function): Schema; }
+declare const schema: Schema;
+function transformed(req: Req) { const converted = schema.transform(() => ({user:{email:"hi"}})); converted.parse(req.body); return req.body.user.email; }
+async function direct(req: Req) { await schema.transform(String).parseAsync(req.body); return req.body.user.email; }
+async function floating(req: Req) { schema.parseAsync(req.body); return req.body.user.email; }
+async function checked(req: Req) { await schema.parseAsync(req.body); return req.body.user.email; }
+`,
+    [9, 10, 11],
+  );
 });
 
 test('Object.assign invalidates only the validated receivers it can replace', (context) => {
-  const body = [
-    'declare const schema: {parse(value: unknown): unknown};',
-    'function mutate(req: Req) { schema.parse(req.body); Object.assign(req.body, {user:undefined}); return req.body.user.email; }',
-    'function opaque(req: Req) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }',
-    'function sibling(req: Req) { schema.parse(req.body); Object.assign(req.body, {other:undefined}); return req.body.user.email; }',
-    'function source(req: Req) { schema.parse(req.body); Object.assign({}, req.body); return req.body.user.email; }',
-    'function shadow(req: Req, Object: any) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }',
-  ].join('\n');
-  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9]);
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown};
+function mutate(req: Req) { schema.parse(req.body); Object.assign(req.body, {user:undefined}); return req.body.user.email; }
+function opaque(req: Req) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); Object.assign(req.body, {other:undefined}); return req.body.user.email; }
+function source(req: Req) { schema.parse(req.body); Object.assign({}, req.body); return req.body.user.email; }
+function shadow(req: Req, Object: any) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }
+`,
+    [8, 9],
+  );
 });
 
 test('indexing repeated schema checks does not rescan the whole scope per call', (context) => {
