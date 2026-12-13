@@ -8,9 +8,10 @@ import * as rel from '../lib/reliability/rule-ids.js';
 import * as maint from '../lib/maintainability/rule-ids.js';
 import * as sec from '../lib/security/rule-ids.js';
 import * as a11y from '../lib/accessibility/rule-ids.js';
+import { PRECISION_FLOOR } from './score-corpus-metrics.js';
 
 const MEASURED_LABEL_COUNT = 10;
-const STATUS_ORDER = ['not-scanned', 'unmeasured', 'thin', 'measured'] as const;
+const STATUS_ORDER = ['not-scanned', 'unmeasured', 'thin', 'provisional', 'measured'] as const;
 const LIB_DIR = path.join(import.meta.dirname, '..', 'lib');
 const PRETTIER_BIN = path.join(
   path.dirname(fileURLToPath(import.meta.resolve('prettier/package.json'))),
@@ -33,7 +34,7 @@ const PILLARS: Record<string, string> = {
   a11y: 'accessibility',
 };
 
-type RuleStatus = 'unmeasured' | 'thin' | 'measured' | 'not-scanned';
+type RuleStatus = (typeof STATUS_ORDER)[number];
 
 interface LabelCounts {
   tp: number;
@@ -104,10 +105,18 @@ async function fixRuleIds(pillar: string): Promise<Set<string>> {
   return ruleIds;
 }
 
-function classifyStatus(labelTotal: number, pillarScanned = true): RuleStatus {
+// A rule with enough labels stays provisional until its precision lower bound reaches the floor;
+// with no scored TP or FP there is no precision evidence at all.
+function classifyStatus(
+  labelTotal: number,
+  pillarScanned = true,
+  { tp, fp }: { tp: number; fp: number } = { tp: 0, fp: 0 },
+): RuleStatus {
   if (!pillarScanned) return 'not-scanned';
   if (labelTotal === 0) return 'unmeasured';
-  return labelTotal >= MEASURED_LABEL_COUNT ? 'measured' : 'thin';
+  if (labelTotal < MEASURED_LABEL_COUNT) return 'thin';
+  const precisionBound = lowerConfidenceBound(tp, tp + fp);
+  return precisionBound !== null && precisionBound >= PRECISION_FLOOR ? 'measured' : 'provisional';
 }
 
 function buildScorecard(
@@ -130,18 +139,19 @@ function buildScorecard(
       const labelCount = labelCounts[key] ?? { tp: 0, fp: 0, missed: 0 };
       const labels = labelCount.tp + labelCount.fp + labelCount.missed;
       const stored = pillarScanned ? storedRules[key] : undefined;
+      const { tp = 0, fp = 0 } = stored ?? {};
       return {
         pillar,
         ruleId,
         impact: impactByRule[ruleId] ?? '-',
-        tp: stored?.tp ?? 0,
-        fp: stored?.fp ?? 0,
+        tp,
+        fp,
         missed: stored?.missed ?? 0,
         labels,
         precision: stored?.precision ?? null,
         recall: stored?.recall ?? null,
         hasFix: fixIdsByPillar[pillar].has(ruleId),
-        status: classifyStatus(labels, pillarScanned),
+        status: classifyStatus(labels, pillarScanned, { tp, fp }),
       };
     });
   }
@@ -201,9 +211,23 @@ function formatEstimate(value: number | null, successes: number, total: number):
 function statusSummary(rows: readonly ScorecardRow[]): string {
   const counts: Record<string, number> = Object.fromEntries(STATUS_ORDER.map((status) => [status, 0]));
   for (const row of rows) counts[row.status]++;
-  const parts = [`${counts.measured} measured`, `${counts.thin} thin`, `${counts.unmeasured} unmeasured`];
+  const parts = [`${counts.measured} measured`];
+  if (counts.provisional > 0) parts.push(`${counts.provisional} provisional`);
+  parts.push(`${counts.thin} thin`, `${counts.unmeasured} unmeasured`);
   if (counts['not-scanned'] > 0) parts.push(`${counts['not-scanned']} not-scanned`);
   return `${rows.length} rules: ${parts.join(', ')}`;
+}
+
+function pooledPrecisionSummary(rows: readonly ScorecardRow[]): string {
+  let truePositives = 0;
+  let total = 0;
+  for (const { tp, fp } of rows) {
+    truePositives += tp;
+    total += tp + fp;
+  }
+  if (total === 0) return 'Pooled labelled precision: - (no labelled TP or FP)';
+  const precision = percentText(truePositives / total);
+  return `Pooled labelled precision: ${precision} (${total}), 95% lower bound ${percentText(lowerConfidenceBound(truePositives, total))}`;
 }
 
 function formatCoverageSection(
@@ -252,7 +276,10 @@ function formatCoverageSection(
     '- **TP / FP / Missed**: reviewed true positives, reviewed false positives, and known misses recorded in the saved `bench/corpus/scores.json` snapshot. The ratios are **Precision** (`TP / (TP + FP)`) and **Recall** (`TP / (TP + Missed)`). Unreviewed findings and unknown misses are outside these denominators.',
     '- **Precision (n) / Recall (n)** show the active sample sizes. The adjacent columns use exact one-sided 95% binomial lower bounds, displayed as whole percentages. The selected examples help compare results on this corpus. Population-level confidence would require independent, representative sampling.',
     '- **Labels**: hand-labelled examples covered by this snapshot, including historical FPs that have since been fixed.',
-    '- **Status**: `measured` (>= 10 labels), `thin` (1-9 labels), `unmeasured` (0 labels), `not-scanned` (checker did not run in `scores.json`).',
+    `- **Status**: \`measured\` means at least ${MEASURED_LABEL_COUNT} labels and a 95% lower bound for precision at or above the ${percentText(PRECISION_FLOOR)} floor before rounding.`,
+    `- \`provisional\` means at least ${MEASURED_LABEL_COUNT} labels with either a lower bound below the floor or no labelled TP or FP to estimate precision.`,
+    `- \`thin\` means 1-${MEASURED_LABEL_COUNT - 1} labels, and \`unmeasured\` means no labels.`,
+    '- `not-scanned` means the checker did not run in `scores.json`.',
   );
   return lines;
 }
@@ -285,7 +312,17 @@ function formatScorecard(
       ];
       return `| ${cells.join(' | ')} |`;
     });
-    return [`## ${pillar}`, '', statusSummary(rows), '', header, divider, ...lines].join('\n');
+    return [
+      `## ${pillar}`,
+      '',
+      statusSummary(rows),
+      '',
+      pooledPrecisionSummary(rows),
+      '',
+      header,
+      divider,
+      ...lines,
+    ].join('\n');
   });
   const intro = coverage
     ? formatCoverageSection(coverage.repoNames, coverage.scanned, coverage.partial, coverage.partialStandalone).join(

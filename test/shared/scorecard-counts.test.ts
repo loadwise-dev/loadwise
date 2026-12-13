@@ -4,7 +4,7 @@ import test from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { PILLARS } from '../../scripts/scorecard.js';
 
-const statuses: readonly (string | undefined)[] = ['measured', 'thin', 'unmeasured', 'not-scanned'];
+const statuses: readonly (string | undefined)[] = ['measured', 'provisional', 'thin', 'unmeasured', 'not-scanned'];
 const countLine = /^\d+ rules: /;
 
 /** The count line and the Status cell of every rule row in one pillar section of the scorecard. */
@@ -30,7 +30,9 @@ test('every scorecard count line matches the status column of its table rows', (
     const { summary, rowStatuses } = pillarSection(lines, pillar);
     const count = (status: string) => rowStatuses.filter((rowStatus) => rowStatus === status).length;
     for (const status of rowStatuses) assert.ok(statuses.includes(status), `${pillar}: status ${status}`);
-    const parts = [`${count('measured')} measured`, `${count('thin')} thin`, `${count('unmeasured')} unmeasured`];
+    const parts = [`${count('measured')} measured`];
+    if (count('provisional')) parts.push(`${count('provisional')} provisional`);
+    parts.push(`${count('thin')} thin`, `${count('unmeasured')} unmeasured`);
     if (count('not-scanned')) parts.push(`${count('not-scanned')} not-scanned`);
     assert.equal(summary, `${rowStatuses.length} rules: ${parts.join(', ')}`, `count line of the ${pillar} section`);
   }
