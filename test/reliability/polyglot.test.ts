@@ -1160,6 +1160,182 @@ func run() {
   assert.deepEqual(await reliabilityIds(directory), ['main.go:10:go-error-discarded', 'main.go:13:go-error-discarded']);
 });
 
+test('Go triple returns only exempt known singleflight shared flags', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'group.go': `package demo
+import "golang.org/x/sync/singleflight"
+func run(group *singleflight.Group, custom *Custom) {
+  value, err, _ := group.Do(key, load)
+  value, err, _ = group.Do(key, load)
+  value, err, _ = custom.Do(key, load)
+  count, readErr, _ := custom.Read(buf)
+  func(group *Custom) {
+    result, err, _ := group.Do(key, load)
+  }(custom)
+  value, _, _ = group.Do(key, load)
+}
+`,
+  });
+  assert.deepEqual(
+    await reliabilityIds(directory),
+    [6, 7, 9, 11].map((line) => `group.go:${line}:go-error-discarded`),
+  );
+});
+
+test(
+  'regression: Go pem.Decode rest, singleflight shared flag and logger.Sync discards',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'main.go': `package demo
+import ("encoding/pem"; "golang.org/x/sync/singleflight"; "go.uber.org/zap")
+func run(data []byte, group *singleflight.Group, logger *zap.Logger, catalog *Catalog, text string) {
+	block, _ := pem.Decode(data)
+	value, err, _ := group.Do(key, load)
+	_ = logger.Sync()
+	_ = catalog.Sync()
+	number, _ := strconv.Atoi(text)
+	err, _ := strconv.Atoi(text)
+}
+func flush(logger *Catalog) {
+	_ = logger.Sync()
+}
+func nested(logger *zap.Logger, file *os.File) {
+	func(logger *os.File) {
+		_ = logger.Sync()
+	}(file)
+	func() (logger *os.File) {
+		logger = file
+		_ = logger.Sync()
+		return
+	}()
+	func() { _ = logger.Sync() }()
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'main.go:7:go-error-discarded',
+      'main.go:8:go-error-discarded',
+      'main.go:9:go-error-discarded',
+      'main.go:12:go-error-discarded',
+      'main.go:16:go-error-discarded',
+      'main.go:20:go-error-discarded',
+    ]);
+  },
+);
+
+test(
+  'Go shared flag and logger exceptions require the library import and a visible parameter',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'custom.go': `package demo
+import ("example.com/singleflight"; "example.com/zap")
+func run(group *singleflight.Group, logger *zap.Logger) {
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+}
+`,
+      'real.go': `package demo
+import ("golang.org/x/sync/singleflight"; "go.uber.org/zap")
+var group, logger = custom, custom
+func run(group *singleflight.Group, logger *zap.Logger, custom *Custom) {
+  var nested = func() {
+    var group = custom
+    var logger = custom
+    value, err, _ := group.Do(key, load)
+    _ = logger.Sync()
+  }
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+  {
+    value, err, _ = group.Do(key, load)
+    _ = logger.Sync()
+    group := custom
+    var (logger = custom;)
+    value, err, _ = group.Do(key, load)
+    _ = logger.Sync()
+  }
+  value, err, _ = group.Do(key, load)
+  _ = logger.Sync()
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'custom.go:4:go-error-discarded',
+      'custom.go:5:go-error-discarded',
+      ...[8, 9, 18, 19].map((line) => `real.go:${line}:go-error-discarded`),
+    ]);
+  },
+);
+
+test('Go discard exceptions resolve explicit package aliases and reject lookalikes', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'aliases.go': `package demo
+import (
+  sf "golang.org/x/sync/singleflight"
+  log "go.uber.org/zap"
+  blocks "encoding/pem"
+  pem "example.com/decoder"
+  zap "example.com/logger"
+  singleflight "example.com/request"
+)
+func run(group *sf.Group, logger *log.SugaredLogger, other *singleflight.Group, custom *zap.Logger) {
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+  block, _ := blocks.Decode(data)
+  mock, _ := pem.Decode(data)
+  _ = custom.Sync()
+  value, err, _ = other.Do(key, load)
+  { blocks := decoder; value, _ = blocks.Decode(data) }
+}
+func shadow(blocks *Custom) { value, _ := blocks.Decode(data) }
+`,
+  });
+  assert.deepEqual(
+    await reliabilityIds(directory),
+    [14, 15, 16, 17, 19].map((line) => `aliases.go:${line}:go-error-discarded`),
+  );
+});
+
+test('Go short declarations reuse parameters only in the immediate function body', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'scopes.go': `package demo
+import ("golang.org/x/sync/singleflight"; "go.uber.org/zap"; "encoding/pem")
+func run(group *singleflight.Group, logger *zap.Logger) {
+  group, ok := lookup()
+  found, logger := getLogger()
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+  func() { _ = logger.Sync() }()
+  {
+    group, ok := custom()
+    value, err, _ = group.Do(key, load)
+  }
+  func() {
+    logger, ok := custom()
+    _ = logger.Sync()
+  }()
+  if group, ok := custom(); ok { value, err, _ = group.Do(key, load) }
+  pem, valid := decoder()
+  block, _ := pem.Decode(data)
+}
+func (worker *Worker) reload(group *singleflight.Group) {
+  group, ok := lookup()
+  value, err, _ := group.Do(key, load)
+  func(logger *zap.Logger) {
+    logger, ok := getLogger()
+    _ = logger.Sync()
+  }(worker.logger)
+}
+`,
+  });
+  assert.deepEqual(
+    await reliabilityIds(directory),
+    [11, 15, 17, 19].map((line) => `scopes.go:${line}:go-error-discarded`),
+  );
+});
+
 test('Go single-result error discards use standard package and SQL receiver evidence', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'store.go': `package example

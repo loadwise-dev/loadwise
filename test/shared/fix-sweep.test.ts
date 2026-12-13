@@ -7,7 +7,9 @@ import {
   checkFindings,
   findingBaseline,
   findingChanges,
+  fixEachChecker,
   incompleteCheckers,
+  main,
   requireCompleteChecks,
   sweepExitCode,
 } from '../../scripts/fix-sweep.js';
@@ -17,6 +19,7 @@ import { createTempDirectory, removeTempDirectory } from './temp-project.js';
 
 const emptySweep: RepoSweep = {
   repo: 'demo',
+  incomplete: [],
   applied: {},
   pendingReview: {},
   manual: 0,
@@ -257,7 +260,7 @@ test('originalLine maps a line of an edited file back through the earlier hunks'
   assert.equal(originalLine(3, [{ oldStart: 3, oldCount: 2, newStart: 2, newCount: 0 }]), 5);
 });
 
-test('newTypeErrors notes a changed file no tsconfig.json or jsconfig.json covers', (context) => {
+test('newTypeErrors marks the sweep incomplete for a changed file no tsconfig.json or jsconfig.json covers', (context) => {
   const root = createTempDirectory('loadwise-fix-sweep-untyped-');
   context.after(() => removeTempDirectory(root));
   writeFiles(root, { 'a.js': 'module.exports = 1;\n' });
@@ -267,7 +270,66 @@ test('newTypeErrors notes a changed file no tsconfig.json or jsconfig.json cover
     () => undefined,
   );
   assert.deepEqual(result.newErrors, []);
-  assert.match(result.notes[0], /no tsconfig\.json or jsconfig\.json covers a\.js/);
+  assert.match(result.incomplete[0], /no tsconfig\.json or jsconfig\.json covers a\.js/);
+});
+
+test('newTypeErrors distinguishes valid exclusions from configuration errors', (context) => {
+  const root = createTempDirectory('loadwise-fix-sweep-config-');
+  context.after(() => removeTempDirectory(root));
+  writeFiles(root, { 'a.ts': 'export const one = 1;', 'b.ts': 'export const two = 2;' });
+  const check = (compilerOptions: object) => {
+    writeFiles(root, { 'tsconfig.json': JSON.stringify({ files: ['b.ts'], compilerOptions }) });
+    return newTypeErrors(
+      root,
+      [{ rule: 'perf/demo', file: path.join(root, 'a.ts'), line: 1, lineCount: 1 }],
+      () => undefined,
+    );
+  };
+  const excluded = check({});
+  assert.deepEqual(excluded.incomplete, []);
+  assert.match(excluded.notes[0], /not part of tsconfig/);
+  assert.match(check({ target: 'invalid' }).incomplete[0], /cannot parse tsconfig/);
+});
+
+test('newTypeErrors marks the sweep incomplete when a covering tsconfig cannot be read', (context) => {
+  const root = createTempDirectory('loadwise-fix-sweep-unreadable-config-');
+  context.after(() => removeTempDirectory(root));
+  writeFiles(root, { 'src/a.ts': 'export const one = 1;\n' });
+  // A directory named tsconfig.json is found as the nearest config but cannot be read.
+  fs.mkdirSync(path.join(root, 'tsconfig.json'));
+  const result = newTypeErrors(
+    root,
+    [{ rule: 'performance/demo', file: path.join(root, 'src', 'a.ts'), line: 1, lineCount: 1 }],
+    () => undefined,
+  );
+  assert.deepEqual(result.newErrors, []);
+  assert.deepEqual(result.incomplete, ['cannot parse tsconfig.json; 1 changed files not type-checked']);
+});
+
+test('fixEachChecker marks every checker incomplete when the fix run fails or exits outside 0', async (context) => {
+  const root = createTempDirectory('loadwise-fix-sweep-stub-cli-');
+  context.after(() => removeTempDirectory(root));
+  writeFiles(root, {
+    'crash.mjs': 'process.exitCode = 3;\n',
+    'refuse.mjs': 'process.stdout.write(JSON.stringify({ applied: [] }));\nprocess.exitCode = 2;\n',
+  });
+  const crashed: string[] = [];
+  await fixEachChecker(root, true, crashed, () => undefined, path.join(root, 'crash.mjs'));
+  assert.equal(crashed.length, 5);
+  assert.match(crashed[0], /^performance not fixed: loadwise fix: exited with code 3/);
+  const refused: string[] = [];
+  await fixEachChecker(root, true, refused, () => undefined, path.join(root, 'refuse.mjs'));
+  assert.equal(refused.length, 5);
+  assert.equal(refused[3], 'loadwise fix security exited 2');
+});
+
+test('main rejects a --repos name the manifest does not list', async (context) => {
+  const errors = context.mock.method(console, 'error', () => {});
+  assert.equal(await main(['--repos', 'no-such-repository']), 2);
+  assert.deepEqual(
+    errors.mock.calls.map((call) => call.arguments),
+    [['Unknown corpus repositories: "no-such-repository"']],
+  );
 });
 
 test('appliedChanges resolves change files inside the copy and counts the replaced lines', () => {
@@ -296,6 +358,7 @@ test('appliedChanges resolves change files inside the copy and counts the replac
 test('the sweep fails on a new type error or finding and is incomplete when a repo was not swept', () => {
   assert.equal(sweepExitCode([emptySweep]), 0);
   assert.equal(sweepExitCode([{ ...emptySweep, error: 'HEAD differs' }]), 2);
+  assert.equal(sweepExitCode([{ ...emptySweep, incomplete: ['security not fixed'] }]), 2);
   assert.equal(sweepExitCode([{ ...emptySweep, newFindings: [{ rule: 'r', file: 'a.ts', line: 1 }] }]), 1);
   const typeError = { file: 'a.ts', line: 1, code: 2339, message: 'm', rules: ['r'], inChangedLine: true };
   assert.equal(

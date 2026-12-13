@@ -53,7 +53,9 @@ constraints:
 id: rust-clone-in-loop
 language: Rust
 severity: warning
-message: Calling .clone() inside a loop allocates on every iteration. Borrow or move outside the loop when possible.
+message: Calling .clone() inside a loop can allocate on every iteration. Borrow or move outside the loop when possible.
+# `let tx = tx.clone();` handed to a later `move` closure in the same loop body is the thread or task fan-out
+# idiom: each iteration needs its own handle, usually an Arc, Rc or channel Sender whose clone only bumps a count.
 rule:
   all:
     - pattern: $EXPR.clone()
@@ -67,6 +69,149 @@ rule:
           any:
             - kind: closure_expression
             - kind: function_item
+    - not:
+        all:
+          - pattern: $HANDLE.clone()
+          # A binding before the clone may hide the cheap handle. The clone's own let binding
+          # is not visible in its initializer, so `let tx = tx.clone();` remains valid.
+          - not:
+              inside:
+                stopBy: { kind: function_item }
+                any:
+                  - any: [{ kind: for_expression }, { kind: match_arm }]
+                    has: { field: pattern, matches: handle-binding }
+                  - kind: closure_expression
+                    has: { field: parameters, matches: handle-binding }
+                  - inside:
+                      kind: if_expression
+                      field: consequence
+                      has: { field: condition, matches: handle-condition }
+                  - inside:
+                      kind: while_expression
+                      field: body
+                      has: { field: condition, matches: handle-condition }
+                  - follows:
+                      stopBy: end
+                      kind: let_declaration
+                      has: { field: pattern, matches: handle-binding }
+          - inside:
+              kind: function_item
+              stopBy: { kind: function_item }
+              has:
+                field: parameters
+                has:
+                  kind: parameter
+                  all:
+                    - has: { field: pattern, kind: identifier, pattern: $HANDLE }
+                    - has: { field: type, matches: library-handle }
+          - inside:
+              kind: let_declaration
+              field: value
+              all:
+                - pattern: $ORIGINAL
+                - has: { field: pattern, kind: identifier, pattern: $CLONED }
+                - precedes:
+                    stopBy: end
+                    all:
+                      - has:
+                          stopBy: end
+                          any:
+                            - kind: closure_expression
+                              regex: '^move\b'
+                            - kind: async_block
+                              regex: '^async\s+move\b'
+                          has: { stopBy: end, kind: identifier, pattern: $CLONED }
+                      # Only declarations between the clone and the capture can hide this binding.
+                      - not:
+                          follows:
+                            stopBy: end
+                            kind: let_declaration
+                            has: { field: pattern, matches: clone-binding }
+                            follows: { stopBy: end, pattern: $ORIGINAL }
+                      - not:
+                          has:
+                            stopBy: end
+                            any:
+                              - kind: closure_parameters
+                                matches: clone-binding
+                              - any:
+                                  - kind: let_declaration
+                                  - kind: let_condition
+                                  - kind: match_arm
+                                  - kind: for_expression
+                                has: { field: pattern, matches: clone-binding }
+utils:
+  handle-binding:
+    any:
+      - pattern: $HANDLE
+      - has:
+          stopBy: end
+          any: [{ kind: identifier }, { kind: shorthand_field_identifier }]
+          pattern: $HANDLE
+  handle-condition:
+    any:
+      - kind: let_condition
+        has: { field: pattern, matches: handle-binding }
+      - kind: let_chain
+        has:
+          kind: let_condition
+          has: { field: pattern, matches: handle-binding }
+  clone-binding:
+    any:
+      - pattern: $CLONED
+      - has:
+          stopBy: end
+          any: [{ kind: identifier }, { kind: shorthand_field_identifier }]
+          pattern: $CLONED
+  handle-path:
+    regex: '^(::)?((std|alloc)::(sync::Arc|rc::Rc)|std::sync::mpsc::(Sync)?Sender|tokio::sync::(mpsc::(Unbounded)?Sender|(broadcast|watch)::Sender))$'
+  # Bare names need an explicit import in this module. An outer module's imports do not
+  # automatically apply inside a nested module.
+  library-handle:
+    any:
+      - kind: generic_type
+        has: { field: type, matches: handle-path }
+      - kind: generic_type
+        has: { field: type, kind: type_identifier, pattern: $ALIAS }
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            has:
+              kind: use_as_clause
+              all:
+                - has: { field: alias, pattern: $ALIAS }
+                - has: { field: path, matches: handle-path }
+      - regex: '^Arc<'
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            regex: '\buse\s+(::)?(std|alloc)::sync::(Arc\s*;|\{\s*(\w+\s*,\s*)*Arc\s*[,}])'
+      - regex: '^Rc<'
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            regex: '\buse\s+(::)?(std|alloc)::rc::(Rc\s*;|\{\s*(\w+\s*,\s*)*Rc\s*[,}])'
+      - regex: '^Sender<'
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            regex: '\buse\s+(::)?(std::sync::mpsc|tokio::sync::(mpsc|broadcast|watch))::(Sender\s*;|\{\s*(\w+\s*,\s*)*Sender\s*[,}])'
+      - regex: '^UnboundedSender<'
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            regex: '\buse\s+(::)?tokio::sync::mpsc::(UnboundedSender\s*;|\{\s*(\w+\s*,\s*)*UnboundedSender\s*[,}])'
+      - regex: '^SyncSender<'
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            regex: '\buse\s+(::)?std::sync::mpsc::(SyncSender\s*;|\{\s*(\w+\s*,\s*)*SyncSender\s*[,}])'
 
 ---
 id: rust-format-in-loop

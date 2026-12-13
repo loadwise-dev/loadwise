@@ -5,9 +5,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { userSetHeapLimit } from '../lib/shared/system/heap-limit.js';
 import { testFiles, unitTestFiles } from './test-files.js';
+import { withDefaultTestTimeout } from './test-timeout.js';
 import { slowSuiteWeights } from './test-weights.js';
 
 function currentTests(glob: string, expand: boolean): string[] {
@@ -97,10 +99,11 @@ function discoverUnitTests(): string[] {
   return unitTestFiles;
 }
 
-function discoverTests(expand: boolean): string[] {
-  if (fs.existsSync('test/manual-session.ts')) return testFiles.flatMap((glob) => currentTests(glob, expand));
+// Every suite is listed by path, so the linear-time suites can be split from the others on every platform.
+function discoverTests(): string[] {
+  if (fs.existsSync('test/manual-session.ts')) return testFiles.flatMap((glob) => currentTests(glob, true));
   // A linked runner can also run against a compiled-only tree.
-  return expand ? fs.globSync(testFiles) : testFiles;
+  return fs.globSync(testFiles);
 }
 
 function ciShard(files: readonly string[], option: string): string[] {
@@ -202,10 +205,40 @@ function withoutConcurrency(testOptions: readonly string[]): string[] {
 function splitTimingSuites(files: readonly string[], testOptions: readonly string[]) {
   const together = { parallel: files, timing: [] };
   if (needsOneProcess(testOptions)) return together;
-  // A glob pattern (Windows keeps the compact globs to stay under its command-line limit) cannot be split.
+  // A glob pattern passed as an explicit test path cannot be split.
   if (files.some((file) => !fs.statSync(file, { throwIfNoEntry: false })?.isFile())) return together;
   const timing = files.filter((file) => timingHelperImport.test(fs.readFileSync(file, 'utf8')));
   return { parallel: files.filter((file) => !timing.includes(file)), timing };
+}
+
+// Windows rejects a command line longer than this, which the full list of suites exceeds. Node expands brace patterns
+// itself and sorts the files it finds, so one `folder/{a,b}.test.js` pattern per folder runs the same suites.
+const windowsCommandLineLimit = 32_767;
+// Room for the quotes Windows may add around each argument and the space before it.
+const argumentSeparatorLength = 3;
+const testSuffix = '.test.js';
+const plainTestName = /^[\w.-]+$/;
+
+function commandLineLength(args: readonly string[]): number {
+  return args.reduce((length, argument) => length + argument.length + argumentSeparatorLength, 0);
+}
+
+function folderPatterns(files: readonly string[]): string[] {
+  const namesByFolder = new Map<string, string[]>();
+  const literal: string[] = [];
+  for (const file of files) {
+    const name = path.basename(file, testSuffix);
+    if (!file.endsWith(testSuffix) || !plainTestName.test(name)) {
+      literal.push(file);
+      continue;
+    }
+    const folder = path.dirname(file).split(path.sep).join('/');
+    namesByFolder.set(folder, [...(namesByFolder.get(folder) ?? []), name]);
+  }
+  const patterns = [...namesByFolder].map(([folder, names]) =>
+    names.length === 1 ? `${folder}/${names[0]}${testSuffix}` : `${folder}/{${names.join(',')}}${testSuffix}`,
+  );
+  return [...patterns, ...literal];
 }
 
 function runNodeTests(
@@ -213,27 +246,48 @@ function runNodeTests(
   testOptions: readonly string[],
   files: readonly string[],
 ): number {
-  const run = spawnSync(
-    process.execPath,
-    ['--import', './dist/test/manual-session.js', ...nodeOptions, '--test', ...testOptions, '--', ...files],
-    { stdio: 'inherit', env: testEnvironment(process.env) },
-  );
+  const leading = ['--import', './dist/test/manual-session.js', ...nodeOptions, '--test', ...testOptions, '--'];
+  const tooLong =
+    process.platform === 'win32' &&
+    commandLineLength([process.execPath, ...leading, ...files]) > windowsCommandLineLimit;
+  const run = spawnSync(process.execPath, [...leading, ...(tooLong ? folderPatterns(files) : files)], {
+    stdio: 'inherit',
+    env: testEnvironment(process.env),
+  });
   if (run.error) console.error(`Could not start the Node test runner: ${run.error.message}`);
   if (run.signal) console.error(`The Node test runner terminated with signal ${run.signal}.`);
   return run.status ?? 1;
 }
 
-const { options, files: explicitFiles, shardOption, unitOnly } = runnerArguments(process.argv.slice(2));
-const selectedTests = explicitFiles.length
-  ? explicitFiles
-  : unitOnly
-    ? discoverUnitTests()
-    : discoverTests(Boolean(shardOption) || process.platform !== 'win32');
+// More suites at once than cores leaves them waiting on each other, and fewer leaves a large machine idle. The floor
+// keeps the concurrency CI's 4-vCPU runners and their job timeouts were tuned for.
+const minimumTestConcurrency = 8;
+const maximumTestConcurrency = 16;
+const reservedCores = 2;
+const testConcurrencyVariable = 'LOADWISE_TEST_CONCURRENCY';
+
+function parallelConcurrency(env: NodeJS.ProcessEnv): number {
+  const configured = env[testConcurrencyVariable];
+  if (configured) {
+    if (!/^[1-9]\d*$/.test(configured)) throw new Error(`${testConcurrencyVariable} must be a positive whole number.`);
+    const concurrency = Number(configured);
+    if (concurrency > maximumTestConcurrency)
+      throw new Error(`${testConcurrencyVariable} cannot exceed ${maximumTestConcurrency}.`);
+    return concurrency;
+  }
+  return Math.min(maximumTestConcurrency, Math.max(minimumTestConcurrency, os.availableParallelism() - reservedCores));
+}
+
+const { options: callerOptions, files: explicitFiles, shardOption, unitOnly } = runnerArguments(process.argv.slice(2));
+const options = withDefaultTestTimeout(callerOptions, process.env);
+const selectedTests = explicitFiles.length ? explicitFiles : unitOnly ? discoverUnitTests() : discoverTests();
 const files = shardOption ? ciShard(selectedTests, shardOption) : selectedTests;
 const { parallel, timing } = splitTimingSuites(files, options);
 // Node treats an empty file list as automatic discovery, so an empty group is not run.
 const statuses = [
-  parallel.length ? runNodeTests([], ['--test-concurrency=8', ...options], parallel) : 0,
+  parallel.length
+    ? runNodeTests([], [`--test-concurrency=${parallelConcurrency(process.env)}`, ...options], parallel)
+    : 0,
   timing.length ? runNodeTests(timingNodeOptions, [...withoutConcurrency(options), '--test-concurrency=1'], timing) : 0,
 ];
 process.exitCode = statuses.find((status) => status !== 0) ?? 0;

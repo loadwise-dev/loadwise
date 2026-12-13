@@ -3,8 +3,9 @@
 // Usage: node dist/bench/recall/runner.js [--case <id> ...] [--json]
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 
@@ -51,6 +52,10 @@ const PILLAR_KEYS = {
   sec: 'security',
   a11y: 'accessibility',
 } as const satisfies Record<Pillar, string>;
+// Each checker owns a compiler process and buffers its output, even on hosts with many cores.
+const MAX_CONCURRENT_SCANS = 4;
+const SCAN_CONCURRENCY = Math.min(MAX_CONCURRENT_SCANS, Math.max(1, Math.floor(os.availableParallelism() / 2)));
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 function parseArgs(argv: readonly string[]): RecallOptions {
   const options: RecallOptions = { caseIds: [] };
@@ -60,6 +65,7 @@ function parseArgs(argv: readonly string[]): RecallOptions {
       if (!caseId || caseId.startsWith('-')) throw new Error('--case requires a case ID.');
       options.caseIds.push(caseId);
     } else if (argv[i] === '--json') options.json = true;
+    else throw new Error(`Unknown argument: ${argv[i]}`);
   }
   return options;
 }
@@ -73,26 +79,47 @@ interface CheckerReport {
 
 type CombinedReport = Partial<Record<(typeof PILLAR_KEYS)[Pillar], CheckerReport | null>>;
 
-function scanProject(
+interface CliRun {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+  launchError?: Error;
+}
+
+// Source checkers report relative to their working directory. Use the fixture so every checker reports relative to
+// the same project.
+function runCli(args: readonly string[], projectDir: string): Promise<CliRun> {
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [CLI_PATH, ...args],
+      { cwd: projectDir, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES },
+      (error, stdout, stderr) => {
+        if (!error) resolve({ status: 0, signal: null, stdout, stderr });
+        else if (typeof error.code === 'number') resolve({ status: error.code, signal: null, stdout, stderr });
+        // A string code is a launch or output-size failure, which also kills the child.
+        else if (error.code) resolve({ status: null, signal: null, stdout, stderr, launchError: error });
+        else resolve({ status: null, signal: error.signal ?? null, stdout, stderr });
+      },
+    );
+  });
+}
+
+async function scanProject(
   projectDir: string,
   pillar: Pillar,
   expectedProjectFiles: number | undefined,
   polyglotFiles?: readonly string[],
-): Finding[] {
+): Promise<Finding[]> {
   if (polyglotFiles && pillar !== 'perf' && pillar !== 'rel')
     throw new Error(`Unsupported polyglot recall checker: ${pillar}.`);
   const args = polyglotFiles
     ? [pillar, 'polyglot', ...polyglotFiles, '--json']
     : ['check', projectDir, '--only', pillar, '--json', '--include-contextual'];
-  const result = spawnSync(
-    process.execPath,
-    [CLI_PATH, ...args],
-    // Source checkers report relative to their working directory. Use the fixture
-    // so every checker reports relative to the same project.
-    { cwd: projectDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-  );
+  const result = await runCli(args, projectDir);
   const incomplete = `Incomplete scan for ${path.basename(projectDir)} (${pillar})`;
-  if (result.error) throw new Error(`${incomplete}: ${result.error.message}`);
+  if (result.launchError) throw new Error(`${incomplete}: ${result.launchError.message}`);
   if (result.status !== 0 && result.status !== 1) {
     const reason = result.signal ? `signal ${result.signal}` : `exit status ${result.status}`;
     const details = result.stderr.trim();
@@ -192,7 +219,19 @@ function evaluateControl(entry: RecallCase, file: string, findings: Finding[]): 
   };
 }
 
-function main(argv: readonly string[]): number {
+// The cases share far fewer project and checker scans than they have entries, and each scan is one CLI run, so the
+// distinct scans run side by side.
+async function scanAll(scans: ReadonlyMap<string, () => Promise<Finding[]>>): Promise<Map<string, Finding[]>> {
+  const findings = new Map<string, Finding[]>();
+  const queue = [...scans];
+  const scanNext = async (): Promise<void> => {
+    for (let next = queue.shift(); next; next = queue.shift()) findings.set(next[0], await next[1]());
+  };
+  await Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, queue.length) }, scanNext));
+  return findings;
+}
+
+async function main(argv: readonly string[]): Promise<number> {
   const options = parseArgs(argv);
   const manifest: RecallManifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
   for (const id of options.caseIds) {
@@ -203,18 +242,21 @@ function main(argv: readonly string[]): number {
     : manifest.cases;
   if (!cases.length) throw new Error('No recall cases in the manifest.');
   const projectFiles = projectCoverage(cases, manifest);
-  const findingsCache = new Map<string, Finding[]>();
+  const scans = new Map<string, () => Promise<Finding[]>>();
+  const scanKeys = cases.map((entry) => {
+    const projectDir = caseProjectDir(entry);
+    const polyglotFiles = polyglotTargets(projectDir, entry);
+    const scanKey = JSON.stringify([projectDir, entry.pillar, polyglotFiles]);
+    if (!scans.has(scanKey))
+      scans.set(scanKey, () => scanProject(projectDir, entry.pillar, projectFiles.get(entry.project), polyglotFiles));
+    return scanKey;
+  });
+  const findingsByScan = await scanAll(scans);
   const results: CaseResult[] = [];
   const controls: ControlResult[] = [];
 
-  for (const entry of cases) {
-    const projectDir = caseProjectDir(entry);
-    const polyglotFiles = polyglotTargets(projectDir, entry);
-    const cacheKey = JSON.stringify([projectDir, entry.pillar, polyglotFiles]);
-    const findings =
-      findingsCache.get(cacheKey) ??
-      scanProject(projectDir, entry.pillar, projectFiles.get(entry.project), polyglotFiles);
-    findingsCache.set(cacheKey, findings);
+  for (const [index, entry] of cases.entries()) {
+    const findings = findingsByScan.get(scanKeys[index]) ?? [];
     results.push(evaluateCase(entry, findings));
     if (entry.controlFile) controls.push(evaluateControl(entry, entry.controlFile, findings));
   }
@@ -253,11 +295,14 @@ function main(argv: readonly string[]): number {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 2;
-  }
+  main(process.argv.slice(2)).then(
+    (exitCode) => {
+      process.exitCode = exitCode;
+    },
+    (error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 2;
+    },
+  );
 }
 export { evaluateCase, main };

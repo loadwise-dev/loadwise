@@ -14,16 +14,40 @@ const editor = workflow('editor-package');
 const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
+const npmInstall = /^\s*npm\s+(?:--prefix(?:=|\s+)\S+\s+)?(?:ci|clean-install|install|i)(?=\s|$)/;
+// The workflows use simple commands and shell lists. Inspect each install with its own flags.
+function installCommands(steps = []) {
+  return steps
+    .flatMap(({ run }) => (run ?? '').split(/[\n;&|]+/))
+    .map((command) => command.trim())
+    .filter((command) => npmInstall.test(command));
+}
+
+test('a chained install cannot borrow the flags of another command', () => {
+  const run = 'echo setup && npm ci || npm install --ignore-scripts; npm --prefix tools i | cat';
+  assert.deepEqual(installCommands([{ run }]), ['npm ci', 'npm install --ignore-scripts', 'npm --prefix tools i']);
+});
+
 test('CI installs skip lifecycle scripts and retain optional binaries for native checks', () => {
-  for (const definition of [check, workflow('coverage'), release]) {
+  for (const definition of [check, workflow('coverage'), release, workflow('stress')]) {
+    let installs = 0;
     for (const [name, job] of Object.entries(definition.jobs)) {
-      const commands = job.steps?.flatMap((step) => step.run?.split('\n') ?? []) ?? [];
-      for (const command of commands.filter((line) => /^\s*npm ci\b/.test(line))) {
+      const commands = installCommands(job.steps);
+      installs += commands.length;
+      for (const command of commands) {
         assert.match(command, /\s--ignore-scripts(?:\s|$)/, `${definition.name} / ${name}`);
         if (job.env?.LOADWISE_REQUIRE_AST_GREP === '1') assert.doesNotMatch(command, /--omit=optional/);
       }
     }
+    assert.ok(installs > 0, `No npm install commands found in ${definition.name}`);
   }
+});
+
+test('the published Action installs its runtime without lifecycle scripts', () => {
+  const action = parse(fs.readFileSync(new URL('../../action.yml', import.meta.url), 'utf8'));
+  const commands = installCommands(action.runs.steps);
+  assert.ok(commands.length > 0);
+  for (const command of commands) assert.match(command, /\s--ignore-scripts(?:\s|$)/);
 });
 
 test('only jobs that compare the parent commit fetch extra history', () => {

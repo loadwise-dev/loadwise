@@ -587,6 +587,7 @@ for (const build of ['prebuilt', 'source']) {
       'docs/assets/cli-workflow.gif',
       'agent/hooks/check-edited-file.mjs',
       'PERFORMANCE.md',
+      'scripts/setup-dev-hooks.mjs',
     ];
     for (const file of [...expected, ...omitted]) {
       const target = path.join(source, file);
@@ -597,7 +598,7 @@ for (const build of ['prebuilt', 'source']) {
       );
     }
     const script = path.join(source, 'scripts/stage-action.ts');
-    fs.mkdirSync(path.dirname(script));
+    fs.mkdirSync(path.dirname(script), { recursive: true });
     fs.copyFileSync(path.join(repository, 'scripts/stage-action.ts'), script);
     const runtime = runNode(script, [], { env: { ...process.env, RUNNER_TEMP: runnerTemp } }).stdout.trim();
     for (const file of expected) assert.ok(fs.existsSync(path.join(runtime, file)), file);

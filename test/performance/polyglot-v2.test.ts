@@ -589,3 +589,151 @@ test(
     ]);
   },
 );
+
+test('rust-clone-in-loop requires an unshadowed handle captured by move', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'capture.rs': `fn start(pool: Arc<Pool>, names: Vec<String>) {
+    for index in 0..4 {
+        let handle = pool.clone();
+        std::thread::spawn(move || use_handle(handle));
+        let copy = names.clone();
+        std::thread::spawn(move || consume(copy));
+        let other = pool.clone();
+        let other = index;
+        std::thread::spawn(move || consume(other));
+        let worker = pool.clone();
+        run(move |worker| consume(worker));
+    }
+    for pool in names {
+        let handle = pool.clone();
+        std::thread::spawn(move || consume(handle));
+    }
+}
+fn shadow(pool: Arc<Pool>, names: Vec<String>) {
+    let pool = names;
+    for _ in 0..4 {
+        let handle = pool.clone();
+        std::thread::spawn(move || consume(handle));
+    }
+}
+fn fan_out(pool: Arc<Pool>) {
+    for _ in 0..4 {
+        let pool = pool.clone();
+        std::thread::spawn(move || use_handle(pool));
+    }
+}
+fn tasks(pool: Arc<Pool>, names: Vec<String>) {
+    for index in 0..4 {
+        let handle = pool.clone();
+        tokio::spawn(async move { use_handle(handle).await });
+        let unused = pool.clone();
+        tokio::spawn(async move { consume(index).await });
+        let hidden = pool.clone();
+        tokio::spawn(async move { let hidden = index; consume(hidden).await });
+        let borrowed = pool.clone();
+        run(async { use_handle(borrowed).await });
+        let copy = names.clone();
+        tokio::spawn(async move { consume(copy).await });
+    }
+}
+use std::sync::Arc;`,
+  });
+  const result = await checkPolyglot([directory]);
+  assert.deepEqual(
+    result.findings.filter(({ ruleId }) => ruleId === 'rust-clone-in-loop').map(({ line }) => line),
+    [5, 7, 10, 14, 21, 35, 37, 39, 41],
+  );
+});
+
+test(
+  'rust-clone-in-loop checks destructured bindings before cloning and before moving',
+  nativeOnly,
+  async (context) => {
+    const task = (body: string) => `fn tasks(sender: std::sync::Arc<Pool>) { ${body} }`;
+    const clone = 'let handle = sender.clone();';
+    const capture = 'run(move || consume(handle));';
+    const fanOut = `for _ in 0..4 { ${clone} ${capture} }`;
+    const directory = fixture(context, {
+      'tuple.rs': task(`let (sender, _) = pair; ${fanOut}`),
+      'struct.rs': task(`let Item { sender, .. } = item; ${fanOut}`),
+      'loop.rs': task(`for (sender, _) in pairs { ${clone} ${capture} }`),
+      'if.rs': task(`if let Some(sender) = item { ${fanOut} }`),
+      'while.rs': task(`while let Some(sender) = items.next() { ${clone} ${capture} }`),
+      'arm.rs': task(`match item { Some(sender) => { ${fanOut} }, _ => {} }`),
+      'closure.rs': task(`run(|(sender, _)| { ${fanOut} });`),
+      'rebound.rs': task(`for _ in 0..4 { ${clone} let (handle, _) = pair; ${capture} }`),
+      'nested.rs': task(`for _ in 0..4 { ${clone} if let Some(handle) = item { ${capture} } }`),
+      'intervening.rs': task(`for _ in 0..4 { ${clone} let (name, _) = pair; ${capture} }`),
+      'later.rs': task(`for _ in 0..4 { ${clone} ${capture} let (handle, _) = pair; }`),
+      'other.rs': task(`let Item { sender: other } = item; ${fanOut}`),
+      'else.rs': task(`if let Some(sender) = item { consume(sender); } else { ${fanOut} }`),
+    });
+    const result = await checkPolyglot([directory]);
+    assert.deepEqual(
+      result.findings
+        .filter(({ ruleId }) => ruleId === 'rust-clone-in-loop')
+        .map(({ file }) => path.basename(file))
+        .sort(),
+      ['arm.rs', 'closure.rs', 'if.rs', 'loop.rs', 'nested.rs', 'rebound.rs', 'struct.rs', 'tuple.rs', 'while.rs'],
+    );
+  },
+);
+
+test('rust-clone-in-loop distinguishes shadowing patterns from captured values', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'patterns.rs': `fn tasks(pool: std::sync::Arc<Pool>) {
+    for index in 0..4 {
+        let matched = pool.clone();
+        run(move || match Some(index) { Some(matched) => consume(matched), _ => {} });
+        let bound = pool.clone();
+        run(move || { if let Some(bound) = Some(index) { consume(bound); } });
+        let captured = pool.clone();
+        run(move || { if let Some(value) = Some(captured) { consume(value); } });
+    }
+}`,
+  });
+  const result = await checkPolyglot([directory]);
+  assert.deepEqual(
+    result.findings.filter(({ ruleId }) => ruleId === 'rust-clone-in-loop').map(({ line }) => line),
+    [3, 5],
+  );
+});
+
+test(
+  'rust-clone-in-loop distinguishes library handles from unrelated types of the same name',
+  nativeOnly,
+  async (context) => {
+    const task = (type: string) => `fn tasks(pool: ${type}<Pool>) {
+    for _ in 0..4 {
+        let handle = pool.clone();
+        tokio::spawn(async move { use_handle(handle).await });
+    }
+}`;
+    const directory = fixture(context, {
+      'qualified.rs': task('std::sync::Arc'),
+      'grouped.rs': 'use std::sync::{Mutex, Arc};\n' + task('Arc'),
+      'imported.rs': 'use std::rc::Rc;\n' + task('Rc'),
+      'channel.rs': 'use std::sync::mpsc::Sender;\n' + task('Sender'),
+      'sync.rs': 'use std::sync::mpsc::SyncSender;\n' + task('SyncSender'),
+      'tokio.rs': 'use tokio::sync::mpsc::Sender;\n' + task('Sender'),
+      'qualified-unbounded.rs': task('tokio::sync::mpsc::UnboundedSender'),
+      'unbounded.rs': 'use tokio::sync::mpsc::UnboundedSender;\n' + task('UnboundedSender'),
+      'custom-unbounded.rs': 'use custom::UnboundedSender;\n' + task('UnboundedSender'),
+      'aliased.rs': 'use std::sync::Arc as Shared;\n' + task('Shared'),
+      'wrong-alias.rs': 'use custom::Arc as Shared;\n' + task('Shared'),
+      'different.rs': 'use std::sync::Arc as Shared;\n' + task('Other'),
+      'local.rs': 'struct Arc<T>(Vec<T>);\n' + task('Arc'),
+      'other.rs': 'use custom::Rc;\n' + task('Rc'),
+      'custom.rs': task('custom::Sender'),
+      'nested.rs': 'use std::sync::Arc;\nmod inner { struct Arc<T>(Vec<T>);\n' + task('Arc') + '\n}',
+    });
+    const result = await checkPolyglot([directory]);
+    assert.deepEqual(
+      result.findings
+        .filter(({ ruleId }) => ruleId === 'rust-clone-in-loop')
+        .map(({ file }) => path.basename(file))
+        .sort(),
+      ['custom-unbounded.rs', 'custom.rs', 'different.rs', 'local.rs', 'nested.rs', 'other.rs', 'wrong-alias.rs'],
+    );
+  },
+);

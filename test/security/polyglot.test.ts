@@ -114,6 +114,155 @@ fn run(ptr: *const i32) -> i32 {
   ]);
 });
 
+// A chain that mixes two different constants is still reported: the YAML util binds one constant per match.
+test(
+  'Java and C# SQL concatenation rules skip literal and single same-file constant chains',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'Report.java': `class Report {
+  private static final String TABLE = "orders";
+  private static final String COLUMNS = "id";
+  private static String mutable = "orders";
+  void run(java.sql.Statement statement, String name) throws Exception {
+    statement.executeQuery("SELECT id, total " + "FROM orders WHERE total > 100");
+    statement.executeQuery("SELECT id FROM " + TABLE);
+    statement.executeQuery("SELECT id FROM orders WHERE name = '" + name + "'");
+    statement.executeQuery("SELECT id FROM " + mutable);
+    statement.executeQuery("SELECT " + COLUMNS + " FROM " + TABLE);
+    statement.executeQuery("SELECT " + TABLE + name);
+  }
+  void shadow(java.sql.Statement statement, String TABLE) throws Exception {
+    statement.executeQuery("SELECT " + TABLE);
+  }
+  void pattern(java.sql.Statement statement, Object input) throws Exception {
+    if (input instanceof String TABLE) statement.executeQuery("SELECT " + TABLE);
+    switch (input) {
+      case String TABLE -> statement.executeQuery("SELECT " + TABLE);
+      default -> {}
+    }
+  }
+  void use(java.sql.Statement statement) throws Exception {
+    String target = TABLE;
+    statement.executeQuery("SELECT * FROM " + TABLE);
+  }
+}
+`,
+      'Report.cs': `class Report {
+  private const string Table = "Orders";
+  private const string Columns = "Id";
+  void Run(string name) {
+    Orders.FromSqlRaw("SELECT * FROM Orders " + @"WHERE Total > 100");
+    Orders.FromSqlRaw("SELECT * FROM " + Table);
+    Orders.FromSqlRaw("SELECT * FROM Orders WHERE Name = '" + name + "'");
+    Orders.FromSqlRaw("SELECT " + Columns + " FROM " + Table);
+    Orders.FromSqlRaw("SELECT " + name, "tag:" + Table);
+  }
+  void Shadow(string Table) {
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Lookup() {
+    if (TryRead(out var Table)) Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Lambda(IEnumerable<string> tables) {
+    var rows = tables.Select(Table => Orders.FromSqlRaw("SELECT " + Table));
+    var fixedRows = tables.Select(item => Orders.FromSqlRaw("SELECT " + Table));
+  }
+  void Query(IEnumerable<string> tables) {
+    var rows = from Table in tables select Orders.FromSqlRaw("SELECT " + Table);
+    var derived = from row in tables let Table = row select Orders.FromSqlRaw("SELECT " + Table);
+    var joined = from row in tables join Table in tables on row equals Table select Orders.FromSqlRaw("SELECT " + Table);
+    var typed = from row in tables join string Table in tables on row equals Table select Orders.FromSqlRaw("SELECT " + Table);
+    var grouped = from row in tables join item in tables on row equals item into Table select Orders.FromSqlRaw("SELECT " + Table);
+    var continued = from row in tables select row into Table select Orders.FromSqlRaw("SELECT " + Table);
+    var fixedRows = from row in tables let alias = Table select Orders.FromSqlRaw("SELECT " + Table);
+    var fixedJoin = from row in tables join item in tables on Table equals item select Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Tuple() {
+    var (Table, count) = Read();
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Use() {
+    string target = Table;
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
+}
+`,
+    });
+    const result = await checkSecurityPolyglot([directory]);
+    const found = result.findings.map((finding) => `${path.basename(finding.file)}:${finding.line}:${finding.ruleId}`);
+    assert.deepEqual(found.sort(), [
+      'Report.cs:12:csharp-ef-from-sql-raw',
+      'Report.cs:15:csharp-ef-from-sql-raw',
+      'Report.cs:18:csharp-ef-from-sql-raw',
+      'Report.cs:22:csharp-ef-from-sql-raw',
+      'Report.cs:23:csharp-ef-from-sql-raw',
+      'Report.cs:24:csharp-ef-from-sql-raw',
+      'Report.cs:25:csharp-ef-from-sql-raw',
+      'Report.cs:26:csharp-ef-from-sql-raw',
+      'Report.cs:27:csharp-ef-from-sql-raw',
+      'Report.cs:33:csharp-ef-from-sql-raw',
+      'Report.cs:7:csharp-ef-from-sql-raw',
+      'Report.cs:8:csharp-ef-from-sql-raw',
+      'Report.cs:9:csharp-ef-from-sql-raw',
+      'Report.java:10:java-sql-string-concat',
+      'Report.java:11:java-sql-string-concat',
+      'Report.java:14:java-sql-string-concat',
+      'Report.java:17:java-sql-string-concat',
+      'Report.java:19:java-sql-string-concat',
+      'Report.java:8:java-sql-string-concat',
+      'Report.java:9:java-sql-string-concat',
+    ]);
+  },
+);
+
+test(
+  'SQL rules check the whole concatenation and accept literal-only field initializers',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'Queries.java': `class Queries {
+  static final String TABLE = "or" + ("de" + "rs");
+  static final String DYNAMIC = "ord" + read();
+  static final String BLOCK = """
+      orders
+      """;
+  void run(java.sql.Statement statement, String name) throws Exception {
+    statement.executeQuery("SELECT " + "id" + name);
+    statement.executeQuery(("SELECT " + "id") + name);
+    statement.executeQuery("SELECT * FROM " + TABLE);
+    statement.executeQuery("SELECT * FROM " + DYNAMIC);
+    statement.executeQuery("SELECT * FROM " + BLOCK);
+    statement.executeQuery("""
+        SELECT id
+        """ + " FROM orders");
+    statement.executeQuery("SELECT * FROM " + TABLE + name);
+    statement.execute("INSERT INTO " + name, new String[] { "i" + "d" });
+    statement.executeUpdate("UPDATE " + name, new String[] { "i" + "d" });
+    statement.execute("INSERT INTO " + name, java.sql.Statement.RETURN_GENERATED_KEYS);
+    statement.executeUpdate("UPDATE " + TABLE, new String[] { "i" + "d" });
+  }
+}`,
+      'Queries.cs': `class Queries {
+  const string Table = "Or" + (@"de" + "rs");
+  const string Unknown = "Or" + Settings.Suffix;
+  void Run(string name) {
+    Orders.FromSqlRaw("SELECT " + "id" + name);
+    Orders.FromSqlRaw(("SELECT " + "id") + name);
+    Orders.FromSqlRaw("SELECT * FROM " + Table);
+    Orders.FromSqlRaw("SELECT * FROM " + Unknown);
+    Orders.FromSqlRaw("SELECT * FROM " + Table + name);
+  }
+}`,
+    });
+    const result = await checkSecurityPolyglot([directory]);
+    const lines = (ruleId: string) =>
+      result.findings.filter((finding) => finding.ruleId === ruleId).map((finding) => finding.line);
+    assert.deepEqual(lines('java-sql-string-concat'), [8, 9, 11, 16, 17, 18, 19]);
+    assert.deepEqual(lines('csharp-ef-from-sql-raw'), [5, 6, 8, 9]);
+  },
+);
+
 test('Python YAML rule requires a provably safe loader in the loader argument', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'loaders.py': [

@@ -194,6 +194,12 @@ test('recall rejects a missing or unknown case ID and an empty manifest', (conte
   const empty = recallFixture(context, []).run();
   assert.equal(empty.status, 2);
   assert.match(empty.stderr, /no recall cases/i);
+
+  for (const argument of ['--cases', '--jsn', 'selected-case']) {
+    const misspelled = fixture.run(argument);
+    assert.equal(misspelled.status, 2);
+    assert.match(misspelled.stderr, new RegExp(`Unknown argument: ${argument}`));
+  }
 });
 
 test('recall can run a bounded group of selected cases in one gate', (context) => {

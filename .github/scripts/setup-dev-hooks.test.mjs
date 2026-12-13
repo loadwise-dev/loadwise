@@ -55,7 +55,7 @@ test('dependency setup respects local and inherited hooks, clean clones, and non
   assert.equal(clean.git('config', '--local', '--get', 'core.hooksPath').status, 1);
 });
 
-test('the staged Action can run prepare from both unbuilt and prebuilt checkouts', (context) => {
+test('the staged Action leaves out the dev hook setup, since its install runs no lifecycle scripts', (context) => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-staged-hooks-'));
   context.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
   const source = path.join(temporary, 'checkout');
@@ -77,9 +77,7 @@ test('the staged Action can run prepare from both unbuilt and prebuilt checkouts
     });
     assert.equal(stage.status, 0, stage.stderr);
     const runtime = stage.stdout.trim();
-    const manifest = JSON.parse(fs.readFileSync(path.join(runtime, 'package.json'), 'utf8'));
-    assert.equal(manifest.scripts.prepare, 'node ' + setupScript);
-    const prepare = spawnSync(process.execPath, [setupScript], { cwd: runtime, encoding: 'utf8' });
-    assert.equal(prepare.status, 0, prepare.stderr);
+    assert.ok(fs.existsSync(path.join(runtime, 'package.json')));
+    assert.equal(fs.existsSync(path.join(runtime, setupScript)), false);
   }
 });

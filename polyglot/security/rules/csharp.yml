@@ -84,10 +84,114 @@ id: csharp-ef-from-sql-raw
 language: CSharp
 severity: warning
 message: Passing concatenated or interpolated strings to FromSqlRaw or ExecuteSqlRaw risks SQL injection. Use FromSqlInterpolated or parameterized queries instead.
+# A chain of string literals and one `const string` field initialized from literals in the enclosing class
+# carries no input, so a fixed query split across lines or a constant table name is not reported.
+# `$CONSTANT` binds once per match, so a chain mixing two different constants is still reported.
+utils:
+  literal-string:
+    any:
+      - kind: string_literal
+      - kind: verbatim_string_literal
+      - kind: raw_string_literal
+  # Never follow identifiers in a field initializer. It must be made entirely of literals.
+  literal-sql-text:
+    any:
+      - matches: literal-string
+      - kind: parenthesized_expression
+        has: { matches: literal-sql-text }
+      - all:
+          - pattern: $_ + $_
+          - has: { field: left, matches: literal-sql-text }
+          - has: { field: right, matches: literal-sql-text }
+  constant-sql-text:
+    any:
+      - matches: literal-string
+      - all:
+          - kind: identifier
+          - pattern: $CONSTANT
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                kind: block
+                has:
+                  stopBy: end
+                  any:
+                    - kind: parameter
+                    - kind: foreach_statement
+                    - kind: declaration_pattern
+                    - any:
+                        - kind: declaration_expression
+                        - kind: catch_declaration
+                        - kind: variable_declarator
+                        - kind: tuple_pattern
+                      has: { field: name, pattern: $CONSTANT }
+                  has: { kind: identifier, pattern: $CONSTANT }
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                kind: query_expression
+                has:
+                  any:
+                    - kind: from_clause
+                      has: { field: name, pattern: $CONSTANT }
+                    - kind: let_clause
+                      has: { nthChild: 1, kind: identifier, pattern: $CONSTANT }
+                    # A join can have a type before its binding. The source and keys are uses.
+                    - kind: join_clause
+                      any:
+                        - all:
+                            - not: { has: { field: type, nthChild: 1 } }
+                            - has: { nthChild: 1, kind: identifier, pattern: $CONSTANT }
+                        - all:
+                            - has: { field: type, nthChild: 1 }
+                            - has: { nthChild: 2, kind: identifier, pattern: $CONSTANT }
+                        - has: { kind: join_into_clause, has: { kind: identifier, pattern: $CONSTANT } }
+                    # A select/group continuation puts its `into` identifier directly under the query.
+                    - kind: identifier
+                      pattern: $CONSTANT
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                kind: lambda_expression
+                has: { field: parameters, kind: implicit_parameter, pattern: $CONSTANT }
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                has:
+                  field: parameters
+                  has: { stopBy: end, kind: identifier, pattern: $CONSTANT }
+          - inside:
+              kind: declaration_list
+              stopBy: { kind: declaration_list }
+              has:
+                kind: field_declaration
+                all:
+                  - has: { kind: modifier, regex: '^const$' }
+                  - has:
+                      kind: variable_declaration
+                      has:
+                        kind: variable_declarator
+                        all:
+                          - has: { field: name, pattern: $CONSTANT }
+                          - has: { matches: literal-sql-text }
+      - all:
+          - kind: binary_expression
+          - has: { field: left, matches: constant-sql-text }
+          - has: { field: right, matches: constant-sql-text }
 rule:
   any:
-    - pattern: $SET.FromSqlRaw($LEFT + $RIGHT)
-    - pattern: $CTX.Database.ExecuteSqlRaw($LEFT + $RIGHT)
+    - all:
+        - any:
+            - pattern: $SET.FromSqlRaw($LEFT + $RIGHT)
+            - pattern: $CTX.Database.ExecuteSqlRaw($LEFT + $RIGHT)
+            - pattern: $SET.FromSqlRaw($LEFT + $RIGHT, $$$ARGS)
+            - pattern: $CTX.Database.ExecuteSqlRaw($LEFT + $RIGHT, $$$ARGS)
+        - not:
+            has:
+              {
+                field: arguments,
+                has: { nthChild: 1, kind: argument, has: { kind: binary_expression, matches: constant-sql-text } },
+              }
     - all:
         - pattern: $SET.FromSqlRaw($INTERP)
         - has:
