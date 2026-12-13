@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-An outgoing HTTP call has no `signal` or `timeout`, so a hung upstream holds the request.
+An outgoing HTTP call lacks a way to stop waiting if the upstream hangs. Some clients abort the request when a timeout expires. In Node's `http` and `https` clients, the `timeout` option only emits an event. Supply an abort signal or have the timeout handler destroy the request.
 
 ## Libraries
 

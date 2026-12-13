@@ -6,6 +6,7 @@ import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.
 import {
   isUnshadowedGlobal,
   literalKey,
+  memberAccess,
   staticMemberName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
@@ -143,6 +144,8 @@ function changesValue(
   return shiftsState(result, checker.getSymbolAtLocation(previousParameter.name), initialValue, checker);
 }
 
+const nonfiniteNumberConstants = new Set(['NaN', 'POSITIVE_INFINITY', 'NEGATIVE_INFINITY']);
+
 // Numeric updates to NaN and infinities settle immediately. Subtraction also coerces nonnumeric strings to NaN.
 function settlesOnNonfinite(initial: Expression | undefined, operator: number, checker: CheckerAdapter): boolean {
   if (!initial) return true;
@@ -155,6 +158,9 @@ function settlesOnNonfinite(initial: Expression | undefined, operator: number, c
   )
     value = unwrapExpression(value.operand);
   if (ts.isNumericLiteral(value)) return !Number.isFinite(Number(value.text));
+  const member = memberAccess(value);
+  if (member && nonfiniteNumberConstants.has(member.name))
+    return isUnshadowedGlobal(unwrapExpression(member.receiver), 'Number', checker);
   return (
     ts.isVoidExpression(value) ||
     isUnshadowedGlobal(value, 'undefined', checker) ||
