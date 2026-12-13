@@ -621,11 +621,25 @@ fn fan_out(pool: Arc<Pool>) {
         let pool = pool.clone();
         std::thread::spawn(move || use_handle(pool));
     }
+}
+fn tasks(pool: Arc<Pool>, names: Vec<String>) {
+    for index in 0..4 {
+        let handle = pool.clone();
+        tokio::spawn(async move { use_handle(handle).await });
+        let unused = pool.clone();
+        tokio::spawn(async move { consume(index).await });
+        let hidden = pool.clone();
+        tokio::spawn(async move { let hidden = index; consume(hidden).await });
+        let borrowed = pool.clone();
+        run(async { use_handle(borrowed).await });
+        let copy = names.clone();
+        tokio::spawn(async move { consume(copy).await });
+    }
 }`,
   });
   const result = await checkPolyglot([directory]);
   assert.deepEqual(
     result.findings.filter(({ ruleId }) => ruleId === 'rust-clone-in-loop').map(({ line }) => line),
-    [5, 7, 10, 14, 21],
+    [5, 7, 10, 14, 21, 35, 37, 39, 41],
   );
 });
