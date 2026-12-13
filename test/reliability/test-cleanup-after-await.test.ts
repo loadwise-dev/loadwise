@@ -19,6 +19,14 @@ function findings(source: string, file = 'test/suite.test.ts') {
 
 const spawnImport = "import { spawn } from 'node:child_process';\n";
 
+test('cleanup checks skip vendored, compiled and generated tests', () => {
+  const source = "it('serves', async () => { const server = app.listen(0); await ready(); server.close(); });";
+  assert.equal(findings(source).length, 1);
+  assert.deepEqual(findings(source, 'vendored/suite.test.ts'), []);
+  assert.deepEqual(findings(source, 'src/compiled/suite.test.ts'), []);
+  assert.deepEqual(findings('// @generated\n' + source), []);
+});
+
 test('reports cleanup after a rejecting wait when the test call has timeout or options arguments', () => {
   const body = 'async () => { const server = http.createServer().listen(0); await ready(); server.close(); }';
   const tests = [
