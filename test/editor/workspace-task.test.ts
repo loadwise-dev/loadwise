@@ -607,6 +607,7 @@ test('setup preserves an edit it detects before replacing the task file', (conte
   });
   assert.throws(() => setupWorkspaceTask(directory), /changed during setup/);
   assert.equal(fs.readFileSync(file, 'utf8'), edited);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['tasks.json']);
 });
 
 test('an existing task file remains present through the atomic replacement', (context) => {
@@ -622,6 +623,35 @@ test('an existing task file remains present through the atomic replacement', (co
   });
   setupWorkspaceTask(directory);
   assert.deepEqual(snapshots, [true, true]);
+});
+
+test('a competing setup cannot publish between the final task check and rename', (context) => {
+  const directory = tempProject(context, { '.vscode/tasks.json': '{"version":"2.0.0","tasks":[]}' });
+  const { env, server } = perUserFixture(directory, false);
+  const original = process.env;
+  process.env = env;
+  context.after(() => {
+    process.env = original;
+  });
+  const newer = server.replace(packageManifest.version + '-', '999.0.0-');
+  fs.mkdirSync(path.dirname(newer), { recursive: true });
+  fs.writeFileSync(newer, '');
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const rename = fs.renameSync;
+  let attempted = false;
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === file && !attempted) {
+      attempted = true;
+      assert.throws(() => setupWorkspaceTask(directory, newer, null), /already in progress/);
+    }
+    rename(from, to);
+  });
+  setupWorkspaceTask(directory, undefined, null);
+  assert.ok(attempted);
+  setupWorkspaceTask(directory, newer, null);
+  setupWorkspaceTask(directory, undefined, null);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], newer);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['tasks.json']);
 });
 
 test('a second setup succeeds after another invocation installs the same task', (context) => {

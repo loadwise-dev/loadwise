@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import * as ts from 'typescript';
+import { ReversalLockBusy, withReversalLock } from '../shared/fix/reversal-lock.js';
 import { editorProblemPattern, editorScanBeginPattern, editorScanEnd } from '../shared/formats/editor.js';
 import { cliEntryPath, packageRoot } from '../shared/package-root.js';
 import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
-import { editorServerCli, isEditorServerCli } from './setup-server.js';
+import { isEditorServerCli } from './setup-server.js';
 
 const version = '2.0.0';
 const label = 'Loadwise: watch';
@@ -171,14 +172,18 @@ function recoverTaskLink(file: string): void {
   }
 }
 
-function readTaskFile(file: string): string | undefined {
+function taskFileExists(file: string): boolean {
   const folder = path.dirname(file);
   if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink())
     throw new Error(`Refusing to follow a linked workspace task folder: ${folder}.`);
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return;
+  if (!stat) return false;
   if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular workspace task file at ${file}.`);
-  return fs.readFileSync(file, 'utf8');
+  return true;
+}
+
+function readTaskFile(file: string): string | undefined {
+  return taskFileExists(file) ? fs.readFileSync(file, 'utf8') : undefined;
 }
 
 class TaskFileChanged extends Error {
@@ -200,12 +205,25 @@ function linkNewTaskFile(file: string, after: string): void {
   }
 }
 
+function withTaskClaim(folder: string, write: () => void): void {
+  const delays = [10, 20, 40, 80, 160, 320];
+  const pause = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return withReversalLock(folder, '.loadwise-tasks', write);
+    } catch (error) {
+      if (!(error instanceof ReversalLockBusy)) throw error;
+      if (attempt >= delays.length) throw new Error('Workspace task setup already in progress. Run setup again.');
+      Atomics.wait(pause, 0, 0, delays[attempt]);
+    }
+  }
+}
+
 /** `fallback` is the CLI the task runs when the project has no Loadwise install of its own. */
 export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, previousServer?: string | null): string {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
   recoverTaskLink(file);
-  const before = readTaskFile(file);
   const local = projectCli(directory);
   const matches = (cli: string) => {
     if (local) return cli === local;
@@ -215,10 +233,14 @@ export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, p
       isEditorServerCli(cli) && (fallback === cliEntryPath || (previousServer !== undefined && cli !== previousServer))
     );
   };
-  if (workspaceRunner(directory, matches)) return file;
-  const after = patchTaskFile(directory, file, before ?? '', fallback);
-  if (after !== before) {
-    fs.mkdirSync(folder, { recursive: true });
+  if (taskFileExists(file) && workspaceRunner(directory, matches)) return file;
+  fs.mkdirSync(folder, { recursive: true });
+  // Re-read under the claim so another version cannot publish between the last comparison and rename.
+  withTaskClaim(folder, () => {
+    const before = readTaskFile(file);
+    if (workspaceRunner(directory, matches)) return;
+    const after = patchTaskFile(directory, file, before ?? '', fallback);
+    if (after === before) return;
     try {
       if (before === undefined) linkNewTaskFile(file, after);
       else
@@ -226,20 +248,9 @@ export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, p
           if (readTaskFile(file) !== before) throw new TaskFileChanged(file);
         });
     } catch (error) {
-      if (!(error instanceof TaskFileChanged)) throw error;
-      if (workspaceRunner(directory, matches)) return file;
-      // Upgrade a competing cache-backed task once, preserving any unrelated edits.
-      if (previousServer !== undefined && workspaceRunner(directory, (cli) => cli === cliEntryPath))
-        return setupWorkspaceTask(directory, fallback);
-      throw error;
+      if (!(error instanceof TaskFileChanged) || !workspaceRunner(directory, matches)) throw error;
     }
-  }
-  // A successful install precedes its task write. Recheck if it raced the final compare and rename.
-  if (previousServer !== undefined && fallback === cliEntryPath) {
-    const server = editorServerCli();
-    if (server !== fallback && fs.statSync(server, { throwIfNoEntry: false })?.isFile())
-      return setupWorkspaceTask(directory, server, previousServer);
-  }
+  });
   return file;
 }
 

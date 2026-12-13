@@ -5,6 +5,8 @@ import { errorCode } from '../system/error-code.js';
 
 const claimName = /^(\d+)-[0-9a-f-]{36}\.lock$/;
 
+export class ReversalLockBusy extends Error {}
+
 function ownsLiveProcess(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -28,7 +30,7 @@ function withReversalLock<Result>(directory: string, runId: string, run: () => R
       const peer = path.join(directory, name);
       const owner = claimName.exec(name.slice(prefix.length));
       if (!owner || ownsLiveProcess(Number(owner[1])))
-        throw new Error(
+        throw new ReversalLockBusy(
           `This fix run is already in progress. If no other Loadwise run is active, delete its claim file ${peer} and retry.`,
         );
       fs.rmSync(peer, { force: true });
