@@ -4,6 +4,8 @@ import { ts, textOf, ancestor, calleeCall, freshName } from './helpers.js';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
 import { skipParentheses } from '../analysis/call-syntax.js';
 import { outerParenthesized, hoistPlacement, mentionsName } from './collection-helpers.js';
+import { looksLikeWrite } from './literal-awaits.js';
+import type { AwaitExpression } from 'typescript';
 
 export function rebuildLookupFix({ node, sourceFile }: SiteFixInput): FixResult | undefined {
   if (!node || !sourceFile) return;
@@ -35,14 +37,20 @@ export function promiseCombinatorFix({ node }: SiteFixInput): FixResult | undefi
   const [list] = call.arguments;
   if (!ts.isArrayLiteralExpression(list)) return;
   const edits: TextEdit[] = [];
+  const awaitedCalls: AwaitExpression[] = [];
   for (const element of list.elements) {
     const awaited = skipParentheses(element);
     if (!ts.isAwaitExpression(awaited)) return;
+    awaitedCalls.push(awaited);
     edits.push({ start: awaited.getStart(), end: awaited.expression.getStart(), text: '' });
   }
+  // allSettled turns a rejection that used to throw into an entry the caller may ignore, and writes
+  // started together may now overlap or land in another order.
+  const settles = ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'allSettled';
   return {
     edits,
     note: 'The calls now start together. Check that none depends on another finishing first, and that an earlier rejection should not stop later calls from running.',
+    ...((settles || awaitedCalls.some(looksLikeWrite)) && { requiresReview: true }),
   };
 }
 

@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
 import {
@@ -8,6 +8,7 @@ import {
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
+import { requiredModuleOf } from './commonjs-bindings.js';
 import {
   initializedVariable,
   isDirectReadReturnOrSerialize,
@@ -18,7 +19,8 @@ import {
 import type { CallExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
-const MONGOOSE_PACKAGES = ['mongoose'];
+const MONGOOSE_MODULE = 'mongoose';
+const MONGOOSE_PACKAGES = [MONGOOSE_MODULE];
 const MONGOOSE_FIND_METHODS = new Set(['find', 'findOne', 'findById']);
 const LEAN_OPTION = 'lean';
 const MAX_OPTIONS_DEPTH = 8;
@@ -40,12 +42,17 @@ const MONGOOSE_QUERY_MODIFIERS = new Set([
   'setOptions',
 ]);
 
-function hasMongooseImport(sourceFile: SourceFile): boolean {
+// `import mongoose from 'mongoose'` or a top-level `const mongoose = require('mongoose')`.
+function hasMongooseImport(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
   return sourceFile.statements.some(
     (stmt) =>
-      ts.isImportDeclaration(stmt) &&
-      ts.isStringLiteral(stmt.moduleSpecifier) &&
-      stmt.moduleSpecifier.text === 'mongoose',
+      (ts.isImportDeclaration(stmt) &&
+        ts.isStringLiteral(stmt.moduleSpecifier) &&
+        stmt.moduleSpecifier.text === 'mongoose') ||
+      (ts.isVariableStatement(stmt) &&
+        stmt.declarationList.declarations.some(
+          (declaration) => requiredModuleOf(declaration, checker) === MONGOOSE_MODULE,
+        )),
   );
 }
 
@@ -58,7 +65,7 @@ function isModelRead(
 ): boolean {
   if (!MONGOOSE_FIND_METHODS.has(callee.name.text)) return false;
   if (declaredInPackage(callee, checker, MONGOOSE_PACKAGES)) return true;
-  if ((declarations ?? symbolDeclarations(callee, checker)).length !== 0 || !hasMongooseImport(sourceFile))
+  if ((declarations ?? symbolDeclarations(callee, checker)).length !== 0 || !hasMongooseImport(sourceFile, checker))
     return false;
   const firstArg = call.arguments[0];
   if (firstArg && (ts.isArrowFunction(firstArg) || ts.isFunctionExpression(firstArg))) return false;
@@ -234,7 +241,8 @@ function checkMongooseMissingLean(call: CallExpression, sourceFile: SourceFile, 
   const { checker } = context;
   const declarations = symbolDeclarations(callee, checker);
   const modelRead = isModelRead(call, callee, sourceFile, checker, declarations);
-  if (!modelRead && (!hasMongooseImport(sourceFile) || !hasHydratingRepositoryRead(declarations, checker))) return;
+  if (!modelRead && (!hasMongooseImport(sourceFile, checker) || !hasHydratingRepositoryRead(declarations, checker)))
+    return;
   if (modelUsesVirtuals(callee, sourceFile, checker)) return;
   const { outer, hasLean } = unwrapQueryChain(call, checker, modelRead);
   if (hasLean) return;
@@ -253,5 +261,3 @@ function checkMongooseMissingLean(call: CallExpression, sourceFile: SourceFile, 
 }
 
 export { checkMongooseMissingLean };
-// The result-use helpers moved to read-result-uses.ts; importers of this module still reach them here.
-export * from './read-result-uses.js';

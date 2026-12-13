@@ -1,4 +1,6 @@
 import { postgresTableKey, sizeGateRows } from './checks.js';
+import { mysqlTableAliases } from './mysql-aliases.js';
+import type { MysqlAliases } from './mysql-aliases.js';
 import type { DbFinding, DbImpact, SchemaModel, TableModel } from '../types/db-model.js';
 import type { JsonObject, JsonValue, MysqlTableAccess, PlanDocument, PlanNode } from '../types/db-plan.js';
 import type {
@@ -19,8 +21,8 @@ interface PlanFindingInput {
   measured?: DbImpact;
 }
 
-// Estimate-only pass over EXPLAIN without ANALYZE: lib/plans.cjs needs actual row counts, which a
-// generic plan lacks.
+// Estimate-only pass over EXPLAIN without ANALYZE: lib/performance/evidence/plans.ts needs actual
+// row counts, which a generic plan lacks.
 const maxQueryTextLength = 300;
 const maxCandidateEqualityColumns = 3;
 
@@ -44,12 +46,54 @@ function unquote(identifier: string) {
   return identifier.startsWith('"') ? identifier.slice(1, -1).replaceAll('""', '"') : identifier;
 }
 
+const disjunction = ' OR ';
+
+// End of the quoted literal or identifier opening at `start`; doubled quotes stay inside it.
+function quotedEnd(text: string, start: number) {
+  const quote = text[start];
+  let cursor = start + 1;
+  while (cursor < text.length) {
+    if (text[cursor] !== quote) cursor += 1;
+    else if (text[cursor + 1] === quote) cursor += 2;
+    else return cursor + 1;
+  }
+  return text.length;
+}
+
+// Blanks every parenthesized group (or the whole filter) whose own level joins terms with OR: one
+// composite index cannot serve a disjunction, so its columns are not index candidates.
+function withoutDisjunctions(text: string) {
+  const groups: { start: number; disjunctive: boolean }[] = [{ start: 0, disjunctive: false }];
+  const blanked: [number, number][] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const character = text[cursor];
+    if (character === "'" || character === '"') {
+      cursor = quotedEnd(text, cursor);
+      continue;
+    }
+    if (character === '(') groups.push({ start: cursor, disjunctive: false });
+    else if (character === ')' && groups.length > 1) {
+      const group = groups.pop();
+      if (group?.disjunctive) blanked.push([group.start, cursor + 1]);
+    } else if (character === ' ' && text.slice(cursor, cursor + disjunction.length).toUpperCase() === disjunction) {
+      groups[groups.length - 1].disjunctive = true;
+    }
+    cursor += 1;
+  }
+  // Groups still open here are unbalanced text; any OR among them leaves nothing safe to index.
+  if (groups.some((group) => group.disjunctive)) return '';
+  let result = text;
+  for (const [start, end] of blanked) result = result.slice(0, start) + ' '.repeat(end - start) + result.slice(end);
+  return result;
+}
+
 // Columns compared directly in a plan Filter, equality first. Columns wrapped in a function call
 // are skipped: a plain index would not serve them.
 function filterColumns(filter: string | undefined) {
   const equality: string[] = [];
   const range: string[] = [];
-  const text = String(filter ?? '');
+  const text = withoutDisjunctions(String(filter ?? ''));
   // Read each identifier once, then check for a cast and comparison at its end.
   const identifier = /"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*/g;
   const cast = /::[A-Za-z ]+(?:\([0-9, ]+\))?(?:\[\])?/y;
@@ -235,17 +279,28 @@ function hasRowEstimate(table: TableModel): table is SizedTable {
  * Full table scans (access_type ALL) of tables at or above the size gate in MySQL EXPLAIN
  * FORMAT=JSON.
  */
-function mysqlFullScans(document: PlanDocument, model: SchemaModel) {
+function resolveMysqlTable(model: SchemaModel, planName: string, aliases: MysqlAliases) {
+  const target = aliases.get(planName);
+  if (target === null) return;
+  const { schema, name } = target ?? { name: planName };
+  return [...model.values()].find(
+    (candidate) => candidate.name === name && (schema === undefined || candidate.schema === schema),
+  );
+}
+
+/** `sql` is the explained statement; its table aliases resolve the names the plan prints. */
+function mysqlFullScans(document: PlanDocument, model: SchemaModel, sql = '') {
   const queryBlock = Array.isArray(document) ? undefined : document?.query_block;
   const scans: MysqlFullScan[] = [];
   const operators: MysqlPlanOperator[] = [];
+  const aliases = mysqlTableAliases(sql);
   for (const access of mysqlPlanNodes(queryBlock)) {
     operators.push(...mysqlExpensiveOperators(access));
     if (!isTableAccess(access)) continue;
     // A scan with no attached condition reads every row by design (COUNT(*), exports); no index
     // helps it.
     if (access.access_type !== 'ALL' || !access.attached_condition) continue;
-    const table = [...model.values()].find((candidate) => candidate.name === access.table_name);
+    const table = resolveMysqlTable(model, access.table_name, aliases);
     if (!table || !hasRowEstimate(table) || table.rowEstimate < sizeGateRows) continue;
     scans.push({ table, rowsPerScan: Number(access.rows_examined_per_scan) || undefined });
   }

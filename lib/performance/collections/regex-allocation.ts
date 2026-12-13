@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { walkNodes } from '../../reliability/walk.js';
 import { findRepeatOwner, outerExpression, standardInterface } from './repeated.js';

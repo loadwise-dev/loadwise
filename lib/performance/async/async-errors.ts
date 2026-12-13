@@ -1,13 +1,13 @@
-import path from 'node:path';
-import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { expressDependency } from './express-dependency.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   isUnshadowedGlobal,
+  resolveRequiredModule,
   staticPropertyName,
   symbolOf,
 } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { isTempRoot } from '../../shared/project-root.js';
 import { walkNodes } from '../../reliability/walk.js';
 import { guardedRead, returnsStatus } from '../../reliability/callback-status.js';
 import type {
@@ -30,19 +30,8 @@ import type {
   TypeAdapter,
 } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
-import { parseJsonFile } from '../../shared/system/read-json.js';
 
 type CallbackFunction = ArrowFunction | FunctionExpression;
-
-interface DependencyVersions {
-  express?: unknown;
-}
-
-interface PackageManifest {
-  dependencies?: DependencyVersions;
-  devDependencies?: DependencyVersions;
-  peerDependencies?: DependencyVersions;
-}
 
 const ROUTE_RULE = 'async-route-unhandled-rejection';
 const CALLBACK_RULE = 'async-callback-unhandled-rejection';
@@ -63,8 +52,10 @@ const REQUEST_PARAMETER = /^_?req(?:uest)?$/;
 const RESPONSE_PARAMETER = /^_?res(?:ponse)?$/;
 const ASYNC_ERROR_PACKAGES = /['"]express-async-(?:errors|handler)['"]/;
 const FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS = 5;
+const EXPRESS_MODULE = 'express';
+// Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
+const EXPRESS_TYPE_PACKAGES = [EXPRESS_MODULE, '@types/express', '@types/express-serve-static-core'];
 const WORKER_THREADS_MODULE = /['"](?:node:)?worker_threads['"]/;
-const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'] as const;
 
 function isAsyncFunctionArgument(node: Node): node is CallbackFunction {
   return (
@@ -503,52 +494,42 @@ function programPatchesAsyncErrors(program: ProgramAdapter, sourceFile: SourceFi
   return patched;
 }
 
-function readManifest(directory: string): PackageManifest | undefined {
-  try {
-    return parseJsonFile(path.join(directory, 'package.json'));
-  } catch {
-    return undefined;
-  }
-}
-
-function expressRange(manifest: PackageManifest | undefined): string | undefined {
-  for (const field of DEPENDENCY_FIELDS) {
-    const range = manifest?.[field]?.express;
-    if (typeof range === 'string') return range;
-  }
-}
-
-// Major version from a plain range such as `4.18.2`, `^4.18.2`, `~4` or `4.x`; anything else is
-// unknown.
-function majorOf(range: string): number | undefined {
-  const match = /^[\^~=v]*\s*(\d+)(?:\.[\dxX*]+)*$/.exec(range.trim());
-  return match ? Number(match[1]) : undefined;
-}
-
-const expressMajorsByProgram = new WeakMap<object, Map<string, number | undefined>>();
-
-// The Express major declared by the nearest package.json that lists express, cached per program and
-// folder.
 function expressMajor(program: ProgramAdapter, fileName: string): number | undefined {
-  const cacheKey = program ?? expressMajorsByProgram;
-  let majors = expressMajorsByProgram.get(cacheKey);
-  if (!majors) {
-    majors = new Map();
-    expressMajorsByProgram.set(cacheKey, majors);
-  }
-  const start = path.dirname(fileName);
-  if (majors.has(start)) return majors.get(start);
-  let major: number | undefined;
-  for (let directory = start; ; directory = path.dirname(directory)) {
-    const range = expressRange(readManifest(directory));
-    if (range !== undefined) {
-      major = majorOf(range);
-      break;
-    }
-    if (path.dirname(directory) === directory || isTempRoot(directory)) break;
-  }
-  majors.set(start, major);
-  return major;
+  return expressDependency(program, fileName).major;
+}
+
+// A file can register many routes. Whether require is shadowed depends on the current checker.
+const expressImports = new WeakMap<CheckerAdapter, WeakMap<SourceFile, boolean>>();
+
+function loadsExpress(node: Node, checker: CheckerAdapter): boolean {
+  if (ts.isImportDeclaration(node))
+    return ts.isStringLiteralLike(node.moduleSpecifier) && node.moduleSpecifier.text === EXPRESS_MODULE;
+  if (ts.isExternalModuleReference(node))
+    return ts.isStringLiteralLike(node.expression) && node.expression.text === EXPRESS_MODULE;
+  if (!ts.isCallExpression(node)) return false;
+  if (node.expression.kind !== ts.SyntaxKind.ImportKeyword)
+    return resolveRequiredModule(node, checker)?.module === EXPRESS_MODULE;
+  const [specifier] = node.arguments;
+  return !!specifier && ts.isStringLiteralLike(specifier) && specifier.text === EXPRESS_MODULE;
+}
+
+function importsExpress(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  let byFile = expressImports.get(checker);
+  if (!byFile) expressImports.set(checker, (byFile = new WeakMap()));
+  const known = byFile.get(sourceFile);
+  if (known !== undefined) return known;
+  let found = false;
+  walkNodes(sourceFile, (node) => {
+    found = loadsExpress(node, checker);
+    return found;
+  });
+  byFile.set(sourceFile, found);
+  return found;
+}
+
+// The file imports express itself, or the receiver is typed by it.
+function usesExpress(receiver: Expression, sourceFile: SourceFile, context: PerformanceRuleContext): boolean {
+  return importsExpress(sourceFile, context.checker) || context.isPackageType(receiver, EXPRESS_TYPE_PACKAGES);
 }
 
 function checkRoute(node: CallExpression, context: PerformanceRuleContext): void {
@@ -563,7 +544,9 @@ function checkRoute(node: CallExpression, context: PerformanceRuleContext): void
   if (handlers.length === 0) return;
   const sourceFile = node.getSourceFile();
   if (programPatchesAsyncErrors(context.program, sourceFile)) return;
-  const major = expressMajor(context.program, sourceFile.fileName);
+  const { declared, major } = expressDependency(context.program, sourceFile.fileName);
+  // Fastify, Hono and Polka register `app.get(path, async (req, res) => ...)` too.
+  if (!declared && !usesExpress(callee.expression, sourceFile, context)) return;
   if (major !== undefined && major >= FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS) return;
   for (const handler of handlers) {
     context.report(handler, ROUTE_RULE, ROUTE_MESSAGE, major === undefined ? UNKNOWN_EXPRESS_REASON : undefined);
@@ -603,7 +586,8 @@ function registersPredicate(node: CallExpression, callee: Expression, checker: C
 
 function checkCallback(node: CallExpression, context: PerformanceRuleContext): void {
   const callee = ts.skipOuterExpressions(node.expression);
-  if (!isCallbackTaker(callee) || isWorkerPortHandler(callee, node.getSourceFile())) return;
+  if (!isCallbackTaker(callee) || !node.arguments.some((argument) => isAsyncFunctionArgument(argument))) return;
+  if (isWorkerPortHandler(callee, node.getSourceFile())) return;
   if (registersPredicate(node, callee, context.checker)) return;
   const testReason =
     classifyExecutionContext(node.getSourceFile()).runtime === 'test-fixture'

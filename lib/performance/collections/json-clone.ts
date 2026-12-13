@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { enclosingRequestHandler } from '../request/request-handlers.js';
 import { findRepeatOwner } from './repeated.js';
 import { syncCallback } from './collection-bindings.js';

@@ -3,7 +3,7 @@
 // - angular-ngfor-missing-trackby
 import path from 'node:path';
 import * as bundled from 'typescript';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { realTarget } from '../../shared/system/real-target.js';
 import { isPathInside } from '../../shared/system/path-inside.js';
 import { findRepositoryRoot } from '../../shared/formats/finding-location.js';
@@ -446,6 +446,7 @@ function checkNgForTrackBy(
 
 export type { ExternalTemplate };
 export {
+  CONTROL_CHARACTERS,
   HTML_COMMENT,
   QUOTED_TEXT,
   checkComponentInComponent,

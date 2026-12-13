@@ -230,7 +230,10 @@ test('a plain request handler that reads a file per request is reported without 
   const reported = findings.filter((finding) => finding.ruleId.startsWith('node-sync-'));
   assert.deepEqual(
     reported.map((finding) => [finding.ruleId, finding.line]),
-    [[syncFsRule, 3]],
+    [
+      [syncFsRule, 3],
+      ['node-sync-crypto-in-async', 7],
+    ],
   );
   assert.match(reported[0].message, /on every request to this handler/);
   assert.equal(reported[0].fix, undefined);

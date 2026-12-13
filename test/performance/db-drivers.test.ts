@@ -127,6 +127,15 @@ test('resolves the driver from the project, not from this package', (t) => {
   assert.equal(findProjectRoot(root), root);
 });
 
+test('the project root stops at the Git work tree instead of a package.json above it', (t) => {
+  const outer = tempDirectory(t, 'loadwise-db-root-');
+  const repository = path.join(outer, 'repository');
+  fs.mkdirSync(path.join(repository, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repository, 'src'));
+  fs.writeFileSync(path.join(outer, 'package.json'), '{}');
+  assert.equal(findProjectRoot(path.join(repository, 'src')), repository);
+});
+
 test('uses mongoose.mongo when the mongodb package is not a direct dependency', (t) => {
   const root = temporaryProject(t, { mongoose: 'module.exports = { mongo: { MongoClient: "inner" } };' });
   // Node also resolves from parent directories, so a stray ~/node_modules/mongodb would win, as it

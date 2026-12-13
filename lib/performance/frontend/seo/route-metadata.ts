@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
 import type { FunctionLikeDeclaration, Node, SourceFile, VariableStatement } from 'typescript';
-import { ts, withSyntax } from '../../engine/compiler.js';
+import { ts, withSyntax } from '../../../shared/analysis/compiler.js';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { hasUseClientDirective } from '../../../shared/analysis/execution-context.js';
 import type { PerformanceRuleContext } from '../../../shared/types.js';
@@ -73,6 +73,7 @@ function metadataDescribes(declaration: Node): boolean {
   );
 }
 
+// A `<title>` inside an inline `<svg>` names the graphic, such as a logo, not the document.
 function rendersTitleElement(sourceFile: SourceFile): boolean {
   let found = false;
   (function walk(node: Node): void {
@@ -82,8 +83,9 @@ function rendersTitleElement(sourceFile: SourceFile): boolean {
       : ts.isJsxSelfClosingElement(node)
         ? node.tagName
         : undefined;
-    if (tag && ts.isIdentifier(tag) && tag.text === 'title') found = true;
-    else ts.forEachChild(node, walk);
+    const tagName = tag && ts.isIdentifier(tag) ? tag.text : undefined;
+    if (tagName === 'title') found = true;
+    else if (tagName !== 'svg') ts.forEachChild(node, walk);
   })(sourceFile);
   return found;
 }

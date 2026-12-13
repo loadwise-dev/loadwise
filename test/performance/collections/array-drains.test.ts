@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkArrayDrain } from '../../../lib/performance/collections/array-drains.js';
 import { isMemberCall } from '../../../lib/shared/analysis/ast-helpers.js';
-import { ts } from '../../../lib/performance/engine/compiler.js';
+import { ts } from '../../../lib/shared/analysis/compiler.js';
 import { createRuleContext, lint, withProgram } from '../helpers.js';
 
 test('array FIFO drain reports only an unbounded while loop consuming its own queue', () => {

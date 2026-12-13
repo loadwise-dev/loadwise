@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../security/bindings.js';
 import { stringValue } from '../schema/ts-helpers.js';
@@ -158,8 +158,9 @@ function precedingAxiosInterceptorRemovesKey(call: CallExpression, checker: Chec
   );
 }
 
-// A POST header default is more specific than the common bucket. Require a literal value on the
-// same instance and leave broader headers, defaults replacement, and interceptor order unknown.
+// A POST header default is more specific than the common bucket. A literal value on the same
+// instance sends one key for every payment; broader headers, defaults replacement, and
+// interceptor order stay unknown.
 function assignsAxiosPostDefaultKey(assignment: Expression, call: CallExpression, checker: CheckerAdapter): boolean {
   if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
   const target = ts.skipOuterExpressions(assignment.left);
@@ -175,9 +176,9 @@ function assignsAxiosPostDefaultKey(assignment: Expression, call: CallExpression
   );
 }
 
-function precedingAxiosPostDefaultProvidesKey(call: CallExpression, checker: CheckerAdapter): boolean {
+function precedingAxiosPostDefaultSetsLiteralKey(call: CallExpression, checker: CheckerAdapter): boolean {
   const assignment = precedingExpression(call);
   return !!assignment && assignsAxiosPostDefaultKey(assignment, call, checker);
 }
 
-export { idempotencyKeyHeader, precedingAxiosInterceptorRemovesKey, precedingAxiosPostDefaultProvidesKey };
+export { idempotencyKeyHeader, precedingAxiosInterceptorRemovesKey, precedingAxiosPostDefaultSetsLiteralKey };

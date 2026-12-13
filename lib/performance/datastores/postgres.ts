@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { findRepeatOwner, UNTYPED_COLLECTION_REASON, untypedIterationCallback } from '../collections/repeated.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
@@ -12,8 +12,8 @@ import {
 import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
+import { PG_PACKAGES } from './package-declarations.js';
 
-const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
 
 // A deliberately small SQL grammar excludes LIMIT, locks, arbitrary functions and multiple statements.

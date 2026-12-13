@@ -79,6 +79,35 @@ test('raw SQL without a model reports only a lone pattern or expression, conditi
   assert.equal(findings[0].related, undefined);
 });
 
+test('an expression index keeps a function name that contains the column name', () => {
+  const [finding] = pg(`export async function raw(day: string) {
+  await pool.query('SELECT * FROM events WHERE date(date) = $1', [day]);
+}`);
+  assert.match(
+    finding.message,
+    /Create `CREATE INDEX CONCURRENTLY "events_date_date_idx" ON "events" \(date\("date"\)\);`/,
+  );
+});
+
+test('raw SQL matches a snapshot table outside public when no other schema has the name', () => {
+  try {
+    useSnapshot(
+      asSnapshot({
+        version: 1,
+        dialect: 'postgres',
+        tables: { 'sales.customers': { rowEstimate: 50_000, indexes: [] } },
+      }),
+    );
+    const [finding] = pg(`export async function raw(email: string) {
+  await pool.query('SELECT * FROM customers WHERE email = $1', [email]);
+}`);
+    assert.equal(finding.ruleId, 'index-missing-filter');
+    assert.match(finding.message, /scans about 50,000 rows/);
+  } finally {
+    useSnapshot(undefined);
+  }
+});
+
 test('raw SQL against a snapshot table uses its indexes and row estimate', () => {
   try {
     useSnapshot(

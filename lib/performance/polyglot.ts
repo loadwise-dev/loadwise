@@ -16,6 +16,7 @@ import {
   sharedExtensions,
 } from '../shared/analysis/polyglot-extensions.js';
 import { packagePath } from '../shared/package-root.js';
+import { CliUsageError } from '../shared/system/sentry.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
 import type { AstGrepMatch } from './types/ast-grep-match.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
@@ -231,10 +232,10 @@ async function resolveInputs(
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
       throw error;
     });
-    if (!stat) throw new Error('Polyglot input does not exist: ' + input);
+    if (!stat) throw new CliUsageError('Polyglot input does not exist: ' + input);
     if (!stat.isDirectory() && !(stat.isFile() && sourceExtensions.has(path.extname(input).toLowerCase()))) {
       const suffixes = new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(sourceExtensions);
-      throw new Error(`Expected a directory${suffixes ? ` or a ${suffixes} file` : ''}: ${input}`);
+      throw new CliUsageError(`Expected a directory${suffixes ? ` or a ${suffixes} file` : ''}: ${input}`);
     }
     if (process.platform === 'darwin') {
       // The default macOS volume ignores case, so a differently cased spelling of the same file
@@ -279,7 +280,7 @@ async function finalizePolyglotFindings(
         skippedFiles.push({ file, reason: `Line ${line}, column ${column}: ${message}` });
         continue;
       }
-      throw new Error(`${file}:${line}:${column}: ${message}`);
+      throw new CliUsageError(`${file}:${line}:${column}: ${message}`);
     }
     for (const match of retry) recoveredFindings.push(finding(file, match));
   }
@@ -433,7 +434,7 @@ async function scanPolyglot(
   disabledRules: readonly string[] = [],
   sourceExtensions: ReadonlySet<string> = sharedExtensions,
 ): Promise<PolyglotScan> {
-  if (!paths.length) throw new Error('Pass at least one source file or directory to polyglot.');
+  if (!paths.length) throw new CliUsageError('Pass at least one source file or directory to polyglot.');
   const resolved = await resolveInputs(paths, sourceExtensions);
   const { inputs, explicitFiles } = await applyIgnoreFilter(
     resolved.inputs,
@@ -482,9 +483,9 @@ async function scanPolyglot(
   }
   for (const input of explicitFiles) {
     if (!scanned.has(input) && !skippedPaths.has(input))
-      throw new Error('No polyglot scan result for explicit source file: ' + input);
+      throw new CliUsageError('No polyglot scan result for explicit source file: ' + input);
   }
-  if (!scanned.size && !skippedFiles.length) throw new Error('No supported source files were scanned.');
+  if (!scanned.size && !skippedFiles.length) throw new CliUsageError('No supported source files were scanned.');
   const finalized = await finalizePolyglotFindings(binary, configPath, findings, evidence, disabledRules);
   for (const skipped of finalized.skippedFiles) {
     scanned.delete(path.resolve(skipped.file));

@@ -1,6 +1,6 @@
 // Database read-modify-write shapes, including record reads, writes and transaction evidence.
 // The package declaring each method determines the library.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import {
   declaredInPackage,

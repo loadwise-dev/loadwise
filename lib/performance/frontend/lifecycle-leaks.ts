@@ -1,7 +1,7 @@
 // The resources a component lifecycle hook can start and must release: timers, global listeners,
 // sockets, observers and endless subscriptions. Shared by the React, Vue, Angular, Svelte, Solid and
 // Lit cleanup rules.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName, isBrowserGlobal, isGlobalEventTarget } from './frontend-helpers.js';
 import { isTimerGlobal } from './lifecycle-frameworks.js';
 import { unmanagedSubscription } from './rxjs-subscriptions.js';

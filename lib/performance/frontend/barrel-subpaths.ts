@@ -4,7 +4,7 @@ import { isRecord } from '../../shared/system/is-record.js';
 import { realTarget } from '../../shared/system/real-target.js';
 import { isPathInside } from '../../shared/system/path-inside.js';
 import type { CompilerOptions, ExportDeclaration, ImportDeclaration, SourceFile, StringLiteral } from 'typescript';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 
 const defaultSubpathPackages = new Set(['lodash', 'lodash-es', '@mui/icons-material']);
 
@@ -24,11 +24,25 @@ function inPackage(root: string, file: string): boolean {
   return isPathInside(realTarget(root), realTarget(file));
 }
 
+// Every reported import proves its subpaths again, so an unchanged barrel is parsed once. The key is the text, not a
+// timestamp, so a package rewritten within the clock's resolution between editor refreshes is still parsed again.
+const maxParsedSources = 64;
+const parsedSources = new Map<string, { text: string; source: SourceFile | undefined }>();
+
 function readSource(filename: string): SourceFile | undefined {
   const text = bundled.sys.readFile(filename);
   if (text === undefined) return;
-  const source = bundled.createSourceFile(filename, text, bundled.ScriptTarget.Latest, true);
-  if ('parseDiagnostics' in source && Array.isArray(source.parseDiagnostics) && source.parseDiagnostics.length) return;
+  const cached = parsedSources.get(filename);
+  if (cached?.text === text) return cached.source;
+  const parsed = bundled.createSourceFile(filename, text, bundled.ScriptTarget.Latest, true);
+  const failed =
+    'parseDiagnostics' in parsed && Array.isArray(parsed.parseDiagnostics) && parsed.parseDiagnostics.length > 0;
+  const source = failed ? undefined : parsed;
+  parsedSources.set(filename, { text, source });
+  if (parsedSources.size > maxParsedSources) {
+    const oldest = parsedSources.keys().next().value;
+    if (oldest !== undefined) parsedSources.delete(oldest);
+  }
   return source;
 }
 
@@ -230,4 +244,4 @@ function proveBarrelSubpaths(
   }
 }
 
-export { defaultSubpathPackages, proveBarrelSubpaths };
+export { defaultSubpathPackages, proveBarrelSubpaths, readSource };

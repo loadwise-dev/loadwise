@@ -1,7 +1,7 @@
 // Request inputs of handlers that do not read through an Express-style `req.query`: Koa's `ctx`,
 // Hono's `c.req`, Web `Request` handlers (Next.js, SvelteKit, Remix), h3 events and AdonisJS's
 // context, including destructured `({ request, url, params })` parameters.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { BindingName, CallExpression, Expression, Identifier, Node, ParameterDeclaration } from 'typescript';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import { frameworkHandlerKind, h3HelperName, isFrameworkGlobal } from './framework-request-handlers.js';

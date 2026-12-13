@@ -2,15 +2,46 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { createTempDirectory, removeTempDirectory } from '../../shared/temp-project.js';
+import ts from 'typescript';
+import { selectWatchFindings } from '../../../lib/performance/cli/watch-source.js';
+import {
+  accessibilityCommand,
+  performanceCommand,
+  reliabilityCommand,
+} from '../../../lib/performance/analysis/source-pillars.js';
+import { createTempDirectory, removeTempDirectory, tempProject } from '../../shared/temp-project.js';
 import { once, EventEmitter } from 'node:events';
 import { watchProject } from '../../../lib/performance/cli/watch.js';
+import type { FileWatcherCallback } from 'typescript';
 import type { Finding } from '../../../lib/shared/types.js';
+import type { SourceAnalyzer } from '../../../lib/performance/types/source-analyzer.js';
 
 const retryIntervalMs = 5_000;
 const retryAttempts = 8;
 
 type WatchResult = Parameters<Parameters<typeof watchProject>[1]['onResult']>[0];
+
+test('only performance and editor watch reports need schema reads', (context) => {
+  const reads = context.mock.method(fs, 'readFileSync');
+  for (const [pillar, allCheckers, needsSchema] of [
+    [reliabilityCommand, false, false],
+    [accessibilityCommand, false, false],
+    [performanceCommand, false, true],
+    [accessibilityCommand, true, true],
+  ] as const) {
+    // Each project has a separate schema cache.
+    const directory = tempProject(context, {
+      'package.json': '{}',
+      'schema.prisma': 'model Order {\n  id Int @id\n}',
+    });
+    const schema = path.join(directory, 'schema.prisma');
+    selectWatchFindings({ findings: [] }, directory, pillar, allCheckers);
+    assert.equal(
+      reads.mock.calls.some(({ arguments: [file] }) => file === schema),
+      needsSchema,
+    );
+  }
+});
 
 test('each watch refresh discovers Prisma schema packages once and updates count fixes', (context) => {
   const directory = createTempDirectory('loadwise-prisma-watch-');
@@ -99,6 +130,201 @@ test('the watch refresh rereads Next env publication when its config or nearest 
   writeWatchedFile(path.join(directory, 'next.config.js'), "module.exports = { env: { apiUrl: '' } }");
   writeWatchedFile(path.join(src, 'package.json'), '{}');
   assert.deepEqual(reports, [true, false, true]);
+});
+
+test('watch refreshes keep the findings of unchanged files and follow edits in the files they depend on', (context) => {
+  const directory = createTempDirectory('loadwise-stable-watch-');
+  const write = (name: string, content: string) => {
+    const filename = path.join(directory, name);
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(filename, content);
+    return filename;
+  };
+  write('package.json', '{}');
+  write(
+    'node_modules/typeorm/index.d.ts',
+    'export declare class Repository<T> { findOne(options: object): Promise<T | null> }',
+  );
+  write('node_modules/pg/index.d.ts', 'export declare class Pool { query(text: string): Promise<unknown> }');
+  const sources = ['cache.ts', 'loop.ts', 'user.ts', 'rows.ts', 'guard.ts', 'main.ts'];
+  const config = write(
+    'tsconfig.json',
+    JSON.stringify({
+      compilerOptions: {
+        target: 'ES2022',
+        lib: ['ES2022'],
+        types: [],
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+      },
+      files: sources.map((source) => `src/${source}`),
+    }),
+  );
+  write(
+    'src/cache.ts',
+    [
+      'const cache = new Map<string, string>();',
+      'export function lookup(userId: string) {',
+      '  const hit = cache.get(userId);',
+      '  if (hit) return hit;',
+      '  const value = userId.toUpperCase();',
+      '  cache.set(userId, value);',
+      '  return value;',
+      '}',
+    ].join('\n'),
+  );
+  write(
+    'src/loop.ts',
+    [
+      "import { loadUser } from './user';",
+      'export async function loadAll(ids: string[]) {',
+      '  for (const id of ids) await loadUser(id);',
+      '}',
+    ].join('\n'),
+  );
+  write(
+    'src/user.ts',
+    [
+      "import { findRow } from './rows';",
+      'export async function loadUser(id: string) {',
+      '  return findRow(id);',
+      '}',
+    ].join('\n'),
+  );
+  write(
+    'src/rows.ts',
+    [
+      "import { Repository } from 'typeorm';",
+      'declare const rows: Repository<{ id: string }>;',
+      'export async function findRow(id: string) {',
+      '  return rows.findOne({ where: { id } });',
+      '}',
+    ].join('\n'),
+  );
+  write(
+    'src/guard.ts',
+    [
+      "import { Pool } from 'pg';",
+      'interface CanActivate { canActivate(): Promise<unknown> }',
+      'declare const pool: Pool;',
+      'export class AuthGuard implements CanActivate {',
+      '  async canActivate() {',
+      "    return pool.query('select 1');",
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  write('src/main.ts', 'export const started = true;');
+  // The compiler's file events and update timer are driven by hand, so each edit is one synchronous refresh.
+  const system = ts.sys;
+  const originalSystem = {
+    watchFile: system.watchFile,
+    watchDirectory: system.watchDirectory,
+    setTimeout: system.setTimeout,
+    clearTimeout: system.clearTimeout,
+  };
+  context.after(() => Object.assign(system, originalSystem));
+  const fileChanged = new Map<string, FileWatcherCallback>();
+  system.watchFile = (filename, callback) => {
+    fileChanged.set(path.resolve(filename), callback);
+    return { close() {} };
+  };
+  system.watchDirectory = () => ({ close() {} });
+  const pendingTimers = new Set<() => void>();
+  system.setTimeout = (callback: () => void) => {
+    pendingTimers.add(callback);
+    return callback;
+  };
+  system.clearTimeout = (timer: () => void) => pendingTimers.delete(timer);
+  const updates: WatchResult[] = [];
+  const watch = watchProject(config, {
+    onResult: (result) => updates.push(result),
+    onError: (error) => {
+      throw error;
+    },
+  });
+  context.after(() => {
+    watch.close();
+    removeTempDirectory(directory);
+  });
+  function edit(name: string, content: string): WatchResult {
+    const filename = write(name, content);
+    const notify = fileChanged.get(filename);
+    assert.ok(notify, filename);
+    notify(filename, ts.FileWatcherEventKind.Changed);
+    for (const timer of pendingTimers) {
+      pendingTimers.delete(timer);
+      timer();
+    }
+    const latest = updates.at(-1);
+    assert.ok(latest);
+    return latest;
+  }
+  const watchedRules = new Set(['guard-query-per-request', 'service-query-in-loop', 'unbounded-module-cache']);
+  const reported = (result: WatchResult) =>
+    result.findings
+      .flatMap(({ file, ruleId }) => (watchedRules.has(ruleId) ? [`${path.basename(file ?? '')} ${ruleId}`] : []))
+      .sort();
+  const [first] = updates;
+  assert.deepEqual(reported(first), ['cache.ts unbounded-module-cache', 'loop.ts service-query-in-loop']);
+
+  const unrelatedEdit = edit('src/main.ts', 'export const started = false;');
+  assert.equal(updates.length, 2);
+  assert.deepEqual(unrelatedEdit.findings, first.findings);
+
+  const guardRegistered = edit(
+    'src/main.ts',
+    [
+      "import { AuthGuard } from './guard';",
+      'declare const app: { useGlobalGuards(...guards: unknown[]): void };',
+      'app.useGlobalGuards(AuthGuard);',
+    ].join('\n'),
+  );
+  assert.deepEqual(reported(guardRegistered), [
+    'cache.ts unbounded-module-cache',
+    'guard.ts guard-query-per-request',
+    'loop.ts service-query-in-loop',
+  ]);
+
+  const queryRemoved = edit('src/rows.ts', 'export async function findRow(id: string) {\n  return { id };\n}');
+  assert.deepEqual(reported(queryRemoved), ['cache.ts unbounded-module-cache', 'guard.ts guard-query-per-request']);
+});
+
+test('a rule that fails on one file skips only that file and keeps the refresh', (context) => {
+  const directory = createTempDirectory('loadwise-failing-rule-watch-');
+  const config = path.join(directory, 'tsconfig.json');
+  fs.writeFileSync(config, '{"compilerOptions":{"types":[],"noLib":true},"files":["a.ts","b.ts"]}');
+  fs.writeFileSync(path.join(directory, 'a.ts'), 'export const first = 1;');
+  fs.writeFileSync(path.join(directory, 'b.ts'), 'export const second = 2;');
+  context.mock.method(console, 'error', () => {});
+  const probe: SourceAnalyzer = {
+    pillar: 'reliability',
+    analyzeFile(_program, sourceFile) {
+      if (sourceFile.fileName.endsWith('b.ts')) throw new Error('rule bug');
+      return [{ file: sourceFile.fileName, line: 1, column: 1, ruleId: 'probe-rule', message: 'Probe' }];
+    },
+  };
+  const updates: WatchResult[] = [];
+  const watch = watchProject(config, {
+    analyzers: [probe],
+    onResult: (result) => updates.push(result),
+    onError: (error) => {
+      throw error;
+    },
+  });
+  context.after(() => {
+    watch.close();
+    removeTempDirectory(directory);
+  });
+  const [result] = updates;
+  assert.deepEqual(
+    result.findings.map(({ file, ruleId }) => [path.basename(file ?? ''), ruleId]),
+    [['a.ts', 'probe-rule']],
+  );
+  assert.deepEqual(
+    result.skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]),
+    [['b.ts', 'rule bug']],
+  );
 });
 
 test(

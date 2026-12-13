@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { resolveImportedBinding, resolveRequiredModule } from '../../shared/analysis/ast-semantics.js';
 import { isInstalled } from '../analysis/missing-packages.js';
 import { declaredTypeOf, resolvedSymbol } from '../schema/ts-helpers.js';

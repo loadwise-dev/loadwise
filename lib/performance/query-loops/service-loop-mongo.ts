@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredTypeNode, writtenBindings } from '../collections/collection-bindings.js';
 import { importedMember } from '../../shared/analysis/ast-semantics.js';
 import { mongodbOperations } from './service-loop-operations.js';

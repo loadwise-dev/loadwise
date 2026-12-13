@@ -3,7 +3,7 @@
 // middleware, custom validators, optimistic versioning and virtual fields make `save()` do more than
 // the write, so any of them in the project keeps the rule quiet.
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, decoratorsOf, packageOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { enclosingIteration } from '../site-fixes/helpers.js';

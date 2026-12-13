@@ -5,8 +5,9 @@
 // `relationLoadStrategy: 'join'`, which is not detected. Relations are read from the entity class
 // declarations (property type or relation decorator) instead of the type checker, which keeps the
 // rule identical on both compiler engines.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, decoratorsOf, objectProperty, resolvedSymbol, propertyName } from '../schema/ts-helpers.js';
+import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import type {
   CallExpression,
   Decorator,
@@ -22,7 +23,6 @@ import type { MethodCall } from '../types/method-call.js';
 const RULE_ID = 'orm-cartesian-include';
 const MIN_COLLECTIONS = 2;
 const TYPEORM = ['typeorm'];
-const SEQUELIZE = ['sequelize', 'sequelize-typescript'];
 const TYPEORM_COUNTED_JOINS = new Set(['leftJoinAndSelect', 'innerJoinAndSelect']);
 const TYPEORM_ALIAS_JOINS = new Set(['leftJoin', 'innerJoin']);
 const TYPEORM_ROOTS = new Set(['createQueryBuilder', 'from']);
@@ -447,7 +447,7 @@ function checkSequelizeInclude(call: MethodCall, context: PerformanceRuleContext
   const optionsArgument = optionsIndex === undefined ? undefined : call.arguments[optionsIndex];
   const options = optionsArgument && ts.skipOuterExpressions(optionsArgument);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
-  if (!declaredInPackage(call.expression, context.checker, SEQUELIZE)) return;
+  if (!declaredInPackage(call.expression, context.checker, SEQUELIZE_PACKAGES)) return;
   const include = objectProperty(options, 'include');
   if (!include) return;
   if (countIncludedCollections(call.expression.expression, include, context.checker) < MIN_COLLECTIONS) return;

@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import type { Dirent } from 'node:fs';
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { findProjectRoot } from '../schema/context.js';
 import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { prismaModelName } from '../orm/prisma.js';
+import { PG_PACKAGES } from '../datastores/package-declarations.js';
 import { LIBRARY_QUERY_NAMES, invokesPromiseCallback, isLibraryQuery } from './guard-query-libraries.js';
 import type {
   Block,
@@ -71,7 +72,6 @@ const ORM_READS = new Set([
 const DRIZZLE_ROOTS = new Set(['select', 'selectDistinct', 'findFirst', 'findMany']);
 const ORM_PACKAGE = /\/node_modules\/(?:typeorm|sequelize|@sequelize\/core|mongoose)\//;
 const DRIZZLE_PACKAGE = /\/node_modules\/drizzle-orm\//;
-const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
 const QUERY_NAMES = new Set([...PRISMA_OPERATIONS, ...ORM_READS, ...DRIZZLE_ROOTS]);
 
@@ -111,7 +111,9 @@ interface Heritage {
 
 const REGISTRATION_SCOPES: readonly RegistrationScope[] = ['global', 'controller'];
 
-const projectScans = new Map<string, Registrations>();
+// Per program, then project root: a watch refresh builds a new program after any edit, which may add
+// or remove a registration in another file.
+const projectScansByProgram = new WeakMap<ProgramAdapter, Map<string, Registrations>>();
 const fileScans = new WeakMap<SourceFile, Registrations>();
 
 function emptyRegistrations(): Registrations {
@@ -203,6 +205,11 @@ function registrationScope(
   program: ProgramAdapter,
 ): RegistrationScope | undefined {
   const root = projectRoot(sourceFile.fileName);
+  let projectScans = projectScansByProgram.get(program);
+  if (!projectScans) {
+    projectScans = new Map();
+    projectScansByProgram.set(program, projectScans);
+  }
   const project = projectScans.get(root) ?? scanProject(root, program);
   projectScans.set(root, project);
   const own = scanSourceFile(sourceFile);
@@ -540,9 +547,11 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (insideCacheWrapper(call) || insideUnusedLocalFunction(call, method, context.checker)) return;
   const entry = uncachedEntry(call, method, classNode);
   if (!entry) return;
+  // The registration scan can walk the project directory, so it waits until the call is a query.
+  if (!isDatabaseQuery(call, context)) return;
   const className = classNode.name.text;
   const scope = registrationScope(className, call.getSourceFile(), context.program);
-  if (!scope || !isDatabaseQuery(call, context)) return;
+  if (!scope) return;
   const registration =
     scope === 'global' ? 'is registered globally' : 'is applied to a controller class through a decorator';
   context.report(

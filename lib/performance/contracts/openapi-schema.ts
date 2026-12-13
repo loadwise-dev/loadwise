@@ -18,6 +18,7 @@ interface FlattenedFields {
   fields: Map<string, FlatField>;
   excludedBranches: Set<string>;
   itemObjects: Set<string>;
+  visitedFields: number;
 }
 
 interface SchemaSource {
@@ -46,6 +47,10 @@ interface SchemaPart {
 type SchemaType = string | SchemaType[] | { items: SchemaType };
 
 const maxSchemaDepth = 8;
+// The depth cap bounds nesting but not breadth: schemas that share sub-schemas through `$ref` expand once
+// per path, so a small document can describe millions of fields. Past this many, the body is too large to
+// compare and the entry is reported incomplete rather than silently truncated.
+const MAX_FLATTENED_FIELDS = 50_000;
 const jsonSchemaTypes = new Set(['array', 'boolean', 'integer', 'null', 'number', 'object', 'string']);
 const opaqueSchemaKeywords = ['allOf', 'anyOf', 'oneOf', 'not', 'if', 'const', 'enum', '$dynamicRef'];
 
@@ -134,12 +139,17 @@ function displayFieldPath(path: FieldPath): string {
   return label;
 }
 
+function declaredTypes(schema: OpenApiNode): string[] | undefined {
+  if (schema === forbiddenSchema || schema === unknownSchema) return [];
+  return typeof schema.type === 'string' ? [schema.type] : schema.type;
+}
+
 // Flattens object and array fields without conflating an item's path with a literal property name.
 // oneOf and anyOf are not walked.
 function flattenSchema(
   { document, rawSchema, segments }: SchemaSource,
   {
-    flattened = { fields: new Map(), excludedBranches: new Set(), itemObjects: new Set() },
+    flattened = { fields: new Map(), excludedBranches: new Set(), itemObjects: new Set(), visitedFields: 0 },
     prefix = [],
     depth = 0,
     seen = new Set<OpenApiNode>(),
@@ -150,12 +160,7 @@ function flattenSchema(
   if (depth > maxSchemaDepth) return flattened;
   const { schema, segments: schemaSegments } = resolveSchema(document, rawSchema, segments);
   if (!schema || seen.has(schema)) return flattened;
-  const typeSet =
-    schema === forbiddenSchema || schema === unknownSchema
-      ? []
-      : typeof schema.type === 'string'
-        ? [schema.type]
-        : schema.type;
+  const typeSet = declaredTypes(schema);
   const prefixKey = JSON.stringify(prefix);
   const arrayBranch = `array:${prefixKey}`;
   const objectBranch = `object:${prefixKey}`;
@@ -199,6 +204,11 @@ function flattenSchema(
       const resolved = resolveSchema(document, property, propertySegments);
       const fieldPath = [...prefix, name];
       const readOnly = parentReadOnly || readOnlyNames.has(name);
+      if (++flattened.visitedFields > MAX_FLATTENED_FIELDS) {
+        throw new Error(
+          `schema expands to more than ${MAX_FLATTENED_FIELDS} fields through shared references, too large to compare.`,
+        );
+      }
       flattened.fields.set(JSON.stringify(fieldPath), {
         label: displayFieldPath(fieldPath),
         parentKey: prefix.length ? prefixKey : undefined,

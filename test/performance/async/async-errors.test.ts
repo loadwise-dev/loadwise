@@ -354,7 +354,8 @@ test('reports an Express 4 async route handler without try/catch or next', onBun
 
 test('reports router.use and handlers after middleware arguments', () => {
   const findings = lintedRouteFindings(
-    `declare const router: any;
+    `import 'express';
+declare const router: any;
 declare const auth: any;
 router.use(async (req, res) => {
   await load();
@@ -372,9 +373,74 @@ test('stays silent on Express 5', onBundledEngine, (context) => {
 });
 
 test('an unknown Express version is a contextual finding', () => {
-  const findings = lintedRouteFindings(unguardedRoute);
+  const findings = lintedRouteFindings("import 'express';\n" + unguardedRoute);
   assert.equal(findings.length, 1);
   assert.match(reasonOf(findings[0]), /Express version/);
+});
+
+test('stays silent on an app with no sign of Express', () => {
+  assert.deepEqual(lintedRouteFindings(unguardedRoute), []);
+});
+
+test('Express route detection ignores comments, strings and locally shadowed require calls', () => {
+  for (const preamble of [
+    "import fastify from 'fastify'; // previously imported from 'express'",
+    `import { Hono } from 'hono'; const example = "require('express')";`,
+    "function example(require: any) { require('express'); }",
+  ]) {
+    assert.deepEqual(lintedRouteFindings(preamble + '\n' + unguardedRoute), [], preamble);
+  }
+});
+
+test('Express route detection recognizes parsed static, CommonJS and dynamic imports', () => {
+  for (const preamble of [
+    "import express from 'express';",
+    "import express = require('express');",
+    "const express = require /* server */ ('express');",
+    "const express = await import('express');",
+  ]) {
+    assert.equal(lintedRouteFindings(preamble + '\n' + unguardedRoute).length, 1, preamble);
+  }
+});
+
+test('stays silent when the project depends on another framework only', onBundledEngine, (context) => {
+  const fastifyManifest = JSON.stringify({ name: 'fixture', dependencies: { fastify: '^4.0.0' } });
+  const findings = routeFindings(context, unguardedRoute, { express: '', extra: { 'package.json': fastifyManifest } });
+  assert.deepEqual(findings, []);
+});
+
+test(
+  'recognises a router typed by the Express typings when no manifest or import names express',
+  onBundledEngine,
+  (context) => {
+    const routerTypings = (packageName: string) => ({
+      [`node_modules/${packageName}/index.d.ts`]:
+        'export interface Router { get(path: string, handler: (req: any, res: any) => void): void }\n',
+    });
+    const typedRoute = (moduleName: string) => `import type { Router } from '${moduleName}';
+declare const router: Router;
+${unguardedRoute.replace('app.get', 'router.get')}`;
+    const expressTyped = routeFindings(context, typedRoute('express-serve-static-core'), {
+      express: '',
+      extra: routerTypings('@types/express-serve-static-core'),
+    });
+    assert.equal(expressTyped.length, 1);
+    const otherTyped = routeFindings(context, typedRoute('other-router'), {
+      express: '',
+      extra: routerTypings('other-router'),
+    });
+    assert.deepEqual(otherTyped, []);
+  },
+);
+
+test('reads the installed Express major when the declared range names none', onBundledEngine, (context) => {
+  const installed = (version: string): FileMap => ({
+    'node_modules/express/package.json': JSON.stringify({ name: 'express', version }),
+  });
+  assert.deepEqual(routeFindings(context, unguardedRoute, { express: '>=4 <6', extra: installed('5.1.0') }), []);
+  const express4 = routeFindings(context, unguardedRoute, { express: 'workspace:*', extra: installed('4.21.2') });
+  assert.equal(express4.length, 1);
+  assert.equal(express4[0].contextualReason, undefined);
 });
 
 test('ignores guarded, next-taking, await-free and wrapped handlers', () => {

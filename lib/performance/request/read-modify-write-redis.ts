@@ -1,5 +1,5 @@
 // Redis read-modify-write evidence, including transaction execution, WATCH and stable key identity.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,
@@ -27,8 +27,9 @@ function calledName(call: CallExpression): string | undefined {
   if (ts.isIdentifier(callee)) return callee.text;
 }
 
-// `Number(v)`, `parseInt(v ?? '0', 10)` or `+v`: the variable a numeric conversion parses.
-function parsedVariable(expression: Expression): Identifier | undefined {
+// `Number(v)`, `parseInt(v ?? '0', 10)` or `+v`: the variable a numeric conversion parses, or the read
+// itself in `Number(await redis.get(key))`.
+function parsedValue(expression: Expression): Identifier | CallExpression | undefined {
   const value = ts.skipOuterExpressions(expression);
   let parsed: Expression | undefined;
   if (ts.isPrefixUnaryExpression(value) && value.operator === ts.SyntaxKind.PlusToken) parsed = value.operand;
@@ -41,7 +42,9 @@ function parsedVariable(expression: Expression): Identifier | undefined {
       parsed.operatorToken.kind === ts.SyntaxKind.BarBarToken)
   )
     parsed = ts.skipOuterExpressions(parsed.left);
-  return ts.isIdentifier(parsed) ? parsed : undefined;
+  if (ts.isIdentifier(parsed)) return parsed;
+  const read = ts.isAwaitExpression(parsed) ? ts.skipOuterExpressions(parsed.expression) : undefined;
+  return read && ts.isCallExpression(read) ? read : undefined;
 }
 
 // `String(n)` and `n.toString()` only format the number written.
@@ -457,8 +460,9 @@ function isRedisReadModifyWrite(call: CallExpression, checker: CheckerAdapter): 
   if (queue && executions.length === 0) return false;
   const transaction = queue?.name.text.toLowerCase() === 'multi';
   return [value.left, value.right].some((operand) => {
-    const variable = parsedVariable(operand);
-    const read = variable && redisReadOf(variable, checker);
+    // `const current = Number(await redis.get(key))` names the parsed read.
+    const parsed = parsedValue(computedValue(operand, checker));
+    const read = parsed && (ts.isIdentifier(parsed) ? redisReadOf(parsed, checker) : parsed);
     const readCallee = read && propertyAccessCallee(read);
     return (
       !!read &&

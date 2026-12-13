@@ -15,7 +15,7 @@ const ioredisTypes = `
   }
   export class Redis {
     get(key: string): Promise<string | null>;
-    set(key: string, value: string): Promise<'OK'>;
+    set(key: string, value: string, ...options: (string | number)[]): Promise<'OK'>;
     del(...keys: string[]): Promise<number>;
     scan(cursor: string, ...args: (string | number)[]): Promise<[string, string[]]>;
     hgetall(key: string): Promise<Record<string, string>>;
@@ -121,6 +121,45 @@ async function load(typed: RedisClientType, ids: string[]) {
   );
   assert.match(findings[1].message, /typed\.sAdd` runs once per item.*`typed\.sAdd\(key, members\)`/);
   assert.match(findings[2].message, /`typed\.multi\(\)` and `execAsPipeline\(\)`/);
+});
+
+test('a single-key batch form is offered only when every item uses the same key', () => {
+  const findings = findRedisFindings(`import { Redis } from 'ioredis';
+import { createClient } from 'redis';
+const client = createClient();
+const SEEN = 'seen';
+async function load(redis: Redis, ids: string[]) {
+  for (const id of ids) await redis.sismember('members:' + id, 'admin');
+  for (const id of ids) {
+    const key = \`user:\${id}\`;
+    await client.hGet(key, 'name');
+  }
+  for (const id of ids) await client.sAdd(SEEN, id);
+}`);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [6, 9, 11],
+  );
+  assert.doesNotMatch(findings[0].message, /Batch them|smismember/);
+  assert.match(findings[0].message, /\. Queue the commands on `redis\.pipeline\(\)` and `exec\(\)` once\./);
+  assert.doesNotMatch(findings[1].message, /Batch them|hmGet/);
+  assert.match(findings[1].message, /\. Queue the commands on `client\.multi\(\)` and `execAsPipeline\(\)` once\./);
+  assert.match(findings[2].message, /Batch them with `client\.sAdd\(key, members\)`/);
+});
+
+test('a SET with options is offered a pipeline, not MSET, which takes only key/value pairs', () => {
+  const findings = findRedisFindings(`import { Redis } from 'ioredis';
+async function save(redis: Redis, ids: string[]) {
+  for (const id of ids) await redis.set(id, '1');
+  for (const id of ids) await redis.set(id, '1', 'EX', 60);
+}`);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [3, 4],
+  );
+  assert.match(findings[0].message, /Batch them with `redis\.mset\(entries\)`/);
+  assert.doesNotMatch(findings[1].message, /Batch them|mset/);
+  assert.match(findings[1].message, /\. Queue the commands on `redis\.pipeline\(\)` and `exec\(\)` once\./);
 });
 
 test('redis ignores pipelines, multi chains, batch commands, blocking commands and single calls', () => {

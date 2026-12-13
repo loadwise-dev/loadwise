@@ -1,6 +1,6 @@
 // webhook-missing-idempotency-check: a webhook handler that inserts a row has to claim the event
 // identity atomically and give up when the delivery is a duplicate.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { enclosingWebhookHandler, fileRouteWebhooks, reportWebhookInsert } from './webhook-frameworks.js';
@@ -11,9 +11,11 @@ import { importedFrom } from '../../security/bindings.js';
 import { propertyAccessCallee } from './read-modify-write-libraries.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { returnsWhenClaimEmpty } from './webhook-claims.js';
+import type { ClaimBinding } from './webhook-claims.js';
 import { SQL_QUERY_METHODS, SQL_QUERY_PACKAGES, staticSqlText } from './sql-call-shapes.js';
 import { topLevelInsertValues } from './sql-select-star.js';
 import type {
+  BindingName,
   CallExpression,
   Expression,
   Identifier,
@@ -409,15 +411,25 @@ function referencesSymbolAnywhere(node: Node, target: SymbolAdapter, checker: Ch
   return found;
 }
 
-// `const claimed = await db.insert(t).values(..).onConflictDoNothing({target: t.eventId}).returning(..)`
+// `const claimed = await db.insert(t).values(..).onConflictDoNothing({target: t.eventId}).returning(..)`, or
+// `const [claimed] = ...` for the first returned row.
+function claimBinding(name: BindingName): ClaimBinding | undefined {
+  if (ts.isIdentifier(name)) return { name: name.text, firstRow: false };
+  const first = ts.isArrayBindingPattern(name) ? name.elements[0] : undefined;
+  // A default can turn an empty result into a truthy value and bypass the duplicate check.
+  if (first && ts.isBindingElement(first) && !first.dotDotDotToken && !first.initializer && ts.isIdentifier(first.name))
+    return { name: first.name.text, firstRow: true };
+}
+
 function claimedEventVariable(
   statement: Node,
   context: PerformanceRuleContext,
   requestSymbol?: SymbolAdapter,
-): string | undefined {
+): ClaimBinding | undefined {
   if (!ts.isVariableStatement(statement)) return;
   const [declaration] = statement.declarationList.declarations;
-  if (statement.declarationList.declarations.length !== 1 || !ts.isIdentifier(declaration.name)) return;
+  const claim = statement.declarationList.declarations.length === 1 ? claimBinding(declaration.name) : undefined;
+  if (!claim) return;
   let chain = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
   if (chain && ts.isAwaitExpression(chain)) chain = ts.skipOuterExpressions(chain.expression);
   const steps = ['returning', 'onConflictDoNothing', 'values', 'insert'];
@@ -429,7 +441,7 @@ function claimedEventVariable(
         declaredInPackage(callee, context.checker, drizzlePackages) &&
         isDatabaseCall(callee, context) &&
         hasEventConflictTarget(chain, context, requestSymbol);
-      return claimsEvent ? declaration.name.text : undefined;
+      return claimsEvent ? claim : undefined;
     }
     chain = ts.skipOuterExpressions(callee.expression);
   }

@@ -208,9 +208,10 @@ function reindented(statement: Statement, from: string, to: string): string[] {
     .map((line, index) => (index === 0 ? to + line : line.startsWith(from) ? to + line.slice(from.length) : line));
 }
 
-// How each key finds its rows in the batch: `filter` for a list read, and for a single-row read a
-// Map instead of one scan of the rows per key. The Map is built reversed so a duplicate key keeps
-// its first row, as `find` did under the query's order. Undefined when the Map's name is taken.
+// How each key finds its rows in the batch through a Map instead of one scan of the rows per key.
+// A list read groups the rows in query order and hands each key its own copy, as each per-item read
+// returned a fresh array. A single-row read builds the Map reversed so a duplicate key keeps its
+// first row, as `find` did under the query's order. Undefined when a generated name is taken.
 function rowLookup({
   single,
   rowsName,
@@ -220,13 +221,34 @@ function rowLookup({
   typed,
   taken,
 }: RowLookupInput): { lines: string[]; match: string } | undefined {
-  if (!single) return { lines: [], match: `${rowsName}.filter((${rowName}) => ${rowName}.${key} === ${parameter})` };
   const mapName = `${rowsName}By${key[0].toUpperCase()}${key.slice(1)}`;
   if (taken(mapName)) return;
+  if (!single) return groupedRowLookup({ mapName, rowsName, rowName, key, parameter, typed });
   const entry = `[${rowName}.${key}, ${rowName}]${typed ? ' as const' : ''}`;
   return {
     lines: [`const ${mapName} = new Map(${rowsName}.map((${rowName}) => ${entry}).reverse());`],
     match: `${mapName}.get(${parameter}) ?? null`,
+  };
+}
+
+// Two lines, as the whole sibling must stay within the size of a reviewable fix. Each row is pushed
+// onto its group, since copying the group for every row costs quadratic time on a shared key.
+function groupedRowLookup({
+  mapName,
+  rowsName,
+  rowName,
+  key,
+  parameter,
+  typed,
+}: Omit<RowLookupInput, 'single' | 'taken'> & { mapName: string }): { lines: string[]; match: string } {
+  const mapType = typed ? `<unknown, typeof ${rowsName}>` : '';
+  const rowKey = `${rowName}.${key}`;
+  return {
+    lines: [
+      `const ${mapName} = new Map${mapType}();`,
+      `for (const ${rowName} of ${rowsName}) { const group = ${mapName}.get(${rowKey}); if (group) group.push(${rowName}); else ${mapName}.set(${rowKey}, [${rowName}]); }`,
+    ],
+    match: `[...(${mapName}.get(${parameter}) ?? [])]`,
   };
 }
 

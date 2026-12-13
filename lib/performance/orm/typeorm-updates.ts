@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { enclosingIteration, isPlainReference } from '../site-fixes/helpers.js';
 import type {
   CallExpression,
@@ -238,9 +238,16 @@ function listOf(names: readonly string[]): string {
 function replacementOf(shape: LoadThenSaveShape, whereText: string): string {
   const sets = [...new Set(shape.steps.filter((step) => step.kind === 'set').map((step) => step.field))];
   const counters = shape.steps.filter((step) => step.kind !== 'set');
-  if (sets.length) return `\`${shape.repositoryText}.update(${whereText}, { ${sets.join(', ')} })\` is one UPDATE`;
-  const [counter] = counters;
-  return `\`${shape.repositoryText}.${counter.kind}(${whereText}, '${counter.field}', ...)\` is one atomic UPDATE`;
+  const update = (parts: readonly string[]) =>
+    `\`${shape.repositoryText}.update(${whereText}, { ${parts.join(', ')} })\``;
+  if (!counters.length) return `${update(sets)} is one UPDATE`;
+  if (!sets.length && counters.length === 1) {
+    const [counter] = counters;
+    return `\`${shape.repositoryText}.${counter.kind}(${whereText}, '${counter.field}', ...)\` is one atomic UPDATE`;
+  }
+  // Multiple changes need one update, but the naming strategy and identifier quoting depend
+  // on the database driver. Even a lowercase property like `order` may need quoting.
+  return `one \`${shape.repositoryText}.update(${whereText}, { ... })\` that sets every changed column, with SQL expressions for the counters, is one atomic UPDATE`;
 }
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {

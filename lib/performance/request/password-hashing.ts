@@ -1,11 +1,12 @@
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { isTestSource } from '../analysis/review-context.js';
 import type { CallExpression, Expression, MemberName, Node, SignatureDeclaration, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { requiredModuleOf } from './commonjs-bindings.js';
 
 const BCRYPT_PACKAGES = ['bcrypt', 'bcryptjs', '@node-rs/bcrypt', '@types/bcrypt', '@types/bcryptjs'];
 const BCRYPT_MODULES = new Set(['bcrypt', 'bcryptjs', '@node-rs/bcrypt']);
@@ -75,14 +76,16 @@ function runsOnRequestPath(call: CallExpression) {
   return !!requestPathOwner(call);
 }
 
-// The module an import binds the call's root identifier to, for projects whose package types are
-// not installed.
+// The module an import or `require` binds the call's root identifier to, for projects whose package
+// types are not installed.
 function importedModule(callee: Expression, checker: CheckerAdapter): string | undefined {
   const root = ts.isPropertyAccessExpression(callee) ? ts.skipOuterExpressions(callee.expression) : callee;
   if (!ts.isIdentifier(root)) return;
   const declaration = checker.getSymbolAtLocation(root)?.declarations?.[0];
-  const statement = declaration && ts.findAncestor(declaration, ts.isImportDeclaration);
-  if (!statement || statement.importClause?.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) return;
+  if (!declaration) return;
+  const statement = ts.findAncestor(declaration, ts.isImportDeclaration);
+  if (!statement) return requiredModuleOf(declaration, checker);
+  if (statement.importClause?.isTypeOnly || !ts.isStringLiteral(statement.moduleSpecifier)) return;
   return statement.moduleSpecifier.text;
 }
 
@@ -185,11 +188,16 @@ function findRequestPathCaller(
   }
 }
 
-const requestPathCallers = new WeakMap<SignatureDeclaration, CallExpression | undefined>();
+// The caller comes from every project file, so the answer belongs to one program: a watch refresh
+// reuses the helper's node when only another file changed.
+const requestPathCallers = new WeakMap<ProgramAdapter, WeakMap<SignatureDeclaration, CallExpression | undefined>>();
 
 function requestPathCaller(helper: SignatureDeclaration, context: PerformanceRuleContext) {
-  if (!requestPathCallers.has(helper)) requestPathCallers.set(helper, findRequestPathCaller(helper, context));
-  return requestPathCallers.get(helper);
+  if (!context.program) return;
+  let callers = requestPathCallers.get(context.program);
+  if (!callers) requestPathCallers.set(context.program, (callers = new WeakMap()));
+  if (!callers.has(helper)) callers.set(helper, findRequestPathCaller(helper, context));
+  return callers.get(helper);
 }
 
 function callerDescription(caller: CallExpression) {

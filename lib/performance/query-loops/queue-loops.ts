@@ -1,22 +1,14 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { isSequentialByDesign, iteratesArrayLiteral } from './sequential-loops.js';
 import { librarySend, librarySendMessage } from './queue-library-sends.js';
+import { isArrayType } from './query-loop-helpers.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
 const QUEUE_PACKAGES = ['bullmq', 'bull', '@types/bull'];
 const QUEUE_TYPE_NAMES = ['Queue'];
-
-function isArrayType(type: TypeAdapter, checker: CheckerAdapter) {
-  const symbol = type.getSymbol();
-  return (
-    !!symbol &&
-    ['Array', 'ReadonlyArray'].includes(symbol.name) &&
-    !!symbol.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile()))
-  );
-}
 
 // What the addBulk fix may call on the collection a for-of walks: `.map` exists only on arrays, any
 // other iterable goes through Array.from, and a collection typed any or unknown gets no rewrite.

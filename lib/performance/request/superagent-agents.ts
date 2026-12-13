@@ -1,6 +1,6 @@
 // superagent agents (`superagent.agent()`), which keep cookies and defaults across the requests made
 // on them, and the literal counts superagent's `.retry(n)` and `.redirects(n)` take.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   resolveImportedBinding,

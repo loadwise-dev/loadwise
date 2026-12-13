@@ -3,7 +3,7 @@
 // request handler.
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { testRelativePath } from './node-fs-context.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { importsModule, startedServerFramework } from './server-app-start.js';

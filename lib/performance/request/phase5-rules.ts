@@ -7,7 +7,7 @@
 // - react-context-value-recreated
 // - node-event-listener-leak
 // - json-stringify-in-loop
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import { isProjectFunction, signatureDeclaration } from '../query-loops/service-call-resolution.js';
 import { checkMongooseMissingLean } from './mongoose-lean.js';
@@ -149,8 +149,7 @@ function isDbOrHttpCall(node: Node, context: PerformanceRuleContext): node is Ca
   const owner =
     standardInterface(node, context.checker) ?? context.checker.getTypeAtLocation(callee.expression).getSymbol()?.name;
   if (owner !== undefined && IN_MEMORY_COLLECTIONS.has(owner)) return false;
-  if (method !== 'get' && method !== 'delete') return true;
-  if (method === 'delete') return true;
+  if (method !== 'get') return true;
 
   // A generic get can be an in-memory read. Require independent client or return-type evidence.
   const receiver = unwrapExpression(callee.expression);

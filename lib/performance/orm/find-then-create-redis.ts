@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { IOREDIS_PACKAGES, NODE_REDIS_PACKAGES } from '../datastores/redis-client.js';
 import { declaredInPackage, propertyName, stringValue } from '../schema/ts-helpers.js';
 import { normalized } from './find-then-create-fields.js';

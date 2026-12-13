@@ -76,6 +76,21 @@ function typeormColumnFields(columnNode: Node | undefined, sourceFile: SourceFil
   };
 }
 
+// `new TableIndex({ isConcurrent: true })`, or an array of them for `createIndices`; every index in
+// the call must be concurrent for the call to be.
+function typeormIndexesConcurrent(indexNode: Node | undefined) {
+  const node = unwrapExpression(indexNode);
+  const indexes: readonly Node[] = node && ts.isArrayLiteralExpression(node) ? node.elements : node ? [node] : [];
+  return (
+    indexes.length > 0 &&
+    indexes.every((index) => {
+      const unwrapped = unwrapExpression(index);
+      const options = unwrapped && ts.isNewExpression(unwrapped) ? unwrapped.arguments?.[0] : unwrapped;
+      return options !== undefined && hasTrueProperty([options], 'isConcurrent');
+    })
+  );
+}
+
 function typeormBuilderOperations(
   call: CallExpression,
   method: string,
@@ -87,10 +102,11 @@ function typeormBuilderOperations(
   const make = (fields: BuilderFields) => builderOperation(call, sourceFile, { table, ...fields });
   switch (method) {
     case 'createTable':
-      return [make({ kind: 'create-table' })];
+      // `createTable(table, ifNotExist)`: with `true` the table may already have existed.
+      return [make({ kind: 'create-table', createIfAbsent: second?.kind === ts.SyntaxKind.TrueKeyword })];
     case 'createIndex':
     case 'createIndices':
-      return [make({ kind: 'create-index' })];
+      return [make({ kind: 'create-index', concurrent: typeormIndexesConcurrent(second) })];
     case 'addColumn':
       return [make({ kind: 'add-column', ...typeormColumnFields(second, sourceFile, dialect) })];
     case 'addColumns': {
@@ -303,8 +319,9 @@ function knexSchemaOperations(
   const make = (fields: BuilderFields) => builderOperation(call, sourceFile, { table, ...fields });
   switch (method) {
     case 'createTable':
-    case 'createTableIfNotExists':
       return [make({ kind: 'create-table' })];
+    case 'createTableIfNotExists':
+      return [make({ kind: 'create-table', createIfAbsent: true })];
     case 'alterTable':
     case 'table':
       return knexAlterTableOperations(call, sourceFile, dialect);

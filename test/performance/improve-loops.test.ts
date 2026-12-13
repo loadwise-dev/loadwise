@@ -7,7 +7,7 @@ import type { FileMap } from '../types/project-files.js';
 import * as ts from 'typescript';
 import { check as checkPureJsHashing } from '../../lib/performance/request/pure-js-hashing.js';
 import { check as checkServiceLoops } from '../../lib/performance/query-loops/service-loops.js';
-import { withSyntax } from '../../lib/performance/engine/compiler.js';
+import { withSyntax } from '../../lib/shared/analysis/compiler.js';
 import { analyzeFile } from '../../lib/performance/analyze.js';
 
 const files: FileMap = {

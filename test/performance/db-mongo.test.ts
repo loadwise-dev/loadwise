@@ -17,7 +17,7 @@ function isCollStatsPipeline(document: MongoCommand): boolean {
   return typeof firstStage === 'object' && firstStage !== null && '$collStats' in firstStage;
 }
 
-function fakeMongo({ profileLevel = 0, indexAgeDays = 30 } = {}) {
+function fakeMongo({ profileLevel = 0, indexAgeDays = 30, docsExamined = [52000, 51000] } = {}) {
   const sent: MongoCommand[] = [];
   const specs = [
     { name: '_id_', key: { _id: 1 } },
@@ -50,8 +50,8 @@ function fakeMongo({ profileLevel = 0, indexAgeDays = 30 } = {}) {
     if (name === 'profile') return { was: profileLevel, ok: 1 };
     if (name === 'find') {
       return cursor([
-        { ns: 'shop.orders', docsExamined: 52000, nreturned: 3 },
-        { ns: 'shop.orders', docsExamined: 51000, nreturned: 1 },
+        { ns: 'shop.orders', docsExamined: docsExamined[0], nreturned: 3 },
+        { ns: 'shop.orders', docsExamined: docsExamined[1], nreturned: 1 },
       ]);
     }
     throw new Error('unexpected ' + name);
@@ -79,7 +79,6 @@ test('only allowlisted, read-level MongoDB commands pass', () => {
     { aggregate: 'orders', pipeline: [{ $collStats: { storageStats: {} } }], cursor: {} },
     { find: 'system.profile', filter: { planSummary: 'COLLSCAN' }, limit: 5 },
     { profile: -1 },
-    { explain: { find: 'orders', filter: {} }, verbosity: 'queryPlanner' },
   ]) {
     assert.doesNotThrow(() => validateCommand(allowed), JSON.stringify(allowed));
   }
@@ -90,6 +89,8 @@ test('only allowlisted, read-level MongoDB commands pass', () => {
     { aggregate: 'orders', pipeline: [{ $match: {} }], cursor: {} },
     { aggregate: 'orders', pipeline: [{ $indexStats: {} }, { $out: 'copy' }], cursor: {} },
     { find: 'orders', filter: {} },
+    // `db` never sends explain, so the allowlist has no entry for it.
+    { explain: { find: 'orders', filter: {} }, verbosity: 'queryPlanner' },
     { explain: { find: 'orders' }, verbosity: 'executionStats' },
     { explain: { delete: 'orders', deletes: [] }, verbosity: 'queryPlanner' },
     { dropIndexes: 'orders', index: '*' },
@@ -139,8 +140,19 @@ test('reads COLLSCAN operations only when the profiler is already on, and never 
   assert.ok(scan);
   assert.match(scan.message, /2 profiled operations on `shop\.orders` scanned the whole collection/);
   assert.match(scan.message, /up to 52,000 documents \(measured\)/);
+  assert.equal(scan.contextualReason, undefined);
   assert.deepEqual(
     sent.filter((document) => 'profile' in document),
     [{ profile: -1 }],
+  );
+});
+
+test('COLLSCANs that examined fewer documents than the size gate stay contextual', async () => {
+  const { adapter } = fakeMongo({ profileLevel: 2, docsExamined: [4, 3] });
+  const result = await inspectMongo(createMongoGateway(adapter), { now });
+  const scan = result.findings.find((finding) => finding.ruleId === 'mongo-collection-scan-observed');
+  assert.equal(
+    scan?.contextualReason,
+    'The scans examined at most 4 documents (measured), below the 10,000-document threshold.',
   );
 });

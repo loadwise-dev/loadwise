@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { constInitializer, effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../security/bindings.js';

@@ -1,5 +1,5 @@
 import { calleeName, skipParentheses } from '../analysis/call-syntax.js';
-import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import { primitiveValue } from '../../reliability/async-executor-values.js';
 import { importedFrom, moduleName } from '../../security/bindings.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
@@ -8,6 +8,7 @@ import { isRequestHandler } from '../request/request-handlers.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
 import { isTestSource } from '../analysis/review-context.js';
 import { prismaModelName } from '../orm/prisma.js';
+import { isResultConstructorCall } from './result-constructors.js';
 import type {
   ArrowFunction,
   AwaitExpression,
@@ -295,7 +296,9 @@ function escapesGuard(block: Block, checker: CheckerAdapter, recovery = false): 
       child.expression &&
       !ts.isAwaitExpression(skipParentheses(child.expression))
     ) {
-      found = mayAdoptThenable(checker.getTypeAtLocation(child.expression), checker);
+      found =
+        !isResultConstructorCall(child.expression, checker) &&
+        mayAdoptThenable(checker.getTypeAtLocation(child.expression), checker);
       if (!found) visit(child.expression);
     } else ts.forEachChild(child, visit);
   })(block);

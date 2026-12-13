@@ -1,6 +1,6 @@
 import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { testRelativePath } from '../request/node-fs-context.js';
 import { isFunctionLikeDeclaration } from '../request/request-handlers.js';
@@ -543,9 +543,9 @@ function typeormManager(transaction: EnclosingTransaction, checker: CheckerAdapt
 
 function check(node: CallExpression, context: PerformanceRuleContext): void {
   if (testPathKindInProject(node.getSourceFile().fileName, testRelativePath)) return;
-  if (reportedThroughInvocation(node, context.checker)) return;
   const transactions = awaitedTransactions(node, context.checker);
-  if (transactions.length === 0) return;
+  // Checked only for calls a transaction waits for: it walks the scope around the enclosing function.
+  if (transactions.length === 0 || reportedThroughInvocation(node, context.checker)) return;
   const dialect = typeormDriverDialect(context.program, context.checker, node.getSourceFile());
   const reportNode = calledName(ts.skipOuterExpressions(node.expression)) ?? node;
   for (const transaction of transactions) {

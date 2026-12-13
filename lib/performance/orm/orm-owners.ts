@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { CallExpression, ClassLikeDeclaration, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -6,7 +6,7 @@ import { packageNameOf } from '../../shared/system/text-helpers.js';
 
 const mikroOrmOwners = new Set(['EntityManager', 'SqlEntityManager', 'EntityRepository', 'SqlEntityRepository']);
 const mikroOrmManagers = new Set(['EntityManager', 'SqlEntityManager', 'MongoEntityManager']);
-const typeormOwnerNames = new Map([
+const typeormOwnerFamilies: ReadonlyMap<string, string> = new Map([
   ['Repository', 'TypeORM'],
   ['EntityManager', 'TypeORM EntityManager'],
   ['DataSource', 'TypeORM DataSource'],
@@ -139,7 +139,7 @@ function declaredTypeormOwner(receiver: Expression, checker: CheckerAdapter): st
   const value = ts.skipOuterExpressions(receiver);
   const resolve = (name: Node, adapter: CheckerAdapter) => {
     const imported = importSpecifierName(name, adapter, (text) => isTypeormPackage(packageNameOf(text)));
-    return imported ? typeormOwnerNames.get(imported) : undefined;
+    return imported ? typeormOwnerFamilies.get(imported) : undefined;
   };
   if (value.kind === ts.SyntaxKind.ThisKeyword)
     return classPackageOwner(extendedClass(enclosingClass(value)), checker, resolve);
@@ -173,13 +173,6 @@ function declaredMikroOrmOwner(
 ): string | undefined {
   if (declaredMikroOrmReceiverName(receiver, checker, allowed)) return 'MikroORM';
 }
-
-const typeormOwnerFamilies: ReadonlyMap<string, string> = new Map([
-  ['Repository', 'TypeORM'],
-  ['EntityManager', 'TypeORM EntityManager'],
-  ['DataSource', 'TypeORM DataSource'],
-  ['QueryRunner', 'TypeORM QueryRunner'],
-]);
 
 interface PackageOwnerRule {
   readonly packagePrefix: string;

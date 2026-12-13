@@ -2,11 +2,12 @@
 // `app.head.meta` tag, a `'/**'` route rule with `robots: false`, or `site.indexable: false`, so a production deploy
 // drops out of search.
 import path from 'node:path';
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import { effectiveProperty, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { packageDependsOn, packageRootOf } from './component-pages.js';
+import { unwrapConfigExpression } from './nuxt-cjs-config.js';
 import { hasNoindexDirective, isConditional, literalText } from './sitewide-noindex.js';
 
 const RULE_ID = 'nuxt-sitewide-noindex';
@@ -42,13 +43,7 @@ function configValue(
 function configObject(sourceFile: SourceFile): ObjectLiteralExpression | undefined {
   for (const statement of sourceFile.statements) {
     if (!ts.isExportAssignment(statement) || statement.isExportEquals) continue;
-    let value = unwrapExpression(statement.expression);
-    if (ts.isCallExpression(value)) {
-      const callee = unwrapExpression(value.expression);
-      if (!ts.isIdentifier(callee) || callee.text !== 'defineNuxtConfig') return undefined;
-      value = unwrapExpression(value.arguments[0]);
-    }
-    return value && ts.isObjectLiteralExpression(value) ? value : undefined;
+    return unwrapConfigExpression(statement.expression);
   }
 }
 

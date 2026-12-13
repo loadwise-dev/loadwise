@@ -1,5 +1,5 @@
 import { intersects, subset, validRange } from 'semver';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outerExpression } from '../collections/repeated.js';
 import { privateNodeEntry } from '../../shared/analysis/execution-context.js';
 import { isObjectAssign, unchangedConstant, writtenBindings } from '../collections/collection-bindings.js';

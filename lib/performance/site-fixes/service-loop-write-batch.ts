@@ -4,6 +4,7 @@ import { ts, indentationAt, textOf } from './helpers.js';
 import { isMethodCall } from './method-calls.js';
 import { unwrap, references, simpleParameterNames, objectProperty, queryCall } from './service-loop-ast.js';
 import { signatureText } from './service-loop-signature.js';
+import { holdsNestedValue } from './query-loop-prisma.js';
 import type { Expression, Node, Statement } from 'typescript';
 import type { MethodCall } from '../types/method-call.js';
 import type { ClientFamily } from '../types/client-family.js';
@@ -37,6 +38,8 @@ export function writeBatch(callee: CalleeHelper, family: ClientFamily, typed: bo
     const data =
       ts.isObjectLiteralExpression(options) && options.properties.length === 1 && objectProperty(options, 'data');
     if (!data || !ts.isPropertyAssignment(data)) return;
+    const literal = unwrap(data.initializer);
+    if (ts.isObjectLiteralExpression(literal) && holdsNestedValue(literal)) return;
     item = data.initializer;
     const dataItem = item;
     batchCall = (list, parameter) =>

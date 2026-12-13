@@ -1,7 +1,9 @@
 import type { IndexDefinitionParts } from '../types/db-connection.js';
 
 // Every statement `db` may send to PostgreSQL, apart from validated EXPLAIN text. Nothing here takes free SQL;
-// parameters are bound values, never spliced.
+// parameters are bound values, never spliced. An index attached to a partitioned index
+// (c.relispartition) cannot be dropped on its own, so it counts as protected. A foreign key of a
+// partitioned table is cloned onto every partition (c.conparentid), so only the parent's own key is read.
 const userSchemas = `n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'`;
 
 const statements = Object.freeze({
@@ -13,7 +15,8 @@ const statements = Object.freeze({
   statsAge: `SELECT EXTRACT(EPOCH FROM now() - COALESCE(d.stats_reset, pg_postmaster_start_time())) / 86400
   AS stats_age_days FROM pg_stat_database d WHERE d.datname = current_database()`,
   tables: `SELECT n.nspname AS schema_name, c.relname AS table_name, c.reltuples::bigint AS row_estimate,
-  pg_total_relation_size(c.oid) AS size_bytes, s.seq_scan, s.seq_tup_read, s.idx_scan, s.n_live_tup
+  pg_total_relation_size(c.oid) AS size_bytes, s.seq_scan, s.seq_tup_read, s.idx_scan, s.n_live_tup,
+  c.relkind = 'p' AS is_partitioned
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
 WHERE c.relkind IN ('r', 'p') AND ${userSchemas}
@@ -25,7 +28,7 @@ ORDER BY n.nspname, c.relname, a.attnum`,
   indexes: `SELECT n.nspname AS schema_name, t.relname AS table_name, c.relname AS index_name, am.amname AS method,
   i.indisunique AS is_unique, i.indisprimary AS is_primary,
   i.indisvalid AND i.indisready AND i.indislive AS is_usable,
-  i.indisclustered OR i.indisreplident OR c.relkind = 'I' AS is_protected,
+  i.indisclustered OR i.indisreplident OR c.relkind = 'I' OR c.relispartition AS is_protected,
   i.indnatts = i.indnkeyatts AND c.reloptions IS NULL AS duplicate_comparable,
   EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid) AS backs_constraint,
   pg_get_expr(i.indpred, i.indrelid) AS predicate,
@@ -53,7 +56,7 @@ ORDER BY n.nspname, t.relname, c.relname`,
     JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = u.attnum ORDER BY u.position) AS referenced_columns
 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
 JOIN pg_class rt ON rt.oid = c.confrelid JOIN pg_namespace rn ON rn.oid = rt.relnamespace
-WHERE c.contype = 'f' AND ${userSchemas}
+WHERE c.contype = 'f' AND c.conparentid = 0 AND ${userSchemas}
 ORDER BY n.nspname, t.relname, c.conname`,
   // PostgreSQL 13+ column names; $1 is the row limit.
   topStatements: `SELECT s.queryid::text AS query_id, s.query, s.calls, s.total_exec_time, s.mean_exec_time

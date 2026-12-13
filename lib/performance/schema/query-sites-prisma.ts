@@ -1,4 +1,5 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { prismaModelName } from '../orm/prisma.js';
 import { schemaOwnerDirectories } from './prisma-owners.js';
 import { loadPrismaSchema } from './prisma-schema.js';
@@ -163,7 +164,7 @@ function prismaSite(call: CallExpression, checker: CheckerAdapter): QuerySite | 
   site.table = table;
   site.limited = prismaLimited.has(access.name.text);
   const options = unwrap(call.arguments[0]);
-  if (!options) return site;
+  if (!options || isUnshadowedGlobal(options, 'undefined', checker)) return site;
   if (!ts.isObjectLiteralExpression(options)) return;
   for (const property of options.properties) {
     const name = propertyName(property);

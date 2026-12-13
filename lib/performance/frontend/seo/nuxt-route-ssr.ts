@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { ObjectLiteralExpression, SourceFile } from 'typescript';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../../../shared/types.js';
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import {
   effectiveConfigProperty,
   envOverrideExpression,
@@ -11,13 +11,15 @@ import {
   nuxtConfigValue,
   propertyExpression,
 } from './nuxt-config.js';
-import { routeRuleSsrSetting } from './nuxt-route-rules.js';
+import { pageRoutePath, ROUTE_GROUP_SEGMENT, routeRuleSsrSetting } from './nuxt-route-rules.js';
 import { isNuxtGlobal } from './nuxt-globals.js';
 
 const STATIC_ROUTE_SEGMENT = /^[\p{L}\p{N}_.-]+$/u;
-const ROUTE_GROUP_SEGMENT = /^\([\p{L}\p{N}_-]+\)$/u;
+// `[id]`, `[[id]]` or `[...slug]`: a parameter, which route rules match through their `*` and `**` patterns.
+const DYNAMIC_ROUTE_SEGMENT = /^\[\[?(?:\.\.\.)?[\p{L}\p{N}_-]+\]\]?$/u;
 
-function isStaticRouteSegment(segment: string): boolean {
+function isRouteSegment(segment: string): boolean {
+  if (DYNAMIC_ROUTE_SEGMENT.test(segment)) return true;
   return segment !== '.' && segment !== '..' && STATIC_ROUTE_SEGMENT.test(segment);
 }
 
@@ -58,9 +60,9 @@ function leafPageRoute(
   // A route parent can render on child pages. The index file itself fills the default child route.
   const leaf = segments.at(-1);
   if (leaf !== 'index' && couldContainChildPages(path.join(pagesDirectory, ...segments))) return;
-  if (!leaf || /\.(?:client|server)$/.test(leaf) || !isStaticRouteSegment(leaf)) return;
+  if (!leaf || /\.(?:client|server)$/.test(leaf) || !isRouteSegment(leaf)) return;
   const folders = segments.slice(0, -1).filter((segment) => !ROUTE_GROUP_SEGMENT.test(segment));
-  if (folders.some((segment) => !isStaticRouteSegment(segment))) return;
+  if (folders.some((segment) => !isRouteSegment(segment))) return;
   for (const statement of sourceFile.statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
     const call = statement.expression;
@@ -69,7 +71,7 @@ function leafPageRoute(
     if (!options || !ts.isObjectLiteralExpression(options)) return;
     if (['alias', 'path'].some((key) => effectiveConfigProperty(options, key) !== undefined)) return;
   }
-  return '/' + (leaf === 'index' ? folders : [...folders, leaf]).join('/');
+  return pageRoutePath(segments);
 }
 
 function inlineRouteDisablesSsr(sourceFile: SourceFile, checker: CheckerAdapter): boolean {

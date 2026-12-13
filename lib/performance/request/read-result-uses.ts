@@ -1,6 +1,6 @@
 // How a database read result is used after the query: returned, serialized into a response, or read
 // field by field. Shared by mongoose-missing-lean and sequelize-missing-raw.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import { symbolDeclarations } from '../schema/ts-helpers.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';

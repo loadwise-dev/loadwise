@@ -1,7 +1,7 @@
 // unbounded-list-query for query builders and raw drivers that carry no schema: Knex, Objection,
 // Kysely, the MongoDB driver, mysql2 and better-sqlite3. Without a schema a filter on a unique
 // column cannot be told apart from a list filter, so these findings are contextual.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { identifiersNamed, reachesResponse } from '../request/request-handlers.js';
@@ -113,6 +113,11 @@ const SOLE_DERIVED_SOURCE =
   /\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)/i;
 const SQL_AGGREGATE = /\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b/i;
 const SQL_PINNED_ROW = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
+const SQL_WHERE_CLAUSE =
+  /\bwhere\b([\s\S]*?)(?=\bgroup\s+by\b|\bhaving\b|\border\s+by\b|\blimit\b|\bfetch\b|\bfor\s+(?:update|share)\b|\bunion\b|;|$)/i;
+const SQL_AND_PINNED_ROW = /\band\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)/i;
+// An `or`, or a `not (...)` around the conjuncts, can match rows the id conjunct does not.
+const SQL_WIDENING = /\bor\b|\bnot\s*\(/i;
 const SQL_ID_IN_SUBQUERY = /\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s+in\s*\(/i;
 
 type SqlDialect = 'postgres' | 'mysql' | 'sqlite';
@@ -249,6 +254,12 @@ function isBoundedBySoleCte(outer: string, ctes: ReadonlyMap<string, CteDefiniti
   return !unbounded;
 }
 
+// `where org_id = $1 and id = $2`: a tenant-scoped primary-key lookup returns one row.
+function pinsRowInConjunction(scope: string): boolean {
+  const clause = SQL_WHERE_CLAUSE.exec(scope)?.[1];
+  return clause !== undefined && !SQL_WIDENING.test(clause) && SQL_AND_PINNED_ROW.test(clause);
+}
+
 function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, CteDefinition>, state: SqlAnalysisState): boolean {
   if (state.remaining <= 0) return false;
   state.remaining--;
@@ -258,6 +269,7 @@ function isUnboundedSql(code: string, outerCtes: ReadonlyMap<string, CteDefiniti
   if (!SQL_FROM.test(outer)) return false;
   const boundScope = SOLE_DERIVED_SOURCE.test(outer) ? withoutInnerQueries(main, true) : outer;
   if (SQL_LIMIT.test(boundScope) || SQL_AGGREGATE.test(boundScope) || SQL_PINNED_ROW.test(boundScope)) return false;
+  if (pinsRowInConjunction(boundScope)) return false;
   if (isBoundedByIdSubquery(main, outer, ctes, state)) return false;
   return !isBoundedBySoleCte(outer, ctes, state);
 }

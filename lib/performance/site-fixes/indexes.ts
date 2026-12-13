@@ -451,7 +451,7 @@ function fixFromDeclaration({ finding, load }: SiteFixInput): FixResult | undefi
   if (!entry) return;
   if (declaration.file.endsWith('.prisma')) return withMigrationNote(prismaFix(entry, declaration, finding), 'prisma');
   if (declaration.message.startsWith('Table `')) {
-    return withMigrationNote(drizzleIndex(entry, declaration, finding), 'drizzle');
+    return withMigrationNote(drizzleIndex(entry, declaration, finding, load), 'drizzle');
   }
   return withMigrationNote(typeormFromDeclaration(entry, declaration, finding), 'typeorm');
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createManifestReader } from '../../reliability/manifest-snapshot.js';
 import { isRecord } from '../../shared/system/is-record.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isFunctionLikeDeclaration } from '../request/request-handlers.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
 import { packageOf } from '../schema/ts-helpers.js';
@@ -42,14 +42,15 @@ function serviceSignatureDeclaration(call: CallExpression, checker: CheckerAdapt
   return implementations.length === 1 ? implementations[0] : declaration;
 }
 
-function methodName(call: CallExpression): string | undefined {
+// Only `receiver.name()`: unlike library-transactions' `methodName`, a bare `name()` call has none.
+function accessedMethodName(call: CallExpression): string | undefined {
   const callee = call.expression;
   if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
 }
 
 function calleeLabel(call: CallExpression): string {
   const text = call.expression.getText().replaceAll(/\s+/g, '');
-  return text.length <= 60 ? text : (methodName(call) ?? text);
+  return text.length <= 60 ? text : (accessedMethodName(call) ?? text);
 }
 
 function insideCatch(node: Node, owner: Node): boolean {
@@ -157,12 +158,12 @@ function enclosingTypeName(declaration: Node): string | undefined {
 }
 
 export {
+  accessedMethodName,
   calleeLabel,
   familyEntry,
   insideCatch,
   isProjectFunction,
   isSourcePayloadFindByID,
-  methodName,
   operationFamily,
   serviceSignatureDeclaration,
   signatureDeclaration,

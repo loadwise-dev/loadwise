@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isLoopStatement } from '../../shared/analysis/ast-helpers.js';
 import type { BreakStatement, CallExpression, ContinueStatement, IfStatement, Node, Statement } from 'typescript';
 import type { RepeatOwner } from '../types/repeat-owner.js';

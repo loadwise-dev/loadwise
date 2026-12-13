@@ -1,9 +1,9 @@
 // KEYS walks the whole keyspace in one command.
 import { IOREDIS_PACKAGES, NODE_REDIS_PACKAGES, candidateSymbols, receiverLabel } from './redis-client.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, RuleContext, SymbolAdapter } from '../../shared/types.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { declaringPackageFolder } from './package-declarations.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
 
 // Raw-command entry points that take the command name as an argument.
@@ -12,15 +12,10 @@ const NODE_REDIS_ARRAY_ITERATOR_MAJOR = 5;
 
 // The package folder (`.../node_modules/ioredis`) a symbol is declared in, when it is one of
 // `packages`.
-function declaringPackageFolder(symbol: SymbolAdapter | undefined, packages: readonly string[]): string | undefined {
+function symbolPackageFolder(symbol: SymbolAdapter | undefined, packages: readonly string[]): string | undefined {
   for (const declaration of symbol?.declarations ?? []) {
-    const filename = normalizeSlashes(declaration.getSourceFile().fileName);
-    const marker = '/node_modules/';
-    const start = filename.lastIndexOf(marker);
-    if (start < 0) continue;
-    const within = filename.slice(start + marker.length);
-    const name = packages.find((candidate) => within.startsWith(candidate + '/'));
-    if (name) return filename.slice(0, start + marker.length) + name;
+    const folder = declaringPackageFolder(declaration, packages);
+    if (folder) return folder;
   }
 }
 
@@ -43,8 +38,8 @@ interface RedisClient {
 function redisClient(receiver: Expression, checker: CheckerAdapter): RedisClient | undefined {
   const symbols = candidateSymbols(checker.getTypeAtLocation(receiver));
   for (const symbol of symbols) {
-    if (declaringPackageFolder(symbol, IOREDIS_PACKAGES)) return { flavour: 'ioredis' };
-    const folder = declaringPackageFolder(symbol, NODE_REDIS_PACKAGES);
+    if (symbolPackageFolder(symbol, IOREDIS_PACKAGES)) return { flavour: 'ioredis' };
+    const folder = symbolPackageFolder(symbol, NODE_REDIS_PACKAGES);
     if (folder) return { flavour: 'node-redis', major: majorVersion(folder) };
   }
 }

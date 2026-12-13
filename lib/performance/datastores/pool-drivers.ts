@@ -1,7 +1,8 @@
 // The clients and pools `pool-created-per-request-or-item` looks for: the module that exports each, how it is created
 // and the packages whose typings must declare it, so a local class or function with the same name is not reported.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedMember, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { PG_PACKAGES } from './package-declarations.js';
 import type { CallExpression, Expression, NewExpression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
@@ -27,8 +28,7 @@ interface DriverCreation {
   creator: Expression;
 }
 
-const pgDeclarations = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
-const pgDriver: DriverSpec = { members: ['Pool'], declarations: pgDeclarations };
+const pgDriver: DriverSpec = { members: ['Pool'], declarations: PG_PACKAGES };
 const redisClient: DriverSpec = { members: ['createClient'], declarations: ['redis', '@redis/client'], factory: true };
 const mysqlDriver: DriverSpec = {
   members: ['createPool', 'createConnection', 'createPoolCluster'],

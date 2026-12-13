@@ -181,6 +181,36 @@ class AsyncSample {
   },
 );
 
+test(
+  'regression: rust-clone-in-loop skips a clone handed to a move closure and keeps other clones',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'workers.rs': `fn start(pool: std::sync::Arc<Pool>, sender: std::sync::mpsc::Sender<u32>, names: Vec<String>) {
+    for index in 0..4 {
+        let sender = sender.clone();
+        let shared = pool.clone();
+        std::thread::spawn(move || {
+            let _ = (&shared, sender.send(index));
+        });
+    }
+    for name in &names {
+        let copy = names.clone();
+        consume(copy);
+    }
+}
+`,
+    });
+
+    const result = await checkPolyglot([directory]);
+    assert.deepEqual(
+      result.findings.map((finding) => ({ ruleId: finding.ruleId, line: finding.line })),
+      [{ ruleId: 'rust-clone-in-loop', line: 10 }],
+    );
+    assert.match(result.findings[0].message, /can allocate on every iteration/);
+  },
+);
+
 test('regression: python-unbounded-comprehension catches sum with positional or keyword start and leaves generators and list consumers quiet', async (context) => {
   const directory = fixture(context, {
     'agg.py': `def totals(items):

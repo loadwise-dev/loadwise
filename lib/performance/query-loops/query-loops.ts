@@ -5,7 +5,7 @@ import { readProperty } from './query-loop-helpers.js';
 import { isMemoised } from './query-loop-memo.js';
 import { advancesPageCursor } from './query-loop-pagination.js';
 import { findRepeatOwner } from '../collections/repeated.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { LoopQueryOptions, QueryCall } from '../types/query-loops.js';
 

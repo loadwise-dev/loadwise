@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isPredefinedMigrationSource } from '../analysis/review-context.js';
 import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { returnStatements } from '../../shared/analysis/function-syntax.js';

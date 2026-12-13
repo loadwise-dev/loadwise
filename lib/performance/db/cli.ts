@@ -171,6 +171,7 @@ function parseOptions(argv: string[]): DbOptions {
   if (values['sqlite-file'] !== undefined && values.engine !== 'sqlite')
     throw new CliUsageError('--sqlite-file requires --engine sqlite.');
   if (values.measure && !values.queries) throw new CliUsageError('--measure needs --queries with concrete SELECTs.');
+  if (values.analyze && !values.queries) throw new CliUsageError('--analyze needs --queries with concrete SELECTs.');
   return {
     ...values,
     engine: values.engine,
@@ -285,7 +286,8 @@ async function topStatementFindings(gateway: RelationalGateway, context: Postgre
       `\`${planEstimates.describeQuery(row.query)}\` (${checks.formatCount(Number(row.calls))} calls, mean ` +
       `${formatMs(row.mean_exec_time)} ms measured by pg_stat_statements)`;
     for (const candidate of planEstimates.seqScanCandidates(plan, model)) {
-      const fix = checks.createIndexSql(candidate.table, candidate.columns);
+      const taken = checks.indexNamesInSchema(model, candidate.table.schema);
+      const fix = checks.createIndexSql(candidate.table, candidate.columns, taken);
       const hypothetical = await tryHypothetical(gateway, context, { sql: row.query, generic: true, candidate });
       findings.push(planEstimates.planFinding({ subject, candidate, fix, hypothetical }));
     }
@@ -311,6 +313,15 @@ async function measureQuery(
   return measure.measureCandidate(gateway, { sql: query.sql, candidate, runs: context.options.runs, indexName });
 }
 
+// A failed measurement, such as a lock timeout, costs the measurements only: the findings are kept.
+function noteStoppedMeasuring(error: unknown, query: DbQuery, context: InspectContext): void {
+  if (error instanceof GatewayRefusal) throw error;
+  context.notes.push(
+    `Measuring stopped at ${query.file}:${query.line} (${describeError(error, context.redact)}); ` +
+      'the remaining findings are not measured.',
+  );
+}
+
 function analyzeFindings(query: DbQuery, plan: PlanDocument): DbFinding[] {
   return inspectPlan(plan).findings.map((finding) => ({
     file: query.file,
@@ -324,6 +335,7 @@ function analyzeFindings(query: DbQuery, plan: PlanDocument): DbFinding[] {
 async function postgresQueryFindings(gateway: RelationalGateway, context: PostgresContext, queries: DbQuery[]) {
   const { model, options, notes } = context;
   const findings: DbFinding[] = [];
+  let measuring = options.measure;
   for (const query of queries) {
     const location: SourceLocation = { file: query.file, line: query.line, column: query.column };
     let plan: PlanDocument;
@@ -338,9 +350,16 @@ async function postgresQueryFindings(gateway: RelationalGateway, context: Postgr
       continue;
     }
     for (const candidate of planEstimates.seqScanCandidates(plan, model)) {
-      const fix = checks.createIndexSql(candidate.table, candidate.columns);
+      const taken = checks.indexNamesInSchema(model, candidate.table.schema);
+      const fix = checks.createIndexSql(candidate.table, candidate.columns, taken);
       const hypothetical = await tryHypothetical(gateway, context, { sql: query.sql, generic: false, candidate });
-      const measured = options.measure ? await measureQuery(gateway, context, { query, candidate }) : undefined;
+      let measured: Measurement | undefined;
+      try {
+        if (measuring) measured = await measureQuery(gateway, context, { query, candidate });
+      } catch (error) {
+        noteStoppedMeasuring(error, query, context);
+        measuring = false;
+      }
       const finding = planEstimates.planFinding({
         subject: 'This query',
         location,

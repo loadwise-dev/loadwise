@@ -3,7 +3,7 @@
 // that continues the builder it was given keeps the earlier `selectAll()`, while one that clears the
 // projection or builds a chain elsewhere replaces it. Unreadable callbacks and control flow may also
 // replace it, so the wildcard is reported only when the callback provably keeps the projection.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { symbolDeclarations } from '../schema/ts-helpers.js';
 import { memberAccess } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';

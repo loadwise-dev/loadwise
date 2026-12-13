@@ -1,7 +1,7 @@
 // http-call-without-timeout for the clients beside global fetch and axios: got, undici, node-fetch,
 // superagent and Node's http/https. `describeCall` stays fetch/axios only because
 // sequential-http-in-loop and retry-without-backoff read its answer as "fetch or axios".
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import {
   isEffectivelySet,
@@ -36,6 +36,9 @@ const superagentConsumers = new Set(['then', 'catch', 'end']);
 const nodeHttpModules = new Set(['http', 'https']);
 const nodeHttpCalls = new Set(['request', 'get']);
 const listenerMethods = new Set(['on', 'once']);
+// Node's `timeout` option and `'timeout'` event only notify; the request waits until it is destroyed.
+const emitOnlyLimit = 'timeout';
+const abortMethods = new Set(['destroy', 'abort']);
 // Neither library takes a positional options object; the limit is chained or set on the request.
 const noOptionsIndex = -1;
 // `setGlobalDispatcher(new Agent({ headersTimeout }))` limits every undici call in the process.
@@ -271,14 +274,33 @@ function superagentLacksLimit(call: CallExpression): boolean {
   return names.some((name) => superagentConsumers.has(name)) || ts.isAwaitExpression(outer.parent);
 }
 
-function isTimeoutCall(call: CallExpression): boolean {
-  const name = chainedName(call);
-  if (name === 'setTimeout') return true;
-  const [event] = call.arguments;
-  return listenerMethods.has(name) && !!event && ts.isStringLiteralLike(event) && event.text === 'timeout';
+// A timeout callback that calls `destroy()` or `abort()` ends the request. A named callback is declared
+// elsewhere, so it is trusted to do so.
+function abortsRequest(callback: Expression | undefined): boolean {
+  const handler = callback && unwrapExpression(callback);
+  if (!handler) return false;
+  if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return true;
+  return (function visit(node: Node): boolean {
+    if (ts.isCallExpression(node) && abortMethods.has(chainedName(node))) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  })(handler.body);
 }
 
-// `req.setTimeout(...)` or a `'timeout'` listener on the request, chained or through a const.
+function isTimeoutCall(call: CallExpression): boolean {
+  const name = chainedName(call);
+  const [event, callback] = call.arguments;
+  if (name === 'setTimeout') return abortsRequest(callback);
+  return (
+    listenerMethods.has(name) &&
+    !!event &&
+    ts.isStringLiteralLike(event) &&
+    event.text === emitOnlyLimit &&
+    abortsRequest(callback)
+  );
+}
+
+// `req.setTimeout(ms, () => req.destroy())` or a `'timeout'` listener that aborts the request, chained or
+// through a const.
 function requestSetsTimeout(call: CallExpression, checker: CheckerAdapter): boolean {
   const { calls, outer } = chainedCalls(call);
   if (calls.some(isTimeoutCall)) return true;
@@ -307,7 +329,8 @@ function nodeHttpLacksLimit(call: CallExpression, target: HttpCallDescription, c
   const secondValue = second && unwrapExpression(second);
   const isCallback = !!secondValue && (ts.isArrowFunction(secondValue) || ts.isFunctionExpression(secondValue));
   const options = isUrlArgument(first, checker) ? (isCallback ? undefined : second) : first;
-  if (options && !lacksLimit(options, target.limitKeys, checker)) return false;
+  const limitKeys = target.limitKeys.filter((key) => key !== emitOnlyLimit);
+  if (options && !lacksLimit(options, limitKeys, checker)) return false;
   return !requestSetsTimeout(call, checker);
 }
 

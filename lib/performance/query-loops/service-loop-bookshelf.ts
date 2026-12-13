@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { mayChangeBefore, unchangedConstant, writtenBindings } from '../collections/collection-bindings.js';
 import { isRecord } from '../../shared/system/is-record.js';
 import { findRepeatOwner, outerExpression } from '../collections/repeated.js';

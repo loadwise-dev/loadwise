@@ -1,4 +1,4 @@
-import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import type { Expression } from 'typescript';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 

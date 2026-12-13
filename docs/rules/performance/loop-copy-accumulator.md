@@ -11,11 +11,27 @@ related: [reduce-copy-accumulator, filter-for-existence]
 
 ## What it flags
 
-Copying a growing result or allocating a filtered array for a boolean test.
+A loop that reassigns its result to a copy of itself on every iteration, such as `result = [...result, item]`, `result = result.concat(items)` or `byId = { ...byId, [key]: value }`. Each copy grows with the result, so the total work grows with the square of the item count.
+
+Flagged:
+
+```typescript
+let ids: string[] = [];
+for (const order of orders) {
+  ids = [...ids, order.id];
+}
+```
+
+Not flagged:
+
+```typescript
+const ids: string[] = [];
+for (const order of orders) ids.push(order.id);
+```
 
 ## How to review or fix
 
-Consider a private accumulator or a short-circuiting predicate. A loop over a literal list can receive contextual advice when its fresh, immediately seeded accumulator and every appended item have a proven small bound.
+Check whether anything else keeps or reads an earlier version of the result. If not, build one fresh array with `push` or one fresh object with `result[key] = value`. A loop over a literal list can receive contextual advice when its fresh, immediately seeded accumulator and every appended item have a proven small bound.
 
 ## Configuration
 

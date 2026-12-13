@@ -2,9 +2,10 @@
 // checking its filters so that collections using string IDs stay quiet.
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { identifiersByName } from '../request/phase5-ast.js';
 import { declaredTypeOf, packageOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
+import { cacheWithin } from './scoped-caches.js';
 import type {
   ArrayLiteralExpression,
   CallExpression,
@@ -22,8 +23,9 @@ const MONGODB_PACKAGES = ['mongodb'];
 const OBJECT_ID_PACKAGES = new Set(['mongodb', 'bson']);
 const LOGICAL_OPERATORS = ['$and', '$or', '$nor'];
 const COMPARISON_OPERATORS = ['$eq', '$ne', '$in', '$nin'] as const;
-const collectionOrigins = new WeakMap<VariableDeclaration, CollectionOrigin>();
-const stableDatabaseBindings = new WeakMap<Node, boolean>();
+// Each cache holds what the checker resolved, which can change while the cached file does not.
+const collectionOriginsByChecker = new WeakMap<CheckerAdapter, WeakMap<VariableDeclaration, CollectionOrigin>>();
+const stableBindingsByChecker = new WeakMap<CheckerAdapter, WeakMap<Node, boolean>>();
 // Collection methods whose first argument is a filter.
 const FILTER_METHODS = new Set([
   'countDocuments',
@@ -38,7 +40,7 @@ const FILTER_METHODS = new Set([
   'updateMany',
   'updateOne',
 ]);
-const objectIdCollections = new WeakMap<SourceFile, Set<string>>();
+const objectIdCollectionsByChecker = new WeakMap<CheckerAdapter, WeakMap<SourceFile, Set<string>>>();
 
 function localConstDeclaration(name: Identifier, checker: CheckerAdapter) {
   const symbol = resolvedSymbol(name, checker);
@@ -179,6 +181,7 @@ function constOrigin(expression: Expression, checker: CheckerAdapter): Collectio
   let value = ts.skipOuterExpressions(expression);
   let binding = value;
   const seen = new Set<VariableDeclaration>();
+  const collectionOrigins = cacheWithin(collectionOriginsByChecker, checker);
   while (ts.isIdentifier(value)) {
     const declaration = localConstDeclaration(value, checker);
     if (!declaration?.initializer || !ts.isIdentifier(declaration.name)) break;
@@ -216,6 +219,7 @@ function stableDatabaseBinding(database: Expression, checker: CheckerAdapter): b
   if (!ts.isVariableDeclaration(declaration) && !ts.isParameter(declaration)) return false;
   const file = database.getSourceFile();
   if (declaration.getSourceFile() !== file) return false;
+  const stableDatabaseBindings = cacheWithin(stableBindingsByChecker, checker);
   const known = stableDatabaseBindings.get(declaration);
   if (known !== undefined) return known;
   const stable = !(identifiersByName(file).get(database.text) ?? []).some(
@@ -284,6 +288,7 @@ function idHasObjectIdEvidence(expression: Expression, checker: CheckerAdapter):
 
 // The collections that some `_id` filter or inserted document in the file builds with ObjectId.
 function collectionsWithObjectIds(sourceFile: SourceFile, checker: CheckerAdapter): Set<string> {
+  const objectIdCollections = cacheWithin(objectIdCollectionsByChecker, checker);
   const known = objectIdCollections.get(sourceFile);
   if (known) return known;
   const keys = new Set<string>();

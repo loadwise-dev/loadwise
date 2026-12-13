@@ -1,3 +1,4 @@
+import type { CheckerResult } from '../../../types/scan.js';
 import type { ScanResult } from '../types.js';
 import type { BaselineRunOptions } from './baseline.js';
 import type { LoadwiseSettings } from './settings.js';
@@ -8,6 +9,7 @@ import type { DependencyCoverage } from '../../security/types/lockfile.js';
 export interface SourceReportResult extends ScanResult {
   scannedPackages?: number;
   dependencyCoverage?: DependencyCoverage;
+  taintCoverage?: CheckerResult['taintCoverage'];
   contextualFindingCount?: number;
   contractFindingCount?: number;
   baselineHidden?: number;

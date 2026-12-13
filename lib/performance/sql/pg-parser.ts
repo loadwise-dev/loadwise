@@ -7,7 +7,7 @@ import type { SourcePosition } from '../types/source-position.js';
 import type { StatementRange } from '../types/statement-range.js';
 import * as loaded from 'libpg-query';
 
-// The parts of libpg-query used here (typed locally so the optional package need not be installed).
+// The parts of libpg-query used here.
 interface LibpgQuery {
   loadModule(): Promise<void>;
   parseSync(query: string): ParseResult;
@@ -36,7 +36,8 @@ let loading: Promise<void> | null = null;
 
 async function ensureLoaded(): Promise<void> {
   if (queryModule) return;
-  // Lazy: the WASM module is only paid for when a Postgres migration is actually parsed.
+  // The package is imported statically, but its WASM module is instantiated only for callers that
+  // parse PostgreSQL.
   loading ??= (async () => {
     try {
       await loaded.loadModule();

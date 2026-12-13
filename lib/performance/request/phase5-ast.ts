@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import {
   effectiveProperty,

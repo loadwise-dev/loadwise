@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { newSessionEffects, recordSessionEffects } from './pg-session-sql.js';
 import type {

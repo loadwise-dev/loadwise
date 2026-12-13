@@ -33,6 +33,24 @@ test('json-roundtrip-clone becomes structuredClone and asks for review', (contex
   assert.match(noteOf(findings[0]), /Dates.*Maps.*undefined/);
 });
 
+test('a two-step json-roundtrip-clone is withheld when a comment sits in the removed stringify line', (context) => {
+  const twoStep = (comment: string) =>
+    fixesFor(
+      context,
+      `export function run(items: object[]) {
+  const copies: object[] = [];
+  for (const item of items) {
+    const text = JSON.stringify({ active: true });${comment}
+    copies.push(JSON.parse(text));
+  }
+  return copies;
+}`,
+      'json-roundtrip-clone',
+    );
+  assert.match(onlyChange(twoStep('')[0])?.after ?? '', /copies\.push\(structuredClone\(\{ active: true \}\)\);/);
+  assert.equal(twoStep(' // defaults for new rows')[0]?.fix, undefined);
+});
+
 test('json-roundtrip-clone never proposes a replacement for an unproven value', (context) => {
   const findings = fixesFor(
     context,

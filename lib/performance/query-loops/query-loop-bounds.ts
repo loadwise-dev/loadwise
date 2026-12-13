@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { sameBinding } from './query-loop-helpers.js';
 import { elementBinding, findRepeatOwner, isStandardArrayCall, outerExpression } from '../collections/repeated.js';
 import type {

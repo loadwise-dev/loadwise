@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName } from '../schema/ts-helpers.js';
 import { quoteIdentifier, quoteTable } from '../../shared/system/text-helpers.js';
 import { drizzleTableFromCall } from '../schema/drizzle-schema.js';
@@ -23,11 +23,11 @@ import { normalizeSlashes, relativeToWorkingDirectory } from '../../shared/syste
 const ruleId = 'index-redundant-prefix';
 const drizzleTableBuilders = new Set(['pgTable', 'mysqlTable', 'table']);
 const classTableDecorators = new Set(['Entity', 'ChildEntity', 'Table']);
-// Tables already evaluated; a table is reached through several of its own calls and decorators.
-const reportedTables = new WeakSet<SchemaTable>();
-// Classes whose indexes entities inherit, already evaluated; each is reached through all of its
-// decorators.
-const reportedBaseClasses = new WeakSet<Node>();
+// Per file analysis: tables already evaluated, since a table is reached through several of its own
+// calls and decorators, and classes whose indexes entities inherit, since each is reached through all
+// of its decorators. Watch mode reuses an unchanged file's nodes, and the tables the schema readers
+// cache on them, across refreshes, so a process-wide set would hide the finding on the next one.
+const evaluatedByContext = new WeakMap<RuleContext, { tables: WeakSet<SchemaTable>; baseClasses: WeakSet<Node> }>();
 // Per program: the redundant indexes entities inherit, grouped by the declaration they copy.
 const inheritedByProgram = new WeakMap<ProgramAdapter, InheritedGroup[]>();
 // How many inheriting entities a message names before it counts the rest.
@@ -358,11 +358,21 @@ function inheritedMessage({ inheritors, found }: InheritedGroup) {
   );
 }
 
+function evaluatedIn(context: RuleContext) {
+  let evaluated = evaluatedByContext.get(context);
+  if (!evaluated) {
+    evaluated = { tables: new WeakSet(), baseClasses: new WeakSet() };
+    evaluatedByContext.set(context, evaluated);
+  }
+  return evaluated;
+}
+
 // Inherited indexes are reported once, at the base class that declares them, rather than in every
 // entity.
 function reportInheritedIndexes(declaration: ClassDeclaration, context: RuleContext) {
-  if (reportedBaseClasses.has(declaration)) return;
-  reportedBaseClasses.add(declaration);
+  const { baseClasses } = evaluatedIn(context);
+  if (baseClasses.has(declaration)) return;
+  baseClasses.add(declaration);
   if (!context.program) return;
   const fileName = declaration.getSourceFile().fileName;
   for (const group of inheritedIndexes(context.program, context.checker)) {
@@ -385,8 +395,9 @@ function checkRedundantIndexes(node: CallExpression, context: RuleContext) {
   const decorated = decoratedClass(node);
   if (decorated) reportInheritedIndexes(decorated, context);
   const declared = declaredTable(node, context.checker);
-  if (!declared || reportedTables.has(declared.table)) return;
-  reportedTables.add(declared.table);
+  const { tables } = evaluatedIn(context);
+  if (!declared || tables.has(declared.table)) return;
+  tables.add(declared.table);
   const { table, container } = declared;
   const fileName = node.getSourceFile().fileName;
   for (const found of redundantIndexes(table.indexes)) {

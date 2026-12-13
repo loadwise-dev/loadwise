@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { parseEnv } from 'node:util';
-import { isTempRoot, safeExists } from '../../shared/project-root.js';
+// The project root stops at the Git work tree and never takes a package.json in the home folder.
+import { findProjectRoot } from '../schema/context.js';
 import { createRedactor, parseConnectionUrl } from './redact.js';
 import type {
   ConnectionParts,
@@ -171,15 +172,6 @@ function resolveConnection({
 }
 
 // The nearest package.json marks the project whose own driver is used.
-function findProjectRoot(start: string) {
-  const begin = path.resolve(start);
-  for (let directory = begin; ; directory = path.dirname(directory)) {
-    if (isTempRoot(directory)) return begin;
-    if (safeExists(path.join(directory, 'package.json'))) return directory;
-    if (path.dirname(directory) === directory) return begin;
-  }
-}
-
 function isMissing(error: unknown, specifier: string) {
   return (
     typeof error === 'object' &&

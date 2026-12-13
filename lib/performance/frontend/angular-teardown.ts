@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { importedName, walkSkippingFunctions } from './frontend-helpers.js';
 import { mayExit } from './effect-cleanup.js';

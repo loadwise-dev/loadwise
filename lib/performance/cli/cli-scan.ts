@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { rulesByPillar } from '../../shared/rule-registry.js';
+import { CliUsageError } from '../../shared/system/sentry.js';
 import { sourceCheckOptions, validateSourceOptions } from '../analysis/source-options.js';
 import { annotateImpact, filterMinImpact } from '../../shared/reporting/impact-levels.js';
-import { configFileName, loadSourceSettings } from '../../shared/config.js';
+import { loadSourceSettings } from '../../shared/config.js';
 import { baselineForScan } from '../../shared/reporting/baseline.js';
 import { recordSkippedFile } from '../../shared/reporting/coverage-notes.js';
 import { resolveFormat } from '../../shared/formats/index.js';
 import { collectFixSignals } from '../../shared/reporting/automatic-fix-signal.js';
 import { withReviewFixes } from '../../shared/fix/review-fix-mode.js';
-import { printWatchReport, watchSecurity } from './watch-security.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import { editorSharedMarkupVariable, isEditorScan } from '../../shared/system/environment.js';
 import { fixPresentation } from '../../shared/fix/fix-presentation.js';
@@ -38,6 +38,7 @@ import { sourceHistoryProject } from '../../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from './fix-cli.js';
 import { loadSnapshot, useSnapshot } from '../schema/context.js';
 import { appendPrismaSchemaFindings } from './prisma-schema-findings.js';
+import { noteTaintLimits } from '../../security/taint-limit-note.js';
 import * as sourceReport from '../../shared/reporting/source-report.js';
 import * as security from '../../security/cli.js';
 import { sharedSecurityInputs } from './shared-security-inputs.js';
@@ -87,7 +88,6 @@ import type {
   FindingsReporter,
   PerformanceScanResult,
   PillarOutput,
-  PolicySource,
   ScanSourceInput,
   ScanValues,
   SourceCodeOptions,
@@ -204,7 +204,7 @@ export async function checkCode(
   await loadSqlParser();
   loadSchemaSnapshot(parsedValues.schema);
   const workspace = workspaceTarget(parsedValues, namedFiles);
-  if (workspace && parsedValues.watch) throw new Error('--watch needs one project config, not a monorepo.');
+  if (workspace && parsedValues.watch) throw new CliUsageError('--watch needs one project config, not a monorepo.');
   // The folder that names the project in ids, the policy lookup and the printed fix command.
   const project = workspace ? relativeToCwd(workspace.directory) : parsedValues.project;
   // Node reuses bytecode for the compiler across invocations. Each run still reads the current
@@ -234,6 +234,10 @@ export async function checkCode(
     // Override globs are relative to the config file's folder, which can differ from the scan folder.
     projectDirectory: settings.filename ? path.dirname(settings.filename) : directory,
     security: settings.security,
+    accessibility: settings.accessibility,
+    // Security rules that hand a finding to another rule read these, as they do under `loadwise sec`.
+    isRuleEnabled: settings.isRuleEnabled,
+    ignoredRules: values.ignore,
     performanceRuleEnabled: (ruleId: string, filename: string) =>
       runsPerformance &&
       !values.ignore.includes(ruleId) &&
@@ -255,7 +259,11 @@ export async function checkCode(
       commands,
       markupFiles,
     });
-  if (values.watch) return watchSource(values, policyFilename, policyForSettings, policy);
+  if (values.watch) {
+    const { watchSource } = await import('./watch-source.js');
+    const watched = { pillar, analyzers: analyzersByCommand[pillar.command] };
+    return watchSource(values, watched, policyFilename, policyForSettings, policy);
+  }
   const markupInput = { values, workspace, scope, markupFiles, hasNamedSources: positionals.length > 0 };
   // Older editors omit the flag and rely on a11y to return both sets of template findings.
   const sharedMarkup = isEditorScan() && (process.env[editorSharedMarkupVariable] ?? '1') === '1' && !values.fix;
@@ -326,65 +334,6 @@ function resolveScanInputs(
     noteConfiglessCoverage(input, coverage.skippedSources);
   }
   return { directory, inferredFiles };
-}
-
-async function watchSource(
-  values: ScanValues,
-  policyFilename: string | undefined,
-  policyForSettings: (settings: ScanValues['settings']) => ReturnType<PolicySource['read']>,
-  initialPolicy: ReturnType<PolicySource['read']>,
-): Promise<number> {
-  const { watchProject } = await import('./watch.js');
-  let current = { settings: values.settings, policy: initialPolicy };
-  const settingsFilename = current.settings.filename ?? path.join(values.projectDirectory, configFileName);
-  const requiredSettings = settingsFilename === policyFilename ? settingsFilename : values['loadwise-config'];
-  const logError = (error: unknown) => {
-    const message = typeof error === 'object' && error !== null && 'message' in error ? error.message : error;
-    // The editor must distinguish an unusable refresh from ordinary stderr coverage notes.
-    if (process.env.LOADWISE_EDITOR_WATCH_EVENTS === '1' && values.json) {
-      console.log(JSON.stringify({ watchError: terminalSafe(String(message)) }));
-    } else {
-      console.error(typeof message === 'string' ? terminalSafe(message) : message);
-    }
-  };
-  const { securityAnalyzer, policyForSettings: watchPolicy } = watchSecurity(values, policyForSettings);
-  const watcher = withReviewFixes(resolveFormat(values) !== 'text', () =>
-    watchProject(values.project ?? '.', {
-      securityAnalyzer,
-      policySource: {
-        filename: policyFilename,
-        settingsFilename,
-        read() {
-          let candidateSettings: ScanValues['settings'] | undefined;
-          try {
-            candidateSettings = loadSourceSettings(
-              { ignore: values.ignore, 'loadwise-config': requiredSettings },
-              values.projectDirectory,
-            );
-            const policy = watchPolicy(candidateSettings);
-            current = { settings: candidateSettings, policy };
-            return policy;
-          } catch (error) {
-            // Keep the existing error behavior for the original query-policy inputs.
-            if (settingsFilename === policyFilename || (values.policy !== undefined && candidateSettings)) throw error;
-            console.error('Keeping previous watch settings: ' + terminalSafe(errorMessage(error)));
-            return values.policy === undefined ? current.policy : watchPolicy(current.settings);
-          }
-        },
-      },
-      onResult(result, securityResult) {
-        appendPrismaSchemaFindings(result, [values.project ?? '.']);
-        void printWatchReport(result, securityResult, { ...values, settings: current.settings }).catch(logError);
-      },
-      onError: logError,
-    }),
-  );
-  const closeWatcher = () => {
-    watcher.close();
-  };
-  process.once('SIGINT', closeWatcher);
-  process.once('SIGTERM', closeWatcher);
-  return 0;
 }
 
 async function scanSource({
@@ -553,6 +502,7 @@ async function checkWithPillars({
           preRead,
         }),
       );
+  const taintCoverage = withSecurity ? noteTaintLimits() : undefined;
   // The shared pass always uses the JS compiler. Preserve this evidence when splitting reports.
   result.engine = 'js';
   const namedFiles = [...positionals, ...markupFiles];
@@ -574,6 +524,7 @@ async function checkWithPillars({
     }
     if (isSecurity && securityInputs.filesError) throw securityInputs.filesError;
     const reportResult: PerformanceScanResult = pillarReport(result, jsonKey, analyzerSkips);
+    if (isSecurity && taintCoverage) reportResult.taintCoverage = taintCoverage;
     if (isSecurity) reportResult.findings.push(...(securityFiles?.findings ?? []), ...(dependencies?.findings ?? []));
     if (command === 'perf' && performanceMarkup) appendMarkupFindings(reportResult, performanceMarkup);
     if (command === 'a11y') appendMarkupFindings(reportResult, markupScan(markupInput, command));

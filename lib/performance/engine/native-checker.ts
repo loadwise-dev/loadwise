@@ -4,6 +4,7 @@ import type {
   CallExpression,
   CompilerOptions,
   ElementAccessExpression,
+  Identifier,
   NewExpression,
   Node,
   PropertyAccessExpression,
@@ -50,6 +51,12 @@ function isCallOrNew(node: Node): node is CallExpression | NewExpression {
 
 function isMemberAccess(node: Node): node is PropertyAccessExpression | ElementAccessExpression {
   return memberAccessKinds.has(node.kind);
+}
+
+const identifierKinds = new Set([SyntaxKind.Identifier]);
+
+function isIdentifier(node: Node): node is Identifier {
+  return node.kind === SyntaxKind.Identifier;
 }
 
 // Frontend and phase 5 entry points inspect these node kinds. Keep the visitor in compiler order.
@@ -289,6 +296,14 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
   // Rules look up the callee of nearly every call and the receiver of many method calls, one round
   // trip each, so the first symbol request for a file resolves all of those identifiers in batches.
   const symbolAnswers = new WeakMap<Node, { answer: AdaptedSymbol | undefined }>();
+  function resolveSymbols(nodes: readonly Node[]): void {
+    const pending = nodes.filter((node) => !symbolAnswers.has(node));
+    for (let offset = 0; offset < pending.length; offset += requestBatchSize) {
+      const slice = pending.slice(offset, offset + requestBatchSize);
+      const symbols = native.getSymbolAtLocation(slice);
+      slice.forEach((node, index) => symbolAnswers.set(node, { answer: adaptSymbol(symbols[index]) }));
+    }
+  }
   const filesWithCalleeSymbols = new WeakSet<SourceFile>();
   function resolveFileCallees(sourceFile: NativeSourceFile): void {
     filesWithCalleeSymbols.add(sourceFile);
@@ -296,13 +311,31 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
     forEachNodeOfKinds(sourceFile, callKinds, (call) => {
       if (!isCallOrNew(call)) return;
       const target = isMemberAccess(call.expression) ? call.expression.expression : call.expression;
-      if (target.kind === SyntaxKind.Identifier && !symbolAnswers.has(target)) identifiers.push(target);
+      if (target.kind === SyntaxKind.Identifier) identifiers.push(target);
     });
-    for (let offset = 0; offset < identifiers.length; offset += requestBatchSize) {
-      const slice = identifiers.slice(offset, offset + requestBatchSize);
-      const symbols = native.getSymbolAtLocation(slice);
-      slice.forEach((identifier, index) => symbolAnswers.set(identifier, { answer: adaptSymbol(symbols[index]) }));
+    resolveSymbols(identifiers);
+  }
+
+  // Rules also follow every use of a binding by name, one round trip per identifier, so a miss
+  // resolves the file's other identifiers of that name in the same batch. Each name is batched once.
+  const unresolvedNamesByFile = new WeakMap<SourceFile, Map<string, Node[]>>();
+  function resolveIdentifiersNamed(sourceFile: NativeSourceFile, name: string): void {
+    let byName = unresolvedNamesByFile.get(sourceFile);
+    if (!byName) {
+      const named = new Map<string, Node[]>();
+      forEachNodeOfKinds(sourceFile, identifierKinds, (identifier) => {
+        if (!isIdentifier(identifier)) return;
+        const sameName = named.get(identifier.text);
+        if (sameName) sameName.push(identifier);
+        else named.set(identifier.text, [identifier]);
+      });
+      byName = named;
+      unresolvedNamesByFile.set(sourceFile, byName);
     }
+    const identifiers = byName.get(name);
+    if (!identifiers) return;
+    byName.delete(name);
+    resolveSymbols(identifiers);
   }
 
   const checker: CheckerAdapter = {
@@ -331,6 +364,10 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
         const sourceFile = node.getSourceFile();
         if (!filesWithCalleeSymbols.has(sourceFile) && isNativeSourceFile(sourceFile)) {
           resolveFileCallees(sourceFile);
+          cached = symbolAnswers.get(node);
+        }
+        if (!cached && isIdentifier(node) && isNativeSourceFile(sourceFile)) {
+          resolveIdentifiersNamed(sourceFile, node.text);
           cached = symbolAnswers.get(node);
         }
         if (!cached) {
@@ -416,7 +453,10 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
       if (!isAdaptedSymbol(symbol)) throw new Error('Expected a symbol adapted by the native checker.');
       return symbol.resolveAlias();
     },
-    getSymbolsAtLocations: (nodes) => native.getSymbolAtLocation(nodes).map(adaptSymbol),
+    getSymbolsAtLocations(nodes) {
+      resolveSymbols(nodes);
+      return nodes.map((node) => symbolAnswers.get(node)?.answer);
+    },
     getShorthandAssignmentValueSymbol: (property) => adaptSymbol(native.getShorthandAssignmentValueSymbol(property)),
     isTypeAssignableTo: (source, target) => native.isTypeAssignableTo(nativeTypeOf(source), nativeTypeOf(target)),
     typeToString: (type, enclosingDeclaration, flags) =>

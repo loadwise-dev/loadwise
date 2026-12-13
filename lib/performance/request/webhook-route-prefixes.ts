@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
 import { controllerAction, mountedNestWebhooks, reportWebhookInsert } from './webhook-frameworks.js';
 import { joinPaths, memberCall, nestMountedControllers } from './nest-route-prefixes.js';

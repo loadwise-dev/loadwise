@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { libraryOf, methodName, transactionOpener } from '../query-loops/library-transactions.js';
 import { transactionSpans } from '../query-loops/transaction-io.js';
 import type { Expression } from 'typescript';

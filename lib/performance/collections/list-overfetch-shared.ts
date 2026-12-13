@@ -1,5 +1,5 @@
 // What the Drizzle and MikroORM checks of list-query-overfetch share.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { createColumn } from '../schema/model.js';
 import { awaitedResult, firstElementRead } from '../query-loops/query-results.js';
 import { propertyName } from '../schema/ts-helpers.js';
@@ -16,7 +16,8 @@ interface WideList {
   fix: string;
 }
 
-// Same threshold as the Prisma and TypeORM checks in list-overfetch.ts.
+// A small page of wide rows is cheap enough that the projection advice is not worth the noise. Every
+// ORM check of list-query-overfetch uses this threshold.
 const SMALL_PAGE_ROWS = 100;
 
 // A limit that is set but not a literal above the threshold: a small page, or one whose size is
@@ -49,5 +50,5 @@ function wideColumn(name: string, type: string): SchemaColumn {
   return createColumn({ name, type });
 }
 
-export { isQuietLimit, optionValue, readsOneRow, wideColumn };
+export { SMALL_PAGE_ROWS, isQuietLimit, optionValue, readsOneRow, wideColumn };
 export type { WideList };

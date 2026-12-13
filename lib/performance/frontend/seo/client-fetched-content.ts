@@ -1,6 +1,6 @@
 // next-client-fetched-page-content: a public Next.js page renders state that it fills from a
 // `fetch` inside useEffect, so the server HTML that crawlers and link previews read lacks that content.
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import {
   constInitializer,
   isUnshadowedGlobal,
@@ -121,11 +121,11 @@ function emptyRequestBody(property: ObjectLiteralElementLike, checker: CheckerAd
 
 // A `fetch(new Request(url, { method: 'POST' }))` carries its method on the Request, so the fetch arguments and the
 // Request arguments are read alike. A Request built elsewhere stays unknown.
-function requestIsGet(args: readonly Expression[], checker: CheckerAdapter): boolean {
+function isGetRequest(args: readonly Expression[], checker: CheckerAdapter): boolean {
   const options = unwrapExpression(args[1]);
   if (!options) {
     const input = unwrapExpression(args[0]);
-    return input && ts.isNewExpression(input) && input.arguments ? requestIsGet([...input.arguments], checker) : true;
+    return input && ts.isNewExpression(input) && input.arguments ? isGetRequest([...input.arguments], checker) : true;
   }
   if (!ts.isObjectLiteralExpression(options)) return false;
   const methodUnknown = options.properties.some(
@@ -145,10 +145,6 @@ function requestIsGet(args: readonly Expression[], checker: CheckerAdapter): boo
   if (!method || !ts.isPropertyAssignment(method)) return true;
   const value = unwrapExpression(method.initializer);
   return ts.isStringLiteralLike(value) && value.text.toUpperCase() === 'GET';
-}
-
-function isGetRequest(fetchCall: CallExpression, checker: CheckerAdapter): boolean {
-  return requestIsGet(fetchCall.arguments, checker);
 }
 
 // The value a callback hands to the next step: the last returned expression, or an expression body.
@@ -222,9 +218,11 @@ function preservesResponse(
   return returned !== undefined && isResponseChain(returned, parameter, checker);
 }
 
-// A `.then` parameter is response-backed only while the preceding callbacks return response-backed values.
-function chainedResponseParameters(fetchCall: CallExpression, checker: CheckerAdapter): ParameterDeclaration[] {
+// A `.then` parameter is response-backed only while the preceding callbacks return response-backed values. A `.then`
+// whose callback is a reference rather than a function, such as `.then(setItems)`, hands that value on whole.
+function chainedResponseParameters(fetchCall: CallExpression, checker: CheckerAdapter) {
   const parameters: ParameterDeclaration[] = [];
+  let handoff: CallExpression | undefined;
   let current: Node = fetchCall;
   for (;;) {
     const access = current.parent;
@@ -234,13 +232,17 @@ function chainedResponseParameters(fetchCall: CallExpression, checker: CheckerAd
     current = call;
     if (access.name.text !== 'then') continue;
     const callback = unwrapExpression(call.arguments[0]);
-    if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) break;
+    if (!callback) break;
+    if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) {
+      handoff = call;
+      break;
+    }
     const parameter = callback.parameters[0];
     if (!parameter || !ts.isIdentifier(parameter.name)) break;
     parameters.push(parameter);
     if (!preservesResponse(callback, parameter, checker)) break;
   }
-  return parameters;
+  return { parameters, handoff };
 }
 
 function preservesChainedResponse(parent: Node, checker: CheckerAdapter): boolean {
@@ -362,13 +364,14 @@ interface RenderedWrite {
   value: Expression;
 }
 
-// The response must reach the stored value through an await or a promise-chain parameter.
+// The response must reach the stored value through an await, a promise-chain parameter or a `.then(setter)` handoff.
 function runsAfterResponse(
   { node: setterCall, value }: RenderedWrite,
-  parameters: readonly ParameterDeclaration[],
+  { parameters, handoff }: ReturnType<typeof chainedResponseParameters>,
   awaited: AwaitExpression | undefined,
   checker: CheckerAdapter,
 ): boolean {
+  if (setterCall === handoff) return true;
   const scope = enclosingFunction(setterCall);
   if (parameters.some((parameter) => parameter.parent === scope && readsResponseParameter(value, parameter, checker)))
     return true;
@@ -382,7 +385,7 @@ function runsAfterResponse(
 // A write that stores `value` into component state: a React setter call, a Svelte `let` assignment, a Vue ref's `.value`.
 type StateWrite = (node: Node) => { state: string; value: Expression } | undefined;
 
-// The fetch a mount callback reaches, and the rendered states its response fills.
+// The fetch a mount callback reaches whose response fills rendered state.
 type ClientFetch = NonNullable<ReturnType<typeof contentFetch>>;
 
 // Both framework reactivity checks use the receiver and added value of a single array push.
@@ -435,11 +438,13 @@ function isCallee(node: Identifier): boolean {
   return Boolean(current.parent && ts.isCallExpression(current.parent) && current.parent.expression === current);
 }
 
-// The GET fetch inside an effect or mount callback whose response is stored into rendered component state.
+// The first GET fetch inside an effect or mount callback whose response is stored into rendered component state. A
+// fetch that fills only state the component never renders, such as a config it logs, does not hide a later one.
 function contentFetch(
   effectBody: Block | Expression,
   stateWrite: StateWrite,
   isFetch: (callee: Expression) => boolean,
+  isRendered: (state: string) => boolean,
   checker: CheckerAdapter,
 ) {
   const fetchCalls: CallExpression[] = [];
@@ -458,7 +463,7 @@ function contentFetch(
       if (symbol) calledFunctions.add(symbol);
     }
     if (ts.isCallExpression(node) && isFetch(unwrapExpression(node.expression))) {
-      if (isGetRequest(node, checker)) fetchCalls.push(node);
+      if (isGetRequest(node.arguments, checker)) fetchCalls.push(node);
       return;
     }
     const write = stateWrite(node);
@@ -467,12 +472,12 @@ function contentFetch(
   });
   for (const fetchCall of fetchCalls) {
     if (insideUnreferencedFunction(fetchCall, effectBody.parent, calledFunctions, checker)) continue;
-    const parameters = chainedResponseParameters(fetchCall, checker);
+    const chain = chainedResponseParameters(fetchCall, checker);
     const awaited = awaitOf(fetchCall, checker);
     const filledStates = new Set(
-      writes.filter((write) => runsAfterResponse(write, parameters, awaited, checker)).map(({ state }) => state),
+      writes.filter((write) => runsAfterResponse(write, chain, awaited, checker)).map(({ state }) => state),
     );
-    if (filledStates.size) return { fetchCall, filledStates };
+    if ([...filledStates].some(isRendered)) return { fetchCall };
   }
 }
 
@@ -488,14 +493,20 @@ function checkClientFetchedContent(sourceFile: SourceFile, { checker, report }: 
     if (!ts.isCallExpression(node) || !node.arguments.length) return;
     const callee = unwrapExpression(node.expression);
     const state = ts.isIdentifier(callee) ? setters.get(callee.text) : undefined;
-    return state ? { state, value: node.arguments[0] } : undefined;
+    if (state) return { state, value: node.arguments[0] };
+    // `promise.then(setItems)` stores whatever the promise resolves to.
+    if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'then') return;
+    const callback = unwrapExpression(node.arguments[0]);
+    const handedState = ts.isIdentifier(callback) ? setters.get(callback.text) : undefined;
+    return handedState ? { state: handedState, value: callee.expression } : undefined;
   };
   const isFetch = (callee: Expression) => isUnshadowedGlobal(callee, 'fetch', checker);
+  const isRendered = (state: string) => renderedInJsx(component, state);
   walkAll(component.body, (node) => {
     if (!ts.isCallExpression(node)) return;
     const effect = effectCallback(node, checker);
-    const found = effect && contentFetch(effect.body, setterCall, isFetch, checker);
-    if (!found || ![...found.filledStates].some((state) => renderedInJsx(component, state))) return;
+    const found = effect && contentFetch(effect.body, setterCall, isFetch, isRendered, checker);
+    if (!found) return;
     report(
       found.fetchCall,
       RULE_ID,

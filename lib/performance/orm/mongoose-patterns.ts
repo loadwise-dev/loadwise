@@ -1,8 +1,9 @@
 // mongoose-aggregate-uncast-id: Mongoose does not auto-cast strings to ObjectId inside aggregate()
 // $match stages. mongoose-hydrate-for-to-object: Hydrating a Mongoose Document only to immediately
 // convert it via .toObject()/.toJSON().
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import type {
   CallExpression,
   Expression,
@@ -140,12 +141,6 @@ function queryChainEnd(call: CallExpression): CallExpression | undefined {
   }
 }
 
-function awaitedResult(node: Node): Node {
-  let current = node;
-  while (ts.isAwaitExpression(current.parent) || ts.isParenthesizedExpression(current.parent)) current = current.parent;
-  return current;
-}
-
 // `value.toObject()` / `value?.toJSON()` with no options: options such as `{ virtuals: true }` need
 // a Document.
 function isPlainConversion(value: Node): boolean {
@@ -226,8 +221,9 @@ function variableOnlyConvertedToPlain(declaration: Node, checker: CheckerAdapter
 function hydratesOnlyToConvert(call: CallExpression, checker: CheckerAdapter): boolean {
   const chainEnd = queryChainEnd(call);
   if (!chainEnd) return false;
-  const result = awaitedResult(chainEnd);
-  if (result === chainEnd) return false;
+  const awaited = awaitedResult(chainEnd);
+  if (!awaited) return false;
+  const result = outsideWrappers(awaited);
   if (convertsToPlain(result)) return true;
   const declaration = result.parent;
   return (

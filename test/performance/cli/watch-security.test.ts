@@ -67,12 +67,17 @@ function securityRun(directory: string, sourcesWatched: boolean): Finding[] {
   return report.findings;
 }
 
-function startWatch(directory: string, security: boolean) {
+function startWatch(directory: string, security: boolean, editor = true) {
   const child = spawn(process.execPath, [heapFlag, cliEntryPath, 'perf', '--watch', '--json', '-p', 'tsconfig.json'], {
     cwd: directory,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...editorEnv, LOADWISE_EDITOR_WATCH_EVENTS: '1', LOADWISE_EDITOR_WATCH_SECURITY: security ? '1' : '0' },
+    env: {
+      ...editorEnv,
+      LOADWISE_EDITOR_SCAN: editor ? '1' : '0',
+      LOADWISE_EDITOR_WATCH_EVENTS: '1',
+      LOADWISE_EDITOR_WATCH_SECURITY: security ? '1' : '0',
+    },
   });
   const reports: WatchReport[] = [];
   let pending = '';
@@ -148,4 +153,21 @@ test('the watcher leaves security out unless the editor asks for it', async (con
   } finally {
     await watch.stop();
   }
+});
+
+test('a terminal perf watch reports performance findings only, while the editor watch keeps every checker', async (context) => {
+  const directory = tempProject(context, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', types: [] }, files: ['a.ts'] }),
+    'a.ts': 'export function pick() {\n  try {\n    return 1;\n  } finally {\n    return 2;\n  }\n}\n',
+  });
+  const reportedRules = async (editor: boolean) => {
+    const watch = startWatch(directory, false, editor);
+    try {
+      return (await watch.report(1)).findings.map(({ ruleId }) => ruleId);
+    } finally {
+      await watch.stop();
+    }
+  };
+  assert.deepEqual(await reportedRules(false), []);
+  assert.ok((await reportedRules(true)).includes('return-in-finally'));
 });

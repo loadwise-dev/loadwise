@@ -12,6 +12,7 @@ import {
 } from '../reliability/standalone-sources.js';
 import { analyzeFile as analyzeAccessibilityFile } from '../accessibility/analyze.js';
 import { sourcePillarOf } from '../shared/rule-registry.js';
+import { CliUsageError } from '../shared/system/sentry.js';
 import { withoutEmitOptions } from './cli/emit-options.js';
 import { cacheFileText, cachePathTest, canonicalFileName, maximumCachedCharacters } from './probe-caches.js';
 import { batchRoots, packageDirectoryFinder, planConfigBatches } from './program-batches.js';
@@ -26,6 +27,7 @@ import {
   mergeFinding,
   scanEntries,
   resolveConfig,
+  sourceFileInputError,
 } from './analysis/source-inputs.js';
 import type { ScanEntry, WorkspaceSourceOwnership } from './analysis/source-inputs.js';
 import { fileKey } from '../shared/system/file-key.js';
@@ -42,7 +44,7 @@ import { packageNameOf } from '../shared/system/text-helpers.js';
 import { createSharedLibs } from './shared-libs.js';
 import type { SharedLibs } from './shared-libs.js';
 import type { CompilerHost, CompilerOptions, Diagnostic, ParsedCommandLine, Program, SourceFile } from 'typescript';
-import type { BatchedConfig, Finding, ProgramAdapter, ScanResult, SkippedFile } from '../shared/types.js';
+import type { BatchedConfig, Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import type { PerformancePolicy } from './types/performance-policy.js';
 import type { AnalyzerSkips, ProgramScanOptions } from './types/program-scan.js';
 import type { SourceAnalyzer } from './types/source-analyzer.js';
@@ -256,7 +258,7 @@ function uninstalledBaseConfigs(parsed: ParsedCommandLine): Diagnostic[] {
   return parsed.errors.filter((diagnostic) => missingPackageBase(diagnostic) !== undefined);
 }
 
-// Each analyzer is { pillar, analyzeFile(program, sourceFile, policy, forEachSourceCandidate) }.
+// Each analyzer is { pillar, analyzeFile(program, sourceFile, policy) }.
 // With more than one, every finding is stamped with its pillar (see sourcePillarOf) so the caller can
 // split the report. A lone analyzer leaves the split to each finding's rule id.
 const performanceAnalyzers: SourceAnalyzer[] = [{ pillar: 'performance', analyzeFile }];
@@ -271,7 +273,6 @@ interface AnalyzerRun {
   readonly source: SourceFile;
   readonly file: string;
   readonly policy?: PerformancePolicy;
-  readonly forEachSourceCandidate?: ProgramAdapter['forEachSourceCandidate'];
   readonly skippedFiles?: SkippedFile[];
   readonly analyzerSkips?: AnalyzerSkips;
   readonly analyzers: SourceAnalyzer[];
@@ -282,7 +283,6 @@ function runAnalyzers({
   source,
   file,
   policy,
-  forEachSourceCandidate,
   skippedFiles,
   analyzerSkips,
   analyzers,
@@ -292,7 +292,7 @@ function runAnalyzers({
     // One failing analyzer must not hide the findings of the other files or analyzers.
     let analyzerFindings: Finding[];
     try {
-      analyzerFindings = analyzer.analyzeFile(program, source, policy, forEachSourceCandidate);
+      analyzerFindings = analyzer.analyzeFile(program, source, policy);
     } catch (error) {
       if (!skippedFiles) throw error;
       const failure = error instanceof Error ? error.message : String(error);
@@ -321,10 +321,10 @@ function scanProgram({
   inputs = program.getRootFileNames(),
   scanned = new Set<string>(),
   policy,
-  forEachSourceCandidate,
   unresolvedPackages = new Set<string>(),
   analyzers = performanceAnalyzers,
   skippedFiles,
+  analyzerFailures,
   analyzerSkips,
 }: ProgramScanOptions): ScanResult {
   const optionErrors = program.getOptionsDiagnostics();
@@ -340,7 +340,15 @@ function scanProgram({
     if (!source) throw new Error('Unable to load source: ' + filename);
     if (localFiles.has(source)) continue;
     const analyze = (file: string) =>
-      runAnalyzers({ program, source, file, policy, skippedFiles, analyzerSkips, analyzers, forEachSourceCandidate });
+      runAnalyzers({
+        program,
+        source,
+        file,
+        policy,
+        skippedFiles: skippedFiles ?? analyzerFailures,
+        analyzerSkips,
+        analyzers,
+      });
     if (addComponentScriptFindings(findings, { program, source, skippedFiles, unresolvedPackages }, analyze)) continue;
     const syntaxErrors = remainingSyntaxFailures(
       source.fileName,
@@ -598,7 +606,7 @@ function scanSources({
   if (files.length) {
     const paths = files.map((filename: string) => {
       if (!ts.sys.fileExists(filename) || !isSourceInput(filename)) {
-        throw new Error('Expected an existing JS or TS source file: ' + filename);
+        throw sourceFileInputError(filename);
       }
       return path.resolve(filename);
     });
@@ -633,7 +641,7 @@ function scanSources({
   noteFlowSkips(skippedFiles);
   const checkedFiles = scanned.size + componentScripts.size + standaloneCoverage.checked;
   if (!checkedFiles && !onlyFiles && !skippedFiles.length && !allowNoSourceFiles)
-    throw new Error('No JavaScript or TypeScript source files to check.');
+    throw new CliUsageError('No JavaScript or TypeScript source files to check.');
   if (analyzerSkips && skippedFiles.length > firstStandaloneReliabilitySkip)
     (analyzerSkips.reliability ??= []).push(...skippedFiles.splice(firstStandaloneReliabilitySkip));
   return {
@@ -651,6 +659,7 @@ export {
   diagnosticText,
   preReadSources,
   resolveConfig,
+  sourceFileInputError,
   performanceAnalyzers,
   reliabilityAnalyzer,
   reliabilityAnalyzers,

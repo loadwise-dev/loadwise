@@ -1,6 +1,6 @@
 // Raw-SQL call shapes shared by sql-select-star-in-query and webhook-missing-idempotency-check:
 // which packages expose query methods, and the SQL text of a call argument when it is static.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { Node } from 'typescript';
 
 const SQL_QUERY_PACKAGES = [

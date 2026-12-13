@@ -3,6 +3,8 @@ import * as checks from './checks.js';
 import * as planEstimates from './plan-estimates.js';
 import * as snapshot from './snapshot.js';
 import { dmlStart, formatMs, roundTripInUnit } from './cli-format.js';
+import { DbUsageError } from './drivers.js';
+import { describeError } from './redact.js';
 import type { RelationalGateway } from '../types/db-connection.js';
 import type { MysqlRedundantIndexRow, MysqlUnusedIndexRow, DbFinding, SchemaModel } from '../types/db-model.js';
 import type { PlanDocument } from '../types/db-plan.js';
@@ -23,19 +25,58 @@ interface MysqlScanRequest {
   model: SchemaModel;
 }
 
+interface OptionalRead {
+  id: string;
+  // Receives the redacted error and returns the note to print.
+  note: (reason: string) => string;
+  params?: readonly unknown[];
+}
+
+// MySQL 8.0.13 added information_schema.STATISTICS.EXPRESSION, which the mandatory index read selects.
+const minimumMysqlVersion = [8, 0, 13];
+
+function addNote(notes: string[], note: string) {
+  if (!notes.includes(note)) notes.push(note);
+}
+
 async function readOptional<Row>(
   gateway: RelationalGateway,
-  id: string,
-  notes: string[],
-  note: string,
-  params?: readonly unknown[],
+  context: InspectContext,
+  { id, note, params }: OptionalRead,
 ): Promise<Row[]> {
   try {
     return await gateway.catalog<Row>(id, params);
-  } catch {
-    notes.push(note);
+  } catch (error) {
+    addNote(context.notes, note(describeError(error, context.redact)));
     return [];
   }
+}
+
+function performanceSchemaNote(reason: string) {
+  return `performance_schema or the sys schema could not be read (${reason}), so index usage is not reported.`;
+}
+
+function topStatementsNote(reason: string) {
+  return `performance_schema statement digests could not be read (${reason}), so slow statements are not listed.`;
+}
+
+function isOlderThanMinimum(version: readonly number[]) {
+  for (const [position, minimum] of minimumMysqlVersion.entries()) {
+    if (version[position] !== minimum) return version[position] < minimum;
+  }
+  return false;
+}
+
+// MariaDB reports its own numbering (10.11.6-MariaDB) and has no STATISTICS.EXPRESSION column.
+function isUnsupportedServer(version: string) {
+  if (/mariadb/i.test(version)) return true;
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  return parts !== null && isOlderThanMinimum(parts.slice(1).map(Number));
+}
+
+function unsupportedServerReason(version: string) {
+  if (!isUnsupportedServer(version)) return;
+  return `perf db needs MySQL ${minimumMysqlVersion.join('.')} or newer; this server reports version ${version}.`;
 }
 
 function mysqlScanFinding({
@@ -62,17 +103,8 @@ function mysqlScanFinding({
   };
 }
 
-async function mysqlPlanFindings(
-  gateway: RelationalGateway,
-  { sql, subject, location, model }: MysqlScanRequest,
-): Promise<DbFinding[]> {
-  let plan: PlanDocument;
-  try {
-    plan = await gateway.explain(sql);
-  } catch {
-    return [];
-  }
-  const { scans, operators, queryCost } = planEstimates.mysqlFullScans(plan, model);
+function mysqlPlanFindings(plan: PlanDocument, { sql, subject, location, model }: MysqlScanRequest): DbFinding[] {
+  const { scans, operators, queryCost } = planEstimates.mysqlFullScans(plan, model, sql);
   return [
     ...scans.map((scan) => mysqlScanFinding({ subject, location, scan, queryCost })),
     ...operators.map(({ kind, estimatedRows, cost }) => {
@@ -94,8 +126,12 @@ export async function inspectMysql(
   if (options.analyze) notes.push('--analyze is ignored on MySQL: EXPLAIN ANALYZE executes the statement.');
   await gateway.open();
   const [info] = await gateway.catalog<ServerInfoRow>('serverInfo');
-  const performanceNote = 'performance_schema or the sys schema is not readable, so index usage is not reported.';
-  const [uptime] = await readOptional<{ uptime_seconds: number | string }>(gateway, 'uptime', notes, performanceNote);
+  const unsupported = unsupportedServerReason(String(info?.version ?? ''));
+  if (unsupported) throw new DbUsageError(unsupported);
+  const [uptime] = await readOptional<{ uptime_seconds: number | string }>(gateway, context, {
+    id: 'uptime',
+    note: performanceSchemaNote,
+  });
   const uptimeDays = uptime ? Number(uptime.uptime_seconds) / 86_400 : undefined;
   const model = checks.buildMysqlModel({
     tables: await gateway.catalog('tables'),
@@ -105,11 +141,22 @@ export async function inspectMysql(
   });
   const findings = checks.mysqlCatalogFindings(model, {
     uptimeDays,
-    unusedIndexes: await readOptional<MysqlUnusedIndexRow>(gateway, 'unusedIndexes', notes, performanceNote),
+    unusedIndexes: await readOptional<MysqlUnusedIndexRow>(gateway, context, {
+      id: 'unusedIndexes',
+      note: performanceSchemaNote,
+    }),
     // loadwise-reviewed serial-awaits-in-literal -- These gateway reads share one connection and its transaction guard, so they must run one after another.
-    redundantIndexes: await readOptional<MysqlRedundantIndexRow>(gateway, 'redundantIndexes', notes, performanceNote),
+    redundantIndexes: await readOptional<MysqlRedundantIndexRow>(gateway, context, {
+      id: 'redundantIndexes',
+      note: performanceSchemaNote,
+    }),
   });
-  const top = await readOptional<MysqlTopStatementRow>(gateway, 'topStatements', notes, performanceNote, [options.top]);
+  const top = await readOptional<MysqlTopStatementRow>(gateway, context, {
+    id: 'topStatements',
+    note: topStatementsNote,
+    params: [options.top],
+  });
+  let unexplained = 0;
   for (const row of top) {
     // Only the normalized digest is printed; the sample text may hold literals and is used for
     // EXPLAIN only.
@@ -119,11 +166,29 @@ export async function inspectMysql(
     const subject =
       `\`${planEstimates.describeQuery(digestText)}\` (${checks.formatCount(Number(row.calls))} calls, mean ` +
       `${formatMs(row.mean_ms)} ms measured by performance_schema)`;
-    findings.push(...(await mysqlPlanFindings(gateway, { sql: sampleText, subject, model })));
+    let plan: PlanDocument;
+    try {
+      plan = await gateway.explain(sampleText);
+    } catch {
+      // Sampled statements are expected to be refused or fail sometimes; only the count is printed,
+      // because the sample text may hold literals.
+      unexplained += 1;
+      continue;
+    }
+    findings.push(...mysqlPlanFindings(plan, { sql: sampleText, subject, model }));
   }
+  if (unexplained)
+    notes.push(`${unexplained} statement(s) from performance_schema could not be explained and were skipped.`);
   for (const query of context.queries) {
     const location: SourceLocation = { file: query.file, line: query.line, column: query.column };
-    findings.push(...(await mysqlPlanFindings(gateway, { sql: query.sql, subject: 'This query', location, model })));
+    let plan: PlanDocument;
+    try {
+      plan = await gateway.explain(query.sql);
+    } catch (error) {
+      notes.push(`${query.file}:${query.line} could not be explained (${describeError(error, context.redact)}).`);
+      continue;
+    }
+    findings.push(...mysqlPlanFindings(plan, { sql: query.sql, subject: 'This query', location, model }));
   }
   return {
     serverVersion: info.version,

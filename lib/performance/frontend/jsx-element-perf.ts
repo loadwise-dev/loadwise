@@ -1,7 +1,7 @@
 // Frontend rules that read one JSX element and its attributes:
 // - frontend-render-blocking-script
 // - react-unthrottled-input-fetch
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { initializerOf } from '../schema/ts-helpers.js';
 import { REACT_MODULES, importedName, walkSkippingFunctions } from './frontend-helpers.js';

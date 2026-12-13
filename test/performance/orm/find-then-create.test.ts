@@ -150,6 +150,46 @@ test('Prisma: a serializable transaction, a lock or a handled P2002 silences the
   for (const body of quiet) assert.deepEqual(withSchema(body), [], body);
 });
 
+test('Prisma: a comment that mentions a protection does not silence the rule', () => {
+  const commented = [
+    `export async function run(name: string) {
+  // The unique constraint on name is not declared yet; P2002 and FOR UPDATE would help.
+  const found = await prisma.user.findFirst({ where: { name } });
+  if (found) return found;
+  /* serializable */
+  return prisma.user.create({ data: { name } });
+}`,
+    `/** Not under a serializable transaction. */
+export async function run(name: string) {
+  const found = await prisma.user.findFirst({ where: { name } });
+  if (found) return found;
+  return prisma.user.create({ data: { name } }); // pg_advisory_lock missing
+}`,
+  ];
+  for (const body of commented) assert.equal(withSchema(body).length, 1, body);
+});
+
+test('Prisma: a Redis .watch( guard silences the rule while a commented one does not', () => {
+  const body = (guard: string) => `export async function run(name: string, redis: { watch(key: string): void }) {
+  ${guard}
+  const found = await prisma.user.findFirst({ where: { name } });
+  if (found) return found;
+  return prisma.user.create({ data: { name } });
+}`;
+  assert.deepEqual(withSchema(body('redis.watch(name);')), []);
+  assert.equal(withSchema(body('// redis.watch(name);')).length, 1);
+});
+
+test('Prisma: a protection stated in a string literal still silences the rule', () => {
+  const body = `export async function run(name: string) {
+  const found = await prisma.user.findFirst({ where: { name } });
+  if (found) return found;
+  await prisma.$queryRaw\`SELECT 1 FROM "User" WHERE name = \${name} FOR UPDATE\`;
+  return prisma.user.create({ data: { name } });
+}`;
+  assert.deepEqual(withSchema(body), [], body);
+});
+
 const typeormStub = `export class Repository<T> {
   findOne(options: object): Promise<T | null>;
   findOneBy(filter: object): Promise<T | null>;

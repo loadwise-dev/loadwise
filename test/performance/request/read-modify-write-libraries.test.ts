@@ -365,6 +365,22 @@ export async function addVisit(page: string) {
   assert.deepEqual(raceLines(source, redisFiles), [8, 12, 16]);
 });
 
+test('Redis: a value parsed at the read or inside the write is reported', () => {
+  const source = `import Redis from 'ioredis';
+const redis = new Redis();
+export async function parsedAtRead(key: string, points: number) {
+  const current = Number(await redis.get(key));
+  await redis.set(key, current + points);
+}
+export async function inlineRead(key: string, points: number) {
+  await redis.set(key, Number(await redis.get(key)) + points);
+}
+export async function otherKey(key: string, other: string, points: number) {
+  await redis.set(other, Number(await redis.get(key)) + points);
+}`;
+  assert.deepEqual(raceLines(source, redisFiles), [5, 8]);
+});
+
 test('Redis: another key or client, or a shadowed or call-built key stays quiet', () => {
   const source = `import Redis from 'ioredis';
 const redis = new Redis();

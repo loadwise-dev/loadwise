@@ -319,6 +319,16 @@ describe('constraints', () => {
     assert.deepEqual(ruleIds(checkSql(fixed)), []);
   });
 
+  test('an ADD COLUMN with an inline constraint gets no NOT VALID splice, which PostgreSQL would reject', () => {
+    for (const sql of [
+      withLockTimeout('ALTER TABLE orders ADD COLUMN customer_id bigint DEFAULT 1 REFERENCES customers(id);\n'),
+      withLockTimeout('ALTER TABLE orders ADD COLUMN qty int DEFAULT 1 CHECK (qty > 0);\n'),
+    ]) {
+      const finding = only(checkSql(sql), 'migration-constraint-not-valid');
+      assert.equal(build(finding, sql), undefined, sql);
+    }
+  });
+
   test('moves VALIDATE CONSTRAINT out of the transaction that added it', () => {
     const sql = withLockTimeout(
       'BEGIN;\nALTER TABLE orders ADD CONSTRAINT orders_store_fk FOREIGN KEY (store_id) REFERENCES stores (id) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT orders_store_fk;\nCOMMIT;\n',

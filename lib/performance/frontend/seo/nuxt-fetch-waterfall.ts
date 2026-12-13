@@ -1,7 +1,7 @@
 // nuxt-fetch-waterfall: a Nuxt component's `<script setup>` awaits one `useFetch`/`useAsyncData` and only then starts
 // another whose arguments do not depend on the first, so server rendering pays both round trips in a row.
 import path from 'node:path';
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import {
   constInitializer,
@@ -73,7 +73,7 @@ function asyncDataReads(call: CallExpression, checker: CheckerAdapter): boolean 
   const callee = unwrapExpression(result.expression);
   return (
     (isUnshadowedGlobal(callee, 'fetch', checker) || isNuxtGlobal(callee, checker, '$fetch')) &&
-    isGetRequest(result, checker)
+    isGetRequest(result.arguments, checker)
   );
 }
 
@@ -81,7 +81,8 @@ function dataCall(expression: Expression | undefined, checker: CheckerAdapter): 
   if (!expression || !ts.isCallExpression(expression)) return;
   const composable = DATA_COMPOSABLES.find((name) => isNuxtGlobal(expression.expression, checker, name));
   if (!composable) return;
-  const isRead = composable === 'useFetch' ? isGetRequest(expression, checker) : asyncDataReads(expression, checker);
+  const isRead =
+    composable === 'useFetch' ? isGetRequest(expression.arguments, checker) : asyncDataReads(expression, checker);
   if (!isRead) return;
   // After the URL or key, only a handler function or an options literal: options built elsewhere (a variable, a
   // factory call) may set `lazy` or `server`.

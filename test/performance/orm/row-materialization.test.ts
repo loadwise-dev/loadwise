@@ -5,6 +5,7 @@ import { analyzeFile } from '../../../lib/performance/analyze.js';
 import { lint, withProgram } from '../helpers.js';
 import { assertRowFindings } from './row-materialization-fixtures.js';
 import { assertLinearTime } from '../../shared/linear-time.js';
+import { drizzle, sequelize } from '../fixtures/schema/orm-stubs.js';
 
 test('TypeORM list reads used for one row, one field or the top rows, and counts used as existence', () => {
   const findings = assertRowFindings(`import { Repository, PrimaryGeneratedColumn, Column } from 'typeorm';
@@ -1254,3 +1255,40 @@ export async function moduleReads() {
     assert.deepEqual(topKLines(module), [6]);
   },
 );
+
+test('first-row reads by a unique key a Drizzle table or a Sequelize model declares are quiet', () => {
+  const firstRowLines = (source: string, files: Readonly<Record<string, string>>) =>
+    lint(source, files)
+      .filter((finding) => finding.ruleId === 'orm-first-materialization')
+      .map((finding) => finding.line);
+  const drizzleFiles = {
+    ...drizzle,
+    'node_modules/drizzle-orm/pg-core/db.d.ts': `import { Query } from './query-builders/select';
+    export class Database { select(fields?: object): { from(table: unknown): Query }; }`,
+    'node_modules/drizzle-orm/pg-core/query-builders/select.d.ts': `export class Query extends Promise<any[]> {
+      where(predicate: unknown): Query;
+      innerJoin(table: unknown, on: unknown): Query;
+    }`,
+  };
+  const drizzleSource = `import { pgTable, uuid, text } from 'drizzle-orm/pg-core';
+import type { Database } from 'drizzle-orm/pg-core/db';
+import { eq } from 'drizzle-orm';
+const posts = pgTable('posts', { id: uuid().primaryKey(), title: text('title'), slug: text('slug').unique() });
+declare const db: Database;
+export async function reads(value: string) {
+  const [byTitle] = await db.select().from(posts).where(eq(posts.title, value));
+  const [bySlug] = await db.select().from(posts).where(eq(posts.slug, value));
+  return [byTitle, bySlug];
+}`;
+  assert.deepEqual(firstRowLines(drizzleSource, drizzleFiles), [7]);
+  const sequelizeSource = `import { Model, DataTypes, Sequelize } from 'sequelize';
+declare const sequelize: Sequelize;
+class Account extends Model {}
+Account.init({ handle: { type: DataTypes.STRING, unique: true }, name: DataTypes.STRING }, { sequelize });
+export async function reads(value: string) {
+  const [byName] = await Account.findAll({ where: { name: value } });
+  const [byHandle] = await Account.findAll({ where: { handle: value } });
+  return [byName, byHandle];
+}`;
+  assert.deepEqual(firstRowLines(sequelizeSource, sequelize), [6]);
+});

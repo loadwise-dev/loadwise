@@ -19,6 +19,12 @@ test('array and object literals with two awaits are reported once', () => {
   assert.equal(findings('return { x: await a(), y: await b() };').length, 1);
 });
 
+test('a literal whose second await is not a call is reported at the next awaited call', () => {
+  const reported = findings('const pending = b(); return [await a(), await pending, await b()];');
+  assert.equal(reported.length, 1);
+  assert.equal(findings('const pending = b(); return [await pending, await a(), await b()];').length, 1);
+});
+
 test('single await, no awaits, and writes inside the literal are quiet', () => {
   assert.deepEqual(findings('return [await a(), b()];'), []);
   assert.deepEqual(findings('return [await a(), 1];'), []);
@@ -124,6 +130,19 @@ test('hoisting is withheld for conditional awaits and for effects before the lit
   assert.equal(fixFor(context, '  return { x: await a(), z: await b(), y: flag ? await b() : 0 };').fix, undefined);
   assert.equal(fixFor(context, '  return [plain(), { x: await a(), y: await b() }];').fix, undefined);
   assert.equal(fixFor(context, '  return flag && { x: await a(), y: await b() };').fix, undefined);
+});
+
+test('hoisting is withheld where an optional chain could skip the awaits', (context) => {
+  const audit = '  const audit: { log?: { write(value: object): void } } = {};\n';
+  assert.equal(fixFor(context, `${audit}  audit.log?.write({ x: await a(), y: await b() });`).fix, undefined);
+  const table =
+    '  const table: Record<string, number> | undefined = flag ? {} : undefined;\n  const keyOf = (value: object) => String(value);\n';
+  assert.equal(fixFor(context, `${table}  return table?.[keyOf({ x: await a(), y: await b() })];`).fix, undefined);
+});
+
+test('a clock read before the awaits is named in the reorder note', (context) => {
+  const finding = fixFor(context, '  return { startedAt: Date.now(), x: await a(), y: await b() };');
+  assert.match(noteOf(finding), /\(startedAt\) now run after all the awaited calls/);
 });
 
 test('a concise arrow body becomes a block that hoists the awaits', (context) => {

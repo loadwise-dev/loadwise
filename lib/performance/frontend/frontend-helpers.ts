@@ -1,6 +1,6 @@
 // Constants and helpers shared by the frontend performance rule modules: where a name comes from
 // (its import, or the lib.dom declaration behind it) and the AST walks the rules use.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../../security/bindings.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
@@ -71,6 +71,12 @@ function isGlobalEventTarget(expression: Expression, checker: CheckerAdapter) {
   return ts.isIdentifier(current) && declaredInDomLibrary(checker.getSymbolAtLocation(current));
 }
 
+function isArrayValue(expression: Node, checker: CheckerAdapter): boolean {
+  const type = checker.getNonNullableType(checker.getTypeAtLocation(expression));
+  const name = type.getSymbol()?.name;
+  return name === 'Array' || name === 'ReadonlyArray';
+}
+
 function walkSkippingFunctions(root: Node, visit: (node: Node) => void): void {
   (function walk(node: Node): void {
     if (node !== root && ts.isFunctionLike(node)) return;
@@ -124,6 +130,7 @@ export {
   domSymbolOf,
   effectCallback,
   importedName,
+  isArrayValue,
   isBrowserGlobal,
   isGlobalEventTarget,
   isVueImport,

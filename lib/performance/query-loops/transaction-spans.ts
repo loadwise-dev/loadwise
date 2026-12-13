@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declarationOf, isInPackages } from './package-declarations.js';
 import { libraryTransactionEnd, libraryTransactionStart, methodName } from './library-transactions.js';
 import { maskSql } from './transaction-flow.js';

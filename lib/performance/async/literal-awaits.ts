@@ -1,5 +1,5 @@
 import { calleeName, skipParentheses } from '../analysis/call-syntax.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type {
   ArrayLiteralExpression,
   AwaitExpression,
@@ -199,11 +199,17 @@ function isInProcessWork(awaited: AwaitExpression): boolean {
   return Boolean(root && inProcessModules.test(importedModule(call.getSourceFile(), root.text) ?? ''));
 }
 
+// The literal is reported once, at the first awaited call after its first await, because only
+// awaited calls reach `check`: `[await a(), await pending, await c()]` anchors on `c()`.
+function reportAnchor(awaits: readonly AwaitExpression[]): AwaitExpression | undefined {
+  return awaits.slice(1).find((awaited) => ts.isCallExpression(skipParentheses(awaited.expression)));
+}
+
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const found = literalAwaiting(call);
   if (!found || isCombinatorArgument(found.literal)) return;
   const awaits = directAwaits(found.literal);
-  if (awaits.length < 2 || awaits[1] !== found.awaited || writesSomething(found.literal)) return;
+  if (awaits.length < 2 || reportAnchor(awaits) !== found.awaited || writesSomething(found.literal)) return;
   if (sharesTransactionClient(found.literal, awaits)) return;
   if (awaits.filter((awaited) => !isInProcessWork(awaited)).length < 2) return;
   if (isSerialTwinOfCombinator(found.literal, awaits)) return;

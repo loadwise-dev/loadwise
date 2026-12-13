@@ -1,11 +1,13 @@
 import { parseMinImpact } from '../shared/reporting/impact-levels.js';
+import { CliUsageError } from '../shared/system/sentry.js';
 import { loadSettings } from '../shared/config.js';
 import { extractBaselineFlags } from '../shared/reporting/baseline.js';
 import type { PolyglotScan } from './polyglot.js';
 import { formatImpact } from './cli/impact.js';
 import { notifyEditor } from './cli/editor-signal.js';
 import { runAgentCommand } from '../shared/agent/agent-init.js';
-import { parseCommand, readJsonFile, showHelp } from './cli/cli-arguments.js';
+import { parseCommand, showHelp } from './cli/cli-arguments.js';
+import { readEvidenceJson } from './evidence/read-evidence-file.js';
 import { printResult } from './cli/cli-output.js';
 import { checkCode } from './cli/cli-scan.js';
 import { terminalSafe } from '../shared/system/terminal-safe.js';
@@ -14,8 +16,8 @@ async function checkPlan(args: readonly string[]): Promise<number> {
   const { values, positionals } = parseCommand(args, { json: { type: 'boolean' } });
   if (values.help)
     return showHelp('Usage: loadwise perf plan <explain.json> [--json]\nInspect an executed query plan.');
-  if (positionals.length !== 1) throw new Error('Pass exactly one executed query plan to plan.');
-  const result = (await import('./evidence/plans.js')).inspectPlan(readJsonFile(positionals[0], 'Plan'));
+  if (positionals.length !== 1) throw new CliUsageError('Pass exactly one executed query plan to plan.');
+  const result = (await import('./evidence/plans.js')).inspectPlan(readEvidenceJson(positionals[0], 'Plan'));
   if (values.json) console.log(JSON.stringify(result, null, 2));
   else {
     for (const { path, ruleId, message, ...metrics } of result.findings) {
@@ -36,12 +38,12 @@ async function checkTraces(args: readonly string[]): Promise<number> {
       'Usage: loadwise perf traces <trace.json> [--threshold <count>] [--json]\n' +
         'Find repeated sibling database calls in an OTLP, Jaeger, or Zipkin JSON trace. The default threshold is 5.',
     );
-  if (positionals.length !== 1) throw new Error('Pass exactly one JSON trace export to traces.');
+  if (positionals.length !== 1) throw new CliUsageError('Pass exactly one JSON trace export to traces.');
   const threshold = Number(values.threshold);
   if (!/^\d+$/.test(values.threshold) || !Number.isSafeInteger(threshold) || threshold < 2) {
-    throw new Error('--threshold must be an integer of at least 2.');
+    throw new CliUsageError('--threshold must be an integer of at least 2.');
   }
-  const document = readJsonFile(positionals[0], 'Trace');
+  const document = readEvidenceJson(positionals[0], 'Trace');
   const result = (await import('./evidence/traces.js')).inspectTraces(document, { threshold });
   const { findings, scannedSpans, eligibleDbSpans } = result;
   if (values.json) console.log(JSON.stringify(result, null, 2));
@@ -79,7 +81,7 @@ async function runPolyglot(
     );
   }
   parseMinImpact(values['min-impact']);
-  if (!positionals.length) throw new Error('Pass at least one file or directory to polyglot.');
+  if (!positionals.length) throw new CliUsageError('Pass at least one file or directory to polyglot.');
   const settings = loadSettings({ directory: process.cwd(), explicit: values['loadwise-config'] });
   const advisoryEnabled = (ruleId: string) => Boolean(values['include-contextual']) && settings.mayEnableRule(ruleId);
   const result = await (
@@ -101,7 +103,9 @@ async function main(args: readonly string[]): Promise<number> {
   // Resolve subcommand dependencies only after selecting the command.
   switch (args[0]) {
     case 'editor':
-      throw new Error('`loadwise perf editor` was removed. Use the language server, `loadwise lsp`, in your editor.');
+      throw new CliUsageError(
+        '`loadwise perf editor` was removed. Use the language server, `loadwise lsp`, in your editor.',
+      );
     case 'agent':
       return runAgentCommand(args.slice(1));
     case 'migrations':

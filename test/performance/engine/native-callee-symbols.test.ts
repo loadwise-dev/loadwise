@@ -2,7 +2,7 @@
 // callees and method receivers in one batched request instead of one round trip each.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as compiler from '../../../lib/performance/engine/compiler.js';
+import * as compiler from '../../../lib/shared/analysis/compiler.js';
 import { requireNative } from '../../../lib/performance/engine/native-runtime.js';
 import type { Identifier, Node } from 'typescript';
 
@@ -64,7 +64,43 @@ test('native symbol lookups resolve the call targets of a file in one request', 
 
       const [local] = named('local');
       assert.equal(checker.getSymbolAtLocation(local)?.name, 'local');
-      assert.deepEqual(symbolRequests(), ['getSymbolsAtLocations', 'getSymbolAtLocation']);
+      assert.deepEqual(symbolRequests(), ['getSymbolsAtLocations', 'getSymbolsAtLocations']);
+    });
+  } finally {
+    Client.prototype.apiRequest = sendRequest;
+  }
+});
+
+test('native symbol lookups resolve every use of one name in one request', { skip }, () => {
+  assert.ok(nativeFixture);
+  const { Client } = requireNative<{ Client: SyncClient }>('./dist/api/sync/client.js');
+  const sendRequest = Client.prototype.apiRequest;
+  const requests: string[] = [];
+  Client.prototype.apiRequest = function countedRequest(method: string, params: unknown) {
+    requests.push(method);
+    return Reflect.apply(sendRequest, this, [method, params]);
+  };
+  const symbolRequests = () => requests.filter((method) => /^getSymbols?AtLocations?$/.test(method));
+  const source = [
+    'export function total(items: number[]) {',
+    '  let sum = 0;',
+    ...Array.from({ length: 10 }, () => '  sum += items.length;'),
+    '  return sum;',
+    '}',
+  ].join('\n');
+  try {
+    nativeFixture.withNativeFixture('main.ts', { 'main.ts': source }, (program, sourceFile) => {
+      const checker = program.getTypeChecker();
+      const uses = identifiersOf(sourceFile).filter((identifier) => identifier.text === 'sum');
+      assert.equal(uses.length, 12);
+      const [declared] = uses.map((use) => checker.getSymbolAtLocation(use));
+      assert.equal(declared?.name, 'sum');
+      for (const use of uses) assert.equal(checker.getSymbolAtLocation(use), declared);
+      assert.deepEqual(
+        checker.getSymbolsAtLocations?.(uses),
+        uses.map(() => declared),
+      );
+      assert.deepEqual(symbolRequests(), ['getSymbolsAtLocations']);
     });
   } finally {
     Client.prototype.apiRequest = sendRequest;

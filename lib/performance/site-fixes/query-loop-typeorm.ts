@@ -26,6 +26,8 @@ import {
   duplicateKeyNote,
   joinNotes,
   invariantOptions,
+  isPrimaryKeyField,
+  rowEntries,
   whereWith,
 } from './query-loop-lookups.js';
 import type { MethodCall } from '../types/method-call.js';
@@ -302,7 +304,7 @@ function promiseAllLookup(call: MethodCall, sourceFile: SourceFile): FixResult |
     edits: [
       insertLinesBefore(read.statement, [
         `const ${rows} = await ${fetchLine};`,
-        `const ${byKey} = new Map(${rows}.map((${names.rowName}) => ${entry}));`,
+        `const ${byKey} = new Map(${rowEntries(rows, names.rowName, entry, isPrimaryKeyField(key.field))});`,
       ]),
       replaceNode(read.awaited, lookup),
       ...operator.edits,

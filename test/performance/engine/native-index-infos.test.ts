@@ -9,7 +9,7 @@ import type { SourceFile, Statement, VariableStatement } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../../lib/shared/types.js';
 import type { SourceAnalyzer } from '../../../lib/performance/types/source-analyzer.js';
 import { analyzeNative } from '../../../lib/performance/engine/native.js';
-import * as compiler from '../../../lib/performance/engine/compiler.js';
+import * as compiler from '../../../lib/shared/analysis/compiler.js';
 
 // The native syntax tree has no `ts.isVariableStatement`, so the statement is told apart by its
 // shape.

@@ -164,3 +164,13 @@ ${fields.join('\n')}
   }
   assert.fail(`fastest of ${parseAttempts} parses took ${fastest.toFixed(1)} ms`);
 });
+
+test('reads the nativeDistinct preview feature and ignores a commented-out list', () => {
+  const enabled = parse(
+    'generator client {\n  previewFeatures = [\n    "strictUndefinedChecks",\n    "nativeDistinct"\n  ]\n}\n',
+  );
+  assert.equal(enabled.nativeDistinct, true);
+  assert.equal(enabled.strictUndefinedChecks, true);
+  const commented = parse('generator client {\n  // previewFeatures = ["nativeDistinct"]\n}\n');
+  assert.equal(commented.nativeDistinct, undefined);
+});

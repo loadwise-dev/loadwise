@@ -1,7 +1,7 @@
 // orm-deep-offset: a list query whose offset comes from request input with no upper bound, or a
 // huge literal offset. The database reads and discards every skipped row, so the last pages of a
 // big table cost the most.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { prismaModelName } from './prisma.js';
 import { initializerOf, declaredInPackage } from '../schema/ts-helpers.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
@@ -10,8 +10,10 @@ import { enclosingRequestHandler, isRequestHandler } from '../request/request-ha
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import { libraryOffset, objectionPageSize } from './offset-pagination-libraries.js';
+import { cacheWithin } from './scoped-caches.js';
+import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration, PropertyAccessExpression } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import type { InputSource } from '../types/request-input.js';
 
@@ -20,6 +22,7 @@ const RULE_ID = 'orm-deep-offset';
 const MAX_LITERAL_OFFSET = 10000;
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
+const offsetsByChecker = new WeakMap<CheckerAdapter, WeakMap<FunctionWithBody, readonly Expression[]>>();
 const OPTIONAL_INTEGER_CAST = String.raw`(?:\s*::\s*(?:int(?:eger|[248])?|bigint|smallint)\b)?`;
 // Require a clause boundary so arithmetic on a binding cannot be mistaken for its raw value.
 const SQL_OFFSET_PARAMETER = new RegExp(
@@ -55,7 +58,7 @@ const OPTION_SITES: OptionSite[] = [
   {
     methods: new Set(['findAll', 'findAndCountAll']),
     option: 'offset',
-    isOrm: (access, context) => declaredInPackage(access, context.checker, ['sequelize', 'sequelize-typescript']),
+    isOrm: (access, context) => declaredInPackage(access, context.checker, SEQUELIZE_PACKAGES),
   },
 ];
 const CHAIN_SITES: ChainSite[] = [
@@ -181,7 +184,11 @@ function isProjectFunction(declaration: FunctionWithBody): boolean {
   return !file.isDeclarationFile && !/[\\/]node_modules[\\/]/.test(file.fileName) && !isRequestHandler(declaration);
 }
 
-function offsetsIn(method: FunctionWithBody, context: PerformanceRuleContext): Expression[] {
+// Memoized per method, which every handler calling it would otherwise walk again.
+function offsetsIn(method: FunctionWithBody, context: PerformanceRuleContext): readonly Expression[] {
+  const cache = cacheWithin(offsetsByChecker, context.checker);
+  const known = cache.get(method);
+  if (known) return known;
   const found: Expression[] = [];
   (function visit(node: Node): void {
     if (ts.isCallExpression(node)) {
@@ -190,6 +197,7 @@ function offsetsIn(method: FunctionWithBody, context: PerformanceRuleContext): E
     }
     if (!ts.isFunctionLike(node) || node === method) ts.forEachChild(node, visit);
   })(method);
+  cache.set(method, found);
   return found;
 }
 

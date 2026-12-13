@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { collectPaths, discoverMigrations } from './discover.js';
-import { definesUpFunction, extractCodeFile } from './extract-code.js';
+import { MAX_HELPER_WORK, definesUpFunction, extractCodeFile } from './extract-code.js';
 import { extractSqlText, prepareDialect, sqlFileInTransaction } from './extract-sql.js';
 import {
   DEFAULT_BASELINE_NAME,
@@ -14,6 +14,7 @@ import {
   changedSincePolicy,
   enforceAllPolicy,
   readBaseline,
+  unknownReviewDirectives,
   writeBaseline,
 } from './enforce.js';
 import { MIGRATION_RULES, annotateUnit } from './operations.js';
@@ -197,11 +198,16 @@ function sqlFileFindings(migration: LoadedMigration, registry: PostgresRegistry)
   );
 }
 
-function codeFileFindings(migration: LoadedMigration, registry: PostgresRegistry) {
-  const { framework, units } = extractCodeFile(migration.text, {
+function codeFileFindings(migration: LoadedMigration, registry: PostgresRegistry, notes: string[]) {
+  const { framework, units, helpersTruncated } = extractCodeFile(migration.text, {
     file: migration.displayPath,
     dialect: migration.dialect,
   });
+  if (helpersTruncated) {
+    notes.push(
+      `Skipped some helper calls in ${migration.displayPath}: its helpers expand to more than ${MAX_HELPER_WORK} migration operations, so operations in the remaining helper calls were not checked.`,
+    );
+  }
   return units.flatMap((unit) => {
     annotateUnit(unit.operations, { inTransaction: unit.inTransaction, dialect: migration.dialect });
     const unitFramework = framework === 'unknown' ? 'sql' : framework;
@@ -219,13 +225,20 @@ function codeFileFindings(migration: LoadedMigration, registry: PostgresRegistry
 
 // Files are checked in migration order so the Postgres registry knows earlier column types and
 // checks.
-function checkMigrations(migrations: LoadedMigration[], policy: MigrationPolicy) {
+function checkMigrations(migrations: LoadedMigration[], policy: MigrationPolicy, notes: string[] = []) {
   const registry = createPostgresRegistry();
   const findings: MigrationFinding[] = [];
   for (const migration of migrations) {
     const isSqlFile = migration.framework !== 'code';
-    const fileFindings = isSqlFile ? sqlFileFindings(migration, registry) : codeFileFindings(migration, registry);
+    const fileFindings = isSqlFile
+      ? sqlFileFindings(migration, registry)
+      : codeFileFindings(migration, registry, notes);
     applyReviewComments(fileFindings, migration.text, isSqlFile);
+    for (const { line, ruleId } of unknownReviewDirectives(migration.text, isSqlFile, KNOWN_RULES)) {
+      notes.push(
+        `${migration.displayPath}:${line}: \`loadwise-reviewed ${ruleId}\` names no migration rule, so it marks nothing as reviewed.`,
+      );
+    }
     if (!policy.isEnforced(migration) && policy.reason !== null) {
       for (const finding of fileFindings) finding.contextualReason ??= policy.reason;
     }
@@ -263,7 +276,9 @@ async function runMigrations(argv: string[]): Promise<number> {
   }
   const policy = selectPolicy(values, cwd, migrations.length);
   if (migrations.some((migration) => migration.dialect === 'postgres')) await prepareDialect('postgres');
-  const checked = assignFindingIds(checkMigrations(migrations, policy), findProjectRoot(cwd));
+  const notes: string[] = [];
+  const checked = assignFindingIds(checkMigrations(migrations, policy, notes), findProjectRoot(cwd));
+  for (const note of notes) console.error(terminalSafe(note));
   const allFindings = sortByImpactWithinFiles(
     filterMinImpact(
       annotateImpact(checked, impactByRule).filter((finding: Finding) => !values.ignore.includes(finding.ruleId)),

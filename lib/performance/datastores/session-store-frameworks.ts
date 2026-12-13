@@ -1,6 +1,6 @@
 // session-memory-store for framework session storages: Remix / React Router
 // `createMemorySessionStorage()` and AdonisJS `defineConfig({ store: 'memory' })`.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { createFileContext } from '../../security/file-context.js';
 import {
   constInitializer,

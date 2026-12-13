@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner, isStandardArrayCall, outerExpression, standardInterface } from './repeated.js';
 import { isMemberCall } from '../../shared/analysis/ast-helpers.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';

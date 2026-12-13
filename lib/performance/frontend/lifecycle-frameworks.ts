@@ -1,6 +1,6 @@
 // Where Svelte, Solid, Lit and React Native lifecycle code comes from: the modules, the hooks that start
 // per-component work and the hooks that tear it down. Every hook is resolved through its import.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../../security/bindings.js';
 import { importedName, isBrowserGlobal } from './frontend-helpers.js';
 import { importsModule } from '../request/request-heavy-work.js';

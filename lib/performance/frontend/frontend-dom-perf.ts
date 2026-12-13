@@ -5,7 +5,7 @@
 // - frontend-barrel-heavy-import Every rule rests on the lib.dom declaration behind a name (or on
 // the import it comes from), never on the name alone.
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { initializerOf, objectProperty, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import {
   ANGULAR_MODULES,
@@ -41,6 +41,7 @@ import type {
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import { proveBarrelSubpaths } from './barrel-subpaths.js';
+import { isNextServerComponentRoute } from './next-fetch-waterfall.js';
 import { isMeasuredTextBinaryProbe } from './layout-binary-probe.js';
 import { frameworkMountHook, svelteEffectRune } from './lifecycle-frameworks.js';
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
@@ -194,7 +195,15 @@ function checkLayoutThrashing(loopNode: LoopStatement, context: PerformanceRuleC
   while (caller && ts.isOuterExpression(caller)) caller = caller.parent;
   const scanned = caller && ts.isCallExpression(caller) ? forEachScan(caller, context.checker) : undefined;
   if (scanned?.some((node) => loopNode.pos >= node.pos && loopNode.end <= node.end)) return;
-  reportLayoutThrashing(loopNode, [loopNode.statement], context);
+  reportLayoutThrashing(loopNode, repeatedParts(loopNode), context);
+}
+
+// The condition and incrementor run on every iteration too; `for...of` and `for...in` evaluate their expression once.
+// The body comes first so a read in it stays the reported one.
+function repeatedParts(loopNode: LoopStatement): Node[] {
+  if (ts.isWhileStatement(loopNode)) return [loopNode.statement, loopNode.expression];
+  if (!ts.isForStatement(loopNode)) return [loopNode.statement];
+  return [loopNode.statement, loopNode.condition, loopNode.incrementor].filter((part) => part !== undefined);
 }
 
 // A function declared in the callback only waits when it is called, so its `await` does not end the prefix.
@@ -429,6 +438,7 @@ function checkAddEventListener(call: CallExpression, context: PerformanceRuleCon
 // ---------------------------------------------------------------------------------------------
 
 function isClientModule(sourceFile: SourceFile): boolean {
+  if (isNextServerComponentRoute(sourceFile)) return false;
   if (/\.[jt]sx$/i.test(sourceFile.fileName)) return true;
   return sourceFile.statements.some(
     (statement: Statement) =>

@@ -1,7 +1,7 @@
 // mikroorm-missing-identity-map-bypass: a MikroORM EntityManager read whose entities are only
 // returned or serialized, so registering them in the identity map for change tracking is wasted.
 // Modeled on mongoose-missing-lean; any sign that the entities are changed or persisted keeps it quiet.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredMikroOrmManager } from '../orm/orm-owners.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';

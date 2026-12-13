@@ -1,7 +1,7 @@
 // angular-template-method-call: a template binding that calls a component method (or reads a
 // getter) whose body loops over a collection. Angular re-evaluates every binding on each change
 // detection pass, so the loop reruns even when nothing it reads has changed.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import {
   HTML_COMMENT,
@@ -11,7 +11,7 @@ import {
   type ExternalTemplate,
 } from './frontend-render-perf.js';
 import { angularLocalNames, interpolationExpressions } from './template-tracking.js';
-import { walkSkippingFunctions } from './frontend-helpers.js';
+import { isArrayValue, walkSkippingFunctions } from './frontend-helpers.js';
 import type {
   Block,
   ClassDeclaration,
@@ -48,12 +48,6 @@ const CONTROL_FLOW_BLOCK = /@(?:else\s+if|if|switch|case|for|defer)\s*\(/g;
 const LET_DECLARATION = /@let\s+[$\w]+\s*=([^;]*);/g;
 // The pipe name after a single `|` (`amount | currency`) names a pipe, never a component member; `||` is not a pipe.
 const PIPE_NAME = /((?<!\|)\|(?!\|))\s*[$A-Z_a-z][$\w]*/g;
-
-function isArrayValue(expression: Node, checker: CheckerAdapter): boolean {
-  const type = checker.getNonNullableType(checker.getTypeAtLocation(expression));
-  const name = type.getSymbol()?.name;
-  return name === 'Array' || name === 'ReadonlyArray';
-}
 
 function isLoopStatement(node: Node): boolean {
   return (

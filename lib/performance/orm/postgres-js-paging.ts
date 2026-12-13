@@ -1,6 +1,6 @@
 // unbounded-list-query and orm-deep-offset for postgres.js queries, which are tagged templates
 // (sql`select ...`) that the call-based checks never see.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { enclosingRequestHandler, reachesResponse } from '../request/request-handlers.js';
 import { checkHandlerOffset } from './offset-pagination.js';
 import { message } from './unbounded-list-queries.js';

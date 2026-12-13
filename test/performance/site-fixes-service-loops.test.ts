@@ -89,8 +89,11 @@ export class Curriculum {
         '  if (!stageIds.length) return [];',
         '  const schoolId = this.tenant.schoolId();',
         "  const batchRows = await this.grades.find({ where: { schoolId, stageId: In(stageIds) }, select: ['id', 'stageId'] });",
+        // One grouping pass instead of scanning every row once per key.
+        '  const batchRowsByStageId = new Map<unknown, typeof batchRows>();',
+        '  for (const batchRow of batchRows) { const group = batchRowsByStageId.get(batchRow.stageId); if (group) group.push(batchRow); else batchRowsByStageId.set(batchRow.stageId, [batchRow]); }',
         '  return stageIds.map((stageId) => {',
-        '    const rows = batchRows.filter((batchRow) => batchRow.stageId === stageId);',
+        '    const rows = [...(batchRowsByStageId.get(stageId) ?? [])];',
         '    return rows.map((row) => row.id);',
         '  });',
         '}',
@@ -134,6 +137,119 @@ export class Report {
     /const rowsById = new Map\(rows\.map\(\(row\) => \[row\.id, row\] as const\)\.reverse\(\)\);\n\s*return ids\.map\(\(id\) => rowsById\.get\(id\) \?\? null\);/,
   );
   assert.match(noteOf(finding), /read before the loop/);
+});
+
+test('a prefetch over a Set copies it with Array.from, since .length and .map need an array', (context) => {
+  const [finding] = scan(context, {
+    'lookup.ts': lookupService,
+    'main.ts': `import { LookupService } from './lookup.js';
+export class Report {
+  constructor(private lookup: LookupService) {}
+  async names(gradeIds: string[]) {
+    const unique = new Set(gradeIds);
+    const names: string[] = [];
+    for (const id of unique) {
+      const grade = await this.lookup.findGrade(id);
+      if (grade) names.push(grade.id);
+    }
+    return names;
+  }
+}
+`,
+  });
+  assert.match(changesByFile(finding)['main.ts'][0].after, /^const ids = Array\.from\(unique\);$/m);
+});
+
+test('prefetch does not drain a one-shot iterator before the loop', (context) => {
+  const [finding] = scan(context, {
+    'lookup.ts': lookupService,
+    'main.ts': `import { LookupService } from './lookup.js';
+export class Report {
+  constructor(private lookup: LookupService) {}
+  async names(ids: IterableIterator<string>) {
+    const names: string[] = [];
+    for (const id of ids) {
+      const grade = await this.lookup.findGrade(id);
+      if (grade) names.push(grade.id);
+    }
+    return names;
+  }
+}
+`,
+  });
+  assert.ok(finding, 'rule should report');
+  assert.equal(finding.fix, undefined);
+});
+
+test('a prefetch key built from a loop-body local gets no fix, as the local is out of scope before the loop', (context) => {
+  const [finding] = scan(context, {
+    'lookup.ts': lookupService,
+    'main.ts': `import { LookupService } from './lookup.js';
+export class Report {
+  constructor(private lookup: LookupService) {}
+  async names(items: { gradeId: string }[]) {
+    const names: string[] = [];
+    for (const item of items) {
+      const key = item.gradeId;
+      const grade = await this.lookup.findGrade(key);
+      if (grade) names.push(grade.id);
+    }
+    return names;
+  }
+}
+`,
+  });
+  assert.ok(finding, 'rule should report');
+  assert.equal(finding.fix, undefined);
+});
+
+test('a write loop or a cache loop with a comment inside is not replaced', (context) => {
+  const auditService = `import { PrismaClient } from '@prisma/client';
+export interface Entry { action: string }
+export class AuditService {
+  constructor(private prisma: PrismaClient) {}
+
+  async log(entry: Entry): Promise<void> {
+    await this.prisma.log.create({ data: { action: entry.action } });
+  }
+}
+`;
+  const [write] = scan(context, {
+    'audit.ts': auditService,
+    'main.ts': `import { AuditService, Entry } from './audit.js';
+export class Worker {
+  constructor(private audit: AuditService) {}
+  async record(entries: Entry[]) {
+    for (const entry of entries) {
+      // keep in order for the audit trail
+      await this.audit.log(entry);
+    }
+  }
+}
+`,
+  });
+  assert.ok(write, 'rule should report');
+  assert.equal(write.fix, undefined);
+  const [cache] = scan(context, {
+    'cache.ts': `import Redis from 'ioredis';
+export class CacheService {
+  constructor(private redis: Redis) {}
+  async invalidate(key: string) { await this.redis.del(key); }
+}
+`,
+    'main.ts': `import { CacheService } from './cache.js';
+export class Invalidator {
+  constructor(private cache: CacheService) {}
+  async run(keys: string[]) {
+    for (const key of keys) {
+      await this.cache.invalidate(key); // one at a time on purpose
+    }
+  }
+}
+`,
+  });
+  assert.ok(cache, 'rule should report');
+  assert.equal(cache.fix, undefined);
 });
 
 test('a loop that only awaits a single-insert helper calls a createMany sibling once', (context) => {
@@ -180,6 +296,33 @@ export class Worker {
     },
   ]);
   assert.match(noteOf(finding), /all-or-nothing/);
+});
+
+test('a single-insert helper whose data holds a nested relation write gets no createMany sibling', (context) => {
+  const [finding] = scan(context, {
+    'audit.ts': `import { PrismaClient } from '@prisma/client';
+export interface Entry { action: string; userId: number }
+export class AuditService {
+  constructor(private prisma: PrismaClient) {}
+
+  async log(entry: Entry): Promise<void> {
+    await this.prisma.log.create({ data: { action: entry.action, user: { connect: { id: entry.userId } } } });
+  }
+}
+`,
+    'main.ts': `import { AuditService, Entry } from './audit.js';
+export class Worker {
+  constructor(private audit: AuditService) {}
+  async record(entries: Entry[]) {
+    for (const entry of entries) {
+      await this.audit.log(entry);
+    }
+  }
+}
+`,
+  });
+  assert.ok(finding, 'rule should report');
+  assert.doesNotMatch(JSON.stringify(finding.fix ?? null), /createMany/);
 });
 
 test('a loop over a cache-only helper runs a few calls at a time and says it does not cut queries', (context) => {

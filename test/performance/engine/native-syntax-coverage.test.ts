@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import { executable, requireNative } from '../../../lib/performance/engine/native-runtime.js';
-import { withSyntax } from '../../../lib/performance/engine/compiler.js';
+import { withSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { adaptProgram } from '../../../lib/performance/engine/native-checker.js';
 import { checkReactBugs } from '../../../lib/reliability/react-bugs.js';
 import { packageRoot } from '../../../lib/shared/package-root.js';

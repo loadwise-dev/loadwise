@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { modelFallback } from '../models/index.js';
 import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { findRepeatOwner } from '../collections/repeated.js';

@@ -14,6 +14,7 @@ import type {
 import type { FileTarget, FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
 import type { InsertedIdSite } from '../orm/last-insert-id.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { isRecord } from '../../shared/system/is-record.js';
 
 // The shared helper's import edit, and the helper file to create when the project has none yet.
 interface SharedHelper {
@@ -54,6 +55,8 @@ const printWidth = 120;
 const helperName = 'readInsertedId';
 const helperFileName = 'read-inserted-id.ts';
 const databaseDirectoryName = 'database';
+const relativeJsSpecifier = /^\.\.?\/.*\.js$/;
+const nodeResolutionSetting = /^node(?:16|18|20|next)$/i;
 const helperSource = [
   "import { sql, type SQL } from 'drizzle-orm';",
   '',
@@ -83,9 +86,45 @@ function databaseDirectory(sourceFile: SourceFile): string | undefined {
   }
 }
 
-function importSpecifier(fromFile: string, helperFile: string): string {
-  const relative = normalizeSlashes(path.relative(path.dirname(fromFile), helperFile)).replace(/\.ts$/, '');
-  return relative.startsWith('.') ? relative : './' + relative;
+function importSpecifier(sourceFile: SourceFile, helperFile: string, load: SiteFixInput['load']): string {
+  const relative = normalizeSlashes(path.relative(path.dirname(sourceFile.fileName), helperFile)).replace(/\.ts$/, '');
+  const specifier = relative.startsWith('.') ? relative : './' + relative;
+  return writesImportExtensions(sourceFile, load) ? `${specifier}.js` : specifier;
+}
+
+// Node16/NodeNext resolution rejects a relative import without its extension, which `.mts` and
+// `.cts` files always use; other files follow their own relative imports and re-exports, or else the
+// nearest tsconfig.json.
+function writesImportExtensions(sourceFile: SourceFile, load: SiteFixInput['load']): boolean {
+  if (/\.[cm]ts$/.test(sourceFile.fileName)) return true;
+  const writesExtension = sourceFile.statements.some(
+    (statement) =>
+      (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
+      statement.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      relativeJsSpecifier.test(statement.moduleSpecifier.text),
+  );
+  return writesExtension || resolvesLikeNode(sourceFile, load);
+}
+
+// The nearest tsconfig.json within the package sets `module` or `moduleResolution` to a Node mode
+// that needs extensions. A setting inherited through `extends` is not followed.
+function resolvesLikeNode(sourceFile: SourceFile, load: SiteFixInput['load']): boolean {
+  for (let directory = path.dirname(sourceFile.fileName); ; directory = path.dirname(directory)) {
+    const configFile = path.join(directory, 'tsconfig.json');
+    const config = load(configFile);
+    if (config) return compilerOptionsNeedExtensions(configFile, config.text);
+    if (fs.existsSync(path.join(directory, 'package.json')) || path.dirname(directory) === directory) return false;
+  }
+}
+
+function compilerOptionsNeedExtensions(configFile: string, text: string): boolean {
+  const parsed: unknown = ts.parseConfigFileTextToJson(configFile, text).config;
+  const options = isRecord(parsed) ? parsed.compilerOptions : undefined;
+  if (!isRecord(options)) return false;
+  return [options.module, options.moduleResolution].some(
+    (setting) => typeof setting === 'string' && nodeResolutionSetting.test(setting),
+  );
 }
 
 function importEdit(sourceFile: SourceFile, text: string, specifier: string): TextEdit {
@@ -119,7 +158,7 @@ function sharedHelper({
   if (existing && !existing.text.includes('export async function ' + helperName + '(')) return;
   const reported = path.isAbsolute(file) ? helperFile : path.relative(process.cwd(), helperFile);
   return {
-    edit: importEdit(sourceFile, text, importSpecifier(sourceFile.fileName, helperFile)),
+    edit: importEdit(sourceFile, text, importSpecifier(sourceFile, helperFile, load)),
     create: existing ? undefined : { file: reported, create: true, text: helperSource },
   };
 }

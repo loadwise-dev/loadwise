@@ -1,6 +1,6 @@
 // Whether an options argument of a `check-then-update-race` read or write runs it on a transaction
 // or holds a pessimistic lock, written inline or held in a variable.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,

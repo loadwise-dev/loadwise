@@ -1,12 +1,12 @@
 import { IOREDIS_PACKAGES, NODE_REDIS_PACKAGES, candidateSymbols, receiverLabel } from './redis-client.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedClient } from '../models/client-imports.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
 import type { CallExpression, Expression, Node, NodeArray, PropertyAccessExpression, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { declaringPackageFolder } from './package-declarations.js';
 
 type RedisFlavour = 'ioredis' | 'node-redis';
 
@@ -29,15 +29,12 @@ const perKeyCommands = new Map<string, readonly string[] | null>([
   ['rpush', ['rpush(key, ...values)', 'rPush(key, values)']],
 ]);
 
+// Their batch form takes many fields or members of one key, so it fits only when every item uses
+// the same key.
+const singleKeyBatchCommands = new Set(['hget', 'hset', 'sadd', 'sismember', 'zadd', 'zscore', 'lpush', 'rpush']);
+
 function isDeclaredIn(symbol: SymbolAdapter, packages: readonly string[]) {
-  return !!symbol?.declarations?.some((declaration) => {
-    const filename = normalizeSlashes(declaration.getSourceFile().fileName);
-    const marker = '/node_modules/';
-    const start = filename.lastIndexOf(marker);
-    if (start < 0) return false;
-    const withinModules = filename.slice(start + marker.length);
-    return packages.some((name) => withinModules.startsWith(name + '/'));
-  });
+  return !!symbol?.declarations?.some((declaration) => declaringPackageFolder(declaration, packages) !== undefined);
 }
 
 // Returns 'ioredis' or 'node-redis' for a client receiver, undefined for pipelines and other types.
@@ -56,8 +53,32 @@ function queueAdvice(label: string, flavour: RedisFlavour) {
     : `queue the commands on \`${label}.multi()\` and \`execAsPipeline()\` once`;
 }
 
-function redisMessage(label: string, method: string, flavour: RedisFlavour) {
-  const batch = perKeyCommands.get(method.toLowerCase())?.[flavour === 'ioredis' ? 0 : 1];
+// True when an identifier in `expression` is declared inside the loop or callback, such as the
+// item itself or a key built from it.
+function readsLoopScope(expression: Node, owner: RepeatOwner, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(expression)) {
+    const declarations = checker.getSymbolAtLocation(expression)?.declarations ?? [];
+    return declarations.some(
+      (declaration) =>
+        declaration.getSourceFile() === owner.getSourceFile() &&
+        owner.pos <= declaration.pos &&
+        declaration.end <= owner.end,
+    );
+  }
+  return !!ts.forEachChild(expression, (child) => readsLoopScope(child, owner, checker) || undefined);
+}
+
+// A per-key command's key may change per item; then only a pipeline sends the calls together.
+// MSET takes only key/value pairs, so a SET with options such as EX or NX fits only a pipeline.
+function batchFits(call: CallExpression, method: string, owner: RepeatOwner | undefined, checker: CheckerAdapter) {
+  if (method.toLowerCase() === 'set') return call.arguments.length === 2;
+  if (!singleKeyBatchCommands.has(method.toLowerCase())) return true;
+  const [key] = call.arguments;
+  return !!key && !!owner && !readsLoopScope(key, owner, checker);
+}
+
+function redisMessage(label: string, method: string, flavour: RedisFlavour, batchFitsCall: boolean) {
+  const batch = batchFitsCall ? perKeyCommands.get(method.toLowerCase())?.[flavour === 'ioredis' ? 0 : 1] : undefined;
   const queue = queueAdvice(label, flavour);
   const fix = batch
     ? `Batch them with \`${label}.${batch}\`, or ${queue}`
@@ -300,7 +321,12 @@ function checkRedisCall(node: CallExpression, context: PerformanceRuleContext) {
   context.report(
     callee.name,
     'redis-command-in-loop',
-    redisMessage(receiverLabel(callee.expression), callee.name.text, flavour),
+    redisMessage(
+      receiverLabel(callee.expression),
+      callee.name.text,
+      flavour,
+      batchFits(node, callee.name.text, owner, context.checker),
+    ),
   );
 }
 

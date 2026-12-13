@@ -1,5 +1,5 @@
 import { isFunctionWithBody } from '../analysis/call-syntax.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { prismaModelName } from './prisma.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import { prismaTableFor, repositoryEntity } from '../schema/query-sites.js';
@@ -10,6 +10,7 @@ import { builderCreationOf, builderLookupOf } from './find-then-create-builders.
 import { normalized, objectFields, optionProperty, plainValue, whereFields } from './find-then-create-fields.js';
 import { modelCreationOf, modelLookupOf } from './find-then-create-models.js';
 import { redisCreationOf, redisLookupOf } from './find-then-create-redis.js';
+import { cacheWithin } from './scoped-caches.js';
 import type { CallExpression, Expression, Node, SignatureDeclaration, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -39,7 +40,8 @@ const typeormCreates = new Set(['save', 'insert']);
 // UniqueConstraintError, MikroORM UniqueConstraintViolationException).
 const protectionPattern =
   /serializable|for\s+(?:update|share)|pessimistic_|pg_advisory|forUpdate|\bP2002\b|\b23505\b|ER_DUP_ENTRY|\bE?11000\b|duplicate key|unique\s*constraint|\.watch\(/i;
-const lookupsByFunction = new WeakMap<Node, LookupSite[]>();
+// A lookup's table comes from an entity or schema file, which can change while the function's file does not.
+const lookupsByChecker = new WeakMap<CheckerAdapter, WeakMap<Node, LookupSite[]>>();
 const mongodbReason =
   'The MongoDB driver creates indexes at runtime (`createIndex`), so whether this key already has a unique index is unknown here.';
 // The fix each library offers besides a unique constraint the insert can fail on.
@@ -158,6 +160,7 @@ function ormCreationOf(call: CallExpression, checker: CheckerAdapter): CreationS
 }
 
 function lookupsIn(owner: FunctionWithBody, checker: CheckerAdapter): LookupSite[] {
+  const lookupsByFunction = cacheWithin(lookupsByChecker, checker);
   const known = lookupsByFunction.get(owner);
   if (known) return known;
   const lookups: LookupSite[] = [];
@@ -262,6 +265,29 @@ function outermostFunction(node: Node): SignatureDeclaration | undefined {
   return outer;
 }
 
+// The source of a node without its comments. String and template literals stay, because an error-code
+// comparison or a raw `FOR UPDATE` query states the protection in a literal. Comments are blanked in
+// place so the code keeps its own spacing (`redis.watch(` must still read as written).
+function codeWithoutComments(node: Node): string {
+  const sourceFile = node.getSourceFile();
+  const start = node.getStart(sourceFile);
+  const characters = node.getText(sourceFile).split('');
+  (function blankComments(current: Node): void {
+    if (ts.isJSDoc(current)) return;
+    const children = current.getChildren(sourceFile);
+    if (children.length > 0) return children.forEach(blankComments);
+    // A comment after the code on the same line is trailing, so it is not among the next token's leading ones.
+    const comments = [
+      ...(ts.getLeadingCommentRanges(sourceFile.text, current.pos) ?? []),
+      ...(ts.getTrailingCommentRanges(sourceFile.text, current.end) ?? []),
+    ];
+    for (const comment of comments)
+      for (let index = comment.pos; index < comment.end; index++)
+        if (index >= start && index - start < characters.length) characters[index - start] = ' ';
+  })(node);
+  return characters.join('');
+}
+
 // Memoized per outermost function so many writes in one function (a seed script) do not each rescan
 // its text.
 const protectedFunctions = new WeakMap<Node, boolean>();
@@ -271,7 +297,7 @@ function isProtected(call: CallExpression): boolean {
   if (!outer) return false;
   let result = protectedFunctions.get(outer);
   if (result === undefined) {
-    result = protectionPattern.test(outer.getText());
+    result = protectionPattern.test(codeWithoutComments(outer));
     protectedFunctions.set(outer, result);
   }
   return result;

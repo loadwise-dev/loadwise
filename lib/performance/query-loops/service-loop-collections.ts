@@ -1,9 +1,15 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { isArrayType } from './query-loop-helpers.js';
 import { elementBinding, isStandardArrayCall, outerExpression } from '../collections/repeated.js';
 import { isBatchCollection, isGrownLater } from './query-loops.js';
 import { packageOf, resolvedSymbol } from '../schema/ts-helpers.js';
 import { typeormImportOf } from '../orm/orm-owners.js';
-import { isProjectFunction, methodName, operationFamily, signatureDeclaration } from './service-call-resolution.js';
+import {
+  accessedMethodName,
+  isProjectFunction,
+  operationFamily,
+  signatureDeclaration,
+} from './service-call-resolution.js';
 import type { CallExpression, EnumDeclaration, Expression, ForStatement, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -23,11 +29,7 @@ const literalFlags =
   ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral | ts.TypeFlags.BooleanLiteral | ts.TypeFlags.EnumLiteral;
 
 function isArrayValue(node: Node, checker: CheckerAdapter): boolean {
-  const symbol = checker.getTypeAtLocation(node).getSymbol();
-  return (
-    (symbol?.name === 'Array' || symbol?.name === 'ReadonlyArray') &&
-    !!symbol.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile()))
-  );
+  return isArrayType(checker.getTypeAtLocation(node), checker);
 }
 
 // `{ in: ids }`, Mongo's `{ _id: { $in: ids } }` or TypeORM's `{ where: { id: In(ids) } }` hands
@@ -107,7 +109,7 @@ function usesSqlFilter(declaration: FunctionWithBody, checker: CheckerAdapter): 
   if (!binding) return false;
   function visit(node: Node): boolean | undefined {
     if (ts.isFunctionLike(node)) return false;
-    if (ts.isCallExpression(node) && methodName(node) === 'execute' && node.arguments.length === 1) {
+    if (ts.isCallExpression(node) && accessedMethodName(node) === 'execute' && node.arguments.length === 1) {
       const query = node.arguments[0];
       if (!ts.isTaggedTemplateExpression(query) || !ts.isTemplateExpression(query.template)) return false;
       const tag = resolvedSymbol(query.tag, checker);

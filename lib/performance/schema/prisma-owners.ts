@@ -15,8 +15,13 @@ interface PrismaOwnerInventory extends PrismaDelegateInventory {
 
 const SCHEMA_MODEL_BLOCK = /^[ \t]*(?:model|view)[ \t]+(\w+)[ \t]*\{/gm;
 const unreadableConsequence = 'its Prisma schema models were skipped';
-const unscopedDelegates: PrismaDelegateInventory = { delegatesByDirectory: new Map(), delegatesByOwner: new Map() };
 let inventory: PrismaOwnerInventory | undefined;
+
+// Outside a scan nothing is cached: a module-level cache would never see a schema edit in a long-lived
+// process.
+function delegateInventory(): PrismaDelegateInventory {
+  return inventory ?? { delegatesByDirectory: new Map(), delegatesByOwner: new Map() };
+}
 
 function withPrismaPackageInventory<Result>(scan: () => Result): Result {
   // A source scan can call several program and file analyzers. A direct program or file analysis
@@ -96,7 +101,7 @@ function readText(filename: string) {
 }
 
 function ownerDelegates(owner: string): ReadonlyMap<string, string> {
-  const { delegatesByOwner } = inventory ?? unscopedDelegates;
+  const { delegatesByOwner } = delegateInventory();
   let delegates = delegatesByOwner.get(owner);
   if (!delegates) {
     delegates = new Map<string, string>();
@@ -113,7 +118,7 @@ function ownerDelegates(owner: string): ReadonlyMap<string, string> {
 // Maps each client delegate property (`eventType`) to its model name (`EventType`).
 function schemaDelegates(directory: string): ReadonlyMap<string, string> {
   const sourceDirectory = path.resolve(directory);
-  const { delegatesByDirectory } = inventory ?? unscopedDelegates;
+  const { delegatesByDirectory } = delegateInventory();
   let delegates = delegatesByDirectory.get(sourceDirectory);
   if (!delegates) {
     delegates = new Map<string, string>();

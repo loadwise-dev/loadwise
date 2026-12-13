@@ -1,5 +1,5 @@
 // Import, require, export, and local-binding resolution helpers for framework request handlers.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { bindingScopeOf, findLexicalDeclaration } from '../../security/lexical-declaration.js';
 import type {
   ArrayLiteralExpression,

@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import {
   declaredMikroOrmOwner,

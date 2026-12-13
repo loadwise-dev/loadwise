@@ -123,6 +123,60 @@ test('fetch and axios.get count as reads, a POST does not', () => {
   assert.equal(found("fetch('https://example.com/a', { method: 'POST' })").length, 0);
 });
 
+test('a cancellation guard that reads state the pending call can outlive is quiet', () => {
+  const quiet = (source: string) => lint(source).filter((finding: Finding) => finding.ruleId === rule);
+  assert.deepEqual(
+    quiet(`export function load(url: string, show: (value: unknown) => void) {
+  let cancelled = false;
+  void (async () => {
+    const response = await fetch(url);
+    if (cancelled) return;
+    show(await response.json());
+  })();
+  return () => { cancelled = true; };
+}`),
+    [],
+  );
+  assert.deepEqual(
+    quiet(`export async function load(url: string, signal: AbortSignal) {
+  const response = await fetch(url);
+  if (signal.aborted) throw new Error('aborted');
+  return response;
+}`),
+    [],
+  );
+  assert.deepEqual(
+    quiet(`declare function isMounted(): boolean;
+export async function load(url: string) {
+  const response = await fetch(url);
+  if (!isMounted()) return;
+  return response;
+}`),
+    [],
+  );
+});
+
+test('a guard on a parameter field or an unassigned let is still reported', () => {
+  const found = (source: string) => lint(source).filter((finding: Finding) => finding.ruleId === rule);
+  assert.equal(
+    found(`export async function load(url: string, user: { isAdmin: boolean }) {
+  const response = await fetch(url);
+  if (!user.isAdmin) return;
+  return response;
+}`).length,
+    1,
+  );
+  assert.equal(
+    found(`export async function load(url: string) {
+  let skip = url === '';
+  const response = await fetch(url);
+  if (skip) return;
+  return response;
+}`).length,
+    1,
+  );
+});
+
 function fixFor(context: TestContext, body: string) {
   const { findings } = scanWithFixes(context, {
     ...files,

@@ -453,7 +453,7 @@ const joiningWords = new Set(['or', 'and']);
 // True when the awaited call is named as a write, or is a fetch whose options may pick a writing
 // method. Starting a write together with the other calls could let a later read miss it, or swap
 // the order of two writes.
-function looksLikeWrite(awaited: AwaitExpression): boolean {
+export function looksLikeWrite(awaited: AwaitExpression): boolean {
   const operand = skipParentheses(awaited.expression);
   if (ts.isNewExpression(operand)) return true;
   if (!ts.isCallExpression(operand)) return false;

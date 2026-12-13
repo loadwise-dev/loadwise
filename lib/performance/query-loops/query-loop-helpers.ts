@@ -1,7 +1,7 @@
-import { ts } from '../engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { symbolOf } from '../../shared/analysis/ast-const-references.js';
 import type { Expression, Identifier, Node } from 'typescript';
-import type { CheckerAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 
 function readProperty(object: Expression | undefined, name: string): Expression | undefined {
   if (!object || !ts.isObjectLiteralExpression(object)) return;
@@ -43,4 +43,13 @@ function fixedBatchSize(expression: Expression | undefined, checker: CheckerAdap
   if (expression && ts.isNumericLiteral(expression) && Number(expression.text) > 1) return Number(expression.text);
 }
 
-export { fixedBatchSize, localInitializer, readProperty, sameBinding };
+// The standard library's Array or ReadonlyArray, not a project type that borrows the name.
+function isArrayType(type: TypeAdapter, checker: CheckerAdapter): boolean {
+  const symbol = type.getSymbol();
+  return (
+    (symbol?.name === 'Array' || symbol?.name === 'ReadonlyArray') &&
+    !!symbol.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile()))
+  );
+}
+
+export { fixedBatchSize, isArrayType, localInitializer, readProperty, sameBinding };

@@ -156,7 +156,13 @@ function guardQueryFix({ node, sourceFile, text }: SiteFixInput): FixResult | un
   if (!cache || !ttl || !limit || !loader) return;
   const names: LookupNames = { cache, ttl, limit, loader };
   const typed = typedExtensions.test(sourceFile.fileName);
-  const key = '`' + parts.map((part) => '${' + textOf(part) + '}').join(':') + '`';
+  // Joined text would collide (`a:b` + `c` and `a` + `b:c`), so several parts are keyed as JSON. Each
+  // part goes through String first, as the one-part key does: bare JSON writes `undefined` as `null`,
+  // which Prisma and TypeORM read as a different filter, and throws on a BigInt.
+  const key =
+    parts.length === 1
+      ? '`${' + textOf(parts[0]) + '}`'
+      : `JSON.stringify([${parts.map(textOf).join(', ')}].map(String))`;
   const classIndent = indentationAt(text, classNode.getStart(sourceFile));
   const memberIndent = classNode.members.length
     ? indentationAt(text, classNode.members[0].getStart(sourceFile))

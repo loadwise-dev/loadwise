@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { createTable } from '../schema/model.js';
 import { declaredInPackage, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { normalized, objectFields, plainValue, whereFields } from './find-then-create-fields.js';

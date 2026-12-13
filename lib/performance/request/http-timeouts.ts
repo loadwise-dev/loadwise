@@ -1,7 +1,8 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { hasPriorAxiosTimeout, importsDefaultAxios, isDefaultAxios } from './axios-timeout-defaults.js';
-import { rootRelativePath, testRelativePath } from './node-fs-context.js';
+import { isOneOffTaskFile, rootRelativePath, testRelativePath } from './node-fs-context.js';
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
+import { runsOnServerInJsxFile } from './server-jsx-code.js';
 import {
   classifyExecutionContext,
   hasUseClientDirective,
@@ -48,8 +49,7 @@ const axiosMethods: Record<string, { optionsIndex: number }> = {
 const clientExtensions = /\.[jt]sx$/i;
 const clientOnlyDirectory = /\/client-only\//;
 // Narrower than a CLI path: a command-line client that calls a server can still hang on it.
-const toolingPath =
-  /(?:(?:^|\/)(?:scripts?|tools?|tooling)\/)|(?:(?:^|\/)[\w.-]*(?:release|generator)[\w.-]*\/)|(?:(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$)/;
+const toolingPath = /(?:(?:^|\/)(?:scripts?|tools?|tooling)\/)|(?:(?:^|\/)[\w.-]*(?:release|generator)[\w.-]*\/)/;
 const sdkPath = /(?:^|\/)(?:[\w.-]+-)?sdk\//;
 const loopbackUrl = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i;
 // Fetch options that only the browser acts on; Node's fetch ignores them.
@@ -202,8 +202,12 @@ function readsBrowserGlobalOnLoad(sourceFile: SourceFile, checker: CheckerAdapte
 
 // Browser code and test files talk to their own servers; a missing timeout there is not a server
 // hazard.
+function isTestFile(sourceFile: SourceFile): boolean {
+  return testPathKindInProject(sourceFile.fileName, testRelativePath) !== undefined;
+}
+
 function isClientFile(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
-  if (testPathKindInProject(sourceFile.fileName, testRelativePath) !== undefined) return true;
+  if (isTestFile(sourceFile)) return true;
   const known = clientFiles.get(sourceFile);
   if (known !== undefined) return known;
   const fileName = normalizeSlashes(sourceFile.fileName);
@@ -362,7 +366,7 @@ function firstUrlText(call: CallExpression): string | undefined {
 
 function contextualReason(call: CallExpression, { raced, browserOptions }: TimeoutEvidence): string | undefined {
   const fileName = rootRelativePath(call.getSourceFile().fileName);
-  if (toolingPath.test(fileName)) {
+  if (toolingPath.test(fileName) || isOneOffTaskFile(call, fileName)) {
     return 'Runs in a script or release tool rather than a request path; assess only if it shares a process with request handling.';
   }
   if (sdkPath.test(fileName)) {
@@ -388,9 +392,11 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   if (!target) return;
   const sourceFile = node.getSourceFile();
   if (node.arguments.length === 0 || node.arguments.some(ts.isSpreadElement)) return;
-  if (isClientFile(sourceFile, context.checker)) return;
+  // A loader or route handler runs on the server even when its module also renders components.
+  const serverCode = runsOnServerInJsxFile(node);
+  if (serverCode ? isTestFile(sourceFile) : isClientFile(sourceFile, context.checker)) return;
   const runtime = classifyExecutionContext(sourceFile, context.program).runtime;
-  if (target.library === 'fetch' && runtime === 'browser') return;
+  if (target.library === 'fetch' && runtime === 'browser' && !serverCode) return;
   const evidence: TimeoutEvidence = { raced: false, browserOptions: false };
   if (target.library === 'fetch') {
     if (!isGlobalFetch(target.receiver, context) || isRequestObject(node.arguments[0], context)) return;

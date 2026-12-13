@@ -1,7 +1,8 @@
 // Call-site detection: the shapes of loop that call the helper per item, the argument that varies,
 // and the list expression and call text that replace it.
-import { ts, isPlainReference, textOf } from './helpers.js';
+import { ts, textOf } from './helpers.js';
 import { unwrap, references, contains, loopNames } from './service-loop-ast.js';
+import { collectionKind } from './query-loop-collections.js';
 import type { AwaitExpression, BindingName, CallExpression, Expression, ForOfStatement, Node } from 'typescript';
 import type { AllSite, LoopSite, PrefetchSite, CallSite } from '../types/call-site.js';
 
@@ -79,7 +80,8 @@ export function prefetchSite(call: CallExpression): PrefetchSite | undefined {
     if (ts.isFunctionLike(current) || ts.isTryStatement(current)) return;
     if (ts.isForOfStatement(current)) {
       const binding = forOfBinding(current);
-      if (!binding) return;
+      // Prefetch reads the collection before the original loop, draining a one-shot iterator.
+      if (!binding || !collectionKind(unwrap(current.expression))) return;
       return {
         kind: 'prefetch',
         loop: current,
@@ -120,13 +122,17 @@ function isArrayExpression(expression: Expression): boolean {
 }
 
 // The list of per-item argument values, as an expression over the loop's collection.
-export function listExpression(site: CallSite, argument: Expression, typed: boolean): string {
+export function listExpression(site: CallSite, argument: Expression): string {
   const binding = textOf(site.binding);
   const collection = textOf(site.collection);
   const identity = ts.isIdentifier(site.binding) && textOf(argument) === binding;
-  // A for-of loop accepts any iterable; .map() needs an array.
+  // A for-of loop accepts any iterable; .map() and .length need an array, which only the
+  // declaration can show (a Set would otherwise become a silently empty batch).
+  const declared = unwrap(site.collection);
   const array =
-    site.kind === 'all' || isArrayExpression(site.collection) || (typed && isPlainReference(unwrap(site.collection)));
+    site.kind === 'all' ||
+    isArrayExpression(site.collection) ||
+    (ts.isIdentifier(declared) && collectionKind(declared) === 'array');
   if (identity) return array ? collection : `Array.from(${collection})`;
   return array
     ? `${collection}.map((${binding}) => ${textOf(argument)})`

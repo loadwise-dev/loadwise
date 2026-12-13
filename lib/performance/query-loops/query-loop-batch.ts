@@ -1,4 +1,4 @@
-import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import { fixedBatchSize, localInitializer, readProperty, sameBinding } from './query-loop-helpers.js';
 import { hasShortPageExit, isPageScan } from './query-loop-pagination.js';
 import { isStandardArrayCall, outerExpression } from '../collections/repeated.js';

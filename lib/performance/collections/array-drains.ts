@@ -1,5 +1,5 @@
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { arraySizeBound } from './collection-bounds.js';
 import { smallLiteralLimit } from './collection-bindings.js';

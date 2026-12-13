@@ -107,6 +107,20 @@ export const deep = () => labels.find({ relations: ['posts.author'] });`);
   assert.match(found[1].message, /loads 2 relation levels deep/);
 });
 
+test('Prisma and TypeORM: a list call with no argument loads every column and is reported on wide models', () => {
+  const [prismaFinding] = prismaFindings('export const list = () => prisma.article.findMany();');
+  assert.match(prismaFinding?.message ?? '', /body \(Text\), meta \(Json\)/);
+  const [typeormFinding] = typeormFindings('export const wide = () => posts.find();');
+  assert.match(typeormFinding?.message ?? '', /payload \(jsonb\), body \(text\)/);
+  assert.deepEqual(typeormFindings('export const narrow = () => labels.find();'), []);
+});
+
+test('explicit undefined omits options unless a local binding shadows the global', () => {
+  assert.equal(typeormFindings('export const list = () => posts.find(undefined);').length, 1);
+  assert.equal(prismaFindings('export const list = () => prisma.article.findMany(undefined);').length, 1);
+  assert.deepEqual(typeormFindings('export const list = (undefined: object) => posts.find(undefined);'), []);
+});
+
 test('TypeORM: stays silent with select, a small page, or narrow entities', () => {
   assert.deepEqual(
     typeormFindings(`export const a = () => posts.find({ select: { id: true, title: true } });

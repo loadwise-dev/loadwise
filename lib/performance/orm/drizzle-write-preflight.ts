@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { executedQuery } from './drizzle.js';
 import { drizzleTable, drizzleColumn } from '../schema/drizzle-schema.js';
 import { declaredInPackage, resolvedSymbol } from '../schema/ts-helpers.js';

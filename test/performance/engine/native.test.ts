@@ -8,7 +8,7 @@ import type { Node, SourceFile } from 'typescript';
 import type { Finding, ProgramAdapter } from '../../../lib/shared/types.js';
 import type { PerformancePolicy } from '../../../lib/performance/types/performance-policy.js';
 import { analyzeFile } from '../../../lib/performance/analyze.js';
-import { ts, withSyntax } from '../../../lib/performance/engine/compiler.js';
+import { ts, withSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { forEachSourceCandidate } from '../../../lib/performance/engine/native-checker.js';
 import { executable, requireNative } from '../../../lib/performance/engine/native-runtime.js';
 import nativeSyntax from '../../../lib/performance/engine/native-syntax.js';
@@ -233,7 +233,7 @@ const nativeDependencies = {
   ].join('\n'),
 };
 
-type ScanRoute = 'indexed' | 'split' | 'recursive';
+type ScanRoute = 'indexed' | 'recursive';
 
 function measureNativeScan(file: string, text: string, route: ScanRoute, policy?: PerformancePolicy) {
   return withNativeFixture(
@@ -253,7 +253,7 @@ function measureNativeScan(file: string, text: string, route: ScanRoute, policy?
       const program: ProgramAdapter = {
         ...adapter,
         forEachSourceCandidate:
-          route !== 'recursive'
+          route === 'indexed'
             ? (file, core, full) => {
                 usedCandidates = true;
                 adapter.forEachSourceCandidate?.(
@@ -272,13 +272,8 @@ function measureNativeScan(file: string, text: string, route: ScanRoute, policy?
               }
             : undefined,
       };
-      // A visitor supplied by the caller uses a core candidate pass and the separate full-file walks.
-      const splitVisitor: ProgramAdapter['forEachSourceCandidate'] = (file, visit) =>
-        program.forEachSourceCandidate?.(file, visit);
       const start = performance.now();
-      const findings = withSyntax(syntax, () =>
-        analyzeFile(program, source, policy, route === 'split' ? splitVisitor : undefined),
-      );
+      const findings = withSyntax(syntax, () => analyzeFile(program, source, policy));
       const elapsedMs = performance.now() - start;
       return {
         findings,
@@ -316,11 +311,8 @@ test('native full-file dispatch preserves ordered findings and leaves control ro
     assert.equal(indexed.fullFileCandidates > 0, dispatch, file);
     assert.equal(indexed.usedCandidates, !policy, file);
     if (!dispatch) continue;
-    const split = measureNativeScan(file, text, 'split', policy);
-    assert.deepEqual(indexed.findings, split.findings, file);
     for (const [route, sample] of [
       ['indexed', indexed],
-      ['split', split],
       ['recursive', recursive],
     ] as const) {
       context.diagnostic(
@@ -329,8 +321,6 @@ test('native full-file dispatch preserves ordered findings and leaves control ro
     }
     assert.ok(indexed.visits < recursive.visits, file);
     assert.ok(indexed.materialized <= recursive.materialized, file);
-    assert.ok(indexed.visits < split.visits, file);
-    assert.ok(indexed.materialized <= split.materialized, file);
   }
 });
 

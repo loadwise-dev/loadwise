@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import type { Expression, Node, PropertyAssignment, ShorthandPropertyAssignment } from 'typescript';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';

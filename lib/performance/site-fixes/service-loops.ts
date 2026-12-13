@@ -1,8 +1,9 @@
 // service-query-in-loop: the query sits in a project helper called once per item. When the helper
 // is a single keyed read or a single insert, a batch sibling is added next to it and the loop calls
 // that once; a loop that only awaits the helper otherwise runs its calls a few at a time.
-import { ts, calleeCall, freshName, indentationAt, isPlainReference, textOf } from './helpers.js';
-import { unwrap, contains, lastSegment } from './service-loop-ast.js';
+import { ts, calleeCall, freshName, hasCommentBetween, indentationAt, isPlainReference, textOf } from './helpers.js';
+import { unwrap, contains, lastSegment, references } from './service-loop-ast.js';
+import { bindingNames } from '../../shared/analysis/binding-names.js';
 import { clientFamily, relatedLocations, directCallee } from './service-loop-callee.js';
 import { readBatch, pluralOf } from './service-loop-read-batch.js';
 import { writeBatch, writeLines } from './service-loop-write-batch.js';
@@ -35,7 +36,6 @@ interface SiteEditsInput {
   argument: Expression;
   read: ReadBatch | undefined;
   sourceFile: SourceFile;
-  typed: boolean;
 }
 
 function insertMethod(callee: CalleeHelper, batchName: string, lines: string[]): TextEdit {
@@ -64,7 +64,6 @@ function batchedFix({ finding, call, sourceFile, load }: BatchedFixInput): FixRe
   if (!family || !callee || related?.length !== 1 || finding.file === undefined) return;
   const crossFile = ts.isFunctionDeclaration(callee.declaration) && callee.entry.sourceFile !== sourceFile;
   const typed = typedExtensions.test(callee.entry.sourceFile.fileName);
-  const siteTyped = typedExtensions.test(sourceFile.fileName);
   const read = readBatch(callee, family, typed);
   const write = read ? undefined : writeBatch(callee, family, typed);
   const plan = read ?? write;
@@ -96,7 +95,6 @@ function batchedFix({ finding, call, sourceFile, load }: BatchedFixInput): FixRe
     argument: varying.argument,
     read,
     sourceFile,
-    typed: siteTyped,
   });
   if (!siteEditList) return;
   const editsByFile = new Map<string, TextEdit[]>();
@@ -121,14 +119,15 @@ function siteEdits({
   argument,
   read,
   sourceFile,
-  typed,
 }: SiteEditsInput): TextEdit[] | undefined {
-  const list = listExpression(site, argument, typed);
+  const list = listExpression(site, argument);
   if (site.kind === 'all')
     return [
       { start: site.all.getStart(sourceFile), end: site.all.end, text: batchCallText(call, batch, itemIndex, list) },
     ];
-  if (site.kind === 'loop')
+  if (site.kind === 'loop') {
+    // The whole loop is replaced, so a comment inside it would be silently dropped.
+    if (hasCommentBetween(sourceFile.text, site.loop.getStart(sourceFile), site.loop.end)) return;
     return [
       {
         start: site.loop.getStart(sourceFile),
@@ -136,8 +135,12 @@ function siteEdits({
         text: `await ${batchCallText(call, batch, itemIndex, list)};`,
       },
     ];
+  }
   // Prefetch: the key is evaluated again inside the loop, so it must be free of side effects.
   if (!read || !isPlainReference(unwrap(argument)) || !isPlainReference(unwrap(site.collection))) return;
+  // The key list is built before the loop, where names declared in its body do not exist yet.
+  const itemNames = bindingNames(site.binding);
+  if (references(argument, new Set([...site.names].filter((name) => !itemNames.has(name))))) return;
   const keys = freshName(sourceFile, read.listName);
   const byKey = freshName(sourceFile, `${lastSegment(textOf(call.expression))}ByKey`);
   if (!keys || !byKey) return;

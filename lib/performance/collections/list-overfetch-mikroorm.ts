@@ -1,6 +1,6 @@
 // MikroORM list reads with no projection: `em.find(Entity, where)` or `em.findAll(Entity)` without
 // `fields` or `exclude`, for an entity with large properties.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredMikroOrmOwner, methodOwner } from '../orm/orm-owners.js';
 import {
   calleeName,

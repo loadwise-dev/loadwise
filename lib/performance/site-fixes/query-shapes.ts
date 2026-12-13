@@ -10,6 +10,8 @@ import {
   enclosingStatement,
   addProperty,
   addOptionsArgument,
+  freshName,
+  mentionsIdentifier,
   indentationAt,
   lineStart,
 } from './helpers.js';
@@ -73,7 +75,7 @@ const sequelizeNote =
   '`separate: true` loads each listed hasMany association in its own query; it needs the parent primary key and the foreign key in the selected attributes, and `limit`/`order` on the include then apply per query.';
 const multiNote =
   'Both commands now run in one MULTI transaction and one round trip. Check how the caller handles a failed command, which `exec()` now reports.';
-const assignedMultiNote = `${multiNote} With ioredis the counter comes from the \`[error, value]\` pair of the reply; the reply is \`null\` when a WATCH aborted the transaction.`;
+const assignedMultiNote = `${multiNote} With ioredis the counter comes from the first \`[error, value]\` pair. The edit throws on a WATCH abort or either command error. Redis can still apply the expiry if the increment fails.`;
 const prismaIndexNote =
   'Removes the redundant index from the schema; create and apply a migration (`prisma migrate dev`) to drop it from the database.';
 const drizzleIndexNote =
@@ -355,14 +357,32 @@ function assignedCounterFix(statement: Statement, counter: MethodCall, sourceFil
   if (!ts.isIdentifier(declaration.name) || declaration.type || awaitedCall(declaration.initializer) !== counter)
     return;
   const expire = adjacentExpire(statement, counter);
-  if (!expire) return;
+  // The counter value is unavailable while the expiry is queued.
+  if (!expire || mentionsIdentifier(expire.call, declaration.name.text)) return;
+  const replies = freshName(sourceFile, 'counterReplies');
+  const failure = freshName(sourceFile, 'counterError');
+  if (!replies || !failure || statement.modifiers?.length) return;
   const keyword = hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const) ? 'const' : 'let';
+  const { text } = sourceFile;
+  const start = statement.getStart(sourceFile);
+  // exec() reports command errors in its reply instead of rejecting. A WATCH abort has no reply.
+  const lines = [
+    `const ${replies} = ${multiText(counter, expire.call)}`,
+    `if (!${replies}) throw new Error('Redis counter transaction aborted');`,
+    `const ${failure} = ${replies}[0]?.[0] ?? ${replies}[1]?.[0];`,
+    `if (${failure}) throw ${failure};`,
+    `${keyword} ${declaration.name.text} = Number(${replies}[0]?.[1]);`,
+  ];
   const edit: TextEdit = {
-    start: statement.declarationList.getStart(),
+    start,
     end: expire.statement.end,
-    text: `${keyword} [[, ${declaration.name.text}]] = ${multiText(counter, expire.call)}`,
+    text: lines.join(lineBreakOf(text) + indentationAt(text, start)),
   };
   return finished([edit], assignedMultiNote);
+}
+
+function lineBreakOf(text: string): string {
+  return text.includes('\r\n') ? '\r\n' : '\n';
 }
 
 // --- index-redundant-prefix

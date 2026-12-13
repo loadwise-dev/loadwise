@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner, outerExpression } from '../collections/repeated.js';
 import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { catchesItemFailure } from '../query-loops/sequential-loops.js';
@@ -18,6 +18,7 @@ import type { RepeatOwner } from '../types/repeat-owner.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { hasBitFlag, isMemberCall } from '../../shared/analysis/ast-helpers.js';
 import { libraryLoopMessage, libraryTransactionName, spanTransactionName } from './library-transaction-loops.js';
+import { cacheWithin } from './scoped-caches.js';
 
 type MethodWithBody = MethodDeclaration & { body: Block };
 
@@ -128,7 +129,11 @@ function receivesBatch(argument: Expression, owner: RepeatOwner, checker: Checke
   );
 }
 
-const transactionWrappers = new WeakMap<MethodWithBody, ExecutedTransaction | undefined>();
+// The transaction call resolves through the receiver's declaration, which can live in another file.
+const transactionWrappersByChecker = new WeakMap<
+  CheckerAdapter,
+  WeakMap<MethodWithBody, ExecutedTransaction | undefined>
+>();
 
 // The private same-class method a per-item loop calls when that method only runs a TypeORM
 // transaction.
@@ -160,6 +165,7 @@ function transactionLoopTarget(call: CallExpression, checker: CheckerAdapter): T
     return;
   if (method.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.Decorator)) return;
   if (method.parent !== ts.findAncestor(call, ts.isClassLike)) return;
+  const transactionWrappers = cacheWithin(transactionWrappersByChecker, checker);
   if (!transactionWrappers.has(method)) transactionWrappers.set(method, executedTransaction(method, checker));
   const transaction = transactionWrappers.get(method);
   if (!transaction || call.arguments.some((argument) => receivesBatch(argument, owner, checker))) return;

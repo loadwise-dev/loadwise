@@ -1,6 +1,6 @@
 // A Prisma read without a projection whose local result is only read through fields that leave the
 // model's large columns untouched.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { prismaTableFor } from '../schema/query-sites.js';
 import { objectProperty } from '../schema/ts-helpers.js';

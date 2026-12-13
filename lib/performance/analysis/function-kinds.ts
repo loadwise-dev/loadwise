@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { Node } from 'typescript';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 

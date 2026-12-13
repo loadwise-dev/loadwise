@@ -1,10 +1,10 @@
 // Memory that grows with traffic or payload size: caches that never evict, and whole files or
 // bodies held in memory only to be written out again.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
-import { valueSymbol } from '../request/phase5-ast.js';
+import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { checkWholePayload, identifierReferences } from './whole-payload.js';
+import { checkWholePayload } from './whole-payload.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -344,11 +344,7 @@ function isExported(statement: VariableStatement): boolean {
   return !!statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
 }
 
-const reportedCaches = new WeakSet<Node>();
-
 function reportGrowth(context: PerformanceRuleContext, write: WriteUse, label: string, contextual: boolean): void {
-  if (reportedCaches.has(write.node)) return;
-  reportedCaches.add(write.node);
   const target = write.receiver;
   const runtime = classifyExecutionContext(write.node.getSourceFile(), context.program).runtime;
   const reason =
@@ -371,23 +367,27 @@ function reportGrowth(context: PerformanceRuleContext, write: WriteUse, label: s
 
 function moduleLevelCaches(sourceFile: SourceFile, checker: CheckerAdapter): CacheCandidate[] {
   const caches: CacheCandidate[] = [];
+  const identifiers = identifiersByName(sourceFile);
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement) || isExported(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
-      if (!ts.isIdentifier(declaration.name)) continue;
+      const name = declaration.name;
+      if (!ts.isIdentifier(name)) continue;
       const shape = isEmptyCollection(declaration.initializer);
-      if (shape) {
-        caches.push({
-          name: declaration.name.text,
-          shape,
-          references: identifierReferences(sourceFile, declaration.name.text, declaration.name).filter((reference) => {
-            const symbol = valueSymbol(reference, checker);
-            if (!symbol) return false;
-            const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-            return target?.valueDeclaration === declaration;
-          }),
-        });
-      }
+      if (!shape) continue;
+      const sameName = (identifiers.get(name.text) ?? []).filter((reference) => reference !== name);
+      // Only a write can make the collection grow, so a table nothing writes to skips the symbol queries.
+      if (!sameName.some((reference) => classifyUse(reference).kind === 'write')) continue;
+      caches.push({
+        name: name.text,
+        shape,
+        references: sameName.filter((reference) => {
+          const symbol = valueSymbol(reference, checker);
+          if (!symbol) return false;
+          const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+          return target?.valueDeclaration === declaration;
+        }),
+      });
     }
   }
   return caches;
@@ -410,9 +410,15 @@ function serviceFieldCaches(sourceFile: SourceFile): CacheCandidate[] {
   return caches;
 }
 
-const cacheCandidates = new WeakMap<SourceFile, GrowthFinding[]>();
+// Keyed by checker too: a watch refresh reuses the syntax tree of an unchanged file with a new checker.
+const candidatesByChecker = new WeakMap<CheckerAdapter, WeakMap<SourceFile, GrowthFinding[]>>();
 
 function candidatesOf(sourceFile: SourceFile, checker: CheckerAdapter): GrowthFinding[] {
+  let cacheCandidates = candidatesByChecker.get(checker);
+  if (!cacheCandidates) {
+    cacheCandidates = new WeakMap();
+    candidatesByChecker.set(checker, cacheCandidates);
+  }
   const known = cacheCandidates.get(sourceFile);
   if (known) return known;
   const found = [...moduleLevelCaches(sourceFile, checker), ...serviceFieldCaches(sourceFile)].flatMap(

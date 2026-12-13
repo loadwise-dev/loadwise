@@ -294,3 +294,47 @@ export class OtherPanel extends LitElement {
 }`;
   assert.deepEqual(linesOf('lit-missing-cleanup', source), [13]);
 });
+
+test('an omitted handler cannot remove a listener, but a spread may supply it', () => {
+  const source = (args: string) => `import { LitElement } from 'lit';
+export class Panel extends LitElement {
+  connectedCallback() { window.addEventListener('resize', this.onResize); }
+  disconnectedCallback() { window.removeEventListener(${args}); }
+  onResize = () => {};
+}`;
+  assert.deepEqual(linesOf('lit-missing-cleanup', source("'resize'")), [3]);
+  assert.deepEqual(linesOf('lit-missing-cleanup', source('...this.args')), []);
+});
+
+test('a global listener counts as removed only for its own event and handler', () => {
+  const source = `import { Component } from '@angular/core';
+import { LitElement } from 'lit';
+@Component({ selector: 'app-a', template: '' })
+export class OtherEvent {
+  ngOnInit() { window.addEventListener('scroll', this.onScroll); }
+  ngOnDestroy() { window.removeEventListener('resize', this.onResize); }
+  onScroll = () => {};
+  onResize = () => {};
+}
+@Component({ selector: 'app-b', template: '' })
+export class OtherHandler {
+  ngOnInit() { window.addEventListener('scroll', this.onScroll); }
+  ngOnDestroy() { window.removeEventListener('scroll', this.onResize); }
+  onScroll = () => {};
+  onResize = () => {};
+}
+@Component({ selector: 'app-c', template: '' })
+export class DynamicRemoval {
+  eventName = 'scroll';
+  ngOnInit() { window.addEventListener('scroll', this.onScroll); }
+  ngOnDestroy() { window.removeEventListener(this.eventName, this.onScroll); }
+  onScroll = () => {};
+}
+export class LitOtherEvent extends LitElement {
+  connectedCallback() { window.addEventListener('scroll', this.onScroll); }
+  disconnectedCallback() { window.removeEventListener('resize', this.onScroll); }
+  onScroll = () => {};
+}`;
+  assert.deepEqual(linesOf('angular-missing-cleanup', source), [5, 12]);
+  assert.deepEqual(linesOf('lit-missing-cleanup', source), [25]);
+});

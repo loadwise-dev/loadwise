@@ -8,6 +8,8 @@ import type { TestContext } from 'node:test';
 import { run } from '../../lib/performance/db/cli.js';
 import { DbUsageError } from '../../lib/performance/db/drivers.js';
 import * as mysqlCatalog from '../../lib/performance/db/mysql-catalog.js';
+import { indexDefinition, measureControl } from '../../lib/performance/db/pg-catalog.js';
+import { createIndexNamer } from '../../lib/performance/db/measure.js';
 import type { connect as connectToDatabase } from '../../lib/performance/db/drivers.js';
 import type { DbDriver, PgClient } from '../../lib/performance/types/db-connection.js';
 import type { DbFinding } from '../../lib/performance/types/db-model.js';
@@ -152,6 +154,41 @@ test('SQLite reports a file that is not a database as a usage error', async (con
   });
   assert.equal(code, 2);
   assert.deepEqual(errors, ['Could not read the SQLite database file. Check that it is a readable SQLite database.']);
+});
+
+test('SQLite reports a large scan whose plan also sorts, and a missing --queries file as a usage error', async (context) => {
+  const root = temporaryDirectory(context);
+  const filename = path.join(root, 'sample.sqlite');
+  const queries = path.join(root, 'queries.sql');
+  const database = new DatabaseSync(filename);
+  database.exec(`
+    CREATE TABLE orders(id INTEGER PRIMARY KEY, status TEXT, created_at TEXT);
+    WITH RECURSIVE numbers(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM numbers WHERE i < 1500)
+    INSERT INTO orders SELECT i, 'open', 'today' FROM numbers;
+  `);
+  database.close();
+  fs.writeFileSync(queries, "SELECT id FROM orders WHERE status = 'open' ORDER BY created_at;\n");
+  const output: string[] = [];
+  const argv = ['--engine', 'sqlite', '--sqlite-file', filename, '--queries', queries, '--json'];
+  const code = await run(argv, { stdout: (line) => output.push(line), stderr: () => {} });
+  assert.equal(code, 1);
+  const report = JSON.parse(output.join(''));
+  assert.ok(report.plans[0].details.some((detail: string) => /USE TEMP B-TREE FOR ORDER BY/.test(detail)));
+  assert.deepEqual(
+    report.findings.map(({ ruleId, line }: DbFinding) => [ruleId, line]),
+    [['db-sqlite-large-scan', 1]],
+  );
+  const errors: string[] = [];
+  const missing = ['--engine', 'sqlite', '--sqlite-file', filename, '--queries', path.join(root, 'missing.sql')];
+  assert.equal(await run(missing, { stdout: () => {}, stderr: (line) => errors.push(line) }), 2);
+  assert.deepEqual(errors, ['Could not read the --queries file.']);
+});
+
+test('--analyze without --queries is a usage error before connecting', async () => {
+  const { code, stderr, connected } = await runDb(['--analyze']);
+  assert.equal(code, 2);
+  assert.equal(stderr, '--analyze needs --queries with concrete SELECTs.');
+  assert.equal(connected(), 0);
 });
 
 function postgresResponses({
@@ -626,4 +663,49 @@ test('an unreadable --env-file is a usage error that names no values', async () 
   assert.equal(code, 2);
   assert.equal(stderr, 'Could not read the --env-file.');
   assert.equal(connected(), 0);
+});
+
+test('a failed --measure step keeps the findings, notes the failure and measures nothing more', async (t) => {
+  const firstIndex = indexDefinition({
+    schema: 'public',
+    table: 'orders',
+    columns: ['customer_id'],
+    name: createIndexNamer()(),
+  });
+  for (const failingStatement of [measureControl.localLockTimeout, firstIndex]) {
+    const queries = path.join(temporaryDirectory(t), 'queries.sql');
+    fs.writeFileSync(
+      queries,
+      'SELECT * FROM orders WHERE customer_id = 7;\nSELECT * FROM orders WHERE customer_id = 8;\n',
+    );
+    const responses = postgresResponses({ extensions: ['plpgsql'] });
+    responses.explain = (params: readonly unknown[] | undefined, text: string) => {
+      if (text.startsWith('EXPLAIN (ANALYZE')) {
+        const plan = { ...seqScan[0].Plan, 'Actual Rows': 3, 'Actual Loops': 1 };
+        return [{ 'QUERY PLAN': [{ ...seqScan[0], Plan: plan, 'Execution Time': 40 }] }];
+      }
+      return [{ 'QUERY PLAN': [{ Plan: { ...seqScan[0].Plan, Filter: '(customer_id = 7)' } }] }];
+    };
+    responses[failingStatement] = () => {
+      throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+    };
+    const result = await runDb(['--measure', '--i-understand-this-locks-tables', '--queries', queries], {
+      responses,
+    });
+    const sent = result.adapter.sent.map(({ text }) => text);
+    assert.equal(result.code, 1, failingStatement + '\n' + result.stderr);
+    assert.equal(result.stdout.match(/\[db-slow-query-plan #/g)?.length, 2, result.stdout);
+    assert.match(
+      result.stdout + result.stderr,
+      /Measuring stopped at .*queries\.sql:1 \(.*lock timeout.*\); the remaining/,
+    );
+    assert.equal(sent.filter((text) => text === measureControl.begin).length, 1);
+    assert.ok(sent.includes('EXPLAIN (FORMAT JSON) SELECT * FROM orders WHERE customer_id = 8'), failingStatement);
+    assert.ok(
+      sent.some((text) => text.includes('pg_class WHERE relkind')),
+      failingStatement,
+    );
+    assert.equal(unbalancedTransactions(result.adapter.sent), false);
+    assert.equal(result.adapter.destroyed, false);
+  }
 });

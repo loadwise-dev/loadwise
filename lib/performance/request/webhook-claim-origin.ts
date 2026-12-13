@@ -1,5 +1,5 @@
 // Request-origin checks for webhook claim keys when no explicit request parameter symbol is known.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { propertyAccessCallee } from './read-modify-write-libraries.js';

@@ -325,6 +325,53 @@ test('next-client-fetched-page-content needs the setter to run with the GET resp
   assert.deepEqual(found, [{ at: ['app/awaited/page.tsx', 8], contextual: true }]);
 });
 
+test('next-client-fetched-page-content counts a setter handed straight to then', (context) => {
+  const found = findings(
+    context,
+    {
+      'app/handed/page.tsx': clientPage("fetch('/api/items').then((response) => response.json()).then(setItems);"),
+      'app/nested/page.tsx': clientPage("fetch('/api/items').then((response) => response.json().then(setItems));"),
+      'app/unrelated/page.tsx': clientPage("fetch('/api/items').then(() => window.location.hash).then(setItems);"),
+      'app/caught/page.tsx': clientPage("fetch('/api/items').catch(setItems);"),
+    },
+    'next-client-fetched-page-content',
+  );
+  assert.deepEqual(found, [
+    { at: ['app/handed/page.tsx', 7], contextual: true },
+    { at: ['app/nested/page.tsx', 7], contextual: true },
+  ]);
+});
+
+test('next-client-fetched-page-content looks past a fetch that fills only unrendered state', (context) => {
+  const page = `'use client';
+import { useEffect, useState } from 'react';
+export default function Page() {
+  const [config, setConfig] = useState(null);
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    fetch('/api/config').then((response) => response.json()).then((body) => setConfig(body));
+    fetch('/api/items').then((response) => response.json()).then((rows) => setItems(rows));
+  }, []);
+  console.log(config);
+  return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+}
+`;
+  assert.deepEqual(findings(context, { 'app/page.tsx': page }, 'next-client-fetched-page-content'), [
+    { at: ['app/page.tsx', 8], contextual: true },
+  ]);
+});
+
+test('next-missing-route-metadata does not take an SVG title for the document title', (context) => {
+  const files = {
+    'app/layout.tsx':
+      'export default function Layout({ children }) {\n  return <html><body><svg><title>Logo</title></svg>{children}</body></html>;\n}\n',
+    'app/page.tsx': plainPage('Home'),
+  };
+  assert.deepEqual(findings(context, files, 'next-missing-route-metadata'), [
+    { at: ['app/page.tsx', 1], contextual: false },
+  ]);
+});
+
 test('frontend-navigation-without-link skips API targets and marks signed-in targets contextual', (context) => {
   const found = findings(
     context,

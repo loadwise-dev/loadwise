@@ -2,7 +2,7 @@
 // error handling,
 // `JSON.parse` of outside input outside a try block, and request numbers used with no NaN or range
 // check.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { expressMajor, FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS } from './async-errors.js';
 import {
@@ -115,10 +115,17 @@ function isMethodCall(node: Node, names: string | ReadonlySet<string>): node is 
   );
 }
 
-function importsModule(sourceFile: SourceFile, pattern: RegExp): boolean {
-  return [...sourceFile.text.matchAll(/(?:from\s+|require\(\s*)['"]([^'"]+)['"]/g)].some((match) =>
-    pattern.test(match[1]),
+// A SourceFile's text never changes, so the answer can live as long as the tree.
+const rxjsImports = new WeakMap<SourceFile, boolean>();
+
+function importsRxjs(sourceFile: SourceFile): boolean {
+  const known = rxjsImports.get(sourceFile);
+  if (known !== undefined) return known;
+  const imports = [...sourceFile.text.matchAll(/(?:from\s+|require\(\s*)['"]([^'"]+)['"]/g)].some((match) =>
+    RXJS_MODULE.test(match[1]),
   );
+  rxjsImports.set(sourceFile, imports);
+  return imports;
 }
 
 function typeSymbolName(node: Node, context: PerformanceRuleContext): string | undefined {
@@ -185,11 +192,19 @@ function streamEvidence(node: Node, context: PerformanceRuleContext): 'clear' | 
   if (ts.isPropertyAccessExpression(value) && STREAM_NAME.test(value.name.text)) return 'name';
 }
 
+// Node's `readable.pipe(destination, { end })` takes an options object as its second argument; any
+// other second argument is another operator.
+function hasStreamPipeArguments(call: MethodCall): boolean {
+  const [destination, options, ...rest] = call.arguments;
+  if (!destination || rest.length > 0) return false;
+  return !options || ts.isObjectLiteralExpression(ts.skipOuterExpressions(options));
+}
+
 function looksLikeOperatorPipe(call: MethodCall, context: PerformanceRuleContext): boolean {
-  if (importsModule(call.getSourceFile(), RXJS_MODULE)) return true;
+  if (importsRxjs(call.getSourceFile())) return true;
   const receiver = call.expression.expression;
   if (OBSERVABLE_TYPES.test(typeSymbolName(receiver, context) ?? '')) return true;
-  if (call.arguments.length !== 1) return true;
+  if (!hasStreamPipeArguments(call)) return true;
   const [argument] = call.arguments;
   const value = ts.skipOuterExpressions(argument);
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return true;
@@ -406,9 +421,8 @@ function isGlobalJsonParse(node: CallExpression, context: PerformanceRuleContext
 function checkJsonParse(node: CallExpression, context: PerformanceRuleContext): void {
   if (node.arguments.length === 0 || !isGlobalJsonParse(node, context)) return;
   if (isInsideTry(node) || isTestSource(node.getSourceFile().fileName)) return;
-  if (isGuardedByEveryCaller(node)) return;
   const kind = outsideInput(node.arguments[0], context.checker);
-  if (!kind) return;
+  if (!kind || isGuardedByEveryCaller(node)) return;
   context.report(node, PARSE_RULE, PARSE_MESSAGE, parseContext(node, kind, context));
 }
 

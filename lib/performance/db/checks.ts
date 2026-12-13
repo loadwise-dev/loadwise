@@ -74,14 +74,42 @@ function qualified(schema: string, name: string) {
   return `${quoteIdent(schema)}.${quoteIdent(name)}`;
 }
 
-function generatedIndexName(table: string, columns: readonly string[]) {
-  return `${table}_${columns.join('_')}_idx`.slice(0, maxIdentifierLength);
+// PostgreSQL index names are unique per schema, so a suggestion must avoid every existing one.
+function indexNamesInSchema(model: SchemaModel, schema: string) {
+  const names = new Set<string>();
+  for (const table of model.values()) {
+    if (table.schema !== schema) continue;
+    for (const index of table.indexes) names.add(index.name);
+  }
+  return names;
 }
 
-function createIndexSql(table: Pick<TableModel, 'schema' | 'name'>, columns: readonly string[]) {
-  const name = quoteIdent(generatedIndexName(table.name, columns));
-  return `CREATE INDEX CONCURRENTLY ${name} ON ${qualified(table.schema, table.name)} (${columns.map(quoteIdent).join(', ')});`;
+// `<table>_<columns>_idx` is PostgreSQL's own default, so a partial or invalid index that does not
+// serve the lookup may already hold it; a numeric suffix follows PostgreSQL's own convention.
+function generatedIndexName(table: string, columns: readonly string[], takenNames: ReadonlySet<string>) {
+  const base = `${table}_${columns.join('_')}_idx`;
+  let name = base.slice(0, maxIdentifierLength);
+  for (let suffix = 1; takenNames.has(name); suffix += 1) {
+    name = base.slice(0, maxIdentifierLength - String(suffix).length) + suffix;
+  }
+  return name;
 }
+
+// PostgreSQL refuses CONCURRENTLY on a partitioned parent; a plain build there covers every partition.
+function createIndexSql(
+  table: Pick<TableModel, 'schema' | 'name' | 'partitioned'>,
+  columns: readonly string[],
+  takenNames: ReadonlySet<string> = new Set(),
+) {
+  const name = quoteIdent(generatedIndexName(table.name, columns, takenNames));
+  const create = table.partitioned ? 'CREATE INDEX' : 'CREATE INDEX CONCURRENTLY';
+  return `${create} ${name} ON ${qualified(table.schema, table.name)} (${columns.map(quoteIdent).join(', ')});`;
+}
+
+const partitionedBuildNote =
+  ' The table is partitioned, so the index cannot be built concurrently: this statement builds it on every ' +
+  'partition and blocks writes until it finishes. To avoid that, create it ON ONLY the parent, build each ' +
+  "partition's index concurrently and attach it with ALTER INDEX ... ATTACH PARTITION.";
 
 function normalizeIndex(row: PgIndexRow): IndexModel {
   const keys = row.key_definitions.map((definition, position): IndexKey => {
@@ -134,6 +162,7 @@ function buildPostgresModel({
       seqTupRead: toNumber(row.seq_tup_read),
       idxScan: toNumber(row.idx_scan),
       liveTuples: toNumber(row.n_live_tup),
+      ...(row.is_partitioned && { partitioned: true }),
       columns: [],
       indexes: [],
       foreignKeys: [],
@@ -185,7 +214,7 @@ function unindexedForeignKeys(model: SchemaModel) {
   for (const table of model.values()) {
     for (const foreignKey of table.foreignKeys) {
       if (table.indexes.some((index) => servesLookupsOn(index, foreignKey.columns))) continue;
-      const fix = createIndexSql(table, foreignKey.columns);
+      const fix = createIndexSql(table, foreignKey.columns, indexNamesInSchema(model, table.schema));
       const columnList = foreignKey.columns.map((column) => `\`${column}\``).join(', ');
       findings.push({
         target: postgresTableKey(table.schema, table.name),
@@ -193,7 +222,8 @@ function unindexedForeignKeys(model: SchemaModel) {
         message:
           `Foreign key \`${foreignKey.name}\` (${columnList}) references \`${foreignKey.references.table}\` and no ` +
           `index starts with it, so joins on it scan \`${table.name}\` and every delete or key update on the ` +
-          `referenced table scans it too. Add \`${fix}\` ${sizeNote(table)}`,
+          `referenced table scans it too. Add \`${fix}\` ${sizeNote(table)}` +
+          (table.partitioned ? partitionedBuildNote : ''),
         suggestion: fix,
         ...sizeGate(table),
       });
@@ -394,11 +424,21 @@ function removableMysqlIndex(model: SchemaModel, schema: string, tableName: stri
   return table && index && !index.unique && !index.primary ? { table, index } : undefined;
 }
 
+// InnoDB needs an index that starts with a foreign key's columns, and its key checks are not
+// counted as reads, so the only such index looks unused yet cannot be dropped (error 1553).
+function backsForeignKeyAlone(table: TableModel, index: IndexModel) {
+  return table.foreignKeys.some(
+    (foreignKey) =>
+      servesLookupsOn(index, foreignKey.columns) &&
+      !table.indexes.some((other) => other !== index && servesLookupsOn(other, foreignKey.columns)),
+  );
+}
+
 function mysqlUnusedIndexes(model: SchemaModel, rows: MysqlUnusedIndexRow[], uptimeDays: number | undefined) {
   const findings: DbFinding[] = [];
   for (const row of rows) {
     const found = removableMysqlIndex(model, row.schema_name, row.table_name, row.index_name);
-    if (!found) continue;
+    if (!found || backsForeignKeyAlone(found.table, found.index)) continue;
     const fix = mysqlDropIndexSql(found.table, found.index.name);
     const age = sinceEvent(uptimeDays, 'the server started');
     const finding: DbFinding = {
@@ -456,6 +496,7 @@ export {
   tableKey,
   postgresTableKey,
   createIndexSql,
+  indexNamesInSchema,
   buildPostgresModel,
   postgresCatalogFindings,
 };

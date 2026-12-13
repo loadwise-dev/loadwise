@@ -41,7 +41,15 @@ test('--fix without a terminal asks for --yes instead of changing files', (conte
   const refused = run(['slow.ts', '--fix', '--engine', 'js']);
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /--fix --yes/);
+  assert.doesNotMatch(refused.stderr, /Unexpected Loadwise error/);
   assert.equal(refused.stdout, '');
+});
+
+test('--fix without a terminal passes on a file with nothing to fix', (context) => {
+  const run = project(context, 'export const answer = 42;\n');
+  const clean = run(['slow.ts', '--fix', '--engine', 'js']);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.doesNotMatch(clean.stderr, /--fix --yes/);
 });
 
 test('--fix rejects options that print a report instead', (context) => {
@@ -49,6 +57,23 @@ test('--fix rejects options that print a report instead', (context) => {
   for (const args of [['--fix', '--json'], ['--yes']]) {
     const result = run(['slow.ts', ...args]);
     assert.equal(result.status, 2, result.stdout);
+  }
+});
+
+test('usage mistakes exit 2 without the crash prompt', (context) => {
+  const run = project(context);
+  for (const args of [
+    ['slow.ts', '--fix', '--json'],
+    ['slow.ts', '--comments'],
+    ['slow.ts', '--online'],
+    ['slow.ts', '--with', 'maint'],
+    ['-p', '.', '--baseline', '--watch'],
+    ['plan'],
+    ['polyglot'],
+  ]) {
+    const result = run(args);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.doesNotMatch(result.stderr, /Unexpected Loadwise error/, args.join(' '));
   }
 });
 
@@ -71,4 +96,12 @@ test('text reports and --fix print a control character from the scanned code as 
     assert.ok(result.stdout.includes('\uFFFD[2J'), result.stdout);
     assert.ok(!result.stdout.includes('\u001b'), result.stdout);
   }
+});
+
+test('a folder passed where a source file belongs points to -p', (context) => {
+  const run = project(context);
+  fs.mkdirSync(path.join(run.root, 'app'));
+  const result = run(['app', '--engine', 'js']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /app is a directory; pass it with -p app to scan a project\./);
 });

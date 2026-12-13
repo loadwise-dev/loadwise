@@ -1,7 +1,8 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { noteOnce } from '../../shared/reporting/coverage-notes.js';
 import { allDefined, createTable } from './model.js';
 import { currentSnapshot } from './context.js';
+import { snapshotTableEntry } from './snapshot-table.js';
 import { loadPrismaSchema } from './prisma-schema.js';
 import { projectRootOf, projectDialect } from './project-indexes.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from './ts-helpers.js';
@@ -127,8 +128,7 @@ function statementParts(node: PgStatementNode | null | undefined): StatementPart
 
 function snapshotTable(relation: TableReference): SchemaTable | undefined {
   const snapshot = currentSnapshot();
-  const qualified = `${relation.schemaname ?? 'public'}.${relation.relname}`;
-  if (!snapshot || (!snapshot.tables[qualified] && !snapshot.tables[relation.relname])) return;
+  if (!snapshot || !snapshotTableEntry(snapshot, relation.relname, relation.schemaname)) return;
   const table = createTable({ name: relation.relname, dialect: snapshot.dialect });
   table.orm = 'sql';
   return table;

@@ -53,7 +53,7 @@ test('reports independent GETs in known Next Server Component pages', (context) 
   assert.equal(unrelated.findings.filter(({ ruleId }) => ruleId === 'next-server-fetch-waterfall').length, 0);
 });
 
-test('reports independent GETs in default-exported async arrow pages', (context) => {
+test('reports independent GETs in default-exported async arrow and function declaration pages', (context) => {
   const body = `{
       const products = await fetch('https://example.test/products');
       const reviews = await fetch('https://example.test/reviews');
@@ -65,6 +65,8 @@ test('reports independent GETs in default-exported async arrow pages', (context)
     'package.json': '{"dependencies":{"next":"*"}}',
     'app/inline/page.tsx': `export default async () => ${body};`,
     'app/named/page.tsx': `const Page = async () => ${body};\nexport default Page;`,
+    'app/declared/page.tsx': `async function Page() ${body}\nexport default Page;`,
+    'app/declared-sync/page.tsx': `${helper}\nfunction Page() { return load(); }\nexport default Page;`,
     'app/client/page.tsx': `'use client';\nexport default async () => ${body};`,
     'app/not-default/page.tsx': `export const Page = async () => ${body};\nexport default function Fallback() { return null; }`,
     'app/sync-arrow/page.tsx': `${helper}\nconst Page = () => load();\nexport default Page;`,
@@ -79,6 +81,7 @@ test('reports independent GETs in default-exported async arrow pages', (context)
       .map(({ file, line }) => [path.relative(root, file ?? '').replaceAll('\\', '/'), line])
       .sort(),
     [
+      ['app/declared/page.tsx', 3],
       ['app/inline/page.tsx', 3],
       ['app/named/page.tsx', 3],
     ],

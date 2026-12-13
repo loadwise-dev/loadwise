@@ -1,6 +1,6 @@
 // Vue Options API hooks for vue-watch-missing-cleanup: which `mounted` and teardown hooks are in effect after spreads,
 // what each teardown runs, and whether it may release a resource that `mounted` started.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { calleeName, walkAll } from './frontend-helpers.js';

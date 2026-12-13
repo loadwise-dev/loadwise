@@ -11,7 +11,7 @@ related: [node-sync-process-in-async, node-sync-fs-in-async, node-sync-compressi
 
 ## What it flags
 
-A recognized synchronous API blocks an async function. Examples include `readFileSync`, `gzipSync`, `scryptSync` and `execFileSync`.
+A recognized synchronous API blocks an async function. Examples include `readFileSync`, `gzipSync`, `scryptSync` and `execFileSync`. A synchronous `crypto` call in a plain, non-async request handler or route method, such as `(req, res) => ...`, is reported too, because it runs on every request.
 
 ## Configuration
 

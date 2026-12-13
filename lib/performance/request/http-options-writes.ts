@@ -1,5 +1,5 @@
 // Whether code may change the time limit of a const options object after its literal.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import type {

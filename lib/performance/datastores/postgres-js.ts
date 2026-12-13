@@ -1,4 +1,4 @@
-import { isDefaultLibrary, ts } from '../engine/compiler.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import { awaitedResult, clientSideQuery, firstElementRead } from '../query-loops/query-results.js';
 import { destructuredFirst } from '../orm/row-materialization.js';

@@ -1,6 +1,5 @@
 import { parseArgs } from 'node:util';
 import type { ParseArgsConfig } from 'node:util';
-import { parseJsonFile } from '../../shared/system/read-json.js';
 
 const usage = `Usage:
   loadwise perf [-p <project> | <files...>] [options]
@@ -32,7 +31,7 @@ A loadwise.config.json beside the selected config (or in the working directory f
 Every finding has a stable id (shown as #id); a failed --only id exits 2.
 --write-baseline records the current findings in loadwise-baseline.json (or the given file); --baseline hides them so only new findings are reported and reports how many were hidden.
 The baseline file has one section per checker, shared with loadwise maint and loadwise check; entries are matched by rule, file and flagged code, not line number.
---staged and --changed-since report only findings on lines changed in the git index or since a ref, with a fix and a dismiss command per finding.
+--staged and --changed-since report only findings on lines changed in the git index or since the point where the current branch left a ref, with a fix and a dismiss command per finding.
 agent init writes one block of instructions for AI coding agents, covering every checker, into AGENTS.md and imports it from CLAUDE.md. With loadwise installed in the project, it also registers the after-edit hook and the MCP server for each detected AI coding tool; --tools adds tools without a project folder, --global adds global-only configurations, --no-edit-hooks and --no-mcp skip them, --edit-hooks off and --mcp off remove them.
 agent init --hook installs one git pre-commit hook that runs \`loadwise check --staged\`: block fails the commit on findings, warn only prints them, off removes the hook. --hook alone means warn.
 Source checks summarize contextual findings. --include-contextual includes their locations and review reasons.
@@ -46,15 +45,6 @@ Migration and API contract checks moved to loadwise rel migrations and loadwise 
 Only the db command connects to a database. Every other command works from files alone.
 The traces command reads one OTLP, Jaeger, or Zipkin JSON export. Its threshold counts sibling DB spans.
 Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input or configuration.`;
-
-export function readJsonFile(filename: string, label: string): unknown {
-  try {
-    return parseJsonFile(filename);
-  } catch (error) {
-    if (error instanceof SyntaxError) throw new Error(label + ' file contains invalid JSON.');
-    throw error;
-  }
-}
 
 export function parseCommand<Options extends NonNullable<ParseArgsConfig['options']>>(
   args: readonly string[],

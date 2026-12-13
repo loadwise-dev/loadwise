@@ -1,6 +1,6 @@
 // upload-without-size-limit for body readers that buffer a whole multipart request and take no
 // size option: h3 `readMultipartFormData(event)`, imported by name or through `import * as h3`.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   isUnshadowedGlobal,

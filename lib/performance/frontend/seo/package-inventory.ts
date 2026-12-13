@@ -11,6 +11,9 @@ interface SeoPackageInventory {
   lastPath?: { fileName: string; scoped: string };
 }
 
+// Values a rule derives from project files, kept per scan so a later scan sees edits made in between.
+type ScanMemo<Value> = WeakMap<SeoPackageInventory, Map<string, { value: Value }>>;
+
 let inventory: SeoPackageInventory | undefined;
 
 // Each scan gets one snapshot, including synchronous re-scans that use a changed package manifest.
@@ -27,6 +30,21 @@ function withSeoPackageInventory<Result>(scan: () => Result): Result {
 // The project analyzer already owns an inventory. A standalone file shares one just for its rules.
 function withSeoFileInventory<Result>(scan: () => Result): Result {
   return inventory ? scan() : withSeoPackageInventory(scan);
+}
+
+/** The value computed once for `key` in the current scan; outside a scan it is computed on every call. */
+function memoizeForScan<Value>(memo: ScanMemo<Value>, key: string, compute: () => Value): Value {
+  if (!inventory) return compute();
+  let values = memo.get(inventory);
+  if (!values) {
+    values = new Map();
+    memo.set(inventory, values);
+  }
+  const cached = values.get(key);
+  if (cached) return cached.value;
+  const value = compute();
+  values.set(key, { value });
+  return value;
 }
 
 function nearestPackageRoot(directory: string): string | undefined {
@@ -73,4 +91,12 @@ function manifestDependencies(root: string): ReadonlySet<string> {
   return names;
 }
 
-export { manifestDependencies, nearestPackageRoot, packagePath, withSeoFileInventory, withSeoPackageInventory };
+export {
+  manifestDependencies,
+  memoizeForScan,
+  nearestPackageRoot,
+  packagePath,
+  withSeoFileInventory,
+  withSeoPackageInventory,
+};
+export type { ScanMemo };

@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { pillarOfRule } from '../../lib/shared/rule-registry.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
+import { MAX_EVIDENCE_BYTES } from '../../lib/performance/evidence/read-evidence-file.js';
 
 const root = packageRoot;
 const bin = path.join(root, 'dist/bin/loadwise.js');
@@ -49,6 +50,16 @@ test('source scans never load the migrations or db modules', () => {
   const result = run(['examples/slow.ts'], ['--import', fakeSubcommands]);
   assert.equal(result.status, 1, result.stderr);
   assert.doesNotMatch(result.stderr, /fake loaded/);
+});
+
+// The messages themselves are asserted in evidence-file.test.ts; this proves the command reports them.
+test('perf traces exits 2 with the reader message for an oversized export', (context) => {
+  const oversized = path.join(tempDirectory(context, 'loadwise-evidence-cli-'), 'trace.json');
+  fs.writeFileSync(oversized, '');
+  fs.truncateSync(oversized, MAX_EVIDENCE_BYTES + 1);
+  const tooLarge = run(['traces', oversized]);
+  assert.equal(tooLarge.status, 2, tooLarge.stderr);
+  assert.match(tooLarge.stderr, /Trace file is 128\.0 MiB, over the 128\.0 MiB limit/);
 });
 
 test('usage lists the new commands and the schema flag', () => {

@@ -13,7 +13,7 @@ import {
   missingPackageNotes,
 } from '../../lib/performance/analysis/missing-packages.js';
 import type { FileMap } from '../types/project-files.js';
-import { loadSyntax, selectNativeSyntax } from '../../lib/performance/engine/compiler.js';
+import { loadSyntax, selectNativeSyntax } from '../../lib/shared/analysis/compiler.js';
 import nativeSyntax from '../../lib/performance/engine/native-syntax.js';
 import { requireNative } from '../../lib/performance/engine/native-runtime.js';
 import { adaptProgram } from '../../lib/performance/engine/native-checker.js';

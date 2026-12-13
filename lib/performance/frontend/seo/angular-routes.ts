@@ -1,7 +1,7 @@
 // angular-route-missing-title: an Angular route that renders a page without a `title` while other routes in the
 // same table set one. The Router's title strategy only writes the document title for routes that define one, so
 // navigating to this route keeps the previous page's title, and a server-rendered response carries none of its own.
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import {
   constInitializer,
   isUnshadowedGlobal,

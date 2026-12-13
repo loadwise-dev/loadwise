@@ -1,6 +1,6 @@
 // Shared by the rules that only matter when the work happens for a request: which function is a
 // request handler, and whether a value ends up in its response.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isProvenFastifyReceiver } from './fastify-receivers.js';
 import {
   frameworkHandlerKind,

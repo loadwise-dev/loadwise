@@ -1,5 +1,5 @@
 // Track local lazy query handles only through immutable bindings in the same block.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outerParentheses } from './call-syntax.js';
 import type {
   ArrowFunction,
@@ -23,7 +23,14 @@ interface TrackingContext {
   checker: CheckerAdapter;
   aliases: Set<SymbolAdapter>;
   callbacks: Map<SymbolAdapter, 'returns' | 'consumes'>;
+  // The names of the tracked symbols, so other identifiers skip the checker.
+  names: Set<string>;
   consumes: (reference: Node) => boolean;
+}
+
+function addAlias(ctx: TrackingContext, alias: SymbolAdapter): void {
+  ctx.aliases.add(alias);
+  ctx.names.add(alias.name);
 }
 
 function constDeclarationInfo(declaration: VariableDeclaration) {
@@ -126,6 +133,7 @@ function returnedExpression(fn: CallbackFunction): Expression | undefined {
 }
 
 function matchesAlias(identifier: Identifier, ctx: TrackingContext): boolean {
+  if (!ctx.names.has(identifier.text)) return false;
   const target = ctx.checker.getSymbolAtLocation(identifier);
   return target !== undefined && ctx.aliases.has(target);
 }
@@ -194,7 +202,9 @@ function registerCallback(name: Identifier | undefined, fn: CallbackFunction, ct
   // handle are still tracked.
   if (kind === 'escapes' || kind === 'unrelated' || !name) return;
   const symbol = ctx.checker.getSymbolAtLocation(name);
-  if (symbol) ctx.callbacks.set(symbol, kind);
+  if (!symbol) return;
+  ctx.callbacks.set(symbol, kind);
+  ctx.names.add(symbol.name);
 }
 
 function consumesReference(node: Identifier, stmt: Statement, consumes: (reference: Node) => boolean): boolean {
@@ -209,14 +219,15 @@ function consumesReference(node: Identifier, stmt: Statement, consumes: (referen
 }
 
 function checkIdentifierUse(node: Identifier, stmt: Statement, ctx: TrackingContext): StepOutcome {
+  if (!ctx.names.has(node.text)) return 'continue';
   const inner = enclosingStatement(node) ?? stmt;
-  if (matchesAlias(node, ctx)) {
+  const target = ctx.checker.getSymbolAtLocation(node);
+  if (target && ctx.aliases.has(target)) {
     if (eagerReference(node, stmt) && consumesReference(node, stmt, ctx.consumes)) return 'read';
     // A standalone chain is configuration unless it consumes: `handle.toArray()` executes, while
     // `handle.where(...)` only reshapes the pending query.
     return isLocalConfigurationCall(node, inner) ? 'continue' : 'escaped';
   }
-  const target = ctx.checker.getSymbolAtLocation(node);
   const kind = target ? ctx.callbacks.get(target) : undefined;
   if (!kind) return 'continue';
   const fnCall = invokedFunctionCall(node);
@@ -247,7 +258,7 @@ function tryDerivedAlias(name: Identifier, value: CallExpression, ctx: TrackingC
   if (chain.rendering) return 'continue';
   const alias = ctx.checker.getSymbolAtLocation(name);
   if (!alias) return 'escaped';
-  ctx.aliases.add(alias);
+  addAlias(ctx, alias);
   return 'continue';
 }
 
@@ -263,7 +274,7 @@ function tryCallbackAlias(name: Identifier, value: CallExpression, ctx: Tracking
   if (checkArgs(value)) return 'escaped';
   const alias = ctx.checker.getSymbolAtLocation(name);
   if (!alias) return 'escaped';
-  ctx.aliases.add(alias);
+  addAlias(ctx, alias);
   return 'continue';
 }
 
@@ -274,7 +285,7 @@ function processConstDeclarator(declarator: VariableDeclaration, stmt: Statement
   if (ts.isIdentifier(binding.value) && matchesAlias(binding.value, ctx)) {
     const alias = ctx.checker.getSymbolAtLocation(binding.name);
     if (!alias) return 'escaped';
-    ctx.aliases.add(alias);
+    addAlias(ctx, alias);
     return 'continue';
   }
 
@@ -339,7 +350,8 @@ function storedQueryRuns(
   const symbol = checker.getSymbolAtLocation(info.name);
   if (!symbol) return false;
 
-  const ctx: TrackingContext = { checker, aliases: new Set([symbol]), callbacks: new Map(), consumes };
+  const ctx: TrackingContext = { checker, aliases: new Set(), callbacks: new Map(), names: new Set(), consumes };
+  addAlias(ctx, symbol);
   const sameStmtIndex = declarationList.declarations.indexOf(declaration);
   const siblingOutcome = processConstList(declarationList.declarations.slice(sameStmtIndex + 1), statement, ctx);
   if (siblingOutcome !== 'continue') return siblingOutcome === 'read';

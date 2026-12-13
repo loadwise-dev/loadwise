@@ -1,7 +1,7 @@
 // payment-missing-idempotency-key: a payment SDK call that moves money with no idempotency key, so a
 // retry after a timeout can charge, capture or refund twice. Each provider is recognized from the
 // package that declares the call (or, for the untyped legacy PayPal SDK, from its import).
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isEffectivelySet, staticNullish, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';

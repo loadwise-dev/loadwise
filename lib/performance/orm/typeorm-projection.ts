@@ -1,8 +1,10 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
 import type { CallExpression, ClassDeclaration, Expression, Node, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { packageNameOf } from '../../shared/system/text-helpers.js';
+import { isTypeormPackage } from './orm-owners.js';
 
 /**
  * Whether a `@Column` is loaded by default, and whether its type is a wide one (text, json, blob).
@@ -74,9 +76,9 @@ function decoratorName(call: CallExpression, checker: CheckerAdapter): string | 
     declarations?.length &&
     declarations.every((node: Node) => {
       const file = node.getSourceFile();
-      return (
-        file.isDeclarationFile && normalizeSlashes(file.fileName).split('/node_modules/').at(-1)?.startsWith('typeorm/')
-      );
+      // TypeORM forks published under a scope, such as @n8n/typeorm, declare the same decorators.
+      const segments = normalizeSlashes(file.fileName).split('/node_modules/');
+      return file.isDeclarationFile && segments.length > 1 && isTypeormPackage(packageNameOf(segments.at(-1) ?? ''));
     })
   )
     return symbol.name;

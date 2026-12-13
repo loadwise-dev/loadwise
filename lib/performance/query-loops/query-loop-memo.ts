@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outerExpression } from '../collections/repeated.js';
 import type { Expression, Node, SyntaxKind } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';

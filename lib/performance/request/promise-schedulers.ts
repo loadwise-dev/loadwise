@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../../security/bindings.js';
 import { hasPromiseType } from '../async/awaits.js';
 import { mayWriteLimit } from './http-options-writes.js';

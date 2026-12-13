@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner, promiseCombinatorOf } from '../collections/repeated.js';
 import { awaitedResult, consumesLazyQuery } from '../query-loops/query-results.js';
 import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
@@ -56,7 +56,20 @@ const repoReads = new Set([
 ]);
 // Each call is one statement; `save` of an entity array is already a batch, and the loop rules
 // check that.
-const typeormWrites = new Set(['save', 'insert', 'update', 'delete', 'upsert', 'increment']);
+const typeormWrites = new Set([
+  'save',
+  'insert',
+  'update',
+  'delete',
+  'upsert',
+  'increment',
+  'decrement',
+  'softDelete',
+  'remove',
+  'softRemove',
+  'restore',
+  'recover',
+]);
 const typeormRawOwners = new Set(['TypeORM', 'TypeORM EntityManager', 'TypeORM DataSource', 'TypeORM QueryRunner']);
 const rowChangingSql = /^\s*(?:update|delete)\b/i;
 const sequelizeReads = new Set(['findAll', 'findOne', 'findByPk', 'findAndCountAll', 'count', 'min', 'max', 'sum']);
@@ -511,6 +524,8 @@ function classifyExecution(call: CallExpression, shape: QueryShape, context: Per
     return { ...none, owner: 'Knex', executes: true };
   }
   if (owner === 'TypeORM' && repoReads.has(name)) return classifyTypeormRead(call, shape, context);
+  // `manager.findOneBy(User, { id })`: the same reads with the entity named first.
+  if (owner === 'TypeORM EntityManager' && repoReads.has(name)) return { ...none, executes: true };
   if (
     ((owner === 'TypeORM' || owner === 'TypeORM EntityManager') && typeormWrites.has(name)) ||
     (owner !== undefined && typeormRawOwners.has(owner) && name === 'query' && changesRows(call))

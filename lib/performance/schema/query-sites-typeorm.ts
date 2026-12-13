@@ -1,4 +1,5 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { typeormTableOf } from './typeorm-schema.js';
 import {
   declaredInPackage,
@@ -164,7 +165,7 @@ function typeormSite(call: CallExpression, checker: CheckerAdapter): QuerySite |
     return site;
   }
   const options = unwrap(args[0]);
-  if (!options) return site;
+  if (!options || isUnshadowedGlobal(options, 'undefined', checker)) return site;
   if (!ts.isObjectLiteralExpression(options)) return;
   readTypeormFindOptions(options, site, table, checker);
   return site;

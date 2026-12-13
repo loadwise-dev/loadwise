@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { sameBinding } from './query-loop-helpers.js';
 import { findRepeatOwner, outerExpression } from '../collections/repeated.js';
 import { breaksOutOf } from './sequential-loops.js';

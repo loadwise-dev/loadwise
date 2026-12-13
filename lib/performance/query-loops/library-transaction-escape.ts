@@ -1,6 +1,6 @@
 import { effectiveProperty, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { testRelativePath } from '../request/node-fs-context.js';
 import { awaitedTransactions, enclosingTransactions, isSharedReceiver, mentions } from './transaction-io.js';
 import { handleTexts, libraryOf, methodName } from './library-transactions.js';

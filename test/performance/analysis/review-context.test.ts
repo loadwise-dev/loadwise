@@ -11,7 +11,7 @@ import {
   repeatedReviewContext,
   testWriteContext,
 } from '../../../lib/performance/analysis/review-context.js';
-import { loadSyntax } from '../../../lib/performance/engine/compiler.js';
+import { loadSyntax } from '../../../lib/shared/analysis/compiler.js';
 import * as securityAnalyzeModule from '../../../lib/security/analyze.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 
@@ -251,6 +251,20 @@ test('a project that itself lives under a test directory keeps its sources visib
   };
   assert.equal(reason(path.join(checkout, 'src', 'service.ts')), undefined);
   assert.ok(reason(path.join(checkout, 'test', 'helper.ts')));
+});
+
+test('a project that itself lives under a bench folder keeps its per-item queries on the request path', (context) => {
+  const directory = tempDirectory(context, 'loadwise-review-');
+  const checkout = path.join(directory, 'bench', 'app');
+  fs.mkdirSync(path.join(checkout, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(checkout, 'package.json'), '{}');
+  const ts = loadSyntax();
+  const reason = (file: string) => {
+    const source = ts.createSourceFile(file, 'pool.query();', ts.ScriptTarget.Latest, true);
+    return repeatedReviewContext(source, 'pg-query-in-loop', ts.createProgram([], {}).getTypeChecker(), source);
+  };
+  assert.equal(reason(path.join(checkout, 'src', 'users.ts')), undefined);
+  assert.match(reason(path.join(checkout, 'bench', 'run.ts')) ?? '', /in a benchmark/);
 });
 
 test('seed, script and tooling sources are contextual for every request-path-only rule', (context) => {

@@ -3,6 +3,9 @@ import test from 'node:test';
 import { createGateway, GatewayRefusal } from '../../lib/performance/db/gateway.js';
 import * as mysqlCatalog from '../../lib/performance/db/mysql-catalog.js';
 import { buildMysqlModel, mysqlCatalogFindings } from '../../lib/performance/db/checks.js';
+import { inspectMysql } from '../../lib/performance/db/cli-mysql.js';
+import { DbUsageError } from '../../lib/performance/db/drivers.js';
+import type { DbQuery, InspectContext } from '../../lib/performance/types/db-cli.js';
 import type { MysqlForeignKeyRow } from '../../lib/performance/types/db-model.js';
 import type { JsonObject, JsonValue } from '../../lib/performance/types/db-plan.js';
 import type { RecordedResponse } from '../types/db-fake.js';
@@ -17,6 +20,28 @@ function setup(responses: Record<string, RecordedResponse> = {}) {
   const adapter = createRecordingAdapter({ engine: 'mysql', catalog: mysqlCatalog, responses });
   const signals = createSignals();
   return { adapter, signals, gateway: createGateway(adapter, { signals, exit: signals.exit, allowAnalyze: true }) };
+}
+
+function inspectContext(queries: DbQuery[] = []): InspectContext {
+  return {
+    options: { top: 20, runs: 5, ignore: new Set() },
+    queries,
+    notes: [],
+    redact: (text) => String(text),
+    stderr: () => {},
+    measuredIndexNames: [],
+    nextIndexName: () => 'unused',
+  };
+}
+
+function rejectWith(message: string): RecordedResponse {
+  return () => {
+    throw new Error(message);
+  };
+}
+
+function mysqlIndexRow(index_name: string, column_name: string, non_unique = 1) {
+  return { schema_name: 'shop', table_name: 'orders', index_name, non_unique, column_name, index_type: 'BTREE' };
 }
 
 test('MySQL sessions and units are read-only and rolled back', async () => {
@@ -150,4 +175,88 @@ test('MySQL foreign keys are grouped by constraint in column order for the snaps
       references: { table: 'school.courses', columns: ['id', 'term'] },
     },
   ]);
+});
+
+test('MySQL names a --queries statement it could not explain and reports each failed read once', async () => {
+  const { gateway } = setup({
+    serverInfo: [{ version: '8.0.36', database_name: 'shop' }],
+    uptime: rejectWith('SELECT command denied to user'),
+    unusedIndexes: rejectWith('SELECT command denied to user'),
+    redundantIndexes: rejectWith('SELECT command denied to user'),
+    topStatements: rejectWith("Unknown column 'QUERY_SAMPLE_TEXT'"),
+    explain: rejectWith("Table 'shop.missing' doesn't exist"),
+  });
+  const context = inspectContext([{ sql: 'SELECT * FROM missing WHERE a = 1', file: 'q.sql', line: 3, column: 1 }]);
+  const { findings } = await inspectMysql(gateway, context);
+  assert.deepEqual(findings, []);
+  assert.deepEqual(context.notes, [
+    'performance_schema or the sys schema could not be read (SELECT command denied to user), so index usage is not reported.',
+    "performance_schema statement digests could not be read (Unknown column 'QUERY_SAMPLE_TEXT'), so slow statements are not listed.",
+    "q.sql:3 could not be explained (Table 'shop.missing' doesn't exist).",
+  ]);
+});
+
+test('MySQL counts sampled top statements it could not explain without printing them', async () => {
+  const { gateway } = setup({
+    serverInfo: [{ version: '8.0.36', database_name: 'shop' }],
+    topStatements: [
+      {
+        digest_text: 'SELECT * FROM `orders` WHERE `id` = ?',
+        sample_text: 'SELECT * FROM orders WHERE id = 7',
+        calls: 3,
+        mean_ms: 2,
+      },
+    ],
+    explain: rejectWith('Lost connection'),
+  });
+  const context = inspectContext();
+  await inspectMysql(gateway, context);
+  assert.deepEqual(context.notes, ['1 statement(s) from performance_schema could not be explained and were skipped.']);
+});
+
+test('MySQL before 8.0.13 and MariaDB are refused with the version they report', async () => {
+  for (const version of ['5.7.44-log', '8.0.12', '10.11.6-MariaDB']) {
+    const { gateway, adapter } = setup({ serverInfo: [{ version, database_name: 'shop' }] });
+    await assert.rejects(
+      inspectMysql(gateway, inspectContext()),
+      (error: unknown) =>
+        error instanceof DbUsageError &&
+        error.message === `perf db needs MySQL 8.0.13 or newer; this server reports version ${version}.`,
+      version,
+    );
+    assert.ok(!adapter.sent.some(({ text }) => text === mysqlCatalog.statements.indexes), version);
+  }
+  const { gateway } = setup({ serverInfo: [{ version: '8.0.13', database_name: 'shop' }] });
+  assert.equal((await inspectMysql(gateway, inspectContext())).serverVersion, '8.0.13');
+});
+
+test('MySQL keeps an unused index that is the only one behind a foreign key', () => {
+  const tables = [{ schema_name: 'shop', table_name: 'orders', row_estimate: 500_000, size_bytes: 1 }];
+  const foreignKeys: MysqlForeignKeyRow[] = [
+    {
+      schema_name: 'shop',
+      table_name: 'orders',
+      constraint_name: 'fk_orders_user',
+      column_name: 'user_id',
+      referenced_schema: 'shop',
+      referenced_table: 'users',
+      referenced_column: 'id',
+    },
+  ];
+  const unusedIndexes = [{ schema_name: 'shop', table_name: 'orders', index_name: 'fk_orders_user' }];
+  const alone = buildMysqlModel({ tables, foreignKeys, indexes: [mysqlIndexRow('fk_orders_user', 'user_id')] });
+  assert.deepEqual(mysqlCatalogFindings(alone, { uptimeDays: 30, unusedIndexes }), []);
+  const covered = buildMysqlModel({
+    tables,
+    foreignKeys,
+    indexes: [
+      mysqlIndexRow('fk_orders_user', 'user_id'),
+      mysqlIndexRow('user_created_idx', 'user_id'),
+      mysqlIndexRow('user_created_idx', 'created_at'),
+    ],
+  });
+  assert.deepEqual(
+    mysqlCatalogFindings(covered, { uptimeDays: 30, unusedIndexes }).map((finding) => finding.suggestion),
+    ['ALTER TABLE `orders` DROP INDEX `fk_orders_user`, ALGORITHM=INPLACE, LOCK=NONE;'],
+  );
 });

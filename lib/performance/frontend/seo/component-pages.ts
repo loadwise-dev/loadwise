@@ -5,7 +5,7 @@ import * as bundled from 'typescript';
 import { templateDocument } from '../../../accessibility/template-elements.js';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { readBoundedSource } from '../../../shared/system/component-source.js';
-import { ts, withSyntax } from '../../engine/compiler.js';
+import { ts, withSyntax } from '../../../shared/analysis/compiler.js';
 import { interpolationExpressions } from '../template-tracking.js';
 import { closingBracket } from '../list-identity.js';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
@@ -501,6 +501,7 @@ interface ClientFetchScan {
   mountBody: (call: CallExpression) => Block | Expression | undefined;
   stateWrite: StateWrite;
   isFetch: (callee: Expression) => boolean;
+  isRendered: (state: string) => boolean;
   checker: CheckerAdapter;
   visit: (found: ClientFetch) => void;
 }
@@ -509,12 +510,13 @@ interface ClientFetchScan {
  * Each fetch that fills rendered state from a mount callback the script reaches, including the callbacks of local
  * helpers it calls. A helper the component never calls is not visited.
  */
-function forEachClientFetch({ sourceFile, mountBody, stateWrite, isFetch, checker, visit }: ClientFetchScan): void {
+function forEachClientFetch(scan: ClientFetchScan): void {
+  const { sourceFile, mountBody, stateWrite, isFetch, isRendered, checker, visit } = scan;
   const inspected = new Set<Block | Expression>();
   const inspect = (body: Block | Expression): void => {
     if (inspected.has(body)) return;
     inspected.add(body);
-    const found = contentFetch(body, stateWrite, isFetch, checker);
+    const found = contentFetch(body, stateWrite, isFetch, isRendered, checker);
     if (found) visit(found);
     // A helper the hook body calls runs in the browser too, so its fetch fills the same state.
     const helperCalls = (node: Node): void => {

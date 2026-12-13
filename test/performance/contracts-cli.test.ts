@@ -19,6 +19,7 @@ interface ContractsReport {
 interface CheckReport {
   reliability: ContractsReport;
   security?: ContractsReport | null;
+  _coverage?: Record<string, { status: string; reason?: string }>;
 }
 
 interface OrderRequestBody {
@@ -43,7 +44,7 @@ const parseCheckReport = (stdout: string): CheckReport => JSON.parse(stdout);
 const BIN = path.join(import.meta.dirname, '..', '..', 'bin', 'loadwise.js');
 
 function git(root: string, ...args: string[]) {
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, stdio: 'ignore' });
+  execFileSync('git', args, { cwd: root, stdio: 'ignore' });
 }
 
 function write(root: string, name: string, text: string) {
@@ -496,7 +497,10 @@ test('tRPC discovery reuses the batched base text of an initializer instead of s
     result.findings.map(({ ruleId }) => ruleId),
     ['api-removed-operation'],
   );
-  assert.ok(shown.length > 0, 'the changed file is still read at the base');
+  assert.ok(
+    batched.some((input) => input.includes(':./changed.ts')),
+    'the changed file is still read at the base, in a batch',
+  );
   assert.ok(!shown.some((object) => object.endsWith(':./factory.ts')), shown.join(', '));
 });
 
@@ -1173,7 +1177,7 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
     assert.match(report.findings[0].message, /request body of POST \/orders is now required/);
   });
 
-  test('additive changes pass, and YAML documents are skipped with a note', async (context) => {
+  test('additive changes pass, including in a YAML document', async (context) => {
     const next = JSON.parse(openApi());
     next.components.schemas.User.properties.name = { type: 'string' };
     next.components.schemas.NewUser.properties.nickname = { type: 'string' };
@@ -1184,10 +1188,97 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
     );
     const run = await contractsAsync(root);
     assert.equal(run.code, 0);
-    assert.match(run.stderr, /Skipped openapi\.yaml: YAML OpenAPI documents are not compared/);
+    assert.doesNotMatch(run.stderr, /Skipped/);
   });
 
-  test('direct and combined checks keep each skipped contract document on its own diagnostic line', async (context) => {
+  const yamlOrders = (extra: string) =>
+    [
+      'openapi: 3.0.0',
+      'paths:',
+      '  /orders:',
+      '    get:',
+      '      responses:',
+      "        '200':",
+      '          content:',
+      '            application/json:',
+      '              schema:',
+      "                $ref: '#/components/schemas/Order'",
+      '    delete:',
+      '      responses:',
+      "        '204': {description: gone}",
+      'components:',
+      '  schemas:',
+      '    Order:',
+      '      type: object',
+      '      properties:',
+      '        id: {type: string}',
+      extra,
+      '',
+    ].join('\n');
+
+  test('detects a removed field, a removed operation and a changed type in YAML documents', async (context) => {
+    const before = yamlOrders('        total: {type: number}');
+    const after = yamlOrders('        total: {type: string}')
+      .replace("    delete:\n      responses:\n        '204': {description: gone}\n", '')
+      .replace('        id: {type: string}\n', '');
+    const root = repository(context, { 'openapi.yaml': before }, { 'openapi.yaml': after });
+    const { report, code } = await contractsAsync(root);
+    assert.equal(code, 1);
+    const byRule = Object.fromEntries(report.findings.map((finding) => [finding.ruleId, finding]));
+    assert.match(byRule['api-removed-operation'].message, /DELETE \/orders was removed/);
+    assert.match(byRule['api-removed-field'].message, /"id"/);
+    assert.match(byRule['api-type-changed'].message, /"total".*number to string/);
+    assert.equal(byRule['api-removed-operation'].line, 11);
+  });
+
+  test('resolves YAML anchors and aliases before comparing', async (context) => {
+    const document = (idType: string) =>
+      [
+        'openapi: 3.0.0',
+        'paths:',
+        '  /orders:',
+        '    get:',
+        '      responses:',
+        "        '200':",
+        '          content:',
+        '            application/json:',
+        '              schema:',
+        '                type: object',
+        '                properties:',
+        `                  id: &identifier {type: ${idType}}`,
+        '                  parent: *identifier',
+        '',
+      ].join('\n');
+    const root = repository(context, { 'openapi.yml': document('string') }, { 'openapi.yml': document('integer') });
+    const { report } = await contractsAsync(root);
+    const messages = report.findings.map((finding) => finding.message).join('\n');
+    assert.match(messages, /"id".*string to integer/);
+    assert.match(messages, /"parent".*string to integer/);
+  });
+
+  test('compares a document that changes between JSON-style and block YAML at the same path', async (context) => {
+    const before = JSON.stringify({
+      openapi: '3.0.0',
+      paths: { '/a': { get: { responses: { 200: { description: 'ok' } } } } },
+    });
+    const root = repository(context, { 'openapi.yaml': before }, { 'openapi.yaml': 'openapi: 3.0.0\npaths: {}\n' });
+    const { report } = await contractsAsync(root);
+    assert.match(report.findings[0].message, /GET \/a was removed/);
+  });
+
+  test('reports a malformed YAML document as incomplete instead of throwing', async (context) => {
+    const root = repository(
+      context,
+      { 'openapi.yaml': 'openapi: 3.0.0\npaths: {}\n' },
+      { 'openapi.yaml': 'openapi: 3.0.0\npaths: [unclosed\n  key: : :\n' },
+    );
+    const { code, stderr, report } = await contractsAsync(root);
+    assert.equal(code, 2);
+    assert.equal(report.incomplete, true);
+    assert.match(stderr, /Skipped openapi\.yaml: incomplete OpenAPI comparison: invalid YAML/);
+  });
+
+  test('direct and combined checks no longer skip YAML contract documents', async (context) => {
     const firstDocument = 'API drafts/openapi.yaml';
     const secondDocument = 'API samples/swagger.yml';
     const root = repository(
@@ -1200,10 +1291,6 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
       },
       { [firstDocument]: 'openapi: 3.0.1\n', [secondDocument]: 'swagger: "2.0"\ninfo: {}\n' },
     );
-    const expected = [firstDocument, secondDocument].map(
-      (filename) =>
-        `Skipped ${filename}: YAML OpenAPI documents are not compared (no YAML parser is available). Check a JSON export instead.`,
-    );
     for (const args of [
       ['rel', 'contracts'],
       ['check', '--only', 'rel'],
@@ -1214,7 +1301,7 @@ describe('loadwise rel contracts: OpenAPI', { concurrency: true }, () => {
         env: { ...process.env, LOADWISE_AGENT: '0' },
       });
       assert.equal(run.status, 0, run.stderr);
-      assert.deepEqual(run.stderr.trimEnd().split(/\r?\n/), expected);
+      assert.equal(run.stderr.trim(), '');
     }
   });
 
@@ -1678,9 +1765,10 @@ describe('loadwise rel contracts: command line and check', { concurrency: true }
       },
     );
     assert.equal(run.status, 1, run.stderr);
-    const { reliability, security } = parseCheckReport(run.stdout);
+    const { reliability, security, _coverage: coverage } = parseCheckReport(run.stdout);
     assert.equal(reliability.findings[0].ruleId, 'api-removed-operation');
     assert.equal(security, null);
+    assert.deepEqual(coverage?.security, { status: 'incomplete', reason: 'no-source-config' });
   });
 });
 

@@ -1,6 +1,6 @@
 // ky requests: `ky(url, options)` and `ky.get(url, options)` through the default export. Instances from
 // `ky.create()`/`ky.extend()` are left out because their defaults are set elsewhere.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { resolveImportedBinding, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';

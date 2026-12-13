@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { CallExpression, Node } from 'typescript';

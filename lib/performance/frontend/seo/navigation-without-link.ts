@@ -1,7 +1,7 @@
 // frontend-navigation-without-link: an onClick handler whose only work is navigating to an internal
 // path. The element has no href, so crawlers never discover the target and users cannot open it in
 // a new tab. Handlers that do anything besides navigating are actions and stay quiet.
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import { constInitializer, isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, Identifier, JsxAttribute, JsxOpeningLikeElement } from 'typescript';

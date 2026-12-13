@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner, isStandardArrayCall } from '../collections/repeated.js';
 import { isBatchCollection } from '../query-loops/query-loops.js';
 import { awaitedResult, consumesLazyQuery } from '../query-loops/query-results.js';

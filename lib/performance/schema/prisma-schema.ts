@@ -402,9 +402,9 @@ function parsePrismaSchema(sources: SchemaSource[]): PrismaSchema {
       const features = block.entries
         .map((entry) => /^previewFeatures\s*=\s*(\[[^\]]*\])/.exec(entry.text))
         .find(Boolean);
-      if (features && listItems(features[1]).some((item) => unquote(item) === 'strictUndefinedChecks')) {
-        schema.strictUndefinedChecks = true;
-      }
+      const enabled = new Set(listItems(features?.[1]).map(unquote));
+      if (enabled.has('strictUndefinedChecks')) schema.strictUndefinedChecks = true;
+      if (enabled.has('nativeDistinct')) schema.nativeDistinct = true;
       continue;
     }
     if (block.kind !== 'datasource') continue;

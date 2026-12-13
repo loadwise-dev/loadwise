@@ -1,13 +1,24 @@
 // A list query with no row limit whose rows are returned from a request handler: the response grows
 // with the table.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { prismaModelName } from './prisma.js';
-import { MONGOOSE_CHAIN_STEPS, isIdListOperator } from './unbounded-list-chain.js';
+import { MONGOOSE_CHAIN_STEPS } from './unbounded-list-chain.js';
 import { supabaseRead } from '../datastores/supabase.js';
 import { methodOwner } from './orm-owners.js';
 import { isDrizzleRelationalList } from './drizzle.js';
+import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
+import { cacheWithin } from './scoped-caches.js';
 import { builderListRecognisers, isUnboundedSelect, knexTableList } from './unbounded-list-builders.js';
+import {
+  drizzleIdList,
+  drizzlePinsUniqueRow,
+  idListOf,
+  isBoundedValue,
+  pinsUniqueRow,
+  sequelizeArrayIdList,
+} from './unbounded-list-filters.js';
+import { acceptsPaging, hasLengthCheck } from './unbounded-list-guards.js';
 import {
   RULE_ID,
   PG_PACKAGES,
@@ -21,7 +32,6 @@ import {
 } from './unbounded-list-page-size.js';
 import { querySite } from '../schema/query-sites.js';
 import { declaredInPackage, propertyName, objectProperty } from '../schema/ts-helpers.js';
-import { drizzleColumn } from '../schema/drizzle-schema.js';
 import {
   enclosingRequestHandler,
   isFunctionLikeDeclaration,
@@ -40,10 +50,9 @@ import type {
   PropertyAccessExpression,
   VariableDeclaration,
 } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import type { RequestHandlerFunction } from '../types/request-handler.js';
-import type { SchemaTable } from '../types/schema-model.js';
 
 /**
  * A list query that has no row limit; `top` is the call whose result is returned, `idList` the ids
@@ -78,9 +87,13 @@ interface ParameterPosition {
   parameterIndex: number;
 }
 
-const TYPEORM_LIST_METHODS = new Set(['find', 'findBy']);
+const TYPEORM_LIST_METHODS = new Set(['find', 'findBy', 'findAndCount', 'findAndCountBy']);
+// The `...By` forms take the filter itself instead of options with a `where`.
+const TYPEORM_FILTER_METHODS = new Set(['findBy', 'findAndCountBy']);
 const SEQUELIZE_LIST_METHODS = new Set(['findAll', 'findAndCountAll']);
-const MIKRO_ORM_CORE = ['@mikro-orm/core'];
+// The SQL and MongoDB drivers re-export their own managers, such as `SqlEntityManager` as
+// `EntityManager` from `@mikro-orm/postgresql`.
+const MIKRO_ORM_MANAGERS = ['EntityManager', 'SqlEntityManager', 'MongoEntityManager'];
 const BUILDER_LIMITS = new Set(['take', 'limit']);
 const DRIZZLE_SELECTS = new Set(['select', 'selectDistinct']);
 const DRIZZLE_CHAIN_STEPS = new Set([
@@ -102,62 +115,10 @@ const AGGREGATES = new Set(['count', 'sum', 'avg', 'min', 'max', 'countDistinct'
 // as large tables.
 const SERVICE_QUERY_REASON =
   'The query is in a service method a handler returns, so how large the table is and whether paging is applied upstream could not be checked.';
-const PAGING_PARAMETER = /pagin|page|take|limit|first|cursor|offset|skip|size/i;
 const SQL_ID_ANY = /\b(?:\w+\.)?_?id\s*=\s*any\s*\(\s*\$(\d+)\s*\)/i;
 const ID_LIST_REASON =
   'The id list comes from request input and no size cap on it was found; a cap applied by the caller or a validation layer could not be ruled out.';
 const BUILDER_PINNED_ROW = /(?:^|\.)id\s*=\s*:/i;
-
-function isUniqueColumn(table: SchemaTable | undefined, name: string): boolean {
-  if (!table) return name === 'id';
-  return table.indexes.some((index) => index.unique && index.keys.length === 1 && index.keys[0].column === name);
-}
-
-// A fixed-size literal list or a single value; an `in` over a variable can hold any number of ids.
-function isBoundedValue(value: Expression): boolean {
-  const node = unwrap(value);
-  if (ts.isArrayLiteralExpression(node)) return true;
-  if (ts.isObjectLiteralExpression(node)) {
-    return node.properties.some((property) => {
-      if (!ts.isPropertyAssignment(property)) return false;
-      const name = propertyName(property);
-      return name === 'equals' || (name === 'in' && ts.isArrayLiteralExpression(unwrap(property.initializer)));
-    });
-  }
-  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-    const [argument] = node.arguments;
-    if (node.expression.text === 'In') return !!argument && ts.isArrayLiteralExpression(unwrap(argument));
-  }
-  return true;
-}
-
-// `id: { in: ids }`, `_id: { $in: ids }`, `id: { [Op.in]: ids }` and `id: In(ids)`: the list a
-// unique column is matched against. Such a query returns at most as many rows as the list holds.
-function idListOf(filter: Expression | undefined, table: SchemaTable | undefined): Expression | undefined {
-  const literal = unwrap(filter);
-  if (!literal || !ts.isObjectLiteralExpression(literal)) return;
-  for (const property of literal.properties) {
-    const name = ts.isPropertyAssignment(property) && propertyName(property);
-    if (!name || !(name === '_id' || isUniqueColumn(table, name))) continue;
-    const value = unwrap(property.initializer);
-    if (ts.isCallExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === 'In') {
-      return value.arguments[0];
-    }
-    const operator = ts.isObjectLiteralExpression(value) ? value.properties.find(isIdListOperator) : undefined;
-    if (operator && ts.isPropertyAssignment(operator)) return operator.initializer;
-  }
-}
-
-function pinsUniqueRow(where: Expression | undefined, table: SchemaTable | undefined): boolean {
-  const filter = unwrap(where);
-  if (!filter || !ts.isObjectLiteralExpression(filter)) return false;
-  return filter.properties.some((property) => {
-    if (ts.isShorthandPropertyAssignment(property)) return isUniqueColumn(table, property.name.text);
-    if (!ts.isPropertyAssignment(property)) return false;
-    const name = propertyName(property);
-    return !!name && isUniqueColumn(table, name) && isBoundedValue(property.initializer);
-  });
-}
 
 // Whether an options argument carries no limit; a spread or a variable could hold one, so those are
 // not judged.
@@ -174,18 +135,22 @@ const prismaList: ListRecogniser = (call, access, context) => {
   if (!lacksLimit(options, 'take')) return;
   const table = querySite(call, context.checker)?.table;
   const where = objectProperty(unwrap(options), 'where');
-  if (pinsUniqueRow(where, table)) return;
+  if (pinsUniqueRow(where, table, context.checker)) return;
   return { label: 'findMany()', top: call, reportNode: access.name, idList: idListOf(where, table) };
 };
 
 const typeormFind: ListRecogniser = (call, access, context) => {
-  if (!TYPEORM_LIST_METHODS.has(access.name.text) || !declaredInPackage(access, context.checker, ['typeorm'])) return;
-  const [first] = call.arguments;
+  const method = access.name.text;
+  if (!TYPEORM_LIST_METHODS.has(method) || !declaredInPackage(access, context.checker, ['typeorm'])) return;
+  // `manager.find(Item, options)` names the entity before the options.
+  const manager = methodOwner(access.name, context.checker) === 'TypeORM EntityManager';
+  const first = call.arguments[manager ? 1 : 0];
   const site = querySite(call, context.checker);
   if (!site) return;
-  const where = access.name.text === 'findBy' ? first : objectProperty(unwrap(first), 'where');
-  if (access.name.text !== 'findBy' && !lacksLimit(first, 'take')) return;
-  if (pinsUniqueRow(where, site.table)) return;
+  const byFilter = TYPEORM_FILTER_METHODS.has(method);
+  const where = byFilter ? first : objectProperty(unwrap(first), 'where');
+  if (!byFilter && !lacksLimit(first, 'take')) return;
+  if (pinsUniqueRow(where, site.table, context.checker)) return;
   return {
     label: `${access.name.text}()`,
     top: call,
@@ -201,8 +166,10 @@ const sequelizeList: ListRecogniser = (call, access, context) => {
   const [options] = call.arguments;
   if (!lacksLimit(options, 'limit') || objectProperty(unwrap(options), 'group')) return;
   const where = objectProperty(unwrap(options), 'where');
-  if (pinsUniqueRow(where, undefined)) return;
-  return { label: `${method}()`, top: call, reportNode: access.name, idList: idListOf(where, undefined) };
+  const arrayIdList = sequelizeArrayIdList(where, context.checker);
+  if (!arrayIdList && pinsUniqueRow(where, undefined, context.checker)) return;
+  const idList = idListOf(where, undefined) ?? arrayIdList;
+  return { label: `${method}()`, top: call, reportNode: access.name, idList };
 };
 
 function isMikroOrmKeyList(where: Expression | undefined): boolean {
@@ -229,14 +196,14 @@ const mikroOrmList: ListRecogniser = (call, access, context) => {
   const method = access.name.text;
   if ((method !== 'find' && method !== 'findAll') || methodOwner(access.name, context.checker) !== 'MikroORM') return;
   const receiver = access.expression;
-  const manager = context.isPackageType(receiver, MIKRO_ORM_CORE, ['EntityManager']);
-  if (!manager && !context.isPackageType(receiver, MIKRO_ORM_CORE, ['EntityRepository'])) return;
+  const manager = context.isPackageType(receiver, MIKRO_ORM_PACKAGES, MIKRO_ORM_MANAGERS);
+  if (!manager && !context.isPackageType(receiver, MIKRO_ORM_PACKAGES, ['EntityRepository'])) return;
   const parameters = manager ? call.arguments.slice(1) : call.arguments;
   const options = parameters[method === 'find' ? 1 : 0];
   if (!lacksLimit(options, 'limit')) return;
   const where = method === 'find' ? parameters[0] : objectProperty(unwrap(options), 'where');
   const table = querySite(call, context.checker)?.table;
-  if (isMikroOrmKeyList(where) || pinsUniqueRow(where, table)) return;
+  if (isMikroOrmKeyList(where) || pinsUniqueRow(where, table, context.checker)) return;
   return { label: `${method}()`, top: call, reportNode: access.name, idList: idListOf(where, table) };
 };
 
@@ -245,13 +212,15 @@ const drizzleRelationalList: ListRecogniser = (call, access, context) => {
   return { label: 'findMany()', top: call, reportNode: access.name };
 };
 
-function pinsDocumentId(filter: Expression | undefined): boolean {
+function pinsDocumentId(filter: Expression | undefined, checker: CheckerAdapter): boolean {
   const literal = unwrap(filter);
   if (!literal || !ts.isObjectLiteralExpression(literal)) return false;
   return literal.properties.some((property) => {
     if (ts.isShorthandPropertyAssignment(property)) return property.name.text === '_id';
     return (
-      ts.isPropertyAssignment(property) && propertyName(property) === '_id' && isBoundedValue(property.initializer)
+      ts.isPropertyAssignment(property) &&
+      propertyName(property) === '_id' &&
+      isBoundedValue(property.initializer, checker)
     );
   });
 }
@@ -259,7 +228,7 @@ function pinsDocumentId(filter: Expression | undefined): boolean {
 const mongooseList: ListRecogniser = (call, access, context) => {
   if (access.name.text !== 'find' || !declaredInPackage(access, context.checker, ['mongoose'])) return;
   const [filter, , options] = call.arguments;
-  if (!lacksLimit(options, 'limit') || pinsDocumentId(filter)) return;
+  if (!lacksLimit(options, 'limit') || pinsDocumentId(filter, context.checker)) return;
   let top = call;
   let chainedIdList: Expression | undefined;
   while (
@@ -272,7 +241,7 @@ const mongooseList: ListRecogniser = (call, access, context) => {
     const [stepArgument] = top.parent.parent.arguments;
     if (step === 'limit') return;
     // Bounds supplied through chained modifiers: `.where({ _id })` and `.setOptions({ limit })`.
-    if (step === 'where' && pinsDocumentId(stepArgument)) return;
+    if (step === 'where' && pinsDocumentId(stepArgument, context.checker)) return;
     if (step === 'where') {
       const stepIdList = idListOf(stepArgument, undefined);
       // A repeated id-list predicate replaces the earlier one in Mongoose; the effective list is unclear, so stay silent.
@@ -359,23 +328,6 @@ function isAggregateSelect(selectCall: Node): boolean {
   return aggregate;
 }
 
-function drizzlePinsUniqueRow(whereCall: CallExpression | undefined, checker: CheckerAdapter): boolean {
-  const condition = whereCall && unwrap(whereCall.arguments[0]);
-  if (!condition || !ts.isCallExpression(condition) || !ts.isIdentifier(condition.expression)) return false;
-  if (condition.expression.text !== 'eq' || !condition.arguments[0]) return false;
-  const reference = drizzleColumn(condition.arguments[0], checker);
-  return reference ? isUniqueColumn(reference.table, reference.column) : false;
-}
-
-// `inArray(users.id, ids)`: the list of ids a unique column is matched against.
-function drizzleIdList(whereCall: CallExpression | undefined, checker: CheckerAdapter): Expression | undefined {
-  const condition = whereCall && unwrap(whereCall.arguments[0]);
-  if (!condition || !ts.isCallExpression(condition) || !ts.isIdentifier(condition.expression)) return;
-  if (condition.expression.text !== 'inArray' || condition.arguments.length < 2) return;
-  const reference = drizzleColumn(condition.arguments[0], checker);
-  return reference && isUniqueColumn(reference.table, reference.column) ? condition.arguments[1] : undefined;
-}
-
 const drizzleList: ListRecogniser = (call, access, context) => {
   if (access.name.text !== 'from') return;
   const select = unwrap(access.expression);
@@ -451,12 +403,40 @@ function definedNames(names: readonly (string | undefined)[]): string[] {
   return names.filter((name): name is string => Boolean(name));
 }
 
-// A method that takes paging parameters is assumed to apply them, even conditionally.
-function acceptsPaging(method: FunctionLikeDeclaration): boolean {
-  return method.parameters.some((parameter) => PAGING_PARAMETER.test(parameter.getText()));
+/** A list query in a service method whose rows the method returns. */
+interface ServiceQuery {
+  node: CallExpression;
+  list: ListQuery;
 }
 
-const reportedServiceQueries = new WeakSet<Node>();
+const serviceQueriesByChecker = new WeakMap<CheckerAdapter, WeakMap<FunctionWithBody, readonly ServiceQuery[]>>();
+// The handler call that first reported each service query of a program. The finding sits on the
+// query, so other handlers that reach it stay quiet, while a second analysis of the same handler
+// (the editor rescanning a file) reports it again.
+const serviceQueryReporters = new WeakMap<ProgramAdapter, WeakMap<Node, CallExpression>>();
+
+function claimsServiceQuery(node: Node, call: CallExpression, program: ProgramAdapter): boolean {
+  const reporters = cacheWithin(serviceQueryReporters, program);
+  const reporter = reporters.get(node) ?? call;
+  reporters.set(node, reporter);
+  return reporter === call;
+}
+
+// Memoized per method, which every handler calling it would otherwise walk again.
+function serviceQueries(method: FunctionWithBody, context: PerformanceRuleContext): readonly ServiceQuery[] {
+  const cache = cacheWithin(serviceQueriesByChecker, context.checker);
+  const known = cache.get(method);
+  if (known) return known;
+  const queries: ServiceQuery[] = [];
+  (function visit(node: Node): void {
+    const list = ts.isCallExpression(node) ? recognised(node, context) : undefined;
+    if (ts.isCallExpression(node) && list && reachesResponse(list.top, method)) queries.push({ node, list });
+    // Callbacks inside the method do not return to the handler.
+    if (!ts.isFunctionLike(node)) ts.forEachChild(node, visit);
+  })(method.body);
+  cache.set(method, queries);
+  return queries;
+}
 
 interface ServiceQueryReport {
   node: Node;
@@ -467,7 +447,7 @@ interface ServiceQueryReport {
 }
 
 function reportServiceQuery({ node, list, call, handler, context }: ServiceQueryReport): void {
-  reportedServiceQueries.add(node);
+  if (!claimsServiceQuery(node, call, context.program)) return;
   const file = node.getSourceFile();
   const { line, character } = file.getLineAndCharacterOfPosition(list.reportNode.getStart(file));
   const exposure = `the request handler ${handlerLabel(handler)}, which returns this method's result`;
@@ -511,7 +491,7 @@ function serviceListIsUncapped({ call, method, handler, context }: ServiceIdList
   const sources = listInputs(idList, context.checker).flatMap((value) => traceInputs(value, method, parameterInput));
   for (const source of sources) {
     const argument = call.arguments[source.parameterIndex];
-    if (!argument || hasLengthCheck(definedNames([source.name, listName]), method)) continue;
+    if (!argument || hasLengthCheck(definedNames([source.name, listName]), method, idList, context.checker)) continue;
     if (requestListIsUncapped(argument, handler, context)) return true;
   }
   return false;
@@ -542,31 +522,13 @@ function reportServiceListQuery({ node, list, call, method, handler, context }: 
 function checkOneHop(call: CallExpression, handler: RequestHandlerFunction, context: PerformanceRuleContext): void {
   const method = calledProjectMethod(call, context.checker);
   if (!method || acceptsPaging(method) || !reachesResponse(call, handler)) return;
-  (function visit(node: Node): void {
-    if (ts.isCallExpression(node) && !reportedServiceQueries.has(node)) {
-      const list = recognised(node, context);
-      if (list && reachesResponse(list.top, method)) {
-        reportServiceListQuery({ node, list, call, method, handler, context });
-      }
-    }
-    // Callbacks inside the method do not return to the handler.
-    if (!ts.isFunctionLike(node)) ts.forEachChild(node, visit);
-  })(method.body);
+  for (const { node, list } of serviceQueries(method, context)) {
+    reportServiceListQuery({ node, list, call, method, handler, context });
+  }
 }
 
 function idListMessage(label: string): string {
   return `${label} filters by an id list taken from request input with no size cap, so one request can send ids for the whole table and the response, memory use and query time grow with it. Cap the list length (for example reject more than 100 ids).`;
-}
-
-// A query matched against an id list returns at most as many rows as the list holds, so it only
-// matters when a request can make that list arbitrarily long.
-// `ids.length > 100` on the field or on the local the list was read into.
-function hasLengthCheck(names: readonly string[], handler: FunctionWithBody): boolean {
-  const text = handler.body.getText();
-  return names.some((name) => {
-    const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(String.raw`(?<![\w$])${escaped}(?![\w$])\.length\s*[<>]`).test(text);
-  });
 }
 
 function requestListIsUncapped(
@@ -580,7 +542,7 @@ function requestListIsUncapped(
     traceInputs(value, handler, requestInput).some(
       (source) =>
         boundOf(source, handler, context) === 'unbounded' &&
-        !hasLengthCheck(definedNames([source.name, listName]), handler),
+        !hasLengthCheck(definedNames([source.name, listName]), handler, idList, context.checker),
     ),
   );
 }

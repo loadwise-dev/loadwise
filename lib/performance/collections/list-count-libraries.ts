@@ -1,6 +1,6 @@
 // list-count-per-request count sites for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver. Each needs type evidence that the call belongs to the library.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, propertyName, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { storedMongoCursorRuns } from '../analysis/stored-query.js';

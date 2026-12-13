@@ -166,16 +166,42 @@ test('a measure transaction builds the index, turns read-only, and always rolls 
   assert.equal(adapter.destroyed, false);
 });
 
-test('a failed measure transaction rolls back and destroys the connection', async () => {
-  const { gateway, adapter, texts } = setup({ allowAnalyze: true, allowMeasure: true });
+test('a failed measure statement rolls back and keeps the read-only session usable', async () => {
+  const lockTimeout = () => {
+    throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+  };
+  const { gateway, adapter, texts } = setup(
+    { allowAnalyze: true, allowMeasure: true },
+    { [measureControl.localLockTimeout]: lockTimeout },
+  );
+  await assert.rejects(
+    gateway.measureTransaction(async () => {}),
+    /lock timeout/,
+  );
+  assert.equal(texts().at(-1), measureControl.rollback);
+  assert.equal(adapter.destroyed, false);
+  await gateway.catalog('roundTrip');
+  assert.equal(unbalancedTransactions(adapter.sent), false);
+  assert.ok(texts().indexOf(control.begin) > texts().indexOf(measureControl.rollback));
+});
+
+test('a measure transaction whose ROLLBACK fails destroys the connection', async () => {
+  const { gateway, adapter } = setup(
+    { allowAnalyze: true, allowMeasure: true },
+    {
+      ROLLBACK: () => {
+        throw new Error('connection lost');
+      },
+    },
+  );
   await assert.rejects(
     gateway.measureTransaction(async () => {
       throw new Error('lock timeout');
     }),
     /lock timeout/,
   );
-  assert.equal(texts().at(-1), measureControl.rollback);
   assert.equal(adapter.destroyed, true);
+  await assert.rejects(gateway.catalog('roundTrip'), /closed after an error/);
 });
 
 test('SIGINT during a measure transaction rolls back before exiting', async () => {

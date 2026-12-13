@@ -104,6 +104,30 @@ test('findOneBy keys on the variable filter values only', (context) => {
   );
 });
 
+test('a lookup keyed by several values caches them as JSON, so joined parts cannot collide', (context) => {
+  const [finding] = scan(
+    context,
+    guard('const user = await this.users.findOneBy({ id: context.userId, rank: context.ids.length });'),
+  );
+  assert.match(
+    requireFix(finding).changes[1].after,
+    /this\.getOrLoadUsers\(JSON\.stringify\(\[context\.userId, context\.ids\.length\]\.map\(String\)\), \(\) => /,
+  );
+});
+
+test('a several-part key keeps an undefined part apart from null and accepts a BigInt part', (context) => {
+  const [finding] = scan(
+    context,
+    guard('const user = await this.users.findOneBy({ id: context.userId, rank: context.ids.length });'),
+  );
+  const after = requireFix(finding).changes[1].after;
+  const keyText = /getOrLoadUsers\((.*), \(\) => /.exec(after)?.[1] ?? '';
+  const keyOf: (lookup: unknown) => string = new Function(`return (context) => ${keyText};`)();
+  const withRank = (rank: unknown) => ({ userId: 7, ids: { length: rank } });
+  assert.notEqual(keyOf(withRank(undefined)), keyOf(withRank(null)));
+  assert.notEqual(keyOf({ userId: 1n, ids: [] }), keyOf({ userId: 2n, ids: [] }));
+});
+
 test('lookups whose options vary per request beyond the where clause are left alone', (context) => {
   const [finding] = scan(
     context,

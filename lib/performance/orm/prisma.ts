@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { prismaClientReceiver } from '../models/client-imports.js';
 import { schemaDelegates, schemaOwnerDirectories } from '../schema/prisma-owners.js';
 import { findPrismaSchemaFiles, loadPrismaSchema } from '../schema/prisma-schema.js';
