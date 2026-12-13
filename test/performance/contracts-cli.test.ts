@@ -468,11 +468,13 @@ test('tRPC discovery reuses the batched base text of an initializer instead of s
     { 'changed.ts': router.replace(', old: t.procedure.query(() => null)', '') },
   );
   const shown: string[] = [];
+  const batched: string[] = [];
   const originalSpawn = childProcess.spawnSync;
   const spawns = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
-    const [command, args] = call;
+    const [command, args, options] = call;
     const [subcommand, revision] = gitSubcommand(command, args) ?? [];
     if (subcommand === 'show') shown.push(String(revision));
+    if (subcommand === 'cat-file') batched.push(String(options?.input));
     return originalSpawn(...call);
   });
   syncBuiltinESMExports();
@@ -483,6 +485,7 @@ test('tRPC discovery reuses the batched base text of an initializer instead of s
     spawns.mock.restore();
     syncBuiltinESMExports();
   }
+  assert.ok(batched.some((input) => input.includes(':./factory.ts')), 'the initializer is read in a batch');
   // A batched text lost on the way would leave the initializer unreadable and the comparison incomplete.
   assert.equal(result.incomplete, undefined);
   // The removed procedure is only found once the router's initializer resolves from the batched base text.
