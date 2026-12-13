@@ -3,14 +3,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import type { Finding } from '../../lib/shared/types.js';
+import { pillarOrder } from '../../lib/shared/reporting/checker-names.js';
+import { scanResponse } from '../../lib/shared/reporting/scan-response.js';
+import type { ScanReport } from '../../types/scan.js';
 import type { BaselineDocument } from '../../lib/shared/types/baseline.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
-
-interface PillarSection {
-  findings?: Finding[];
-}
 
 const repoRoot = packageRoot;
 const cli = path.join(repoRoot, 'dist/bin/loadwise.js');
@@ -20,12 +18,36 @@ const baselineFile = 'scripts/self-scan/loadwise-baseline.json';
 // macOS runner and 170 s under the stress workflow's load, so a 180 s bound cut off passing scans.
 const SCAN_TIMEOUT_MS = 300_000;
 
-function newFindings(report: Record<string, PillarSection>): string[] {
-  return Object.entries(report).flatMap(([pillar, section]) =>
-    (section.findings || []).map(
+function completeReport(stdout: string): ScanReport {
+  const result = scanResponse(0, stdout, '', pillarOrder);
+  assert.equal(result.status, 'complete', 'Self-scan must return complete reports for all checkers');
+  for (const pillar of pillarOrder) assert.ok(result.report[pillar], `Missing self-scan report for ${pillar}`);
+  return result.report;
+}
+
+test('self-scan rejects missing or incomplete checker reports', () => {
+  const reports = Object.fromEntries(pillarOrder.map((pillar) => [pillar, { findings: [], baselineStale: 0 }]));
+  assert.deepEqual(completeReport(JSON.stringify(reports)), reports);
+  assert.throws(() => completeReport('{}'));
+  assert.throws(() => completeReport(JSON.stringify({ ...reports, security: undefined })));
+  assert.throws(() =>
+    completeReport(JSON.stringify({ ...reports, _coverage: { security: { status: 'incomplete', exitCode: 2 } } })),
+  );
+});
+
+function newFindings(report: ScanReport): string[] {
+  return pillarOrder.flatMap((pillar) =>
+    (report[pillar]?.findings ?? []).map(
       ({ ruleId, file, line, message }) =>
         `${pillar} ${ruleId} ${String(file).replaceAll('\\', '/')}:${line} ${message}`,
     ),
+  );
+}
+
+// A fixed finding left in the baseline would let a later regression with the same fingerprint back in unreported.
+function staleBaselineSections(report: ScanReport): string[] {
+  return pillarOrder.flatMap((pillar) =>
+    report[pillar]?.baselineStale === 0 ? [] : [`${pillar}: ${String(report[pillar]?.baselineStale)}`],
   );
 }
 
@@ -88,16 +110,16 @@ test(
     );
     assert.ifError(run.error);
     assert.notEqual(run.status, 2, `scan failed to run:\n${run.stderr}`);
-    let report: Record<string, PillarSection>;
-    try {
-      report = JSON.parse(run.stdout);
-    } catch {
-      assert.fail(`scan output was not JSON (exit ${run.status}):\n${run.stdout}\n${run.stderr}`);
-    }
+    const report = completeReport(run.stdout);
     assert.equal(
       run.status,
       0,
       `New findings not in the self-scan baseline:\n${newFindings(report).join('\n')}\nFix them, or regenerate the baseline.`,
+    );
+    assert.deepEqual(
+      staleBaselineSections(report),
+      [],
+      'Stale self-scan baseline entries (pillar: count); run npm run selfscan:baseline.',
     );
   },
 );

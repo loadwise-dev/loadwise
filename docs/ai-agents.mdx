@@ -100,7 +100,7 @@ For a paged report, pass the report ID and `nextOffset` to `loadwise_read_report
 
 Pass one of `uncommitted: true`, `staged: true`, or `changedSince: "origin/main"` to limit `loadwise_check` to changed lines. Set `workspace` to an array of package names or paths within the configured project to select workspace packages.
 
-If you ran a terminal command yourself and want to share it later, use `npx loadwise check --review` or `npx loadwise fix --yes --review`. Paste the printed handoff into the chat you choose, or attach the report. `loadwise agent pending` and the MCP tool `loadwise_list_reports` list saved reports for that project.
+If you ran a terminal command yourself and want to share it later, use `npx loadwise check --review` or `npx loadwise fix --yes --review`. `fix --review` saves a report of applied fixes, so it needs `--apply` (or `--yes`), `--all` or `--id`; use `check --review` for a read-only report. Paste the printed handoff into the chat you choose, or attach the report. `loadwise agent pending` and the MCP tool `loadwise_list_reports` list saved reports for that project.
 For `check --review`, JSON is the default so the saved report includes finding IDs and works with the verifier. Use `--format html` or `--format markdown` for a readable terminal export with the same structured review receipt. For ordinary terminal text, run `npx loadwise check`.
 Pass a saved report path from `loadwise agent pending` directly to `loadwise agent verify --outcomes outcomes.json <report-path>`. Include an outcome for every `planned` edit in interrupted reversal receipts. The verifier can read one-off receipts even when history is disabled and reports that coverage gap separately.
 
@@ -146,7 +146,7 @@ Review each `fix.requiresReview` edit and obtain individual approval unless it i
 }
 ```
 
-A checker that did not cover the project is listed in `_coverage`, and stderr explains why. A skipped checker has `"status": "not-applicable"` and a `reason`; a checker that failed partway has `"status": "incomplete"` and its `exitCode`. A full `check --json` on this folder reports `"_coverage": { "accessibility": { "status": "not-applicable", "reason": "no-frontend-sources" } }`.
+A checker that did not cover the project is listed in `_coverage`, and stderr explains why. A skipped checker has `"status": "not-applicable"` and a `reason`; a checker that failed partway has `"status": "incomplete"` and its `exitCode`. A checker that could not run because the project has no `tsconfig.json` or `jsconfig.json` has a `null` report and `"reason": "no-source-config"` (see [Commands](/commands)); `agent verify` records it as unavailable. A full `check --json` on this folder reports `"_coverage": { "accessibility": { "status": "not-applicable", "reason": "no-frontend-sources" } }`.
 
 **3. Inspect the code** at `file:line`, its callers and tests, and decide whether the `note` holds. Here `allowed` is not changed during the `filter`, so the Set is safe.
 

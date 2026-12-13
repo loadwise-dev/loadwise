@@ -200,7 +200,7 @@ Review the diff before writing and run your tests afterwards. The following mode
 
 - Findings without a generated edit are manual. `loadwise fix --handoff` prints them as a Markdown brief.
 - Use the same directory, `--config`, `--workspace` and changed-line filters (`--uncommitted`, `--staged`, `--changed-since <ref>`) for the scan and the fix.
-- `--patch` writes a Git patch without touching files. `--record-reversal` keeps a receipt that `--reverse <run-id>` can preview undoing.
+- `--patch` writes a Git patch without touching files. `--record-reversal` keeps a receipt that `--reverse <run-id>` can preview undoing; only a run recorded this way can be reversed. `--staged` fixes land in the working tree, so run `git add` on them. Prettier is loaded only from inside the project's Git repository, and the type check also refuses an edit that breaks an import or export in another file.
 - To keep an intentional site, put `// loadwise-reviewed <rule-id> -- <reason>` on the line before it.
 
 The [fixes guide](https://loadwise.mintlify.app/commands#fixes) covers recipes, `--json` output, formatting and the review rules in full.
@@ -211,7 +211,7 @@ The [fixes guide](https://loadwise.mintlify.app/commands#fixes) covers recipes, 
 npx loadwise@latest editor setup
 ```
 
-Setup installs the extension or prepares a language client for VS Code, VSCodium, Grok Build (formerly Cursor), Devin (formerly Windsurf), Antigravity IDE, Zed, Sublime Text, Neovim, Helix, Emacs, Vim and JetBrains IDEs. Choose one with `--editor <name>`, or use `--editor stdio` for any other LSP client. A client can also launch `loadwise lsp --stdio` directly. Zed installs from the npm package (`loadwise editor setup --editor zed`). Diagnostics carry the rule as their code, with hovers, quick fixes, **Apply all** and dismissals. Requirements per editor are in the [editor guide](https://loadwise.mintlify.app/editor).
+Setup installs the extension or prepares a language client for VS Code, VS Code Insiders, VSCodium, Grok Build (formerly Cursor), Devin (formerly Windsurf), Antigravity IDE, Trae, Qoder, Kiro, Positron, Zed, Sublime Text, Neovim, Helix, Emacs, Vim and JetBrains IDEs. Choose one with `--editor <name>`, or use `--editor stdio` for any other LSP client. A client can also launch `loadwise lsp --stdio` directly. Zed installs from the npm package (`loadwise editor setup --editor zed`). Diagnostics carry the rule as their code, with hovers, quick fixes, **Apply all** and dismissals. Requirements per editor are in the [editor guide](https://loadwise.mintlify.app/editor).
 
 ## AI coding agents
 
@@ -279,13 +279,13 @@ Run `loadwise <command> --help` for the options of each command. `loadwise` with
 | Set up an editor                      | `loadwise editor setup`, `loadwise editor doctor`, `loadwise lsp --stdio`                                                             |
 | Connect a coding agent                | `loadwise agent init`, `loadwise agent mcp --print-config`                                                                            |
 | Report a false positive               | `loadwise report-fp --rule <rule-id>`                                                                                                 |
-| Shell completion                      | `loadwise completion bash` or `loadwise completion powershell`                                                                        |
+| Shell completion                      | `loadwise completion bash` (or `zsh`, `fish`, `powershell`)                                                                           |
 
 `check` flags apply to every selected checker:
 
 - `--json` prints one object with a key per checker (`performance`, `reliability`, `maintainability`, `security`, `accessibility`). `--format text|json|sarif|github|gitlab|junit|checkstyle|markdown|html|editor` picks the combined report format. The `editor` format supplies diagnostics for the extension-free workspace task.
 - `--only <checkers>` and `--skip <checkers>` select checkers. `--config <file>` and `--workspace <name|path>` select configuration and packages.
-- `--uncommitted`, `--staged` and `--changed-since <git-ref>` limit findings to changed lines. Choose one per run.
+- `--uncommitted`, `--staged` and `--changed-since <git-ref>` limit findings to changed lines; `--changed-since` compares with the merge base of the ref and `HEAD`. Choose one per run.
 - `--min-impact <level>` filters by impact. `--fail-on contract|all` sets the exit threshold. `--ignore <rule-id>` turns a rule off for one run. `--include-contextual` also shows lower-priority findings with their reasons.
 - `loadwise check --confidence` emits JSON with `confidence`, `confidenceReason` and a suggested `verify` step. Use `--include-contextual` to see uncertain cases too. The Node API accepts `scan({ confidence: true, includeContextual: true })`. A **confirmed** count exceeds a source limit, **likely** means a rule matched, and **possible** indicates a contextual finding. These categories describe the evidence available to the checker. They do not predict a defect probability, guarantee a safe fix or change the exit status.
 - `--write-baseline [file]` records current findings and `--baseline [file]` reports only new ones. The default file is `loadwise-baseline.json`.
@@ -299,7 +299,7 @@ When a broad root `jsconfig.json` includes sources covered by a workspace packag
 
 **Configuration.** An optional `loadwise.config.json` sets defaults for every checker: selected checkers, ignored paths, rule levels, per-path overrides and checker policies. Add `"$schema": "./node_modules/loadwise/schema/loadwise.config.schema.json"` for editor completion. See the [configuration guide](https://loadwise.mintlify.app/configuration) and the [schema](https://github.com/loadwise-dev/loadwise/blob/main/schema/loadwise.config.schema.json). `--config` and `--ignore` override the file for one run.
 
-**Cache and memory.** `loadwise check` reuses the previous result for an unchanged Git project; `LOADWISE_NO_CACHE=1` always scans afresh. Large projects run with a larger Node memory limit, and a checker that still runs out of memory exits 2 with the limit it had. Raise it with `NODE_OPTIONS=--max-old-space-size=<megabytes>`. Details are in the [commands guide](https://loadwise.mintlify.app/commands).
+**Cache and memory.** `loadwise check` reuses the previous result for an unchanged Git project; `LOADWISE_NO_CACHE=1` always scans afresh. Large projects run with a larger Node memory limit, and a checker that still runs out of memory exits 2 with the limit it had. Raise it with `NODE_OPTIONS=--max-old-space-size=<megabytes>`. Details are in the [commands guide](https://loadwise.mintlify.app/commands), and [Troubleshooting](https://loadwise.mintlify.app/troubleshooting) covers incomplete scans, shallow clones and refused fixes.
 
 ## Security and releases
 
@@ -434,7 +434,7 @@ The source checker compares the indexes declared in the project's ORM schema (Pr
 
 ## Trace checks in other languages and databases
 
-`npx loadwise perf traces <file>` reads one local OTLP, Jaeger or Zipkin v2 JSON export, and `--threshold` sets how many similar sibling calls form a finding. Details are in [Trace checks](https://loadwise.mintlify.app/checkers/performance#trace-checks-in-other-languages-and-databases).
+`npx loadwise perf traces <file>` reads one local OTLP, Jaeger or Zipkin v2 JSON export, and `--threshold` sets how many similar sibling calls form a finding. It refuses files over 128 MiB and binary OTLP protobuf (export JSON instead). Details are in [Trace checks](https://loadwise.mintlify.app/checkers/performance#trace-checks-in-other-languages-and-databases).
 
 <!-- loadwise:rules:start checker=performance group=trace-checks-in-other-languages-and-databases -->
 
@@ -445,7 +445,7 @@ The source checker compares the indexes declared in the project's ORM schema (Pr
 
 ## Executed query plans
 
-`npx loadwise perf plan <file>` reads PostgreSQL `EXPLAIN (ANALYZE, FORMAT JSON)` or MongoDB `explain("executionStats")` output and reports the stage path and observed counts. Details are in [Executed query plans](https://loadwise.mintlify.app/checkers/performance#executed-query-plans).
+`npx loadwise perf plan <file>` reads PostgreSQL `EXPLAIN (ANALYZE, FORMAT JSON)` or MongoDB `explain("executionStats")` output and reports the stage path and observed counts. It also refuses files over 128 MiB. Details are in [Executed query plans](https://loadwise.mintlify.app/checkers/performance#executed-query-plans).
 
 <!-- loadwise:rules:start checker=performance group=executed-query-plans -->
 
@@ -534,7 +534,7 @@ npx loadwise rel migrations                    # new migrations fail; baselined 
 
 ## API contract safety
 
-`npx loadwise rel contracts [--changed-since REF] [--json]` compares the working tree with the merge base of `REF` (default `HEAD`) and flags changes that break API clients in OpenAPI and Swagger JSON, GraphQL SDL and NestJS request and response classes. `loadwise check --changed-since REF` includes the same findings. What is compared is in [API contract safety](https://loadwise.mintlify.app/checkers/reliability#api-contract-safety).
+`npx loadwise rel contracts [--changed-since REF] [--json]` compares the working tree with the merge base of `REF` (default `HEAD`) and flags changes that break API clients in OpenAPI and Swagger JSON or YAML, GraphQL SDL and NestJS request and response classes. `loadwise check --changed-since REF` includes the same findings. What is compared is in [API contract safety](https://loadwise.mintlify.app/checkers/reliability#api-contract-safety).
 
 <!-- loadwise:rules:start checker=reliability group=api-contract-safety -->
 

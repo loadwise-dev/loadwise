@@ -3,9 +3,9 @@ title: "Configuration"
 description: "The loadwise.config.json file, rule levels, overrides and impact levels."
 ---
 
-`loadwise check` and `loadwise fix` use `loadwise.config.json` in the selected project directory. Use `--config <file>` on both commands to choose another file. Direct checker commands (`perf`, `rel`, `maint`, `sec` and `a11y`) use `--loadwise-config <file>` for the same shared configuration. The separate `maint --config <file>` option selects a maintainability policy. Add `$schema` for editor completion and validation.
+`loadwise check` and `loadwise fix` use `loadwise.config.json` in the selected project directory, or `loadwise.config.jsonc` when it is the only one there. Use `--config <file>` on both commands to choose another file. Direct checker commands (`perf`, `rel`, `maint`, `sec` and `a11y`) use `--loadwise-config <file>` for the same shared configuration. The separate `maint --config <file>` option selects a maintainability policy. Add `$schema` for editor completion and validation.
 
-Select a `.jsonc` file explicitly, here or as a `--policy` or `maint --config` policy file, to use `//` line comments or `/* … */` block comments. Keep the rest of the file in strict JSON syntax. Syntax errors identify the file and include the line and column when available.
+Use a `.jsonc` file, as the project config or selected as a `--policy` or `maint --config` policy file, to use `//` line comments or `/* … */` block comments. Keep the rest of the file in strict JSON syntax. Syntax errors identify the file and include the line and column when available. When a folder has both files, `loadwise.config.json` wins and Loadwise prints one note naming the ignored `loadwise.config.jsonc`; select it with `--config loadwise.config.jsonc` (`--loadwise-config loadwise.config.jsonc` on direct checker commands such as `loadwise perf`). `agent init --write-config` refuses to add a `loadwise.config.json` next to an existing `loadwise.config.jsonc`.
 
 ```json
 {
@@ -36,15 +36,27 @@ Select a `.jsonc` file explicitly, here or as a `--policy` or `maint --config` p
 - For JavaScript and TypeScript maintainability checks, `maxDepth`, `maxComplexity`, `maxParams`, `large-module.maxLines`, and `large-class.maxMethods` / `maxLines` are inclusive maxima. A value above the configured maximum triggers the rule. Module and class line limits count lines containing code. Matching file overrides take precedence over top-level rule options, then the legacy `maintainability.limits` settings and built-in defaults apply. With no new options, deep control flow starts at four nested levels, high branch complexity at a weighted score of 15, and class length in lines is unrestricted.
 - `performance` holds the query policy (see [Project-defined access policy](/checkers/performance#project-defined-access-policy)), and `maintainability` holds the maintainability policy (see [Project rules](/checkers/maintainability#project-rules)). `perf --policy file.json` and `maint --config file.json` override their respective policy sections for one run.
 - `--ignore <rule-id>` (repeatable, on `check` and every checker) adds a rule to `"off"` for one run and beats the config.
-- `--workspace <name|path>` (repeatable) limits every checker to some workspace packages.
+- `--workspace <name|path>` (repeatable) limits every checker to some workspace packages. An unscoped name such as `web` selects `@org/web` when exactly one package has that name. A selector that matches nothing lists the available names and suggests the nearest one.
 
-An unknown key or rule id, a wrong level or a malformed section exits with code 2 and lists each problem. Rule ids come from the registered checkers and the configured rule packs. The config applies to source checks and the `polyglot` commands. `rel contracts` reads `loadwise.config.json` in the current directory, or the file named by `--loadwise-config <file>`, and applies `ignore` and the rule levels in `rules` and `overrides`. An ignored file can still supply inherited properties when an included NestJS DTO extends a class from that file. In that case, any finding points to the included DTO. `rel migrations`, `perf db`, `perf traces` and `perf plan` do not read the config.
+An unknown key or rule id, a wrong level or a malformed section exits with code 2 and lists each problem. An unknown rule id, config key or option name gets a "Did you mean" suggestion. Rule ids come from the registered checkers and the configured rule packs. The config applies to source checks and the `polyglot` commands. `rel contracts` reads `loadwise.config.json` in the current directory, or the file named by `--loadwise-config <file>`, and applies `ignore` and the rule levels in `rules` and `overrides`. An ignored file can still supply inherited properties when an included NestJS DTO extends a class from that file. In that case, any finding points to the included DTO. `rel migrations`, `perf db`, `perf traces` and `perf plan` do not read the config.
+
+## Accessibility components
+
+`accessibility.components` maps a JSX component name (`Button` or `UI.Button`) to the lowercase HTML element it renders, such as `img`. Accessibility rules then treat the component as that element and read its props as the element's attributes. It applies to JSX only, not to Vue, Svelte, Angular or HTML templates. Props keep their own names, so map only components whose props match the element's attributes: a router `Link` that takes `to` instead of `href` would be checked as an `<a>` without `href`.
+
+```json
+{
+  "accessibility": {
+    "components": { "Image": "img", "UI.Button": "button", "TextField": "input" }
+  }
+}
+```
 
 ## Shared configuration
 
 Set `"extends": "../../config/shared.json"` to load a local parent. Paths are relative to the config that declares them. Each parent's `ignore` and `overrides` patterns match from that parent's directory. Ignore lists are cumulative, and negations apply within their own list.
 
-For rule levels, the child takes precedence over the parent, including matching parent overrides. Matching overrides in a given file take precedence over its base rules. Rule options merge by key. The nearest config that sets `checkers`, `performance`, `maintainability`, or `security` supplies that section. Rule packs load from their declaring files in parent-to-child order. Children can configure inherited rule IDs, and duplicate IDs are rejected.
+For rule levels, the child takes precedence over the parent, including matching parent overrides. Matching overrides in a given file take precedence over its base rules. Rule options merge by key. The nearest config that sets `checkers`, `performance`, `maintainability`, `security`, or `accessibility` supplies that section. Rule packs load from their declaring files in parent-to-child order. Children can configure inherited rule IDs, and duplicate IDs are rejected.
 
 Missing parents, cycles, absolute paths, and URLs report configuration errors. Editor scans read parents within the opened workspace or its enclosing Git repository. Saving a watched parent refreshes diagnostics. The editor still uses its default checkers unless you enable project checker selection. Cache keys account for the inherited policies.
 
