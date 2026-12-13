@@ -106,11 +106,9 @@ async function setupWithoutExtension(requestedEditor: string | undefined): Promi
   if (isProduct(editor)) {
     const { projectCli, setupWorkspaceTask, workspaceTaskServer } = await import('./workspace-task.js');
     const directory = process.cwd();
+    // Release the task claim before npm runs, then check for a project install again under the claim.
+    const file = setupWorkspaceTask(directory, null) ?? setupWorkspaceTask(directory, await perUserTaskCli());
     const localCli = projectCli(directory);
-    const previousServer = localCli ? undefined : workspaceTaskServer(directory);
-    // Explicit setup upgrades an older server. Keep the working task if provisioning fails.
-    const installed = localCli ? undefined : await perUserTaskCli();
-    const file = setupWorkspaceTask(directory, installed, previousServer);
     const taskFile = terminalSafe(file).replaceAll(/[\r\n\t]/g, ' ');
     const runner = localCli ? undefined : workspaceTaskServer(directory);
     console.log(`Configured ${taskFile}.`);

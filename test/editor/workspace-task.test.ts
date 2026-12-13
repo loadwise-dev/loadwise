@@ -209,8 +209,12 @@ publisher.writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(published)});`
     assert.ok(setup.stdout.includes(other), setup.stdout);
     assert.doesNotMatch(setup.stderr, /CLI that ran this setup/);
     if (succeeds) {
-      assert.equal(run().status, 0);
-      assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], server);
+      fs.unlinkSync(server);
+      fs.appendFileSync(env.npm_execpath, '\nthrow new Error("unexpected reinstall");');
+      const repeated = run();
+      assert.equal(repeated.status, 0, repeated.stderr);
+      assert.doesNotMatch(repeated.stderr, /could not install/);
+      assert.equal(fs.readFileSync(file, 'utf8'), published);
     }
   });
 }
@@ -643,21 +647,23 @@ test('a competing setup cannot publish between the final task check and rename',
     if (to === file && !attempted) {
       attempted = true;
       assert.throws(
-        () => setupWorkspaceTask(directory, newer, null),
+        () => setupWorkspaceTask(directory, newer),
         /already in progress.*claim file .*\.loadwise-tasks.*\.lock and retry/,
       );
     }
     rename(from, to);
   });
-  setupWorkspaceTask(directory, undefined, null);
+  assert.equal(setupWorkspaceTask(directory, null), undefined);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"version":"2.0.0","tasks":[]}');
+  setupWorkspaceTask(directory);
   assert.ok(attempted);
   fs.mkdirSync(path.dirname(server), { recursive: true });
   fs.writeFileSync(server, '');
-  setupWorkspaceTask(directory, server, null);
+  setupWorkspaceTask(directory, server);
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], server);
-  setupWorkspaceTask(directory, newer, null);
-  setupWorkspaceTask(directory, server, null);
-  setupWorkspaceTask(directory, undefined, null);
+  setupWorkspaceTask(directory, newer);
+  setupWorkspaceTask(directory, server);
+  setupWorkspaceTask(directory);
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], newer);
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['tasks.json']);
 });

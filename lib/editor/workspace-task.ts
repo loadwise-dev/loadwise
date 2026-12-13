@@ -9,7 +9,7 @@ import { cliEntryPath, packageRoot } from '../shared/package-root.js';
 import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
-import { editorServerVersion } from './setup-server.js';
+import { editorServerCli, editorServerVersion } from './setup-server.js';
 
 const version = '2.0.0';
 const label = 'Loadwise: watch';
@@ -103,8 +103,8 @@ function insertFirst(source: string, opening: number, item: string, indent: stri
   return source.slice(0, opening + 1) + lineEnding + body + (populated ? ',' : '') + lineEnding + next;
 }
 
-function patchTaskFile(directory: string, file: string, source: string, fallback: string): string {
-  const task = workspaceTask(directory, undefined, projectCli(directory) ?? fallback);
+function patchTaskFile(directory: string, file: string, source: string, cli: string): string {
+  const task = workspaceTask(directory, undefined, cli);
   if (!source.trim()) return JSON.stringify({ version, tasks: [task] }, null, 2) + '\n';
   const parsed = ts.parseConfigFileTextToJson(file, source);
   if (parsed.error || !isRecord(parsed.config)) throw new Error(`Expected a JSONC object in ${file}.`);
@@ -173,18 +173,17 @@ function recoverTaskLink(file: string): void {
   }
 }
 
-function taskFileExists(file: string): boolean {
-  const folder = path.dirname(file);
+function checkTaskFolder(folder: string): void {
   if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink())
     throw new Error(`Refusing to follow a linked workspace task folder: ${folder}.`);
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return false;
-  if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular workspace task file at ${file}.`);
-  return true;
 }
 
 function readTaskFile(file: string): string | undefined {
-  return taskFileExists(file) ? fs.readFileSync(file, 'utf8') : undefined;
+  checkTaskFolder(path.dirname(file));
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular workspace task file at ${file}.`);
+  return fs.readFileSync(file, 'utf8');
 }
 
 class TaskFileChanged extends Error {
@@ -206,7 +205,7 @@ function linkNewTaskFile(file: string, after: string): void {
   }
 }
 
-function withTaskClaim(folder: string, write: () => void): void {
+function withTaskClaim<Result>(folder: string, write: () => Result): Result {
   const delays = [10, 20, 40, 80, 160, 320];
   const pause = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   for (let attempt = 0; ; attempt++) {
@@ -219,31 +218,32 @@ function withTaskClaim(folder: string, write: () => void): void {
   }
 }
 
-/** `fallback` is the CLI the task runs when the project has no Loadwise install of its own. */
-export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, previousServer?: string | null): string {
+function keepServer(cli: string, fallback: string): boolean {
+  const installed = editorServerVersion(cli);
+  if (!installed) return false;
+  if (fallback === cliEntryPath) return true;
+  const requested = editorServerVersion(fallback);
+  return requested !== null && semver.gte(installed, requested);
+}
+
+/** A null fallback tries the project or an existing up-to-date task before provisioning a server. */
+export function setupWorkspaceTask(directory: string, fallback: null): string | undefined;
+export function setupWorkspaceTask(directory: string, fallback?: string): string;
+export function setupWorkspaceTask(directory: string, fallback: string | null = cliEntryPath): string | undefined {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
-  recoverTaskLink(file);
-  const local = projectCli(directory);
-  const matches = (cli: string) => {
-    if (local) return cli === local;
-    if (cli === fallback) return true;
-    const installed = editorServerVersion(cli);
-    if (!installed) return false;
-    if (fallback === cliEntryPath) return true;
-    // Explicit setup may replace the original version, but a concurrent upgrade takes precedence.
-    if (previousServer === undefined || cli === previousServer) return false;
-    const requested = editorServerVersion(fallback);
-    return requested !== null && semver.gte(installed, requested);
-  };
-  if (taskFileExists(file) && workspaceRunner(directory, matches)) return file;
+  checkTaskFolder(folder);
   fs.mkdirSync(folder, { recursive: true });
-  // Re-read under the claim so another version cannot publish between the last comparison and rename.
-  withTaskClaim(folder, () => {
+  return withTaskClaim(folder, () => {
+    recoverTaskLink(file);
     const before = readTaskFile(file);
-    if (workspaceRunner(directory, matches)) return;
-    const after = patchTaskFile(directory, file, before ?? '', fallback);
-    if (after === before) return;
+    const local = projectCli(directory);
+    const selected = local ?? fallback;
+    if (!selected) return workspaceRunner(directory, (cli) => keepServer(cli, editorServerCli())) ? file : undefined;
+    const matches = (cli: string) => cli === selected || (!local && keepServer(cli, selected));
+    if (workspaceRunner(directory, matches)) return file;
+    const after = patchTaskFile(directory, file, before ?? '', selected);
+    if (after === before) return file;
     try {
       if (before === undefined) linkNewTaskFile(file, after);
       else
@@ -253,8 +253,8 @@ export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, p
     } catch (error) {
       if (!(error instanceof TaskFileChanged) || !workspaceRunner(directory, matches)) throw error;
     }
+    return file;
   });
-  return file;
 }
 
 /** Whether the folder has the generated task, running the project's CLI or the per-user server. */
