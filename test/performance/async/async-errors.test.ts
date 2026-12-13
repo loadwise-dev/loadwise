@@ -382,6 +382,27 @@ test('stays silent on an app with no sign of Express', () => {
   assert.deepEqual(lintedRouteFindings(unguardedRoute), []);
 });
 
+test('Express route detection ignores comments, strings and locally shadowed require calls', () => {
+  for (const preamble of [
+    "import fastify from 'fastify'; // previously imported from 'express'",
+    `import { Hono } from 'hono'; const example = "require('express')";`,
+    "function example(require: any) { require('express'); }",
+  ]) {
+    assert.deepEqual(lintedRouteFindings(preamble + '\n' + unguardedRoute), [], preamble);
+  }
+});
+
+test('Express route detection recognizes parsed static, CommonJS and dynamic imports', () => {
+  for (const preamble of [
+    "import express from 'express';",
+    "import express = require('express');",
+    "const express = require /* server */ ('express');",
+    "const express = await import('express');",
+  ]) {
+    assert.equal(lintedRouteFindings(preamble + '\n' + unguardedRoute).length, 1, preamble);
+  }
+});
+
 test('stays silent when the project depends on another framework only', onBundledEngine, (context) => {
   const fastifyManifest = JSON.stringify({ name: 'fixture', dependencies: { fastify: '^4.0.0' } });
   const findings = routeFindings(context, unguardedRoute, { express: '', extra: { 'package.json': fastifyManifest } });
