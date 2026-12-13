@@ -17,28 +17,49 @@ const serverArgs = rest.slice(0, Number(count));
 const [command, ...args] = rest.slice(Number(count));
 function runCli(file, options) {
     process.argv = [process.execPath, file, ...options];
-    import(pathToFileURL(file).href);
+    return import(pathToFileURL(file).href);
 }
-function missing() {
-    console.error(hint);
+function failed(message) {
+    console.error(message);
     process.exitCode = 1;
 }
-if (fs.existsSync(cli)) {
-    runCli(cli, serverArgs);
-} else if (!command) {
-    missing();
-} else if (process.platform === 'win32' && /^loadwise\.(cmd|ps1)$/i.test(path.basename(command))) {
-    // Node cannot spawn npm's Windows shims directly. Keep server arguments out of a shell.
-    const folder = path.dirname(command);
-    const modules = path.basename(folder) === '.bin' ? path.dirname(folder) : path.join(folder, 'node_modules');
-    const installed = path.join(modules, 'loadwise/dist/bin/loadwise.js');
-    if (fs.existsSync(installed)) runCli(installed, args);
-    else missing();
-} else {
-    spawn(command, args, { stdio: 'inherit', windowsHide: true })
-        .on('error', missing)
-        .on('exit', code => process.exit(code ?? 1));
+function spawnFailed(error) {
+    if (error.code === 'ENOENT') return failed(hint);
+    failed('Could not start Loadwise with ' + command + ': ' + error.message);
 }
+function installedCli(command) {
+    // Resolve known npm and pnpm layouts without evaluating a shell shim or its arguments.
+    const folder = path.dirname(command);
+    const roots = path.basename(folder) === '.bin'
+        ? [path.dirname(folder)]
+        : [path.join(folder, 'node_modules'), path.join(folder, 'global/5/node_modules')];
+    return roots.map(root => path.join(root, 'loadwise/dist/bin/loadwise.js')).find(file => fs.existsSync(file));
+}
+async function launch() {
+    if (fs.existsSync(cli)) {
+        try {
+            return await runCli(cli, serverArgs);
+        } catch (error) {
+            // Only recover missing modules during startup, never retry a running stdio server.
+            if (error?.code !== 'ERR_MODULE_NOT_FOUND' ||
+                process.stdin.readableFlowing !== null || process.stdout.bytesWritten) throw error;
+            console.error('Incomplete local Loadwise installation: ' + error.message);
+        }
+    }
+    if (!command) return failed(hint);
+    if (process.platform === 'win32' && /^loadwise\.(cmd|ps1)$/i.test(path.basename(command))) {
+        const installed = installedCli(command);
+        return installed ? runCli(installed, args) : failed(hint);
+    }
+    try {
+        spawn(command, args, { stdio: 'inherit', windowsHide: true })
+            .on('error', spawnFailed)
+            .on('exit', code => process.exit(code ?? 1));
+    } catch (error) {
+        spawnFailed(error);
+    }
+}
+launch().catch(error => failed(error?.message ?? String(error)));
 "#;
 const SETUP_HINT: &str = "Loadwise language server not found. Run `npx loadwise editor setup --editor zed`, add loadwise to the project's devDependencies or set lsp.loadwise.binary.path in Zed settings.";
 
@@ -162,20 +183,66 @@ zed::register_extension!(Loadwise);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::path::Path;
     use std::process::Command;
 
     fn launcher() -> Command {
+        with_cli(Path::new("missing-project-cli.js"))
+    }
+
+    fn with_cli(cli: &Path) -> Command {
         let mut node = Command::new("node");
-        node.args([
-            "-e",
-            LOCAL_OR_INSTALLED_LAUNCHER,
-            "missing-project-cli.js",
-            SETUP_HINT,
-            "2",
-            "lsp",
-            "--stdio",
-        ]);
+        node.args(["-e", LOCAL_OR_INSTALLED_LAUNCHER])
+            .arg(cli)
+            .args([SETUP_HINT, "2", "lsp", "--stdio"]);
         node
+    }
+
+    #[test]
+    fn incomplete_install_falls_back_but_runtime_failure_does_not() {
+        let root = std::env::temp_dir().join(format!("zed incomplete {}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let cli = root.join("local.mjs");
+        let launch = || {
+            with_cli(&cli)
+                .args(["node", "-e", "console.log('fallback')"])
+                .output()
+                .unwrap()
+        };
+        fs::write(&cli, "import './missing.mjs';").unwrap();
+        let incomplete = launch();
+        fs::write(&cli, "throw new Error('runtime failure')").unwrap();
+        let failed = launch();
+        fs::write(
+            &cli,
+            "console.log('started'); await import('./missing.mjs');",
+        )
+        .unwrap();
+        let started = launch();
+        fs::remove_dir_all(root).unwrap();
+        assert!(incomplete.status.success(), "{:?}", incomplete.stderr);
+        assert_eq!(
+            String::from_utf8_lossy(&incomplete.stdout).trim(),
+            "fallback"
+        );
+        assert!(!failed.status.success());
+        assert!(failed.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&failed.stderr).contains("runtime failure"));
+        assert!(!started.status.success());
+        assert_eq!(String::from_utf8_lossy(&started.stdout).trim(), "started");
+    }
+
+    #[test]
+    fn invalid_executable_reports_the_launch_error() {
+        let output = launcher()
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("Cargo.toml"), "{error}");
+        assert!(!error.contains(SETUP_HINT));
     }
 
     #[test]
@@ -188,21 +255,23 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn npm_shim_fallback_runs_the_node_entry_without_shell_expansion() {
-        use std::fs;
+    fn windows_shims_run_the_node_entry_without_shell_expansion() {
         let root = std::env::temp_dir().join(format!("zed loadwise {}", std::process::id()));
         fs::create_dir(&root).unwrap();
-        let cli = root.join(LOCAL_CLI);
-        fs::create_dir_all(cli.parent().unwrap()).unwrap();
-        fs::write(&cli, "console.log(process.argv[2])").unwrap();
-        let argument = "space & %PATH%";
-        let output = launcher()
-            .arg(root.join("loadwise.cmd"))
-            .arg(argument)
-            .output()
-            .unwrap();
+        for (folder, prefix) in [("npm", ""), ("pnpm", "global/5")] {
+            let bin = root.join(folder);
+            let cli = bin.join(prefix).join(LOCAL_CLI);
+            fs::create_dir_all(cli.parent().unwrap()).unwrap();
+            fs::write(&cli, "console.log(process.argv[2])").unwrap();
+            let argument = "space & %PATH%";
+            let output = launcher()
+                .arg(bin.join("loadwise.cmd"))
+                .arg(argument)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output.stderr);
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), argument);
+        }
         fs::remove_dir_all(root).unwrap();
-        assert!(output.status.success(), "{:?}", output.stderr);
-        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), argument);
     }
 }
