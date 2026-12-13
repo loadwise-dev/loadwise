@@ -35,7 +35,7 @@ function skippedLevelFinding(
     element,
     'a11y-heading-level-skipped',
     conditional
-      ? `${describeHeading(element)} skips a level even if the intervening conditional headings render. Check the outline starting at the previous unconditional level ${previousLevel} heading.`
+      ? `The outline from the level ${previousLevel} heading to ${describeHeading(element)} skips a level regardless of which conditional headings render.`
       : `${describeHeading(element)} follows a level ${previousLevel} heading and skips a level, so the outline screen reader users navigate by has a gap. Use level ${previousLevel + 1} and style it as needed.`,
   );
 }
@@ -44,11 +44,11 @@ interface HeadingWalk {
   document: MarkupDocument;
   findings: Finding[];
   previousLevel: number | undefined;
-  highestPossibleLevel?: number;
+  highestReachableLevel?: number;
 }
 
-// Only report a gap if it remains even when an optional heading renders. Conditional
-// headings can bridge a gap but are never compared with one another.
+// Only report a gap that no combination of optional headings can bridge.
+// Each optional heading can extend the reachable outline by at most one level, in source order.
 function trackHeading(
   walk: HeadingWalk,
   element: MarkupElement,
@@ -60,17 +60,19 @@ function trackHeading(
     return;
   }
   if (isUncertain) {
-    if (walk.previousLevel !== undefined)
-      walk.highestPossibleLevel = Math.max(walk.highestPossibleLevel ?? walk.previousLevel, level);
+    if (walk.previousLevel !== undefined) {
+      const reachable = walk.highestReachableLevel ?? walk.previousLevel;
+      walk.highestReachableLevel = level === reachable + 1 ? level : reachable;
+    }
     return;
   }
-  if (walk.previousLevel !== undefined && level > (walk.highestPossibleLevel ?? walk.previousLevel) + 1) {
+  if (walk.previousLevel !== undefined && level > (walk.highestReachableLevel ?? walk.previousLevel) + 1) {
     walk.findings.push(
-      skippedLevelFinding(walk.document, element, walk.previousLevel, walk.highestPossibleLevel !== undefined),
+      skippedLevelFinding(walk.document, element, walk.previousLevel, walk.highestReachableLevel !== undefined),
     );
   }
   walk.previousLevel = level;
-  walk.highestPossibleLevel = undefined;
+  walk.highestReachableLevel = undefined;
 }
 
 // A certainly hidden element and everything in it are outside the outline, so they are skipped altogether.

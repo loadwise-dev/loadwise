@@ -155,7 +155,12 @@ function settlesOnNonfinite(initial: Expression | undefined, operator: number, c
   )
     value = unwrapExpression(value.operand);
   if (ts.isNumericLiteral(value)) return !Number.isFinite(Number(value.text));
-  return isUnshadowedGlobal(value, 'NaN', checker) || isUnshadowedGlobal(value, 'Infinity', checker);
+  return (
+    ts.isVoidExpression(value) ||
+    isUnshadowedGlobal(value, 'undefined', checker) ||
+    isUnshadowedGlobal(value, 'NaN', checker) ||
+    isUnshadowedGlobal(value, 'Infinity', checker)
+  );
 }
 
 function literalNumber(expression: Expression): number | bigint | undefined {

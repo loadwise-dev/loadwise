@@ -321,6 +321,20 @@ test('heading-level-skipped flags a jump of more than one level within one root'
   ]);
 });
 
+test('optional headings can bridge a gap only in a reachable sequence', () => {
+  assertJsx(
+    'a11y-heading-level-skipped',
+    [
+      '<main><h1>A</h1>{show && <h3>B</h3>}<h4>C</h4></main>',
+      '<main><h1>A</h1>{deep && <h3>B</h3>}{show && <h2>C</h2>}<h4>D</h4></main>',
+    ],
+    [
+      '<main><h1>A</h1>{show && <h2>B</h2>}{deep && <h3>C</h3>}<h4>D</h4></main>',
+      '<main><h2>A</h2>{show ? <h2>B</h2> : <h3>C</h3>}<h4>D</h4></main>',
+    ],
+  );
+});
+
 test('heading-level-skipped reads Angular control-flow branches and Svelte else branches from the element model', () => {
   for (const condition of ['title === "("', 'ready /* ) */', 'ready // (\n']) {
     const source = `<div>@if (${condition}) { <h2>A</h2> } @else { <h4>B</h4> }</div>`;
@@ -329,6 +343,10 @@ test('heading-level-skipped reads Angular control-flow branches and Svelte else 
   for (const prose of ["(it's fine)", '(https://example.com)']) {
     const source = `<div>@if (start) { <p>Intro</p> } <p>${prose}</p> @if (show()) { <h1>A</h1> } @else if (other) { <h3>B</h3> }</div>`;
     assert.deepEqual(templateRuleIds('a.component.html', source), [], prose);
+  }
+  for (const literal of ['&#125;', "{{ '}' }}"]) {
+    const source = `<div><h1>A</h1>@if (show) { ${literal} <h3>B</h3> }</div>`;
+    assert.deepEqual(templateRuleIds('a.component.html', source), [], literal);
   }
   const conditional = '<div><h1>A</h1>@if (show) { <h2>B</h2> }<h4>C</h4></div>';
   assert.deepEqual(templateRuleIds('a.component.html', conditional), ['a11y-heading-level-skipped']);

@@ -211,6 +211,10 @@ function svelteClick(rawValue: string | undefined): NormalizedAttribute {
   return { kind: 'attribute', name: 'onclick', value: { kind: 'dynamic' }, nonActivating: true };
 }
 
+// Svelte wraps preventDefault in self and trusted guards regardless of the written modifier order.
+// A child click or a synthetic click can therefore bypass cancellation.
+const svelteConditionalCancellation = new Set(['once', 'passive', 'self', 'trusted']);
+
 function svelteAttribute(
   name: string,
   rawValue: string | undefined,
@@ -220,7 +224,7 @@ function svelteAttribute(
   // A bare `on:click` forwards the event to the component's parent, which makes the element clickable all the same.
   if (name.startsWith('on:')) {
     const [event, ...modifiers] = name.slice(3).split('|');
-    const alwaysListens = !modifiers.includes('once') && !modifiers.includes('passive');
+    const alwaysListens = !modifiers.some((modifier) => svelteConditionalCancellation.has(modifier));
     return eventAttribute(event, rawValue, false, alwaysListens && modifiers.includes('preventdefault'), alwaysListens);
   }
   if (name === 'onclick' && isBraced) return svelteClick(rawValue);
