@@ -1,6 +1,7 @@
 // Every user's perf, rel, sec and a11y run goes through the re-spawned child on a machine with enough memory, while
 // the runner's heap cap keeps the rest of the suite on the in-process path. These tests run that child on every
 // platform and check what reaches the user: the exit code and the JSON on stdout.
+import { isolatedCliEnvironment } from './test-environment.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -42,7 +43,7 @@ function runRespawned(context: TestContext, args: readonly string[]) {
     windowsHide: true,
     timeout: commandTimeoutMs,
     env: {
-      ...uncappedEnv,
+      ...isolatedCliEnvironment(directory, uncappedEnv),
       DATABASE_URL: 'fixture',
       PROD_DATABASE_URL: 'fixture',
       NODE_OPTIONS: nodeOptions,

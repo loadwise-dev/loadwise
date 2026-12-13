@@ -147,6 +147,30 @@ test('gitOutputOrThrow rethrows the spawn error', (t) => {
 });
 
 test(
+  'POSIX Git lookup ignores project binaries, package shims, and links back into the project',
+  { skip: process.platform === 'win32' },
+  (context) => {
+    const workspace = temporaryDirectory(context);
+    const project = path.join(workspace, 'project');
+    const shim = path.join(workspace, 'node_modules', '.bin');
+    const linked = path.join(workspace, 'linked');
+    const installed = path.join(workspace, 'installed');
+    const binary = (folder: string) => path.join(folder, 'git');
+    for (const folder of [project, shim, linked, installed]) fs.mkdirSync(folder, { recursive: true });
+    for (const folder of [project, shim, installed]) fs.writeFileSync(binary(folder), '', { mode: 0o755 });
+    fs.symlinkSync(binary(project), binary(linked));
+    const savedPath = process.env.PATH;
+    context.after(() => {
+      process.env.PATH = savedPath;
+    });
+    process.env.PATH = [shim, project, linked, installed].join(path.delimiter);
+    assert.equal(gitExecutable(project), fs.realpathSync.native(binary(installed)));
+    process.env.PATH = [shim, project, linked].join(path.delimiter);
+    assert.equal(gitExecutable(project), undefined);
+  },
+);
+
+test(
   'on Windows, PATH entries inside the scanned folder are not used to find git',
   { skip: process.platform !== 'win32' },
   (t) => {
