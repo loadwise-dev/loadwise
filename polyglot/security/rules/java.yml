@@ -76,9 +76,11 @@ rule:
     - any:
         - pattern: $STMT.executeQuery($LEFT + $RIGHT)
         - pattern: $STMT.executeUpdate($LEFT + $RIGHT)
+        - pattern: $STMT.executeUpdate($LEFT + $RIGHT, $_)
         - pattern: $STMT.execute($LEFT + $RIGHT)
+        - pattern: $STMT.execute($LEFT + $RIGHT, $_)
     - not:
-        has: { field: arguments, has: { kind: binary_expression, matches: constant-sql-text } }
+        has: { field: arguments, has: { nthChild: 1, kind: binary_expression, matches: constant-sql-text } }
 ---
 id: java-objectinputstream-request-deserialization
 language: Java

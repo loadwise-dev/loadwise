@@ -29,3 +29,10 @@ test('an invalid environment override is rejected', () => {
     assert.throws(() => withDefaultTestTimeout([], { [testTimeoutVariable]: value }), /whole number of milliseconds/);
   }
 });
+
+test('the timeout override stays within the Node timer range', () => {
+  assert.deepEqual(withDefaultTestTimeout([], { [testTimeoutVariable]: '2147483647' }), ['--test-timeout=2147483647']);
+  for (const value of ['2147483648', '9'.repeat(400)]) {
+    assert.throws(() => withDefaultTestTimeout([], { [testTimeoutVariable]: value }), /cannot exceed 2147483647/);
+  }
+});

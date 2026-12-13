@@ -682,6 +682,9 @@ test(
       'channel.rs': 'use std::sync::mpsc::Sender;\n' + task('Sender'),
       'sync.rs': 'use std::sync::mpsc::SyncSender;\n' + task('SyncSender'),
       'tokio.rs': 'use tokio::sync::mpsc::Sender;\n' + task('Sender'),
+      'qualified-unbounded.rs': task('tokio::sync::mpsc::UnboundedSender'),
+      'unbounded.rs': 'use tokio::sync::mpsc::UnboundedSender;\n' + task('UnboundedSender'),
+      'custom-unbounded.rs': 'use custom::UnboundedSender;\n' + task('UnboundedSender'),
       'aliased.rs': 'use std::sync::Arc as Shared;\n' + task('Shared'),
       'wrong-alias.rs': 'use custom::Arc as Shared;\n' + task('Shared'),
       'different.rs': 'use std::sync::Arc as Shared;\n' + task('Other'),
@@ -696,7 +699,7 @@ test(
         .filter(({ ruleId }) => ruleId === 'rust-clone-in-loop')
         .map(({ file }) => path.basename(file))
         .sort(),
-      ['custom.rs', 'different.rs', 'local.rs', 'nested.rs', 'other.rs', 'wrong-alias.rs'],
+      ['custom-unbounded.rs', 'custom.rs', 'different.rs', 'local.rs', 'nested.rs', 'other.rs', 'wrong-alias.rs'],
     );
   },
 );
