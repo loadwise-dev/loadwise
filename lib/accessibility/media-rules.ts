@@ -1,5 +1,5 @@
 import type { Finding } from '../shared/types.js';
-import { staticAttributeText, walkElements } from './markup.js';
+import { attributeNamed, staticAttributeText, walkElements } from './markup.js';
 import type { MarkupDocument, MarkupElement } from './markup.js';
 import { finding, hasAttribute, isCertainlyHidden, isPossiblyHidden, mayPreventTabFocus } from './rule-utilities.js';
 import { decodeCharacterReferences } from './template-binding-scope.js';
@@ -23,9 +23,10 @@ function hasInlineEventHandlers(document: MarkupDocument): boolean {
 function isStylesheetSource(element: MarkupElement): boolean {
   if (element.tagName === 'style') return true;
   if (element.tagName !== 'link') return false;
-  const relation = staticAttributeText(element, 'rel');
+  const relation = attributeNamed(element, 'rel')?.value;
+  if (!relation) return false;
   // Attribute values retain character references, which could encode the stylesheet token.
-  return !!relation && stylesheetToken.test(decodeCharacterReferences(relation));
+  return relation.kind === 'dynamic' || stylesheetToken.test(decodeCharacterReferences(relation.text));
 }
 
 /** The document holds a `<style>` element or a stylesheet link, whose `!important` rules can beat an inline style. */
