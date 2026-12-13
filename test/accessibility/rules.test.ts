@@ -662,6 +662,23 @@ test('iframe-missing-title keeps findings when stylesheet priority can override 
   );
 });
 
+test('a dynamic link relation can load a stylesheet that overrides normal inline hiding', () => {
+  const frames = (relation: string) => {
+    const source = [
+      `<link href="frames.css" ${relation}>`,
+      '<iframe style="display:none"></iframe>',
+      '<iframe style="display:none !important"></iframe>',
+    ].join('\n');
+    return checkTemplateFile('frames.component.html', source)
+      .filter(({ ruleId }) => ruleId === 'a11y-iframe-missing-title')
+      .map(({ line }) => line);
+  };
+  assert.deepEqual(frames('[rel]="relation"'), [2]);
+  assert.deepEqual(frames('rel="{{ relation }}"'), [2]);
+  assert.deepEqual(frames('rel="preload"'), []);
+  assert.deepEqual(frames(''), []);
+});
+
 test('the JSX analyzer distinguishes the global undefined from a local binding', () => {
   const findings = checkTypedJsx([
     'export const globalImage = <img alt={undefined} />;',
