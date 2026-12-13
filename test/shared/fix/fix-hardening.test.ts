@@ -30,6 +30,16 @@ test('Prettier above the project root is not loaded, one inside it is', (context
   assert.ok(projectPrettier(path.join(project, 'src'), project));
 });
 
+test('a project reached through a linked parent can load its own Prettier', (context) => {
+  const outer = tempProject(context, { 'physical/project/package.json': '{}' });
+  const alias = path.join(outer, 'alias');
+  fs.symlinkSync(path.join(outer, 'physical'), alias, 'junction');
+  const project = path.join(alias, 'project');
+  installPrettier(project);
+  assert.ok(projectPrettier(project, project));
+  assert.ok(projectPrettier(fs.realpathSync.native(project), project));
+});
+
 test('a project cannot load a linked Prettier from outside its boundary', (context) => {
   const outer = tempProject(context, {});
   const project = path.join(outer, 'project');

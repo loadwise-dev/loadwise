@@ -128,7 +128,12 @@ for (const newline of ['\n', '\r\n']) {
 test('project formatting runs only when applying the generated edits', (context) => {
   const original = 'export const state = "old";';
   const generated = 'export const state = "new";';
-  const root = tempProject(context, { 'state.ts': original + '\n', '.prettierrc': '{"singleQuote":true}' });
+  const outer = tempProject(context, {
+    'source/state.ts': original + '\n',
+    'source/.prettierrc': '{"singleQuote":true}',
+  });
+  const root = path.join(outer, 'linked-project');
+  fs.symlinkSync(path.join(outer, 'source'), root, 'junction');
   linkLoadwisePrettier(root);
   const file = path.join(root, 'state.ts');
   const finding = convergenceFinding('state', [{ file, line: 1, before: original, after: generated }]);
