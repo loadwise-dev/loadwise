@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
-import { createTempDirectory, removeTempDirectory } from '../../shared/temp-project.js';
+import { tempProject, type CleanupContext } from '../../shared/temp-project.js';
 import { scan } from '../../../lib/maintainability/scan.js';
 import { defaultLimits } from '../../../lib/maintainability/quality/limits.js';
 import type { MaintainabilityPolicy } from '../../../lib/maintainability/types/policy.js';
@@ -16,26 +14,18 @@ import {
 
 const policy: MaintainabilityPolicy = { exclude: [], boundaries: [], placement: [], limits: defaultLimits };
 
-async function scanProject(files: FileMap, exclude: string[] = []) {
-  const root = createTempDirectory('maint-unused-patterns-');
-  try {
-    for (const [name, text] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-      fs.writeFileSync(path.join(root, name), text);
-    }
-    const report = await scan(root, { ...policy, exclude });
-    return report.findings.filter((finding) => /^unused-export$|^unreferenced-file$/.test(finding.ruleId));
-  } finally {
-    removeTempDirectory(root);
-  }
+async function scanProject(context: CleanupContext, files: FileMap, exclude: string[] = []) {
+  const root = tempProject(context, files, { isolate: false, prefix: 'maint-unused-patterns-' });
+  const report = await scan(root, { ...policy, exclude });
+  return report.findings.filter((finding) => /^unused-export$|^unreferenced-file$/.test(finding.ruleId));
 }
 
 const summary = (findings: Finding[]) => findings.map((finding: Finding) => `${finding.ruleId} ${finding.file}`).sort();
 
 const mainOnly = '{"main":"src/index.ts"}';
 
-test('import.meta.glob uses the files its literal patterns match', async () => {
-  const findings = await scanProject({
+test('import.meta.glob uses the files its literal patterns match', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': "export const views = import.meta.glob('./views/*.ts');",
     'src/views/home.ts': 'export const home = 1;',
@@ -48,8 +38,8 @@ test('import.meta.glob uses the files its literal patterns match', async () => {
   ]);
 });
 
-test('import.meta.glob takes arrays, negated patterns and root-relative patterns', async () => {
-  const findings = await scanProject({
+test('import.meta.glob takes arrays, negated patterns and root-relative patterns', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts':
       "export const views = import.meta.glob(['./views/**/*.ts', '!./views/skip.ts', '/src/widgets/*.ts']);",
@@ -61,13 +51,13 @@ test('import.meta.glob takes arrays, negated patterns and root-relative patterns
   assert.deepEqual(summary(findings), ['unreferenced-file src/views/skip.ts']);
 });
 
-test('a non-literal import.meta.glob argument behaves like a non-literal import, a changed base is unmatched', async () => {
+test('a non-literal import.meta.glob argument behaves like a non-literal import, a changed base is unmatched', async (context) => {
   const calls: [call: string, reason: RegExp][] = [
     ['import.meta.glob(pattern)', /non-literal/],
     ["import.meta.glob('./views/*.ts', { base: '/other' })", /could not be matched/],
   ];
   for (const [call, reason] of calls) {
-    const findings = await scanProject({
+    const findings = await scanProject(context, {
       'package.json': mainOnly,
       'src/index.ts': `export const load = (pattern) => ${call};`,
       'src/views/home.ts': 'export const home = 1;',
@@ -77,8 +67,24 @@ test('a non-literal import.meta.glob argument behaves like a non-literal import,
   }
 });
 
-test('require.context uses the files of its directory, recursion flag and regular expression', async () => {
-  const findings = await scanProject({
+test('require.context respects lexical bindings and ambient webpack declarations', async (context) => {
+  const findings = await scanProject(context, {
+    'package.json': mainOnly,
+    'src/index.ts': [
+      'declare const require: { context(path: string): unknown };',
+      "export const views = require.context('./views');",
+      "export function useLocal(require) { return require.context('./local'); }",
+      "export function useBlock(loader) { const require = loader; return require.context('./block'); }",
+    ].join('\n'),
+    'src/views/home.ts': 'export const home = 1;',
+    'src/local/foo.ts': 'export const foo = 1;',
+    'src/block/bar.ts': 'export const bar = 1;',
+  });
+  assert.deepEqual(summary(findings), ['unreferenced-file src/block/bar.ts', 'unreferenced-file src/local/foo.ts']);
+});
+
+test('require.context uses the files of its directory, recursion flag and regular expression', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': [
       "export const locales = require.context('./locales', true, /\\.json\\.ts$/);",
@@ -96,8 +102,8 @@ test('require.context uses the files of its directory, recursion flag and regula
   ]);
 });
 
-test('require.context accepts webpack\'s "./" directory and nested directories with a trailing slash', async () => {
-  const findings = await scanProject({
+test('require.context accepts webpack\'s "./" directory and nested directories with a trailing slash', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': [
       "export const own = require.context('./', true, /\\.js$/);",
@@ -110,10 +116,10 @@ test('require.context accepts webpack\'s "./" directory and nested directories w
   assert.deepEqual(summary(findings), ['unreferenced-file src/other.ts']);
 });
 
-test('require.context patterns inside the budget still match files', async () => {
+test('require.context patterns inside the budget still match files', async (context) => {
   const patterns = ['/\\.js$/', '/\\.(js|ts)x?$/', '/^\\.\\/.*\\.vue$/', '/\\.stories\\.(js|jsx|ts|tsx)$/'];
   const loaded = ['a.js', 'b.tsx', 'c.vue', 'd.stories.jsx'];
-  const findings = await scanProject({
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': patterns
       .map((pattern, index) => `export const load${index} = require.context('./c${index}', true, ${pattern});`)
@@ -123,10 +129,10 @@ test('require.context patterns inside the budget still match files', async () =>
   assert.deepEqual(summary(findings), []);
 });
 
-test('a stacked-alternation require.context pattern is not run and falls back to unresolvable', async () => {
+test('a stacked-alternation require.context pattern is not run and falls back to unresolvable', async (context) => {
   const groups = 29;
   const pattern = `/^\\.\\/${'(?:a|a)'.repeat(groups)}$/`;
-  const findings = await scanProject({
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': `export const load = require.context('./', true, ${pattern});`,
     [`src/${'a'.repeat(groups)}.ts`]: 'export const value = 1;',
@@ -135,8 +141,8 @@ test('a stacked-alternation require.context pattern is not run and falls back to
   assert.match(reasonOf(findings[0]), /could not be matched/);
 });
 
-test('a non-literal require.context directory behaves like a non-literal import', async () => {
-  const findings = await scanProject({
+test('a non-literal require.context directory behaves like a non-literal import', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': 'export const load = (directory) => require.context(directory, true);',
     'src/views/home.ts': 'export const home = 1;',
@@ -145,8 +151,8 @@ test('a non-literal require.context directory behaves like a non-literal import'
   assert.match(reasonOf(findings[0]), /non-literal/);
 });
 
-test('an unresolved aliased import marks findings as possibly missing usage', async () => {
-  const findings = await scanProject({
+test('an unresolved aliased import marks findings as possibly missing usage', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': "import { helper } from '@/lib/helper'; export const run = helper;",
     'src/orphan.ts': 'export const lonely = 1;',
@@ -155,8 +161,8 @@ test('an unresolved aliased import marks findings as possibly missing usage', as
   assert.match(reasonOf(findings[0]), /`@\/lib\/helper` in src\/index\.ts could not be resolved/);
 });
 
-test('an unresolved relative import only affects the folder it names', async () => {
-  const findings = await scanProject({
+test('an unresolved relative import only affects the folder it names', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': "import { made } from './generated/client'; import './styles.css'; export const run = made;",
     'src/generated/other.ts': 'export const other = 1;',
@@ -177,6 +183,7 @@ const frameworkFiles: [dependency: string, file: string][] = [
   ['nuxt', 'middleware/auth.ts'],
   ['nuxt', 'server/api/users.ts'],
   ['nuxt', 'server/middleware/log.ts'],
+  ['nuxt', 'server/plugins/cache.ts'],
   ['@sveltejs/kit', 'src/hooks.server.ts'],
   ['@sveltejs/kit', 'src/hooks.client.ts'],
   ['@sveltejs/kit', 'src/hooks.ts'],
@@ -193,26 +200,26 @@ test('framework convention files count only for a package that depends on the fr
   }
 });
 
-test('a framework convention file is not reported as unreferenced in a project that depends on the framework', async () => {
+test('a framework convention file is not reported as unreferenced in a project that depends on the framework', async (context) => {
   const [dependency, file] = frameworkFiles[0];
   const files = { 'src/index.ts': 'export const entry = 1;', [file]: 'export const handler = () => 1;' };
-  const withFramework = await scanProject({
+  const withFramework = await scanProject(context, {
     'package.json': `{"main":"src/index.ts","dependencies":{"${dependency}":"1.0.0"}}`,
     ...files,
   });
   assert.deepEqual(summary(withFramework), []);
-  const without = await scanProject({ 'package.json': mainOnly, ...files });
+  const without = await scanProject(context, { 'package.json': mainOnly, ...files });
   assert.deepEqual(summary(without), [`unreferenced-file ${file}`]);
 });
 
-test('an asset or framework-virtual import behind an alias does not hedge every finding', async () => {
+test('an asset or framework-virtual import behind an alias does not hedge every finding', async (context) => {
   const imports = [
     "import logo from '@/assets/logo.svg';",
     "import Foo from '@/components/Foo.vue';",
     "import '~/styles/app.css';",
     "import { useState } from '#imports';",
   ];
-  const findings = await scanProject({
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': `${imports.join('\n')}\nexport const run = [logo, Foo, useState];`,
     'src/orphan.ts': 'export const lonely = 1;',
@@ -221,8 +228,9 @@ test('an asset or framework-virtual import behind an alias does not hedge every 
   assert.equal(findings[0].contextualReason, undefined);
 });
 
-test('a relative import that resolves to an unscanned file or carries a bundler query does not hedge findings', async () => {
+test('a relative import that resolves to an unscanned file or carries a bundler query does not hedge findings', async (context) => {
   const findings = await scanProject(
+    context,
     {
       'package.json': mainOnly,
       'src/index.ts': [
@@ -243,9 +251,9 @@ test('a relative import that resolves to an unscanned file or carries a bundler 
   assert.equal(orphan.contextualReason, undefined);
 });
 
-test('a relative import of an existing non-code file does not hedge findings, a missing one does', async () => {
+test('a relative import of an existing non-code file does not hedge findings, a missing one does', async (context) => {
   const assets = ['shader.glsl', 'page.hbs', 'config.toml', 'addon.node', 'manual.pdf'];
-  const findings = await scanProject({
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': `${assets.map((asset, index) => `import asset${index} from './${asset}';`).join('\n')}\nexport const run = 1;`,
     ...Object.fromEntries(assets.map((asset) => [`src/${asset}`, 'asset'])),
@@ -253,7 +261,7 @@ test('a relative import of an existing non-code file does not hedge findings, a 
   });
   assert.deepEqual(summary(findings), ['unreferenced-file src/orphan.ts']);
   assert.equal(findings[0].contextualReason, undefined);
-  const missing = await scanProject({
+  const missing = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': "import shader from './absent.glsl';\nexport const run = shader;",
     'src/orphan.ts': 'export const lonely = 1;',
@@ -261,8 +269,8 @@ test('a relative import of an existing non-code file does not hedge findings, a 
   assert.match(reasonOf(missing[0]), /`\.\/absent\.glsl` in src\/index\.ts could not be resolved/);
 });
 
-test('a literal pattern call with an unusable regex is scoped and does not call itself non-literal', async () => {
-  const findings = await scanProject({
+test('a literal pattern call with an unusable regex is scoped and does not call itself non-literal', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': "export const load = require.context('./views', true, /^\\.\\/(?!index).*\\.js$/);",
     'src/views/page.ts': 'export const page = 1;',
@@ -275,14 +283,14 @@ test('a literal pattern call with an unusable regex is scoped and does not call 
   assert.doesNotMatch(reasonOf(scoped), /non-literal/);
 });
 
-test('an alias pattern matches the files its tail names and keeps fixes elsewhere', async () => {
+test('an alias pattern matches the files its tail names and keeps fixes elsewhere', async (context) => {
   const calls = [
     "import.meta.glob(['@/views/**/*.ts', '@/components/*.ts'])",
     "[require.context('@/components', true, /\\.ts$/), require.context('@/views', false)]",
     "[require.context('@/components', true, /^\\.\\/(?!index).*\\.ts$/), require.context('~/views', true)]",
   ];
   for (const call of calls) {
-    const findings = await scanProject({
+    const findings = await scanProject(context, {
       'package.json': '{"private":true}',
       'src/index.ts': `import { run } from './helpers'; run(); export const load = ${call};`,
       'src/helpers.ts':
@@ -296,8 +304,8 @@ test('an alias pattern matches the files its tail names and keeps fixes elsewher
   }
 });
 
-test('an alias pattern with nothing after the alias keeps the whole-project scope and its reason', async () => {
-  const findings = await scanProject({
+test('an alias pattern with nothing after the alias keeps the whole-project scope and its reason', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': "export const load = import.meta.glob('@/**');",
     'src/orphan.ts': 'export const lonely = 1;',
@@ -305,8 +313,8 @@ test('an alias pattern with nothing after the alias keeps the whole-project scop
   assert.match(reasonOf(findings[0]), /could not be matched against project files/);
 });
 
-test('tsconfig paths aliases scope globs and missing imports to their folders, not other packages', async () => {
-  const findings = await scanProject({
+test('tsconfig paths aliases scope globs and missing imports to their folders, not other packages', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': '{"private":true}',
     'packages/web/package.json': '{"name":"web","main":"src/index.ts"}',
     'packages/web/tsconfig.json': '{"compilerOptions":{"paths":{"~/*":["./src/*"],"@modules/*":["./src/modules/*"]}}}',
@@ -334,8 +342,24 @@ test('tsconfig paths aliases scope globs and missing imports to their folders, n
     assert.equal(reasons[file], undefined, file);
 });
 
-test('missing tsconfig aliases with scoped package names only affect their mapped folder', async () => {
-  const findings = await scanProject({
+test('an alias resolving to excluded project code leaves its siblings unqualified', async (context) => {
+  const findings = await scanProject(
+    context,
+    {
+      'package.json': mainOnly,
+      'tsconfig.json': '{"compilerOptions":{"paths":{"@modules/*":["./src/modules/*"]}}}',
+      'src/index.ts': "import '@modules/generated';",
+      'src/modules/generated.ts': 'export const generated = 1;',
+      'src/modules/client.ts': 'export const client = 1;',
+    },
+    ['src/modules/generated.ts'],
+  );
+  assert.deepEqual(summary(findings), ['unreferenced-file src/modules/client.ts']);
+  assert.equal(findings[0].contextualReason, undefined);
+});
+
+test('missing tsconfig aliases with scoped package names only affect their mapped folder', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'tsconfig.json': '{"compilerOptions":{"paths":{"@modules/*":["./src/modules/*"]}}}',
     'src/index.ts': "import '@modules/generated';",
@@ -347,8 +371,8 @@ test('missing tsconfig aliases with scoped package names only affect their mappe
   assert.equal(findings.find(({ file }) => file === 'src/other.ts')?.contextualReason, undefined);
 });
 
-test('glob character classes and alias exclusions preserve unrelated matches', async () => {
-  const findings = await scanProject({
+test('glob character classes and alias exclusions preserve unrelated matches', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
     'src/index.ts': "export const views = import.meta.glob(['./**/views/[ab].ts', '!@/views/*.ts', '!~/views/*.ts']);",
@@ -360,9 +384,9 @@ test('glob character classes and alias exclusions preserve unrelated matches', a
   assert.deepEqual(summary(findings), ['unreferenced-file src/nested/views/c.ts', 'unreferenced-file src/views/a.ts']);
 });
 
-test('an unprobeable asset leaves unresolved evidence', async () => {
+test('an unprobeable asset leaves unresolved evidence', async (context) => {
   const basename = 'a'.repeat(300);
-  const findings = await scanProject({
+  const findings = await scanProject(context, {
     'package.json': mainOnly,
     'src/index.ts': "import './" + basename + ".glsl';",
     'src/other.ts': 'export const other = 1;',
@@ -370,8 +394,8 @@ test('an unprobeable asset leaves unresolved evidence', async () => {
   assert.match(reasonOf(findings[0]), /glsl.*could not be resolved/);
 });
 
-test('a root-absolute glob resolves against the package that holds the calling file', async () => {
-  const findings = await scanProject({
+test('a root-absolute glob resolves against the package that holds the calling file', async (context) => {
+  const findings = await scanProject(context, {
     'package.json': '{"private":true}',
     'apps/web/package.json': '{"name":"web","main":"src/index.ts"}',
     'apps/web/src/index.ts': "export const pages = import.meta.glob('/src/pages/*.ts');",

@@ -395,6 +395,26 @@ test('parsedReport treats unreadable output from a clean exit as a missing repor
   assert.equal(unreadable, 1, 'an exit 2 run is already a failure');
 });
 
+test('parsedReport validates findings before adding confidence and exempts inapplicable checkers', () => {
+  for (const code of [0, 1]) {
+    for (const stdout of ['', 'null', '{}', '{"findings":[null]}', '{"findings":[{}]}']) {
+      let unreadable = false;
+      assert.equal(
+        parsedReport({ code, stdout, stderr: '' }, true, () => {
+          unreadable = true;
+        }),
+        null,
+      );
+      assert.ok(unreadable);
+    }
+  }
+  const skipped = { code: 0, stdout: '', stderr: '', notApplicable: 'no-frontend-sources' } as const;
+  assert.equal(
+    parsedReport(skipped, true, () => assert.fail('inapplicable checker')),
+    null,
+  );
+});
+
 test('--only and --skip select checkers, and --json keys follow the selection', (context) => {
   const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource });
   const keys = (...args: string[]) => Object.keys(JSON.parse(loadwise(root, '--json', ...args).stdout));

@@ -501,6 +501,43 @@ async function storedTable(enabled: boolean) {
     query.from('invoice');
   }
 }
+async function conditionalTableChange(enabled: boolean) {
+  const query = db('invoice'); // contextual
+  if (enabled) query.from('note');
+  return await query;
+}
+async function conditionalProtectedTable(enabled: boolean) {
+  const query = db('note'); // contextual
+  if (enabled) query.from('invoice');
+  return await query;
+}
+async function unconditionalTableChange(enabled: boolean) {
+  const query = db('invoice');
+  if (enabled) query.from('payment');
+  return await query.from('note');
+}
+async function filteredBeforeClone() {
+  const query = db('invoice');
+  const copy = query.where('organization_id', requireOrg()).clone();
+  copy.orWhere('public', true);
+  return await query;
+}
+async function unscopedCopy() {
+  const query = db('invoice'); // contextual
+  const copy = query.clone();
+  query.where('organization_id', requireOrg());
+  return await copy;
+}
+async function scopedCopy() {
+  const query = db('invoice');
+  const copy = query.clone().where('organization_id', requireOrg());
+  return await copy;
+}
+async function scopedCopyOnly() {
+  const query = db('invoice'); // contextual
+  await query.clone().where('organization_id', requireOrg());
+  return await query;
+}
 async function storedCloned() {
   const query = db('invoice').where('organization_id', requireOrg());
   const copy = query.clone();

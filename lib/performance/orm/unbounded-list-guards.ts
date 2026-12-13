@@ -77,15 +77,24 @@ function lengthSide(
   return greater === lengthOnLeft ? 'above' : 'within';
 }
 
-// The comparisons a condition is made of, through parentheses, `&&` and `||`.
-function comparisonsOf(condition: Expression): BinaryExpression[] {
+// A true AND needs both operands, so either can prove a cap. A true OR needs only one,
+// so both must prove it. When the true branch exits, the query sees the reverse conditions.
+function guaranteesCap(
+  condition: Expression,
+  side: LengthSide,
+  names: readonly string[],
+  checker: CheckerAdapter,
+): boolean {
   const value = unwrap(condition);
-  if (!ts.isBinaryExpression(value)) return [];
+  if (!ts.isBinaryExpression(value)) return false;
   const operator = value.operatorToken.kind;
   if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken) {
-    return [...comparisonsOf(value.left), ...comparisonsOf(value.right)];
+    const operands = [value.left, value.right];
+    const provesCap = (operand: Expression) => guaranteesCap(operand, side, names, checker);
+    const bothRequired = operator === ts.SyntaxKind.AmpersandAmpersandToken ? side === 'above' : side === 'within';
+    return bothRequired ? operands.every(provesCap) : operands.some(provesCap);
   }
-  return [value];
+  return lengthSide(value, names, checker) === side;
 }
 
 function exitsEarly(statement: Statement | undefined): boolean {
@@ -100,13 +109,12 @@ function contains(outer: Node, inner: Node): boolean {
 // `if (ids.length > 100) throw ...` before the use, `if (ids.length <= 100) { ...use... }`, or
 // `if (ids.length <= 100) {...} else return ...` before the use.
 function guardsUse(statement: IfStatement, names: readonly string[], use: Node, checker: CheckerAdapter): boolean {
-  const sides = comparisonsOf(statement.expression).map((comparison) => lengthSide(comparison, names, checker));
   const precedes = statement.end <= use.getStart();
-  return (
-    (precedes && sides.includes('above') && exitsEarly(statement.thenStatement) && !statement.elseStatement) ||
-    (precedes && sides.includes('within') && exitsEarly(statement.elseStatement)) ||
-    (sides.includes('within') && contains(statement.thenStatement, use))
-  );
+  if (precedes && exitsEarly(statement.thenStatement) && !statement.elseStatement)
+    return guaranteesCap(statement.expression, 'above', names, checker);
+  if (contains(statement.thenStatement, use) || (precedes && exitsEarly(statement.elseStatement)))
+    return guaranteesCap(statement.expression, 'within', names, checker);
+  return false;
 }
 
 // A query matched against an id list returns at most as many rows as the list holds, so it only

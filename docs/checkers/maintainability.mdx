@@ -51,7 +51,7 @@ When a literal pattern cannot be followed, affected findings stay visible with a
 
 The scanner strips bundler queries before resolving imports, so `./missing.ts?worker` can still add an unresolved-import reason. Recognized assets, Nuxt virtual modules and existing project files outside the scan do not add that reason. For missing relative and aliased imports, the reason names the specifier and a matching tsconfig path limits the affected folders.
 
-When the package depends on the framework, Nuxt auto-loaded folders (including `utils/`) and server routes, SvelteKit `src/hooks.*` files and Astro `src/middleware.*` and `src/middleware/index.*` files are entry points.
+When the package depends on the framework, Nuxt auto-loaded folders (including `utils/`, `server/routes/` and `server/plugins/`), SvelteKit `src/hooks.*` files and Astro `src/middleware.*` and `src/middleware/index.*` files are entry points.
 
 The text report labels a rule's generic example "Example (generic, adapt it to this code):" rather than as a proposed edit.
 

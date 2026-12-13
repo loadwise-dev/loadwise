@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
-import { createTempDirectory, removeTempDirectory } from '../../shared/temp-project.js';
+import { selectWatchFindings } from '../../../lib/performance/cli/watch-source.js';
+import {
+  accessibilityCommand,
+  performanceCommand,
+  reliabilityCommand,
+} from '../../../lib/performance/analysis/source-pillars.js';
+import { createTempDirectory, removeTempDirectory, tempProject } from '../../shared/temp-project.js';
 import { once, EventEmitter } from 'node:events';
 import { watchProject } from '../../../lib/performance/cli/watch.js';
 import type { FileWatcherCallback } from 'typescript';
@@ -14,6 +20,28 @@ const retryIntervalMs = 5_000;
 const retryAttempts = 8;
 
 type WatchResult = Parameters<Parameters<typeof watchProject>[1]['onResult']>[0];
+
+test('only performance and editor watch reports need schema reads', (context) => {
+  const reads = context.mock.method(fs, 'readFileSync');
+  for (const [pillar, allCheckers, needsSchema] of [
+    [reliabilityCommand, false, false],
+    [accessibilityCommand, false, false],
+    [performanceCommand, false, true],
+    [accessibilityCommand, true, true],
+  ] as const) {
+    // Each project has a separate schema cache.
+    const directory = tempProject(context, {
+      'package.json': '{}',
+      'schema.prisma': 'model Order {\n  id Int @id\n}',
+    });
+    const schema = path.join(directory, 'schema.prisma');
+    selectWatchFindings({ findings: [] }, directory, pillar, allCheckers);
+    assert.equal(
+      reads.mock.calls.some(({ arguments: [file] }) => file === schema),
+      needsSchema,
+    );
+  }
+});
 
 test('each watch refresh discovers Prisma schema packages once and updates count fixes', (context) => {
   const directory = createTempDirectory('loadwise-prisma-watch-');

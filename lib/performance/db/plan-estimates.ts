@@ -1,6 +1,6 @@
 import { postgresTableKey, sizeGateRows } from './checks.js';
 import { mysqlTableAliases } from './mysql-aliases.js';
-import type { AliasedTable } from './mysql-aliases.js';
+import type { MysqlAliases } from './mysql-aliases.js';
 import type { DbFinding, DbImpact, SchemaModel, TableModel } from '../types/db-model.js';
 import type { JsonObject, JsonValue, MysqlTableAccess, PlanDocument, PlanNode } from '../types/db-plan.js';
 import type {
@@ -279,8 +279,10 @@ function hasRowEstimate(table: TableModel): table is SizedTable {
  * Full table scans (access_type ALL) of tables at or above the size gate in MySQL EXPLAIN
  * FORMAT=JSON.
  */
-function resolveMysqlTable(model: SchemaModel, planName: string, aliases: Map<string, AliasedTable>) {
-  const { schema, name } = aliases.get(planName) ?? { name: planName };
+function resolveMysqlTable(model: SchemaModel, planName: string, aliases: MysqlAliases) {
+  const target = aliases.get(planName);
+  if (target === null) return;
+  const { schema, name } = target ?? { name: planName };
   return [...model.values()].find(
     (candidate) => candidate.name === name && (schema === undefined || candidate.schema === schema),
   );

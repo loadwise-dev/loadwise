@@ -3,13 +3,14 @@
 // makes the digest security-relevant. Passwords belong to weak-password-hash.
 import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
-import { digestName, fileMentions, libraryInfo, nameWords, propertyKeyName, resolveConstant } from './shared.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import { digestName, libraryInfo, nameWords, propertyKeyName, resolveConstant } from './shared.js';
+import type { CallExpression, Expression, Node, SourceFile } from 'typescript';
 import type { SecurityRuleContext, Trace } from '../../shared/types.js';
 
 const ruleId = 'weak-hash';
 const weakNodeAlgorithms = new Set(['md5', 'sha1']);
 const weakWebAlgorithms = new Set(['sha-1']);
+const weakDigestMentions = new WeakMap<SourceFile, boolean>();
 // Objects whose `crypto` property is the global Web Crypto.
 const globalScopes = new Set(['globalThis', 'window', 'self']);
 // Words in a request source's label that name a credential.
@@ -176,8 +177,16 @@ function credentialTrace(inputs: readonly Expression[], context: SecurityRuleCon
   }
 }
 
+function mentionsWeakDigest(source: SourceFile) {
+  const cached = weakDigestMentions.get(source);
+  if (cached !== undefined) return cached;
+  const mentioned = /md5|sha-?1/i.test(source.text);
+  weakDigestMentions.set(source, mentioned);
+  return mentioned;
+}
+
 function checkWeakHash(call: CallExpression, context: SecurityRuleContext) {
-  if (!fileMentions(context.sourceFile, ['md5', 'sha1', 'SHA-1', 'MD5', 'SHA1', 'sha-1'])) return;
+  if (!mentionsWeakDigest(context.sourceFile)) return;
   const digest = nodeDigest(call, context) ?? webDigest(call, context);
   if (!digest) return;
   if (nonSecurityUsePattern.test(storedUnder(digest.top) ?? '')) return;

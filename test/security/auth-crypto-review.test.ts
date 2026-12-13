@@ -35,6 +35,10 @@ test("weak-hash reports a request token hashed with 'sha-1'", () => {
     '});',
   ].join('\n');
   assert.deepEqual(lines(lint(source, stubs.express), 'weak-hash'), [5]);
+  for (const algorithm of ['Sha-1', 'sHa1', 'Md5']) {
+    const mixedCase = source.replace('sha-1', algorithm);
+    assert.deepEqual(lines(lint(mixedCase, stubs.express), 'weak-hash'), [5], algorithm);
+  }
 });
 
 test('a WWW-Authenticate header in a sibling function does not hide a password hash', () => {

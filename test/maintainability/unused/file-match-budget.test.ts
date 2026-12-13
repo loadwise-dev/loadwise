@@ -30,7 +30,7 @@ function isNotRun(load: ReturnType<typeof loadOf>): boolean {
   return typeof load === 'object' && load.kind === 'unmatched';
 }
 
-function importsOf(fileMatch: FileMatch, files: readonly string[]) {
+function importsOf(fileMatch: FileMatch, files: readonly string[], ...additional: FileMatch[]) {
   const usage: ModuleUsage = {
     imports: [],
     unresolved: [],
@@ -38,7 +38,9 @@ function importsOf(fileMatch: FileMatch, files: readonly string[]) {
     executable: false,
     reportsCliFailure: false,
     exports: [],
-    dynamicUnresolved: [fileMatchSite({ line: 1, column: 1 }, callerFile, fileMatch)],
+    dynamicUnresolved: [fileMatch, ...additional].map((match, index) =>
+      fileMatchSite({ line: index + 1, column: 1 }, callerFile, match),
+    ),
     exportEquals: false,
   };
   return fileMatchImports(
@@ -99,6 +101,18 @@ test('adjacent bounded terms are not run against a very long path', () => {
     importsOf(load, [`${'a'.repeat(Math.round(20_000 * scale))}.ts`]);
   }, 'bounded terms');
   assert.equal(importsOf(load, [`${'a'.repeat(5000)}.ts`]).length, 1);
+});
+
+test('overlapping patterns import a file once and still include files unique to later calls', () => {
+  const imports = importsOf(
+    { kind: 'glob', include: ['src/views/*.ts'], exclude: ['src/views/detail.ts'] },
+    ['views/home.ts', 'views/detail.ts', 'other.ts'],
+    { kind: 'context', directory: 'src/views', recursive: false },
+  );
+  assert.deepEqual(imports, [
+    { to: 'src/views/home.ts', names: 'all' },
+    { to: 'src/views/detail.ts', names: 'all' },
+  ]);
 });
 
 test('identical pattern calls are matched once, and a lone call does not load its own file', () => {

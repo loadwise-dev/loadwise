@@ -107,6 +107,9 @@ function checkWithTinyHeap(root: string, args: readonly string[]) {
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
+const sourceFinding = { ruleId: 'source', message: 'Source finding' };
+const contractFinding = { ruleId: 'contract', message: 'Contract finding' };
+
 function runConcurrentCheck(context: TestContext, contractStdout: string, contractCode: number) {
   const mockLauncher = `
     import childProcess from 'node:child_process';
@@ -123,7 +126,7 @@ function runConcurrentCheck(context: TestContext, contractStdout: string, contra
       if (isContract) contractStarted = true;
       const complete = () => {
         const report = (findings) => ({ code: 0, stdout: JSON.stringify({ scannedFiles: 1, findings }) });
-        const source = { performance: report([]), reliability: report([{ id: 'source' }]) };
+        const source = { performance: report([]), reliability: report([${JSON.stringify(sourceFinding)}]) };
         child.stdout.end(isContract ? ${JSON.stringify(contractStdout)} : JSON.stringify(source));
         child.stderr.end(isContract ? 'contract finished\\n' : 'source observed contract start: ' + contractStarted + '\\n');
         child.emit('close', isContract ? ${contractCode} : 0, null);
@@ -148,12 +151,12 @@ function runConcurrentCheck(context: TestContext, contractStdout: string, contra
 }
 
 test('changed-since starts the contract child before the shared source report finishes', (context) => {
-  const run = runConcurrentCheck(context, JSON.stringify({ findings: [{ id: 'contract' }] }), 1);
+  const run = runConcurrentCheck(context, JSON.stringify({ findings: [contractFinding] }), 1);
   assert.equal(run.status, 1, run.stderr);
   assert.equal(run.stderr, 'source observed contract start: true\ncontract finished\n');
   assert.deepEqual(JSON.parse(run.stdout).reliability, {
     scannedFiles: 1,
-    findings: [{ id: 'source' }, { id: 'contract' }],
+    findings: [sourceFinding, contractFinding],
   });
 });
 
@@ -163,7 +166,7 @@ test('invalid contract output preserves a completed source report', (context) =>
   assert.equal(run.stderr, 'source observed contract start: true\ncontract finished\n');
   assert.deepEqual(JSON.parse(run.stdout).reliability, {
     scannedFiles: 1,
-    findings: [{ id: 'source' }],
+    findings: [sourceFinding],
   });
 });
 
@@ -272,6 +275,25 @@ test('check treats a malformed shared response as incomplete even with exit 1', 
   });
 });
 
+test('an invalid checker report fails the scan and preserves the other reports', (context) => {
+  const clean = { findings: [] };
+  const run = runWithEnvelope(
+    context,
+    {
+      performance: { code: 0, stdout: JSON.stringify(clean) },
+      security: { code: 0, stdout: '{}' },
+    },
+    0,
+  );
+  assert.equal(run.status, 2, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), {
+    performance: clean,
+    security: null,
+    _coverage: { security: { status: 'incomplete', exitCode: 2 } },
+  });
+  assert.match(run.stderr, /Security checker produced unreadable output/);
+});
+
 test('a malformed shared response is retried before the complete response is cached', (context) => {
   const cache = { directory: quietProject(context), root: project(context, {}) };
   const init = spawnSync('git', ['init', '-q'], { cwd: cache.directory, encoding: 'utf8' });
@@ -293,14 +315,14 @@ test('check keeps the finished reports of a shared child whose other checker fai
   const run = runWithEnvelope(
     context,
     {
-      performance: { code: 1, stdout: JSON.stringify({ scannedFiles: 1, findings: [{ id: 'kept' }] }) },
+      performance: { code: 1, stdout: JSON.stringify({ scannedFiles: 1, findings: [sourceFinding] }) },
       security: { code: 2, stdout: '' },
     },
     2,
   );
   assert.equal(run.status, 2, run.stderr);
   const report = JSON.parse(run.stdout);
-  assert.deepEqual(report.performance, { scannedFiles: 1, findings: [{ id: 'kept' }] });
+  assert.deepEqual(report.performance, { scannedFiles: 1, findings: [sourceFinding] });
   assert.equal(report.security, null);
   assert.deepEqual(report._coverage, { security: { status: 'incomplete', exitCode: 2 } });
   assert.match(run.stderr, /The security checker failed: boom/);

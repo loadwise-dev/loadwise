@@ -87,6 +87,19 @@ rule:
             all:
               - pattern: _ = $OWNER.Sync()
               - not: { matches: selector-local-shadow }
+              - not: { matches: selector-extra-signature-shadow }
+              # A nested function can reuse a logger's name for a file or other receiver.
+              - not:
+                  inside:
+                    kind: func_literal
+                    stopBy: end
+                    has:
+                      field: parameters
+                      has:
+                        kind: parameter_declaration
+                        all:
+                          - has: { kind: identifier, pattern: $OWNER }
+                          - not: { has: { field: type, regex: '^\*zap\.(Logger|SugaredLogger)$' } }
               - inside:
                   any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
                   stopBy: end

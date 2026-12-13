@@ -1,7 +1,7 @@
 // Files a framework loads by folder or file name, so no import names them. Each convention applies
 // only to a package that depends on the framework.
 const frameworkConventions: Readonly<Record<string, RegExp>> = {
-  nuxt: /^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware)\//,
+  nuxt: /^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware|plugins)\//,
   '@sveltejs/kit': /^src\/hooks(?:\.(?:server|client))?\.[cm]?[jt]s$/,
   astro: /^src\/middleware(?:\/index)?\.[cm]?[jt]s$/,
 };

@@ -1178,6 +1178,17 @@ func run(data []byte, group *singleflight.Group, logger *zap.Logger, catalog *Ca
 func flush(logger *Catalog) {
 	_ = logger.Sync()
 }
+func nested(logger *zap.Logger, file *os.File) {
+	func(logger *os.File) {
+		_ = logger.Sync()
+	}(file)
+	func() (logger *os.File) {
+		logger = file
+		_ = logger.Sync()
+		return
+	}()
+	func() { _ = logger.Sync() }()
+}
 `,
     });
     assert.deepEqual(await reliabilityIds(directory), [
@@ -1185,6 +1196,8 @@ func flush(logger *Catalog) {
       'main.go:8:go-error-discarded',
       'main.go:9:go-error-discarded',
       'main.go:12:go-error-discarded',
+      'main.go:16:go-error-discarded',
+      'main.go:20:go-error-discarded',
     ]);
   },
 );

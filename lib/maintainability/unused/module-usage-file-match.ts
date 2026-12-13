@@ -3,7 +3,7 @@
 import path from 'node:path';
 import ts from 'typescript';
 import { globExpression } from '../../shared/system/glob.js';
-import { resolvedPath } from './module-usage-dynamic.js';
+import { isLoaderShadowed, resolvedPath } from './module-usage-dynamic.js';
 import type { CallExpression, CompilerOptions, Expression, ObjectLiteralElementLike } from 'typescript';
 import type { DynamicLoadSite, ModuleImport, ModuleUsage } from '../types/module-usage.js';
 import type { ModuleResolver, SpecifierResolver } from '../types/module-resolver.js';
@@ -65,7 +65,8 @@ function isRequireContext(callee: Expression): boolean {
     ts.isPropertyAccessExpression(callee) &&
     callee.name.text === 'context' &&
     ts.isIdentifier(callee.expression) &&
-    callee.expression.text === 'require'
+    callee.expression.text === 'require' &&
+    !isLoaderShadowed(callee.expression)
   );
 }
 
@@ -386,12 +387,19 @@ export function fileMatchImports(
   packageDirectories: readonly string[] = [],
 ): ModuleImport[] {
   const imports: ModuleImport[] = [];
+  let remaining: Set<string> | undefined;
   for (const { fileMatch, packageDirectory, callers } of distinctPatterns(files, usages, packageDirectories)) {
     const matches = createMatcher(fileMatch, packageDirectory);
     // A call does not load the file it is written in, but the same pattern called elsewhere does.
     const loadsFile = (candidate: string) => callers.size > 1 || !callers.has(candidate);
-    for (const candidate of files)
-      if (loadsFile(candidate) && matches(candidate)) imports.push({ to: candidate, names: 'all' });
+    // Every match imports all exports. Later patterns can only add previously unmatched files.
+    remaining ??= new Set(files);
+    for (const candidate of remaining) {
+      if (!loadsFile(candidate) || !matches(candidate)) continue;
+      imports.push({ to: candidate, names: 'all' });
+      remaining.delete(candidate);
+    }
+    if (!remaining.size) break;
   }
   return imports;
 }

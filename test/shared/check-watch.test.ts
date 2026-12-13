@@ -565,6 +565,9 @@ test('watch holds a queued refresh until a closed worker process group is gone',
       assert.equal(launches, 1);
       assert.equal(output.mock.callCount(), 0);
       assert.equal(signals[0], 0);
+      const workerOptions = launch.mock.calls[0]?.arguments[2];
+      assert.equal(workerOptions?.detached, true);
+      assert.equal(workerOptions?.env?.LOADWISE_CHECKER_GROUP, '1');
       assert.ok(signals.includes('SIGTERM'));
       groupAlive = false;
       await until(() => launches > 1, 'the queued refresh to relaunch the worker', eventDeadlineMilliseconds());

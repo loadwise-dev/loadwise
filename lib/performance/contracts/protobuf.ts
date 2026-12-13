@@ -58,7 +58,7 @@ const rpcPattern = new RegExp(String.raw`^rpc [a-zA-Z_]\w* \( ${rpcType} \) retu
 const tokens = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[a-z_][a-z0-9_]*|\d+|[^\s]/gi;
 const fieldPattern = /^(\.?[a-z_]\w*(?:\.[a-z_]\w*)*) ([a-z_]\w*) = (\d+)$/i;
 const mapFieldPattern =
-  /^map < (\.?[a-z_]\w*(?:\.[a-z_]\w*)*) , (\.?[a-z_]\w*(?:\.[a-z_]\w*)*) > ([a-z_]\w*) = (\d+)$/i;
+  /^map < (\.?[a-z_]\w*(?:\.[a-z_]\w*)*) , ?(\.?[a-z_]\w*(?:\.[a-z_]\w*)*) > ([a-z_]\w*) = (\d+)$/i;
 // Repeated fields carry each element with the element's own wire type, so the label does not change
 // what is compared.
 const fieldLabels = new Set(['optional', 'required', 'repeated']);
@@ -88,9 +88,10 @@ function serviceMember(statement: readonly Token[], prefix: string, operations: 
 }
 
 function messageField(statement: readonly Token[], message: Message): void {
-  const keyword = statement[0]?.value;
+  if (!statement.length) return;
+  const keyword = statement[0].value;
   const options = statement.findIndex(({ value }) => value === '[');
-  const start = fieldLabels.has(keyword ?? '') ? 1 : 0;
+  const start = fieldLabels.has(keyword) ? 1 : 0;
   const parts = statement.slice(start, options < 0 ? undefined : options);
   const text = parts
     .map(({ value }) => value)
