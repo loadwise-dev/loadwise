@@ -1298,6 +1298,44 @@ func shadow(blocks *Custom) { value, _ := blocks.Decode(data) }
   );
 });
 
+test('Go short declarations reuse parameters only in the immediate function body', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'scopes.go': `package demo
+import ("golang.org/x/sync/singleflight"; "go.uber.org/zap"; "encoding/pem")
+func run(group *singleflight.Group, logger *zap.Logger) {
+  group, ok := lookup()
+  found, logger := getLogger()
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+  func() { _ = logger.Sync() }()
+  {
+    group, ok := custom()
+    value, err, _ = group.Do(key, load)
+  }
+  func() {
+    logger, ok := custom()
+    _ = logger.Sync()
+  }()
+  if group, ok := custom(); ok { value, err, _ = group.Do(key, load) }
+  pem, valid := decoder()
+  block, _ := pem.Decode(data)
+}
+func (worker *Worker) reload(group *singleflight.Group) {
+  group, ok := lookup()
+  value, err, _ := group.Do(key, load)
+  func(logger *zap.Logger) {
+    logger, ok := getLogger()
+    _ = logger.Sync()
+  }(worker.logger)
+}
+`,
+  });
+  assert.deepEqual(
+    await reliabilityIds(directory),
+    [11, 15, 17, 19].map((line) => `scopes.go:${line}:go-error-discarded`),
+  );
+});
+
 test('Go single-result error discards use standard package and SQL receiver evidence', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'store.go': `package example
