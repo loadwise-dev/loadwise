@@ -153,7 +153,8 @@ test('classifyStatus separates unmeasured, thin and measured rules by label coun
   assert.equal(classifyStatus(0), 'unmeasured');
   assert.equal(classifyStatus(1), 'thin');
   assert.equal(classifyStatus(9), 'thin');
-  assert.equal(classifyStatus(10), 'measured');
+  assert.equal(classifyStatus(14, true, { tp: 14, fp: 0 }), 'measured');
+  assert.equal(classifyStatus(10), 'provisional');
 });
 
 const floorStats = (tp: number, fp: number): RuleStats => ({
@@ -270,7 +271,7 @@ test('buildScorecard aligns active TP/FP/Missed with stored precision and marks 
     precision: 0.6667,
     recall: 0.8571,
     hasFix: true,
-    status: 'measured',
+    status: 'provisional',
   });
   assert.equal(scorecard.perf[1]?.status, 'unmeasured');
   assert.equal(scorecard.rel[0]?.status, 'not-scanned');
