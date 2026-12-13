@@ -131,6 +131,8 @@ function runsUnconditionally(node: Node, root: Node): boolean {
   for (let child = node, parent = node.parent; child !== root && parent; child = parent, parent = parent.parent) {
     if (ts.isIfStatement(parent) && child !== parent.expression) return false;
     if (ts.isConditionalExpression(parent) && child !== parent.condition) return false;
+    // The receiver runs even when an optional chain skips its computed key or call arguments.
+    if (ts.isOptionalChain(parent) && child !== parent.expression) return false;
     if (ts.isCaseClause(parent) || ts.isDefaultClause(parent) || ts.isCatchClause(parent)) return false;
     // A `do` body runs at least once, unless a `break` or `continue` cuts it short.
     if (isLoopStatement(parent) && child === parent.statement && !(ts.isDoStatement(parent) && !jumps(child)))
