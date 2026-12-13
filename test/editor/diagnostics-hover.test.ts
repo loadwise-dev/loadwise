@@ -39,6 +39,28 @@ test('a manual finding on the same line cannot replace the advertised Tab fix', 
   assert.equal(hint.label, 'Tab to fix · batch(); +1');
 });
 
+test('distinct findings with identical hover text count separately but share a tooltip section', (context) => {
+  const file = 'orders.ts';
+  const source = 'lookup(); lookup();';
+  const root = tempProject(context, { [file]: source });
+  const document = createEditorDocument(path.join(root, file), source, { version: 1 });
+  const findings = [1, 11].map((column) => ({
+    file,
+    line: 1,
+    column,
+    ruleId: 'manual',
+    message: 'Inspect the query.',
+  }));
+  const entries = buildDiagnostics(root, 'loadwise perf', findings, { documentFor: () => document });
+  const [row] = recommendationRows(document, entries, root, false);
+  assert.equal(row.otherFindings, 1);
+  assert.deepEqual(row.ruleIds, ['manual']);
+  const visible = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+  const [hint] = inlayHints(document, entries, visible, root);
+  assert.match(String(hint.label), /\+1$/);
+  assert.deepEqual(hint.tooltip, inlayHints(document, entries.slice(0, 1), visible, root)[0].tooltip);
+});
+
 test('a mixed-ending buffer hides only the exact edit and drops the stale bulk lens', (context) => {
   const file = 'orders.ts';
   const source = 'first();\r\nsecond();\nthird();';

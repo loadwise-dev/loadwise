@@ -19,6 +19,7 @@ interface LineRecommendation {
   recommendation: Recommendation;
   ruleIds: Set<string>;
   sections: Set<string>;
+  findingCount: number;
   fixes: PublishedFinding[];
 }
 
@@ -63,8 +64,10 @@ function recommendationsByLine(
       recommendation,
       ruleIds: new Set<string>(),
       sections: new Set<string>(),
+      findingCount: 0,
       fixes: [],
     };
+    row.findingCount++;
     row.ruleIds.add(entry.anchor.ruleId);
     row.sections.add(markdown);
     if (entry.anchor.fix) {
@@ -85,9 +88,9 @@ function inlayHints(
   tabAutofix = false,
 ): InlayHint[] {
   return recommendationsByLine(document, entries, root, visible).map(
-    ({ position, recommendation, sections, fixes }) => ({
+    ({ position, recommendation, sections, findingCount, fixes }) => ({
       position,
-      label: recommendationLabel(fixLabel(fixes, tabAutofix), recommendationText(recommendation), sections.size - 1),
+      label: recommendationLabel(fixLabel(fixes, tabAutofix), recommendationText(recommendation), findingCount - 1),
       paddingLeft: true,
       paddingRight: true,
       tooltip: { kind: 'markdown', value: [...sections].join('\n\n---\n\n') },
@@ -103,7 +106,7 @@ function recommendationRows(
   tabAutofix: boolean,
 ): RecommendationRow[] {
   return recommendationsByLine(document, entries, root).map(
-    ({ position, recommendation, ruleIds, sections, fixes }) => {
+    ({ position, recommendation, ruleIds, findingCount, fixes }) => {
       const prose = 'advice' in recommendation ? adviceSentences(recommendation.advice) : { reason: '', steps: [] };
       return {
         line: position.line,
@@ -111,7 +114,7 @@ function recommendationRows(
         status: fixLabel(fixes, tabAutofix),
         replacement: 'replacement' in recommendation ? recommendation.replacement : '',
         ...prose,
-        otherFindings: sections.size - 1,
+        otherFindings: findingCount - 1,
       };
     },
   );
