@@ -16,7 +16,7 @@ import {
   referenceKind,
   referencesTo,
 } from './resource-leaks.js';
-import { findingAt, isAccess } from './source-helpers.js';
+import { findingAt, isAccess, isVendoredOrGenerated } from './source-helpers.js';
 import { walkNodes } from './walk.js';
 import type {
   AwaitExpression,
@@ -456,6 +456,7 @@ function cleanupAfterAwait(
 function checkTestCleanupAfterAwait(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   const kind = testPathKind(file);
   if (kind !== 'test-file' && kind !== 'test-directory' && kind !== 'e2e') return [];
+  if (isVendoredOrGenerated(sourceFile, file)) return [];
   if (!/\bawait\b/.test(sourceFile.text)) return [];
   const findings: Finding[] = [];
   const callbacks = new Set<TestCallback>();

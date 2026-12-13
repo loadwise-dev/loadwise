@@ -270,7 +270,10 @@ function parallelConcurrency(env: NodeJS.ProcessEnv): number {
   const configured = env[testConcurrencyVariable];
   if (configured) {
     if (!/^[1-9]\d*$/.test(configured)) throw new Error(`${testConcurrencyVariable} must be a positive whole number.`);
-    return Number(configured);
+    const concurrency = Number(configured);
+    if (concurrency > maximumTestConcurrency)
+      throw new Error(`${testConcurrencyVariable} cannot exceed ${maximumTestConcurrency}.`);
+    return concurrency;
   }
   return Math.min(maximumTestConcurrency, Math.max(minimumTestConcurrency, os.availableParallelism() - reservedCores));
 }
