@@ -89,6 +89,17 @@ utils:
       any:
         - kind: short_var_declaration
           has: { field: left, has: { kind: identifier, pattern: $OWNER } }
+          # In the function body a short declaration reuses an existing parameter.
+          not:
+            inside:
+              kind: statement_list
+              inside:
+                kind: block
+                inside:
+                  any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
+                  has:
+                    field: parameters
+                    has: { kind: parameter_declaration, has: { kind: identifier, pattern: $OWNER } }
         - kind: var_declaration
           inside: { kind: statement_list }
           has:
