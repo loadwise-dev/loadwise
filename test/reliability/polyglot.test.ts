@@ -1188,7 +1188,7 @@ test(
   async (context) => {
     const directory = fixture(context, {
       'main.go': `package demo
-import ("golang.org/x/sync/singleflight"; "go.uber.org/zap")
+import ("encoding/pem"; "golang.org/x/sync/singleflight"; "go.uber.org/zap")
 func run(data []byte, group *singleflight.Group, logger *zap.Logger, catalog *Catalog, text string) {
 	block, _ := pem.Decode(data)
 	value, err, _ := group.Do(key, load)
@@ -1268,6 +1268,35 @@ func run(group *singleflight.Group, logger *zap.Logger, custom *Custom) {
     ]);
   },
 );
+
+test('Go discard exceptions resolve explicit package aliases and reject lookalikes', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'aliases.go': `package demo
+import (
+  sf "golang.org/x/sync/singleflight"
+  log "go.uber.org/zap"
+  blocks "encoding/pem"
+  pem "example.com/decoder"
+  zap "example.com/logger"
+  singleflight "example.com/request"
+)
+func run(group *sf.Group, logger *log.SugaredLogger, other *singleflight.Group, custom *zap.Logger) {
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+  block, _ := blocks.Decode(data)
+  mock, _ := pem.Decode(data)
+  _ = custom.Sync()
+  value, err, _ = other.Do(key, load)
+  { blocks := decoder; value, _ = blocks.Decode(data) }
+}
+func shadow(blocks *Custom) { value, _ := blocks.Decode(data) }
+`,
+  });
+  assert.deepEqual(
+    await reliabilityIds(directory),
+    [14, 15, 16, 17, 19].map((line) => `aliases.go:${line}:go-error-discarded`),
+  );
+});
 
 test('Go single-result error discards use standard package and SQL receiver evidence', nativeOnly, async (context) => {
   const directory = fixture(context, {

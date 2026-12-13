@@ -216,6 +216,49 @@ test(
   },
 );
 
+test(
+  'SQL rules check the whole concatenation and accept literal-only field initializers',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'Queries.java': `class Queries {
+  static final String TABLE = "or" + ("de" + "rs");
+  static final String DYNAMIC = "ord" + read();
+  static final String BLOCK = """
+      orders
+      """;
+  void run(java.sql.Statement statement, String name) throws Exception {
+    statement.executeQuery("SELECT " + "id" + name);
+    statement.executeQuery(("SELECT " + "id") + name);
+    statement.executeQuery("SELECT * FROM " + TABLE);
+    statement.executeQuery("SELECT * FROM " + DYNAMIC);
+    statement.executeQuery("SELECT * FROM " + BLOCK);
+    statement.executeQuery("""
+        SELECT id
+        """ + " FROM orders");
+    statement.executeQuery("SELECT * FROM " + TABLE + name);
+  }
+}`,
+      'Queries.cs': `class Queries {
+  const string Table = "Or" + (@"de" + "rs");
+  const string Unknown = "Or" + Settings.Suffix;
+  void Run(string name) {
+    Orders.FromSqlRaw("SELECT " + "id" + name);
+    Orders.FromSqlRaw(("SELECT " + "id") + name);
+    Orders.FromSqlRaw("SELECT * FROM " + Table);
+    Orders.FromSqlRaw("SELECT * FROM " + Unknown);
+    Orders.FromSqlRaw("SELECT * FROM " + Table + name);
+  }
+}`,
+    });
+    const result = await checkSecurityPolyglot([directory]);
+    const lines = (ruleId: string) =>
+      result.findings.filter((finding) => finding.ruleId === ruleId).map((finding) => finding.line);
+    assert.deepEqual(lines('java-sql-string-concat'), [8, 9, 11, 16]);
+    assert.deepEqual(lines('csharp-ef-from-sql-raw'), [5, 6, 8, 9]);
+  },
+);
+
 test('Python YAML rule requires a provably safe loader in the loader argument', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'loaders.py': [
