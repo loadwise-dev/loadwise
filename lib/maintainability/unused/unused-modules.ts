@@ -9,6 +9,9 @@ import type {
   UnresolvedImport,
 } from '../types/module-usage.js';
 import { withoutListEntries } from './module-usage-named-exports.js';
+import { fileMatchImports } from './module-usage-file-match.js';
+import { unresolvedProjectPaths, unresolvedReason } from './unresolved-project-paths.js';
+import type { UnresolvedProjectPath } from './unresolved-project-paths.js';
 
 const everything = Symbol('every export');
 
@@ -207,6 +210,8 @@ function checkUnusedModules({
       index.markImport({ to, names });
     }
   }
+  const unresolvedPaths = new Map<string, UnresolvedProjectPath>();
+  const isWorkspacePackage = (specifier: string) => workspace.resolveSpecifier(specifier) !== undefined;
   files.forEach((file, position) => {
     if (
       operatorScripts?.commands.has(file) ||
@@ -215,8 +220,14 @@ function checkUnusedModules({
       referenced.add(file);
     if (isEntryPoint(file) || usages[position].executable) index.markEverything(file);
     markImports(usages[position]);
+    if (!isToolingFile(file)) {
+      for (const missing of unresolvedProjectPaths(file, usages[position].unresolved, isWorkspacePackage))
+        if (!unresolvedPaths.has(missing.directory)) unresolvedPaths.set(missing.directory, missing);
+    }
     for (const reexport of usages[position].reexports) referenced.add(reexport.to);
   });
+  // A literal import.meta.glob or require.context loads every file its pattern matches.
+  markImports({ imports: fileMatchImports(files, usages, [...workspacePackages.values()]), unresolved: [] });
   // Other workspace members import these files by package name, so what they import is used.
   markImports({ imports: siblingUsages, unresolved: [] });
   // A declaration file's re-exports are consumed by whoever reads the declarations, so they use the
@@ -248,15 +259,25 @@ function checkUnusedModules({
   }
 
   const dynamicSites = files.flatMap((file, position) =>
-    isToolingFile(file) ? [] : usages[position].dynamicUnresolved.map((site) => ({ file, site })),
+    isToolingFile(file)
+      ? []
+      : usages[position].dynamicUnresolved
+          .filter((site) => site.fileMatch === undefined)
+          .map((site) => ({ file, site })),
   );
   const anywhereSite = dynamicSites.find(({ site }) => site.directory === undefined && !site.absolute);
 
   function contextFor(file: string): string | undefined {
     const reaching =
       anywhereSite ?? dynamicSites.find(({ site }) => site.directory === '.' || file.startsWith(site.directory + '/'));
+    if (reaching?.site.unresolvedPattern !== undefined) {
+      return `The pattern \`${reaching.site.unresolvedPattern}\` (${reaching.file}:${reaching.site.line}) could not be matched against project files, so files here may be loaded by it.`;
+    }
     if (reaching) {
       return `A non-literal import or require (${reaching.file}:${reaching.site.line}) can load files here, so this may be loaded dynamically.`;
+    }
+    for (const missing of unresolvedPaths.values()) {
+      if (missing.directory === '.' || file.startsWith(missing.directory + '/')) return unresolvedReason(missing);
     }
     for (const directory of workspace.incompleteDirectories) {
       if (file.startsWith(directory + '/'))

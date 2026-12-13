@@ -1,7 +1,7 @@
 ---
 id: high-branch-complexity
 title: high-branch-complexity
-description: "A function reaches a branch complexity score of 15."
+description: "A function scores at least 15 by default or exceeds the configured maxComplexity limit."
 checker: maintainability
 group: "What gets checked"
 impact: medium
@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A JS/TS function reaches a score of 15.
+A JS/TS function has a weighted branch complexity score of at least 15 by default. With `maxComplexity` set, only scores above that limit are reported.
 
 ## How to review or fix
 

@@ -442,6 +442,30 @@ test('a subsequent scan sees a new server importer of a CLI helper', async (cont
   );
 });
 
+test('a helper imported only from scripts stays unreported when worker threads analyse the files', async (context) => {
+  const root = project(context);
+  const policy = { exclude: [], boundaries: [], placement: [], limits: defaultLimits };
+  writeSource(root, 'src/backup.ts', `${serverImport}export function backup() { console.log('backup complete'); }\n`);
+  writeSource(root, 'scripts/backup.ts', "import { backup } from '../src/backup';\nbackup();\n");
+  const result = await scan(root, policy, { parallelFrom: 1 });
+  assert.deepEqual(
+    result.findings.filter(({ ruleId }) => ruleId === 'stray-console'),
+    [],
+  );
+});
+
+test('looks for CLI callers only inside the scan root, not under a package.json above it', (context) => {
+  const parent = project(context);
+  writeSource(parent, 'scripts/backup.ts', "import { backup } from '../app/src/backup';\nbackup();\n");
+  const source = `${serverImport}export function backup() { console.log('backup complete'); }\n`;
+  writeSource(parent, 'app/src/backup.ts', source);
+  const sourceFile = ts.createSourceFile(path.join(parent, 'app/src/backup.ts'), source, ts.ScriptTarget.Latest, true);
+  assert.deepEqual(
+    checkStrayConsole(sourceFile, 'src/backup.ts', {}).map(({ file, line }) => [file, line]),
+    [['src/backup.ts', 2]],
+  );
+});
+
 test('skips helper modules only reachable from CLI or script entrypoints, while flagging server-reachable or unreferenced helpers', (context) => {
   const backupHelper = [
     "import fs from 'node:fs';",

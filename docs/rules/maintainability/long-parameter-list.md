@@ -1,7 +1,7 @@
 ---
 id: long-parameter-list
 title: long-parameter-list
-description: "A function takes more than 5 positional parameters."
+description: "A function takes more positional parameters than the configured limit."
 checker: maintainability
 group: "What gets checked"
 impact: low
@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A function with a body takes more than 5 positional parameters. A destructured object counts as one. Constructors with decorators or parameter properties (dependency injection lists) and parameters with decorators (`@Body()`, `@Param()`) are not counted.
+A function with a body takes more positional parameters than the configured limit (5 by default). A destructured object counts as one. Constructors with decorators or parameter properties (dependency injection lists) and parameters with decorators (`@Body()`, `@Param()`) are not counted.
 
 ## How to review or fix
 

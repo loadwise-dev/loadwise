@@ -11,8 +11,9 @@ import type {
   SourceFile,
   StringLiteralLike,
 } from 'typescript';
-import type { ModuleResolver } from '../types/module-resolver.js';
+import type { ModuleResolver, UnscannedLocation } from '../types/module-resolver.js';
 import { coveringConfig, missingPackageBase } from '../../shared/workspaces.js';
+import { isPathInside } from '../../shared/system/path-inside.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
 
 // The compiler settings that apply to one folder, with the caches that make resolving under them
@@ -24,7 +25,33 @@ interface ResolutionSettings {
 }
 
 const implementation = /(?<!\.d)\.[cm]?[jt]sx?$/i;
+const installedPackage = /(?:^|[\\/])node_modules[\\/]/;
 const notedBases = new Set<string | undefined>();
+
+const relativeSpecifier = /^\.\.?\//;
+// The resolver follows these extensions, so a relative import with one of them, or with none, names a module.
+const moduleExtension = /\.[cm]?[jt]sx?$/i;
+
+// `./shader.glsl` names a file a bundler loads, which the TypeScript resolver never follows. When the file exists,
+// the import names that file and no project module.
+function namesExistingNonModule(root: string, specifier: string, containingFile: string): boolean {
+  if (!relativeSpecifier.test(specifier) || !path.extname(specifier) || moduleExtension.test(specifier)) return false;
+  const target = path.resolve(path.dirname(containingFile), specifier);
+  if (!isPathInside(root, target)) return false;
+  // Do not follow a link out of the scan or treat an inaccessible target as evidence.
+  let current = root;
+  try {
+    for (const segment of path.relative(root, target).split(path.sep)) {
+      current = path.join(current, segment);
+      const entry = fs.lstatSync(current, { throwIfNoEntry: false });
+      if (!entry || entry.isSymbolicLink()) return false;
+      if (current === target) return entry.isFile();
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 // Projects usually share their bases, so each missing base is noted once.
 function noteMissingBase(diagnostic: Diagnostic): void {
@@ -151,7 +178,7 @@ function createResolver(
     specifier: string,
     containingFileAbsolute: string,
     usageNode?: StringLiteralLike,
-    outsideProject?: () => void,
+    onUnscannedTarget?: (location: UnscannedLocation) => void,
   ): string | undefined {
     const filename = path.resolve(containingFileAbsolute);
     if (!indexed.has(canonical(filename)) && !containers.has(canonical(filename))) return;
@@ -178,9 +205,12 @@ function createResolver(
           // Missing symlink target stays unindexed.
         }
       }
-      if (!local && /(?:^|[\\/])node_modules[\\/]/.test(resolved.resolvedFileName)) outsideProject?.();
+      // A file that exists but is not scanned (a package, a declaration file, a configured exclusion) is
+      // not a missing import.
+      if (!local) onUnscannedTarget?.(installedPackage.test(resolved.resolvedFileName) ? 'package' : 'project');
       return local;
     }
+    if (onUnscannedTarget && namesExistingNonModule(directory, specifier, filename)) onUnscannedTarget('project');
   }
   resolve.optionsFor = (filename: string) => {
     const absolute = path.resolve(filename);

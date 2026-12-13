@@ -93,6 +93,20 @@ test('withholds unused dependency findings with incomplete source visibility', a
   assert.deepEqual(await findings(project(context), (filename) => filename.startsWith('src/')), []);
 });
 
+test('binary files leave the evidence complete, while unreadable text still withholds findings', async (context) => {
+  const nonUtf8Bytes = [0xff, 0xfe, 0x80, 0x81];
+  const root = project(context);
+  fs.writeFileSync(path.join(root, 'manual.pdf'), Buffer.from([...nonUtf8Bytes, 0x25]));
+  fs.writeFileSync(path.join(root, 'fixture.dat'), Buffer.from([0x80, 0x81, 0x00, 0x01]));
+  assert.match((await findings(root))[0]?.message ?? '', /unused-formatter/);
+  const script = project(context);
+  fs.writeFileSync(path.join(script, 'tools.ps1'), "\ufeffrequire('unused-formatter')", 'utf16le');
+  assert.deepEqual(await findings(script), []);
+  const latin1 = project(context);
+  fs.writeFileSync(path.join(latin1, 'notes.txt'), Buffer.from([...nonUtf8Bytes, 0x61]));
+  assert.deepEqual(await findings(latin1), []);
+});
+
 test('ordinary nested tooling contributes usage without hiding unrelated unused dependencies', async (context) => {
   const toolkit = 'tools/eslint/package.json';
   const unrelated = project(context, { sources: { [toolkit]: '{"name":"local-eslint-plugin"}' } });

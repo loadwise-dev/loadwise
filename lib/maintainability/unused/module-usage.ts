@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { isBuiltin } from 'node:module';
 import ts from 'typescript';
 import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
@@ -17,6 +16,9 @@ import {
   workerBindingScopes,
 } from './module-usage-dynamic.js';
 import type { UrlModule } from './module-usage-dynamic.js';
+import { fileMatchLoad, patternCallSite, tsconfigAliasPaths } from './module-usage-file-match.js';
+import { resolveImportTarget } from './import-target.js';
+import { withAliasTargets } from './unresolved-project-paths.js';
 import { declaredExports, signatureExposure } from './module-usage-signatures.js';
 import { recordLocalNamedExportFixes, recordLocalNamedExports } from './module-usage-named-exports.js';
 import type {
@@ -48,6 +50,9 @@ import type {
   UnresolvedImport,
 } from '../types/module-usage.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+// A bundler query such as `?worker` or `?url` chooses how a file loads; the file is the same one.
+const projectSpecifierQuery = /^(\.\.?\/|[@~]\/|#)([^?]*)\?.*$/s;
+const withoutBundlerQuery = (specifier: string) => specifier.replace(projectSpecifierQuery, '$1$2');
 const nodeShebang = /^#![ \t]*(?:\/[^\s]*\/env[ \t]+(?:-S[ \t]+)?node|\/(?:[^/\s]+\/)*node)(?=[ \t\r\n]|$)/;
 
 // What one file exports, and which names of which resolved project files it uses. Plain data, so a
@@ -397,16 +402,13 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     literal: StringLiteralLike,
     typeNames: ImportedNames | false,
     runtimeLoad = false,
-    specifier = literal.text,
-  ): string | undefined {
-    let external = isBuiltin(specifier);
-    const resolved = resolve(specifier, sourceFile.fileName, literal, () => {
-      external = true;
-    });
+    specifier = withoutBundlerQuery(literal.text),
+  ): { resolved: string | undefined; isMissing: boolean } {
+    const { resolved, external, isMissing } = resolveImportTarget(resolve, specifier, sourceFile.fileName, literal);
     if (!resolved && !external && typeNames) usage.uncertainTypeImports.push({ specifier, names: typeNames });
     if (!resolved && !external && runtimeLoad && !/\.json$/i.test(specifier))
       usage.uncertainRuntimeImports.push(specifier);
-    return resolved;
+    return { resolved, isMissing };
   }
   // A bare specifier that did not resolve may name a workspace package whose dependencies are not
   // installed.
@@ -415,12 +417,12 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     names: ImportedNames,
     importsTypes = false,
     runtimeLoad = false,
-    specifier = literal.text,
+    specifier = withoutBundlerQuery(literal.text),
   ): void {
-    const resolved = resolveUsage(literal, importsTypes && names, runtimeLoad, specifier);
+    const { resolved, isMissing } = resolveUsage(literal, importsTypes && names, runtimeLoad, specifier);
     if (resolved === file) return;
     if (resolved) usage.imports.push({ to: resolved, names });
-    else if (!/^[./]/.test(specifier)) usage.unresolved.push({ specifier, names });
+    else if (isMissing && !specifier.startsWith('/')) usage.unresolved.push({ specifier, names });
   }
 
   function recordExportAssignment(statement: ExportAssignment): void {
@@ -433,8 +435,9 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
       clause && ts.isNamedExports(clause)
         ? clause.elements.map((item) => (item.propertyName ?? item.name).text)
         : 'all';
-    const to = resolveUsage(literal, names);
-    if (!to && !/^[./]/.test(literal.text)) usage.unresolved.push({ specifier: literal.text, names });
+    const { resolved: to, isMissing } = resolveUsage(literal, names);
+    if (isMissing && !literal.text.startsWith('/'))
+      usage.unresolved.push({ specifier: withoutBundlerQuery(literal.text), names });
     if (!to || to === file) return;
     if (!clause) usage.reexports.push({ to, star: true });
     else if (ts.isNamespaceExport(clause)) usage.reexports.push({ to, namespace: clause.name.text });
@@ -542,6 +545,7 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
       return initializer;
   }
   const urls: UrlModule[] = [];
+  const aliasPaths = tsconfigAliasPaths(resolve, sourceFile.fileName, file);
   function recordWorker(node: NewExpression): void {
     const url = urlModule(node);
     if (url) {
@@ -555,6 +559,11 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
   function recordCallLoad(node: CallExpression): void {
     const loaded = metaUrlLoad(node);
     if (loaded) return addImport(loaded, 'all', false, true);
+    const fileMatch = fileMatchLoad(node, file, aliasPaths);
+    if (fileMatch) {
+      usage.dynamicUnresolved.push(patternCallSite(position(node), file, fileMatch));
+      return;
+    }
     const callee = node.expression;
     const factory = createdRequire(callee);
     if (factory && (!factory.arguments[0] || !isImportMetaUrl(factory.arguments[0]))) {
@@ -658,6 +667,7 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
   if (!sourceFile.isDeclarationFile && !reflectsModule)
     recordLocalNamedExportFixes(sourceFile, file, namedExports, usedInModule, usage.exports);
   if (urls.length) recordWorkerUrlImports();
+  usage.unresolved = withAliasTargets(usage.unresolved, aliasPaths);
   return usage;
 }
 

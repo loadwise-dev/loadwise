@@ -205,6 +205,14 @@ function removeUnusedLocal({ node, sourceFile }: SiteFixInput): FixResult | unde
       note: 'The type annotation may be a compile-time check that the value is assignable to it, as in type tests. Removing the variable drops that check; keep it if it is one.',
     };
   }
+  // `const unused = register;` can be the only reference that keeps a value import from being elided.
+  if (declaration.initializer && functionRemovalRisks(declaration.initializer, sourceFile).mayElideImport) {
+    return {
+      edits: [removal],
+      requiresReview: true,
+      note: 'Removing this variable may elide an import or JSX runtime dependency and skip the imported module’s side effects.',
+    };
+  }
   return {
     edits: [removal],
     note: 'Removes a variable that is never read; its initializer has no side effects.',
@@ -291,7 +299,8 @@ function hasDurableModuleMarker(sourceFile: SourceFile): boolean {
   return marked;
 }
 
-function functionRemovalRisks(declaration: ts.FunctionDeclaration, sourceFile: SourceFile) {
+// `removed` is the code a fix deletes: a function declaration or a variable's initializer.
+function functionRemovalRisks(removed: ts.Node, sourceFile: SourceFile) {
   const typescript = typescriptSource.test(sourceFile.fileName);
   const names = new Set<string>();
   for (const statement of sourceFile.statements) {
@@ -303,7 +312,7 @@ function functionRemovalRisks(declaration: ts.FunctionDeclaration, sourceFile: S
   }
   let mayElideImport = false;
   let containsImportMeta = false;
-  walkNodes(declaration, (node) => {
+  walkNodes(removed, (node) => {
     // JSX can reference a configured classic factory or introduce an automatic runtime import.
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) mayElideImport = true;
     if (typescript && ts.isIdentifier(node) && names.has(node.text)) mayElideImport = true;

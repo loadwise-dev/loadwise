@@ -115,6 +115,17 @@ test('duplicate teaching variants corroborated by metadata and an actual text re
   assert.equal(finding.related.length, 2);
 });
 
+test('only globs consuming exercise sources prevent exercise context', async (context) => {
+  const unrelated = await duplicateIn(context, {
+    'main.ts': "export const routes = import.meta.glob('./routes/*.ts');",
+  });
+  assert.match(unrelated.contextualReason ?? '', /exercise variants/);
+  const consumed = await duplicateIn(context, {
+    'main.ts': "export const lessons = import.meta.glob('./assets/**/*.ts');",
+  });
+  assert.equal(consumed.contextualReason, undefined);
+});
+
 test('exercise context stays actionable when an importer appears or changes during analysis', async (context) => {
   const importer = 'routes/new-importer.ts';
   const importsVariant = `import { recommendation } from '../${exercise}'; recommendation([]);`;

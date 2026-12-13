@@ -1,4 +1,5 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { childBuffer, bufferChildren } from './child-buffer.js';
 import { compareLocations } from '../polyglot-duplicates.js';
@@ -22,6 +23,7 @@ const maximumBodyNodes = 8192;
 // Outside the range of any syntax kind character, so it cannot read as a node kind.
 const optionalLinkMarker = String.fromCharCode(0xffff);
 const maximumKeyLength = 128 * 1024;
+const keyDigestAlgorithm = 'sha256';
 const minifiedLineLength = 2000;
 const minifiedStatementCount = 50;
 const generatedName = /(?:^|\/)(?:__generated__|generated)\/|(?:^|\.)(?:generated|gen)\.[cm]?[jt]sx?$|\.min\.js$/i;
@@ -123,11 +125,16 @@ function qualifies(body: Block, minimumBodyNodes: number): boolean {
   let controlFlow = false;
   let hasLocalValue = false;
   // Long operator chains nest thousands deep, so the walk below uses an explicit stack instead of
-  // recursion. Returns true when the body is too large or contains a nested block implementation.
+  // recursion. Returns true when the body is too large or contains a named nested block implementation.
   function rejects(node: Node): boolean {
-    // Nested block implementations are visited independently, avoiding overlapping reports and
-    // repeated subtree walks.
-    if (++nodes > maximumBodyNodes || (node !== body && isBlockBodiedFunction(node))) return true;
+    // Named nested block implementations are visited independently, avoiding overlapping reports and
+    // repeated subtree walks. An anonymous callback is never compared on its own, so it counts as part
+    // of this body.
+    if (
+      ++nodes > maximumBodyNodes ||
+      (node !== body && isBlockBodiedFunction(node) && functionName(node, node.parent) !== undefined)
+    )
+      return true;
     if (ts.isStatement(node) && !ts.isBlock(node) && !ts.isEmptyStatement(node)) statements++;
     if (
       ts.isCallExpression(node) ||
@@ -202,11 +209,14 @@ function foldedChainToken(node: Node): boolean {
   );
 }
 
+// Returns a digest of the body's token encoding: equal bodies give equal digests, and the scan keeps
+// and sends between threads a short digest instead of an encoding that can be larger than the source.
 function canonicalKey(fn: FunctionLikeDeclaration, file: SourceFile): string | undefined {
-  const parts: string[] = [
-    fn.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword) ? 'a' : 's',
-    fn.asteriskToken ? '*' : '.',
-  ];
+  const encoding = createHash(keyDigestAlgorithm);
+  // UTF-8 would collapse distinct unpaired surrogates into the same replacement character.
+  const append = (chunk: string) => encoding.update(chunk, 'utf16le');
+  append(fn.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword) ? 'a' : 's');
+  append(fn.asteriskToken ? '*' : '.');
   let length = 0;
   // Returns false once the key would exceed its size limit.
   function encodeNode(node: Node): boolean {
@@ -232,15 +242,16 @@ function canonicalKey(fn: FunctionLikeDeclaration, file: SourceFile): string | u
       }
       length += 1 + token.length;
       if (length > maximumKeyLength) return false;
-      parts.push(kind, token);
+      append(kind);
+      append(token);
       return true;
     }
     length += 2;
     if (length > maximumKeyLength) return false;
-    parts.push(kind);
+    append(kind);
     if (isOptionalLink(node)) {
       length += 1;
-      parts.push(optionalLinkMarker);
+      append(optionalLinkMarker);
     }
     return true;
   }
@@ -250,7 +261,7 @@ function canonicalKey(fn: FunctionLikeDeclaration, file: SourceFile): string | u
     const pending: (Node | null)[] = [root];
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       if (node === null) {
-        parts.push('\0');
+        append('\0');
         continue;
       }
       if (isChainOperand(node)) {
@@ -270,7 +281,7 @@ function canonicalKey(fn: FunctionLikeDeclaration, file: SourceFile): string | u
     return true;
   }
   for (const parameter of fn.parameters) if (!encode(parameter)) return;
-  if (fn.body && encode(fn.body)) return parts.join('');
+  if (fn.body && encode(fn.body)) return encoding.digest('base64');
 }
 
 // Reads one parsed file into plain data (safe to send between threads); undefined for files that

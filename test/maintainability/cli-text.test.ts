@@ -21,12 +21,13 @@ const twoMutatingQueries = [
   'second() { this.balance--; return this.balance; } }',
 ].join('\n');
 
-test('text output prints the Fix block once per rule', (context) => {
+test('text output prints the generic example block once per rule', (context) => {
   const result = runInWorkspace(context, twoMutatingQueries);
   // The two findings share one reason, so it prints once above their two locations.
   assert.match(result.stdout, /^\[query-mutates-state\] \w+: .*\(2 findings\)$/m);
   assert.equal(result.stdout.match(/^ {2}\S+:\d+:\d+ #\w+$/gm)?.length, 2);
-  assert.equal(result.stdout.split('  Fix:').length - 1, 1);
+  assert.equal(result.stdout.split('  Example (generic, adapt it to this code):').length - 1, 1);
+  assert.ok(!result.stdout.includes('  Fix:'));
   assert.match(result.stdout, /    - \/\*\* @maintainabilityQuery \*\//);
   assert.match(result.stdout, /    \+ current\(\) \{ return this\.count; \}/);
 });

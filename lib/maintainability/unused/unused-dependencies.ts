@@ -16,7 +16,11 @@ const explicitDependencies = ['dependencies', 'devDependencies', 'optionalDepend
 const dependencyDeclarations = new Set<string>([...explicitDependencies, 'overrides', 'resolutions']);
 const packageToken = /[@a-zA-Z0-9._-]+(?:\/[@a-zA-Z0-9._-]+)*/g;
 const lockfiles = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.ya?ml|yarn\.lock|bun\.lockb?)$/i;
-const binaryAssets = /\.(?:png|jpe?g|gif|ico|webp|avif|woff2?|ttf|otf)$/i;
+const binaryAssets =
+  /\.(?:png|jpe?g|gif|ico|webp|avif|woff2?|ttf|otf|pdf|zip|gz|tgz|7z|rar|mp3|mp4|m4a|wav|ogg|webm|mov|wasm|sqlite3?|db|xlsx|docx|pptx|jar|exe|dll|so|dylib)$/i;
+const nulByte = 0;
+const utf16LittleEndianBom = 0xfffe;
+const utf16BigEndianBom = 0xfeff;
 // These packages can be injected into emitted output without a source-level import.
 const compilerRuntimes = new Set([
   'tslib',
@@ -45,6 +49,18 @@ function readEvidence(filename: string): string | undefined {
     return readBoundedFixText(filename, maxConsumerBytes);
   } catch {
     return;
+  }
+}
+
+// A UTF-16 script can contain NUL bytes and still name packages. Keep its usage evidence incomplete.
+function isBinaryData(filename: string): boolean {
+  try {
+    if (fs.statSync(filename).size > maxConsumerBytes) return false;
+    const bytes = fs.readFileSync(filename);
+    const bom = bytes.length >= 2 ? bytes.readUInt16BE() : undefined;
+    return bom !== utf16LittleEndianBom && bom !== utf16BigEndianBom && bytes.includes(nulByte);
+  } catch {
+    return false;
   }
 }
 
@@ -163,7 +179,9 @@ function hasCompleteEvidence(
   for (const file of inventory) {
     if (!candidates.size) return false;
     if (file === manifestFile || lockfiles.test(file) || binaryAssets.test(file)) continue;
-    const text = readEvidence(path.join(root, file));
+    const filename = path.join(root, file);
+    const text = readEvidence(filename);
+    if (text === undefined && isBinaryData(filename)) continue;
     if (
       text === undefined ||
       untrackedLoader.test(text) ||

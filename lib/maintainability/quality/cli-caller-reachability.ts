@@ -39,14 +39,22 @@ interface PackageImportGraph {
 // A resolver belongs to one scan. Reuse graphs for the duration of that scan only.
 const packageGraphCaches = new WeakMap<SpecifierResolver, Map<string, PackageImportGraph>>();
 
-function findPackageRoot(fileName: string): string | undefined {
+// `relativeFile` is the path the scan reports, so removing its segments leaves the scan root.
+function scanRootOf(fileName: string, relativeFile: string): string {
+  let root = path.resolve(fileName);
+  for (const segment of normalizeSlashes(relativeFile).split('/')) if (segment) root = path.dirname(root);
+  return root;
+}
+
+// The climb stops at the scan root: a package.json above the project, such as a stray one in the
+// home folder, would otherwise make the graph below read every file under it.
+function findPackageRoot(fileName: string, scanRoot: string): string {
   let current = path.dirname(path.resolve(fileName));
-  while (true) {
+  while (current !== scanRoot && current.startsWith(scanRoot)) {
     if (fs.existsSync(path.join(current, 'package.json'))) return current;
-    const parent = path.dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
+    current = path.dirname(current);
   }
+  return scanRoot;
 }
 
 function isSourceFile(fileName: string): boolean {
@@ -187,12 +195,16 @@ function getPackageImportGraph(root: string, scanResolver?: SpecifierResolver): 
 }
 
 /**
- * Returns true when `sourceFile` has at least one importer in its package and every importer chain
+ * Returns true when `sourceFile` has at least one importer in its package (never above the scan root
+ * that `relativeFile` is relative to) and every importer chain
  * reaches a CLI or script entrypoint within a small hop bound.
  */
-function isCliOnlyReachableHelper(sourceFile: SourceFile, scanResolver?: SpecifierResolver): boolean {
-  const root = findPackageRoot(sourceFile.fileName);
-  if (!root) return false;
+function isCliOnlyReachableHelper(
+  sourceFile: SourceFile,
+  relativeFile: string,
+  scanResolver?: SpecifierResolver,
+): boolean {
+  const root = findPackageRoot(sourceFile.fileName, scanRootOf(sourceFile.fileName, relativeFile));
   const { importersByTarget, cliEntrypoints } = getPackageImportGraph(root, scanResolver);
   const startKey = fileKey(sourceFile.fileName);
   const directImporters = importersByTarget.get(startKey);

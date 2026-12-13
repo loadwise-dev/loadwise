@@ -172,6 +172,19 @@ test('rewrites new Buffer only when a literal shows alloc or from', () => {
   assert.equal(fixed('const a = new Buffer(size);\n')[0], undefined);
 });
 
+test('picks the rewrite from the flagged code, whatever the finding message says', () => {
+  for (const [text, after] of [
+    ['const a = new Buffer(16);\n', 'const a = Buffer.alloc(16);\n'],
+    [
+      "import url from 'url';\nconst a = url.parse('https://x/y').pathname;\n",
+      "import url from 'url';\nconst a = new URL('https://x/y').pathname;\n",
+    ],
+  ]) {
+    const [finding] = scan(text).findings;
+    assert.equal(fixedAt(text, { ...finding, message: 'Reworded message.' })?.after, after);
+  }
+});
+
 test('rewrites url.parse of an absolute literal to new URL for review, and leaves fs.exists alone', () => {
   assert.deepEqual(fixed("import url from 'url';\nconst a = url.parse('https://x/y').pathname;\n")[0], {
     after: "import url from 'url';\nconst a = new URL('https://x/y').pathname;\n",

@@ -119,7 +119,7 @@ If a selected fix can no longer be applied, the command exits 2. Rerun the scan 
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 --fix adds a "// Loadwise <rule-id>: <why>" comment above each fixed statement and formats the changed lines with the project's Prettier; --no-comments and --no-format turn these off.
 Every finding has a stable id (shown as #id); a failed --only id exits 2.
-Changed-lines mode: --staged reports only findings on lines added or changed in the git index; --changed-since <git-ref> does the same against that ref.
+Changed-lines mode: --staged reports only findings on lines added or changed in the git index; --changed-since <git-ref> does the same since the point where the current branch left that ref.
 Only changed files are analysed there (duplicate-implementation and cycles through unchanged files are skipped unless many files changed, which runs the full scan), and --fail-on defaults to all.
 agent init writes one block of instructions for AI coding agents, covering every checker, into AGENTS.md and imports it from CLAUDE.md. With loadwise installed in the project, it also registers the after-edit hook and the MCP server for each detected AI coding tool; --tools adds tools without a project folder, --global adds global-only configurations, --no-edit-hooks and --no-mcp skip them, --edit-hooks off and --mcp off remove them.
 agent init --hook installs one git pre-commit hook that runs \`loadwise check --staged\`: block fails the commit on findings, warn only prints them, off removes the hook. --hook alone means warn.
@@ -134,7 +134,7 @@ function printFixOnce(ruleId: string, printedRules: Set<string>): void {
   const example = exampleFor(ruleId);
   if (!example || printedRules.has(ruleId)) return;
   printedRules.add(ruleId);
-  console.log('  Fix:');
+  console.log('  Example (generic, adapt it to this code):');
   for (const line of example.before) console.log('    - ' + line);
   for (const line of example.after) console.log('    + ' + line);
 }
@@ -515,8 +515,7 @@ async function main(args: string[]): Promise<number> {
   // `--fix` asks before each list entry, so a shared edit would also remove names the user declined.
   if (fixSelection !== undefined) {
     const { shareListRemovals } = await import('./unused/unused-modules.js');
-    const selectedIds =
-      fixSelection === undefined || fixSelection === 'all' ? undefined : new Set(fixSelection.split(','));
+    const selectedIds = fixSelection === 'all' ? undefined : new Set(fixSelection.split(','));
     shareListRemovals(report.findings, selectedIds);
   }
   if (values.fix) {

@@ -231,13 +231,10 @@ function replaceUrlParse(input: SiteFixInput): FixResult | undefined {
   };
 }
 
+// Each rewrite checks the flagged code's own shape, a `new Buffer` or a `url.parse` call, so the
+// choice never depends on the finding's wording.
 const builders: Record<string, SiteFixBuilder> = {
-  'deprecated-node-api': (input) => {
-    const message = input.finding.message;
-    if (message.startsWith('`new Buffer()`')) return replaceBufferConstruction(input);
-    if (message.startsWith('`url.parse()`')) return replaceUrlParse(input);
-    return;
-  },
+  'deprecated-node-api': (input) => replaceBufferConstruction(input) ?? replaceUrlParse(input),
 };
 
 export default builders;

@@ -92,10 +92,11 @@ const descriptionByRule: Record<string, string> = {
   'focused-test-committed':
     'A committed .only, only: true, fit or fdescribe can make the test runner skip other tests.',
   'folder-boundary': 'An import crosses a folder boundary the team declared.',
-  'high-branch-complexity': 'A function reaches a branch complexity score of 15.',
-  'large-class': 'A class has more than 30 methods, accessors, constructors or function-valued fields.',
-  'large-module': 'A file has more than 600 lines of code.',
-  'long-parameter-list': 'A function takes more than 5 positional parameters.',
+  'high-branch-complexity': 'A function scores at least 15 by default or exceeds the configured maxComplexity limit.',
+  'large-class':
+    'A class has more methods, accessors, constructors or function-valued fields than the configured limit.',
+  'large-module': 'A file has more lines of code than the configured limit.',
+  'long-parameter-list': 'A function takes more positional parameters than the configured limit.',
   'node-callback-api': 'A Node.js fs, dns, crypto or zlib API is called with a callback instead of its promise form.',
   'python-interactive-debugger': 'A Python call enters an interactive debugger in production source.',
   'query-mutates-state': 'A method marked @maintainabilityQuery writes through this.',
