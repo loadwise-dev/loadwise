@@ -114,6 +114,61 @@ fn run(ptr: *const i32) -> i32 {
   ]);
 });
 
+// A chain that mixes two different constants is still reported: the YAML util binds one constant per match.
+test(
+  'Java and C# SQL concatenation rules skip literal and single same-file constant chains',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'Report.java': `class Report {
+  private static final String TABLE = "orders";
+  private static final String COLUMNS = "id";
+  private static String mutable = "orders";
+  void run(java.sql.Statement statement, String name) throws Exception {
+    statement.executeQuery("SELECT id, total " + "FROM orders WHERE total > 100");
+    statement.executeQuery("SELECT id FROM " + TABLE);
+    statement.executeQuery("SELECT id FROM orders WHERE name = '" + name + "'");
+    statement.executeQuery("SELECT id FROM " + mutable);
+    statement.executeQuery("SELECT " + COLUMNS + " FROM " + TABLE);
+    statement.executeQuery("SELECT " + TABLE + name);
+  }
+  void shadow(java.sql.Statement statement, String TABLE) throws Exception {
+    statement.executeQuery("SELECT " + TABLE);
+  }
+}
+`,
+      'Report.cs': `class Report {
+  private const string Table = "Orders";
+  private const string Columns = "Id";
+  void Run(string name) {
+    Orders.FromSqlRaw("SELECT * FROM Orders " + @"WHERE Total > 100");
+    Orders.FromSqlRaw("SELECT * FROM " + Table);
+    Orders.FromSqlRaw("SELECT * FROM Orders WHERE Name = '" + name + "'");
+    Orders.FromSqlRaw("SELECT " + Columns + " FROM " + Table);
+    Orders.FromSqlRaw("SELECT " + name, "tag:" + Table);
+  }
+  void Shadow(string Table) {
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
+}
+`,
+    });
+    const result = await checkSecurityPolyglot([directory]);
+    const found = result.findings.map((finding) => `${path.basename(finding.file)}:${finding.line}:${finding.ruleId}`);
+    assert.deepEqual(found.sort(), [
+      'Report.cs:12:csharp-ef-from-sql-raw',
+      'Report.cs:7:csharp-ef-from-sql-raw',
+      'Report.cs:8:csharp-ef-from-sql-raw',
+      'Report.cs:9:csharp-ef-from-sql-raw',
+      'Report.java:10:java-sql-string-concat',
+      'Report.java:11:java-sql-string-concat',
+      'Report.java:14:java-sql-string-concat',
+      'Report.java:8:java-sql-string-concat',
+      'Report.java:9:java-sql-string-concat',
+    ]);
+  },
+);
+
 test('Python YAML rule requires a provably safe loader in the loader argument', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'loaders.py': [

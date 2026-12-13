@@ -84,10 +84,77 @@ id: csharp-ef-from-sql-raw
 language: CSharp
 severity: warning
 message: Passing concatenated or interpolated strings to FromSqlRaw or ExecuteSqlRaw risks SQL injection. Use FromSqlInterpolated or parameterized queries instead.
+# A chain of string literals and one `const string` field declared in the enclosing class (possibly repeated)
+# carries no input, so a fixed query split across lines or a constant table name is not reported.
+# `$CONSTANT` binds once per match, so a chain mixing two different constants is still reported.
+utils:
+  constant-sql-text:
+    any:
+      - kind: string_literal
+      - kind: verbatim_string_literal
+      - kind: raw_string_literal
+      - all:
+          - kind: identifier
+          - pattern: $CONSTANT
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                kind: block
+                has:
+                  stopBy: end
+                  any:
+                    - kind: parameter
+                    - kind: variable_declarator
+                    - kind: implicit_parameter
+                    - kind: foreach_statement
+                    - kind: declaration_pattern
+                  has: { kind: identifier, pattern: $CONSTANT }
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                has:
+                  field: parameters
+                  has: { stopBy: end, kind: identifier, pattern: $CONSTANT }
+          - inside:
+              kind: declaration_list
+              stopBy: { kind: declaration_list }
+              has:
+                kind: field_declaration
+                all:
+                  - has: { kind: modifier, regex: '^const$' }
+                  - has:
+                      kind: variable_declaration
+                      has:
+                        kind: variable_declarator
+                        all:
+                          - has: { field: name, pattern: $CONSTANT }
+                          - has:
+                              {
+                                any:
+                                  [
+                                    { kind: string_literal },
+                                    { kind: verbatim_string_literal },
+                                    { kind: raw_string_literal },
+                                  ],
+                              }
+      - all:
+          - kind: binary_expression
+          - has: { field: left, matches: constant-sql-text }
+          - has: { field: right, matches: constant-sql-text }
 rule:
   any:
-    - pattern: $SET.FromSqlRaw($LEFT + $RIGHT)
-    - pattern: $CTX.Database.ExecuteSqlRaw($LEFT + $RIGHT)
+    - all:
+        - any:
+            - pattern: $SET.FromSqlRaw($LEFT + $RIGHT)
+            - pattern: $CTX.Database.ExecuteSqlRaw($LEFT + $RIGHT)
+            - pattern: $SET.FromSqlRaw($LEFT + $RIGHT, $$$ARGS)
+            - pattern: $CTX.Database.ExecuteSqlRaw($LEFT + $RIGHT, $$$ARGS)
+        - not:
+            has:
+              {
+                field: arguments,
+                has: { nthChild: 1, kind: argument, has: { kind: binary_expression, matches: constant-sql-text } },
+              }
     - all:
         - pattern: $SET.FromSqlRaw($INTERP)
         - has:

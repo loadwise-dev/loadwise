@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci ${{ runner.os == 'Linux' && '--include=optional' || '' }}
+      - run: npm ci --ignore-scripts ${{ runner.os == 'Linux' && '--include=optional' || '' }}
       - run: npm run build
       - name: Run the shard under CPU load
         env:

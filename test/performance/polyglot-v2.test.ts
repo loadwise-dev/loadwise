@@ -589,3 +589,26 @@ test(
     ]);
   },
 );
+
+test('rust-clone-in-loop requires an unshadowed handle captured by move', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'capture.rs': `fn start(pool: Arc<Pool>, names: Vec<String>) {
+    for index in 0..4 {
+        let handle = pool.clone();
+        std::thread::spawn(move || use_handle(handle));
+        let copy = names.clone();
+        std::thread::spawn(move || consume(copy));
+        let other = pool.clone();
+        let other = index;
+        std::thread::spawn(move || consume(other));
+        let worker = pool.clone();
+        run(move |worker| consume(worker));
+    }
+}`,
+  });
+  const result = await checkPolyglot([directory]);
+  assert.deepEqual(
+    result.findings.filter(({ ruleId }) => ruleId === 'rust-clone-in-loop').map(({ line }) => line),
+    [5, 7, 10],
+  );
+});

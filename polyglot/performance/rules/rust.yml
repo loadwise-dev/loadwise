@@ -53,7 +53,9 @@ constraints:
 id: rust-clone-in-loop
 language: Rust
 severity: warning
-message: Calling .clone() inside a loop allocates on every iteration. Borrow or move outside the loop when possible.
+message: Calling .clone() inside a loop can allocate on every iteration. Borrow or move outside the loop when possible.
+# `let tx = tx.clone();` handed to a later `move` closure in the same loop body is the thread or task fan-out
+# idiom: each iteration needs its own handle, usually an Arc, Rc or channel Sender whose clone only bumps a count.
 rule:
   all:
     - pattern: $EXPR.clone()
@@ -67,6 +69,42 @@ rule:
           any:
             - kind: closure_expression
             - kind: function_item
+    - not:
+        all:
+          - pattern: $HANDLE.clone()
+          - inside:
+              kind: function_item
+              stopBy: end
+              has:
+                field: parameters
+                has:
+                  kind: parameter
+                  all:
+                    - has: { field: pattern, kind: identifier, pattern: $HANDLE }
+                    - has: { field: type, regex: '^(\w+::)*(Arc|Rc|Sender|SyncSender)<' }
+          - inside:
+              kind: let_declaration
+              field: value
+              all:
+                - has: { field: pattern, kind: identifier, pattern: $CLONED }
+                - not:
+                    precedes:
+                      stopBy: end
+                      kind: let_declaration
+                      has: { field: pattern, kind: identifier, pattern: $CLONED }
+                - precedes:
+                    stopBy: end
+                    has:
+                      stopBy: end
+                      kind: closure_expression
+                      regex: '^move\b'
+                      all:
+                        - has: { stopBy: end, kind: identifier, pattern: $CLONED }
+                        - not:
+                            has:
+                              stopBy: end
+                              any: [{ kind: closure_parameters }, { kind: let_declaration }]
+                              has: { kind: identifier, pattern: $CLONED }
 
 ---
 id: rust-format-in-loop

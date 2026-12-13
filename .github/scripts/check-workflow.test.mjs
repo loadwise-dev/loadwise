@@ -14,16 +14,26 @@ const editor = workflow('editor-package');
 const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
+const npmInstall = /^\s*npm (?:--prefix \S+ )?ci\b/;
+const runLines = (steps) => steps?.flatMap((step) => step.run?.split('\n') ?? []) ?? [];
+
 test('CI installs skip lifecycle scripts and retain optional binaries for native checks', () => {
-  for (const definition of [check, workflow('coverage'), release]) {
+  for (const definition of [check, workflow('coverage'), release, workflow('stress')]) {
     for (const [name, job] of Object.entries(definition.jobs)) {
-      const commands = job.steps?.flatMap((step) => step.run?.split('\n') ?? []) ?? [];
-      for (const command of commands.filter((line) => /^\s*npm ci\b/.test(line))) {
+      const commands = runLines(job.steps).filter((line) => npmInstall.test(line));
+      for (const command of commands) {
         assert.match(command, /\s--ignore-scripts(?:\s|$)/, `${definition.name} / ${name}`);
         if (job.env?.LOADWISE_REQUIRE_AST_GREP === '1') assert.doesNotMatch(command, /--omit=optional/);
       }
     }
   }
+});
+
+test('the published Action installs its runtime without lifecycle scripts', () => {
+  const action = parse(fs.readFileSync(new URL('../../action.yml', import.meta.url), 'utf8'));
+  const commands = runLines(action.runs.steps).filter((line) => npmInstall.test(line));
+  assert.ok(commands.length > 0);
+  for (const command of commands) assert.match(command, /\s--ignore-scripts(?:\s|$)/);
 });
 
 test('only jobs that compare the parent commit fetch extra history', () => {

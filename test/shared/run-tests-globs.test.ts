@@ -211,6 +211,84 @@ test('linear-time suites run after the others with GC exposed, unless an option 
   }
 });
 
+/** Runs the linked runner as if on Windows, where the full list of suites exceeds the command-line limit. */
+function runAsWindows(directory: string, ...args: string[]) {
+  const preload = path.join(directory, 'simulate-windows.mjs');
+  fs.writeFileSync(preload, "Object.defineProperty(process, 'platform', { value: 'win32' });");
+  const runner = path.join(directory, 'linked-scripts', 'run-tests.js');
+  return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, runner, ...args], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: runnerEnvironment(),
+    timeout: 60_000,
+  });
+}
+
+test('discovered linear-time suites run last with GC exposed on Windows too', (context) => {
+  const { directory, fixtures } = runnerFixture(context);
+  const [timingSuite, ...ordinarySuites] = fixtures;
+  const reportGc = (name: string) =>
+    `require('node:test')(${JSON.stringify(name)}, (t) => t.diagnostic('gc ' + typeof gc));`;
+  // Split, so that this suite's own compiled file does not look like an import of the helper.
+  const helperImport = ['// import { assertLinearTime } from', "'../shared/linear-time.js';"].join(' ');
+  fs.writeFileSync(path.join(directory, timingSuite.file), `${helperImport}\n${reportGc('timing suite')}`);
+  const ordinaryNames = ordinarySuites.map((_, index) => `ordinary-${index}-suite`);
+  for (const [index, { file }] of ordinarySuites.entries())
+    fs.writeFileSync(path.join(directory, file), reportGc(ordinaryNames[index]));
+  // Without reporter options, which would keep every suite in one process.
+  const run = runAsWindows(directory);
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  const timingStart = run.stdout.indexOf('timing suite');
+  for (const name of ordinaryNames) {
+    const ordinaryEnd = run.stdout.lastIndexOf(name);
+    assert.ok(ordinaryEnd >= 0 && ordinaryEnd < timingStart, name);
+  }
+  assert.match(run.stdout.slice(0, timingStart), /gc undefined$/m);
+  assert.doesNotMatch(run.stdout.slice(0, timingStart), /gc function/);
+  assert.match(run.stdout.slice(timingStart), /gc function$/m);
+});
+
+test('a suite list over the Windows command-line limit runs as one brace pattern per folder', (context) => {
+  const { directory, fixtures } = runnerFixture(context);
+  const windowsCommandLineLimit = 32_767;
+  const suiteCount = 260;
+  // A long folder name makes every listed path long while each suite's own name stays short.
+  const folder = path.join(directory, 'dist', 'test', 'shared', 'long-' + 'x'.repeat(120));
+  fs.mkdirSync(folder);
+  for (let index = 0; index < suiteCount; index++) {
+    // Each suite reports the length of the command line that started it.
+    fs.writeFileSync(
+      path.join(folder, `suite-${index}.test.js`),
+      `require('node:test')('long suite', (t) => t.diagnostic('argv ' + process.argv.join(' ').length));`,
+    );
+  }
+  // One process keeps this many suites fast and lets each suite read the runner's own command line.
+  const run = runAsWindows(directory, '--test-reporter=tap', '--experimental-test-isolation=none');
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal([...run.stdout.matchAll(/^ok \d+ - long suite$/gm)].length, suiteCount);
+  for (const { name } of fixtures) assert.match(run.stdout, new RegExp(`^ok \\d+ - ${name}$`, 'm'));
+  const lengths = [...run.stdout.matchAll(/^# argv (\d+)$/gm)].map((match) => Number(match[1]));
+  assert.ok(lengths.length > 0 && lengths.every((length) => length < windowsCommandLineLimit), lengths.join(', '));
+});
+
+test('the parallel group takes its concurrency from LOADWISE_TEST_CONCURRENCY', (context) => {
+  const { directory, fixtures } = runnerFixture(context);
+  const runner = path.join(directory, 'linked-scripts', 'run-tests.js');
+  const run = (concurrency: string) =>
+    spawnSync(process.execPath, [runner, '--test-reporter=tap', fixtures[0].file], {
+      cwd: directory,
+      encoding: 'utf8',
+      env: { ...runnerEnvironment(), LOADWISE_TEST_CONCURRENCY: concurrency },
+      timeout: 60_000,
+    });
+  assert.equal(run('3').status, 0);
+  const invalid = run('many');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /LOADWISE_TEST_CONCURRENCY must be a positive whole number/);
+});
+
 test('the runner explains child launch errors and termination signals', (context) => {
   const { directory, fixtures } = runnerFixture(context);
   const preload = path.join(directory, 'simulate-child-failure.mjs');

@@ -59,7 +59,7 @@ $env:LOADWISE_TEST_BASH = 'C:\Program Files\Git\bin\bash.exe'
 npm run test:workflows
 ```
 
-For timing-sensitive failures, build once and run the four Windows CI shards separately. A single Windows run uses compact glob patterns to fit the command-line limit, so it cannot isolate timing suites.
+A full Windows run isolates timing suites automatically. To reproduce a failure on a particular Windows CI shard, build once and run the matching command below.
 
 ```powershell
 npm run build
@@ -197,7 +197,7 @@ npm run bench:recall
 
 When enabled, a merge queue run (`merge_group`) selects jobs the way a pull request does, from its changes since the queue's base commit, and leaves macOS to the push to `main` that follows the merge.
 
-A speed test compares two input sizes with `assertLinearTime` from `test/shared/linear-time.ts` instead of comparing elapsed time with a fixed number (`test/shared/timing-budgets.test.ts` enforces this). The test runner runs the suites that use it after the others, one at a time, so parallel suites do not distort the measurement. It keeps them with the other suites when a reporter, global-setup, coverage, `--test-shard` or `--test-rerun-failures` option is given, with `--test-isolation=none`, and on Windows without `--ci-shard`, where it passes globs to stay under the command-line limit.
+A speed test compares two input sizes with `assertLinearTime` from `test/shared/linear-time.ts` instead of comparing elapsed time with a fixed number (`test/shared/timing-budgets.test.ts` enforces this). The test runner runs the suites that use it after the others, one at a time, so parallel suites do not distort the measurement. It keeps them with the other suites when a reporter, global-setup, coverage, `--test-shard` or `--test-rerun-failures` option is given or with `--test-isolation=none`. Windows uses compact patterns for long argument lists after splitting the timing suites.
 
 A test waits for the event it checks, such as a file, a message or a diagnostic, with a polling loop or the `until` helper in `test/editor/lsp-client.ts`, never with a fixed sleep, and never asserts on elapsed wall-clock time; `test/shared/timing-budgets.test.ts` enforces both and lists the few reasoned exceptions per file. The `stress` workflow runs every test shard on Linux, Windows and macOS under full CPU load each week and opens a "Flaky tests found by the stress run" issue for any failure; run it from the Actions tab to check a timing-sensitive change.
 

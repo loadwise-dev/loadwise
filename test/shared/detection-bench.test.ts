@@ -3,13 +3,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { assertUniqueMarkers, inventoryChanges, markersInSource } from '../../bench/detection/runner.js';
+import {
+  assertUniqueMarkers,
+  detectionExitCode,
+  inventoryChanges,
+  markersInSource,
+  parseArgs,
+} from '../../bench/detection/runner.js';
 import { inventoryFile, readBaseline, readManifest } from '../../bench/detection/sources.js';
 import { TEMPLATE_MARKER_EXTENSION } from '../../bench/detection/template-markers.js';
 import { tempDirectory } from './temp-project.js';
 
 const locations = (project: string, file: string, source: string) =>
   markersInSource(project, file, source).map(({ kind, ruleId, line }) => `${kind} ${ruleId}:${line}`);
+
+test('a full detection run fails on a known failure that now passes, a --rule run does not', () => {
+  const fixed = ['MISS rule-x proj/a.ts:12'];
+  const full = parseArgs(['--expected', 'baseline.json']);
+  const filtered = parseArgs(['--rule', 'rule-x']);
+  assert.equal(detectionExitCode([], [], fixed, full), 1);
+  assert.equal(detectionExitCode([], [], fixed, filtered), 0);
+  assert.equal(detectionExitCode([], [], [], full), 0);
+  assert.equal(detectionExitCode(['FP rule-y proj/b.ts:3'], [], [], filtered), 1);
+});
 
 test('detection markers count only inside comments', () => {
   const source = [

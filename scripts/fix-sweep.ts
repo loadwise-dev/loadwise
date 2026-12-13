@@ -8,7 +8,7 @@
 // tsconfig.json or jsconfig.json of each changed file (original text against fixed text) and
 // scanned again. `--no-verify-types` passes the same flag to `loadwise fix`, so edits its own type
 // check would refuse are applied and reported here instead. Exit 1 when a fix broke types or added
-// a finding, 2 when a repo could not be swept, 0 otherwise.
+// a finding, 2 when a repo could not be swept or a step of its sweep did not complete, 0 otherwise.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { spawnCaptured } from './bounded-spawn.js';
 import { countBy, newEntries } from './count-delta.js';
+import { selectCorpusRepos } from './corpus-selection.js';
 import { diffHunks, newTypeErrors, originalLine } from './fix-sweep-types.js';
 import type { AppliedChange, Hunk, NewTypeError } from './fix-sweep-types.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
@@ -77,10 +78,14 @@ interface SkippedFix {
   reason: string;
 }
 
-/** The outcome of sweeping one repo; `error` is set when it could not be swept. */
+/**
+ * The outcome of sweeping one repo; `error` is set when it could not be swept, and `incomplete`
+ * names the steps of its sweep that did not complete, such as a checker whose fix run failed.
+ */
 interface RepoSweep {
   repo: string;
   error?: string;
+  incomplete: string[];
   applied: Record<string, number>;
   pendingReview: Record<string, number>;
   manual: number;
@@ -124,8 +129,9 @@ function copyTrackedFiles(repoDir: string, copyDir: string): void {
 async function runLoadwise<Report>(
   args: readonly string[],
   cwd: string,
+  cliPath = CLI_PATH,
 ): Promise<{ report: Report; status: number | null }> {
-  const { stdout, status } = await spawnCaptured(process.execPath, [CLI_PATH, ...args], cwd, `loadwise ${args[0]}`);
+  const { stdout, status } = await spawnCaptured(process.execPath, [cliPath, ...args], cwd, `loadwise ${args[0]}`);
   const report: Report = JSON.parse(stdout);
   return { report, status };
 }
@@ -250,12 +256,14 @@ function inOriginalLines(
 }
 
 // The checkers are fixed one at a time: `loadwise fix` refuses every edit when one selected checker
-// cannot run, which would hide the fixes of the others.
+// cannot run, which would hide the fixes of the others. A completed fix run exits 0; any other exit
+// or unreadable output leaves that checker's fixes unswept.
 async function fixEachChecker(
   copyDir: string,
   verifyTypes: boolean,
-  notes: string[],
+  incomplete: string[],
   originalOf: (file: string) => string | undefined,
+  cliPath = CLI_PATH,
 ): Promise<FixReport> {
   const combined: FixReport = { applied: [], manual: [], pendingReview: [], notApplied: [] };
   const editedFiles = new Set<string>();
@@ -263,8 +271,8 @@ async function fixEachChecker(
     const args = ['fix', '.', '--all', checker, '--json', ...(verifyTypes ? [] : ['--no-verify-types'])];
     const earlierHunks = new Map([...editedFiles].map((file) => [file, diffHunks(originalOf(file), file)]));
     try {
-      const { report: fix, status } = await runLoadwise<Partial<FixReport>>(args, copyDir);
-      if (status !== 0) notes.push(`loadwise fix ${checker} exited ${status}`);
+      const { report: fix, status } = await runLoadwise<Partial<FixReport>>(args, copyDir, cliPath);
+      if (status !== 0) incomplete.push(`loadwise fix ${checker} exited ${status}`);
       const applied = (fix.applied ?? []).map((finding) => inOriginalLines(finding, copyDir, earlierHunks));
       for (const change of applied.flatMap((finding) => finding.fix?.changes ?? [])) {
         editedFiles.add(path.resolve(copyDir, change.file));
@@ -274,7 +282,7 @@ async function fixEachChecker(
       combined.pendingReview.push(...(fix.pendingReview ?? []));
       combined.notApplied.push(...(fix.notApplied ?? []));
     } catch (error) {
-      notes.push(`${checker} not fixed: ${failureSummary(error)}`);
+      incomplete.push(`${checker} not fixed: ${failureSummary(error)}`);
     }
   }
   return combined;
@@ -324,7 +332,7 @@ async function sweepCopy(repoDir: string, copyDir: string, verifyTypes: boolean,
     const original = path.join(repoDir, path.relative(copyDir, file));
     return fs.existsSync(original) ? original : undefined;
   };
-  const fix = await fixEachChecker(copyDir, verifyTypes, sweep.notes, originalOf);
+  const fix = await fixEachChecker(copyDir, verifyTypes, sweep.incomplete, originalOf);
   sweep.applied = tally(fix.applied);
   sweep.pendingReview = tally(fix.pendingReview);
   sweep.manual = fix.manual.length;
@@ -333,6 +341,7 @@ async function sweepCopy(repoDir: string, copyDir: string, verifyTypes: boolean,
   const types = newTypeErrors(copyDir, changes, originalOf);
   sweep.newTypeErrors = types.newErrors;
   sweep.notes.push(...types.notes);
+  sweep.incomplete.push(...types.incomplete);
   const after = await runLoadwise<CheckReport>(['check', '.', '--json'], copyDir);
   requireCompleteChecks({ before, after });
   const { introduced, persisting } = findingChanges(baseline, checkFindings(after.report), fix.applied, copyDir);
@@ -344,6 +353,7 @@ async function sweepRepo(corpusDir: string, repo: CorpusRepo, options: SweepOpti
   const started = performance.now();
   const sweep: RepoSweep = {
     repo: repo.name,
+    incomplete: [],
     applied: {},
     pendingReview: {},
     manual: 0,
@@ -398,7 +408,7 @@ function formatSweeps(sweeps: readonly RepoSweep[]): string {
         sweep.newFindings.length,
         sweep.persistingFindings.length,
         sweep.ms,
-      ]),
+      ]) + (sweep.incomplete.length ? `  incomplete: ${sweep.incomplete.join('; ')}` : ''),
     );
   }
   const appliedTotals: Record<string, number> = {};
@@ -430,6 +440,7 @@ function formatSweepDetails(sweep: RepoSweep): string {
     lines.push(`skipped fix ${sweep.repo} ${skipped.rule} ${skipped.location}: ${skipped.reason}`);
   }
   for (const note of sweep.notes) lines.push(`note ${sweep.repo}: ${note}`);
+  for (const step of sweep.incomplete) lines.push(`incomplete ${sweep.repo}: ${step}`);
   const applied = Object.entries(sweep.applied).map(([rule, count]) => `${rule} ${count}`);
   lines.push(`swept ${sweep.repo} in ${sweep.ms} ms${sweep.error ? ` (not swept: ${sweep.error})` : ''}`);
   if (applied.length) lines.push(`  applied: ${applied.join(', ')}`);
@@ -438,7 +449,7 @@ function formatSweepDetails(sweep: RepoSweep): string {
 
 function sweepExitCode(sweeps: readonly RepoSweep[]): number {
   if (sweeps.some((sweep) => sweep.newTypeErrors.length > 0 || sweep.newFindings.length > 0)) return BROKEN_EXIT_CODE;
-  return sweeps.some((sweep) => sweep.error) ? INCOMPLETE_EXIT_CODE : 0;
+  return sweeps.some((sweep) => sweep.error || sweep.incomplete.length > 0) ? INCOMPLETE_EXIT_CODE : 0;
 }
 
 interface SweepOptions {
@@ -477,10 +488,16 @@ async function main(argv: readonly string[]): Promise<number> {
     console.error(error instanceof Error ? error.message : String(error));
     return INCOMPLETE_EXIT_CODE;
   }
-  const wanted = options.repos ? new Set(options.repos.split(',')) : null;
   const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+  let repos: CorpusRepo[];
+  try {
+    repos = selectCorpusRepos(manifest.repos, options.repos);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return INCOMPLETE_EXIT_CODE;
+  }
   const sweeps: RepoSweep[] = [];
-  for (const repo of manifest.repos.filter(({ name }) => !wanted || wanted.has(name))) {
+  for (const repo of repos) {
     const sweep = await sweepRepo(options.corpus, repo, options);
     if (!options.json) console.log(formatSweepDetails(sweep));
     sweeps.push(sweep);
@@ -505,6 +522,7 @@ export {
   findingBaseline,
   findingChanges,
   appliedChanges,
+  fixEachChecker,
   sweepExitCode,
   incompleteCheckers,
   requireCompleteChecks,

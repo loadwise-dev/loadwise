@@ -9,6 +9,7 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import type { Finding } from '../lib/shared/types.js';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
+import { MAX_OUTPUT_BYTES } from './bounded-spawn.js';
 import { countBy } from './count-delta.js';
 import { hasFrontendSources } from '../lib/accessibility/frontend-detect.js';
 import fs from 'node:fs';
@@ -29,7 +30,6 @@ export function commandsForProject(project: string): string[] {
   return fs.existsSync(directory) && hasFrontendSources(directory) ? [...COMMANDS, 'a11y'] : COMMANDS;
 }
 const RUN_TIMEOUT_MS = 20 * 60 * 1000;
-const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 const NOT_COMPARABLE_EXIT_CODE = 2;
 const MAX_EXAMPLES_PER_RULE = 5;
 const FINDINGS_EXIT_CODE = 1;

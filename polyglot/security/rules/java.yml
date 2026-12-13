@@ -10,11 +10,61 @@ id: java-sql-string-concat
 language: Java
 severity: warning
 message: Building SQL queries with string concatenation risks SQL injection. Use PreparedStatement with bound parameters instead.
+# A chain of string literals and one `static final` constant with a literal value declared in the enclosing class
+# (possibly repeated) carries no input, so a fixed query split across lines or a constant table name is not
+# reported. `$CONSTANT` binds once per match, so a chain mixing two different constants is still reported.
+utils:
+  constant-sql-text:
+    any:
+      - kind: string_literal
+      - all:
+          - kind: identifier
+          - pattern: $CONSTANT
+          - not:
+              inside:
+                stopBy: { kind: class_body }
+                kind: block
+                has:
+                  stopBy: end
+                  any:
+                    - kind: formal_parameter
+                    - kind: spread_parameter
+                    - kind: catch_formal_parameter
+                    - kind: variable_declarator
+                    - kind: inferred_parameters
+                    - kind: lambda_expression
+                    - kind: enhanced_for_statement
+                  has: { kind: identifier, pattern: $CONSTANT }
+          - not:
+              inside:
+                stopBy: { kind: class_body }
+                has:
+                  field: parameters
+                  has: { stopBy: end, kind: identifier, pattern: $CONSTANT }
+          - inside:
+              kind: class_body
+              stopBy: { kind: class_body }
+              has:
+                kind: field_declaration
+                all:
+                  - has: { kind: modifiers, all: [{ regex: '\bstatic\b' }, { regex: '\bfinal\b' }] }
+                  - has:
+                      field: declarator
+                      all:
+                        - has: { field: name, pattern: $CONSTANT }
+                        - has: { field: value, kind: string_literal }
+      - all:
+          - kind: binary_expression
+          - has: { field: left, matches: constant-sql-text }
+          - has: { field: right, matches: constant-sql-text }
 rule:
-  any:
-    - pattern: $STMT.executeQuery($LEFT + $RIGHT)
-    - pattern: $STMT.executeUpdate($LEFT + $RIGHT)
-    - pattern: $STMT.execute($LEFT + $RIGHT)
+  all:
+    - any:
+        - pattern: $STMT.executeQuery($LEFT + $RIGHT)
+        - pattern: $STMT.executeUpdate($LEFT + $RIGHT)
+        - pattern: $STMT.execute($LEFT + $RIGHT)
+    - not:
+        has: { field: arguments, has: { kind: binary_expression, matches: constant-sql-text } }
 ---
 id: java-objectinputstream-request-deserialization
 language: Java

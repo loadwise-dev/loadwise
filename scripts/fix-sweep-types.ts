@@ -10,6 +10,8 @@ import { countBy, newEntries } from './count-delta.js';
 const CONFIG_NAMES = ['tsconfig.json', 'jsconfig.json'];
 const TYPED_SOURCE = /\.[cm]?[jt]sx?$/;
 const DIFF_TIMEOUT_MS = 60 * 1000;
+// `git diff --no-index` exits 0 for identical files and 1 when they differ; anything else failed.
+const DIFF_DIFFERENCES_STATUS = 1;
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm;
 const MAX_NOTE_EXAMPLES = 3;
 const CANNOT_FIND_MODULE = 2307;
@@ -49,9 +51,11 @@ interface NewTypeError extends TypeDiagnostic {
   inChangedLine: boolean;
 }
 
+/** `incomplete` records missing or invalid configurations that prevent a reliable type check. */
 interface TypeCheckResult {
   newErrors: NewTypeError[];
   notes: string[];
+  incomplete: string[];
 }
 
 function isInside(file: string, root: string): boolean {
@@ -173,7 +177,9 @@ function diffHunks(originalFile: string | undefined, fixedFile: string): Hunk[] 
     timeout: DIFF_TIMEOUT_MS,
     maxBuffer: 64 * 1024 * 1024,
   });
-  return parseHunks(result.stdout ?? '');
+  if (result.error || (result.status !== 0 && result.status !== DIFF_DIFFERENCES_STATUS))
+    throw new Error(`cannot diff ${fixedFile} against its original: ${result.error?.message ?? result.stderr.trim()}`);
+  return parseHunks(result.stdout);
 }
 
 // A fix edits `lineCount` lines from `line` in the original file; its comment lands just above, so
@@ -212,8 +218,11 @@ function newTypeErrors(
   const changedFiles = [...new Set(changes.map((change) => change.file))];
   const { byConfig, untyped } = groupByConfig(changedFiles, root);
   const relative = (file: string) => path.relative(root, file).split(path.sep).join('/');
-  const notes = untyped.map((file) => `no tsconfig.json or jsconfig.json covers ${relative(file)}; not type-checked`);
+  const incomplete = untyped.map(
+    (file) => `no tsconfig.json or jsconfig.json covers ${relative(file)}; not type-checked`,
+  );
   const newErrors: NewTypeError[] = [];
+  const notes: string[] = [];
   // Every changed file reads as its original text in the baseline, including ones a program
   // imports from outside its own config.
   const originals = new Map(
@@ -224,7 +233,11 @@ function newTypeErrors(
   );
   for (const [configPath, files] of byConfig) {
     const parsed = parseConfig(configPath);
-    const included = new Set(parsed?.fileNames.map((file) => path.resolve(file)));
+    if (!parsed || parsed.errors.length) {
+      incomplete.push(`cannot parse ${relative(configPath)}; ${files.length} changed files not type-checked`);
+      continue;
+    }
+    const included = new Set(parsed.fileNames.map((file) => path.resolve(file)));
     const outside = files.filter((file) => !included.has(file));
     if (outside.length > 0) {
       const examples = outside.slice(0, MAX_NOTE_EXAMPLES).map(relative).join(', ');
@@ -232,12 +245,12 @@ function newTypeErrors(
         `${outside.length} changed files are not part of ${relative(configPath)}; not type-checked (${examples})`,
       );
     }
-    if (!parsed || outside.length === files.length) continue;
+    if (outside.length === files.length) continue;
     const before = programDiagnostics(parsed, root, originals);
     const after = programDiagnostics(parsed, root);
     newErrors.push(...attributeNewErrors(root, before, after, changes, originalOf));
   }
-  return { newErrors, notes };
+  return { newErrors, notes, incomplete };
 }
 
 // An error key that was already reported N times before is new only for its occurrences beyond N;

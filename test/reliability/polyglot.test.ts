@@ -1160,6 +1160,35 @@ func run() {
   assert.deepEqual(await reliabilityIds(directory), ['main.go:10:go-error-discarded', 'main.go:13:go-error-discarded']);
 });
 
+test(
+  'regression: Go pem.Decode rest, singleflight shared flag and logger.Sync discards',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'main.go': `package demo
+
+func run(data []byte, group *singleflight.Group, logger *zap.Logger, catalog *Catalog, text string) {
+	block, _ := pem.Decode(data)
+	value, err, _ := group.Do(key, load)
+	_ = logger.Sync()
+	_ = catalog.Sync()
+	number, _ := strconv.Atoi(text)
+	err, _ := strconv.Atoi(text)
+}
+func flush(logger *Catalog) {
+	_ = logger.Sync()
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'main.go:7:go-error-discarded',
+      'main.go:8:go-error-discarded',
+      'main.go:9:go-error-discarded',
+      'main.go:12:go-error-discarded',
+    ]);
+  },
+);
+
 test('Go single-result error discards use standard package and SQL receiver evidence', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'store.go': `package example

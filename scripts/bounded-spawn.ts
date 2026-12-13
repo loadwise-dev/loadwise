@@ -1,7 +1,12 @@
+import { constants } from 'node:buffer';
 import { spawn } from 'node:child_process';
 
 const RUN_TIMEOUT_MS = 20 * 60 * 1000;
-export const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
+// Captured output becomes one string, and V8 cannot build a longer one: a larger cap would hold the whole output and
+// then fail with an uncaught exception instead of reporting it as too large. UTF-8 never decodes to more characters
+// than bytes, so a byte count within this limit always fits.
+const MAX_STRING_BYTES = constants.MAX_STRING_LENGTH;
+export const MAX_OUTPUT_BYTES = Math.min(1024 * 1024 * 1024, MAX_STRING_BYTES);
 const MAX_STDERR_BYTES = 4096;
 
 interface BoundedCapture {
@@ -24,7 +29,10 @@ function utf8SafeLength(buffer: Buffer): number {
   return buffer.length - (end - 1) >= expected ? buffer.length : end - 1;
 }
 
-export function createBoundedCapture(maxBytes: number): BoundedCapture {
+const capturableBytes = (maxBytes: number): number => Math.min(maxBytes, MAX_STRING_BYTES);
+
+export function createBoundedCapture(requestedBytes: number): BoundedCapture {
+  const maxBytes = capturableBytes(requestedBytes);
   const chunks: Buffer[] = [];
   let bytes = 0;
   let truncated = false;
@@ -85,7 +93,7 @@ export function spawnCaptured(
       const errText = stderr.text().trim();
       const errSuffix = errText ? `: ${errText}${stderr.truncated ? ' (stderr truncated)' : ''}` : '';
       if (stdout.truncated) {
-        reject(new Error(`${label}: stdout exceeded ${maxOutputBytes} bytes (truncated)${errSuffix}`));
+        reject(new Error(`${label}: stdout exceeded ${capturableBytes(maxOutputBytes)} bytes (truncated)${errSuffix}`));
         return;
       }
       if (code !== 0 && code !== null) {

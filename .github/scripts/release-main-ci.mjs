@@ -2,18 +2,34 @@
 import { spawnSync } from 'node:child_process';
 
 export const REQUIRED_WORKFLOWS = ['check', 'codeql', 'scorecard'];
+// A pull request from a fork's `main` also lists `main` as its head branch but runs its own copy of
+// the workflow, so only runs of main's workflow file from these events count.
+const MAIN_EVENTS = new Set(['push', 'schedule']);
+// main replaces a pending run when a newer commit lands, so an older commit's run can end cancelled.
+const CANCELLED_HINT =
+  '; re-run that workflow run for this commit from the Actions tab, or tag the newest green main commit';
+// The API can report a run's workflow file with its ref, as in `.github/workflows/check.yml@refs/heads/main`.
+function workflowPath(run) {
+  return String(run.path).split('@', 1)[0];
+}
 
 /** `runs` are workflow runs for one commit on main; the newest run of each required workflow decides. */
 export function evaluateMainCi(runs, requiredWorkflows = REQUIRED_WORKFLOWS) {
   const problems = [];
   for (const name of requiredWorkflows) {
     const named = runs
-      .filter((run) => run.name === name)
+      .filter(
+        (run) =>
+          run.name === name && MAIN_EVENTS.has(run.event) && workflowPath(run) === `.github/workflows/${name}.yml`,
+      )
       .sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)));
     const latest = named[0];
     if (!latest) problems.push(`${name}: no run on main for this commit`);
     else if (latest.status !== 'completed') problems.push(`${name}: run ${latest.id} is ${latest.status}`);
-    else if (latest.conclusion !== 'success') problems.push(`${name}: run ${latest.id} concluded ${latest.conclusion}`);
+    else if (latest.conclusion !== 'success')
+      problems.push(
+        `${name}: run ${latest.id} concluded ${latest.conclusion}${latest.conclusion === 'cancelled' ? CANCELLED_HINT : ''}`,
+      );
   }
   return { ok: problems.length === 0, problems };
 }

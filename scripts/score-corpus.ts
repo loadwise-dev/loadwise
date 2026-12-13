@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { collectUnits, gitHead } from './score-corpus-collect.js';
+import { selectCorpusRepos } from './corpus-selection.js';
 import { coverageFailures, digest, evidenceFailures, producer } from './score-corpus-evidence.js';
 import { sampleWarnings } from './score-corpus-sample.js';
 import {
@@ -240,8 +241,13 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   }
   if (options.scorecard) return await writeScorecard();
   const manifest = readManifest();
-  const wanted = options.repos ? new Set(options.repos.split(',')) : null;
-  const selectedRepos = manifest.repos.filter((repo) => !wanted || wanted.has(repo.name));
+  let selectedRepos: CorpusRepo[];
+  try {
+    selectedRepos = selectCorpusRepos(manifest.repos, options.repos);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
   const repoNames = manifest.repos.map(({ name }) => name);
   const allLabels = readLabels(repoNames);
   const labelsByRepo = Object.fromEntries(selectedRepos.map(({ name }) => [name, allLabels[name]]));
@@ -305,7 +311,9 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   });
   const completeUnits = new Set(scanned.filter((name) => !unitsByName.get(name)?.unparsedFiles));
   const comparableTimings =
-    allReposScheduled && !wanted && !targets ? completedTimings(timings, completeUnits, pillars) : [];
+    allReposScheduled && options.repos === undefined && !targets
+      ? completedTimings(timings, completeUnits, pillars)
+      : [];
   const { belowMinPrecision, insufficientPrecisionEvidence } = precisionGate(current.rules, minPrecision);
   const precisionFailed = insufficientPrecisionEvidence || belowMinPrecision.length > 0;
 

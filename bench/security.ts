@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { withProgram } from '../test/performance/helpers.js';
-import { ts } from '../lib/performance/engine/compiler.js';
+import { ts } from '../lib/shared/analysis/compiler.js';
 import { createSummaries } from '../lib/security/taint/summaries.js';
 import type { CallExpression, FunctionDeclaration } from 'typescript';
 import type { ProgramAdapter } from '../lib/shared/types.js';

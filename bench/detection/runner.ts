@@ -98,6 +98,18 @@ function failureKey(ruleId: string, location: Location): string {
 
 const CASE_KINDS: Marker['kind'][] = ['expect', 'clean'];
 
+// A known failure that now passes must leave the baseline after a full run, the same ratchet as the
+// inventory: a stale entry would excuse that case as "(known)" when it regresses later.
+function detectionExitCode(
+  unexpected: readonly string[],
+  inventory: readonly unknown[],
+  fixed: readonly string[],
+  options: Options,
+): number {
+  const fullRun = options.ruleIds.length === 0;
+  return unexpected.length || inventory.length || (fullRun && fixed.length) ? 1 : 0;
+}
+
 function inventoryChanges(
   results: RuleResult[],
   inventory: Record<string, RuleCases>,
@@ -614,7 +626,7 @@ async function main(argv: readonly string[]): Promise<number> {
         `${unexpected.length} unexpected, ${failures.length - unexpected.length} known, ${fixed.length} fixed.`,
       );
   }
-  return unexpected.length || inventory.length ? 1 : 0;
+  return detectionExitCode(unexpected, inventory, fixed, options);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
@@ -628,4 +640,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     },
   );
 }
-export { assertUniqueMarkers, inventoryChanges, main, markersInSource };
+export { assertUniqueMarkers, detectionExitCode, inventoryChanges, main, markersInSource, parseArgs };

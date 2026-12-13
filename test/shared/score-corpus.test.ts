@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { constants } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,7 +7,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { buildScorecard, classifyStatus, formatCoverageSection, formatScorecard } from '../../scripts/scorecard.js';
-import { createBoundedCapture, spawnWithBoundedOutput } from '../../scripts/bounded-spawn.js';
+import { MAX_OUTPUT_BYTES, createBoundedCapture, spawnWithBoundedOutput } from '../../scripts/bounded-spawn.js';
+import { selectCorpusRepos } from '../../scripts/corpus-selection.js';
 import {
   MINIMUM_LABELS_FOR_FLOOR,
   PRECISION_FLOOR,
@@ -199,6 +201,23 @@ test('parseArgs and parseMinPrecision validate --min-precision in [0, 1]', async
   assert.equal(await main(['--min-precision', '1.5']), 1);
 });
 
+test('main rejects a --repos name the manifest does not list', async (context) => {
+  const errors = context.mock.method(console, 'error', () => {});
+  assert.equal(await main(['--repos', 'no-such-repository', '--json']), 1);
+  assert.deepEqual(
+    errors.mock.calls.map((call) => call.arguments),
+    [['Unknown corpus repositories: "no-such-repository"']],
+  );
+});
+
+test('selectCorpusRepos keeps the named repositories and rejects an unknown name or an empty segment', () => {
+  const repos = [{ name: 'alpha' }, { name: 'beta' }];
+  assert.deepEqual(selectCorpusRepos(repos, undefined), repos);
+  assert.deepEqual(selectCorpusRepos(repos, 'beta'), [{ name: 'beta' }]);
+  assert.throws(() => selectCorpusRepos(repos, 'alpha,gamma'), /Unknown corpus repositories: "gamma"/);
+  assert.throws(() => selectCorpusRepos(repos, 'alpha,,beta'), /Unknown corpus repositories: ""/);
+});
+
 test('findBelowMinPrecision flags rules and overall precision below the threshold', () => {
   const rules = {
     'perf/a': floorStats(9, 1),
@@ -352,6 +371,10 @@ test('scorecard displays active denominators and exact one-sided lower confidenc
   assert.match(markdown, /larger .*\| 100% \(59\) \| 95% \| 100% \(59\) \| 95% \|/);
   assert.match(markdown, /all-fp .*\| 0% \(3\) \| 0% \| - \| - \|/);
   assert.match(markdown, /empty .*\| - \| - \| - \| - \|/);
+});
+
+test('the default output cap fits in one string, so oversized output is reported instead of crashing', () => {
+  assert.ok(MAX_OUTPUT_BYTES <= constants.MAX_STRING_LENGTH);
 });
 
 test('bounded capture enforces UTF-8 byte limits and exposes overflow and stderr on child failures', async () => {
@@ -1033,7 +1056,7 @@ test('targeted corpus checks scope label and metric regressions to requested rul
   assert.equal(await main(['--from', root, '--repos', repo, '--rules', rule, '--json']), 0);
   assert.deepEqual(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).regressions, []);
   assert.equal(await main(['--from', root, '--repos', 'fake-repo', '--rules', rule, '--json']), 1);
-  assert.match(errors.mock.calls.at(-1)?.arguments[0], /No corpus labels for/);
+  assert.match(errors.mock.calls.at(-1)?.arguments[0], /Unknown corpus repositories: "fake-repo"/);
 });
 
 test('malformed heavy concurrency fails before scanning', async (context) => {

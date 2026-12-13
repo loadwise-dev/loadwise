@@ -91,6 +91,9 @@ const steps: Step[] = [
   },
 ];
 
+// A developer's signing key would prompt or fail on the fixture commits, and a global hooks path would run there.
+const FIXTURE_COMMIT = ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=.git/empty-hooks', 'commit', '-q', '-m'];
+
 function git(root: string, ...args: string[]) {
   const run = spawnSync('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@example.com', ...args], {
     cwd: root,
@@ -121,7 +124,7 @@ function makeFixture(root: string) {
     write(root, `src/modules/module-${index}.ts`, `export const value${index} = ${index};\n`);
   git(root, 'init', '-q');
   git(root, 'add', '-A');
-  git(root, 'commit', '-q', '-m', 'base');
+  git(root, ...FIXTURE_COMMIT, 'base');
 }
 
 function scan(root: string, cacheRoot: string | undefined, ...flags: string[]) {
@@ -257,7 +260,7 @@ function main() {
         'changed-lines scanned files': scannedFiles(scoped.report),
       });
       git(root, 'add', '-A');
-      git(root, 'commit', '-q', '-m', step.name);
+      git(root, ...FIXTURE_COMMIT, step.name);
     }
     console.table(rows);
     console.log(`All ${steps.length} steps matched a clean full scan over the same scope.`);

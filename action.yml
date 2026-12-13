@@ -138,7 +138,7 @@ runs:
           runtime_cache=hit
         else
           runtime_cache=miss
-          npm --prefix "$runtime" ci --omit=dev --include=optional --no-audit --no-fund
+          npm --prefix "$runtime" ci --omit=dev --include=optional --ignore-scripts --no-audit --no-fund
           if [ ! -f "$runtime/dist/bin/github-action.js" ]; then
             node "$runtime/node_modules/typescript/bin/tsc" -p "$runtime/tsconfig.action.json" --noCheck
           fi

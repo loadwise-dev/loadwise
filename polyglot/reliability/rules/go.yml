@@ -34,7 +34,9 @@ rule:
     # value, _ := call(...): reported only for an allow-list of calls known to return (T, error): selected stdlib packages,
     # specific http/filepath/url/time/template functions, and commonly (T, error) method names. Comma-ok style calls such as
     # cache.Get, q.Pop, Load or Lookup* are never in the list, so a bool second result is not reported. The exclusion below
-    # still removes bool-returning functions from the package-wide matches (os.LookupEnv, net.LookupAddr, ...).
+    # still removes bool-returning functions from the package-wide matches (os.LookupEnv, net.LookupAddr, ...), and
+    # pem.Decode, whose second result is the unparsed rest. An error already bound to an earlier name, as in
+    # singleflight's `v, err, _ := g.Do(...)`, means the discarded last result is something else.
     - all:
         - any: [{ kind: short_var_declaration }, { kind: assignment_statement }]
         - has:
@@ -58,8 +60,15 @@ rule:
                 kind: call_expression
                 has:
                   field: function
-                  regex: '(^|\.)(LookupEnv|Load|LoadAndDelete|Cut|CutPrefix|CutSuffix|LookupPort|LookupAddr|Split|DecodeRune|DecodeRuneInString|DecodeLastRune|DecodeLastRuneInString|SetString|Caller|BinarySearch|BinarySearchFunc|Find|Password|BasicAuth|Modf|Frexp|Deadline|ReadLine)$'
-    # _ = x.Write(...): calls whose only result is an error. A deliberate `_ = x.Close()` is accepted, as errcheck does.
+                  regex: '(^|\.)(LookupEnv|Load|LoadAndDelete|Cut|CutPrefix|CutSuffix|LookupPort|LookupAddr|Split|DecodeRune|DecodeRuneInString|DecodeLastRune|DecodeLastRuneInString|SetString|Caller|BinarySearch|BinarySearchFunc|Find|Password|BasicAuth|Modf|Frexp|Deadline|ReadLine)$|^pem\.Decode$'
+        - not:
+            has:
+              field: left
+              all:
+                - has: { nthChild: 3 }
+                - has: { kind: identifier, regex: '^(err|\w+Err)$' }
+    # _ = x.Write(...): calls whose only result is an error. A deliberate `_ = x.Close()` is accepted, as errcheck does,
+    # and so is `_ = logger.Sync()`, zap's documented way to ignore a flush error on a terminal.
     - all:
         - any: [{ kind: short_var_declaration }, { kind: assignment_statement }]
         - has: { field: left, kind: expression_list, regex: '^_$' }
@@ -74,6 +83,20 @@ rule:
                 has:
                   field: field
                   regex: '^(Write|WriteString|Flush|Sync|Encode|Exec|ExecContext|Commit)$'
+        - not:
+            all:
+              - pattern: _ = $OWNER.Sync()
+              - not: { matches: selector-local-shadow }
+              - inside:
+                  any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
+                  stopBy: end
+                  has:
+                    field: parameters
+                    has:
+                      kind: parameter_declaration
+                      all:
+                        - has: { kind: identifier, pattern: $OWNER }
+                        - has: { field: type, regex: '^\*zap\.(Logger|SugaredLogger)$' }
     # A single discarded result from these standard APIs is an error. Require the matching
     # import and, for Scan, a visible database/sql receiver type.
     - all:
