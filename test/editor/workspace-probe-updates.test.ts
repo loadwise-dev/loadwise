@@ -11,6 +11,8 @@ test('a created file updates the finished workspace probe and a deleted one walk
   const cliDirectory = tempProject(context, {
     'scanner.cjs': 'process.stdout.write(JSON.stringify({ findings: [] }));',
   });
+  const syncReads = context.mock.method(fs, 'readdirSync');
+  const configlessWalks = () => syncReads.mock.calls.filter((call) => call.arguments[0] === root).length;
   const readdir = fsPromises.readdir;
   let walks = 0;
   context.mock.method(fsPromises, 'readdir', (...args: Parameters<typeof readdir>) => {
@@ -50,15 +52,28 @@ test('a created file updates the finished workspace probe and a deleted one walk
     assert.equal(walks, 1);
     assert.ok(!checked.some((message) => message.includes('sec-polyglot')));
 
+    const initialWalks = configlessWalks();
+    assert.ok(initialWalks > 0);
     const created = path.join(root, 'sample.py');
     fs.writeFileSync(created, 'print("sample")\n');
     await rescan({ filesAddedOrRemoved: true, createdFiles: [created] });
     assert.equal(walks, 1, 'a created file does not walk the tree again');
+    assert.equal(configlessWalks(), initialWalks, 'a Python file cannot change configless source or security inputs');
     assert.ok(checked.some((message) => message.includes('sec-polyglot')));
 
     fs.unlinkSync(created);
     await rescan({ filesAddedOrRemoved: true });
     assert.equal(walks, 2, 'a deleted file walks the tree again');
+
+    const firstSource = path.join(root, 'index.js');
+    fs.writeFileSync(firstSource, 'export const value = 1;\n');
+    await rescan({ filesAddedOrRemoved: true, createdFiles: [firstSource] });
+    assert.ok(checked.some((message) => message.includes('perf-reliability')));
+    const sourceWalks = configlessWalks();
+    const nextSource = path.join(root, 'next.js');
+    fs.writeFileSync(nextSource, 'export const next = 2;\n');
+    await rescan({ filesAddedOrRemoved: true, createdFiles: [nextSource] });
+    assert.equal(configlessWalks(), sourceWalks, 'another source cannot remove the source target');
   } finally {
     session.dispose();
   }

@@ -11,10 +11,10 @@ import { readFindings } from './checker-run.js';
 import { probeWorkspaceFiles, recordInputFile, sourceSuffixes, type FolderInputs } from './workspace-files.js';
 import { isMarkupFile, isPerfMarkupFile } from '../accessibility/frontend-detect.js';
 import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
-import { hasInfrastructureFiles } from '../security/files/index.js';
+import { hasInfrastructureFiles, isNamedConfigFile, yamlFile } from '../security/files/index.js';
 import { createProjectCheckerReader } from './project-policy.js';
 import { createPolyglotSelectionReader } from './polyglot-selection.js';
-import { configlessSources, coveringConfig, hasWorkspaceSources } from '../shared/workspaces.js';
+import { configlessSources, coveringConfig, hasWorkspaceSources, implementationSource } from '../shared/workspaces.js';
 import { conventionalProjects } from '../shared/conventional-projects.js';
 import { pillarOfRule } from '../shared/rule-registry.js';
 import type { PerfWatchHandle } from './perf-watch.js';
@@ -168,13 +168,23 @@ async function configTarget(root: string, setting: string): Promise<SourceTarget
   return own ? { project: own, watchable: true } : undefined;
 }
 
-// These walk the tree synchronously, so they run only for a folder without a config, once per
-// change of its files.
+// These walk the tree synchronously, so only probe when the configless targets can change.
 function probeConfiglessInputs(root: string): ConfiglessInputs {
   const hasSources = Boolean(
     hasWorkspaceSources(root) || conventionalProjects(root).length || configlessSources(root) || coveringConfig(root),
   );
   return { hasSources, hasInfrastructure: !hasSources && hasInfrastructureFiles(root) };
+}
+
+// Config changes restart the session. Other additions can introduce a first source or
+// infrastructure file, but cannot remove a source target that already covers both.
+function needsConfiglessProbe(inputs: ConfiglessInputs | undefined, created: readonly string[]): boolean {
+  if (!inputs || inputs.hasSources) return false;
+  return created.some(
+    (file) =>
+      implementationSource.test(file) ||
+      (!inputs.hasInfrastructure && (isNamedConfigFile(file) || isMarkupFile(file) || yamlFile.test(file))),
+  );
 }
 
 function accessibilityArgs(project: string | undefined, inputs: FolderInputs): string[] | null {
@@ -595,7 +605,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       const recorded =
         !restart && filesAddedOrRemoved && createdFiles !== undefined && recordCreatedFiles(createdFiles);
       if (!recorded) invalidateInputs();
-      configless = undefined;
+      if (!recorded || needsConfiglessProbe(configless, createdFiles)) configless = undefined;
     }
     revision++;
     clearTimeout(timer);
