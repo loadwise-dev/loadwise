@@ -293,6 +293,47 @@ test('insecure-random-for-secret offers no fix for other shapes or files without
   );
 });
 
+test('insecure-random-for-secret reuses an existing randomInt import from node:crypto', (context) => {
+  const source = [
+    "import { randomInt } from 'node:crypto';",
+    'export const roll = () => randomInt(6);',
+    'export const resetPin = () => Math.floor(Math.random() * 10000);',
+    '',
+  ].join('\n');
+  const [finding] = fixesFor(context, 'insecure-random-for-secret', source);
+  assert.deepEqual(onlyChange(finding), {
+    before: 'export const resetPin = () => Math.floor(Math.random() * 10000);',
+    after: 'export const resetPin = () => randomInt(10000);',
+  });
+  assertNoFix(
+    context,
+    'insecure-random-for-secret',
+    [
+      "import { readFileSync } from 'node:fs';",
+      'const randomInt = (max: number) => max;',
+      'export const resetPin = () => Math.floor(Math.random() * 10000) + randomInt(1);',
+      '',
+    ].join('\n'),
+  );
+});
+
+test('randomInt fixes respect the imported name and decline shadowed bindings', (context) => {
+  const before = 'export const resetPin = () => Math.floor(Math.random() * 10000);';
+  const preamble = "import { randomInt as cryptoRandomInt } from 'node:crypto';\n";
+  const [finding] = fixesFor(context, 'insecure-random-for-secret', preamble + before);
+  assert.deepEqual(onlyChange(finding), { before, after: 'export const resetPin = () => cryptoRandomInt(10000);' });
+  assertNoFix(
+    context,
+    'insecure-random-for-secret',
+    preamble + before.replace('()', '(cryptoRandomInt: (max: number) => number)'),
+  );
+  assertNoFix(
+    context,
+    'insecure-random-for-secret',
+    "import { randomInt } from 'crypto';\n" + before.replace('()', '(randomInt: (max: number) => number)'),
+  );
+});
+
 test('the security CLI fixes both strict string comparisons and preserves their results and evaluation order', (context) => {
   const source = [
     "import { deepEqual } from 'node:assert/strict';",

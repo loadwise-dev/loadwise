@@ -1,6 +1,6 @@
 // The effective `data` and status of an h3 `createError` options object literal: spreads are replayed
 // entry by entry, and the last writable definition of each key wins.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   directGetterValue,

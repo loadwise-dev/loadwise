@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { isGuardedByCondition } from '../taint/guards.js';
 import type { CallExpression, Expression, Identifier } from 'typescript';

@@ -1,6 +1,6 @@
 // server-action-missing-auth for file-routed form actions: Remix / React Router `action` exports and
 // SvelteKit `actions` objects that update or delete data without any sign of an auth check.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import {
   effectiveProperty,
   isUnshadowedGlobal,

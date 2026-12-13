@@ -1,5 +1,5 @@
 // Password storage: fast unsalted hashes and bcrypt work factors that are cheap to brute-force.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { relativeToBase } from '../../shared/project-root.js';
 import {
   fileMentions,
@@ -13,6 +13,7 @@ import {
   functionName,
   findProperty,
   hasSpread,
+  digestName,
 } from './shared.js';
 import { isProjectSource, returnedExpressions } from '../taint/summaries.js';
 import { bodyOf } from '../declarations.js';
@@ -178,7 +179,31 @@ function isBreachRangePrefix(top: Node, context: SecurityRuleContext) {
   return hasPrefix;
 }
 
-function isKeyDerivationOrDigestAuth(top: Node, context: SecurityRuleContext) {
+// The parts joined by `a + ':' + b` or `${a}:${b}`, with each literal piece kept as text.
+function joinedParts(expression: Expression): (string | Expression)[] {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken)
+    return [...joinedParts(value.left), ...joinedParts(value.right)];
+  if (ts.isStringLiteralLike(value)) return [value.text];
+  if (!ts.isTemplateExpression(value)) return [value];
+  return [value.head.text, ...value.templateSpans.flatMap((span) => [span.expression, span.literal.text])];
+}
+
+// HTTP Digest authentication's HA1 is MD5 of `username:realm:password`, fixed by RFC 7616. The realm
+// and password operands are required by name, so a salted `salt:username:password` hash still counts.
+function isDigestAuthHa1(inputs: readonly Expression[]) {
+  const parts = inputs
+    .flatMap(joinedParts)
+    .flatMap<string | Expression>((part) => (typeof part === 'string' ? part.split(/(:)/).filter(Boolean) : [part]));
+  const separators = parts.filter((part) => part === ':').length;
+  if (parts.length !== 5 || separators !== 2) return false;
+  if (!parts.every((part, index) => (index % 2 === 1) === (part === ':'))) return false;
+  const [, , realm, , password] = parts;
+  const realmNamed = /realm/i.test(typeof realm === 'string' ? realm : (lastSegment(realm) ?? ''));
+  return realmNamed && typeof password !== 'string' && containsPasswordName(password);
+}
+
+function isKeyDerivationOrDigestAuth(top: Node, inputs: readonly Expression[], context: SecurityRuleContext) {
   const fn = enclosingFunction(top);
   const fnText = fn ? fn.getText() : '';
   const fnName = fn && 'name' in fn && fn.name && ts.isIdentifier(fn.name) ? fn.name.text : '';
@@ -188,8 +213,7 @@ function isKeyDerivationOrDigestAuth(top: Node, context: SecurityRuleContext) {
     /\b(?:createCipheriv|createDecipheriv|EVP_BytesToKey)\b/i.test(context.sourceFile.text)
   )
     return true;
-  if (/\bDigest\s+username=|\bWWW-Authenticate\b/i.test(context.sourceFile.text)) return true;
-  return false;
+  return isDigestAuthHa1(inputs);
 }
 
 function isTokenDerivationFunction(node: Node): boolean {
@@ -200,7 +224,7 @@ function isTokenDerivationFunction(node: Node): boolean {
 
 function reportWeakHash(node: Node, top: Node, inputs: readonly Expression[], context: SecurityRuleContext) {
   if (isBcryptInput(top, context) || isComparedInConstantTime(top, context)) return;
-  if (isBreachRangePrefix(top, context) || isKeyDerivationOrDigestAuth(top, context)) return;
+  if (isBreachRangePrefix(top, context) || isKeyDerivationOrDigestAuth(top, inputs, context)) return;
   if (isTokenDerivationFunction(top)) return;
   if (inputs.some(containsPasswordName) || digestLandsInPasswordName(top))
     context.report(node, 'weak-password-hash', weakHashMessage);
@@ -231,7 +255,7 @@ function weakDigest(call: CallExpression, context: SecurityRuleContext): WeakDig
     return packageHashAlgorithm(info) && call.arguments.length ? { top: call, inputs: [call.arguments[0]] } : undefined;
   if ((info.method ?? info.exported) !== 'createHash') return;
   const algorithm = call.arguments[0] && resolveConstant(call.arguments[0], context.checker);
-  if (!algorithm || !ts.isStringLiteralLike(algorithm) || !weakAlgorithms.has(algorithm.text.toLowerCase())) return;
+  if (!algorithm || !ts.isStringLiteralLike(algorithm) || !weakAlgorithms.has(digestName(algorithm.text))) return;
   const { top, updates } = hashChain(call);
   return { top, inputs: updates };
 }
@@ -284,7 +308,7 @@ function checkLocalWeakHash(call: CallExpression, context: SecurityRuleContext) 
     isBcryptInput(call, context) ||
     isComparedInConstantTime(call, context) ||
     isBreachRangePrefix(call, context) ||
-    isKeyDerivationOrDigestAuth(call, context) ||
+    isKeyDerivationOrDigestAuth(call, inputs, context) ||
     isTokenDerivationFunction(call)
   )
     return;

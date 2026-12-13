@@ -1,7 +1,7 @@
 // Framework-specific receivers for the frontend security rules: Angular `ElementRef`, `Renderer2`
 // and `@HostListener`, Solid JSX, Lit's unsafe directives and React Native AsyncStorage. Each one is
 // recognised by its import or declared type, never by a variable name.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { typeAnnotationOf } from '../declarations.js';
 import { nearestManifestAnswer, declaredRange } from './package-manifest.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';

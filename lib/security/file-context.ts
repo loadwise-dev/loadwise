@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isSeedSource, relativeToProject } from '../performance/analysis/review-context.js';
 import {
   classifyExecutionContext,

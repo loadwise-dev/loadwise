@@ -3,7 +3,7 @@
 // import bindings, never from package types, so a project without node_modules gets the same
 // sanitizers.
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { fileMentions } from '../auth-crypto/shared.js';
 import { closesForSink, keepsMatchMeaning } from './sink-alphabets.js';

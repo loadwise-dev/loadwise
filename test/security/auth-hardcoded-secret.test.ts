@@ -14,10 +14,10 @@ function secretFindings(source: string, files: FileMap = {}) {
   return lint(source, files).filter((finding: Finding) => finding.ruleId === 'hardcoded-secret');
 }
 
-const stripeKey = 'sk_live_' + 'abcdefghijklmnopqrstuvwx';
-const awsKey = 'AKIA' + 'ABCDEFGHIJKLMNOP';
-const githubToken = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789';
-const slackToken = 'xoxb-' + '123456789012-abcdefghijkl';
+const stripeKey = 'sk_live_' + 'q7Zr3KvX9mBw2LdT5nYc8HfJ';
+const awsKey = 'AKIA' + 'Q7ZR3KVX2MBW5LDT';
+const githubToken = 'ghp_' + 'q7Zr3KvX9mBw2LdT5nYc8HfJ4sGa1PeU6oIy';
+const slackToken = 'xoxb-' + '839204716253-q7Zr3KvX9mBw';
 const privateKeyBody = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj';
 
 test('known credential shapes are reported in strings and templates', () => {
@@ -169,10 +169,46 @@ test('signing keys written as string literals are reported', () => {
     "  session({ secret: 'keyboard cat session' });",
     '}',
   ].join('\n');
+  // Line 6 is a weak JWT key, which `jwt-weak-secret-literal` reports instead.
   assert.deepEqual(
     secretFindings(source).map((finding: Finding) => finding.line),
-    [4, 6, 7, 9],
+    [4, 7, 9],
   );
+});
+
+test('a weak JWT key gets one jwt-weak-secret-literal finding, and other signing keys stay hardcoded-secret', () => {
+  const source = [
+    "import jwt from 'jsonwebtoken';",
+    "import { createHmac } from 'node:crypto';",
+    'export function sign(payload: object, body: string) {',
+    "  jwt.sign(payload, 'secret');",
+    "  jwt.sign(payload, 'q7Zr3KvX9mBw2LdT5nYc8HfJ4sGa1PeU');",
+    "  createHmac('sha256', 'hunter2-signing-key').update(body);",
+    '}',
+  ].join('\n');
+  const findings = lint(source).filter(
+    (finding: Finding) => finding.ruleId === 'hardcoded-secret' || finding.ruleId === 'jwt-weak-secret-literal',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => [finding.ruleId, finding.line]),
+    [
+      ['jwt-weak-secret-literal', 4],
+      ['hardcoded-secret', 5],
+      ['hardcoded-secret', 6],
+    ],
+  );
+});
+
+test('a weak JWT key stays hardcoded-secret when jwt-weak-secret-literal is off for the file', () => {
+  const source = ["import jwt from 'jsonwebtoken';", "export const token = jwt.sign({ sub: 1 }, 'secret');"].join('\n');
+  const jwtRuleOff = { isRuleEnabled: (ruleId: string) => ruleId !== 'jwt-weak-secret-literal' };
+  assert.deepEqual(
+    lint(source, {}, jwtRuleOff)
+      .filter((finding: Finding) => finding.ruleId === 'hardcoded-secret')
+      .map((finding: Finding) => finding.line),
+    [2],
+  );
+  assert.deepEqual(secretFindings(source), []);
 });
 
 test('signing keys read from the environment or a variable are not reported', () => {

@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { stripExpression } from './bindings.js';
 import { calledExport, createdBy } from './injection/shared.js';
 import type { CallExpression, Expression } from 'typescript';

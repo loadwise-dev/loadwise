@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lint, withContext, sinkArgument, stubs } from './helpers.js';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { isNumericCall } from '../../lib/security/taint/sanitizers.js';
 import type { SourceFile } from 'typescript';
 import type { SecurityRuleContext } from '../../lib/shared/types.js';

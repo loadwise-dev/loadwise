@@ -1,6 +1,6 @@
 // `xpath-injection`: request data concatenated into the expression text of the `xpath` package, which
 // lets a caller rewrite the predicate (`' or '1'='1`) and read other nodes of the document.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calledExport, initializerOf, methodName, reportTraced, sourceSuffix } from './shared.js';
 import type { CallExpression, Expression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';

@@ -2,13 +2,14 @@
 // placeholder in `mysql` or `mysql2` `query()`. Their escaping expands an object into
 // `` `key` = 'value' `` pairs, so `WHERE password = ?` given `{ "password": 1 }` compares a column
 // with itself and matches every row.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { bindingUses, mayWriteLimit, orderBeforeRequest } from '../../performance/request/http-options-writes.js';
 import { outsideWrappers } from '../../performance/query-loops/query-results.js';
 import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { reportTraced, methodName, createdBy, initializerOf, localLiteral } from './shared.js';
 import { referencesOf } from '../auth-crypto/shared.js';
 import { objectValueTrace, valueLeaves, wholeObjectTrace } from './nosql.js';
+import { isMysqlFactory, isMysqlModule } from './mysql-clients.js';
 import type {
   ArrayLiteralExpression,
   CallExpression,
@@ -34,10 +35,6 @@ function message(label: string) {
   return `\`${label}\` is bound to a \`?\` placeholder and can be an object such as \`{ "password": 1 }\`, which the MySQL client expands into a \`password = 1\` comparison that changes what the query matches. Pass \`String(value)\`, or validate the body with a schema.`;
 }
 
-function isMysqlModule(module: string | undefined) {
-  return module === 'mysql' || module === 'mysql2' || !!module?.startsWith('mysql2/');
-}
-
 function propertyValue(
   literal: ObjectLiteralExpression,
   name: string,
@@ -49,14 +46,10 @@ function propertyValue(
   if (ts.isShorthandPropertyAssignment(property)) return property.name;
 }
 
-function isMysqlFactory(created: CallExpression | NewExpression, context: SecurityRuleContext) {
-  return ts.isCallExpression(created) && isMysqlModule(context.libraryCall(created)?.module);
-}
-
 // `createConnection({ stringifyObjects: true })` turns an object into a string instead of pairs. A
 // spread after the flag or a later write to it can turn it off again, so neither is trusted.
 function stringifiesObjects(created: CallExpression | NewExpression, context: SecurityRuleContext) {
-  if (!isMysqlFactory(created, context)) return false;
+  if (!isMysqlFactory(created, context.libraryCall)) return false;
   const argument = created.arguments?.[0];
   const options = argument && localLiteral(argument, context);
   const key = 'stringifyObjects';
@@ -74,7 +67,7 @@ function isMysqlQuery(call: CallExpression, context: SecurityRuleContext) {
   const receiver = ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
   const recognised =
     isMysqlModule(context.libraryCall(call)?.module) ||
-    createdBy(receiver, (created) => isMysqlFactory(created, context), context.checker);
+    createdBy(receiver, (created) => isMysqlFactory(created, context.libraryCall), context.checker);
   return recognised && !createdBy(receiver, (created) => stringifiesObjects(created, context), context.checker);
 }
 

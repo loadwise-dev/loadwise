@@ -515,6 +515,28 @@ test('opt-in caller depth traces one additional layer and stays bounded with man
     process.env[setting] = '3';
     assert.equal(createTaint(program).trace(argument, 'sql'), undefined);
   });
+  // Return summaries truncated under one limit must not be reused under another.
+  const returnChain = expressRoute(
+    "sink('x' + relay1(String(req.query.q)));",
+    [
+      'function relay4(value: string) { return value; }',
+      'function relay3(value: string) { return relay4(value); }',
+      'function relay2(value: string) { return relay3(value); }',
+      'function relay1(value: string) { return relay2(value); }',
+    ].join('\n'),
+  );
+  withProgram(returnChain, stubs.express, (program: ProgramAdapter, sourceFile: SourceFile) => {
+    const argument = sinkArgument(sourceFile);
+    process.env[setting] = '3';
+    assert.equal(createTaint(program).trace(argument, 'sql'), undefined);
+    process.env[setting] = '4';
+    const trace = createTaint(program).trace(argument, 'sql');
+    assert.equal(trace?.label, 'req.query.q');
+    // The limit bounds nested return summaries. Hops count caller lookups, not return summaries.
+    assert.equal(trace.hops, 0);
+    process.env[setting] = '3';
+    assert.equal(createTaint(program).trace(argument, 'sql'), undefined);
+  });
 
   process.env[setting] = '4';
   assert.equal(traced(chain(3))?.hops, 3);
@@ -551,4 +573,40 @@ test('opt-in caller depth traces one additional layer and stays bounded with man
     process.env[setting] = invalid;
     assert.throws(() => traced(chain(4)), /LOADWISE_TAINT_CALL_HOPS must be 3 or 4/);
   }
+});
+
+test('array callbacks that turn every element into a number or keep only numbers drop the taint', () => {
+  const tracedLabel = (body: string) => {
+    const source = expressRoute(body);
+    const untyped = traced(source, {})?.label;
+    assert.equal(traced(source)?.label, untyped, 'same result with and without types');
+    return untyped;
+  };
+  assert.equal(tracedLabel("sink(req.body.ids.split(',').map(Number).join(','));"), undefined);
+  assert.equal(tracedLabel('sink(req.body.ids.map((id: string) => parseInt(id, 10)).join());'), undefined);
+  assert.equal(tracedLabel('sink(req.body.ids.filter(Number.isInteger).join());'), undefined);
+  assert.equal(tracedLabel('sink(req.body.ids.filter((id: unknown) => Number.isInteger(id)).join());'), undefined);
+  assert.equal(tracedLabel("sink(req.body.ids.filter((id: unknown) => typeof id === 'number').join());"), undefined);
+  assert.equal(
+    tracedLabel('sink(req.body.ids.filter(async (id: unknown) => Number.isInteger(id)).join());'),
+    'req.body.ids',
+  );
+  assert.equal(
+    tracedLabel('sink(req.body.ids.filter(function* (id: unknown) { return Number.isInteger(id); }).join());'),
+    'req.body.ids',
+  );
+  assert.equal(tracedLabel('sink(req.body.ids.map(String).join());'), 'req.body.ids');
+  assert.equal(
+    tracedLabel('sink(req.body.ids.filter((id: unknown) => Number.isInteger(req.body.n)).join());'),
+    'req.body.ids',
+  );
+  assert.equal(tracedLabel('sink(req.body.ids.map((id: string) => id.trim()).join());'), 'req.body.ids');
+});
+
+test('custom map methods do not receive unrelated fields as array elements', () => {
+  const body =
+    "const operations = { input: req.query.cmd, map(callback: (value: string) => void) { callback('safe'); } }; operations.map(value => sink(value));";
+  assert.equal(traced(expressRoute(body)), undefined);
+  assert.equal(traced(expressRoute('req.body.items.map(value => sink(value));'))?.label, 'req.body.items');
+  assert.equal(traced(expressRoute('[req.query.cmd].map(value => sink(value));'))?.label, 'req.query.cmd');
 });

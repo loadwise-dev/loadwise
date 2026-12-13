@@ -2,7 +2,7 @@
 // quoted argument, so a value only reaches a shell parser as the script after `sh -c`
 // (`` $`sh -c ${script}` ``), or, in execa, once the `shell` option joins the arguments into one
 // command line.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { reportShellInput, shellEnabled, shellProgram } from './command.js';
 import { initializerOf } from './shared.js';

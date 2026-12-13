@@ -1,10 +1,15 @@
 // secret-in-url-query: a credential is read from, or sent in, a URL query string.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { hasFunctionBody } from '../../performance/analysis/function-kinds.js';
 import { enclosingRequestHandler, isRequestHandler } from '../../performance/request/request-handlers.js';
 import { frameworkHandlerKind, isKoaRegistration } from '../../performance/request/framework-request-handlers.js';
 import { inputPath, isFrameworkRequestInput } from '../../performance/request/request-input-frameworks.js';
-import { constInitializer, outermostExpression, referencesOf } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  outermostExpression,
+  referencesOf,
+} from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeImport, libraryCall } from '../bindings.js';
 import { bindingScopeOf } from '../lexical-declaration.js';
 import { nestSource, parameterSource } from '../taint/sources.js';
@@ -414,9 +419,18 @@ function hasCredentialInParams(optionsExpression: Expression, checker: CheckerAd
   const params = options && objectLiteralOf(findProperty(options, 'params')?.value, checker);
   if (!params) return false;
   return params.properties.some((property) => {
-    if (!ts.isPropertyAssignment(property)) return false;
+    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
     const name = nameText(property.name);
-    return !!name && isCredentialName(name) && !isLiteralValue(property.initializer);
+    if (!name || !isCredentialName(name)) return false;
+    const effective = effectiveProperty(params, name, {
+      checker,
+      resolveSpread: (value) => objectLiteralOf(value, checker),
+    });
+    if (!effective || effective === 'unknown') return false;
+    return (
+      ts.isShorthandPropertyAssignment(effective) ||
+      (ts.isPropertyAssignment(effective) && !isLiteralValue(effective.initializer))
+    );
   });
 }
 

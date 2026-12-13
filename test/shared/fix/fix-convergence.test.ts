@@ -737,7 +737,11 @@ test('fix --all applies a path-traversal fix inside an async Express handler it 
   assert.deepEqual(report.notApplied, []);
   const handlerText = fs.readFileSync(path.join(root, 'src/promises.ts'), 'utf8');
   assert.match(handlerText, /^ {2}try \{$/m);
-  assert.match(handlerText, /^ {4}await readFile\(path\.resolve\('\/data', path\.basename\(req\.params\.name\)\)\);$/m);
+  assert.ok(
+    handlerText.includes(
+      "    await readFile(path.resolve('/data', path.basename(req.params.name).replace(/^\\.{0,2}$/, () => { throw new Error('Invalid path segment'); })));",
+    ),
+  );
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'src/other.ts'), 'utf8'), /join/);
 
   const second = fix();

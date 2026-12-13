@@ -1,7 +1,12 @@
 // Syntax helpers shared by the exposure rules: option objects, literal values and call shapes.
-import { ts } from '../../performance/engine/compiler.js';
-import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import {
+  effectiveProperty,
+  staticPropertyName,
+  unwrapExpression as unwrap,
+} from '../../shared/analysis/ast-semantics.js';
 import type {
+  ArrayLiteralExpression,
   CallExpression,
   Expression,
   Identifier,
@@ -32,6 +37,20 @@ function objectLiteralOf(
     return;
   const initializer = unwrap(declaration.initializer);
   return initializer && ts.isObjectLiteralExpression(initializer) ? initializer : undefined;
+}
+
+// Undefined means the receiver is not a literal. Null means its selected value is unknown.
+function literalMemberValue(
+  receiver: Expression,
+  name: string,
+  checker: CheckerAdapter,
+): Expression | null | undefined {
+  const literal = objectLiteralOf(receiver, checker);
+  if (!literal) return;
+  const property = effectiveProperty(literal, name, { checker });
+  if (!property || property === 'unknown') return null;
+  if (ts.isPropertyAssignment(property)) return property.initializer;
+  return ts.isShorthandPropertyAssignment(property) ? property.name : null;
 }
 
 interface FoundProperty {
@@ -241,7 +260,38 @@ function underNonProductionGuard(node: Node) {
   return false;
 }
 
+// The values an object or array literal holds: property initializers, shorthand names and spread
+// sources. Methods and accessors are code, not data, and array holes hold nothing.
+function literalValues(node: ObjectLiteralExpression | ArrayLiteralExpression): Expression[] {
+  if (ts.isArrayLiteralExpression(node))
+    return node.elements.flatMap((element) => {
+      if (ts.isOmittedExpression(element)) return [];
+      return [ts.isSpreadElement(element) ? element.expression : element];
+    });
+  // Inline spreads copy properties in source order. Only the final value of each key survives.
+  const values = new Map<string | Node, Expression>();
+  const pending = [...node.properties].reverse();
+  for (let property = pending.pop(); property; property = pending.pop()) {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = unwrap(property.expression);
+      if (!ts.isObjectLiteralExpression(spread)) {
+        values.set(property, property.expression);
+        continue;
+      }
+      for (let index = spread.properties.length - 1; index >= 0; index--) pending.push(spread.properties[index]);
+      continue;
+    }
+    const key = staticPropertyName(property.name) ?? property;
+    if (ts.isPropertyAssignment(property)) values.set(key, property.initializer);
+    else if (ts.isShorthandPropertyAssignment(property)) values.set(key, property.name);
+    else values.delete(key);
+  }
+  return [...values.values()];
+}
+
 export {
+  literalValues,
+  literalMemberValue,
   unwrap,
   unwrapAwaited,
   nameText,

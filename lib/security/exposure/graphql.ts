@@ -1,8 +1,9 @@
 // graphql-introspection-enabled: introspection or a playground that is switched on with a literal
 // `true`.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { unwrap, nameText, isTrue, methodName, objectLiteralOf, isFullyLiteral } from './literals.js';
+import { projectSourcesMatching } from './program-text.js';
 import type {
   CallExpression,
   Expression,
@@ -10,9 +11,9 @@ import type {
   Node,
   ObjectLiteralExpression,
   PropertyAssignment,
-  SourceFile,
+  StringLiteral,
 } from 'typescript';
-import type { ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
+import type { SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'graphql-introspection-enabled';
 const message =
@@ -106,30 +107,34 @@ const unseenOptionsReason =
   'The server options are not a visible object literal; confirm a depth or cost limit is set.';
 const projectLimitReason = 'The project imports a depth or cost limit library; confirm it is applied to this server.';
 const factoryOptionsReason = 'The options come from a factory; confirm it sets a depth or cost limit.';
-const limitLibraryByProgram = new WeakMap<ProgramAdapter, boolean>();
 
-function isLimitLibraryFile(file: SourceFile) {
+// Options that hold the schema and its resolvers: a field or resolver named `cost` or `depth`
+// there is application data, not a configured limit.
+const schemaOptions = new Set(['typeDefs', 'resolvers']);
+
+function isQuotedPropertyName(node: Node): node is StringLiteral {
   return (
-    !file.isDeclarationFile && !/[\\/]node_modules[\\/]/.test(file.fileName) && limitLibraryPattern.test(file.text)
+    ts.isStringLiteral(node) &&
+    ((ts.isPropertyAssignment(node.parent) && node.parent.name === node) ||
+      (ts.isElementAccessExpression(node.parent) && node.parent.argumentExpression === node))
   );
 }
 
-function programUsesLimitLibrary(program: ProgramAdapter) {
-  if (!limitLibraryByProgram.has(program))
-    limitLibraryByProgram.set(
-      program,
-      (program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []).some(isLimitLibraryFile),
-    );
-  return limitLibraryByProgram.get(program);
+// Whether an identifier or property name in the options names a limit. String and template
+// content, such as an inline schema, and comments are not names.
+function namesLimit(node: Node): boolean {
+  if (ts.isPropertyAssignment(node) && schemaOptions.has(nameText(node.name) ?? '')) return false;
+  if (ts.isIdentifier(node) || isQuotedPropertyName(node)) return limitOptionPattern.test(node.text);
+  return ts.forEachChild(node, (child) => namesLimit(child) || undefined) ?? false;
 }
 
 function unboundedDepthReason(options: Expression, context: SecurityRuleContext, isAsync: boolean) {
   const literal = objectLiteralOf(options, context.checker);
   if (!literal) return unseenOptionsReason;
-  if (limitOptionPattern.test(literal.getText())) return null;
+  if (namesLimit(literal)) return null;
   if (!isFullyLiteral(literal)) return unseenOptionsReason;
   if (isAsync) return factoryOptionsReason;
-  return programUsesLimitLibrary(context.program) ? projectLimitReason : undefined;
+  return projectSourcesMatching(context.program, limitLibraryPattern).length ? projectLimitReason : undefined;
 }
 
 function checkDepthLimit(node: Node, options: Expression | undefined, context: SecurityRuleContext, isAsync = false) {

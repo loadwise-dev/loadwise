@@ -2,7 +2,7 @@
 // `template-injection`: request data compiled as a server-side template, whose expressions run with
 // the server's privileges.
 // `insecure-deserialization`: request data revived by a serializer that rebuilds functions from it.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { reportTraced, isGlobalName, calledExport, initializerOf, positionalArguments } from './shared.js';
 import type { CallExpression, Expression, NewExpression, Node } from 'typescript';

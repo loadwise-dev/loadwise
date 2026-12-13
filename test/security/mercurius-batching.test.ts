@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { collectPhase5SecurityFindings } from '../../lib/security/phase5-rules.js';
+import { createAnalyzer } from '../../lib/security/analyze.js';
+import * as phase5Rules from '../../lib/security/phase5-rules.js';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 import { withProgram } from '../performance/helpers.js';
 import { sourceFileEndingWith } from '../types/program-files.js';
+
+const collectPhase5SecurityFindings = createAnalyzer([phase5Rules]);
 
 const nativeFixture =
   process.env.PERF_CHECK_TEST_NATIVE === '1' ? await import('../performance/native-fixture.js') : undefined;

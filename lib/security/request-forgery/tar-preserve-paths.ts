@@ -1,6 +1,6 @@
 // zip-slip-extraction for node-tar: it strips `..` and absolute paths from entry names unless the
 // extraction turns that off with `preservePaths: true` (alias `P`), so the option is the hole.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { strip } from './shared.js';
 import type {
   CallExpression,

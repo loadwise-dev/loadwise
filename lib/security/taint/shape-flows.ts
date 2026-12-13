@@ -2,7 +2,7 @@
 // and constructor-assigned fields, and values a nested function captured from its creator. Each
 // resolves through the engine's own `resolve`, so sanitizers and pruned types apply unchanged.
 import { stripExpression as strip } from '../bindings.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declarationOf, partOf } from './trace-nodes.js';
 import { returnedExpressions } from './summaries.js';
 import { appendsBefore } from './array-writes.js';
@@ -68,9 +68,12 @@ export function createShapeFlows({ checker, summaries, resolve, step }: ShapeFlo
     declaration: VariableDeclaration,
     use: Identifier,
     state: TaintState,
+    arrayValue = declaration.initializer,
   ): TaintResult | undefined {
     if (initial) return initial;
-    for (const call of appendsBefore(declaration, use, checker)) {
+    const initializer = strip(arrayValue);
+    if (!initializer || !ts.isArrayLiteralExpression(initializer)) return;
+    for (const call of appendsBefore(declaration, use, checker, initializer)) {
       const appended = firstOf(call.arguments, state);
       if (appended) return withStep(appended, call);
     }

@@ -538,3 +538,56 @@ test('a computed-key write cannot reach an ECMAScript private field', () => {
   ].join('\n');
   assert.deepEqual(sqlFindings(source), []);
 });
+
+test('awaited database factories and pool.promise() are recognised without installed types', () => {
+  const source = route(
+    [
+      'const conn = await mysqlPromise.createConnection({});',
+      "await conn.query('SELECT * FROM t WHERE id = ' + req.params.id);",
+      "await pool.promise().query('SELECT * FROM t WHERE id = ' + req.params.id);",
+      "const db = await open({ filename: ':memory:', driver: sqlite3.Database });",
+      "await db.all('SELECT * FROM t WHERE id = ' + req.params.id);",
+      "await pool.promise().query('SELECT * FROM t WHERE id = ?', [req.params.id]);",
+    ].join('\n'),
+    [
+      "import mysqlPromise from 'mysql2/promise';",
+      "import mysql from 'mysql2';",
+      "import sqlite3 from 'sqlite3';",
+      "import { open } from 'sqlite';",
+      'const pool = mysql.createPool({});',
+    ].join('\n'),
+  ).replace('(req, res) => {', 'async (req, res) => {');
+  const reported = lintWithoutTypes(source, stubs.express)
+    .filter((finding: LocatedFinding) => /^(mysql|sqlite)-dynamic-query-text$/.test(finding.ruleId))
+    .map((finding: LocatedFinding) => [finding.ruleId, finding.line]);
+  assert.deepEqual(reported, [
+    ['mysql-dynamic-query-text', 10],
+    ['mysql-dynamic-query-text', 11],
+    ['sqlite-dynamic-query-text', 13],
+  ]);
+});
+
+test('the mysql driver escape helpers count as fixed SQL text; a project escape does not', () => {
+  const source = route(
+    [
+      "pool.query('SELECT * FROM t WHERE name = ' + mysql.escape(String(req.query.name)));",
+      "pool.query('SELECT * FROM t WHERE name = ' + pool.escape(String(req.query.name)));",
+      "pool.query('SELECT * FROM t ORDER BY ' + mysql.escapeId(String(req.query.sort)));",
+      "pool.query('SELECT * FROM t WHERE name = ' + escape(String(req.query.name)));",
+    ].join('\n'),
+    "import mysql from 'mysql2';\nconst pool = mysql.createPool({});\ndeclare function escape(value: string): string;",
+  );
+  assert.deepEqual(sqlFindings(source), [['mysql-dynamic-query-text', 10, 'C']]);
+});
+
+test('mysql escape earns credit only for a value that cannot expand as an object', () => {
+  const source = route(
+    [
+      "pool.query('SELECT * FROM t WHERE password = ' + mysql.escape(req.body.password));",
+      "pool.query('SELECT * FROM t WHERE name = ' + mysql.escape(`${req.query.name}`));",
+      "pool.query('SELECT * FROM t WHERE id = ' + mysql.escape(Number(req.query.id)));",
+    ].join('\n'),
+    "import mysql from 'mysql2';\nconst pool = mysql.createPool({});",
+  );
+  assert.deepEqual(sqlFindings(source), [['mysql-dynamic-query-text', 6, 'C']]);
+});

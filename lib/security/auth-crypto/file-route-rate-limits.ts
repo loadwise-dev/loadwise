@@ -1,7 +1,7 @@
 // auth-route-without-rate-limit for file-routed frameworks: the route is the file's location, not a
 // registration call. Next route handlers, pages API routes and server actions, Remix and React
 // Router actions, SvelteKit endpoints and form actions, and Nuxt server routes.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrap } from '../exposure/literals.js';
 import {
   callsLimiter,

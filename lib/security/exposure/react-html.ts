@@ -1,8 +1,12 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { JsxAttribute } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
-// `<script type="application/ld+json" dangerouslySetInnerHTML=... />` carries data, not markup.
+// `<script type="application/ld+json" dangerouslySetInnerHTML=... />` carries data, but
+// `JSON.stringify` leaves `</script>` intact, so data in it can still close the element.
+const jsonScriptAdvice =
+  'Escape `<` in the serialized JSON, for example with `.replace(/</g, "\\\\u003c")`, so the data cannot close the script element.';
+
 function isJsonScript(attribute: JsxAttribute) {
   const element = attribute.parent.parent;
   if (!ts.isIdentifier(element.tagName) || element.tagName.text !== 'script') return false;
@@ -32,4 +36,4 @@ function hasDomPurifyAt(attribute: JsxAttribute, checker: CheckerAdapter) {
   return ts.isStringLiteral(specifier) && specifier.text === 'dompurify';
 }
 
-export { hasDomPurifyAt, isJsonScript };
+export { hasDomPurifyAt, isJsonScript, jsonScriptAdvice };

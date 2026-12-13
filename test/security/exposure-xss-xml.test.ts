@@ -191,7 +191,7 @@ test('libxmljs options that load external entities are reported', () => {
     "import * as libxml from 'libxmljs';\ndeclare const xml: string;\nlibxml.parseXmlString(xml, { dtdload: true, nonet: true });",
     "import libxml from 'libxmljs2';\ndeclare const xml: string;\nlibxml.parseXml(xml, { noent: true, dtdload: true });",
   ];
-  const counts = [1, 1, 2];
+  const counts = [1, 1, 1];
   bodies.forEach((source, index) => {
     assert.equal(findingsOf(xmlRule, source, libxmlStub).length, counts[index], source);
   });

@@ -1,7 +1,7 @@
 // `nosql-operator-injection` receivers beyond Mongoose and the MongoDB driver: MikroORM entity
 // managers and repositories (every driver, SQL included, reads `$ne`, `$gt` and `$or` keys in a
 // filter as operators) and TypeORM's `MongoRepository` and `MongoEntityManager`.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, ObjectLiteralElementLike } from 'typescript';
 import { localLiteral } from './shared.js';

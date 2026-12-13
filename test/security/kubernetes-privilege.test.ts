@@ -136,6 +136,15 @@ test('Kubernetes review leaves unrendered or unparsable non-workload resources a
   );
 });
 
+test('a workload kind line after a long run of blank lines in an unparsable document is still found', () => {
+  const blankLines = 64_000;
+  for (const scale of [1, 2]) {
+    const text =
+      'apiVersion: apps/v1\nmetadata: [\n' + '\n'.repeat(blankLines * scale) + 'name: api\nkind: Deployment\nx: }';
+    assert.match(checkKubernetes(text).coverageNote ?? '', /could not be parsed/, `scale ${scale}`);
+  }
+});
+
 test('a Helm chart leaves the security exit code, baseline and bulk fixes unaffected', (context) => {
   const root = tempProject(
     context,

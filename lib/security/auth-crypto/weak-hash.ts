@@ -1,15 +1,16 @@
 // `weak-hash`: a request credential (session token, Authorization header, API key) hashed with MD5
 // or SHA-1. Checksums, ETags and cache keys over other data stay quiet: only the credential source
 // makes the digest security-relevant. Passwords belong to weak-password-hash.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
-import { fileMentions, libraryInfo, nameWords, propertyKeyName, resolveConstant } from './shared.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import { digestName, libraryInfo, nameWords, propertyKeyName, resolveConstant } from './shared.js';
+import type { CallExpression, Expression, Node, SourceFile } from 'typescript';
 import type { SecurityRuleContext, Trace } from '../../shared/types.js';
 
 const ruleId = 'weak-hash';
 const weakNodeAlgorithms = new Set(['md5', 'sha1']);
 const weakWebAlgorithms = new Set(['sha-1']);
+const weakDigestMentions = new WeakMap<SourceFile, boolean>();
 // Objects whose `crypto` property is the global Web Crypto.
 const globalScopes = new Set(['globalThis', 'window', 'self']);
 // Words in a request source's label that name a credential.
@@ -37,7 +38,12 @@ function isCredentialLabel(label: string) {
   return words.some((word) => credentialWords.has(word));
 }
 
-function weakAlgorithm(argument: Expression | undefined, context: SecurityRuleContext, algorithms: Set<string>) {
+function weakAlgorithm(
+  argument: Expression | undefined,
+  context: SecurityRuleContext,
+  algorithms: Set<string>,
+  normalize: (algorithm: string) => string,
+) {
   if (!argument) return;
   let value = resolveConstant(argument, context.checker);
   // `subtle.digest({ name: 'SHA-1' }, data)`
@@ -49,8 +55,7 @@ function weakAlgorithm(argument: Expression | undefined, context: SecurityRuleCo
     value = resolveConstant(name.initializer, context.checker);
   }
   if (!ts.isStringLiteralLike(value)) return;
-  const algorithm = value.text.toLowerCase();
-  return algorithms.has(algorithm) ? value.text : undefined;
+  return algorithms.has(normalize(value.text)) ? value.text : undefined;
 }
 
 // `X.pipe(createHash('md5'))` hashes what X streams; for `Readable.from([a, b])` that is its items.
@@ -112,7 +117,7 @@ interface WeakDigest {
 function nodeDigest(call: CallExpression, context: SecurityRuleContext): WeakDigest | undefined {
   const info = libraryInfo(call, context);
   if (info?.module !== 'crypto' || (info.method ?? info.exported) !== 'createHash') return;
-  const algorithm = weakAlgorithm(call.arguments[0], context, weakNodeAlgorithms);
+  const algorithm = weakAlgorithm(call.arguments[0], context, weakNodeAlgorithms, digestName);
   if (!algorithm) return;
   const { top, updates } = updateChain(call);
   return { algorithm, top, inputs: [...updates, ...pipedInputs(call)] };
@@ -159,7 +164,8 @@ function webDigest(call: CallExpression, context: SecurityRuleContext): WeakDige
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'digest') return;
   if (!isSubtleCrypto(ts.skipOuterExpressions(callee.expression), context)) return;
-  const algorithm = weakAlgorithm(call.arguments[0], context, weakWebAlgorithms);
+  // WebCrypto accepts only the hyphenated names, in any letter case.
+  const algorithm = weakAlgorithm(call.arguments[0], context, weakWebAlgorithms, (name) => name.toLowerCase());
   if (!algorithm || !call.arguments[1]) return;
   return { algorithm, top: call, inputs: [call.arguments[1]] };
 }
@@ -171,8 +177,16 @@ function credentialTrace(inputs: readonly Expression[], context: SecurityRuleCon
   }
 }
 
+function mentionsWeakDigest(source: SourceFile) {
+  const cached = weakDigestMentions.get(source);
+  if (cached !== undefined) return cached;
+  const mentioned = /md5|sha-?1/i.test(source.text);
+  weakDigestMentions.set(source, mentioned);
+  return mentioned;
+}
+
 function checkWeakHash(call: CallExpression, context: SecurityRuleContext) {
-  if (!fileMentions(context.sourceFile, ['md5', 'sha1', 'SHA-1', 'MD5', 'SHA1'])) return;
+  if (!mentionsWeakDigest(context.sourceFile)) return;
   const digest = nodeDigest(call, context) ?? webDigest(call, context);
   if (!digest) return;
   if (nonSecurityUsePattern.test(storedUnder(digest.top) ?? '')) return;

@@ -1,7 +1,7 @@
 // `mongodb-scope-unverified`: a MongoDB driver call on a collection that `mongodbScopes` protects
 // must pin the configured field to the trusted authorization helper. The collection is named by a
 // literal `db.collection('invoices')`, directly or through a const. Needs resolved mongodb types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';
 import { methodName, receiverOf, scopeMessage, resolvedDeclaration } from './object-filter.js';

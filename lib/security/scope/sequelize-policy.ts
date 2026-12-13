@@ -2,7 +2,7 @@
 // protects must pin the configured attribute to the trusted authorization helper. A model with a
 // `defaultScope`, or a call through `Model.scope(...)`, is trusted to carry the scope. Needs resolved
 // sequelize types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { declaredInPackage, decoratorCall, decoratorsOf, stringValue } from '../../performance/schema/ts-helpers.js';
 import {

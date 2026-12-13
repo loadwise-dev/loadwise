@@ -301,15 +301,23 @@ function credentialScopes(tokens: readonly Token[], { closing, enclosingBrace }:
   return scopes;
 }
 
-// Credential names visible at a token: the bindings of its enclosing blocks, nearest first.
-function visibleCredentials(index: number, scopes: Map<number, Set<string>>, { enclosingBrace }: Structure) {
-  const visible = new Set(scopes.get(-1));
-  let brace = enclosingBrace[index];
-  for (let level = 0; brace !== -1 && level < maxScopeDepth; level++) {
-    for (const name of scopes.get(brace) ?? []) visible.add(name);
-    brace = enclosingBrace[brace];
-  }
-  return visible;
+// Whether a credential name is visible at a token: bound for the whole file or by one of its
+// enclosing blocks. The blocks are walked per lookup instead of copying their bindings for every
+// step, which made many steps under many file-wide bindings quadratic.
+function credentialVisibility(
+  index: number,
+  scopes: Map<number, Set<string>>,
+  { enclosingBrace }: Structure,
+): (name: string) => boolean {
+  return (name) => {
+    if (scopes.get(-1)?.has(name)) return true;
+    let brace = enclosingBrace[index];
+    for (let level = 0; brace !== -1 && level < maxScopeDepth; level++) {
+      if (scopes.get(brace)?.has(name)) return true;
+      brace = enclosingBrace[brace];
+    }
+    return false;
+  };
 }
 
 // The string tokens a shell step runs: positional arguments and `script:`, not `label:` or others.
@@ -439,8 +447,8 @@ function untrustedReference(expression: string, constrained: ReadonlySet<string>
   return undefined;
 }
 
-function boundCredential(expression: string, names: ReadonlySet<string>): string | undefined {
-  for (const [, name] of expression.matchAll(environmentReference)) if (names.has(name)) return name;
+function boundCredential(expression: string, isVisible: (name: string) => boolean): string | undefined {
+  for (const [, name] of expression.matchAll(environmentReference)) if (isVisible(name)) return name;
   return undefined;
 }
 
@@ -465,14 +473,14 @@ function checkJenkinsfile(text: string): FileFinding[] {
   const findings: FileFinding[] = [];
   tokens.forEach((token, index) => {
     if (!isShellStep(tokens, index)) return;
-    const visible = visibleCredentials(index, scopes, structure);
+    const isVisible = credentialVisibility(index, scopes, structure);
     for (const script of scriptStrings(tokens, index, structure.closing)) {
       for (const { expression, offset } of script.interpolations ?? []) {
         const position = positionOf(lineStarts, offset);
         const results = resultExpressions(expression);
         // A derived value such as ${TOKEN.length()} interpolates a number, not the secret.
         const secret = results
-          .map((result) => (derivedFromCredential.test(result) ? undefined : boundCredential(result, visible)))
+          .map((result) => (derivedFromCredential.test(result) ? undefined : boundCredential(result, isVisible)))
           .find(Boolean);
         if (secret) {
           findings.push({

@@ -6,6 +6,18 @@ import { isSecretKey, isPlaceholderValue } from './secret-values.js';
 import type { FileFinding } from '../types/file-finding.js';
 
 const dockerfileName = /^(?:.+\.)?Dockerfile(?:\..+)?$/i;
+const languageSuffix = '(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|php|sh|ps1)';
+// `Dockerfile.md` or `dockerfile.test.ts` is documentation or a test about a Dockerfile, and
+// `Dockerfile.dockerignore` is its ignore file.
+const nonDockerfileExtension = new RegExp(
+  `\\.(?:md|mdx|txt|rst|adoc|html?|css|json|ya?ml|toml|ini|xml|dockerignore|(?:test|spec)\\.${languageSuffix})$`,
+  'i',
+);
+// Multi-service repositories name per-language Dockerfiles `Dockerfile.go` or `Dockerfile.php`, while
+// `dockerfile.py` can also be a script, so for these suffixes the content decides.
+const languageExtension = new RegExp(`\\.${languageSuffix}$`, 'i');
+// Python's `from module import name` reads as a FROM instruction.
+const pythonImport = /^\S+\s+import\b/i;
 const developmentName = /(?:^|[._-])(?:dev|development|test|ci|local|toolchain)(?:[._-]|$)/i;
 // `dev` is not here: a folder such as dev-gateway can still hold an image that is deployed.
 const developmentFolderWords = new Set([
@@ -24,6 +36,9 @@ const nonRootImage = /nonroot|unprivileged|rootless/i;
 const secretFile =
   /^(?:\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:key|p12|pfx)|.*(?:priv|key|secret).*\.pem)$/i;
 const templateEnvFile = /^\.env\.(?:example|sample|template|dist)$/i;
+// The public-key part of a `.pem` name: `pubkey`, `jwt-public-key` or `rsa_public_key`.
+const publicKeyNamePart = /(?:^|[._-])pub(?:lic)?(?:[._-]?key)?(?=[._-])/gi;
+const privateNameWord = /priv|key|secret/i;
 const keyValuePair = /(?<![\w.])[\d.]*([A-Za-z_][\w.]*)=("[^"]*"|'[^']*'|\S*)/g;
 
 function baseNameOf(file: string) {
@@ -43,7 +58,16 @@ function isInDevelopmentFolder(file: string) {
 }
 
 function isDockerfile(file: string) {
-  return dockerfileName.test(baseNameOf(file));
+  const baseName = baseNameOf(file);
+  return dockerfileName.test(baseName) && !nonDockerfileExtension.test(baseName);
+}
+
+// A `.pem` named as a public key holds nothing secret, unless another part of its name still says
+// private, key or secret (`pubsub-sa-key.pem`, `public-key-private.pem`).
+function isPublicPemFile(baseName: string) {
+  if (!baseName.toLowerCase().endsWith('.pem')) return false;
+  const remainder = baseName.replaceAll(publicKeyNamePart, '-');
+  return remainder !== baseName && !privateNameWord.test(remainder);
 }
 
 interface DockerInstruction {
@@ -95,6 +119,22 @@ function logicalInstructions(text: string) {
   let nextDelimiter = 0;
   let escape = '\\';
   let readingDirectives = true;
+  const finishPending = () => {
+    if (!pending) return;
+    const name = /^\w+/.exec(pending.text)?.[0];
+    if (name) {
+      const instruction: DockerInstruction = {
+        line: pending.line,
+        name: name.toUpperCase(),
+        args: pending.text.slice(name.length).trimStart(),
+      };
+      delimiters = heredocDelimiters(instruction);
+      if (delimiters.length && instruction.name === 'RUN') instruction.heredocLines = [];
+      instructions.push(instruction);
+      nextDelimiter = 0;
+    }
+    pending = undefined;
+  };
   text.split(/\r?\n/).forEach((rawLine, index) => {
     const delimiter = delimiters[nextDelimiter];
     if (delimiter) {
@@ -110,26 +150,16 @@ function logicalInstructions(text: string) {
         escape = directive[2];
       }
     }
-    if (trimmed.startsWith('#') || (!trimmed && !pending)) return;
+    // Docker skips empty and comment lines, also inside a continuation.
+    if (trimmed.startsWith('#') || !trimmed) return;
     const continued = trimmed.endsWith(escape) && trimmed.at(-2) !== escape;
     const content = continued ? trimmed.slice(0, -1) : trimmed;
     if (pending) pending.text += ' ' + content;
     else pending = { line: index + 1, text: content };
-    if (continued) return;
-    const name = /^\w+/.exec(pending.text)?.[0];
-    if (name) {
-      const instruction: DockerInstruction = {
-        line: pending.line,
-        name: name.toUpperCase(),
-        args: pending.text.slice(name.length).trimStart(),
-      };
-      delimiters = heredocDelimiters(instruction);
-      if (delimiters.length && instruction.name === 'RUN') instruction.heredocLines = [];
-      instructions.push(instruction);
-      nextDelimiter = 0;
-    }
-    pending = undefined;
+    if (!continued) finishPending();
   });
+  // A continuation on the last line still ends the instruction.
+  finishPending();
   return instructions;
 }
 
@@ -244,7 +274,7 @@ function secretBuildFindings({ name, args, line }: DockerInstruction): FileFindi
   if (name !== 'COPY' && name !== 'ADD') return [];
   return copySources(args)
     .map(baseNameOf)
-    .filter((baseName) => secretFile.test(baseName) && !templateEnvFile.test(baseName))
+    .filter((baseName) => secretFile.test(baseName) && !templateEnvFile.test(baseName) && !isPublicPemFile(baseName))
     .map((baseName) => ({
       ruleId: 'dockerfile-secret-in-build',
       line,
@@ -440,8 +470,16 @@ function hasLockfileBeside(file: string): boolean {
   return existsSync(join(dirname(file), 'package-lock.json'));
 }
 
+// Comments, blank lines and parser directives are already skipped, so this is the first instruction.
+function startsAsDockerfile(instructions: readonly DockerInstruction[]) {
+  const [first] = instructions;
+  if (first?.name === 'ARG') return true;
+  return first?.name === 'FROM' && !pythonImport.test(first.args);
+}
+
 function checkDockerfile(file: string, text: string, lockfileBeside = hasLockfileBeside(file)): FileFinding[] {
   const instructions = logicalInstructions(text);
+  if (languageExtension.test(baseNameOf(file)) && !startsAsDockerfile(instructions)) return [];
   const stages = parseStages(instructions);
   if (!stages.length) return [];
   const findings: (FileFinding | undefined)[] = [rootFinding(stages)];

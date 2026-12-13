@@ -1,5 +1,5 @@
 // Math.random() output that ends up as a token, code or secret.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   isUnshadowedGlobal,
   staticMemberName,

@@ -162,7 +162,6 @@ test('marks writes with uncertain data and composite query shapes for review', (
     'await db.update(bills).set({tenantId:input}).where(equal(bills.tenantId, current()));',
     'await db.update(bills).set({tenantId:{set:current()}}).where(equal(bills.tenantId,current()));',
     'await db.update(bills).set({tenantId,...{name:"changed"}}).where(equal(bills.tenantId,current()));',
-    'await db.insert(bills).values({tenantId});',
     'await db.select().from(others).leftJoin(bills, equal(others.id, bills.id));',
     'await db.select().from(bills).leftJoin(others, equal(others.id,bills.id)).where(equal(bills.tenantId,current()));',
     'await db.select({ calculated: input }).from(bills).where(equal(bills.tenantId,current()));',
@@ -216,4 +215,19 @@ test('validates the configured table and trusted module specifiers', () => {
   } finally {
     removeTempDirectory(directory);
   }
+});
+
+test('an insert passes when every row sets the scope field from the authorization function', () => {
+  const cases = [
+    'await db.insert(bills).values({tenantId});',
+    'await db.insert(bills).values([{tenantId: current(), id: 1}, {tenantId, id: 2}]).returning({key: bills.id});',
+    'await db.insert(bills).values({id: 1});',
+    'await db.insert(bills).values([{tenantId}, {tenantId: input}]);',
+    'await db.insert(bills).values({tenantId}).returning({source: others.id});',
+  ];
+  assert.deepEqual(flagged(cases), [3, 4, 5]);
+  const [missing] = lint([...head, cases[2], '}'].join('\n'), files, policy).filter(
+    (finding: LocatedFinding) => finding.ruleId === 'drizzle-scope-unverified',
+  );
+  assert.match(missing.message, /Each inserted row needs tenantId set by the configured authorization function/);
 });

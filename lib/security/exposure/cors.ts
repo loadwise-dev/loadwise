@@ -1,5 +1,5 @@
 // cors-credentials-any-origin: credentials are allowed for every origin.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
 import {

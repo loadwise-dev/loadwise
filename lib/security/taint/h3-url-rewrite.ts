@@ -1,6 +1,6 @@
 // An h3 request URL can stop describing the request once a local URL is fully replaced.
 // A host setter alone may preserve its previous port.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { stripExpression as strip } from '../bindings.js';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';

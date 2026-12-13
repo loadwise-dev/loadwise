@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { lintBothWays, sourceFileNamed, stubs } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
 import { analyzeFile } from '../../lib/security/analyze.js';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { frameworkRedirectTarget } from '../../lib/security/request-forgery/open-redirect-frameworks.js';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';

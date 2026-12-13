@@ -1,7 +1,8 @@
 // Helpers shared by the injection rules: trace wording and tiering, global and locally created
 // values.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { fieldWritesTo } from '../taint/guards.js';
+import { stripExpression } from '../bindings.js';
 import type {
   CallExpression,
   Expression,
@@ -151,10 +152,16 @@ function isNamespaceImport(expression: Expression, checker: CheckerAdapter): boo
   return Boolean(checker.getSymbolAtLocation(object)?.declarations?.some(ts.isNamespaceImport));
 }
 
+// mysql2's `pool.promise()` wraps the same pool: the expression it was called on, or undefined.
+function promiseWrapped(value: Expression): Expression | undefined {
+  if (!ts.isCallExpression(value) || value.arguments.length) return;
+  const callee = ts.skipOuterExpressions(value.expression);
+  return ts.isPropertyAccessExpression(callee) && callee.name.text === 'promise' ? callee.expression : undefined;
+}
+
 // True when `expression` is a value created by a call or `new` that `isFactory(callOrNew)` accepts,
-// followed through
-// `const` aliases, imports, `require` and `a || b` / `a ?? b`: `const pool =
-// mysql.createPool(...)`, then `pool`.
+// followed through `const` aliases, imports, `require`, `await`, `.promise()` and `a || b` /
+// `a ?? b`: `const pool = mysql.createPool(...)`, then `pool`.
 function createdBy(
   expression: Expression | undefined,
   isFactory: FactoryTest,
@@ -162,7 +169,7 @@ function createdBy(
   depth = 0,
 ): boolean {
   if (!expression || depth > maxAliasDepth) return false;
-  const stripped = ts.skipOuterExpressions(expression);
+  const stripped = stripExpression(expression);
   const value = requiredModule(stripped, checker);
   if (value !== stripped) return createdBy(value, isFactory, checker, depth + 1);
   if (ts.isIdentifier(value)) return createdBy(initializerOf(value, checker), isFactory, checker, depth + 1);
@@ -170,6 +177,8 @@ function createdBy(
   // declaration.
   if (ts.isPropertyAccessExpression(value) && isNamespaceImport(value.expression, checker))
     return createdBy(initializerOf(value.name, checker), isFactory, checker, depth + 1);
+  const wrapped = promiseWrapped(value);
+  if (wrapped) return createdBy(wrapped, isFactory, checker, depth + 1);
   if (ts.isCallExpression(value) || ts.isNewExpression(value)) return isFactory(value);
   if (ts.isBinaryExpression(value) && fallbackOperators().includes(value.operatorToken.kind))
     return (

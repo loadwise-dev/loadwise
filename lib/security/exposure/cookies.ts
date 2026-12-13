@@ -1,6 +1,6 @@
 // cookie-missing-security-flags: a session, token or auth cookie set without httpOnly, secure or
 // sameSite.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { cookieStoreDefaults, frameworkCookieWrite } from './cookie-frameworks.js';
 import {
@@ -18,7 +18,14 @@ import type { CookieDefaults, CookieWrite } from './cookie-frameworks.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const ruleId = 'cookie-missing-security-flags';
-const sensitiveNamePattern = /sess|sid|token|auth|jwt|refresh|access/i;
+// Matched against each word of a name, so `sid` in residence or `access` in accessibility_mode do
+// not count. Joined forms such as PHPSESSID, sessionid and jwttoken are whole words here; no ordinary
+// word ends in "token".
+const sensitiveNameWord =
+  /^(?:[a-z]*sess(?:ions?)?(?:id)?|sid|[a-z]*tokens?|auth(?:entication|orization)?|jwt|refresh|access)\d*$/;
+const acronymBoundary = /([A-Z])([A-Z][a-z])/g;
+const camelCaseBoundary = /([a-z\d])([A-Z])/g;
+const wordSeparator = /[^a-z\d]+/;
 // Anti-forgery cookies are read by scripts on purpose.
 const scriptReadableNamePattern = /csrf|xsrf/i;
 const credentialNamePattern =
@@ -58,9 +65,17 @@ function nameOf(expression: Expression) {
   return '';
 }
 
+function isSensitiveName(name: string) {
+  return name
+    .replaceAll(acronymBoundary, '$1 $2')
+    .replaceAll(camelCaseBoundary, '$1 $2')
+    .toLowerCase()
+    .split(wordSeparator)
+    .some((word) => sensitiveNameWord.test(word));
+}
+
 function isSensitiveCookie(nameArgument: Expression, valueArgument: Expression | undefined) {
-  const name = nameOf(nameArgument);
-  return sensitiveNamePattern.test(name) || Boolean(valueArgument && sensitiveNamePattern.test(nameOf(valueArgument)));
+  return isSensitiveName(nameOf(nameArgument)) || Boolean(valueArgument && isSensitiveName(nameOf(valueArgument)));
 }
 
 function isNonPositiveLiteral(expression: Expression | undefined): boolean {
@@ -418,7 +433,7 @@ function assessHeader(attributes: string, scriptReadable: boolean): CookieAssess
 function checkHeaderCookie(node: Node, value: Expression, context: SecurityRuleContext) {
   const cookie = headerCookie(value);
   if (!cookie || cookie.empty || clearingAttributePattern.test(cookie.attributes)) return;
-  if (!sensitiveNamePattern.test(cookie.name)) return;
+  if (!isSensitiveName(cookie.name)) return;
   report(node, context, assessHeader(cookie.attributes, scriptReadableNamePattern.test(cookie.name)));
 }
 

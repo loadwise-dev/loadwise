@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import {
   isUnshadowedGlobal,
   outermostExpression,

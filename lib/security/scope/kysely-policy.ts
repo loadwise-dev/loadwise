@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { declaredInPackage, stringValue } from '../../performance/schema/ts-helpers.js';

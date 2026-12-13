@@ -1,7 +1,7 @@
 // Guards that pin a request value before it reaches a sink.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { isGuardedUse, isPathRewrittenBetween } from '../../lib/security/taint/guards.js';
 import { withContext, sinkArgument, stubs } from './helpers.js';
 import type { SourceFile } from 'typescript';
@@ -57,7 +57,7 @@ test('switch cases over literals pin the value, default and fallthrough from def
 test('a guard does not hold when the value is reassigned or the guard comes after the use', () => {
   assert.equal(
     tracedLabel("let value = sort; if (value !== 'asc') return; value = req.query.other; sink(value);"),
-    'req.query',
+    'req.query.other',
   );
   assert.equal(tracedLabel("sink(sort); if (sort !== 'asc') return;"), 'req.query');
 });
@@ -105,4 +105,50 @@ test('a guard expires only when the checked property or its parent is written be
   assert.equal(written("row.details.note = 'updated';"), false);
   assert.equal(written("({ label: row.details.note } = { label: 'updated' });"), false);
   assert.equal(written('', "row.details.label = 'after the use';"), false);
+});
+
+test('a guard on a stable binding holds inside arrow callbacks created after it', () => {
+  const guard = 'const column = req.query.column; if (!ALLOWED.includes(column)) return;';
+  assert.equal(tracedLabel(`${guard} [1, 2].forEach((page) => sink(column + page));`), null);
+  assert.equal(tracedLabel(`${guard} [1, 2].forEach(function (page) { sink(column + page); });`), null);
+  const createdBeforeGuard =
+    'const column = req.query.column; const calls: (() => void)[] = []; for (const page of [1, 2]) { calls.push(() => sink(column)); if (!ALLOWED.includes(column)) return; } calls.forEach((call) => call());';
+  assert.equal(tracedLabel(createdBeforeGuard), 'req.query.column');
+  const hoisted = `const column = req.query.column; helper(); if (!ALLOWED.includes(column)) return; function helper() { sink(column); }`;
+  assert.equal(tracedLabel(hoisted), 'req.query.column');
+});
+
+test('a let written only by its initializer keeps its guard; a later plain overwrite replaces its value', () => {
+  assert.equal(tracedLabel('let name = req.query.name; if (!ALLOWED.includes(name)) return; sink(name);'), null);
+  assert.equal(
+    tracedLabel('let name = req.query.name; if (!ALLOWED.includes(name)) return; name = req.query.other; sink(name);'),
+    'req.query.other',
+  );
+  assert.equal(tracedLabel('let id = req.query.id; id = parseInt(String(id), 10); sink(id);'), null);
+  assert.equal(
+    tracedLabel('let id = req.query.id; if (req.query.flag) id = parseInt(String(id), 10); sink(id);'),
+    'req.query.id',
+  );
+  assert.equal(tracedLabel("let id = 'fixed'; id = req.query.id; sink(id);"), 'req.query.id');
+});
+
+test('a plain overwrite does not hide a later write made inside a callback', () => {
+  assert.equal(
+    tracedLabel(
+      "let where = ''; where = 'WHERE active = 1'; Object.keys(req.query).forEach((key) => { where += ' AND ' + key + ' = 1'; }); sink('SELECT * FROM t ' + where);",
+    ),
+    'req.query',
+  );
+  assert.equal(
+    tracedLabel(
+      'let id = req.query.id; id = parseInt(String(id), 10); [1].forEach(() => { id = req.query.other; }); sink(id);',
+    ),
+    'req.query.id',
+  );
+});
+test('a callback guard supersedes writes made before the callback', () => {
+  const setup = 'const row = { name: req.query.name }; row.name = req.query.other;';
+  const local = 'const run = () => { if (!ALLOWED.includes(row.name)) return; sink(row.name); }; run();';
+  assert.equal(tracedLabel(setup + local), null);
+  assert.ok(tracedLabel(setup + 'const run = () => { sink(row.name); }; run();'));
 });

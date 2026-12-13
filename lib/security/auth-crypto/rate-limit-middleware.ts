@@ -1,7 +1,7 @@
 // Rate limits applied in framework middleware: Next `middleware.ts`/`proxy.ts`, SvelteKit
 // `hooks.server.ts`, Nuxt `server/middleware/**` and `nuxt-security`, Adonis `start/kernel.ts`. Such a
 // limit cannot be tied to one route, so it covers every file-routed or Adonis route of the project.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isProjectSource } from '../taint/summaries.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import type { Node, SourceFile } from 'typescript';

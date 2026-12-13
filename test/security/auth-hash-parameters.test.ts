@@ -75,8 +75,23 @@ test('PBKDF2 and scrypt key derivation, strong settings and unknown digests stay
     "  crypto.pbkdf2Sync(password, salt, 600_000, 32, 'sha256');",
     "  crypto.pbkdf2Sync(password, salt, 210000, 64, 'sha512');",
     '  crypto.pbkdf2Sync(password, salt, 1000, 64, digest);',
-    '  crypto.scryptSync(password, salt, 64);',
     '  crypto.scryptSync(password, salt, 64, { N: 2 ** 15 });',
+    '}',
+  ].join('\n');
+  assert.deepEqual(findingLines(source), []);
+});
+
+test("scrypt without a spelled-out cost keeps Node's default and stays quiet", () => {
+  const source = [
+    "import crypto, { scrypt } from 'node:crypto';",
+    'declare const options: { N?: number };',
+    'export function store(password: string, salt: Buffer, done: () => void) {',
+    '  crypto.scryptSync(password, salt, 64);',
+    '  crypto.scryptSync(password, salt, 64, { maxmem: 64 * 1024 * 1024 });',
+    '  scrypt(password, salt, 64, done);',
+    '  scrypt(password, salt, 64, () => {});',
+    '  crypto.scryptSync(password, salt, 64, { N: 65536 });',
+    '  crypto.scryptSync(password, salt, 64, options);',
     '}',
   ].join('\n');
   assert.deepEqual(findingLines(source), []);

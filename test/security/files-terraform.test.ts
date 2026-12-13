@@ -311,6 +311,10 @@ test('literal credentials in providers, resources and modules are reported, refe
   ]);
   const messages = checkTerraform(text).map(({ message }) => message);
   assert.ok(messages.every((message) => !message.includes('Rk7#vQ2!pLz9Wm')));
+  assert.equal(
+    messages[2],
+    'aws_db_instance.main sets password to a literal value (14 characters). Pass it through a sensitive variable, an environment variable or a secret manager, and rotate the committed value.',
+  );
 });
 
 test('comments, strings with braces, interpolation and heredocs do not confuse the reader', () => {

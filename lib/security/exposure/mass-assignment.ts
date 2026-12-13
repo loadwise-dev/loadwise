@@ -1,5 +1,5 @@
 // mass-assignment: the whole request body is written to the database.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { unwrap, objectLiteralOf, findProperty, methodName } from './literals.js';

@@ -162,7 +162,6 @@ test('overlapping unbounded repeats in sequence are polynomial when something af
 test('separated, disjoint, bounded, unfollowed and multi-character repeats are not polynomial', () => {
   const quietPatterns = [
     String.raw`^\d+\.\d+$`,
-    String.raw`^\w+_\w+$`,
     String.raw`^[a-z]+\d+$`,
     String.raw`^\s*\w+\s*$`,
     String.raw`^\w{1,64}\w{1,64}$`,
@@ -270,4 +269,24 @@ test('a huge or negative cut does not count as a length cap', () => {
     String.raw`/\s+.*\s+$/.test(req.body.email.slice(0, 254));`,
   );
   assert.deepEqual(redosLines(source), [5, 6]);
+});
+
+test('a separator that the repeats around it also match does not stop a polynomial split', () => {
+  const polynomialPatterns = [
+    String.raw`^(.*),(.*),(.*)$`,
+    // `_` is a word character, so a run of underscores splits between both repeats.
+    String.raw`^\w+_\w+$`,
+    String.raw`^.+@.+\..+$`,
+    // One turn's `.*` and the next turn's `.*` split the same stretch of `a`s.
+    String.raw`(.*a){10}$`,
+  ];
+  for (const pattern of polynomialPatterns) assert.equal(isCatastrophicPattern(pattern), true, pattern);
+  const quietPatterns = [
+    // The second repeat cannot match the separator, so each split ends at the next dot.
+    String.raw`^(.*)\.([^.]+)$`,
+    String.raw`^\s*,\s*$`,
+    String.raw`^[\w.-]+@[\w-]+\.\w+$`,
+    String.raw`(?:a.){10}$`,
+  ];
+  for (const pattern of quietPatterns) assert.equal(isCatastrophicPattern(pattern), false, pattern);
 });

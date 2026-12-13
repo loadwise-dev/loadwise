@@ -1,11 +1,14 @@
 // ssrf-request-url: an outgoing HTTP request whose host a caller chooses.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,
+  referencesOf,
+  outermostExpression,
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
+import { bodyOf } from '../declarations.js';
 import { importedFrom } from '../bindings.js';
 import {
   strip,
@@ -17,7 +20,8 @@ import {
   scopeOf,
 } from './shared.js';
 import { isParsedHostAllowlisted } from './parsed-host-guard.js';
-import { isUrlConstructor } from '../taint/url-parts.js';
+import { hasFixedRewrittenOrigin } from './rewritten-origin.js';
+import { isReassigned } from '../taint/guards.js';
 import type {
   Block,
   CallExpression,
@@ -77,7 +81,13 @@ const clients: Record<string, ClientStyle> = {
   http: 'options',
   https: 'options',
   '@nestjs/axios': 'url',
+  request: 'url',
+  'request-promise': 'url',
+  'request-promise-native': 'url',
+  'postman-request': 'url',
 };
+// The `request` family also takes the URL as an options object's `uri`.
+const requestModules = new Set(['request', 'request-promise', 'request-promise-native', 'postman-request']);
 const fetchModules = new Set(['node-fetch', 'cross-fetch', 'isomorphic-fetch', 'undici']);
 const nodeAgentModules = new Set(['node-fetch', 'cross-fetch', 'isomorphic-fetch', 'needle']);
 // Agents from these packages refuse private and loopback addresses.
@@ -113,13 +123,111 @@ function clientCall(call: CallExpression, context: SecurityRuleContext): ClientC
   }
   const library = context.libraryCall(call);
   if (!library || library.module === undefined || !Object.hasOwn(clients, library.module)) return;
-  // A namespace call (`https.get`) names the export; a default or instance call names the method.
-  const method = library.method ?? (library.exported === 'default' ? undefined : library.exported);
+  // A namespace call (`https.get`) names the export; a default or instance call names the method. A
+  // whole required module (`const got = require('got'); got(url)`) is the client itself.
+  const calledItself = library.exported === 'default' || library.exported === '*';
+  const method = library.method ?? (calledItself ? undefined : library.exported);
   return { module: library.module, method };
 }
 
+// The options object a call passes inline, or through a const initialized with an object literal
+// that no code changes or hands elsewhere. A named object with a property write, spread, accessor
+// or computed key can take its URL from elsewhere, so the caller keeps it whole.
+function urlOptions(argument: Expression, context: SecurityRuleContext): ObjectLiteralExpression | undefined {
+  const value = strip(argument);
+  if (ts.isObjectLiteralExpression(value)) return value.properties.every(isPlainField) ? value : undefined;
+  if (!ts.isIdentifier(value)) return;
+  const symbol = context.checker.getSymbolAtLocation(value);
+  const declaration = symbol?.valueDeclaration;
+  const initializer = constInitializer(value, context.checker);
+  if (!symbol || !declaration || !initializer || !ts.isObjectLiteralExpression(initializer)) return;
+  if (isReassigned(scopeOf(declaration), symbol, context.checker, true)) return;
+  const named = optionsObject(argument, context);
+  return named?.properties.every(isPlainField) ? named : undefined;
+}
+
+function isPlainField(property: Node) {
+  return (
+    (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+    !ts.isComputedPropertyName(property.name)
+  );
+}
+
+// Whole-object taint does not include property writes through a second name. Follow aliases and
+// direct parameter assignments, retaining the caller's expression as the taint source.
+function optionWrites(argument: Expression, context: SecurityRuleContext): UrlArgument[] {
+  const value = strip(argument);
+  if (!ts.isIdentifier(value)) return [];
+  const declaration = context.checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !ts.isIdentifier(declaration.name) ||
+    !declaration.initializer ||
+    !ts.isObjectLiteralExpression(strip(declaration.initializer))
+  )
+    return [];
+  const writes: UrlArgument[] = [];
+  const scope = scopeOf(declaration);
+  const aliases = new Set([declaration.name]);
+  for (const alias of aliases) {
+    for (const reference of referencesOf(alias, scope, context.checker)) {
+      if (reference.pos >= value.pos) continue;
+      const use = outermostExpression(reference);
+      const parent = use.parent;
+      if (ts.isVariableDeclaration(parent) && parent.initializer === use && ts.isIdentifier(parent.name))
+        aliases.add(parent.name);
+      const write = assignedOption(use);
+      if (write) writes.push(write);
+      if (ts.isCallExpression(parent) && parent.expression !== use && !clientCall(parent, context)) {
+        writes.push(...helperWrites(parent, use, context));
+      }
+    }
+  }
+  return writes;
+}
+
+const addressFields = new Set(['url', 'uri', 'baseURL', 'prefixUrl', 'origin', 'host', 'hostname']);
+
+function assignedOption(receiver: Expression): UrlArgument | undefined {
+  const access = receiver.parent;
+  if (
+    (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) ||
+    access.expression !== receiver
+  )
+    return;
+  const name = staticMemberName(access);
+  const assignment = access.parent;
+  if (
+    !name ||
+    !addressFields.has(name) ||
+    !ts.isBinaryExpression(assignment) ||
+    assignment.left !== access ||
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken
+  )
+    return;
+  return { expression: assignment.right, hostOnly: name === 'hostname' || name === 'host' };
+}
+
+function helperWrites(call: CallExpression, options: Expression, context: SecurityRuleContext): UrlArgument[] {
+  const declaration = context.checker.getResolvedSignature(call)?.declaration;
+  if (!declaration || !ts.isFunctionLike(declaration)) return [];
+  const parameter = declaration.parameters[call.arguments.indexOf(options)]?.name;
+  const body = bodyOf(declaration);
+  if (!body || !parameter || !ts.isIdentifier(parameter)) return [];
+  return referencesOf(parameter, body, context.checker).flatMap((reference) => {
+    const write = assignedOption(outermostExpression(reference));
+    if (!write) return [];
+    const source = strip(write.expression);
+    if (!ts.isIdentifier(source)) return [write];
+    const sourceDeclaration = context.checker.getSymbolAtLocation(source)?.valueDeclaration;
+    const index = declaration.parameters.findIndex((entry) => entry === sourceDeclaration);
+    return [{ ...write, expression: call.arguments[index] ?? source }];
+  });
+}
+
 // The URL-bearing expressions of a client call: [{ expression, hostOnly }].
-function urlArguments(call: CallExpression, client: ClientCall): UrlArgument[] {
+function urlArguments(call: CallExpression, client: ClientCall, context: SecurityRuleContext): UrlArgument[] {
   const { module, method } = client;
   const style = module === 'fetch' ? 'url' : clients[module];
   if (fetchModules.has(module) && method && !['fetch', 'request', 'stream'].includes(method)) return [];
@@ -128,14 +236,16 @@ function urlArguments(call: CallExpression, client: ClientCall): UrlArgument[] {
   const methodFirst = style === 'method-url' && (!method || method === 'request');
   const first = call.arguments[methodFirst ? 1 : 0];
   if (!first) return [];
-  if (!ts.isObjectLiteralExpression(strip(first))) return [{ expression: first, hostOnly: false }];
+  const options = urlOptions(first, context);
+  if (!options) return [{ expression: first, hostOnly: false }, ...optionWrites(first, context)];
+  const urlNames = requestModules.has(module) ? ['url', 'uri'] : ['url', 'baseURL', 'prefixUrl', 'origin'];
   const found: UrlArgument[] = [];
-  for (const name of ['url', 'baseURL', 'prefixUrl', 'origin']) {
-    const value = propertyValue(first, name);
+  for (const name of urlNames) {
+    const value = effectiveOption(options, name, context);
     if (value) found.push({ expression: value, hostOnly: false, overridable: name === 'baseURL' });
   }
   for (const name of ['hostname', 'host']) {
-    const value = propertyValue(first, name);
+    const value = effectiveOption(options, name, context);
     if (value) found.push({ expression: value, hostOnly: true });
   }
   return found;
@@ -464,6 +574,14 @@ function coveredTransports(call: CallExpression, client: ClientCall, context: Se
         addOptionTransports(covered, effectiveOption(agentOptions, 'http', context), 'http', context);
         addOptionTransports(covered, effectiveOption(agentOptions, 'https', context), 'https', context);
       }
+    } else if (requestModules.has(client.module)) {
+      // Redirects and environment proxies can switch to a different transport.
+      if (
+        effectiveOption(options, 'followRedirect', context)?.kind !== ts.SyntaxKind.FalseKeyword ||
+        effectiveOption(options, 'proxy', context)?.kind !== ts.SyntaxKind.NullKeyword
+      )
+        continue;
+      addOptionTransports(covered, effectiveOption(options, 'agent', context), undefined, context);
     } else if (nodeAgentModules.has(client.module)) {
       addOptionTransports(covered, effectiveOption(options, 'agent', context), undefined, context);
     }
@@ -483,117 +601,10 @@ function hasFilteringAgent(
   return [...required].every((transport) => covered.has(transport));
 }
 
-const originFields = new Set(['protocol', 'host', 'hostname', 'port']);
-
-function unwrappedUrlIdentifier(expression: Expression, context: SecurityRuleContext): Identifier | undefined {
-  let current = strip(expression);
-  if (
-    ts.isCallExpression(current) &&
-    ts.isPropertyAccessExpression(current.expression) &&
-    current.expression.name.text === 'toString' &&
-    current.arguments.length === 0
-  ) {
-    current = strip(current.expression.expression);
-  } else if (ts.isPropertyAccessExpression(current) && current.name.text === 'href') {
-    current = strip(current.expression);
-  } else if (ts.isCallExpression(current) && current.arguments.length === 1) {
-    const callee = strip(current.expression);
-    if (ts.isIdentifier(callee) && callee.text === 'String' && isGlobalIdentifier(callee, context.checker)) {
-      current = strip(current.arguments[0]);
-    }
-  }
-  return ts.isIdentifier(current) ? current : undefined;
-}
-
-// `url.host` or `url['host']` (any member access) on the tracked `URL` binding itself.
-function isMemberOf(
-  node: Node,
-  symbol: ReturnType<SecurityRuleContext['checker']['getSymbolAtLocation']>,
-  context: SecurityRuleContext,
-): node is PropertyAccessExpression | ElementAccessExpression {
-  if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return false;
-  const receiver = strip(node.expression);
-  return ts.isIdentifier(receiver) && context.checker.getSymbolAtLocation(receiver) === symbol;
-}
-
-function hasTaintedOriginWrite(
-  scope: Node,
-  symbol: ReturnType<SecurityRuleContext['checker']['getSymbolAtLocation']>,
-  context: SecurityRuleContext,
-): boolean {
-  let tainted = false;
-  (function visit(node: Node): void {
-    if (tainted) return;
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-    ) {
-      const left = strip(node.left);
-      if (isMemberOf(left, symbol, context)) {
-        const field = staticMemberName(left);
-        // `url[key] = …` may name any origin field, so an unknown key keeps the finding.
-        if (field === undefined && ts.isElementAccessExpression(left)) {
-          tainted = true;
-          return;
-        }
-        if (
-          field !== undefined &&
-          (originFields.has(field) || field === 'href') &&
-          (node.operatorToken.kind !== ts.SyntaxKind.EqualsToken || context.taint.trace(node.right, 'url'))
-        ) {
-          tainted = true;
-          return;
-        }
-      }
-    }
-    ts.forEachChild(node, visit);
-  })(scope);
-  return tainted;
-}
-
-function hasFixedRewrittenOrigin(call: CallExpression, expression: Expression, context: SecurityRuleContext): boolean {
-  const target = unwrappedUrlIdentifier(expression, context);
-  if (!target) return false;
-  const symbol = context.checker.getSymbolAtLocation(target);
-  const declaration = symbol?.valueDeclaration;
-  if (
-    !symbol ||
-    !declaration ||
-    !ts.isVariableDeclaration(declaration) ||
-    !(declaration.parent.flags & ts.NodeFlags.Const)
-  )
-    return false;
-  const initializer = declaration.initializer && strip(declaration.initializer);
-  if (
-    !initializer ||
-    !ts.isNewExpression(initializer) ||
-    !isUrlConstructor(strip(initializer.expression), context.checker)
-  )
-    return false;
-  const block = declaration.parent.parent.parent;
-  if (!ts.isBlock(block) || call.pos < declaration.end || call.end > block.end) return false;
-  if (hasTaintedOriginWrite(scopeOf(declaration), symbol, context)) return false;
-  const written = new Set<string>();
-  for (const statement of block.statements) {
-    if (statement.pos <= declaration.end) continue;
-    if (statement.pos >= call.pos) break;
-    if (!ts.isExpressionStatement(statement)) continue;
-    const expr = strip(statement.expression);
-    if (!ts.isBinaryExpression(expr) || expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
-    const left = strip(expr.left);
-    const field = isMemberOf(left, symbol, context) ? staticMemberName(left) : undefined;
-    if (field !== undefined && originFields.has(field) && !context.taint.trace(expr.right, 'url')) {
-      written.add(field);
-    }
-  }
-  return written.has('protocol') && (written.has('host') || (written.has('hostname') && written.has('port')));
-}
-
 function checkRequestUrl(call: CallExpression, context: SecurityRuleContext) {
   const client = clientCall(call, context);
   if (!client) return;
-  const candidates = urlArguments(call, client);
+  const candidates = urlArguments(call, client, context);
   if (!candidates.length || hasFilteringAgent(call, candidates, client, context)) return;
   for (const { expression, hostOnly } of candidates) {
     const control = hostOnly ? hostControl(expression, context) : context.taint.urlControl(expression);

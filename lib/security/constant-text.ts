@@ -1,6 +1,6 @@
 // Static names written through a constant, such as `req.cookies[SESSION_COOKIE]` or
 // `req.get(SIGNATURE_HEADER)`, including a constant imported from another module.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { Expression, Node } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';

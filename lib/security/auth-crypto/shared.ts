@@ -1,7 +1,7 @@
 // Helpers the auth and crypto rules share: library function names, constant resolution and name
 // matching.
-import { ts } from '../../performance/engine/compiler.js';
-import { isUnshadowedGlobal, referencesOf } from '../../shared/analysis/ast-semantics.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { isUnshadowedGlobal, referencesOf, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import type {
   CallExpression,
@@ -51,6 +51,22 @@ function libraryFunction(call: CallExpression, context: SecurityRuleContext, mod
   if (!info?.module || !modules.includes(info.module)) return;
   const name = info.method ?? info.exported;
   return name === 'default' ? undefined : name;
+}
+
+export function isWebCryptoObject(owner: Expression, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(owner)) {
+    if (isUnshadowedGlobal(owner, 'crypto', checker)) return true;
+    const binding = moduleBinding(owner, checker);
+    return binding?.module === 'crypto' && ['default', '*', 'webcrypto'].includes(binding.exported ?? '');
+  }
+  if (!(ts.isPropertyAccessExpression(owner) || ts.isElementAccessExpression(owner))) return false;
+  const member = staticMemberName(owner);
+  const base = ts.skipOuterExpressions(owner.expression);
+  if (member === 'crypto')
+    return ['globalThis', 'window', 'self'].some((name) => isUnshadowedGlobal(base, name, checker));
+  if (member !== 'webcrypto' || !ts.isIdentifier(base)) return false;
+  const binding = moduleBinding(base, checker);
+  return binding?.module === 'crypto' && (binding.exported === 'default' || binding.exported === '*');
 }
 
 function moduleBinding(node: Expression, checker: CheckerAdapter) {
@@ -160,7 +176,13 @@ function isFunctionExpressionLike(node: Node) {
   return ts.isArrowFunction(expression) || ts.isFunctionExpression(expression);
 }
 
+// Node's `createHash` accepts `sha-1` and `SHA-256` as aliases of `sha1` and `sha256`.
+function digestName(algorithm: string) {
+  return algorithm.toLowerCase().replace(/^sha-(?=\d+$)/, 'sha');
+}
+
 export {
+  digestName,
   fileMentions,
   libraryInfo,
   libraryFunction,

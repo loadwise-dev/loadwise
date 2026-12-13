@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { stripExpression } from './bindings.js';
 import type { Expression } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';

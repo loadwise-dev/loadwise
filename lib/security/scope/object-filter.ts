@@ -1,7 +1,7 @@
 // Scope evidence shared by the object-filter policies (TypeORM, Sequelize, MikroORM, Mongoose,
 // MongoDB and Knex): a filter object proves the scope when one of its top-level keys pins the
 // configured field to the trusted helper, because every one of those libraries ANDs top-level keys.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Node } from 'typescript';

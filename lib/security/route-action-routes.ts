@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { staticPropertyName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { isPublicRoute, SVELTEKIT_PAGE_SERVER } from './route-action-predicates.js';
 import { actionFunction, forwardedExport, resolveRouteValue, routeExports } from './route-action-values.js';

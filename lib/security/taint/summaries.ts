@@ -1,8 +1,9 @@
-// One call hop in each direction (design section 2.5), over project-local code only: return
-// summaries of local helpers, and the call sites that pass arguments into a function's parameters.
+// Calls followed in both directions, up to the caller hop limit (design section 2.5), over
+// project-local code only: return summaries of local helpers, and the call sites that pass arguments
+// into a function's parameters.
 import { calleeName } from '../../performance/analysis/call-syntax.js';
-import { ts } from '../../performance/engine/compiler.js';
-import { stripExpression } from '../bindings.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { isRequireCall, stripExpression } from '../bindings.js';
 import { functionSummaries } from '../../shared/analysis/function-summaries.js';
 import type {
   ArrowFunction,
@@ -11,6 +12,7 @@ import type {
   FunctionDeclaration,
   FunctionExpression,
   Node,
+  PropertyAccessExpression,
   SignatureDeclaration,
   SourceFile,
 } from 'typescript';
@@ -22,10 +24,37 @@ import type {
   TaintSummaries,
 } from '../../shared/types.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { callerHopLimit } from './trace-nodes.js';
+import { recordTaintLimit } from './limits.js';
 
 interface ValidatedArgument extends ArgumentValidation {
   argument: Expression;
 }
+
+interface PendingSummary {
+  fn: SignatureDeclaration;
+  sinkKind: SinkKind;
+  dependsOn: number;
+  truncated: boolean;
+  readsOwnPlaceholder: boolean;
+  placeholder: number[];
+}
+
+// A summary that never reached the depth limit. `deepestUncut` is the deepest nesting it was computed
+// at without a cut; at that depth and every shallower one the result is the same.
+interface FinalSummary {
+  indexes: number[];
+  deepestUncut: number;
+}
+
+// The summaries object plus a counter that moves whenever a summary was computed from an unfinished
+// one, so callers can tell a result that is not yet final, and the current summary nesting depth, on
+// which a result computed inside a summary depends.
+type TaintSummaryEngine = TaintSummaries & {
+  incompleteEvents(): number;
+  summaryDepth(): number;
+  hasNamedCalls(fn: SignatureDeclaration): boolean;
+};
 
 // Longer helpers are rarely pure transformations; summarising them costs time and invites invented
 // flows.
@@ -33,6 +62,9 @@ const maxSummaryStatements = 40;
 // Re-exports and aliases followed from `new Dao(db)` back to the constructor function's
 // declaration.
 const maxConstructorLinks = 6;
+// Same-named calls resolved with the type checker for one function name. Only names shared by
+// thousands of calls (`get`, `handle`, `save` in a large monorepo) reach it.
+const maxCallSiteCandidates = 2000;
 
 function isProjectSource(sourceFile: SourceFile) {
   return !sourceFile.isDeclarationFile && !/[/\\]node_modules[/\\]/.test(sourceFile.fileName);
@@ -130,11 +162,13 @@ function returnedExpressions(fn: SignatureDeclaration): Expression[] | undefined
   return returned;
 }
 
-function createSummaries(program: ProgramAdapter): TaintSummaries {
+function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
   const checker = program.getTypeChecker();
-  const summaries = new WeakMap<SignatureDeclaration, Map<SinkKind, number[]>>();
+  const summaries = new WeakMap<SignatureDeclaration, Map<SinkKind, FinalSummary>>();
+  const truncatedSummaries = new WeakMap<SignatureDeclaration, Map<string, number[]>>();
   const callSitesByDeclaration = new WeakMap<SignatureDeclaration, CallExpression[]>();
   const resolvedByName = new Map<string, Map<Node, CallExpression[]>>();
+  const cappedNames = new Set<string>();
   let callsByName: Map<string, CallExpression[]> | undefined;
   // `import { consume as run }`: a call spelled `run` can still resolve to `consume`.
   const aliasSpellings = new Map<string, string[]>();
@@ -147,18 +181,152 @@ function createSummaries(program: ProgramAdapter): TaintSummaries {
     sinkKind: SinkKind,
     flows: (expression: Expression, parameterIndex: number) => boolean,
   ): number[] {
+    const pendingPosition = pending.findIndex((frame) => frame.fn === fn && frame.sinkKind === sinkKind);
+    if (pendingPosition >= 0) {
+      // Recursion re-enters here; the provisional summary ends it, and every summary computed since
+      // then depends on that placeholder.
+      noteIncomplete(pendingPosition);
+      pending[pendingPosition].readsOwnPlaceholder = true;
+      return pending[pendingPosition].placeholder;
+    }
     let byKind = summaries.get(fn);
     if (!byKind) summaries.set(fn, (byKind = new Map()));
     const known = byKind.get(sinkKind);
-    if (known) return known;
-    // Recursion re-enters here; an empty summary ends it.
-    byKind.set(sinkKind, []);
-    const returned = returnedExpressions(fn) ?? [];
-    const indexes = fn.parameters
-      .map((_parameter, index) => index)
-      .filter((index) => returned.some((expression) => flows(expression, index)));
-    byKind.set(sinkKind, indexes);
+    const depth = pending.length;
+    // Deeper than it was verified, a summary could reach the depth limit; reusing it there would make
+    // the result depend on which sink was traced first.
+    if (known && depth <= known.deepestUncut) return known.indexes;
+    const cutAtDepth = truncatedSummaryAt(fn, sinkKind, depth);
+    if (cutAtDepth) {
+      noteTruncated();
+      return cutAtDepth;
+    }
+    if (depth >= callerHopLimit()) {
+      recordTaintLimit(program, 'callDepth', fn);
+      noteTruncated();
+      return [];
+    }
+    const frame: PendingSummary = {
+      fn,
+      sinkKind,
+      dependsOn: Infinity,
+      truncated: false,
+      readsOwnPlaceholder: false,
+      placeholder: [],
+    };
+    pending.push(frame);
+    try {
+      const indexes = settledSummary(frame, flows);
+      // A summary that leaned on an outer pending one is only valid inside that computation.
+      if (frame.dependsOn < depth) return indexes;
+      // A summary cut short by the depth limit holds only for the depth it was computed at.
+      if (frame.truncated) storeTruncatedSummary(fn, sinkKind, depth, indexes);
+      else byKind.set(sinkKind, { indexes, deepestUncut: depth });
+      return indexes;
+    } finally {
+      pending.pop();
+      const outer = pending.at(-1);
+      if (outer) outer.dependsOn = Math.min(outer.dependsOn, frame.dependsOn);
+    }
+  }
+
+  function truncatedSummaryAt(fn: SignatureDeclaration, sinkKind: SinkKind, depth: number): number[] | undefined {
+    return truncatedSummaries.get(fn)?.get(`${sinkKind}:${depth}`);
+  }
+
+  function storeTruncatedSummary(fn: SignatureDeclaration, sinkKind: SinkKind, depth: number, indexes: number[]): void {
+    let byDepth = truncatedSummaries.get(fn);
+    if (!byDepth) truncatedSummaries.set(fn, (byDepth = new Map()));
+    byDepth.set(`${sinkKind}:${depth}`, indexes);
+  }
+
+  // A recursive helper reads its own empty placeholder first, so its first result can miss flows that
+  // only the full summary shows (`f(a, b) { return c ? a : f(b, a); }`); it is recomputed from its own
+  // result until that stops changing, which takes at most one round per parameter.
+  function settledSummary(
+    frame: PendingSummary,
+    flows: (expression: Expression, parameterIndex: number) => boolean,
+  ): number[] {
+    const { fn } = frame;
+    const returned = summarizedReturns(fn) ?? [];
+    const parameterIndexes = fn.parameters.map((_parameter, index) => index);
+    let indexes: number[] = [];
+    for (let round = 0; round <= parameterIndexes.length; round++) {
+      frame.readsOwnPlaceholder = false;
+      const computed = parameterIndexes.filter((index) => returned.some((expression) => flows(expression, index)));
+      const unchanged = computed.length === indexes.length;
+      indexes = computed;
+      if (!frame.readsOwnPlaceholder || unchanged) break;
+      frame.placeholder = indexes;
+    }
     return indexes;
+  }
+
+  function summarizedReturns(fn: SignatureDeclaration): Expression[] | undefined {
+    const returned = returnedExpressions(fn);
+    if (!returned && 'body' in fn && fn.body) recordTaintLimit(program, 'helperSize', fn);
+    return returned;
+  }
+
+  // The summaries in progress, outermost first. `dependsOn` is the lowest position of an in-progress
+  // summary whose placeholder this one read.
+  const pending: PendingSummary[] = [];
+  let incompleteEvents = 0;
+
+  // A depth limit cut every summary in progress short; each is still final for its own depth.
+  function noteTruncated(): void {
+    incompleteEvents++;
+    for (const frame of pending) frame.truncated = true;
+  }
+
+  function noteIncomplete(position: number): void {
+    incompleteEvents++;
+    for (let index = position + 1; index < pending.length; index++) {
+      pending[index].dependsOn = Math.min(pending[index].dependsOn, position);
+    }
+  }
+
+  function nameIndex(): Map<string, CallExpression[]> {
+    if (callsByName) return callsByName;
+    const indexed = (callsByName = new Map<string, CallExpression[]>());
+    for (const sourceFile of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
+      if (!isProjectSource(sourceFile)) continue;
+      (function visit(node: Node): void {
+        const alias = aliasOf(node);
+        if (alias) {
+          const spellings = aliasSpellings.get(alias.name);
+          if (spellings) spellings.push(alias.spelling);
+          else aliasSpellings.set(alias.name, [alias.spelling]);
+        }
+        if (ts.isCallExpression(node)) {
+          const calledName = calleeName(node);
+          if (calledName) {
+            const calls = indexed.get(calledName);
+            if (calls) calls.push(node);
+            else indexed.set(calledName, [node]);
+          }
+        }
+        ts.forEachChild(node, visit);
+      })(sourceFile);
+    }
+    return indexed;
+  }
+
+  // Every project call spelled with the name, before the type checker narrows them to one function.
+  function callsNamed(name: string): CallExpression[] {
+    const indexed = nameIndex();
+    // Several files can import the same alias; each spelling is collected once.
+    const spellings = new Set([name, ...(aliasSpellings.get(name) ?? [])]);
+    return [...spellings].flatMap((spelling) => indexed.get(spelling) ?? []);
+  }
+
+  // Whether any call could reach `fn`, decided from syntax alone so that a lookup stopped at the hop
+  // limit costs no signature resolution.
+  function hasNamedCalls(fn: SignatureDeclaration): boolean {
+    const name = functionName(fn);
+    if (name === undefined) return false;
+    const indexed = nameIndex();
+    return indexed.has(name) || !!aliasSpellings.get(name)?.some((spelling) => indexed.has(spelling));
   }
 
   // Every project call whose resolved declaration is `fn`, found through a syntax index by callee
@@ -166,38 +334,14 @@ function createSummaries(program: ProgramAdapter): TaintSummaries {
   function callSites(fn: SignatureDeclaration): CallExpression[] {
     const cached = callSitesByDeclaration.get(fn);
     if (cached) return cached;
-    const name = fn.name && ts.isIdentifier(fn.name) ? fn.name.text : variableName(fn);
+    const name = functionName(fn);
     if (!name) return [];
-    if (!callsByName) {
-      callsByName = new Map<string, CallExpression[]>();
-      const indexed = callsByName;
-      for (const sourceFile of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []) {
-        if (!isProjectSource(sourceFile)) continue;
-        (function visit(node: Node): void {
-          if (ts.isImportSpecifier(node) && node.propertyName) {
-            const spellings = aliasSpellings.get(node.propertyName.text);
-            if (spellings) spellings.push(node.name.text);
-            else aliasSpellings.set(node.propertyName.text, [node.name.text]);
-          }
-          if (ts.isCallExpression(node)) {
-            const calledName = calleeName(node);
-            if (calledName) {
-              const calls = indexed.get(calledName);
-              if (calls) calls.push(node);
-              else indexed.set(calledName, [node]);
-            }
-          }
-          ts.forEachChild(node, visit);
-        })(sourceFile);
-      }
-    }
     let byDeclaration = resolvedByName.get(name);
     if (!byDeclaration) {
       byDeclaration = new Map<Node, CallExpression[]>();
-      // Several files can import the same alias; each spelling is collected once.
-      const spellings = new Set([name, ...(aliasSpellings.get(name) ?? [])]);
-      const candidates = [...spellings].flatMap((spelling) => callsByName?.get(spelling) ?? []);
-      for (const call of candidates) {
+      const candidates = callsNamed(name);
+      if (candidates.length > maxCallSiteCandidates) cappedNames.add(name);
+      for (const call of candidates.slice(0, maxCallSiteCandidates)) {
         const target = checker.getResolvedSignature(call)?.declaration ?? constructorMethod(call, checker);
         if (!target) continue;
         const list = byDeclaration.get(target);
@@ -206,12 +350,21 @@ function createSummaries(program: ProgramAdapter): TaintSummaries {
       }
       resolvedByName.set(name, byDeclaration);
     }
+    // Every function sharing a capped name may have lost call sites, not only the first one asked.
+    if (cappedNames.has(name)) recordTaintLimit(program, 'callSiteCap', fn);
     const calls = byDeclaration.get(fn) ?? [];
     callSitesByDeclaration.set(fn, calls);
     return calls;
   }
 
-  return { returnSummary, callSites, localCallee: (call: CallExpression) => localCallee(call, checker) };
+  return {
+    returnSummary,
+    callSites,
+    hasNamedCalls,
+    localCallee: (call: CallExpression) => localCallee(call, checker),
+    incompleteEvents: () => incompleteEvents,
+    summaryDepth: () => pending.length,
+  };
 }
 
 // What the project function a call resolves to validates in its arguments: [{ argument, kind, mode
@@ -223,19 +376,55 @@ function argumentValidations(call: CallExpression, program: ProgramAdapter): Val
     .filter((validation: ValidatedArgument) => validation.argument);
 }
 
+// The name under which `aliasOf` records the callers' spellings of a module's default export.
+const defaultExportName = 'default';
+
+function isRelativeSpecifier(specifier: Node | undefined): boolean {
+  return !!specifier && ts.isStringLiteralLike(specifier) && specifier.text.startsWith('.');
+}
+
+// Another spelling callers use for a function name: `import { find as lookup }`, `const lookup =
+// find`, and a project module's default export read as `import loadDoc from './docs'` or `const
+// loadDoc = require('./docs')`. Package imports are left out, so their calls cost no resolution.
+function aliasOf(node: Node): { name: string; spelling: string } | undefined {
+  if (ts.isImportSpecifier(node) && node.propertyName)
+    return { name: node.propertyName.text, spelling: node.name.text };
+  if (ts.isImportClause(node) && node.name && isRelativeSpecifier(node.parent.moduleSpecifier))
+    return { name: defaultExportName, spelling: node.name.text };
+  if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name)) return;
+  const initializer = stripExpression(node.initializer);
+  if (initializer && ts.isIdentifier(initializer)) return { name: initializer.text, spelling: node.name.text };
+  if (isRequireCall(initializer) && isRelativeSpecifier(initializer.arguments[0]))
+    return { name: defaultExportName, spelling: node.name.text };
+}
+
+function functionName(fn: SignatureDeclaration): string | undefined {
+  return fn.name && ts.isIdentifier(fn.name) ? fn.name.text : variableName(fn);
+}
+
 // `const helper = (value) => ...` is called by the variable's name; `this.find = (value) => ...` in
-// an old-style constructor and `{ find: (value) => ... }` by the property's name.
+// an old-style constructor and `{ find: (value) => ... }` by the property's name. An anonymous
+// `export default function`, `export default (value) => ...` or `module.exports = function` is
+// called by whatever name its importer chose.
 function variableName(fn: SignatureDeclaration): string | undefined {
   const declaration = fn.parent;
   if (ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration))
     return ts.isIdentifier(declaration.name) ? declaration.name.text : undefined;
+  if (ts.isExportAssignment(declaration) || hasBitFlag(ts.getCombinedModifierFlags(fn), ts.ModifierFlags.Default))
+    return defaultExportName;
   if (
     ts.isBinaryExpression(declaration) &&
     declaration.right === fn &&
     declaration.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
     ts.isPropertyAccessExpression(declaration.left)
   )
-    return declaration.left.name.text;
+    return isModuleExports(declaration.left) ? defaultExportName : declaration.left.name.text;
+}
+
+function isModuleExports(target: PropertyAccessExpression): boolean {
+  const receiver = stripExpression(target.expression);
+  return target.name.text === 'exports' && ts.isIdentifier(receiver) && receiver.text === 'module';
 }
 
 export { createSummaries, isProjectSource, returnedExpressions, argumentValidations };
+export type { TaintSummaryEngine };

@@ -1,6 +1,6 @@
 // open-redirect targets of SvelteKit, h3/Nitro, Next's `permanentRedirect` and AdonisJS's redirect
 // builder.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedMember, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeImport, importedFrom } from '../bindings.js';
 import { strip } from './shared.js';

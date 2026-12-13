@@ -1,6 +1,6 @@
 // reflected-xss-response: request data interpolated into an HTML string that is sent back
 // unescaped.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { unwrap, chainRootName, methodName } from './literals.js';
 import { reportTraced } from './report.js';

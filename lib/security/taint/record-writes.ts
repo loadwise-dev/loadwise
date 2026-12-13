@@ -2,7 +2,7 @@
 // can see, and how a write changes the field taint of the record.
 import { stripExpression as strip } from '../bindings.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declarationOf, eitherField, partOf } from './trace-nodes.js';
 import { alwaysOverwrites } from './guards.js';
 import type { FieldWrite } from './guards.js';

@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
 import { isProjectSource } from './summaries.js';

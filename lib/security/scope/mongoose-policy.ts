@@ -1,5 +1,5 @@
 // `mongoose-scope-unverified`: verify the configured row scope for Mongoose model operations.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
 import { outermostExpression } from '../../shared/analysis/ast-semantics.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';

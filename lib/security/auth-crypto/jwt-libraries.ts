@@ -1,6 +1,6 @@
 // Call shapes of the JWT libraries beyond jsonwebtoken: jose builders, fast-jwt factories and
 // passport-jwt strategies. Each shape needs import evidence; an unknown receiver matches nothing.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { fileMentions, libraryFunction } from './shared.js';
 import type { CallExpression, Expression, NewExpression } from 'typescript';

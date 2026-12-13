@@ -1,5 +1,5 @@
 // Small readers of declaration nodes shared by the security rules.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import type { Node, TypeNode } from 'typescript';
 
 // The identifier or string a declaration is named by, when it has a name.

@@ -1,16 +1,11 @@
 // Phase 5 security rules: Next.js Server Actions, SSRF redirect bypass, VM sandbox escape,
 // weak JWT secret literals, unbounded GraphQL batching, and cookie auth without CSRF.
-import { ts } from '../performance/engine/compiler.js';
-import { typeFromPackage } from '../performance/analysis/package-types.js';
-import { reviewedReason, reviewMarkers } from '../performance/analysis/review-context.js';
-import { libraryCall } from './bindings.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { checkExpressCookieAuthCsrf } from './cookie-csrf.js';
 import { checkFrameworkCookieAuthCsrf } from './cookie-csrf-frameworks.js';
 import { checkSsrfRedirectCall } from './redirect-settings.js';
-import { createFileContext } from './file-context.js';
-import { createTaint } from './taint/index.js';
-import { hotPathOf } from '../shared/analysis/hot-path-graph.js';
 import {
+  isUnshadowedGlobal,
   resolveImportedBinding,
   resolveRequiredModule,
   staticMemberName,
@@ -23,7 +18,8 @@ import { checkRouteActions } from './route-action-routes.js';
 import { hasVmMemberReplacement } from './vm-module-members.js';
 import { checkUnsafeEvalLibraryCall } from './unsafe-eval-libraries.js';
 import { passportJwtOptions } from './auth-crypto/jwt-libraries.js';
-import { fileMentions } from './auth-crypto/shared.js';
+import { mayChangeBeforeUse } from './auth-crypto/value-changes.js';
+import { fileMentions, resolveConstant } from './auth-crypto/shared.js';
 import type {
   ArrowFunction,
   CallExpression,
@@ -37,28 +33,20 @@ import type {
   SourceFile,
   Statement,
 } from 'typescript';
-import type {
-  Finding,
-  LibraryCall,
-  ProgramAdapter,
-  ReportDetails,
-  RulePolicy,
-  SecurityRuleContext,
-  TaintApi,
-} from '../shared/types.js';
+import type { SecurityRuleContext } from '../shared/types.js';
 import type { SecurityCheck } from './types/security-check.js';
 
 type FunctionNode = FunctionDeclaration | FunctionExpression | ArrowFunction;
 
-interface LocatedFinding extends Finding {
-  file: string;
-  line: number;
-  column: number;
-}
-
 const AUTH_CALL_PATTERN =
   /^(?:getSession|getServerSession|auth|currentUser|requireAuth|verifySession|getAuth|requireSession|requireUser|authenticate|authorize|validateSession|verifyAuth|ensureAuth|checkAuth|withAuth)$/i;
 const AUTH_HOC_PATTERN = /^(?:withAuth|authAction|authenticatedAction|protectedAction)$/i;
+const PUBLIC_AUTH_ACTION_PATTERN =
+  /^(?:log[-_]?in|sign[-_]?(?:in|up)|register|forgot[-_]?password|reset[-_]?password)(?:user|account)?(?:with[a-z]+)?(?:action)?$/i;
+// A read name alone cannot establish that the action is safe to expose.
+const READ_ACTION_PATTERN = /^(?:get|list|search|find|fetch|load|read|query|count)(?:[A-Z_]|$)/;
+const READ_METHODS = new Set(['findMany', 'findFirst', 'findUnique', 'findOne', 'findAll', 'count', 'aggregate']);
+const READ_ACTION_REASON = 'This action appears read-only. Confirm that its response contains only public data.';
 const VM_UNSAFE_METHODS = new Set(['runInNewContext', 'runInThisContext', 'runInContext']);
 const VM2_CLASSES = new Set(['NodeVM', 'VM']);
 const JWT_WEAK_TOKENS = ['secret', 'password', 'changeme', '123456', 'default', 'testkey', 'qwerty'];
@@ -181,9 +169,29 @@ function isWrappedInAuthHoc(fn: FunctionNode): boolean {
   return Boolean(name && AUTH_HOC_PATTERN.test(name));
 }
 
+function actionName(fn: FunctionNode): string | undefined {
+  if (fn.name) return fn.name.text;
+  const parent = fn.parent;
+  return parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) ? parent.name.text : undefined;
+}
+
+function hasUnverifiedCall(root: Node): boolean {
+  function visit(node: Node): boolean {
+    // A declaration by itself runs no code. Invoking a helper still requires verification.
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      if (!ts.isPropertyAccessExpression(callee) || !READ_METHODS.has(callee.name.text)) return true;
+    }
+    return ts.forEachChild(node, (child) => visit(child) || undefined) ?? false;
+  }
+  return visit(root);
+}
+
 function checkServerActionNode(fn: FunctionNode, fileUseServer: boolean, context: SecurityRuleContext): void {
   if (!hasAsyncModifier(fn)) return;
-  if (isWrappedInAuthHoc(fn)) return;
+  const name = actionName(fn) ?? '';
+  if (isWrappedInAuthHoc(fn) || PUBLIC_AUTH_ACTION_PATTERN.test(name)) return;
   const fnUseServer = Boolean(fn.body && ts.isBlock(fn.body) && hasDirective(fn.body.statements, 'use server'));
   if (!fnUseServer && !fileUseServer) return;
   if (!fnUseServer && fileUseServer) {
@@ -198,10 +206,12 @@ function checkServerActionNode(fn: FunctionNode, fileUseServer: boolean, context
     if (!isDirectExport && !isVarExport) return;
   }
   if (fn.body && containsAuthCall(fn.body)) return;
+  const appearsReadOnly = READ_ACTION_PATTERN.test(name) && fn.body && !hasUnverifiedCall(fn.body);
   context.report(
     fn,
     'server-action-missing-auth',
-    'Exported Next.js Server Action has no authentication or session verification. Verify the caller session (e.g. `auth()`, `getServerSession()`, or `requireAuth()`) before mutating state.',
+    'Exported Next.js Server Action has no authentication or session verification. Verify the caller session (e.g. `auth()`, `getServerSession()`, or `requireAuth()`) before returning private data or mutating state.',
+    appearsReadOnly ? READ_ACTION_REASON : undefined,
   );
 }
 
@@ -287,13 +297,20 @@ function isWeakJwtSecret(secret: string): boolean {
   return new Set(secret).size < 6;
 }
 
-function extractEncodedSecret(expr: Expression | undefined, sourceFile: SourceFile): string | undefined {
+// `encoder.encode('...')`, also through `const key = new TextEncoder().encode('...')`.
+function extractEncodedSecret(expr: Expression | undefined, context: SecurityRuleContext): string | undefined {
   const unwrapped = unwrapExpr(expr);
   if (!unwrapped) return undefined;
-  if (ts.isCallExpression(unwrapped) && getCalleeName(unwrapped) === 'encode' && unwrapped.arguments.length > 0) {
-    return resolveConstString(unwrapped.arguments[0], sourceFile);
-  }
-  return resolveConstString(unwrapped, sourceFile);
+  const binding = ts.isIdentifier(unwrapped) ? findLexicalDeclaration(unwrapped) : undefined;
+  const value = binding?.kind === 'const' ? unwrapExpr(binding.initializer) : unwrapped;
+  if (!value || !ts.isCallExpression(value) || getCalleeName(value) !== 'encode')
+    return resolveConstString(unwrapped, context.sourceFile);
+  const callee = unwrapExpression(value.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return;
+  const encoder = resolveConstant(callee.expression, context.checker);
+  if (!ts.isNewExpression(encoder) || !isUnshadowedGlobal(encoder.expression, 'TextEncoder', context.checker)) return;
+  if (mayChangeBeforeUse(unwrapped, context, unwrapped, unwrapped.parent)) return;
+  return resolveConstString(value.arguments[0], context.sourceFile);
 }
 
 const JWT_MODULES = new Set(['jsonwebtoken', 'jose', '@nestjs/jwt', 'hono/jwt', 'fast-jwt']);
@@ -314,7 +331,13 @@ function canOverrideSecret(prop: ObjectLiteralElementLike): boolean {
   return ts.isSpreadAssignment(prop) || (prop.name !== undefined && ts.isComputedPropertyName(prop.name));
 }
 
-function checkJwtWeakSecret(call: CallExpression, context: SecurityRuleContext): void {
+interface JwtSecretSite {
+  node: Node;
+  secretExpr: Expression | undefined;
+}
+
+// The key a JWT signing or verification call uses, or undefined for any other call.
+function jwtSecretSite(call: CallExpression, context: SecurityRuleContext): JwtSecretSite | undefined {
   const calleeName = getCalleeName(call);
   if (!calleeName || !JWT_CALLEE_NAMES.has(calleeName)) return;
   const lib = context.libraryCall(call);
@@ -335,7 +358,11 @@ function checkJwtWeakSecret(call: CallExpression, context: SecurityRuleContext):
     }
   } else if (calleeName === 'jwtVerify' || (calleeName === 'sign' && call.arguments.length === 1)) {
     secretExpr = call.arguments[1] ?? call.arguments[0];
-  } else if ((calleeName === 'sign' || calleeName === 'verify') && (objName === 'jwt' || !objName)) {
+  } else if (
+    (calleeName === 'sign' || calleeName === 'verify') &&
+    // jsonwebtoken's `sign` and `verify` take the key second under any import name.
+    (objName === 'jwt' || !objName || lib.module === 'jsonwebtoken')
+  ) {
     const second = unwrapExpr(call.arguments[1]);
     if (second && ts.isObjectLiteralExpression(second)) {
       secretExpr = getProperty(second, 'secret');
@@ -359,7 +386,23 @@ function checkJwtWeakSecret(call: CallExpression, context: SecurityRuleContext):
     return;
   }
 
-  reportWeakJwtSecret(secretExpr ?? call, secretExpr, context);
+  return { node: secretExpr ?? call, secretExpr };
+}
+
+function checkJwtWeakSecret(call: CallExpression, context: SecurityRuleContext): void {
+  const site = jwtSecretSite(call, context);
+  if (site) reportWeakJwtSecret(site.node, site.secretExpr, context);
+}
+
+function hasWeakJwtSecret(secretExpr: Expression | undefined, context: SecurityRuleContext): boolean {
+  const literal = extractEncodedSecret(secretExpr, context);
+  return literal !== undefined && isWeakJwtSecret(literal);
+}
+
+// `hardcoded-secret` leaves this key to the more specific `jwt-weak-secret-literal`.
+export function reportsWeakJwtSecret(call: CallExpression, context: SecurityRuleContext): boolean {
+  const site = jwtSecretSite(call, context);
+  return site !== undefined && hasWeakJwtSecret(site.secretExpr, context);
 }
 
 // `name` in an options object literal that no spread or computed key can override.
@@ -370,8 +413,7 @@ function literalOptionValue(argument: Expression | undefined, name: string): Exp
 }
 
 function reportWeakJwtSecret(node: Node, secretExpr: Expression | undefined, context: SecurityRuleContext): void {
-  const literal = extractEncodedSecret(secretExpr, context.sourceFile);
-  if (literal === undefined || !isWeakJwtSecret(literal)) return;
+  if (!hasWeakJwtSecret(secretExpr, context)) return;
   context.report(
     node,
     'jwt-weak-secret-literal',
@@ -459,73 +501,3 @@ export const checks: Readonly<Record<string, readonly SecurityCheck[]>> = {
     },
   ],
 };
-
-// Exported for tests: runs only these checks on one file. The scanner reaches them through `checks`.
-export function collectPhase5SecurityFindings(
-  program: ProgramAdapter,
-  sourceFile: SourceFile,
-  policy?: RulePolicy,
-): LocatedFinding[] {
-  const checker = program.getTypeChecker();
-  const findings: LocatedFinding[] = [];
-  const reported = new Set<string>();
-  const hasReviewComments = reviewMarkers.some((marker) => sourceFile.text.includes(marker));
-  const fileContext = createFileContext(sourceFile);
-  let taint: TaintApi | undefined;
-  const libraryCalls = new WeakMap<CallExpression | NewExpression, LibraryCall | undefined>();
-
-  const context: SecurityRuleContext = {
-    program,
-    checker,
-    sourceFile,
-    policy,
-    fileContext,
-    strictNullChecks: policy
-      ? Boolean(program.getCompilerOptions().strictNullChecks ?? program.getCompilerOptions().strict)
-      : false,
-    isPackageType: (node: Node, packages: readonly string[], typeNames?: readonly string[]) =>
-      typeFromPackage(checker.getTypeAtLocation(node), packages, typeNames),
-    libraryCall(call: CallExpression | NewExpression) {
-      if (!libraryCalls.has(call)) libraryCalls.set(call, libraryCall(call, context));
-      return libraryCalls.get(call);
-    },
-    get taint() {
-      return (taint ??= createTaint(program));
-    },
-    report(node: Node, ruleId: string, message: string, contextualReason?: string, details?: ReportDetails) {
-      const start = node.getStart(sourceFile);
-      const key = `${start}:${ruleId}`;
-      if (reported.has(key)) return;
-      reported.add(key);
-      const { line, character } = sourceFile.getLineAndCharacterOfPosition(start);
-      const reason =
-        (hasReviewComments && reviewedReason(sourceFile, line, ruleId)) ||
-        contextualReason ||
-        fileContext.testSourceReason;
-      const finding: LocatedFinding = {
-        file: sourceFile.fileName,
-        line: line + 1,
-        column: character + 1,
-        ruleId,
-        message,
-      };
-      if (reason) finding.contextualReason = reason;
-      const { taint: traced, ...rest }: ReportDetails = details ?? {};
-      Object.assign(finding, rest);
-      if (traced) finding.trace = traced.steps;
-      finding.hotPath = hotPathOf(node, program);
-      findings.push(finding);
-    },
-  };
-
-  (function visit(node: Node): void {
-    const kindName = ts.SyntaxKind[node.kind];
-    const kindChecks = kindName ? checks[kindName] : undefined;
-    if (kindChecks) for (const check of kindChecks) check(node, context);
-    ts.forEachChild(node, visit);
-  })(sourceFile);
-
-  return findings.sort(
-    (left, right) => left.line - right.line || left.column - right.column || left.ruleId.localeCompare(right.ruleId),
-  );
-}

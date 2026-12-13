@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withProgram } from '../performance/helpers.js';
-import { collectPhase5SecurityFindings } from '../../lib/security/phase5-rules.js';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { createAnalyzer } from '../../lib/security/analyze.js';
+import * as phase5Rules from '../../lib/security/phase5-rules.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { agentRedirectClient } from '../../lib/security/redirect-clients.js';
 import type { Node, SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
+
+const collectPhase5SecurityFindings = createAnalyzer([phase5Rules]);
 
 function redirectLines(source: string) {
   return withProgram(source, {}, (program: ProgramAdapter, sourceFile: SourceFile) =>

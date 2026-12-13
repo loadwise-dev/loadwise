@@ -165,14 +165,15 @@ test('react-dangerously-set-inner-html: reports untrusted HTML, contextual for p
   assert.ok(found[0].contextualReason);
 });
 
-test('react-dangerously-set-inner-html: sanitized, static, JSON-LD and non-React JSX are clean', () => {
+test('react-dangerously-set-inner-html: sanitized, static, escaped JSON-LD and non-React JSX are clean', () => {
   const header =
     "import * as React from 'react';\nimport DOMPurify from 'dompurify';\ndeclare const props: { html: string; data: object };\n";
   const files = { ...stubs.react, ...stubs.dompurify };
   const views = [
     '<div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(props.html) }} />',
     "<div dangerouslySetInnerHTML={{ __html: '<b>x</b>' }} />",
-    '<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(props.data) }} />',
+    `<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(props.data).replace(/</g, '\\\\u003c') }} />`,
+    `<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ name: 'Sample' }) }} />`,
   ];
   for (const view of views)
     assert.equal(
@@ -184,6 +185,27 @@ test('react-dangerously-set-inner-html: sanitized, static, JSON-LD and non-React
   const notReact =
     'declare const props: { html: string };\nexport const V = () => <div dangerouslySetInnerHTML={{ __html: props.html }} />;';
   assert.equal(findingsOf('react-dangerously-set-inner-html', notReact, {}, 'view.tsx').length, 0);
+});
+
+test('react-dangerously-set-inner-html: JSON-LD data is reported, with the URL label kept through an object literal', () => {
+  const header = "import * as React from 'react';\ndeclare const props: { data: object };\n";
+  const jsonLd = (value: string) =>
+    `${header}export const V = () => <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ${value} }} />;`;
+  const [fromUrl] = defaultFindingsOf(
+    'react-dangerously-set-inner-html',
+    `const name = location.hash.slice(1);\n${jsonLd('JSON.stringify({ name })')}`,
+    stubs.react,
+    'view.tsx',
+  );
+  assert.match(fromUrl?.message ?? '', /^`location\.hash`/);
+  assert.match(fromUrl.message, /Escape `<`/);
+  const [fromProps] = findingsOf(
+    'react-dangerously-set-inner-html',
+    jsonLd('JSON.stringify(props.data)'),
+    stubs.react,
+    'view.tsx',
+  );
+  assert.ok(fromProps?.contextualReason);
 });
 
 test('react-dangerously-set-inner-html: a destructured prop of an arrow component is a runtime value', () => {
@@ -681,5 +703,21 @@ test('DOM HTML source reads recognize optional DOM receivers and require a brows
   assert.deepEqual(
     findings.map((finding) => finding.message.split(' reaches ')[0]),
     ['A form field value', 'The `postMessage` payload'],
+  );
+});
+test('DOM sinks follow the selected field and only the last value of each literal property', () => {
+  const source = [
+    'declare const el: HTMLElement;',
+    "const model = { html: 'safe', fragment: location.hash };",
+    'el.innerHTML = model.html;',
+    "el.innerHTML = JSON.stringify({ html: location.hash, ...{ html: 'safe' } });",
+    'el.innerHTML = model.fragment;',
+    "el.innerHTML = JSON.stringify({ html: 'safe', ...{ html: location.hash } });",
+  ].join('\n');
+  assert.deepEqual(
+    findingsOf('dom-xss-sink', source)
+      .filter((finding) => !finding.contextualReason)
+      .map((finding) => finding.line),
+    [5, 6],
   );
 });

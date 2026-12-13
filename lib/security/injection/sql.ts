@@ -5,7 +5,7 @@
 // makes the finding default. Assembled text with no traced part is
 // contextual: it is usually an internal identifier or a placeholder list, and only a reader can
 // tell.
-import { ts, isDefaultLibrary } from '../../performance/engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { analyzeFragment } from '../../performance/datastores/pg-fragments.js';
 import { operandsOf, isFixedMapLookup, isValidatedIdentifier } from '../pg-identifier-guards.js';
 import { declaredPropertyTypeImport } from '../bindings.js';
@@ -14,6 +14,7 @@ import { assignmentsTo } from '../taint/guards.js';
 import { sourceSuffix, reportTraced, methodName, calledExport, createdBy } from './shared.js';
 import { libraryMessages, librarySqlMethods, libraryTextTargets } from './sql-libraries.js';
 import type { SqlTextTarget } from './sql-libraries.js';
+import { isMysqlEscape, isMysqlFactory, isMysqlModule } from './mysql-clients.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -123,7 +124,8 @@ function isAssembled(node: Node) {
 function isFixedPart(part: Expression, call: CallExpression, context: PlaceholderContext): boolean {
   const { checker } = context;
   if (analyzeFragment(part, checker) !== undefined || isPrunedType(part, checker)) return true;
-  if (isPlaceholderList(part, call, context) || isSequelizeEscape(part, context)) return true;
+  if (isPlaceholderList(part, call, context) || isSequelizeEscape(part, context) || isMysqlEscape(part, context))
+    return true;
   if (ts.isIdentifier(part) && isLiteralLoopElement(part, checker)) return true;
   if (isFixedPrivateField(part, call, context) || isFixedMapLookup(part, checker)) return true;
   return ts.isIdentifier(part) && isValidatedIdentifier(part, call, checker);
@@ -605,10 +607,6 @@ function knexText(
   if (isUntypedKnexMember(receiver, context)) return call.arguments[0];
 }
 
-function isMysqlModule(module: string | undefined) {
-  return module === 'mysql' || module === 'mysql2' || !!module?.startsWith('mysql2/');
-}
-
 function mysqlText(
   call: CallExpression,
   method: string,
@@ -618,11 +616,7 @@ function mysqlText(
   if (method !== 'query' && method !== 'execute') return;
   const recognised =
     isMysqlModule(library?.module) ||
-    createdBy(
-      receiverOf(call),
-      (created) => ts.isCallExpression(created) && isMysqlModule(context.libraryCall(created)?.module),
-      context.checker,
-    );
+    createdBy(receiverOf(call), (created) => isMysqlFactory(created, context.libraryCall), context.checker);
   return recognised ? call.arguments[0] : undefined;
 }
 

@@ -14,27 +14,44 @@ type JsonValue =
 
 const other: JsonValue = { kind: 'other' };
 
-// The bracket depth outside strings, read in one pass. The compiler's JSON parser recurses per
-// level, so deeper text would exhaust the call stack before conversion starts.
+// The bracket depth outside strings and comments, read in one pass. The compiler's JSON parser
+// recurses per level, so deeper text would exhaust the call stack before conversion starts. The
+// parser also accepts comments and single-quoted strings, so brackets inside them are skipped, and
+// the depth never drops below zero so leading closers cannot cancel the openers that follow.
 function nestingDepth(text: string): number {
   let depth = 0;
   let deepest = 0;
   let index = 0;
   while (index < text.length) {
     const char = text[index];
-    if (char === '"') index = stringClose(text, index);
+    if (char === '"' || char === "'") index = stringClose(text, index, char);
+    else if (text.startsWith('//', index)) index = lineEnd(text, index);
+    else if (text.startsWith('/*', index)) index = blockCommentEnd(text, index);
     else if (char === '{' || char === '[') deepest = Math.max(deepest, ++depth);
-    else if (char === '}' || char === ']') depth--;
+    else if (char === '}' || char === ']') depth = Math.max(0, depth - 1);
     index++;
   }
   return deepest;
 }
 
-// Index of the quote or line break that ends the JSON string opening at start.
-function stringClose(text: string, start: number): number {
+// Index of the quote or line break that ends the string opening at start.
+function stringClose(text: string, start: number, quote: string): number {
   let index = start + 1;
-  while (index < text.length && text[index] !== '"' && text[index] !== '\n') index += text[index] === '\\' ? 2 : 1;
+  while (index < text.length && text[index] !== quote && text[index] !== '\n') index += text[index] === '\\' ? 2 : 1;
   return index;
+}
+
+// Index of the line break that ends the line comment opening at start.
+function lineEnd(text: string, start: number): number {
+  let end = start;
+  while (end < text.length && !/[\n\r\u2028\u2029]/.test(text[end])) end++;
+  return end;
+}
+
+// Index of the last character of the block comment opening at start.
+function blockCommentEnd(text: string, start: number): number {
+  const end = text.indexOf('*/', start + 2);
+  return end === -1 ? text.length : end + 1;
 }
 
 function parseJsonValue(fileName: string, text: string): JsonValue {

@@ -1,4 +1,4 @@
-import { isDefaultLibrary, ts } from '../../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { bodyOf, declaredNameOf } from '../declarations.js';
 import { unwrapAwaited as unwrap } from './literals.js';

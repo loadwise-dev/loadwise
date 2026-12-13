@@ -1,5 +1,5 @@
 // Proof of a definite write to a field of a local object before it is sent as a response.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { nameText, unwrap } from './literals.js';
 import type { Expression, Identifier, Node, ObjectLiteralExpression, Statement, VariableDeclaration } from 'typescript';

@@ -1,5 +1,5 @@
 // Detect incomplete literal string replacements used for escaping.
-import { ts, isDefaultLibrary } from '../../performance/engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { isStandardArrayCall } from '../../performance/collections/repeated.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { referencesOf } from '../auth-crypto/shared.js';

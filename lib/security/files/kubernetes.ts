@@ -15,8 +15,9 @@ const workloadPath: Readonly<Record<string, { group: string; path: string[] }>> 
 const containers = ['containers', 'initContainers', 'ephemeralContainers'];
 const kubernetesRule = 'kubernetes-privileged-container';
 const helmMarker = /^\{\{\s*(?:-\s*)?(?:\.[\w$]|(?:include|template|if|with|range|end|else|define)\b)/;
+// The indent excludes line breaks: `\s` would rescan a whole run of blank lines from every line start in it.
 const workloadKindLine = new RegExp(
-  `^\\s*["']?kind["']?\\s*:\\s*["']?(?:${Object.keys(workloadPath).join('|')})["']?\\s*(?:#.*)?$`,
+  `^[^\\S\\n]*["']?kind["']?\\s*:\\s*["']?(?:${Object.keys(workloadPath).join('|')})["']?\\s*(?:#.*)?$`,
   'm',
 );
 

@@ -1,13 +1,14 @@
 // `knex-scope-unverified`: an awaited Knex query on a table that `knexScopes` protects must pin the
 // configured column to the trusted authorization helper with `.where({ column: value })`,
 // `.where(column, value)` or `.where(column, '=', value)`. Needs resolved knex types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { stringValue } from '../../performance/schema/ts-helpers.js';
 import { plainSyntax, scopeMessage, scopedDocument, scopedFilter } from './object-filter.js';
 import { composedBuilders, executedTop, knexJoins, readQuery, readTableReferences } from './knex-query.js';
 import { sqlIdentifier } from './knex-raw-relations.js';
+import { storedBuilderSteps } from './knex-stored-query.js';
 import { hasRawScopeDisjunction, rawJoinedTables } from './knex-raw-sql.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, ScopePolicy, SecurityRuleContext } from '../../shared/types.js';
@@ -17,6 +18,7 @@ import type { KnexQuery, Step, TableTarget } from './knex-query.js';
 const { plain, scalar, trustedValue } = scopeEvidence();
 const ruleId = 'knex-scope-unverified';
 const scopingSteps = new Set(['where', 'andWhere']);
+const storedReason = 'Builder stored before execution; verify its scope.';
 // Steps that replace or widen the WHERE, or hand the builder to other code.
 const widening = /^(?:or[A-Z]|union|clear|modify$|with(?!Schema$))/;
 
@@ -153,26 +155,48 @@ function uncertainTable(target: TableTarget, name: string, schema: SelectedSchem
 
 function check(call: CallExpression, context: SecurityRuleContext) {
   const scopes = context.policy?.knexScopes;
-  if (!scopes || ts.isOptionalChain(call) || !executedTop(call, context.checker)) return;
+  if (!scopes || ts.isOptionalChain(call)) return;
+  if (!executedTop(call, context.checker)) return checkStoredBuilder(call, scopes, context);
   const query = readQuery(call, context.checker);
   if (query) checkQuery(query, scopes, context);
+}
+
+// The statements between storing a builder and running it can add, or conditionally skip, its scope.
+function checkStoredBuilder(
+  call: CallExpression,
+  scopes: Readonly<Record<string, ScopePolicy>>,
+  context: SecurityRuleContext,
+) {
+  for (const laterSteps of storedBuilderSteps(call, context.checker, scopingSteps)) {
+    const query = readQuery(call, context.checker, laterSteps);
+    if (query) checkQuery(query, scopes, context, { storedBeforeExecution: true });
+  }
+}
+
+interface QueryCheckState {
+  insideComposition?: boolean;
+  visited?: Set<Node>;
+  storedBeforeExecution?: boolean;
 }
 
 function checkQuery(
   query: KnexQuery,
   scopes: Readonly<Record<string, ScopePolicy>>,
   context: SecurityRuleContext,
-  insideComposition = false,
-  visited = new Set<Node>(),
+  { insideComposition = false, visited = new Set<Node>(), storedBeforeExecution = false }: QueryCheckState = {},
 ): void {
   const { checker } = context;
   if (visited.has(query.site)) return;
   visited.add(query.site);
   const checkBuilder = (builder: CallExpression): void => {
     const nested = readQuery(builder, checker);
-    if (nested) checkQuery(nested, scopes, context, true, visited);
+    if (nested) checkQuery(nested, scopes, context, { insideComposition: true, visited });
   };
-  const nestedReason = insideComposition ? 'Verify the scope applied to this branch of the composed query.' : undefined;
+  const nestedReason = insideComposition
+    ? 'Verify the scope applied to this branch of the composed query.'
+    : storedBeforeExecution
+      ? storedReason
+      : undefined;
   const schema = selectedSchema(
     query.steps.findLast((step) => step.name === 'withSchema'),
     checker,

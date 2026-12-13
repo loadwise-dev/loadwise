@@ -1,6 +1,6 @@
 // reflected-xss-response for Hono, the Web `Response`, h3 and NestJS: request data placed into markup
 // that these frameworks send back as HTML.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isHonoHandler } from '../../performance/request/request-handlers.js';
 import {
   constInitializer,

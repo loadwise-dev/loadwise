@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { withProgram } from '../performance/helpers.js';
 import { createSummaries } from '../../lib/security/taint/summaries.js';
 import ts from 'typescript';
-import type { CallExpression, SourceFile } from 'typescript';
+import type { CallExpression, Node, SignatureDeclaration, SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 
 test('call-site summaries preserve source order and cache resolved calls by declaration', () => {
@@ -67,5 +67,42 @@ test('an alias imported by two files collects each call once', () => {
       .find((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === 'consume');
     assert.ok(consume && ts.isFunctionDeclaration(consume));
     assert.equal(summaries.callSites(consume).length, 2);
+  });
+});
+
+// The first function written in the virtual file whose name ends with `fileName`.
+function firstFunction(program: ProgramAdapter, fileName: string): SignatureDeclaration {
+  const file = program.getSourceFiles?.().find((candidate) => candidate.fileName.endsWith(fileName));
+  assert.ok(file, `no ${fileName} in the fixture program`);
+  let found: SignatureDeclaration | undefined;
+  (function visit(node: Node): void {
+    if (found) return;
+    if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node)) found = node;
+    else ts.forEachChild(node, visit);
+  })(file);
+  assert.ok(found, `no function in ${fileName}`);
+  return found;
+}
+
+test('call sites include callers of an anonymous default export, module.exports and a local alias', () => {
+  const files = {
+    'docs.ts': 'export default function (name: string) { return name; }',
+    'arrow.ts': 'export default (name: string) => name;',
+    'read.js': 'module.exports = function (name) { return name; };',
+    'route.js': "const read = require('./read');\nread('first');",
+  };
+  const caller = [
+    'function findRenamed(value: string) { return value; }',
+    "import loadDoc from './docs.js';",
+    "import loadArrow from './arrow.js';",
+    "loadDoc('first');",
+    "loadArrow('first');",
+    'const lookup = findRenamed;',
+    "lookup('second');",
+  ].join('\n');
+  withProgram(caller, files, (program: ProgramAdapter) => {
+    const summaries = createSummaries(program);
+    for (const fileName of ['docs.ts', 'arrow.ts', 'read.js', 'main.ts'])
+      assert.equal(summaries.callSites(firstFunction(program, fileName)).length, 1, fileName);
   });
 });

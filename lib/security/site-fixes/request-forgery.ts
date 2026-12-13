@@ -103,15 +103,22 @@ function pathTraversalFix(input: SiteFixInput): FixResult | undefined {
   const arg = call.arguments[0];
   if (!ts.isCallExpression(arg) || !ts.isPropertyAccessExpression(arg.expression)) return;
   if (arg.expression.name.text !== 'join' && arg.expression.name.text !== 'resolve') return;
-  const lastArg = arg.arguments.at(-1);
-  if (!lastArg || ts.isStringLiteralLike(lastArg)) return;
+  if (arg.arguments.some(ts.isSpreadElement)) return;
+  // Flattening one segment cannot protect a base chosen by the requester.
+  const [base, ...segments] = arg.arguments;
+  if (!base || !ts.isStringLiteralLike(base) || !base.text) return;
+  const dynamicSegments = segments.filter((segment) => !ts.isStringLiteralLike(segment));
+  if (dynamicSegments.length !== 1) return;
+  const [segment] = dynamicSegments;
   const importEdit = pathImportEdit(sourceFile);
   if (importEdit === false) return;
-  const edits: TextEdit[] = [replaceNode(lastArg, `path.basename(${lastArg.getText(sourceFile)})`)];
+  const basename = `path.basename(${segment.getText(sourceFile)})`;
+  const checkedName = `${basename}.replace(/^\\.{0,2}$/, () => { throw new Error('Invalid path segment'); })`;
+  const edits: TextEdit[] = [replaceNode(segment, checkedName)];
   if (importEdit) edits.push(importEdit);
   return {
     edits,
-    note: 'Strips directory traversal segments with `path.basename(...)`; verify whether subdirectories should be allowed via a canonical `startsWith(base + path.sep)` check.',
+    note: 'Uses the basename and throws for empty names, `.` and `..`. Verify that rejecting those inputs is appropriate.',
   };
 }
 
@@ -122,7 +129,7 @@ const builders: Record<string, SiteFixBuilder> = {
     openRedirectFix,
   ),
   'path-traversal': requireReview(
-    'Flattens the final path segment with `path.basename()`; confirm nested relative paths are not required.',
+    'Flattens the one runtime path segment with `path.basename()`; confirm nested relative paths are not required.',
     pathTraversalFix,
   ),
 };

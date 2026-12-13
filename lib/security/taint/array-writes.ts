@@ -1,7 +1,7 @@
 // `const parts = []; for (...) parts.push(value)`: the elements a local array literal receives
 // through `push` and `unshift` calls in its own function, so `parts.join(',')` carries their taint.
 import { stripExpression as strip } from '../bindings.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declarationOf } from './trace-nodes.js';
 import type {
   ArrayLiteralExpression,
@@ -118,9 +118,8 @@ export function appendsBefore(
   declaration: VariableDeclaration,
   use: Identifier,
   checker: CheckerAdapter,
+  initializer: ArrayLiteralExpression,
 ): readonly CallExpression[] {
-  const initializer = strip(declaration.initializer);
-  if (!initializer || !ts.isArrayLiteralExpression(initializer)) return [];
   const { appends, resets } = collectWrites(declaration, checker);
   const resetEnd = Math.max(0, ...resets.filter((reset) => reset.end <= use.pos).map((reset) => reset.end));
   const reaching = appends.filter((call) => call.pos >= resetEnd && call.end <= use.pos);

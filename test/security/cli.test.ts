@@ -184,6 +184,22 @@ test('a security finding exits 1 with an id, an example and a fix command for se
   assert.equal(finding.pillar, undefined);
 });
 
+test('--ignore jwt-weak-secret-literal leaves a weak JWT key to hardcoded-secret', (context) => {
+  const root = project(context, {
+    'node_modules/jsonwebtoken/index.d.ts':
+      'declare const jwt: { sign(payload: object, key: string): string }; export default jwt;',
+    'token.ts': "import jwt from 'jsonwebtoken';\nexport const token = jwt.sign({ sub: 1 }, 'secret');\n",
+  });
+  const secretRules = (...args: string[]) =>
+    JSON.parse(sec(root, '--json', ...args).stdout)
+      .findings.filter(({ ruleId }: { ruleId: string }) => ruleId.includes('secret'))
+      .map(({ ruleId, line }: { ruleId: string; line: number }) => [ruleId, line]);
+  assert.deepEqual(secretRules(), [['jwt-weak-secret-literal', 2]]);
+  assert.deepEqual(secretRules('--ignore', 'jwt-weak-secret-literal'), [['hardcoded-secret', 2]]);
+  assert.deepEqual(secretRules('--min-impact', 'critical'), [['hardcoded-secret', 2]]);
+  assert.deepEqual(secretRules('--min-impact', 'high'), [['jwt-weak-secret-literal', 2]]);
+});
+
 test('--ignore accepts every checker and project rule, --fail-on contract passes and bad input exits 2', (context) => {
   const root = project(context, { 'query.ts': dynamicQuery });
   assert.equal(sec(root, '--ignore', 'pg-dynamic-query-text').code, 0);
@@ -360,4 +376,19 @@ test('the early empty reports name the requested engine so parity can compare th
     const changed = sec(root, '--changed-since', 'HEAD', '--json', '--engine', engine);
     assert.deepEqual(JSON.parse(changed.stdout), { scannedFiles: 0, findings: [], engine });
   }
+});
+test('private queries remain contextual while unknown helpers need authentication by default', (context) => {
+  const root = project(context, {
+    'actions.ts': [
+      "'use server';",
+      'export async function getPrivateData() { return db.user.findMany(); }',
+      'export async function listUsers() { return service.process(); }',
+    ].join('\n'),
+  });
+  const actionLines = (...args: string[]) =>
+    JSON.parse(sec(root, '--json', ...args).stdout)
+      .findings.filter(({ ruleId }: { ruleId: string }) => ruleId === 'server-action-missing-auth')
+      .map(({ line }: { line: number }) => line);
+  assert.deepEqual(actionLines(), [3]);
+  assert.deepEqual(actionLines('--include-contextual').sort(), [2, 3]);
 });

@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { walkNodes } from '../../reliability/walk.js';
 import { constInitializer, outermostExpression, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeImport } from '../bindings.js';

@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredTypeImport, importedFrom, libraryCall } from '../bindings.js';
 import type { CallExpression, Expression, Node, ParameterDeclaration, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, ParameterSource } from '../../shared/types.js';

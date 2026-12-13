@@ -84,6 +84,22 @@ test('S3 ACL, bucket policy and Block Public Access commands are reported', () =
   assert.equal(defaultCount(source), 7);
 });
 
+test('Block Public Access with both policy flags omitted or false is reported, all flags on is quiet', () => {
+  const accessBlock = (configuration: string) =>
+    `${s3Header}\ns3.send(new PutPublicAccessBlockCommand({ Bucket: 'b', PublicAccessBlockConfiguration: ${configuration} }));`;
+  for (const configuration of [
+    '{ BlockPublicAcls: true, IgnorePublicAcls: true }',
+    '{ BlockPublicAcls: true, IgnorePublicAcls: true, BlockPublicPolicy: false }',
+    '{}',
+  ])
+    assert.equal(defaultCount(accessBlock(configuration)), 1, configuration);
+  const allOn =
+    '{ BlockPublicAcls: true, IgnorePublicAcls: true, BlockPublicPolicy: true, RestrictPublicBuckets: true }';
+  assert.equal(count(accessBlock(allOn)), 0);
+  assert.equal(count(accessBlock('{ get BlockPublicPolicy() { return true; }, RestrictPublicBuckets: false }')), 0);
+  assert.equal(count(accessBlock('{ RestrictPublicBuckets: true }')), 0);
+});
+
 test('private, conditional and unknown S3 settings are quiet', () => {
   const source = [
     s3Header,

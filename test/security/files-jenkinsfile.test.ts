@@ -164,6 +164,18 @@ test('the scanner stays linear on adversarial input', () => {
   }
 });
 
+test('many shell steps under many file-wide credential bindings are scanned in linear time', () => {
+  const count = (scale: number) => 4000 * scale;
+  const pipeline = (scale: number) => {
+    const bindings = Array.from({ length: count(scale) }, (_, index) => `A${index} = credentials('x')`);
+    const steps = Array.from({ length: count(scale) }, () => 'sh "x"');
+    return ['environment {', ...bindings, '}', ...steps, 'sh "echo ${A0}"'].join('\n');
+  };
+  for (const scale of [1, 2])
+    assert.deepEqual(rules(pipeline(scale)), [`jenkinsfile-credential-interpolation:${count(scale) * 2 + 3}`]);
+  assertLinearTime((scale) => checkJenkinsfile(pipeline(scale)));
+});
+
 test('the project scan reads Jenkinsfiles and reports them with Groovy examples', (context) => {
   const root = tempProject(context, { Jenkinsfile: 'node {\n  sh "git checkout ${env.BRANCH_NAME}"\n}\n' });
   const finding = scanProjectFiles([root]).findings.find(({ ruleId }) => ruleId === 'jenkinsfile-script-injection');

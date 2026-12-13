@@ -34,7 +34,15 @@ function activeBlockers(frame: ResolutionFrame): ReadonlySet<ResolutionFrame> | 
 
 type ResolveExpression = (expression: Expression, state: TaintState) => TaintResult | undefined;
 
-function createResolutionCache(evaluate: ResolveExpression): ResolveExpression {
+// `incompleteEvents` counts results computed from an unfinished return summary; a clean result seen
+// while it moved may only be an artifact of that placeholder, so it is not stored. `summaryDepth` is
+// the return summary nesting depth: a result found with more depth left must not answer a deeper
+// lookup.
+function createResolutionCache(
+  evaluate: ResolveExpression,
+  incompleteEvents = () => 0,
+  summaryDepth = () => 0,
+): ResolveExpression {
   const results = new Map<Expression, Map<string, { value: TaintResult | undefined }>>();
   const traversal = new Map<Expression, Map<string, ResolutionFrame>>();
   let current: ResolutionFrame | undefined;
@@ -79,6 +87,7 @@ function createResolutionCache(evaluate: ResolveExpression): ResolveExpression {
       objectId(state.instance?.creation),
       objectId(state.closure),
       objectId(state.parameterModel),
+      summaryDepth(),
     ].join(':');
     const result = results.get(expression)?.get(key);
     if (result) return result.value;
@@ -91,17 +100,20 @@ function createResolutionCache(evaluate: ResolveExpression): ResolveExpression {
     const frame: ResolutionFrame = { kind: 'pending', depth: (outer?.depth ?? -1) + 1, generation };
     current = frame;
     byKey.set(key, frame);
+    const incompleteBefore = incompleteEvents();
     try {
       const value = evaluate(expression, state);
       const blockers = frame.blockers;
       if (value) generation++;
-      if (value || !blockers) {
+      if (value || (!blockers && incompleteEvents() === incompleteBefore)) {
         let settled = results.get(expression);
         if (!settled) results.set(expression, (settled = new Map()));
         settled.set(key, { value });
       }
       // A value discovered during this evaluation may change a path that stopped at a cycle.
       frame.kind = frame.generation === generation ? 'clean' : 'invalid';
+      // A clean result computed from an unfinished summary is redone once that summary is revised.
+      if (!value && incompleteEvents() !== incompleteBefore) byKey.delete(key);
       if (blockers) for (const blocker of blockers) recordBlocker(outer, blocker);
       return value;
     } catch (error) {

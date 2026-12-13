@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { stripExpression } from '../bindings.js';
 import { isHttpResponse } from '../express-registration.js';
 import { initializerOf, reportTraced } from '../injection/shared.js';

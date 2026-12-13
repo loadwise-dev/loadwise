@@ -8,9 +8,9 @@
 // imports, never by variable names. The browser has no request object, so a value counts as
 // untrusted when it traces to the URL, the referrer, cookies, a postMessage payload or a form
 // field; other dynamic values are contextual.
-import { ts, isDefaultLibrary } from '../../performance/engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
-import { hasDomPurifyAt, isJsonScript } from './react-html.js';
+import { hasDomPurifyAt, isJsonScript, jsonScriptAdvice } from './react-html.js';
 import { projectDeclares } from './package-manifest.js';
 import { assessMessageListener } from './message-effects.js';
 import { checkHostMessageListener, reportMessageListener } from './message-listeners.js';
@@ -25,7 +25,7 @@ import {
 import { moduleName } from '../bindings.js';
 import { calleeName } from '../../performance/schema/ts-helpers.js';
 import { declaredNameOf, typeAnnotationOf } from '../declarations.js';
-import { assessFirstArgument, unwrapAwaited as unwrap } from './literals.js';
+import { assessFirstArgument, literalValues, literalMemberValue, unwrapAwaited as unwrap } from './literals.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -307,7 +307,10 @@ function assessMember(
   depth: number,
 ): Assessment | undefined {
   const label = untrustedMemberLabel(node, context);
-  return label ? untrustedValue(label) : assess(node.expression, context, depth + 1);
+  if (label) return untrustedValue(label);
+  const member = staticMemberRead(node);
+  const value = member && literalMemberValue(node.expression, member.name, context.checker);
+  return value === null ? unknownValue : assess(value ?? node.expression, context, depth + 1);
 }
 
 function untrustedMemberLabel(node: PropertyAccessExpression | ElementAccessExpression, context: SecurityRuleContext) {
@@ -375,6 +378,8 @@ function assess(expression: Expression, context: SecurityRuleContext, depth = 0)
   if (ts.isTemplateExpression(node) || ts.isConditionalExpression(node) || ts.isBinaryExpression(node))
     return assessCompound(node, context, depth);
   if (ts.isCallExpression(node)) return assessCall(node, context, depth);
+  if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node))
+    return strongest(literalValues(node).map((value) => assess(value, context, depth + 1)));
   if (ts.isNewExpression(node))
     return strongest([...(node.arguments ?? [])].map((argument) => assess(argument, context, depth + 1)));
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
@@ -648,13 +653,14 @@ function checkJsxAttribute(attribute: JsxAttribute, context: SecurityRuleContext
   const object = unwrap(attribute.initializer.expression);
   if (!ts.isObjectLiteralExpression(object)) return;
   const property = htmlProperty(object);
-  if (!property || isJsonScript(attribute) || !isReactAttribute(attribute, context)) return;
+  if (!property || !isReactAttribute(attribute, context)) return;
+  const jsonScript = isJsonScript(attribute);
   reportDynamicValue(attribute, context, {
     ruleId: 'react-dangerously-set-inner-html',
     sink: '`dangerouslySetInnerHTML`',
-    hasDomPurify: hasDomPurifyAt(attribute, context.checker),
+    hasDomPurify: !jsonScript && hasDomPurifyAt(attribute, context.checker),
     value: ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer,
-    advice: 'Sanitize with `DOMPurify.sanitize(...)` or render JSX elements instead.',
+    advice: jsonScript ? jsonScriptAdvice : 'Sanitize with `DOMPurify.sanitize(...)` or render JSX elements instead.',
   });
 }
 

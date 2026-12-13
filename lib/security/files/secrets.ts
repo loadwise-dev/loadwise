@@ -1,16 +1,16 @@
-// committed-secret: credentials in tracked files. Messages name the key and a four-character
-// prefix, never the value.
+// committed-secret: credentials in tracked files. Messages name the key and, for a recognized
+// provider token, its public type marker; never a character of any other value.
 import { testPathKind } from '../../shared/analysis/execution-context.js';
 import { isRecord } from '../../shared/system/is-record.js';
-import { providerCredentialFormats } from '../provider-credentials.js';
+import { providerCredentialFormats, providerCredentialMarker, googleApiKeyLabel } from '../provider-credentials.js';
 import {
   isDefaultPassword,
   isSecretKey,
   isPlaceholderValue,
   isStrongTemplateSecret,
-  looksLikeSampleToken,
   urlCredentials,
-  redactedPrefix,
+  redactedValueNote,
+  withheldPrefix,
 } from './secret-values.js';
 import { isEnvFileName } from './project-files.js';
 import type { FileFinding, FileFindingBody } from '../types/file-finding.js';
@@ -26,47 +26,34 @@ const envLine = /^\s*(?:export\s+)?([A-Za-z_][\w.]*)\s*=(.*)$/;
 const localCredentialsReason = 'Default credentials for a local service.';
 const testEnvReason = 'Test environment file.';
 const developmentEnvReason = 'Local development environment file.';
-const googleApiKey = 'Google API key';
 const firebaseClientConfig = /^(?:VITE|NEXT_PUBLIC|REACT_APP|PUBLIC)_(?:APP_)?FIREBASE_CONFIG$/;
 const firebaseWebReason = 'Firebase Web client configuration. Verify the key is restricted to Firebase services.';
 
-// High-confidence formats only: each has a fixed prefix and a fixed or long random body.
-const tokenFormats: Array<{ label: string; pattern: RegExp; isPlaceholder?: (match: string) => boolean }> = [
-  { label: 'AWS access key id', pattern: /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g },
-  { label: 'GitHub token', pattern: /(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36,}(?![A-Za-z0-9_])/g },
-  { label: 'GitHub token', pattern: /(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{22,}(?![A-Za-z0-9_])/g },
-  { label: 'Slack token', pattern: /(?<![A-Za-z0-9])xox[bp]-[0-9A-Za-z-]{10,}/g },
-  { label: 'Stripe live secret key', pattern: /(?<![A-Za-z0-9_])sk_live_[0-9A-Za-z]{24,}(?![A-Za-z0-9])/g },
-  { label: googleApiKey, pattern: /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g },
-  ...providerCredentialFormats,
-];
-// A header alone appears in code that parses keys; a base64 body after it is a real key.
-const privateKeyBlock = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\\r|\\n|\s)*[A-Za-z0-9+/=]{40,}/g;
+// A header alone appears in code that parses keys; a base64 body after it is a real key. An
+// OpenPGP block can put armor headers (`Version: …`) and a blank line before its body.
+const privateKeyBlock =
+  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----(?:\\r|\\n|\s)*(?:[A-Za-z-]+: [^\n]*\n(?:\\r|\\n|\s)*)*[A-Za-z0-9+/=]{40,}/g;
 
-// The same formats as ERE for `git grep`, which only has to find candidate files; the patterns
-// above decide.
+// The shared provider formats as ERE for `git grep`, which only has to find candidate files; the
+// patterns decide.
 const tokenSearchPattern = [
-  'AKIA[0-9A-Z]{16}',
-  'gh[pousr]_[A-Za-z0-9]{36}',
-  'github_pat_[A-Za-z0-9_]{22}',
-  'xox[bp]-[0-9A-Za-z-]{10}',
-  'sk_live_[0-9A-Za-z]{24}',
-  'AIza[0-9A-Za-z_-]{35}',
-  '-----BEGIN [A-Z ]*PRIVATE KEY-----',
+  '-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----',
   ...providerCredentialFormats.map(({ body }) => body),
 ].join('|');
 
 function tokenFindings(line: string, lineNumber: number, firebaseKey?: string): FileFindingBody[] {
+  // Most lines hold no provider marker; one combined test spares them a scan per format.
+  if (!providerCredentialMarker.test(line)) return [];
   const found: FileFindingBody[] = [];
-  for (const format of tokenFormats) {
-    const isPlaceholder = format.isPlaceholder ?? looksLikeSampleToken;
+  for (const format of providerCredentialFormats) {
     for (const match of line.matchAll(format.pattern)) {
-      if (isPlaceholder(match[0])) continue;
+      if (format.isPlaceholder(match[0])) continue;
+      const marker = format.markerPattern.exec(match[0])?.[0] ?? '';
       found.push({
         line: lineNumber,
         column: match.index + 1,
-        message: `${format.label} (${redactedPrefix(match[0])}) is stored in a project file.`,
-        ...(format.label === googleApiKey && match[0] === firebaseKey && { contextualReason: firebaseWebReason }),
+        message: `${format.label} (${marker}${withheldPrefix}) is stored in a project file.`,
+        ...(format.label === googleApiKeyLabel && match[0] === firebaseKey && { contextualReason: firebaseWebReason }),
       });
     }
   }
@@ -78,17 +65,25 @@ function isTruncatedExcerpt(text: string, match: RegExpExecArray) {
   return text.startsWith('...', match.index + match[0].length);
 }
 
-// The body follows the header on later lines, so this reads the whole text.
+// The body follows the header on later lines, so this reads the whole text. The line number runs
+// forward from the previous match, so many blocks do not rescan the text from its start.
 function privateKeyFindings(text: string) {
+  let line = 1;
+  let lineStart = 0;
+  let scanned = 0;
   return [...text.matchAll(privateKeyBlock)]
     .filter((match) => !isTruncatedExcerpt(text, match))
     .map((match) => {
-      const before = text.slice(0, match.index);
-      return {
-        line: before.split('\n').length,
-        column: match.index - before.lastIndexOf('\n'),
-        message: 'A private key block is stored in a project file.',
-      };
+      for (
+        let index = text.indexOf('\n', scanned);
+        index !== -1 && index < match.index;
+        index = text.indexOf('\n', index + 1)
+      ) {
+        line++;
+        lineStart = index + 1;
+      }
+      scanned = match.index;
+      return { line, column: match.index - lineStart + 1, message: 'A private key block is stored in a project file.' };
     });
 }
 
@@ -135,10 +130,10 @@ function envEntryFinding(
   const contextualReason = isDefault ? localCredentialsReason : fileReason;
   const base = { line: lineNumber, column: 1, ...(contextualReason && { contextualReason }) };
   if (credentials) {
-    return { ...base, message: `Tracked env file embeds credentials in "${key}" (starts "${redactedPrefix(value)}").` };
+    return { ...base, message: `Tracked env file embeds credentials in "${key}" (${redactedValueNote(value)}).` };
   }
   if (!isSecretKey(key) || (template ? !isStrongTemplateSecret(value, key) : isPlaceholderValue(value, key))) return;
-  return { ...base, message: `Tracked env file holds a value for "${key}" (starts "${redactedPrefix(value)}").` };
+  return { ...base, message: `Tracked env file holds a value for "${key}" (${redactedValueNote(value)}).` };
 }
 
 function fileContextReason(baseName: string, text: string, readsEntries: boolean) {

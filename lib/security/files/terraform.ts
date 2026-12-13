@@ -4,7 +4,7 @@
 // interpolated strings are skipped because their value is not known from the file.
 import { parseHcl } from './hcl.js';
 import type { HclAttribute, HclBlock, HclValue } from './hcl.js';
-import { isPlaceholderValue, isSecretKey, redactedPrefix } from './secret-values.js';
+import { isPlaceholderValue, isSecretKey, redactedValueNote } from './secret-values.js';
 import type { FileFinding } from '../types/file-finding.js';
 
 const terraformName = /\.tf$/i;
@@ -338,7 +338,7 @@ function credentialFindings(block: HclBlock, label: string, isCredential: (name:
           ruleId: 'terraform-hardcoded-credential',
           line: at.line,
           column: at.column,
-          message: `${label} sets ${at.name} to a literal value (starts "${redactedPrefix(value)}"). Pass it through a sensitive variable, an environment variable or a secret manager, and rotate the committed value.`,
+          message: `${label} sets ${at.name} to a literal value (${redactedValueNote(value)}). Pass it through a sensitive variable, an environment variable or a secret manager, and rotate the committed value.`,
         },
       ];
     }),

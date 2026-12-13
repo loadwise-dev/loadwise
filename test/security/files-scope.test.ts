@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { parseSecReport } from './helpers.js';
-import { reviewedReason } from '../../lib/security/files/review-directive.js';
+import { fileReviewReason, reviewedReason } from '../../lib/security/files/review-directive.js';
 import { listProjectFiles, searchTrackedText } from '../../lib/security/files/project-files.js';
 import type { TestContext } from 'node:test';
 import type { LocatedFinding } from '../types/security.js';
@@ -32,7 +32,32 @@ test('a # directive on the line above or at the end of the line reviews the rule
   const inline = ['JWT_SECRET=abc # loadwise-reviewed committed-secret -- rotated, test tenant'];
   assert.match(reviewedReason(inline, 1, 'committed-secret') ?? '', /rotated/);
   assert.equal(reviewedReason(above, 2, 'committed-secret'), undefined);
+  assert.equal(
+    reviewedReason(['VALUE="text # loadwise-reviewed committed-secret -- quoted"'], 1, 'committed-secret'),
+    undefined,
+  );
   assert.equal(reviewedReason(['FROM node:22 # loadwise-reviewed dockerfile-runs-as-root', 'x'], 2, 'x'), undefined);
+});
+
+test('a // directive reviews Jenkinsfile and Terraform findings, but not findings in # comment files', () => {
+  const directive = (ruleId: string) => `  // loadwise-reviewed ${ruleId} -- validated upstream`;
+  const jenkinsfile = ['pipeline {', directive('jenkinsfile-script-injection'), '  sh "echo ${env.BRANCH_NAME}"', '}'];
+  const jenkinsLookup = fileReviewReason('ci/Jenkinsfile', jenkinsfile.join('\n'));
+  assert.equal(
+    jenkinsLookup?.({ line: 3, ruleId: 'jenkinsfile-script-injection' }),
+    'Reviewed in source: validated upstream',
+  );
+  const terraform = [
+    'resource "aws_db_instance" "a" {',
+    directive('terraform-hardcoded-credential'),
+    '  password = "x"',
+    '}',
+  ];
+  const terraformLookup = fileReviewReason('infra/main.tf', terraform.join('\n'));
+  assert.match(terraformLookup?.({ line: 3, ruleId: 'terraform-hardcoded-credential' }) ?? '', /validated upstream/);
+  const dockerfile = ['FROM node:22', directive('dockerfile-runs-as-root'), 'USER root'];
+  const dockerLookup = fileReviewReason('Dockerfile', dockerfile.join('\n'));
+  assert.equal(dockerLookup?.({ line: 3, ruleId: 'dockerfile-runs-as-root' }), undefined);
 });
 
 test('a reviewed Dockerfile finding is contextual and the full report hides it by default', (context) => {

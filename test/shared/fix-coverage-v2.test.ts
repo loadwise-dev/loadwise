@@ -39,13 +39,14 @@ function runBuilder(
   code: string,
   needle: string,
   fileName = 'sample.ts',
+  findingDetails: Record<string, unknown> = {},
 ): { after: string; requiresReview: boolean } | undefined {
   const isSource = /\.[cm]?[jt]sx?$/.test(fileName);
   const sourceFile = isSource ? ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true) : undefined;
   const node = sourceFile ? nodeAtNeedle(sourceFile, needle) : undefined;
   const line = code.slice(0, Math.max(0, code.indexOf(needle))).split('\n').length;
   const result = builder({
-    finding: { ruleId, message: '', file: fileName, line, column: 1 },
+    finding: { ...findingDetails, ruleId, message: '', file: fileName, line, column: 1 },
     node,
     sourceFile,
     text: code,
@@ -90,10 +91,42 @@ test('security request-forgery fixers: upload-client-filename, open-redirect, pa
   const traversal = runBuilder(
     requestForgery['path-traversal'],
     'path-traversal',
-    'fs.readFileSync(path.join(base, name));\n',
+    'fs.readFileSync(path.join("/srv", name));\n',
     'fs.readFileSync',
   );
   assert.ok(traversal?.requiresReview && traversal.after.includes('path.basename(name)'));
+  // Flattening one of two runtime segments would leave the other able to climb out of the base.
+  assert.equal(
+    runBuilder(
+      requestForgery['path-traversal'],
+      'path-traversal',
+      'fs.readFileSync(path.join("/srv", req.params.dir, name));\n',
+      'fs.readFileSync',
+    ),
+    undefined,
+  );
+  const literalLast = runBuilder(
+    requestForgery['path-traversal'],
+    'path-traversal',
+    "fs.readFileSync(path.join('/srv', req.query.dir, 'index.html'));\n",
+    'fs.readFileSync',
+  );
+  assert.ok(
+    literalLast?.after.includes(
+      "path.join('/srv', path.basename(req.query.dir).replace(/^\\.{0,2}$/, () => { throw new Error('Invalid path segment'); }), 'index.html')",
+    ),
+  );
+  for (const base of ['req.query.root', 'unknownRoot']) {
+    assert.equal(
+      runBuilder(
+        requestForgery['path-traversal'],
+        'path-traversal',
+        `fs.readFileSync(path.join(${base}, req.query.dir, 'index.html'));`,
+        'fs.readFileSync',
+      ),
+      undefined,
+    );
+  }
   const uploadWithReqPath = runBuilder(
     requestForgery['upload-client-filename'],
     'upload-client-filename',
@@ -140,11 +173,12 @@ test('security injection fixers: regex-from-input, pg, mysql, prisma + no-op', (
     undefined,
   );
 
+  // The detectors report the SQL text argument, so the builders are anchored on the template.
   const mysql = runBuilder(
     injection['mysql-dynamic-query-text'],
     'mysql-dynamic-query-text',
     'conn.query(`SELECT * FROM u WHERE id = ${id}`);\n',
-    'conn.query',
+    '`SELECT',
   );
   assert.ok(mysql?.requiresReview && mysql.after.includes('?') && mysql.after.includes('[id]'));
 
@@ -152,7 +186,7 @@ test('security injection fixers: regex-from-input, pg, mysql, prisma + no-op', (
     injection['mysql-dynamic-query-text'],
     'mysql-dynamic-query-text',
     "conn.query(`SELECT * FROM u WHERE id = '${id}'`);\n",
-    'conn.query',
+    '`SELECT',
   );
   assert.ok(mysqlQuoted?.requiresReview && mysqlQuoted.after.includes('"SELECT * FROM u WHERE id = ?", [id]'));
 
@@ -161,7 +195,17 @@ test('security injection fixers: regex-from-input, pg, mysql, prisma + no-op', (
       injection['mysql-dynamic-query-text'],
       'mysql-dynamic-query-text',
       "conn.query(`SELECT * FROM u WHERE id = '${id}`);\n",
-      'conn.query',
+      '`SELECT',
+    ),
+    undefined,
+  );
+  // A double-quoted interpolation would become the string literal "?" in MySQL.
+  assert.equal(
+    runBuilder(
+      injection['mysql-dynamic-query-text'],
+      'mysql-dynamic-query-text',
+      'conn.query(`SELECT * FROM u WHERE name = "${name}"`);\n',
+      '`SELECT',
     ),
     undefined,
   );
@@ -170,9 +214,18 @@ test('security injection fixers: regex-from-input, pg, mysql, prisma + no-op', (
     injection['prisma-raw-unsafe-dynamic'],
     'prisma-raw-unsafe-dynamic',
     'prisma.$queryRawUnsafe(`SELECT * FROM u WHERE id = ${id}`);\n',
-    'prisma.$queryRawUnsafe',
+    '`SELECT',
   );
   assert.ok(prisma?.requiresReview && prisma.after.includes('prisma.$queryRaw`'));
+  assert.equal(
+    runBuilder(
+      injection['prisma-raw-unsafe-dynamic'],
+      'prisma-raw-unsafe-dynamic',
+      "prisma.$queryRawUnsafe(`SELECT * FROM u WHERE name = '${name}'`);\n",
+      '`SELECT',
+    ),
+    undefined,
+  );
 });
 
 test('security exposure, auth-crypto, jwt, frontend, and files fixers + idempotency', () => {
@@ -213,8 +266,15 @@ test('security exposure, auth-crypto, jwt, frontend, and files fixers + idempote
     'insecure-cipher',
     "createCipheriv('rc4', k, iv);\n",
     'createCipheriv',
+    'sample.ts',
+    { upgradesToGcm: true },
   );
   assert.ok(cipher?.requiresReview && cipher.after.includes("'aes-256-gcm'"));
+  // Fixed-IV and decipher findings are not marked by the detector, so no rename is offered.
+  assert.equal(
+    runBuilder(authCrypto['insecure-cipher'], 'insecure-cipher', "createCipheriv('rc4', k, iv);\n", 'createCipheriv'),
+    undefined,
+  );
 
   const rootFix = (code: string, needle: string) =>
     runBuilder(fileFixes['dockerfile-runs-as-root'], 'dockerfile-runs-as-root', code, needle, 'Dockerfile');
@@ -241,6 +301,17 @@ test('security exposure, auth-crypto, jwt, frontend, and files fixers + idempote
     'Dockerfile',
   );
   assert.ok(dfAdd?.requiresReview && dfAdd.after.includes('RUN curl -fsSL'));
+  const crlfAdd = runBuilder(
+    fileFixes['dockerfile-add-remote-url'],
+    'dockerfile-add-remote-url',
+    'FROM node:22\r\nADD https://example.com/a.tgz /tmp/a.tgz\r\nCMD ["node"]\r\n',
+    'ADD',
+    'Dockerfile',
+  );
+  assert.equal(
+    crlfAdd?.after,
+    'FROM node:22\r\nRUN curl -fsSL https://example.com/a.tgz -o /tmp/a.tgz\r\nCMD ["node"]\r\n',
+  );
 });
 
 test('empty call options follow the opening parenthesis even when a comment contains one', () => {
@@ -519,7 +590,7 @@ test('performance & maintainability new fixers + idempotency + no-op', () => {
 test('path builders withhold rewrites in CommonJS or when the imported path is shadowed', () => {
   for (const [ruleId, text, needle] of [
     ['upload-client-filename', 'file.originalname', 'originalname'],
-    ['path-traversal', 'fs.readFileSync(path.join(base, name))', 'fs.readFileSync'],
+    ['path-traversal', 'fs.readFileSync(path.join("/srv", name))', 'fs.readFileSync'],
   ]) {
     const builder = requestForgery[ruleId];
     const source = "import * as path from 'node:path';\n";

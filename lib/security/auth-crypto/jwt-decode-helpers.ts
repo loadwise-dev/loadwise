@@ -1,5 +1,5 @@
 import { calleeName } from '../../performance/analysis/call-syntax.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { fastJwtFactoryCall } from './jwt-libraries.js';
 import { fileMentions, libraryInfo } from './shared.js';

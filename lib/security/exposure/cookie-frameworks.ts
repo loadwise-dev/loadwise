@@ -2,7 +2,7 @@
 // Remix/React Router. Each framework's own defaults decide which flags count as missing, and each
 // writer needs import, type or file-route evidence, because `.cookies.set` and `setCookie` are
 // shared names.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredTypeImport, importedFrom } from '../bindings.js';
 import { unwrap, unwrapAwaited, objectLiteralOf, findProperty, isFullyLiteral } from './literals.js';
 import type { CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';

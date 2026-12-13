@@ -11,6 +11,7 @@ import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';
 import { tempProject } from '../shared/temp-project.js';
+import { assertLinearTime } from '../shared/linear-time.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Built at run time so this file holds no token-shaped literal.
@@ -30,12 +31,26 @@ function ruleIds(findings: Finding[]) {
   return findings.map((finding: Finding) => finding.ruleId);
 }
 
-test('a tracked .env value for a secret-looking key is reported with a redacted prefix', () => {
+test('a tracked .env value for a secret-looking key is reported without any of its characters', () => {
   const findings = checkSecrets('.env', `NODE_ENV=production\nJWT_SECRET=${realPassword}\nPORT=3000\n`);
   assert.equal(findings.length, 1);
   assert.equal(findings[0].line, 2);
-  assert.match(findings[0].message, /"JWT_SECRET" \(starts "k3Jf…"\)/);
-  assert.ok(!JSON.stringify(findings).includes(realPassword));
+  assert.match(findings[0].message, /"JWT_SECRET" \(16 characters\)/);
+  assert.ok(!JSON.stringify(findings).includes(realPassword.slice(0, 2)));
+});
+
+test('a provider token in a secret-looking key shows only its public type marker', () => {
+  const [finding] = checkSecrets('.env', `GITHUB_TOKEN=${githubToken}`);
+  assert.equal(finding.message, 'GitHub token (ghp_…) is stored in a project file.');
+});
+
+test('an eight-character password and a credentialed URL disclose no characters', () => {
+  const password = 'Zq4!Wn8x';
+  const [envFinding] = checkSecrets('.env', `DB_PASSWORD=${password}`);
+  assert.equal(envFinding.message, 'Tracked env file holds a value for "DB_PASSWORD" (8 characters).');
+  const [urlFinding] = checkSecrets('.env', `DATABASE_URL=postgres://app:${realPassword}@db.internal/app`);
+  assert.equal(urlFinding.message, 'Tracked env file embeds credentials in "DATABASE_URL" (47 characters).');
+  assert.ok(!JSON.stringify([envFinding, urlFinding]).includes('Zq4'));
 });
 
 test('placeholders, references, settings and public variables are not reported', () => {
@@ -52,6 +67,40 @@ test('placeholders, references, settings and public variables are not reported',
     'PRIVATE_KEY=/run/secrets/key',
   ];
   assert.deepEqual(checkSecrets('.env', lines.join('\n')), []);
+});
+
+test('pass, passphrase and key-pair names and a numbered secret name are secret keys', () => {
+  const keys = ['DB_PASS', 'SMTP_PASS', 'DB_PASSPHRASE', 'ENCRYPTION_KEY', 'SIGNING_KEY', 'MASTER_KEY', 'JWT_SECRET2'];
+  const lines = [...keys.map((key) => `${key}=${realPassword}`), `APP_KEY=base64:${randomBody(32)}`];
+  assert.deepEqual(
+    checkSecrets('.env', lines.join('\n')).map(({ line }) => line),
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  );
+  assert.deepEqual(checkSecrets('.env', `DB_PASS_FILE=${realPassword}`), []);
+});
+
+test('random values that start with a slash or contain a placeholder word are still secrets', () => {
+  const lines = [
+    `JWT_SECRET=/${randomBody(20)}/${randomBody(36).slice(14)}`,
+    `SESSION_SECRET=${randomBody(6)}-dev-${randomBody(16).slice(8)}`,
+    'DB_PASSWORD=/run/secrets/db',
+    'AUTH_TOKEN=my-dev-token-value',
+  ];
+  assert.deepEqual(
+    checkSecrets('.env', lines.join('\n')).map(({ line }) => line),
+    [1, 2],
+  );
+});
+
+test('a short password in a URL for a remote host is reported', () => {
+  const remote = checkSecrets('.env', `DATABASE_URL=postgres://app:${randomBody(6)}@db.internal.corp:5432/app`);
+  assert.equal(remote.length, 1);
+  assert.equal(remote[0].contextualReason, undefined);
+  assert.deepEqual(checkSecrets('.env', 'PROXY_URL=http://user:pass@proxy.internal.corp:8080'), []);
+  assert.match(
+    checkSecrets('.env', 'DATABASE_URL=postgres://postgres:postgres@localhost/app')[0].contextualReason ?? '',
+    /local service/,
+  );
 });
 
 test('quoted values and export prefixes are read', () => {
@@ -197,7 +246,46 @@ test('a private key block is reported without printing it', () => {
   assert.ok(!JSON.stringify(findings).includes(body));
 });
 
-test('compose environment secrets are reported with a redacted prefix', () => {
+test('an OpenPGP private key block with or without armor headers is reported', () => {
+  const body = randomBody(60);
+  for (const headers of ['', 'Version: Example 1.0\nComment: fixture only\n']) {
+    const findings = checkSecrets('keys/release.asc', `-----BEGIN PGP PRIVATE KEY BLOCK-----\n${headers}\n${body}\n`);
+    assert.deepEqual(
+      findings.map(({ line, column }) => [line, column]),
+      [[1, 1]],
+      headers,
+    );
+  }
+});
+
+test('many private key blocks keep their line and column and are scanned in linear time', () => {
+  const label = 'PRIVATE KEY';
+  const block = `  -----BEGIN ${label}-----\n${randomBody(60)}\n-----END ${label}-----\n`;
+  const lineOf = (scale: number) => checkSecrets('keys.txt', block.repeat(2000 * scale)).map(({ line }) => line);
+  const blockLines = 3;
+  for (const scale of [1, 2])
+    assert.deepEqual(
+      lineOf(scale),
+      Array.from({ length: 2000 * scale }, (_, index) => index * blockLines + 1),
+    );
+  assert.equal(checkSecrets('keys.txt', 'a\n' + block)[0].column, 3);
+  assertLinearTime((scale) => lineOf(scale));
+});
+
+test('quoted Compose list items retain embedded hashes and ignore trailing comments', () => {
+  const source = [
+    'services:',
+    '  api:',
+    '    environment:',
+    '      - "API_TOKEN=" # intentionally empty',
+    `      - "API_KEY=${realPassword} # kept" # ignored`,
+  ].join('\n');
+  const findings = checkCompose(source);
+  assert.equal(findings.length, 1);
+  assert.ok(findings[0].message.includes(`(${realPassword.length + ' # kept'.length} characters)`));
+});
+
+test('compose environment secrets are reported with their length only', () => {
   const text = [
     'services:',
     '  api:',
@@ -219,6 +307,13 @@ test('compose environment secrets are reported with a redacted prefix', () => {
     [5, 10],
   );
   assert.ok(!JSON.stringify(findings).includes(realPassword));
+  assert.deepEqual(
+    findings.map(({ message }) => message),
+    ['JWT_SECRET', 'API_KEY'].map(
+      (key) =>
+        `Compose environment sets "${key}" to a literal value (${realPassword.length} characters). Read it from an env file or a secret instead.`,
+    ),
+  );
 
   const flowText = [
     'services:',
@@ -359,6 +454,20 @@ test('default development passwords in compose are contextual', () => {
   const findings = checkCompose('services:\n  db:\n    environment:\n      POSTGRES_PASSWORD: postgres\n');
   assert.equal(findings.length, 1);
   assert.match(findings[0].contextualReason ?? '', /local service/);
+});
+
+test('a column-0 comment keeps the datastore service, and a quoted value keeps its hash', () => {
+  const commented = checkCompose(
+    `services:\n  db:\n    image: postgres:16\n# local only\n    environment:\n      POSTGRES_PASSWORD: ${realPassword}\n`,
+  );
+  assert.equal(commented[0].contextualReason, 'Credentials of a local datastore container.');
+  const quoted = '"' + randomBody(8) + ' #' + randomBody(16).slice(8) + '"';
+  const hashed = checkCompose(`services:\n  api:\n    image: me/api:1\n    environment:\n      API_TOKEN: ${quoted}\n`);
+  assert.match(hashed[0].message, /\(18 characters\)/);
+  const trailing = checkCompose(
+    `services:\n  api:\n    image: me/api:1\n    environment:\n      API_TOKEN: "${realPassword}" # rotated\n`,
+  );
+  assert.match(trailing[0].message, /\(16 characters\)/);
 });
 
 test('a secret-manager reference is not a committed value', () => {

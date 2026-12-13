@@ -1,12 +1,13 @@
 // plaintext-password-storage: a request-supplied password is written to the database without being
 // hashed. Only writes are judged; a bare password column proves nothing because the hash may be
 // applied in a service.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { propertyKeyName, lastSegment, nameWords, referencesOf } from './shared.js';
 import { unwrap, objectLiteralOf, findProperty, methodName } from '../exposure/literals.js';
 import type {
   CallExpression,
   Expression,
+  Identifier,
   Node,
   ObjectLiteralExpression,
   PropertyAssignment,
@@ -14,6 +15,8 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
+import { isProjectSource } from '../taint/summaries.js';
+import { bodyOf } from '../declarations.js';
 
 const ruleId = 'plaintext-password-storage';
 const traceSinkKind = 'html';
@@ -99,12 +102,12 @@ function writtenObjects(expression: Expression, checker: CheckerAdapter, depth =
   return [literal, ...nested];
 }
 
-function passwordValues(literal: ObjectLiteralExpression): Expression[] {
+function passwordValues(literal: ObjectLiteralExpression) {
   return literal.properties.flatMap((property) => {
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return [];
     const key = propertyKeyName(property.name);
     const value = key !== undefined && isPasswordKey(key) ? findProperty(literal, key)?.value : undefined;
-    return value ? [value] : [];
+    return value && key ? [{ key, value }] : [];
   });
 }
 
@@ -125,14 +128,60 @@ function checkStoredValue(value: Expression, context: SecurityRuleContext) {
   context.report(value, ruleId, describeWrite('a function parameter'), untracedReason);
 }
 
+const hashesByParameter = new WeakMap<Identifier, { checker: CheckerAdapter; fields: Map<string, boolean> }>();
+
+// `userService.create({ password })` where the project's own `create` hashes before its write; the
+// write inside it is judged on its own.
+function callsHashingProjectFunction(call: CallExpression, index: number, key: string, context: SecurityRuleContext) {
+  const declaration = context.checker.getResolvedSignature(call)?.declaration;
+  if (!declaration || !ts.isFunctionLike(declaration) || !isProjectSource(declaration.getSourceFile())) return false;
+  const body = bodyOf(declaration);
+  const parameter = declaration.parameters[index]?.name;
+  if (!body || !parameter || !ts.isIdentifier(parameter)) return false;
+  let cache = hashesByParameter.get(parameter);
+  if (!cache || cache.checker !== context.checker) {
+    cache = { checker: context.checker, fields: new Map() };
+    hashesByParameter.set(parameter, cache);
+  }
+  const known = cache.fields.get(key);
+  if (known !== undefined) return known;
+  const hashed = onlyUsedForHashing(parameter, body, key, context.checker);
+  cache.fields.set(key, hashed);
+  return hashed;
+}
+
+function onlyUsedForHashing(parameter: Identifier, body: Node, key: string, checker: CheckerAdapter) {
+  let hashed = false;
+  for (const reference of referencesOf(parameter, body, checker)) {
+    const access = reference.parent;
+    if (!ts.isPropertyAccessExpression(access) || access.expression !== reference) return false;
+    if (access.name.text !== key) continue;
+    const use = access.parent;
+    if (
+      !ts.isCallExpression(use) ||
+      use.arguments[0] !== access ||
+      !/^(?:hash\w*|scrypt|pbkdf2)$/i.test(methodName(use) ?? '')
+    )
+      return false;
+    hashed = true;
+  }
+  return hashed;
+}
+
 function checkOrmWrite(call: CallExpression, context: SecurityRuleContext) {
   const method = methodName(call);
   const callee = unwrap(call.expression);
   if (!method || !ormWriteMethods.has(method) || !ts.isPropertyAccessExpression(callee)) return;
   if (nonDatabaseReceiver.test(callee.expression.getText())) return;
-  for (const argument of call.arguments)
-    for (const literal of writtenObjects(argument, context.checker))
-      for (const value of passwordValues(literal)) checkStoredValue(value, context);
+  for (const [index, argument] of call.arguments.entries()) checkWriteArgument(call, index, argument, context);
+}
+
+function checkWriteArgument(call: CallExpression, index: number, argument: Expression, context: SecurityRuleContext) {
+  for (const literal of writtenObjects(argument, context.checker))
+    for (const { key, value } of passwordValues(literal)) {
+      if (literal === unwrap(argument) && callsHashingProjectFunction(call, index, key, context)) continue;
+      checkStoredValue(value, context);
+    }
 }
 
 // `user.password = req.body.password; await user.save()`: assignments to the saved document in the

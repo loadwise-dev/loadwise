@@ -1,5 +1,5 @@
 // path-traversal: a file-system path built from request data.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import {
   constInitializer,

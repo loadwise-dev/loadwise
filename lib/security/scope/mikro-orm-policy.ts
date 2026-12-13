@@ -2,7 +2,7 @@
 // `mikroOrmScopes` protects must pin the configured property to the trusted authorization helper. An
 // entity with a default `@Filter` is trusted to carry the scope unless the call overrides `filters`.
 // Needs resolved @mikro-orm types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { decoratorCall, decoratorsOf } from '../../performance/schema/ts-helpers.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';

@@ -1,5 +1,5 @@
 // Values that cannot carry injectable text (design section 2.4).
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { isBuiltinReference, isGuardedUse } from './guards.js';
 import type { CallExpression, Expression, Identifier, Node } from 'typescript';
@@ -12,7 +12,13 @@ const rfc4515RequiredEscapes = ['\\', '*', '(', ')'];
 // A name that a project declaration shadows (`const parseInt = (v) => v`) is not the built-in and
 // earns no credit.
 function isNumericCall(call: CallExpression, checker: CheckerAdapter) {
-  const callee = ts.skipOuterExpressions(call.expression);
+  return isNumericFunction(call.expression, checker);
+}
+
+// `Number`, `parseInt`, `Math.round` and the other built-ins `isNumericCall` accepts, called or
+// passed as a callback.
+function isNumericFunction(expression: Expression, checker: CheckerAdapter) {
+  const callee = ts.skipOuterExpressions(expression);
   const isBuiltin = (identifier: Identifier) => isBuiltinReference(identifier, checker);
   if (ts.isIdentifier(callee)) return numericFunctions.has(callee.text) && isBuiltin(callee);
   return (
@@ -169,6 +175,7 @@ function isLdapFilterEscape(call: CallExpression, checker: CheckerAdapter): bool
 
 export {
   isNumericCall,
+  isNumericFunction,
   isPrunedType,
   isGuarded,
   stringIsSafe,

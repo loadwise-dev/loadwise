@@ -1,5 +1,5 @@
 // Predictable id generators (`nanoid/non-secure`, shortid) whose output becomes a token or secret.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { fileMentions, libraryInfo, resolveStable } from './shared.js';
 import { landingNames, classifyName } from './random.js';
