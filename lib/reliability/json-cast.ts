@@ -2,7 +2,7 @@ import { isBuiltin } from 'node:module';
 import { memberAccess } from '../shared/analysis/ast-semantics.js';
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { findingAt, isIgnoredSource } from './source-helpers.js';
+import { constInitializerOf, findingAt, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
 import type {
   BindingName,
   AsExpression,
@@ -196,8 +196,10 @@ function bindingOf(identifier: Identifier, checker?: CheckerAdapter): Node | und
   return undefined;
 }
 
-// `const path = require('node:path')`.
-function requiredSpecifier(declaration: Node): string | undefined {
+// For `const { posix } = require('node:path')` the checker gives the binding element, while
+// the syntax-only lookup gives the variable declaration that holds the require call.
+function requiredSpecifier(binding: Node): string | undefined {
+  const declaration = ts.isBindingElement(binding) ? binding.parent.parent : binding;
   if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return undefined;
   const call = ts.skipOuterExpressions(declaration.initializer);
   const isRequire = ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === 'require';
@@ -213,7 +215,7 @@ function isBuiltinImport(declaration: Node): boolean {
 
 // A JavaScript global such as `Date` or `Object`, or a Node built-in module such as `path`: `Date.parse`, `Object.is`
 // and `path.parse` read or compare a value without checking its shape.
-function isBuiltinReceiver(receiver: Expression, checker?: CheckerAdapter): boolean {
+function isBuiltinReceiver(receiver: Expression, checker?: CheckerAdapter, aliasDepth = 0): boolean {
   const member = memberAccess(receiver);
   if (member) {
     const owner = ts.skipOuterExpressions(member.receiver);
@@ -227,7 +229,10 @@ function isBuiltinReceiver(receiver: Expression, checker?: CheckerAdapter): bool
   if (!ts.isIdentifier(receiver)) return false;
   const declaration = bindingOf(receiver, checker);
   if (!declaration) return BUILTIN_GLOBAL_RECEIVERS.has(receiver.text);
-  return isBuiltinImport(declaration);
+  if (isBuiltinImport(declaration)) return true;
+  if (aliasDepth >= MAX_ALIAS_DEPTH) return false;
+  const initializer = constInitializerOf(declaration);
+  return initializer !== undefined && isBuiltinReceiver(ts.skipOuterExpressions(initializer), checker, aliasDepth + 1);
 }
 
 function isValidatingCall(call: CallExpression, checker?: CheckerAdapter): boolean {
