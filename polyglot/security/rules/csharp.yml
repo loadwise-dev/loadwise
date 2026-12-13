@@ -84,15 +84,28 @@ id: csharp-ef-from-sql-raw
 language: CSharp
 severity: warning
 message: Passing concatenated or interpolated strings to FromSqlRaw or ExecuteSqlRaw risks SQL injection. Use FromSqlInterpolated or parameterized queries instead.
-# A chain of string literals and one `const string` field declared in the enclosing class (possibly repeated)
+# A chain of string literals and one `const string` field initialized from literals in the enclosing class
 # carries no input, so a fixed query split across lines or a constant table name is not reported.
 # `$CONSTANT` binds once per match, so a chain mixing two different constants is still reported.
 utils:
-  constant-sql-text:
+  literal-string:
     any:
       - kind: string_literal
       - kind: verbatim_string_literal
       - kind: raw_string_literal
+  # Never follow identifiers in a field initializer. It must be made entirely of literals.
+  literal-sql-text:
+    any:
+      - matches: literal-string
+      - kind: parenthesized_expression
+        has: { matches: literal-sql-text }
+      - all:
+          - pattern: $_ + $_
+          - has: { field: left, matches: literal-sql-text }
+          - has: { field: right, matches: literal-sql-text }
+  constant-sql-text:
+    any:
+      - matches: literal-string
       - all:
           - kind: identifier
           - pattern: $CONSTANT
@@ -160,15 +173,7 @@ utils:
                         kind: variable_declarator
                         all:
                           - has: { field: name, pattern: $CONSTANT }
-                          - has:
-                              {
-                                any:
-                                  [
-                                    { kind: string_literal },
-                                    { kind: verbatim_string_literal },
-                                    { kind: raw_string_literal },
-                                  ],
-                              }
+                          - has: { matches: literal-sql-text }
       - all:
           - kind: binary_expression
           - has: { field: left, matches: constant-sql-text }

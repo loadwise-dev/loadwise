@@ -118,14 +118,39 @@ rule:
                         - not:
                             has:
                               stopBy: end
-                              any: [{ kind: closure_parameters }, { kind: let_declaration }]
-                              has: { kind: identifier, pattern: $CLONED }
+                              any:
+                                - kind: closure_parameters
+                                  has: { stopBy: end, kind: identifier, pattern: $CLONED }
+                                - any:
+                                    - kind: let_declaration
+                                    - kind: let_condition
+                                    - kind: match_arm
+                                    - kind: for_expression
+                                  has:
+                                    field: pattern
+                                    any:
+                                      - { kind: identifier, pattern: $CLONED }
+                                      - has: { stopBy: end, kind: identifier, pattern: $CLONED }
 utils:
+  handle-path:
+    regex: '^(::)?((std|alloc)::(sync::Arc|rc::Rc)|std::sync::mpsc::(Sync)?Sender|tokio::sync::(mpsc|broadcast|watch)::Sender)$'
   # Bare names need an explicit import in this module. An outer module's imports do not
   # automatically apply inside a nested module.
   library-handle:
     any:
-      - regex: '^(::)?((std|alloc)::(sync::Arc|rc::Rc)|std::sync::mpsc::(Sync)?Sender|tokio::sync::(mpsc|broadcast|watch)::Sender)<'
+      - kind: generic_type
+        has: { field: type, matches: handle-path }
+      - kind: generic_type
+        has: { field: type, kind: type_identifier, pattern: $ALIAS }
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            has:
+              kind: use_as_clause
+              all:
+                - has: { field: alias, pattern: $ALIAS }
+                - has: { field: path, matches: handle-path }
       - regex: '^Arc<'
         inside:
           stopBy: { any: [{ kind: mod_item }, { kind: block }] }
