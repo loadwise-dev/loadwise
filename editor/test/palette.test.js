@@ -7,7 +7,7 @@ const manifest = JSON.parse(await readFile(new URL('../package.json', import.met
 const mocks = new Map([
   [
     'vscode',
-    'export const { CancellationTokenSource, commands, languages, workspace, window } = globalThis.loadwisePaletteMocks;',
+    'export const { CancellationTokenSource, commands, comments, languages, workspace, window } = globalThis.loadwisePaletteMocks;',
   ],
   ['vscode-languageclient/node', 'export default globalThis.loadwisePaletteMocks.languageClient;'],
 ]);
@@ -49,6 +49,7 @@ test('palette commands start a trusted workspace client and invoke the existing 
       dispose() {}
     },
     languages: { onDidChangeDiagnostics: () => disposable },
+    comments: { createCommentController: () => disposable },
     commands: {
       executeCommand: async () => {},
       registerCommand(command, callback) {
@@ -61,12 +62,15 @@ test('palette commands start a trusted workspace client and invoke the existing 
       showInformationMessage: (message) => messages.push(message),
       onDidChangeActiveTextEditor: () => disposable,
       onDidChangeTextEditorSelection: () => disposable,
+      onDidChangeVisibleTextEditors: () => disposable,
+      visibleTextEditors: [],
     },
     languageClient: {
       TransportKind: { stdio: 0 },
       LanguageClient: class {
         async start() {}
         async stop() {}
+        onNotification() {}
         async sendRequest(method, params) {
           requests.push([method, params]);
         }

@@ -17,7 +17,17 @@ interface MockState {
   filesByFolder: Map<string, string[]>;
   checkedFolders: string[];
   warnings: string[];
+  errors: string[];
   project?: string;
+  recommendationBoxes: boolean;
+  visibleTextEditors: unknown[];
+  failRecommendations: boolean;
+  inlayHintRefreshes: number;
+  clientOptions: Array<{
+    middleware: {
+      provideInlayHints: (document: unknown, range: unknown, token: unknown, next: () => unknown) => unknown;
+    };
+  }>;
   beforeFind: () => Promise<void>;
   commands: Map<string, () => Promise<void>>;
   editorCommands: unknown[][];
@@ -40,6 +50,12 @@ const state: MockState = {
   filesByFolder: new Map(),
   checkedFolders: [],
   warnings: [],
+  errors: [],
+  recommendationBoxes: true,
+  visibleTextEditors: [],
+  failRecommendations: false,
+  inlayHintRefreshes: 0,
+  clientOptions: [],
   beforeFind: async () => {},
   commands: new Map(),
   editorCommands: [],
@@ -75,7 +91,13 @@ function reset() {
   state.filesByFolder = new Map([['/repo', ['src/app.ts']]]);
   state.checkedFolders = [];
   state.warnings = [];
+  state.errors = [];
   state.project = undefined;
+  state.recommendationBoxes = true;
+  state.visibleTextEditors = [];
+  state.failRecommendations = false;
+  state.inlayHintRefreshes = 0;
+  state.clientOptions = [];
   state.beforeFind = async () => {};
   state.commands.clear();
   state.editorCommands = [];
@@ -110,13 +132,15 @@ test('extension retries startup after initial rejection, deduplicates pending st
   for (const listener of state.trustListeners) listener();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(state.startCalls, 2);
+  assert.deepEqual(state.errors, [], 'retries after the activation attempt stay silent');
 
   assert.deepEqual(
     [...state.commands.keys()],
     ['loadwise.acceptTabAutofix', 'loadwise.rescanWorkspace', 'loadwise.manageDismissed'],
   );
   for (const run of state.commands.values()) await run();
-  assert.deepEqual(state.editorCommands, [['setContext', 'loadwise.acceptTabAutofix.available', false], ['tab']]);
+  // The Tab context key is only sent when it changes, and nothing has set it yet.
+  assert.deepEqual(state.editorCommands, [['tab']]);
   assert.deepEqual(state.requests, [
     { method: 'workspace/executeCommand', params: { command: 'loadwise.scan' } },
     { method: 'workspace/executeCommand', params: { command: 'loadwise.showDismissed' } },
@@ -126,11 +150,11 @@ test('extension retries startup after initial rejection, deduplicates pending st
   // The failed first candidate is stopped too, so a restarting client cannot leak.
   await mod.deactivate();
   assert.equal(state.stopCalls, 2);
-  assert.equal(state.editorSubscriptions.size, 5);
+  assert.equal(state.editorSubscriptions.size, 9);
   for (const subscription of subscriptions) subscription.dispose();
   assert.equal(state.commands.size, 0);
   assert.equal(state.editorSubscriptions.size, 0);
-  assert.deepEqual(state.editorCommands.at(-1), ['setContext', 'loadwise.acceptTabAutofix.available', false]);
+  assert.deepEqual(state.editorCommands, [['tab']], 'the Tab context key was never set, so nothing resets it');
 
   // Pending start deduplicates concurrent folder/trust triggers and stops cleanly if deactivated mid-flight.
   reset();
@@ -165,6 +189,11 @@ test('extension retries startup after initial rejection, deduplicates pending st
     console.error = originalConsoleError;
   }
   assert.equal(state.startCalls, 1);
+  assert.deepEqual(
+    state.errors,
+    [],
+    'the language client reports a failed start, so the extension adds no second popup',
+  );
   await mod.deactivate();
 
   // deactivate() stops a startup that never settles instead of waiting on it.
@@ -277,6 +306,33 @@ test('a dormant extension starts when its local workspace gains a custom project
   await extension.deactivate();
 });
 
+test('a failed server start is retried by a trust change but not by every opened document', async () => {
+  const extension = await loadExtension();
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  reset();
+  state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: '/repo' } }];
+  state.nextStart = async () => {
+    throw new Error('boom');
+  };
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    await extension.activate({ asAbsolutePath: (file) => file, subscriptions: [] });
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.equal(state.startCalls, 1);
+  for (const listener of state.openListeners) listener({ uri: { scheme: 'file', fsPath: '/repo/src/app.ts' } });
+  for (const listener of state.createListeners) listener();
+  await settle();
+  assert.equal(state.startCalls, 1, 'opening or creating a file does not retry a failed start');
+  state.nextStart = async () => {};
+  for (const listener of state.trustListeners) listener();
+  await settle();
+  assert.equal(state.startCalls, 2);
+  await extension.deactivate();
+});
+
 test('a failed workspace search reports a single warning and a later event can recover', async () => {
   const extension = await loadExtension();
   reset();
@@ -344,4 +400,35 @@ test('extension cancelling discovery does not start a client, and manual command
   assert.equal(state.startCalls, 1);
   assert.deepEqual(state.requests, [{ method: 'workspace/executeCommand', params: { command: 'loadwise.scan' } }]);
   await extension.deactivate();
+});
+
+test('the inlay hint middleware stays silent while recommendation boxes are on and otherwise passes through', async () => {
+  const mod = await loadExtension();
+  reset();
+  state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: '/repo' } }];
+  const subscriptions: Array<{ dispose(): void }> = [];
+  await mod.activate({ asAbsolutePath: (p: string) => p, subscriptions });
+  const [options] = state.clientOptions;
+  const document = { uri: { scheme: 'file', fsPath: '/repo/src/app.ts' } };
+  const hints = [{ label: 'Manual' }];
+  const provide = () => options.middleware.provideInlayHints(document, {}, {}, () => hints);
+  assert.deepEqual(provide(), []);
+  state.recommendationBoxes = false;
+  assert.equal(provide(), hints);
+  await mod.deactivate();
+});
+
+test('a document whose recommendation boxes fail to load asks the editor for its inlay hints again', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const mod = await loadExtension();
+  reset();
+  state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: '/repo' } }];
+  state.failRecommendations = true;
+  const uri = { scheme: 'file', fsPath: '/repo/src/app.ts', toString: () => 'file:///repo/src/app.ts' };
+  state.visibleTextEditors = [{ document: { uri, languageId: 'typescript' } }];
+  await mod.activate({ asAbsolutePath: (p: string) => p, subscriptions: [] });
+  context.mock.timers.tick(400);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(state.inlayHintRefreshes, 1);
+  await mod.deactivate();
 });

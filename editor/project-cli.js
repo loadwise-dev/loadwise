@@ -1,24 +1,80 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import semver from 'semver';
 
-// Prefer the project's checkers when they speak the report format used by this server.
-const compatibleVersions = '^0.6.0 || ^0.7.0 || ^0.8.0 || 0.9.0-rc.1 || ^0.9.0 || ^0.10.0 || ^0.11.0';
+// Prefer the project's checkers when they speak the report format used by this server. Every minor line from
+// 0.6 up to the bundled server's own is compatible, so the range follows the bundled version instead of a list.
+const oldestCompatible = '0.6.0';
+const compatiblePrerelease = '0.9.0-rc.1';
 
-async function checkerIn(directory, manifest) {
-  const cli = manifest?.bin?.loadwise;
-  if (
-    manifest?.name !== 'loadwise' ||
-    typeof cli !== 'string' ||
-    !semver.satisfies(manifest.version, compatibleVersions)
-  )
+async function readManifest(location) {
+  const contents = await readFile(fileURLToPath(new URL(location, import.meta.url)), 'utf8').catch(() => undefined);
+  if (contents === undefined) return;
+  try {
+    return JSON.parse(contents);
+  } catch {
     return;
-  if (manifest.engines?.node && !semver.satisfies(process.versions.node, manifest.engines.node)) return;
-  if (path.isAbsolute(cli)) return;
+  }
+}
+
+// A missing or unparsable manifest has no version, so the caller falls through to the next candidate.
+export async function readVersion(location) {
+  const version = (await readManifest(location))?.version;
+  return typeof version === 'string' ? version : undefined;
+}
+
+// The packaged extension keeps the server beside this file; a source checkout keeps it one level up.
+async function bundledServer() {
+  for (const location of ['./server/package.json', '../package.json']) {
+    const manifest = await readManifest(location);
+    if (!semver.valid(manifest?.version)) continue;
+    const nodeRange = manifest.engines?.node;
+    return { version: manifest.version, nodeRange: typeof nodeRange === 'string' ? nodeRange : undefined };
+  }
+}
+
+function compatibleRange(bundledVersion) {
+  const { major, minor } = semver.parse(bundledVersion);
+  return `>=${oldestCompatible} <${major}.${minor + 1}.0`;
+}
+
+function versionIncompatibility(version, bundledVersion) {
+  const range = compatibleRange(bundledVersion);
+  if (version === compatiblePrerelease || semver.satisfies(version, range)) return;
+  return semver.gt(version, bundledVersion)
+    ? `version ${version} is newer than the bundled server ${bundledVersion}`
+    : `version ${version} is older than ${oldestCompatible} or a prerelease`;
+}
+
+// The project CLI runs on this editor's Node, and so does the bundled server, whatever its own engines
+// field says. Only a requirement stricter than the bundled server's makes the project CLI the worse choice.
+function runtimeIncompatibility(required, bundledRequired) {
+  if (typeof required !== 'string' || semver.satisfies(process.versions.node, required)) return;
+  if (semver.validRange(required) && semver.validRange(bundledRequired) && semver.subset(bundledRequired, required))
+    return;
+  return `it needs Node ${required} but this editor runs ${process.versions.node}`;
+}
+
+function incompatibility(manifest, bundledVersion, bundledNodeRange) {
+  const cli = manifest?.bin?.loadwise;
+  if (manifest?.name !== 'loadwise' || typeof cli !== 'string' || !semver.valid(manifest.version))
+    return 'it is not a Loadwise package with a loadwise executable';
+  const versionProblem = versionIncompatibility(manifest.version, bundledVersion);
+  if (versionProblem) return versionProblem;
+  const runtimeProblem = runtimeIncompatibility(manifest.engines?.node, bundledNodeRange);
+  if (runtimeProblem) return runtimeProblem;
+  if (path.isAbsolute(cli)) return 'its executable path is absolute';
+}
+
+async function checkerIn(directory, manifest, bundled, log) {
+  const reason = incompatibility(manifest, bundled.version, bundled.nodeRange);
+  if (reason) return void log(`Ignoring the project CLI in ${directory}: ${reason}.`);
   const packageRoot = await realpath(directory);
-  const script = await realpath(path.resolve(packageRoot, cli));
+  const script = await realpath(path.resolve(packageRoot, manifest.bin.loadwise));
   const relative = path.relative(packageRoot, script);
-  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return;
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))
+    return void log(`Ignoring the project CLI in ${directory}: its executable is outside the package.`);
   if ((await stat(script)).isFile()) return script;
 }
 
@@ -39,9 +95,22 @@ async function workspaceMember(root, folder) {
   return isWorkspaceMember(root, folder);
 }
 
-export async function projectCli(folder, isMember = workspaceMember) {
+// `log` receives one line for each project CLI that was found but not used. `bundledVersion` and
+// `bundledNodeRange` replace the packaged server's version and its engines.node range.
+export async function projectCli(
+  folder,
+  isMember = workspaceMember,
+  { log = () => {}, bundledVersion, bundledNodeRange } = {},
+) {
   const project = await realpath(folder).catch(() => undefined);
   if (!project) return;
+  const packaged = await bundledServer();
+  const bundled = {
+    version: bundledVersion ?? packaged?.version,
+    nodeRange: bundledNodeRange ?? packaged?.nodeRange,
+  };
+  if (!semver.valid(bundled.version))
+    return void log('Using the bundled checkers: the bundled server version could not be read.');
   const repository = await enclosingRepository(project);
   for (let root = project; ; root = path.dirname(root)) {
     const directory = path.join(root, 'node_modules', 'loadwise');
@@ -57,9 +126,10 @@ export async function projectCli(folder, isMember = workspaceMember) {
         if (path.dirname(root) === root) return;
         continue;
       }
-      return await checkerIn(directory, JSON.parse(contents));
-    } catch {
+      return await checkerIn(directory, JSON.parse(contents), bundled, log);
+    } catch (error) {
       // An incomplete install should use the bundled checkers until the next configuration request.
+      log(`Ignoring the project CLI in ${directory}: it could not be read (${error.message}).`);
       return;
     }
   }

@@ -41,7 +41,9 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
                 return state.workspaceFolders.find(({ uri: base }) => base.scheme === uri.scheme &&
                   (uri.fsPath === base.fsPath || uri.fsPath.startsWith(base.fsPath + '/')));
               },
-              getConfiguration() { return { get() { return state.project; } }; },
+              getConfiguration() {
+                return { get(name) { return name === 'recommendationBoxes' ? state.recommendationBoxes : state.project; } };
+              },
               async findFiles(pattern, exclude, limit, token) {
                 const root = pattern.folder.uri.fsPath;
                 state.checkedFolders.push(root);
@@ -62,9 +64,15 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
             export const window = {
               onDidChangeActiveTextEditor: editorEvent,
               onDidChangeTextEditorSelection: editorEvent,
+              onDidChangeVisibleTextEditors: editorEvent,
+              get visibleTextEditors() { return state.visibleTextEditors; },
               showWarningMessage(message) { state.warnings.push(message); return Promise.resolve(); },
+              showErrorMessage(message) { state.errors.push(message); return Promise.resolve(); },
             };
             export const languages = { onDidChangeDiagnostics: editorEvent };
+            export const comments = {
+              createCommentController() { return { dispose() {} }; },
+            };
             export const commands = {
               async executeCommand(...args) { state.editorCommands.push(args); },
               registerCommand(name, handler) {
@@ -84,9 +92,18 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
             export default {
               TransportKind: { stdio: 1 },
               LanguageClient: class {
+                constructor(id, name, serverOptions, clientOptions) { state.clientOptions.push(clientOptions); }
                 start() { state.startCalls += 1; return state.nextStart(); }
                 stop() { state.stopCalls += 1; return Promise.resolve(); }
-                sendRequest(method, params) { state.requests.push({ method, params }); return Promise.resolve(); }
+                onNotification() { return { dispose() {} }; }
+                sendRequest(method, params) {
+                  state.requests.push({ method, params });
+                  if (method === 'loadwise/recommendations' && state.failRecommendations) return Promise.reject(new Error('down'));
+                  return Promise.resolve();
+                }
+                getFeature() {
+                  return { getProvider: () => ({ onDidChangeInlayHints: { fire() { state.inlayHintRefreshes += 1; } } }) };
+                }
               },
             };
           `,

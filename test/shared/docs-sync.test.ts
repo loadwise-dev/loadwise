@@ -88,6 +88,11 @@ test('the quick start stays read-only and the fix modes agree with the command g
   assert.ok(modes.some((row) => row[1] === '`loadwise fix --all`' && row[2].includes('requiresExplicitSelection')));
 });
 
+test('the editor keeps the Comments panel from opening by itself', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'editor/package.json'), 'utf8'));
+  assert.deepEqual(manifest.contributes.configurationDefaults, { 'comments.openView': 'never' });
+});
+
 test('the editor settings table includes every desktop preference and its default', () => {
   const guide = fs.readFileSync(path.join(root, 'docs/editor.mdx'), 'utf8');
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'editor/package.json'), 'utf8'));

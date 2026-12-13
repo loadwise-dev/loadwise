@@ -14,6 +14,12 @@ Findings appear in **View → Problems**. Hover a diagnostic to read the explana
 }
 ```
 
+A generic `"source.fixAll"` entry, such as one set up for a linter, does not apply Loadwise fixes; only `source.fixAll.loadwise` does.
+
+Recommendations appear below flagged lines while you type. A box shows either replacement code or guidance with the next steps. Set `loadwise.recommendationBoxes` to `false` to use inlay hints instead. If a box fails to load, that document falls back to hints until the next successful refresh. Set `loadwise.inlineRecommendations` to `false` to hide both.
+
+The extension sets the default of `comments.openView` to `never`, so the Comments panel does not open by itself, also for other extensions that show comments. Set `"comments.openView": "firstFile"` to have it open automatically.
+
 If you previously registered Loadwise with a generic LSP client, remove that client's Loadwise server entry and reload the window to avoid duplicate diagnostics.
 
 [Installation, editor settings, and troubleshooting](https://loadwise.mintlify.app/editor) · [Loadwise project](https://github.com/loadwise-dev/loadwise)
