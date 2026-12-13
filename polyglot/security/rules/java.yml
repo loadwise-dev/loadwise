@@ -31,6 +31,7 @@ utils:
                     - kind: spread_parameter
                     - kind: catch_formal_parameter
                     - kind: variable_declarator
+                      has: { field: name, pattern: $CONSTANT }
                     - kind: inferred_parameters
                     - kind: lambda_expression
                     - kind: enhanced_for_statement

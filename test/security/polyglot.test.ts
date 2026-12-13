@@ -142,6 +142,10 @@ test(
       default -> {}
     }
   }
+  void use(java.sql.Statement statement) throws Exception {
+    String target = TABLE;
+    statement.executeQuery("SELECT * FROM " + TABLE);
+  }
 }
 `,
       'Report.cs': `class Report {
@@ -160,6 +164,21 @@ test(
   void Lookup() {
     if (TryRead(out var Table)) Orders.FromSqlRaw("SELECT " + Table);
   }
+  void Lambda(IEnumerable<string> tables) {
+    var rows = tables.Select(Table => Orders.FromSqlRaw("SELECT " + Table));
+    var fixedRows = tables.Select(item => Orders.FromSqlRaw("SELECT " + Table));
+  }
+  void Query(IEnumerable<string> tables) {
+    var rows = from Table in tables select Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Tuple() {
+    var (Table, count) = Read();
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Use() {
+    string target = Table;
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
 }
 `,
     });
@@ -168,6 +187,9 @@ test(
     assert.deepEqual(found.sort(), [
       'Report.cs:12:csharp-ef-from-sql-raw',
       'Report.cs:15:csharp-ef-from-sql-raw',
+      'Report.cs:18:csharp-ef-from-sql-raw',
+      'Report.cs:22:csharp-ef-from-sql-raw',
+      'Report.cs:26:csharp-ef-from-sql-raw',
       'Report.cs:7:csharp-ef-from-sql-raw',
       'Report.cs:8:csharp-ef-from-sql-raw',
       'Report.cs:9:csharp-ef-from-sql-raw',
