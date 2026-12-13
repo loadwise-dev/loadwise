@@ -117,7 +117,25 @@ utils:
               inside:
                 stopBy: { kind: declaration_list }
                 kind: query_expression
-                has: { kind: from_clause, has: { field: name, pattern: $CONSTANT } }
+                has:
+                  any:
+                    - kind: from_clause
+                      has: { field: name, pattern: $CONSTANT }
+                    - kind: let_clause
+                      has: { nthChild: 1, kind: identifier, pattern: $CONSTANT }
+                    # A join can have a type before its binding. The source and keys are uses.
+                    - kind: join_clause
+                      any:
+                        - all:
+                            - not: { has: { field: type, nthChild: 1 } }
+                            - has: { nthChild: 1, kind: identifier, pattern: $CONSTANT }
+                        - all:
+                            - has: { field: type, nthChild: 1 }
+                            - has: { nthChild: 2, kind: identifier, pattern: $CONSTANT }
+                        - has: { kind: join_into_clause, has: { kind: identifier, pattern: $CONSTANT } }
+                    # A select/group continuation puts its `into` identifier directly under the query.
+                    - kind: identifier
+                      pattern: $CONSTANT
           - not:
               inside:
                 stopBy: { kind: declaration_list }

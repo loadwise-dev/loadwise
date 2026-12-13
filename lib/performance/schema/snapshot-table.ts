@@ -24,7 +24,10 @@ function qualifiedNames(tables: SnapshotTables) {
 // one key qualified by any schema; two schemas with the same table name stay ambiguous and match
 // none. Hand-written snapshots may use the bare name.
 export function snapshotTableEntry(snapshot: SchemaSnapshot, name: string, schema?: string): SnapshotTable | undefined {
-  const direct = snapshot.tables[name] ?? snapshot.tables[`${schema ?? defaultPostgresSchema}.${name}`];
-  if (direct || schema !== undefined) return direct;
-  return qualifiedNames(snapshot.tables).get(name);
+  const { tables } = snapshot;
+  if (Object.hasOwn(tables, name)) return tables[name];
+  const qualified = `${schema ?? defaultPostgresSchema}.${name}`;
+  if (Object.hasOwn(tables, qualified)) return tables[qualified];
+  if (schema !== undefined) return;
+  return qualifiedNames(tables).get(name);
 }

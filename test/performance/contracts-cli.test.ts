@@ -486,6 +486,7 @@ test('tRPC discovery reuses the batched base text of an initializer instead of s
     spawns.mock.restore();
     syncBuiltinESMExports();
   }
+  assert.ok(batched.some((input) => input.includes(':./factory.ts')), 'the initializer is read in a batch');
   // A batched text lost on the way would leave the initializer unreadable and the comparison incomplete.
   assert.equal(result.incomplete, undefined);
   // The removed procedure is only found once the router's initializer resolves from the batched base text.
