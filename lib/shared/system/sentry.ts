@@ -81,6 +81,7 @@ function isExpectedCliError(error: unknown): boolean {
   if (error instanceof CliUsageError) return true;
   if (errorCode(error) === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') return true;
   const message = error instanceof Error ? error.message : String(error);
+  if (message.startsWith("Could not inspect the repository's git filters.")) return true;
   return EXPECTED_CLI_ERROR_RE.test(message.trim());
 }
 

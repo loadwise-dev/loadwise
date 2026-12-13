@@ -61,7 +61,7 @@ const filterProbeTimeoutMs = 30_000;
 const filterKeyPattern = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
 // An empty command means "no filter" to git; a required filter that is switched off must not fail the command.
 const filterOverrides = ['clean=', 'smudge=', 'process=', 'required=false'];
-const notARepositoryStatus = 128;
+const gitFatalStatus = 128;
 // `git config --get` exits 1 when the key is unset.
 const listingStatuses = new Set([0, 1]);
 // Git's own name for the partial-clone remote, written in lower case as `config --list` prints keys.
@@ -257,7 +257,9 @@ function inspectionFailure(error: Error): FilterNeutralization {
 }
 
 function inspectionRefusal(detail: string): FilterNeutralization {
-  return { refusal: `Could not inspect the repository's git filters: ${detail}` };
+  return {
+    refusal: `Could not inspect the repository's git filters. Check Git configuration and permissions: ${detail}`,
+  };
 }
 
 // Without `extensions.worktreeConfig` git never reads a worktree's config file, and `config --worktree` fails (exit
@@ -268,20 +270,37 @@ function worktreeConfigEnabled(entries: readonly ConfigEntry[]): boolean {
   return setting !== undefined && !falseBooleanPattern.test(setting.value);
 }
 
+// Git tolerates an absent config.worktree during normal reads, but an explicit --worktree listing fails.
+// Resolve the checkout's own Git directory and keep refusing unreadable files and dangling symlinks.
+function missingWorktreeConfig({ directory, timeoutMs }: ProbeTarget): boolean {
+  const gitDirectory = runGit(directory, ['rev-parse', '--absolute-git-dir'], { timeoutMs });
+  if (!gitDirectory.ok) return false;
+  const configPath = path.join(gitDirectory.stdout.replace(/\r?\n$/, ''), 'config.worktree');
+  try {
+    fs.lstatSync(configPath);
+    return false;
+  } catch (error) {
+    return errorCode(error) === 'ENOENT';
+  }
+}
+
 // Reads the filters and fetch settings the repository's own config (local, included and per-worktree files) defines.
 // The global and system config belong to the user and stay trusted. A directory that is not a repository has none;
 // any other failure to read a scope git would read refuses to run git.
 function probeRepositoryConfig(target: ProbeTarget): FilterNeutralization | undefined {
   const local = readScopeEntries(target, '--local');
   if (local.error) return inspectionFailure(local.error);
-  if (local.status === notARepositoryStatus) return undefined;
+  if (local.status === gitFatalStatus) return undefined;
   if (!listedCleanly(local)) return inspectionRefusal(local.stderr.trim());
   const entries = configEntries(local.stdout);
   if (worktreeConfigEnabled(entries)) {
     const worktree = readScopeEntries(target, '--worktree');
     if (worktree.error) return inspectionFailure(worktree.error);
-    if (!listedCleanly(worktree)) return inspectionRefusal(worktree.stderr.trim());
-    entries.push(...configEntries(worktree.stdout));
+    if (listedCleanly(worktree)) {
+      entries.push(...configEntries(worktree.stdout));
+    } else if (worktree.status !== gitFatalStatus || !missingWorktreeConfig(target)) {
+      return inspectionRefusal(worktree.stderr.trim());
+    }
   }
   const filters = neutralizeFilters(new Set(filterNames(entries)));
   if (filters.refusal !== undefined) return filters;

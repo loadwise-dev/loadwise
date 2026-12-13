@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-14
+
+### Fixed
+
+- Scans now work when Git enables `extensions.worktreeConfig` but the checkout has no `config.worktree` file. Loadwise still checks filters from the shared repository configuration.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added
@@ -1614,7 +1620,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.12.0...main
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.12.1...main
+[0.12.1]: https://github.com/loadwise-dev/loadwise/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/loadwise-dev/loadwise/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/loadwise-dev/loadwise/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/loadwise-dev/loadwise/compare/v0.10.3...v0.10.4
