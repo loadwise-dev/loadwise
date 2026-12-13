@@ -31,7 +31,11 @@ export function nearestMatch(input: string, candidates: Iterable<string>): strin
   let best: string | undefined;
   let bestDistance = allowed + 1;
   for (const candidate of candidates) {
-    const distance = editDistance(typed, candidate.toLowerCase());
+    const normalized = candidate.toLowerCase();
+    if (typed === normalized) return candidate;
+    // Every extra character costs at least one edit, and a tie cannot displace the first match.
+    if (Math.abs(typed.length - normalized.length) >= bestDistance) continue;
+    const distance = editDistance(typed, normalized);
     if (distance < bestDistance) {
       best = candidate;
       bestDistance = distance;

@@ -83,6 +83,7 @@ export interface CodeContext {
   dialect: MigrationDialect;
   framework: CodeFramework;
   helperBudget: HelperBudget;
+  directlyCalledHelpers: ReadonlySet<Node>;
 }
 
 /**

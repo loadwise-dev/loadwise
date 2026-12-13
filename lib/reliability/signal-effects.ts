@@ -234,15 +234,18 @@ function readSource(node: Node, framework: SignalFramework, checker: CheckerAdap
   return [declarationOf(node, checker), ''];
 }
 
-// The sources read on every run before the first pause. The effect tracks those, so reading one again after the pause
+// The sources read on every path through this scope before its first pause. The effect tracks those, so reading one again after the pause
 // is the usual stale-response guard (`if (userId() === id) …`) rather than an untracked dependency.
-function sourcesReadBeforePause(effect: Effect, pauseEnd: number, checker: CheckerAdapter): Map<Node, Set<string>> {
+function sourcesReadBeforePause(
+  framework: SignalFramework,
+  { scope, end }: Suspension,
+  checker: CheckerAdapter,
+): Map<Node, Set<string>> {
   const sources = new Map<Node, Set<string>>();
-  const body = effect.callback.body;
-  walkSkippingFunctions(body, (node) => {
-    if (node.end > pauseEnd || !runsUnconditionally(node, body)) return;
-    if (!isReactiveRead(node, effect.framework, checker)) return;
-    const [declaration, member] = readSource(node, effect.framework, checker);
+  walkSkippingFunctions(scope, (node) => {
+    if (node.end > end || !runsUnconditionally(node, scope)) return;
+    if (!isReactiveRead(node, framework, checker)) return;
+    const [declaration, member] = readSource(node, framework, checker);
     if (!declaration) return;
     const members = sources.get(declaration) ?? new Set<string>();
     members.add(member);
@@ -254,10 +257,19 @@ function sourcesReadBeforePause(effect: Effect, pauseEnd: number, checker: Check
 function untrackedRead(effect: Effect, checker: CheckerAdapter): Node | undefined {
   const suspensions = firstSuspension(effect.callback.body);
   if (suspensions.length === 0) return;
-  const trackedSources = sourcesReadBeforePause(effect, suspensions[0].end, checker);
+  // A read before a branch's await is tracked within that branch only. A branch entered
+  // after an earlier suspension cannot add dependencies to the effect.
+  const trackedSources = suspensions
+    .filter(({ scope }) => !afterSuspension(scope, suspensions))
+    .map((pause) => ({ scope: pause.scope, sources: sourcesReadBeforePause(effect.framework, pause, checker) }));
   const isTracked = (node: Node) => {
     const [declaration, member] = readSource(node, effect.framework, checker);
-    return declaration !== undefined && (trackedSources.get(declaration)?.has(member) ?? false);
+    return (
+      declaration !== undefined &&
+      trackedSources.some(
+        ({ scope, sources }) => node.pos >= scope.pos && node.end <= scope.end && sources.get(declaration)?.has(member),
+      )
+    );
   };
   let read: Node | undefined;
   walkSkippingFunctions(effect.callback.body, (node) => {

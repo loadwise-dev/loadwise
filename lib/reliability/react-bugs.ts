@@ -3,13 +3,13 @@
 // in a client component. Hooks are recognised by their import from react, never by name alone.
 import { ts } from '../shared/analysis/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
-import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { nextPublishedEnvKeys } from '../shared/analysis/next-env-config.js';
 import { reactEffectCall, stableEffectCallback } from './react-effect-bindings.js';
 import { checkStateMutations } from './react-state.js';
 import { checkSignalEffects } from './signal-effects.js';
 import { checkSignalMutations } from './signal-mutation.js';
-import { stateSetterCalledBy } from './react-state-setter.js';
+import { stateSetterCalledBy, type StateSetter } from './react-state-setter.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource, withoutParentheses } from './source-helpers.js';
 import type {
@@ -120,7 +120,12 @@ function alwaysExits(statement: Node): boolean {
 }
 
 // `prev => prev`, `prev || true`, `prev + 0`, and `prev + ''` settle on a value React bails out on; `prev + 1`, `!prev`, and `[...prev, x]` never do.
-function changesValue(result: Expression, previousParameter: ParameterDeclaration, checker: CheckerAdapter): boolean {
+function changesValue(
+  result: Expression,
+  previousParameter: ParameterDeclaration,
+  initialValue: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
   if (ts.isArrayLiteralExpression(result) || ts.isObjectLiteralExpression(result)) return true;
   if (ts.isPrefixUnaryExpression(result) && result.operator === ts.SyntaxKind.ExclamationToken) {
     // Only negating the updater parameter flips the prior state on every run.
@@ -130,11 +135,31 @@ function changesValue(result: Expression, previousParameter: ParameterDeclaratio
       checker.getSymbolAtLocation(operand)?.declarations?.includes(previousParameter) === true
     );
   }
-  return shiftsState(result, checker.getSymbolAtLocation(previousParameter.name), checker);
+  return shiftsState(result, checker.getSymbolAtLocation(previousParameter.name), initialValue, checker);
+}
+
+// Numeric updates to NaN and infinities settle immediately. Subtraction also coerces nonnumeric strings to NaN.
+function settlesOnNonfinite(initial: Expression | undefined, operator: number, checker: CheckerAdapter): boolean {
+  if (!initial) return true;
+  let value = unwrapExpression(initial);
+  if (ts.isStringLiteralLike(value))
+    return operator === ts.SyntaxKind.MinusToken && !Number.isFinite(Number(value.text));
+  if (
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken)
+  )
+    value = unwrapExpression(value.operand);
+  if (ts.isNumericLiteral(value)) return !Number.isFinite(Number(value.text));
+  return isUnshadowedGlobal(value, 'NaN', checker) || isUnshadowedGlobal(value, 'Infinity', checker);
 }
 
 // A nonzero literal changes the value. A second state read or an unknown step may settle, as in count - count.
-function shiftsState(value: Expression, stateSymbol: object | undefined, checker: CheckerAdapter): boolean {
+function shiftsState(
+  value: Expression,
+  stateSymbol: object | undefined,
+  initialValue: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
   if (!stateSymbol || !ts.isBinaryExpression(value)) return false;
   const kind = value.operatorToken.kind;
   if (kind !== ts.SyntaxKind.PlusToken && kind !== ts.SyntaxKind.MinusToken) return false;
@@ -146,6 +171,7 @@ function shiftsState(value: Expression, stateSymbol: object | undefined, checker
   const step = isState(left) ? right : kind === ts.SyntaxKind.PlusToken && isState(right) ? left : undefined;
   if (!step) return false;
   if (ts.isStringLiteralLike(step)) return kind === ts.SyntaxKind.PlusToken && step.text.length > 0;
+  if (settlesOnNonfinite(initialValue, kind, checker)) return false;
   const magnitude =
     ts.isPrefixUnaryExpression(step) && step.operator === ts.SyntaxKind.MinusToken ? step.operand : step;
   return ts.isNumericLiteral(magnitude) && Number.isFinite(Number(magnitude.text)) && Number(magnitude.text) !== 0;
@@ -161,11 +187,15 @@ function returnsOrThrows(statement: Node): boolean {
 
 // A setter given the value it already holds bails out of the re-render, so only arguments that are a new object,
 // array or computed number each time keep the loop going.
-function isFreshValue(argument: Expression, stateSymbol: object | undefined, checker: CheckerAdapter): boolean {
+function isFreshValue(
+  argument: Expression,
+  { stateSymbol, initialValue }: StateSetter,
+  checker: CheckerAdapter,
+): boolean {
   const value = unwrapExpression(argument);
   if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isNewExpression(value))
     return true;
-  if (shiftsState(value, stateSymbol, checker)) return true;
+  if (shiftsState(value, stateSymbol, initialValue, checker)) return true;
   if (ts.isCallExpression(value)) {
     // `Date.now()` can repeat within one millisecond, so the clock is not a guaranteed change.
     const callee = withoutParentheses(value.expression);
@@ -178,7 +208,7 @@ function isFreshValue(argument: Expression, stateSymbol: object | undefined, che
   const previousParameter = updater.parameters[0];
   return (
     results.length > 0 &&
-    results.every((result) => result !== undefined && changesValue(result, previousParameter, checker))
+    results.every((result) => result !== undefined && changesValue(result, previousParameter, initialValue, checker))
   );
 }
 
@@ -187,7 +217,7 @@ function freshSetterCall(expression: Expression, checker: CheckerAdapter): CallE
   if (!ts.isCallExpression(call)) return;
   const setter = stateSetterCalledBy(call, checker);
   if (!setter) return;
-  return call.arguments[0] && isFreshValue(call.arguments[0], setter.stateSymbol, checker) ? call : undefined;
+  return call.arguments[0] && isFreshValue(call.arguments[0], setter, checker) ? call : undefined;
 }
 
 function unconditionalSetterCall(body: Node, checker: CheckerAdapter): CallExpression | undefined {

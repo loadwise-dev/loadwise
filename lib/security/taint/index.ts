@@ -248,9 +248,10 @@ function createTaint(program: ProgramAdapter): TaintApi {
       if (writes) {
         const bound = resolveBindingWrites(writes.inputs, state);
         if (ts.isBindingElement(declaration)) return bound;
-        return withFieldWrites(bound, declaration, identifier, state, (write) =>
+        const fields = withFieldWrites(bound, declaration, identifier, state, (write) =>
           writesAfter(write, writes.last, identifier),
         );
+        return shapes.withAppends(fields, declaration, identifier, state, writes.last.right);
       }
     }
     if (ts.isBindingElement(declaration)) return resolveBinding(declaration, state);

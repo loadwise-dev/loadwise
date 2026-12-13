@@ -181,6 +181,17 @@ test('react-effect-sets-state-every-render reports the current state shifted by 
   );
 });
 
+test('react-effect-sets-state-every-render respects nonfinite arithmetic and string coercion', () => {
+  const update = (initial: string, expression: string) =>
+    ruleIds(stateView(`useEffect(() => setCount(${expression}));`).replace('useState(0)', `useState(${initial})`));
+  assert.deepEqual(update('NaN', 'count + 1'), []);
+  assert.deepEqual(update('Infinity', 'previous => previous + 1'), []);
+  assert.deepEqual(update('-Infinity', 'count - 1'), []);
+  assert.deepEqual(update("'text'", 'count - 1'), []);
+  assert.deepEqual(update("'12'", 'count - 1'), loopRule);
+  assert.deepEqual(update("'text'", 'count + 1'), loopRule);
+});
+
 test('react-effect-sets-state-every-render ignores a shadowed updater parameter', () => {
   const effect = 'useEffect(() => { setReady((previous) => { { const previous = true; return !previous; } }); });';
   assert.deepEqual(ruleIds(stateView(effect)), []);

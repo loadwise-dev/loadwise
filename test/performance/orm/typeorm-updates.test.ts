@@ -111,6 +111,17 @@ declare const pages: Repository<Page>;
   }`);
   assert.match(renamed.message, /one `pages\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column/);
   assert.doesNotMatch(renamed.message, /hits \+ 1/);
+  for (const initial of ['page.views++', 'page.views = 1']) {
+    const [repeated] = reported(`${counters}async function bump(id: number) {
+      const page = await pages.findOne({ where: { id } });
+      if (!page) return;
+      ${initial};
+      page.views += 2;
+      await pages.save(page);
+    }`);
+    assert.match(repeated.message, /one `pages\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column/);
+    assert.doesNotMatch(repeated.message, /views: /);
+  }
 });
 
 test('findOneBy and ++ are reported too', () => {

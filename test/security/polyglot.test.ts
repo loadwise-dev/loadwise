@@ -135,6 +135,17 @@ test(
   void shadow(java.sql.Statement statement, String TABLE) throws Exception {
     statement.executeQuery("SELECT " + TABLE);
   }
+  void pattern(java.sql.Statement statement, Object input) throws Exception {
+    if (input instanceof String TABLE) statement.executeQuery("SELECT " + TABLE);
+    switch (input) {
+      case String TABLE -> statement.executeQuery("SELECT " + TABLE);
+      default -> {}
+    }
+  }
+  void use(java.sql.Statement statement) throws Exception {
+    String target = TABLE;
+    statement.executeQuery("SELECT * FROM " + TABLE);
+  }
 }
 `,
       'Report.cs': `class Report {
@@ -150,6 +161,24 @@ test(
   void Shadow(string Table) {
     Orders.FromSqlRaw("SELECT " + Table);
   }
+  void Lookup() {
+    if (TryRead(out var Table)) Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Lambda(IEnumerable<string> tables) {
+    var rows = tables.Select(Table => Orders.FromSqlRaw("SELECT " + Table));
+    var fixedRows = tables.Select(item => Orders.FromSqlRaw("SELECT " + Table));
+  }
+  void Query(IEnumerable<string> tables) {
+    var rows = from Table in tables select Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Tuple() {
+    var (Table, count) = Read();
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
+  void Use() {
+    string target = Table;
+    Orders.FromSqlRaw("SELECT " + Table);
+  }
 }
 `,
     });
@@ -157,12 +186,18 @@ test(
     const found = result.findings.map((finding) => `${path.basename(finding.file)}:${finding.line}:${finding.ruleId}`);
     assert.deepEqual(found.sort(), [
       'Report.cs:12:csharp-ef-from-sql-raw',
+      'Report.cs:15:csharp-ef-from-sql-raw',
+      'Report.cs:18:csharp-ef-from-sql-raw',
+      'Report.cs:22:csharp-ef-from-sql-raw',
+      'Report.cs:26:csharp-ef-from-sql-raw',
       'Report.cs:7:csharp-ef-from-sql-raw',
       'Report.cs:8:csharp-ef-from-sql-raw',
       'Report.cs:9:csharp-ef-from-sql-raw',
       'Report.java:10:java-sql-string-concat',
       'Report.java:11:java-sql-string-concat',
       'Report.java:14:java-sql-string-concat',
+      'Report.java:17:java-sql-string-concat',
+      'Report.java:19:java-sql-string-concat',
       'Report.java:8:java-sql-string-concat',
       'Report.java:9:java-sql-string-concat',
     ]);

@@ -68,9 +68,12 @@ export function createShapeFlows({ checker, summaries, resolve, step }: ShapeFlo
     declaration: VariableDeclaration,
     use: Identifier,
     state: TaintState,
+    arrayValue = declaration.initializer,
   ): TaintResult | undefined {
     if (initial) return initial;
-    for (const call of appendsBefore(declaration, use, checker)) {
+    const initializer = strip(arrayValue);
+    if (!initializer || !ts.isArrayLiteralExpression(initializer)) return;
+    for (const call of appendsBefore(declaration, use, checker, initializer)) {
       const appended = firstOf(call.arguments, state);
       if (appended) return withStep(appended, call);
     }

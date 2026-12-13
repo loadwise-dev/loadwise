@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { listenForEditorRefresh } from './agent/editor-signal.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
-import { stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';
+import { checkerGroupVariable, stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';
 import { cliEntryPath } from './package-root.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { childEnvironment } from './system/child-environment.js';
@@ -91,6 +91,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         stdio: ['ignore', 'pipe', 'inherit'],
         env: childEnvironment({
           LOADWISE_AGENT: '0',
+          [checkerGroupVariable]: '1',
           ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
         }),
       });

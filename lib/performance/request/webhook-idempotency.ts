@@ -416,7 +416,8 @@ function referencesSymbolAnywhere(node: Node, target: SymbolAdapter, checker: Ch
 function claimBinding(name: BindingName): ClaimBinding | undefined {
   if (ts.isIdentifier(name)) return { name: name.text, firstRow: false };
   const first = ts.isArrayBindingPattern(name) ? name.elements[0] : undefined;
-  if (first && ts.isBindingElement(first) && !first.dotDotDotToken && ts.isIdentifier(first.name))
+  // A default can turn an empty result into a truthy value and bypass the duplicate check.
+  if (first && ts.isBindingElement(first) && !first.dotDotDotToken && !first.initializer && ts.isIdentifier(first.name))
     return { name: first.name.text, firstRow: true };
 }
 

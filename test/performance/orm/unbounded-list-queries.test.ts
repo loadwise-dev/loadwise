@@ -397,6 +397,19 @@ export class Users {
   );
 });
 
+test('a compound guard must cap the id list on every path to the query', () => {
+  const source = `import { Body } from '@nestjs/common';
+${header}declare const strict: boolean;
+export class Users {
+  @Post('a') a(@Body() body: { ids: number[] }) { if (100 < body.ids.length && strict) return []; return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('b') b(@Body() body: { ids: number[] }) { if (100 < body.ids.length || strict) return []; return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('c') c(@Body() body: { ids: number[] }) { if (body.ids.length <= 100 || strict) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+  @Post('d') d(@Body() body: { ids: number[] }) { if (body.ids.length <= 100 && strict) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+  @Post('e') e(@Body() body: { ids: number[] }) { if ((body.ids.length <= 100 && strict) || body.ids.length <= 10) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+}`;
+  assert.deepEqual(ruleFindings(source, bodyFiles).map(lineOf), linesOf(source, ["@Post('a')", "@Post('c')"]));
+});
+
 test('an imported or configured cap on the id list is a size cap, an imported emptiness check is not', () => {
   const source = `import { Body } from '@nestjs/common';
 import { MAX_IDS, MIN_IDS } from './limits.js';

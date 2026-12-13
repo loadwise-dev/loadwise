@@ -47,6 +47,15 @@ test('elements pushed in a loop taint the joined array', () => {
   assertTraced(route("let parts: string[] = []; parts.unshift(String(req.query.id)); sink(parts.join(' '));"));
 });
 
+test('appends after reassignment use the replacement array and its own literal indexes', () => {
+  assertTraced(route("let parts: string[] = []; parts = []; parts.push(String(req.query.id)); sink(parts.join(','));"));
+  assertTraced(route("let parts = ['fixed']; parts = []; parts.push(String(req.query.id)); sink(parts[0]);"));
+  const fixed = route("let parts: string[] = []; parts = ['fixed']; parts.push(String(req.query.id)); sink(parts[0]);");
+  assert.equal(traced(fixed), undefined);
+  const reset = route("let parts: string[] = []; parts.push(String(req.query.id)); parts = []; sink(parts.join(','));");
+  assert.equal(traced(reset), undefined);
+});
+
 test('a sanitized, constant or later push leaves the array clean', () => {
   const sanitized = route(
     "const parts: string[] = []; for (const token of String(req.query.id).split(',')) { parts.push(clean(token)); } sink(parts.join(','));",

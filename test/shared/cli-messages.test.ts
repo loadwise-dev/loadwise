@@ -90,3 +90,9 @@ test('nearestMatch counts a swapped pair of neighbouring letters as one edit', (
   assert.equal(nearestMatch('onyl', ['skip', 'only']), 'only');
   assert.equal(nearestMatch('qqqqqq', ['fix', 'check']), undefined);
 });
+
+test('nearestMatch includes the edit limit and keeps the first tie until a better match', () => {
+  assert.equal(nearestMatch('abcdef', ['abc', 'abcdefgh']), 'abcdefgh');
+  assert.equal(nearestMatch('check', ['cheek', 'checks']), 'cheek');
+  assert.equal(nearestMatch('check', ['cheek', 'CHECK', 'check']), 'CHECK');
+});
