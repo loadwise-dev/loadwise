@@ -118,6 +118,7 @@ test('a wrapped hover shows every replacement line and preserves the exact edit'
   assert.ok(blocks[1].length > 20);
   assert.ok(entry.anchor.fix);
   const result = fixEdit(entry.anchor.fix, {
+    rootFor: () => root,
     documentFor: () => document,
     uriFor: () => uri,
     keyOf: (target) => target,

@@ -30,6 +30,8 @@ export function createFailureNotice(connection: NoticeConnection, canShowOutput:
         if (withAction && picked?.title === showOutput.title)
           return connection.sendNotification(showOutputNotification);
       })
-      .catch(() => {});
+      .catch(() => {
+        // The scan failure is already logged. A disconnected client cannot receive another notice.
+      });
   };
 }
