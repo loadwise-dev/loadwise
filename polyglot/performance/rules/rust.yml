@@ -133,7 +133,7 @@ rule:
                                       - has: { stopBy: end, kind: identifier, pattern: $CLONED }
 utils:
   handle-path:
-    regex: '^(::)?((std|alloc)::(sync::Arc|rc::Rc)|std::sync::mpsc::(Sync)?Sender|tokio::sync::(mpsc|broadcast|watch)::Sender)$'
+    regex: '^(::)?((std|alloc)::(sync::Arc|rc::Rc)|std::sync::mpsc::(Sync)?Sender|tokio::sync::(mpsc::(Unbounded)?Sender|(broadcast|watch)::Sender))$'
   # Bare names need an explicit import in this module. An outer module's imports do not
   # automatically apply inside a nested module.
   library-handle:
@@ -169,6 +169,12 @@ utils:
           has:
             kind: use_declaration
             regex: '\buse\s+(::)?(std::sync::mpsc|tokio::sync::(mpsc|broadcast|watch))::(Sender\s*;|\{\s*(\w+\s*,\s*)*Sender\s*[,}])'
+      - regex: '^UnboundedSender<'
+        inside:
+          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
+          has:
+            kind: use_declaration
+            regex: '\buse\s+(::)?tokio::sync::mpsc::(UnboundedSender\s*;|\{\s*(\w+\s*,\s*)*UnboundedSender\s*[,}])'
       - regex: '^SyncSender<'
         inside:
           stopBy: { any: [{ kind: mod_item }, { kind: block }] }
