@@ -5,6 +5,71 @@ severity: warning
 message: This assignment drops the error result with _, so a failure goes unnoticed. Check the error and return or log it.
 ignores: ['**/*_test.go']
 utils:
+  singleflight-import:
+    any:
+      - all:
+          - regex: '^singleflight$'
+          - inside:
+              kind: source_file
+              stopBy: end
+              has: { kind: import_spec, stopBy: end, regex: '^["`]golang\.org/x/sync/singleflight["`]$' }
+      - all:
+          - pattern: $ALIAS
+          - inside:
+              kind: source_file
+              stopBy: end
+              has:
+                kind: import_spec
+                stopBy: end
+                all:
+                  - has: { field: name, pattern: $ALIAS }
+                  - has: { field: path, regex: '^["`]golang\.org/x/sync/singleflight["`]$' }
+  zap-import:
+    any:
+      - all:
+          - regex: '^zap$'
+          - inside:
+              kind: source_file
+              stopBy: end
+              has: { kind: import_spec, stopBy: end, regex: '^["`]go\.uber\.org/zap["`]$' }
+      - all:
+          - pattern: $ALIAS
+          - inside:
+              kind: source_file
+              stopBy: end
+              has:
+                kind: import_spec
+                stopBy: end
+                all:
+                  - has: { field: name, pattern: $ALIAS }
+                  - has: { field: path, regex: '^["`]go\.uber\.org/zap["`]$' }
+  pem-import:
+    any:
+      - all:
+          - regex: '^pem$'
+          - inside:
+              kind: source_file
+              stopBy: end
+              has: { kind: import_spec, stopBy: end, regex: '^["`]encoding/pem["`]$' }
+      - all:
+          - pattern: $ALIAS
+          - inside:
+              kind: source_file
+              stopBy: end
+              has:
+                kind: import_spec
+                stopBy: end
+                all:
+                  - has: { field: name, pattern: $ALIAS }
+                  - has: { field: path, regex: '^["`]encoding/pem["`]$' }
+  singleflight-type:
+    all:
+      - has: { field: type, regex: '^\*?\w+\.Group$' }
+      - has: { kind: package_identifier, stopBy: end, matches: singleflight-import }
+  zap-type:
+    all:
+      - has: { field: type, regex: '^\*\w+\.(Logger|SugaredLogger)$' }
+      - has: { kind: package_identifier, stopBy: end, matches: zap-import }
   selector-extra-signature-shadow:
     inside:
       stopBy: end
@@ -67,21 +132,32 @@ rule:
                 kind: call_expression
                 has:
                   field: function
-                  regex: '(^|\.)(LookupEnv|Load|LoadAndDelete|Cut|CutPrefix|CutSuffix|LookupPort|LookupAddr|Split|DecodeRune|DecodeRuneInString|DecodeLastRune|DecodeLastRuneInString|SetString|Caller|BinarySearch|BinarySearchFunc|Find|Password|BasicAuth|Modf|Frexp|Deadline|ReadLine)$|^pem\.Decode$'
+                  regex: '(^|\.)(LookupEnv|Load|LoadAndDelete|Cut|CutPrefix|CutSuffix|LookupPort|LookupAddr|Split|DecodeRune|DecodeRuneInString|DecodeLastRune|DecodeLastRuneInString|SetString|Caller|BinarySearch|BinarySearchFunc|Find|Password|BasicAuth|Modf|Frexp|Deadline|ReadLine)$'
+        - not:
+            all:
+              - has:
+                  field: right
+                  has:
+                    kind: call_expression
+                    has:
+                      field: function
+                      kind: selector_expression
+                      all:
+                        - has: { field: field, regex: '^Decode$' }
+                        - has: { field: operand, kind: identifier, pattern: $OWNER, matches: pem-import }
+              - not: { matches: selector-local-shadow }
+              - not: { matches: selector-extra-signature-shadow }
+              - not:
+                  inside:
+                    stopBy: end
+                    has:
+                      field: parameters
+                      has: { kind: parameter_declaration, has: { kind: identifier, pattern: $OWNER } }
         - not:
             all:
               - any:
                   - pattern: $VALUE, $ERROR, _ := $OWNER.Do($$$ARGS)
                   - pattern: $VALUE, $ERROR, _ = $OWNER.Do($$$ARGS)
-              - inside:
-                  kind: source_file
-                  stopBy: end
-                  has:
-                    {
-                      kind: import_spec,
-                      stopBy: end,
-                      regex: '^(singleflight\s+)?["`]golang\.org/x/sync/singleflight["`]$',
-                    }
               # The second result is the error. Dropping it as well must still be reported.
               - not: { has: { field: left, has: { nthChild: 2, kind: identifier, regex: '^_$' } } }
               - not: { matches: selector-local-shadow }
@@ -96,7 +172,7 @@ rule:
                         kind: parameter_declaration
                         all:
                           - has: { kind: identifier, pattern: $OWNER }
-                          - not: { has: { field: type, regex: '^\*?singleflight\.Group$' } }
+                          - not: { matches: singleflight-type }
               - inside:
                   any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
                   stopBy: end
@@ -106,7 +182,7 @@ rule:
                       kind: parameter_declaration
                       all:
                         - has: { kind: identifier, pattern: $OWNER }
-                        - has: { field: type, regex: '^\*?singleflight\.Group$' }
+                        - matches: singleflight-type
     # _ = x.Write(...): calls whose only result is an error. A deliberate `_ = x.Close()` is accepted, as errcheck does,
     # and so is `_ = logger.Sync()`, zap's documented way to ignore a flush error on a terminal.
     - all:
@@ -126,10 +202,6 @@ rule:
         - not:
             all:
               - pattern: _ = $OWNER.Sync()
-              - inside:
-                  kind: source_file
-                  stopBy: end
-                  has: { kind: import_spec, stopBy: end, regex: '^(zap\s+)?["`]go\.uber\.org/zap["`]$' }
               - not: { matches: selector-local-shadow }
               - not: { matches: selector-extra-signature-shadow }
               # A nested function can reuse a logger's name for a file or other receiver.
@@ -143,7 +215,7 @@ rule:
                         kind: parameter_declaration
                         all:
                           - has: { kind: identifier, pattern: $OWNER }
-                          - not: { has: { field: type, regex: '^\*zap\.(Logger|SugaredLogger)$' } }
+                          - not: { matches: zap-type }
               - inside:
                   any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
                   stopBy: end
@@ -153,7 +225,7 @@ rule:
                       kind: parameter_declaration
                       all:
                         - has: { kind: identifier, pattern: $OWNER }
-                        - has: { field: type, regex: '^\*zap\.(Logger|SugaredLogger)$' }
+                        - matches: zap-type
     # A single discarded result from these standard APIs is an error. Require the matching
     # import and, for Scan, a visible database/sql receiver type.
     - all:
