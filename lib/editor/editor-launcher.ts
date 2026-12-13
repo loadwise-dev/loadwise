@@ -41,11 +41,11 @@ const products = {
     terminal: /trae\.(?:exe|app)|[/\\]trae[/\\]resources[/\\]|com\.trae\./i,
   },
   qoder: {
-    folders: ['Qoder'],
+    folders: ['Qoder IDE', 'Qoder'],
     apps: ['Qoder.app'],
-    exes: ['Qoder.exe'],
+    exes: ['Qoder IDE.exe', 'Qoder.exe'],
     commands: ['qoder'],
-    terminal: /qoder\.(?:exe|app)|[/\\]qoder[/\\]resources[/\\]|com\.qoder\./i,
+    terminal: /qoder(?: ide)?\.(?:exe|app)|[/\\]qoder(?: ide)?[/\\]resources[/\\]|com\.qoder\./i,
   },
   kiro: {
     folders: ['Kiro'],
@@ -147,11 +147,19 @@ function launcherFromFile(product: Product, directory: string, file: string): Ed
   if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return;
   if (process.platform !== 'win32')
     return fs.statSync(file).mode & 0o111 ? { product, executable: file, args: [] } : undefined;
+  let source = fs.readFileSync(file, 'utf8');
+  // Qoder IDE's bridge can dispatch to a user script. Read only its fixed sibling launcher,
+  // then validate the Qoder executable below without executing either batch file.
+  if (product === 'qoder' && /^set "BRIDGE_NATIVE=%~dp0code\.cmd"$/im.test(source)) {
+    const nativeLauncher = path.join(directory, 'code.cmd');
+    if (!fs.statSync(nativeLauncher, { throwIfNoEntry: false })?.isFile()) return;
+    source = fs.readFileSync(nativeLauncher, 'utf8');
+  }
   // Windows distributions may move the CLI under a build hash. Read the official
   // launcher's relative path, then execute Electron directly with an argument array.
   const launch =
     /^"%~dp0((?:\.\.\\){1,3}[^"\\]+\.exe)"\s+"%~dp0((?:\.\.\\){1,3}(?:[\da-f]+\\)?(?:resources\\app\\)?out\\cli\.js)"(?:\s|$)/im.exec(
-      fs.readFileSync(file, 'utf8'),
+      source,
     );
   if (!launch || !products[product].exes.some((exe) => exe.toLowerCase() === path.basename(launch[1]).toLowerCase()))
     return;

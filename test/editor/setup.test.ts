@@ -296,6 +296,33 @@ for (const { editor, command, executable } of vsCodeHosts) {
   });
 }
 
+test(
+  'Qoder IDE uses its native Windows launcher without accepting VS Code or a redirected bridge',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const root = tempDirectory(context, 'loadwise-qoder-bridge-');
+    const install = path.join(root, 'Programs', 'Qoder IDE');
+    const bin = fakeLauncher(install, 'code', 'Qoder IDE.exe');
+    const bridge = path.join(bin, 'qoder.cmd');
+    const original = process.env;
+    process.env = { LOCALAPPDATA: root };
+    context.after(() => {
+      process.env = original;
+    });
+    assert.throws(() => editorLauncher('qoder'), /Cannot find/);
+    fs.writeFileSync(bridge, 'set "BRIDGE_NATIVE=%~dp0elsewhere\\code.cmd"\r\n');
+    assert.throws(() => editorLauncher('qoder'), /Cannot find/);
+    fs.writeFileSync(bridge, 'set "BRIDGE_NATIVE=%~dp0code.cmd"\r\n"%BRIDGE_NATIVE%" %*\r\n');
+    assert.deepEqual(editorLauncher('qoder'), {
+      product: 'qoder',
+      executable: path.join(install, 'Qoder IDE.exe'),
+      args: [path.join(install, 'resources/app/out/cli.js')],
+    });
+    fakeLauncher(install, 'code', 'Code.exe');
+    assert.throws(() => editorLauncher('qoder'), /Cannot find/);
+  },
+);
+
 // The executable-bit check cannot be satisfied on Windows file systems, so this runs on POSIX hosts only.
 test(
   'on macOS the Insiders bundle launcher is `code`, which stable VS Code on PATH does not satisfy',
@@ -385,6 +412,7 @@ test('terminal detection recognizes the new hosts and tests Insiders before stab
   assert.equal(detect('com.trae.app'), 'trae');
   assert.equal(detect('com.qoder.ide'), 'qoder');
   assert.equal(detect('C:\\Users\\me\\AppData\\Local\\Programs\\Qoder\\Qoder.exe'), 'qoder');
+  assert.equal(detect('C:\\Users\\me\\AppData\\Local\\Programs\\Qoder IDE\\Qoder IDE.exe'), 'qoder');
 });
 
 test('a home folder named after a product does not hide stable VS Code', () => {
