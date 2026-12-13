@@ -50,7 +50,7 @@ For Devin, `npx loadwise editor setup --editor windsurf` (or `--editor devin`) f
 
 The extension requires a desktop host compatible with the VS Code 1.101 extension API. It bundles the language server and checkers and supports trusted local folders and multi-root workspaces. Each folder uses a compatible project CLI when available, including hoisted dependencies. A project CLI is compatible from version 0.6.0 up to the bundled server's minor version. Both run on the editor's built-in Node.js, so a project CLI whose `engines.node` that Node does not meet is still used when the bundled server declares the same requirement; the log says which CLI was chosen and why a project CLI was ignored. The extension shows no start-failure message of its own: if the language server fails to start, the language client reports it with its own message and a **Go to output** action, and the extension writes the reason to its log. When a scan of a folder fails, the server shows one warning for that folder per session with a **Show Output** action that opens the Loadwise output; later failures go only to the log. If the nearest installation is incompatible with the editor runtime or report format, the extension uses its bundled checkers. Reload the editor window after adding or removing the project dependency. To select a particular CLI, set `loadwise.cli` to its absolute script path.
 
-Setup finds these launchers on `PATH` and in the usual install folders: `code`, `code-insiders`, `codium`, `cursor` (also `grok-build`), `devin-desktop` or `windsurf`, `antigravity-ide`, `trae`, `qoder`, `kiro` and `positron`. On Windows, launcher discovery and the version query were checked against installed Trae and Qoder. Setup has not installed the VSIX in any of these editors. The VS Code Insiders, Kiro and Positron launcher names come from the vendors' documentation and have not been checked against an installed editor. Qoder 0.2.19 reports VS Code API 1.100, below the 1.101 the extension requires, so Qoder needs a build based on VS Code 1.101 or later. When an integrated terminal identifies its editor, setup tests VS Code Insiders before stable VS Code.
+Setup finds these launchers on `PATH` and in the usual install folders: `code`, `code-insiders`, `codium`, `cursor` (also `grok-build`), `devin-desktop` or `windsurf`, `antigravity-ide`, `trae`, `qoder`, `kiro` and `positron`. Check the underlying VS Code API version when choosing a build. For example, Qoder 0.2.19 reports VS Code API 1.100, below the 1.101 the extension requires, so Qoder needs a build based on VS Code 1.101 or later. When an integrated terminal identifies its editor, setup tests VS Code Insiders before stable VS Code.
 
 Setup downloads the VSIX from the GitHub release matching your CLI version and installs it using your editor’s launcher. You can choose a product explicitly, for example `npx loadwise editor setup --editor cursor`. Grok Build is the renamed Cursor. On Windows, its `bin` folder holds identical `cursor.cmd` and `grok-build.cmd` launchers that both run `Cursor.exe`, and setup accepts either `--editor cursor` or `--editor grok-build`. [Grok Build desktop installation guide](https://docs.grok.com/build/agents-window/help/getting-started/install)
 
@@ -94,7 +94,7 @@ Open a matching file to see inline diagnostics. In **Problems → Project Errors
 
 ### coc.nvim
 
-Add a `languageserver` entry to `coc-settings.json` (run `:CocConfig`). Use the Node executable and CLI path printed by `npx loadwise editor setup --editor stdio`, and choose the filetypes you want. This entry is a manual example that has not been tested here.
+Add a `languageserver` entry to `coc-settings.json` (run `:CocConfig`). Make sure Vim can find `node` on `PATH` and use the CLI path printed by `npx loadwise editor setup --editor stdio` in `args`. On Windows, keep `"command": "node"` because coc.nvim can split an executable path at the space in `Program Files`. Choose the filetypes you want.
 
 ```json
 {
@@ -188,7 +188,7 @@ For a manual registration, choose the modes where you want Eglot to use Loadwise
 
 ### Emacs with lsp-mode
 
-If you use lsp-mode instead of Eglot, register Loadwise as an add-on client so it runs beside the language's main server. This is a manual example that has not been tested here.
+If you use lsp-mode instead of Eglot, register Loadwise as an add-on client so it runs beside the language's main server.
 
 ```elisp
 (with-eval-after-load 'lsp-mode
