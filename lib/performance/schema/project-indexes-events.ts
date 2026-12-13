@@ -225,12 +225,16 @@ function withoutComments(text: string, filename: string): string {
 // Every string literal of a code migration (comments already blanked), in text order.
 function codeStringLiterals(text: string): TextRange[] {
   const literals: TextRange[] = [];
-  for (let position = 0; position < text.length; position++) {
+  let position = 0;
+  while (position < text.length) {
     const character = text[position];
-    if (character !== "'" && character !== '"' && character !== '`') continue;
+    if (character !== "'" && character !== '"' && character !== '`') {
+      position++;
+      continue;
+    }
     const end = stringLiteralEnd(text, position, character === '`');
     literals.push({ start: position, end });
-    position = end - 1;
+    position = end;
   }
   return literals;
 }

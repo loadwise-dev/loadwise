@@ -94,6 +94,7 @@ function isPlainDelayHelper(helper: DelayCandidate, checker: CheckerAdapter): bo
   if (
     !timer ||
     !ts.isCallExpression(timer) ||
+    timer.arguments.length === 0 ||
     timer.arguments.length > 2 ||
     !isUnshadowedGlobal(unwrapExpression(timer.expression), 'setTimeout', checker) ||
     !callsResolve(timer.arguments[0], resolveParameter.name.text)
