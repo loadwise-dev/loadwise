@@ -40,9 +40,9 @@ async function launch() {
         try {
             return await runCli(cli, serverArgs);
         } catch (error) {
-            // Only recover missing modules during startup, never retry a running stdio server.
-            if (error?.code !== 'ERR_MODULE_NOT_FOUND' ||
-                process.stdin.readableFlowing !== null || process.stdout.bytesWritten) throw error;
+            // Only the initial import can fall back. The CLI owns later asynchronous startup.
+            const missingModule = error?.code === 'ERR_MODULE_NOT_FOUND' || error?.code === 'MODULE_NOT_FOUND';
+            if (!missingModule || process.stdin.readableFlowing !== null || process.stdout.bytesWritten) throw error;
             console.error('Incomplete local Loadwise installation: ' + error.message);
         }
     }
@@ -164,6 +164,7 @@ impl zed::Extension for Loadwise {
         let (command, args) = match configured_path {
             Some(path) => (path, server_args),
             None => {
+                // A registered command pins the server. Do not silently replace a broken pin from PATH.
                 let installed = registered_command().or_else(|| {
                     worktree
                         .which(SERVER_ID)
@@ -212,6 +213,9 @@ mod tests {
         };
         fs::write(&cli, "import './missing.mjs';").unwrap();
         let incomplete = launch();
+        fs::write(root.join("dependency.cjs"), "require('./missing.cjs');").unwrap();
+        fs::write(&cli, "import './dependency.cjs';").unwrap();
+        let common_js = launch();
         fs::write(&cli, "throw new Error('runtime failure')").unwrap();
         let failed = launch();
         fs::write(
@@ -221,11 +225,14 @@ mod tests {
         .unwrap();
         let started = launch();
         fs::remove_dir_all(root).unwrap();
-        assert!(incomplete.status.success(), "{:?}", incomplete.stderr);
-        assert_eq!(
-            String::from_utf8_lossy(&incomplete.stdout).trim(),
-            "fallback"
-        );
+        for output in [incomplete, common_js] {
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "fallback");
+        }
         assert!(!failed.status.success());
         assert!(failed.stdout.is_empty());
         assert!(String::from_utf8_lossy(&failed.stderr).contains("runtime failure"));
