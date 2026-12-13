@@ -32,10 +32,16 @@ test('only MSYS Vim passes its native Windows PID to the server watchdog', (cont
   const directory = tempDirectory(context, 'loadwise-vim-msys-');
   const filename = writeVimPlugin(directory, { command: process.execPath, args: ['server.js', 'lsp', '--stdio'] });
   const plugin = fs.readFileSync(filename, 'utf8');
-  assert.ok(plugin.includes("if has('win32unix')\n    let winpid = '/proc/' . getpid() . '/winpid'"));
-  assert.ok(
-    plugin.includes("if filereadable(winpid)\n      call add(command, '--clientProcessId=' . readfile(winpid)[0])"),
-  );
+  const guard = [
+    "  if has('win32unix')",
+    "    let winpid = '/proc/' . getpid() . '/winpid'",
+    '    if filereadable(winpid)',
+    "      call add(command, '--clientProcessId=' . readfile(winpid)[0])",
+    '    endif',
+    '  endif',
+  ].join('\n');
+  assert.ok(plugin.includes(guard));
+  assert.ok(!plugin.replace(guard, '').includes('--clientProcessId='));
   assert.ok(plugin.includes("'cmd': command,"));
 });
 

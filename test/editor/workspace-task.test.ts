@@ -112,6 +112,10 @@ test('extension-free setup uses a hoisted project CLI without installing a per-u
   });
   assert.equal(setup.status, 0, setup.stderr);
   assert.match(setup.stdout, /local Loadwise CLI/);
+  const file = path.join(scratch, 'project', '.vscode', 'tasks.json');
+  const task = JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0];
+  const hoisted = path.join(scratch, 'node_modules/loadwise/dist/bin/loadwise.js');
+  assert.deepEqual(task.args, [hoisted, 'check', '--watch', '--format', 'editor']);
   assert.equal(fs.existsSync(server), false);
 });
 
