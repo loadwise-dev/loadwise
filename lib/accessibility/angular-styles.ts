@@ -13,6 +13,10 @@ function hasContent(value: Expression, syntax: typeof bundled): boolean {
 
 function hasComponentStyles(options: ObjectLiteralExpression, syntax: typeof bundled): boolean {
   return options.properties.some((property) => {
+    if (syntax.isSpreadAssignment(property)) {
+      const spread = syntax.skipOuterExpressions(property.expression);
+      return !syntax.isObjectLiteralExpression(spread) || hasComponentStyles(spread, syntax);
+    }
     const { name } = property;
     if (!name || !(syntax.isIdentifier(name) || syntax.isStringLiteral(name)) || !styleProperties.has(name.text))
       return false;
@@ -30,7 +34,8 @@ function collectTemplateUrls(file: string, text: string, styles: Map<string, boo
         if (!bundled.isPropertyAssignment(property) || !bundled.isStringLiteralLike(property.initializer)) continue;
         const { name } = property;
         if (!(bundled.isIdentifier(name) || bundled.isStringLiteral(name)) || name.text !== 'templateUrl') continue;
-        const template = path.win32.basename(property.initializer.text);
+        const template = path.win32.normalize(property.initializer.text);
+        if (path.win32.dirname(template) !== '.') continue;
         styles.set(template, styles.get(template) === true || hasComponentStyles(node, bundled));
       }
     }

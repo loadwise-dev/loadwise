@@ -531,6 +531,12 @@ test('a hidden ancestor does not depend on field IDs or unrelated labels', () =>
       assert.equal(reports(`${label}<div>${field}</div>`), 1);
     }
   }
+  assert.equal(reports('<style>[hidden] {display:block}</style><input hidden>'), 1);
+  const revealed = checkTemplateFile(
+    'form.html',
+    '<style>[hidden] {display:block}</style><div hidden><input type="image" hidden></div>',
+  );
+  assert.ok(revealed.some(({ ruleId }) => ruleId === 'a11y-img-missing-alt'));
   assert.equal(reports('<div hidden="until-found"><input></div>'), 1);
   assert.equal(reports('<p id="a&amp;b"></p><div hidden><input></div>'), 0);
   assert.equal(reports('<p id="a&amp;b"></p><div><input></div>'), 1);

@@ -95,6 +95,17 @@ test('sibling templateUrl metadata is read once per scan and refreshed between s
     scan().findings.map(({ ruleId }) => ruleId),
     [missingAltRuleId],
   );
+  fs.writeFileSync(scriptPath, component('...metadata'));
+  assert.deepEqual(
+    scan().findings.map(({ ruleId }) => ruleId),
+    [missingAltRuleId],
+  );
+  fs.writeFileSync(
+    scriptPath,
+    component("...{ selector: 'card' }") +
+      "@Component({templateUrl: './nested/card.html', styles: ['img { display:block }']}) class Nested {}",
+  );
+  assert.deepEqual(scan().findings, []);
   fs.writeFileSync(scriptPath, component("styles: ['  ']"));
   assert.deepEqual(scan().findings, []);
 });
