@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,19 +8,7 @@ import { projectPrettier } from '../../../lib/shared/fix/fix-presentation.js';
 import { leftoverTemporaryFiles, printRunNotes } from '../../../lib/shared/fix/fix-run-notes.js';
 import { reversalProof, reverseTarget } from '../../../lib/shared/fix/fix-reversal-proof.js';
 import { introducedTypeErrors } from '../../../lib/shared/fix/fix-typecheck.js';
-import { realTarget } from '../../../lib/shared/system/real-target.js';
-
-function tempProject(context: { after(cleanup: () => void): void }, files: Readonly<Record<string, string>>): string {
-  const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Temp', 'AI-Work') : os.tmpdir();
-  fs.mkdirSync(base, { recursive: true });
-  const root = realTarget(fs.mkdtempSync(path.join(base, 'loadwise-hardening-test-')));
-  context.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-  for (const [name, content] of Object.entries({ 'package.json': '{ "private": true }\n', ...files })) {
-    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-    fs.writeFileSync(path.join(root, name), content);
-  }
-  return root;
-}
+import { tempProject } from '../temp-project.js';
 
 function installPrettier(directory: string): void {
   const prettier = path.join(directory, 'node_modules', 'prettier');
