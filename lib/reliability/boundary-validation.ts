@@ -1,4 +1,10 @@
 import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
+import {
+  constInitializer,
+  isUnshadowedGlobal,
+  memberAccess,
+  staticPropertyName,
+} from '../shared/analysis/ast-semantics.js';
 import { ts } from '../shared/analysis/compiler.js';
 import { assignmentTargetNames, memberPath } from '../shared/analysis/binding-names.js';
 import { isProjectFunction } from '../shared/analysis/function-syntax.js';
@@ -6,25 +12,43 @@ import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
 import type { AccessExpression } from './source-helpers.js';
 import { isAccess, isAssignmentOperator } from './source-helpers.js';
 import { isValidatingCall } from './json-cast.js';
-import type { Block, Expression, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
+import type { Block, CallExpression, Expression, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
 
 function normalized(text: string): string {
   return text.replaceAll(/\s+/g, '').replaceAll('?.', '.');
 }
 
 const throwingMethods = new Set(['parse', 'assert', 'assertEquals', 'validateSync']);
+const awaitedMethods = new Set([...throwingMethods, 'parseAsync', 'validateAsync']);
 const errorReturningMethods = new Set(['validate']);
+
+// A visible schema transformation guarantees the shape of its result, not the original input.
+function transformsInput(receiver: Expression, checker: CheckerAdapter): boolean {
+  let schema = ts.skipOuterExpressions(receiver);
+  if (ts.isIdentifier(schema)) schema = constInitializer(schema, checker) ?? schema;
+  while (ts.isCallExpression(schema)) {
+    const method = memberAccess(ts.skipOuterExpressions(schema.expression));
+    if (!method) return false;
+    if (method.name === 'transform' || method.name === 'preprocess') return true;
+    schema = ts.skipOuterExpressions(method.receiver);
+  }
+  return false;
+}
 
 function validatorInput(
   value: Expression,
   methods: ReadonlySet<string>,
   checker: CheckerAdapter,
 ): Expression | undefined {
-  const call = ts.skipOuterExpressions(value);
+  const expression = ts.skipOuterExpressions(value);
+  const awaited = ts.isAwaitExpression(expression);
+  const call = awaited ? ts.skipOuterExpressions(expression.expression) : expression;
   if (!ts.isCallExpression(call) || call.questionDotToken) return;
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken) return;
-  if (!methods.has(callee.name.text) || !isValidatingCall(call, checker)) return;
+  const accepted = awaited && methods === throwingMethods ? awaitedMethods : methods;
+  if (!accepted.has(callee.name.text) || !isValidatingCall(call, checker)) return;
+  if (transformsInput(callee.expression, checker)) return;
   // A locally implemented method can simply return its input. Its name supplies no validation contract.
   const declaration = checker.getResolvedSignature(call)?.declaration;
   if (!declaration || isProjectFunction(declaration)) return;
@@ -61,7 +85,12 @@ function latestInput(history: ValidationHistory | undefined, position: number): 
   return checks[history.next - 1]?.input;
 }
 
-function writtenTarget(node: Node): Expression | undefined {
+function writtenTarget(node: Node, checker: CheckerAdapter): Expression | undefined {
+  if (ts.isCallExpression(node) && node.arguments.length >= 2) {
+    const method = memberAccess(ts.skipOuterExpressions(node.expression));
+    if (method?.name === 'assign' && isUnshadowedGlobal(ts.skipOuterExpressions(method.receiver), 'Object', checker))
+      return node.arguments[0];
+  }
   if (ts.isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)) return node.left;
   if (ts.isDeleteExpression(node)) return node.expression;
   if ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && !ts.isVariableDeclarationList(node.initializer))
@@ -86,6 +115,24 @@ function computedWritePath(target: Expression, checker: CheckerAdapter): string 
     current = ts.skipOuterExpressions(current.expression);
   }
   if (ts.isIdentifier(current)) return [current.text, ...members.reverse()].join('.');
+}
+
+// Object.assign writes only its first argument. Known literal keys leave unrelated fields intact.
+function assignedMembers(call: CallExpression, paths: Set<string>, checker: CheckerAdapter): void {
+  const [target, ...sources] = call.arguments;
+  const owner = memberPath(target);
+  if (!owner) return;
+  for (const source of sources) {
+    const value = ts.skipOuterExpressions(source);
+    if (!ts.isObjectLiteralExpression(value)) {
+      paths.add(owner);
+      break;
+    }
+    for (const property of value.properties) {
+      const key = staticPropertyName(property.name, checker);
+      paths.add(key === undefined ? owner : `${owner}.${key}`);
+    }
+  }
 }
 
 // Index direct statements once. An unconditional check applies to later reads in this block
@@ -124,10 +171,13 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
   // invalidates checks on the replaced value, even inside a branch.
   const writes = new Map<Node, Map<string, Expression[]>>();
   function recordWrite(node: Node): void {
-    const target = writtenTarget(node);
+    const target = writtenTarget(node, checker);
     if (!target) return;
     const paths = new Set<string>();
-    assignmentTargetNames(target, paths, paths);
+    if (ts.isCallExpression(node)) {
+      assignedMembers(node, paths, checker);
+      if (!paths.size) return;
+    } else assignmentTargetNames(target, paths, paths);
     if (!paths.size) {
       const path = computedWritePath(target, checker);
       if (!path) return;
