@@ -68,6 +68,27 @@ const watchedGlobs = [
   '**/' + toPosixPath(dismissalsPath),
 ];
 
+// Eglot rejects the entire registration if a brace alternative contains a character class
+// or wildcard. Expand just those groups and keep the compact literal lists.
+function eglotPatterns(glob: string): string[] {
+  for (const [group, options] of glob.matchAll(/\{([^{}]+)\}/g)) {
+    if (options.includes('[') || options.includes('*'))
+      return options.split(',').flatMap((option) => eglotPatterns(glob.replace(group, option)));
+  }
+  return [glob];
+}
+
+function watchPatternsFor(clientName?: string): readonly string[] {
+  if (clientName !== 'Eglot') return watchedGlobs;
+  // Eglot 30.2 requires a single star to consume at least one character.
+  return [
+    ...watchedGlobs.flatMap(eglotPatterns),
+    '**/{tsconfig.json,jsconfig.json,.env,Dockerfile,dockerfile}',
+    '**/{Dockerfile,dockerfile}*',
+    '**/*{Dockerfile,dockerfile}',
+  ];
+}
+
 function suffixOf(filename: string): string {
   return path.extname(filename).slice(1).toLowerCase();
 }
@@ -223,5 +244,6 @@ export {
   recordInputFile,
   sourceSuffixes,
   watchedGlobs,
+  watchPatternsFor,
 };
 export type { FolderInputs };

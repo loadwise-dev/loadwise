@@ -9,7 +9,7 @@ import { buildDiagnostics, hoverFor } from '../../lib/editor/diagnostics.js';
 import { createDismissals, dismissalsPath } from '../../lib/editor/dismissals.js';
 import { createEditorDocument, readDiskDocument } from '../../lib/editor/editor-document.js';
 import { fixAllEdit, fixEdit, missingFolders } from '../../lib/editor/fix-edits.js';
-import { classifyChange, watchedGlobs } from '../../lib/editor/workspace-files.js';
+import { classifyChange, watchedGlobs, watchPatternsFor } from '../../lib/editor/workspace-files.js';
 import { samePathSpelling } from '../../lib/editor/workspace-paths.js';
 import type { FixWorkspace } from '../../lib/editor/fix-edits.js';
 import type { WorkspaceFix } from '../../lib/editor/diagnostics.js';
@@ -514,6 +514,41 @@ test('templates, and a project setting with any file name, are inputs that resca
   assert.equal(classifyChange(root, path.join(root, 'config', 'editor.json')), 'ignored');
   assert.equal(classifyChange(root, path.join(root, 'config', 'editor.json'), 'config/editor.json'), 'config');
   assert.match(watchedGlobs[0], /svelte/);
+});
+
+test('Eglot can register the full watcher list and match root and nested inputs', () => {
+  assert.equal(watchPatternsFor('Visual Studio Code'), watchedGlobs);
+  const globs = watchPatternsFor('Eglot');
+  for (const glob of globs) {
+    for (const [, alternatives] of glob.matchAll(/\{([^{}]+)\}/g)) {
+      assert.ok(!alternatives.includes('[') && !alternatives.includes('*'), glob);
+    }
+  }
+  // Eglot treats a single star as one or more characters.
+  const patterns = globs.map((glob) => glob.replaceAll(/(?<!\*)\*(?!\*)/g, '?*'));
+  for (const name of [
+    'orders.ts',
+    'Jenkinsfile',
+    'JENKINSFILE.build',
+    'ci.Jenkinsfile',
+    '.htaccess',
+    'Nginx.conf',
+    'httpd.dev.conf.template',
+    'conf.d/nested/app.CONF',
+    'sites-enabled/web.conf.template',
+    'tsconfig.json',
+    'jsconfig.json',
+    '.env',
+    'Dockerfile',
+    'api.Dockerfile',
+    'Dockerfile.prod',
+  ]) {
+    for (const file of [name, 'packages/app/' + name])
+      assert.ok(
+        patterns.some((pattern) => path.posix.matchesGlob(file, pattern)),
+        file,
+      );
+  }
 });
 
 test('watch globs and source classification agree on template and infrastructure inputs', () => {
