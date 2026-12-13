@@ -425,6 +425,28 @@ test('loop-index-past-length accepts a sentinel pass that falls back with ||, &&
   for (const source of sources) assert.deepEqual(ruleIds(source), [], source);
 });
 
+test('loop-index-past-length reports an independent dereference without removing a sentinel pass', (context) => {
+  for (const sentinel of [
+    "const value = text[i] || ',';",
+    "value = text[i] ?? ',';",
+    'switch (text[i]) { case undefined: flush(); break; }',
+  ]) {
+    const source = `for (let i = 0; i <= text.length; i++) { ${sentinel} use(text[i].length); }`;
+    assert.deepEqual(ruleIds(source), ['loop-index-past-length']);
+    assert.equal(fixFixture(context, source).fix, undefined);
+  }
+  for (const body of [
+    'if (!text[i]) continue; use(text[i].length);',
+    'if (!text[i]) break; use(text[i].length);',
+    "if (!text[i]) text[i] = ','; use(text[i].length);",
+    "if (!text[i]) text.push(','); use(text[i].length);",
+    'switch (text[i]) { case undefined: flush(); break; default: use(text[i].length); }',
+    "const value = text[i] || ','; if (text[i]) use(text[i].length);",
+    "const value = text[i] || ','; use(text[i]?.length);",
+  ])
+    assert.deepEqual(ruleIds(`for (let i = 0; i <= text.length; i++) { ${body} }`), [], body);
+});
+
 test('loop-index-past-length checks whether an undefined case uses the global sentinel', () => {
   const loop =
     'for (let i = 0; i <= tokens.length; i++) { switch (tokens[i]) { case undefined: break; default: use(tokens[i]); } }';

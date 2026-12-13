@@ -606,6 +606,20 @@ test('a separate timeout narrows the warning only for a promise consumed by that
   }
 });
 
+test('a forward reference can throw before an async executor arms its timer', () => {
+  const findings = scan(`
+    declare function work(): Promise<void>;
+    new Promise<void>(async resolve => {
+      const preparation = later;
+      const later = 1;
+      setTimeout(() => resolve(), 100);
+      await work();
+    });
+  `).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].contextualReason, undefined);
+});
+
 test('a fallback timer must register, settle, and survive failure before it makes a warning contextual', () => {
   const findings = scan(`
     declare function work(): Promise<void>;

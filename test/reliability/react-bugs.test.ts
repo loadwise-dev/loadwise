@@ -214,6 +214,14 @@ test('react-effect-sets-state-every-render respects nonfinite arithmetic and str
   assert.deepEqual(update('NaN', 'count + 1'), []);
   assert.deepEqual(update('Infinity', 'previous => previous + 1'), []);
   assert.deepEqual(update('-Infinity', 'count - 1'), []);
+  assert.deepEqual(update('Number.NaN', 'count + 1'), []);
+  assert.deepEqual(update('Number.POSITIVE_INFINITY', 'previous => previous + 1'), []);
+  assert.deepEqual(update("Number['NEGATIVE_INFINITY']", 'count - 1'), []);
+  assert.deepEqual(update('Number.NaN', "count + 'x'"), loopRule);
+  const shadowed = numericInput
+    .replace('initial: number', 'Number: { NaN: number }')
+    .replace('useState(initial)', 'useState(Number.NaN)');
+  assert.deepEqual(ruleIds(shadowed), loopRule);
   assert.deepEqual(update("'text'", 'count - 1'), []);
   assert.deepEqual(update("'12'", 'count - 1'), loopRule);
   assert.deepEqual(update("'text'", 'count + 1'), loopRule);
