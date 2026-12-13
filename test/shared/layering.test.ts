@@ -7,20 +7,67 @@ import { packageRoot } from '../../lib/shared/package-root.js';
 
 const sourceDirectory = path.join(packageRoot, 'lib');
 
-function moduleNames(source: ts.SourceFile): string[] {
-  const names: string[] = [];
+function loaderBindings(source: ts.SourceFile) {
   const loaders = new Set(['require']);
   const factories = new Set(['createRequire']);
-  function visit(node: ts.Node): void {
+  const aliases: [string, ts.Expression][] = [];
+  function collect(node: ts.Node): void {
     if (ts.isImportSpecifier(node) && node.propertyName?.text === 'createRequire') factories.add(node.name.text);
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      ts.isCallExpression(node.initializer) &&
-      isFactory(node.initializer.expression)
-    )
-      loaders.add(node.name.text);
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      if (ts.isIdentifier(node.name)) aliases.push([node.name.text, node.initializer]);
+      else if (ts.isObjectBindingPattern(node.name)) {
+        for (const element of node.name.elements) {
+          if (
+            ts.isIdentifier(element.name) &&
+            (element.propertyName ?? element.name).getText(source) === 'createRequire'
+          )
+            factories.add(element.name.text);
+        }
+      }
+    }
+    ts.forEachChild(node, collect);
+  }
+  function isFactory(expression: ts.Expression): boolean {
+    return ts.isIdentifier(expression)
+      ? factories.has(expression.text)
+      : ts.isPropertyAccessExpression(expression) && expression.name.text === 'createRequire';
+  }
+  function isLoader(expression: ts.Expression): boolean {
+    return (
+      (ts.isIdentifier(expression) && loaders.has(expression.text)) ||
+      (ts.isCallExpression(expression) && isFactory(expression.expression))
+    );
+  }
+  // Deferred function bodies can refer to loaders declared later in the file.
+  collect(source);
+  let previousCount = 0;
+  while (previousCount !== loaders.size + factories.size) {
+    previousCount = loaders.size + factories.size;
+    for (const [name, initializer] of aliases) {
+      if (isFactory(initializer)) factories.add(name);
+      if (isLoader(initializer)) loaders.add(name);
+    }
+  }
+  return isLoader;
+}
+
+function importArgument(argument: ts.Expression): ts.Expression | undefined {
+  if (!ts.isCallExpression(argument)) return argument;
+  const callee = argument.expression;
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === 'resolve' &&
+    ts.isMetaProperty(callee.expression) &&
+    callee.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+  )
+    return argument.arguments[0];
+  return undefined;
+}
+
+function moduleNames(source: ts.SourceFile): string[] {
+  const names: string[] = [];
+  const isLoader = loaderBindings(source);
+  function visit(node: ts.Node): void {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) names.push(node.moduleSpecifier.text);
     } else if (ts.isExternalModuleReference(node) && ts.isStringLiteralLike(node.expression))
@@ -32,23 +79,14 @@ function moduleNames(source: ts.SourceFile): string[] {
     )
       names.push(node.argument.literal.text);
     else if (ts.isCallExpression(node)) {
-      const [specifier] = node.arguments;
-      const callee = node.expression;
-      if (
-        specifier &&
-        ts.isStringLiteralLike(specifier) &&
-        (callee.kind === ts.SyntaxKind.ImportKeyword ||
-          (ts.isIdentifier(callee) && loaders.has(callee.text)) ||
-          (ts.isCallExpression(callee) && isFactory(callee.expression)))
-      )
-        names.push(specifier.text);
+      const [argument] = node.arguments;
+      const dynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      if (argument && (dynamicImport || isLoader(node.expression))) {
+        const specifier = dynamicImport ? importArgument(argument) : argument;
+        if (specifier && ts.isStringLiteralLike(specifier)) names.push(specifier.text);
+      }
     }
     ts.forEachChild(node, visit);
-  }
-  function isFactory(expression: ts.Expression): boolean {
-    return ts.isIdentifier(expression)
-      ? factories.has(expression.text)
-      : ts.isPropertyAccessExpression(expression) && expression.name.text === 'createRequire';
   }
   visit(source);
   return names;
@@ -96,6 +134,23 @@ test('layer checks recognize static module loads without counting comments', () 
     ts.ScriptTarget.Latest,
   );
   assert.deepEqual(moduleNames(source), ['node:module', '#internal', './other', './lazy', './types']);
+});
+
+test('layer checks include deferred CommonJS aliases and resolved dynamic imports', () => {
+  const source = ts.createSourceFile(
+    'example.cts',
+    [
+      "function later() { indirect('./deferred'); }",
+      "const {createRequire: makeLoader} = require('node:module');",
+      'const load = makeLoader(__filename);',
+      'const indirect = load;',
+      "const alias = require; alias('./alias');",
+      "async function lazy() { await import(import.meta.resolve('./dynamic')); }",
+      "import.meta.resolve('./unused');",
+    ].join('\n'),
+    ts.ScriptTarget.Latest,
+  );
+  assert.deepEqual(moduleNames(source), ['./deferred', 'node:module', './alias', './dynamic']);
 });
 
 test('imports across checker boundaries match the recorded dependencies', () => {
