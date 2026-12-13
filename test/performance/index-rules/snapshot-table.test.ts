@@ -5,6 +5,7 @@ import { buildMysqlModel } from '../../../lib/performance/db/checks.js';
 import { snapshotTables } from '../../../lib/performance/db/snapshot.js';
 import { useSnapshot } from '../../../lib/performance/schema/context.js';
 import { createTable } from '../../../lib/performance/schema/model.js';
+import { snapshotTableEntry } from '../../../lib/performance/schema/snapshot-table.js';
 import { describe } from '../../../lib/performance/index-rules/index-rules-table.js';
 import type { SnapshotTables } from '../../../lib/performance/types/db-snapshot.js';
 
@@ -16,6 +17,18 @@ function rowsWith(dialect: string, tables: SnapshotTables, table = 'orders'): nu
     useSnapshot(undefined);
   }
 }
+
+test('snapshot lookup accepts only own table names, including names shared with Object.prototype', () => {
+  const inherited = asSnapshot({ tables: {} });
+  Object.setPrototypeOf(inherited.tables, { 'public.orders': {}, 'sales.orders': {} });
+  for (const name of ['constructor', 'toString', '__proto__', 'orders'])
+    assert.equal(snapshotTableEntry(inherited, name), undefined);
+  assert.equal(snapshotTableEntry(inherited, 'orders', 'sales'), undefined);
+
+  const entry = { rowEstimate: 42, indexes: [], foreignKeys: [] };
+  const explicit = asSnapshot({ tables: { constructor: entry, 'public.toString': entry, 'shop.__proto__': entry } });
+  for (const name of ['constructor', 'toString', '__proto__']) assert.equal(snapshotTableEntry(explicit, name), entry);
+});
 
 test('a MySQL snapshot keyed by database name matches the table', () => {
   const model = buildMysqlModel({

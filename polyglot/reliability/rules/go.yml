@@ -35,8 +35,8 @@ rule:
     # specific http/filepath/url/time/template functions, and commonly (T, error) method names. Comma-ok style calls such as
     # cache.Get, q.Pop, Load or Lookup* are never in the list, so a bool second result is not reported. The exclusion below
     # still removes bool-returning functions from the package-wide matches (os.LookupEnv, net.LookupAddr, ...), and
-    # pem.Decode, whose second result is the unparsed rest. An error already bound to an earlier name, as in
-    # singleflight's `v, err, _ := g.Do(...)`, means the discarded last result is something else.
+    # pem.Decode, whose second result is the unparsed rest. Only a known singleflight.Group.Do has a shared flag
+    # as its third result. An earlier variable named err does not establish the return type of a custom call.
     - all:
         - any: [{ kind: short_var_declaration }, { kind: assignment_statement }]
         - has:
@@ -62,11 +62,35 @@ rule:
                   field: function
                   regex: '(^|\.)(LookupEnv|Load|LoadAndDelete|Cut|CutPrefix|CutSuffix|LookupPort|LookupAddr|Split|DecodeRune|DecodeRuneInString|DecodeLastRune|DecodeLastRuneInString|SetString|Caller|BinarySearch|BinarySearchFunc|Find|Password|BasicAuth|Modf|Frexp|Deadline|ReadLine)$|^pem\.Decode$'
         - not:
-            has:
-              field: left
-              all:
-                - has: { nthChild: 3 }
-                - has: { kind: identifier, regex: '^(err|\w+Err)$' }
+            all:
+              - any:
+                  - pattern: $VALUE, $ERROR, _ := $OWNER.Do($$$ARGS)
+                  - pattern: $VALUE, $ERROR, _ = $OWNER.Do($$$ARGS)
+              # The second result is the error. Dropping it as well must still be reported.
+              - not: { has: { field: left, has: { nthChild: 2, kind: identifier, regex: '^_$' } } }
+              - not: { matches: selector-local-shadow }
+              - not: { matches: selector-extra-signature-shadow }
+              - not:
+                  inside:
+                    kind: func_literal
+                    stopBy: end
+                    has:
+                      field: parameters
+                      has:
+                        kind: parameter_declaration
+                        all:
+                          - has: { kind: identifier, pattern: $OWNER }
+                          - not: { has: { field: type, regex: '^\*?singleflight\.Group$' } }
+              - inside:
+                  any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
+                  stopBy: end
+                  has:
+                    field: parameters
+                    has:
+                      kind: parameter_declaration
+                      all:
+                        - has: { kind: identifier, pattern: $OWNER }
+                        - has: { field: type, regex: '^\*?singleflight\.Group$' }
     # _ = x.Write(...): calls whose only result is an error. A deliberate `_ = x.Close()` is accepted, as errcheck does,
     # and so is `_ = logger.Sync()`, zap's documented way to ignore a flush error on a terminal.
     - all:

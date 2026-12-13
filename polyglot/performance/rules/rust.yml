@@ -108,8 +108,11 @@ rule:
                     stopBy: end
                     has:
                       stopBy: end
-                      kind: closure_expression
-                      regex: '^move\b'
+                      any:
+                        - kind: closure_expression
+                          regex: '^move\b'
+                        - kind: async_block
+                          regex: '^async\s+move\b'
                       all:
                         - has: { stopBy: end, kind: identifier, pattern: $CLONED }
                         - not:

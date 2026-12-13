@@ -1160,6 +1160,27 @@ func run() {
   assert.deepEqual(await reliabilityIds(directory), ['main.go:10:go-error-discarded', 'main.go:13:go-error-discarded']);
 });
 
+test('Go triple returns only exempt known singleflight shared flags', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'group.go': `package demo
+func run(group *singleflight.Group, custom *Custom) {
+  value, err, _ := group.Do(key, load)
+  value, err, _ = group.Do(key, load)
+  value, err, _ = custom.Do(key, load)
+  count, readErr, _ := custom.Read(buf)
+  func(group *Custom) {
+    result, err, _ := group.Do(key, load)
+  }(custom)
+  value, _, _ = group.Do(key, load)
+}
+`,
+  });
+  assert.deepEqual(
+    await reliabilityIds(directory),
+    [5, 6, 8, 10].map((line) => `group.go:${line}:go-error-discarded`),
+  );
+});
+
 test(
   'regression: Go pem.Decode rest, singleflight shared flag and logger.Sync discards',
   nativeOnly,
