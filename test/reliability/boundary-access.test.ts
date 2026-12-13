@@ -176,6 +176,24 @@ function validated(req: Req) { req.body.user = req.query; schema.parse(req.body)
   );
 });
 
+test('writes through direct aliases and immediately invoked functions invalidate the original receiver', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown};
+function aliased(req: Req) { schema.parse(req.body); const body = req.body; body.user = undefined; return req.body.user.email; }
+function invoked(req: Req) { schema.parse(req.body); (() => { req.body = {}; })(); return req.body.user.email; }
+async function awaited(req: Req) { schema.parse(req.body); await (async () => { req.body = {}; })(); return req.body.user.email; }
+function stale(req: Req) { const body = req.body; req.body = {}; schema.parse(req.body); body.user = undefined; return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); const body = req.body; body.other = undefined; return req.body.user.email; }
+function leaf(req: Req) { schema.parse(req.body); req.body.user.email = undefined; return req.body.user.email; }
+function deferred(req: Req) { schema.parse(req.body); (function* () { req.body = {}; })(); return req.body.user.email; }
+function shadow(req: Req, other: Req) { schema.parse(req.body); ((req: Req) => { req.body = {}; })(other); return req.body.user.email; }
+`,
+    [8, 9, 10],
+  );
+});
+
 test('local validate methods and computed replacements cannot vouch for a boundary read', (context) => {
   assertBoundaryLines(
     context,
