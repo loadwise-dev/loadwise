@@ -205,6 +205,12 @@ function requiredSpecifier(declaration: Node): string | undefined {
   return specifier && ts.isStringLiteralLike(specifier) ? specifier.text : undefined;
 }
 
+function isBuiltinImport(declaration: Node): boolean {
+  const specifier = ts.isImportDeclaration(declaration) ? declaration.moduleSpecifier : undefined;
+  const moduleName = specifier && ts.isStringLiteral(specifier) ? specifier.text : requiredSpecifier(declaration);
+  return moduleName !== undefined && isBuiltin(moduleName);
+}
+
 // A JavaScript global such as `Date` or `Object`, or a Node built-in module such as `path`: `Date.parse`, `Object.is`
 // and `path.parse` read or compare a value without checking its shape.
 function isBuiltinReceiver(receiver: Expression, checker?: CheckerAdapter): boolean {
@@ -221,9 +227,7 @@ function isBuiltinReceiver(receiver: Expression, checker?: CheckerAdapter): bool
   if (!ts.isIdentifier(receiver)) return false;
   const declaration = bindingOf(receiver, checker);
   if (!declaration) return BUILTIN_GLOBAL_RECEIVERS.has(receiver.text);
-  const specifier = ts.isImportDeclaration(declaration) ? declaration.moduleSpecifier : undefined;
-  const moduleName = specifier && ts.isStringLiteral(specifier) ? specifier.text : requiredSpecifier(declaration);
-  return moduleName !== undefined && isBuiltin(moduleName);
+  return isBuiltinImport(declaration);
 }
 
 function isValidatingCall(call: CallExpression, checker?: CheckerAdapter): boolean {
@@ -236,8 +240,9 @@ function isValidatingCall(call: CallExpression, checker?: CheckerAdapter): boole
     return !isBuiltinReceiver(receiver, checker);
   }
   if (!ts.isIdentifier(callee) || NUMBER_PARSERS.has(callee.text)) return false;
-  if (BUILTIN_GLOBAL_PREDICATES.has(callee.text) && !bindingOf(callee, checker)) return false;
-  return VALIDATING_FUNCTIONS.has(callee.text) || VALIDATING_FUNCTION_NAME.test(callee.text);
+  if (!VALIDATING_FUNCTIONS.has(callee.text) && !VALIDATING_FUNCTION_NAME.test(callee.text)) return false;
+  const declaration = bindingOf(callee, checker);
+  return declaration ? !isBuiltinImport(declaration) : !BUILTIN_GLOBAL_PREDICATES.has(callee.text);
 }
 
 const validatedScopes = new WeakMap<Node, boolean>();

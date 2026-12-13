@@ -13,31 +13,38 @@ function normalized(text: string): string {
 }
 
 const throwingMethods = new Set(['parse', 'assert', 'assertEquals', 'validateSync']);
+const errorReturningMethods = new Set(['validate']);
 
-function throwingInput(value: Expression, checker: CheckerAdapter): Expression | undefined {
+function validatorInput(
+  value: Expression,
+  methods: ReadonlySet<string>,
+  checker: CheckerAdapter,
+): Expression | undefined {
   const call = ts.skipOuterExpressions(value);
   if (!ts.isCallExpression(call) || call.questionDotToken) return;
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken) return;
-  if (!throwingMethods.has(callee.name.text) || !isValidatingCall(call, checker)) return;
-  // A locally implemented parse method can simply return its input. Its name supplies no validation contract.
+  if (!methods.has(callee.name.text) || !isValidatingCall(call, checker)) return;
+  // A locally implemented method can simply return its input. Its name supplies no validation contract.
   const declaration = checker.getResolvedSignature(call)?.declaration;
   if (!declaration || isProjectFunction(declaration)) return;
   return call.arguments[0];
 }
 
 // An error-returning validator succeeds only after the caller rejects its error.
-function rememberValidationError(declaration: VariableDeclaration, errors: Map<string, Expression>): void {
+function rememberValidationError(
+  declaration: VariableDeclaration,
+  errors: Map<string, Expression>,
+  checker: CheckerAdapter,
+): void {
   const { name, initializer } = declaration;
   if (!initializer || !isConstDeclaration(declaration) || !ts.isObjectBindingPattern(name)) return;
-  const call = ts.skipOuterExpressions(initializer);
-  if (!ts.isCallExpression(call) || !call.arguments[0] || call.questionDotToken) return;
-  const callee = call.expression;
-  if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken || callee.name.text !== 'validate') return;
+  const input = validatorInput(initializer, errorReturningMethods, checker);
+  if (!input) return;
   for (const element of name.elements) {
     const property = element.propertyName ?? element.name;
     if (ts.isIdentifier(property) && property.text === 'error' && ts.isIdentifier(element.name))
-      errors.set(element.name.text, call.arguments[0]);
+      errors.set(element.name.text, input);
   }
 }
 
@@ -65,6 +72,22 @@ function writtenTarget(node: Node): Expression | undefined {
   }
 }
 
+// An unknown computed key can replace any member of its owner. A literal key
+// inferred for a const binding lets unrelated siblings keep their validation.
+function computedWritePath(target: Expression, checker: CheckerAdapter): string | undefined {
+  let current = ts.skipOuterExpressions(target);
+  const members: string[] = [];
+  while (isAccess(current)) {
+    const key = ts.isPropertyAccessExpression(current)
+      ? current.name.text
+      : checker.getTypeAtLocation(current.argumentExpression).value;
+    if (typeof key === 'string' || typeof key === 'number') members.push(String(key));
+    else members.length = 0;
+    current = ts.skipOuterExpressions(current.expression);
+  }
+  if (ts.isIdentifier(current)) return [current.text, ...members.reverse()].join('.');
+}
+
 // Index direct statements once. An unconditional check applies to later reads in this block
 // and its branches, but never to siblings, the enclosing block, or a nested function.
 function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (statement: Statement) => boolean) {
@@ -83,11 +106,13 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
       checked.set(key, history);
     };
     const recordDeclaration = (declaration: VariableDeclaration) => {
-      if (declaration.initializer) record(throwingInput(declaration.initializer, checker), declaration.end);
-      rememberValidationError(declaration, errors);
+      if (declaration.initializer)
+        record(validatorInput(declaration.initializer, throwingMethods, checker), declaration.end);
+      rememberValidationError(declaration, errors, checker);
     };
     for (const statement of block.statements) {
-      if (ts.isExpressionStatement(statement)) record(throwingInput(statement.expression, checker), statement.end);
+      if (ts.isExpressionStatement(statement))
+        record(validatorInput(statement.expression, throwingMethods, checker), statement.end);
       if (ts.isVariableStatement(statement)) statement.declarationList.declarations.forEach(recordDeclaration);
       if (ts.isIfStatement(statement) && ts.isIdentifier(statement.expression) && exitsEarly(statement.thenStatement))
         record(errors.get(statement.expression.text), statement.end);
@@ -103,7 +128,11 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
     if (!target) return;
     const paths = new Set<string>();
     assignmentTargetNames(target, paths, paths);
-    if (!paths.size) return;
+    if (!paths.size) {
+      const path = computedWritePath(target, checker);
+      if (!path) return;
+      paths.add(path);
+    }
     const scope = ts.findAncestor(node, ts.isFunctionLike) ?? node.getSourceFile();
     const targets = writes.get(scope) ?? new Map<string, Expression[]>();
     for (const path of paths) {

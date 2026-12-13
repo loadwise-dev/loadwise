@@ -82,6 +82,23 @@ test('unchecked-json-cast does not count built-in number checks, parsers or comp
   assert.deepEqual(casts(shadowed), []);
 });
 
+test('unchecked-json-cast distinguishes named Node built-ins from validators and shadowing parameters', () => {
+  const source = `
+    import { parse, isAbsolute, parse as parsePath } from 'node:path';
+    import { parseOrder } from './validators';
+    interface Order { id: string }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return parse(order.id); }
+    export function absolute(text: string) { const order = JSON.parse(text) as Order; return isAbsolute(order.id); }
+    export function aliased(text: string) { const order = JSON.parse(text) as Order; return parsePath(order.id); }
+    export function validated(text: string) { const order = JSON.parse(text) as Order; return parseOrder(order); }
+    export function shadowed(text: string, parsePath: (value: unknown) => Order) { return parsePath(JSON.parse(text) as Order); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [5, 6, 7],
+  );
+});
+
 test('unchecked-json-cast accepts route middleware or a route schema that validates the body', () => {
   const source = `
     interface Order { id: string }

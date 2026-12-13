@@ -295,6 +295,14 @@ test('the parallel group takes its concurrency from LOADWISE_TEST_CONCURRENCY', 
   const configured = run('3');
   assert.equal(configured.status, 0, configured.stderr);
   assert.match(configured.stdout, /^# --test-concurrency=3$/m);
+  const maximum = run('16');
+  assert.equal(maximum.status, 0, maximum.stderr);
+  assert.match(maximum.stdout, /^# --test-concurrency=16$/m);
+  for (const value of ['17', '9'.repeat(400)]) {
+    const excessive = run(value);
+    assert.equal(excessive.status, 1);
+    assert.match(excessive.stderr, /LOADWISE_TEST_CONCURRENCY cannot exceed 16/);
+  }
   const invalid = run('many');
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /LOADWISE_TEST_CONCURRENCY must be a positive whole number/);
