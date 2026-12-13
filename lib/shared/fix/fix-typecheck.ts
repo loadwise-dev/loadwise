@@ -286,19 +286,11 @@ interface ImporterIndex {
 // Built once per program, since every edited file that lost an export asks for its importers.
 const importerIndexes = new WeakMap<ts.Program, ImporterIndex>();
 
-// Which files of the program import which other file. Aliased specifiers are only resolved when
-// the project configures `paths` or `baseUrl`.
+// Reuse the program's own resolution, including its import mode and package exports.
 function importerIndexOf(project: CachedProjectConfig, program: ts.Program): ImporterIndex {
   const existing = importerIndexes.get(program);
   if (existing) return existing;
   const keyOf = (fileName: string) => project.getCanonicalFileName(path.resolve(fileName));
-  const { options } = project.parsed;
-  const resolvesAliases = options.paths !== undefined || options.baseUrl !== undefined;
-  const host: ts.ModuleResolutionHost = {
-    fileExists: (fileName) => project.cachedFileExists(keyOf(fileName), fileName),
-    readFile: (fileName) => project.cachedReadFile(keyOf(fileName), fileName),
-    directoryExists: project.cachedDirectoryExists,
-  };
   const index: ImporterIndex = { importersByTarget: new Map(), truncated: false };
   let scanned = 0;
   for (const sourceFile of program.getSourceFiles()) {
@@ -309,10 +301,12 @@ function importerIndexOf(project: CachedProjectConfig, program: ts.Program): Imp
     }
     const importer = { fileName: sourceFile.fileName, key: keyOf(sourceFile.fileName) };
     const targets = new Set<string>();
-    for (const { fileName: specifier } of ts.preProcessFile(sourceFile.text, true, true).importedFiles) {
-      if (!specifier.startsWith('.') && !specifier.startsWith('#') && !resolvesAliases) continue;
-      const resolved = ts.resolveModuleName(specifier, sourceFile.fileName, options, host).resolvedModule;
-      if (resolved) targets.add(keyOf(resolved.resolvedFileName));
+    for (const specifier of sourceFile.imports ?? []) {
+      const mode = program.getModeForUsageLocation(sourceFile, specifier);
+      const resolved = program.getResolvedModule(sourceFile, specifier.text, mode)?.resolvedModule;
+      if (!resolved) continue;
+      const target = program.getSourceFile(resolved.resolvedFileName);
+      if (target && !program.isSourceFileFromExternalLibrary(target)) targets.add(keyOf(target.fileName));
     }
     for (const target of targets) {
       const importers = index.importersByTarget.get(target) ?? [];
@@ -356,6 +350,10 @@ function firstNewImporterError(
   unchecked?: Map<string, string>,
 ): string | undefined {
   if (!lostAnExport(beforeProgram, afterProgram, file)) return undefined;
+  // The owning program does not include downstream projects that may reference this composite project.
+  if (project.parsed.options.composite) {
+    unchecked?.set(file, `imports of ${file} in referencing projects were not checked`);
+  }
   // The before-program outlives each trial, so its index is reused; edited files are skipped and the others import
   // the same files in both programs.
   for (const importer of importersOf(project, beforeProgram, file, editedKeys, unchecked)) {
