@@ -237,6 +237,10 @@ test(
         SELECT id
         """ + " FROM orders");
     statement.executeQuery("SELECT * FROM " + TABLE + name);
+    statement.execute("INSERT INTO " + name, new String[] { "i" + "d" });
+    statement.executeUpdate("UPDATE " + name, new String[] { "i" + "d" });
+    statement.execute("INSERT INTO " + name, java.sql.Statement.RETURN_GENERATED_KEYS);
+    statement.executeUpdate("UPDATE " + TABLE, new String[] { "i" + "d" });
   }
 }`,
       'Queries.cs': `class Queries {
@@ -254,7 +258,7 @@ test(
     const result = await checkSecurityPolyglot([directory]);
     const lines = (ruleId: string) =>
       result.findings.filter((finding) => finding.ruleId === ruleId).map((finding) => finding.line);
-    assert.deepEqual(lines('java-sql-string-concat'), [8, 9, 11, 16]);
+    assert.deepEqual(lines('java-sql-string-concat'), [8, 9, 11, 16, 17, 18, 19]);
     assert.deepEqual(lines('csharp-ef-from-sql-raw'), [5, 6, 8, 9]);
   },
 );
