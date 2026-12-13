@@ -64,6 +64,21 @@ test('the type gate refuses removing an export another file imports and names th
   assert.ok(reason.includes(`importing file ${routePath}`) || reason.includes(path.basename(routePath)), reason);
 });
 
+test('the type gate refuses making an imported declaration private or renaming its export', (context) => {
+  const reader = 'export const value = 1; export const other = value;';
+  const root = tempProject(context, {
+    'tsconfig.json': tsconfig,
+    'reader.ts': reader,
+    'route.ts': "import { value } from './reader.js'; export const result = value;",
+  });
+  const file = path.join(root, 'reader.ts');
+  const refusal = (after: string) =>
+    introducedTypeErrors(root, new Map([[file, reader]]), new Map([[file, after]])).get(file) ?? '';
+  assert.match(refusal('const value = 1; export const other = value;'), /TS2459/);
+  assert.match(refusal('const value = 1; const other = value;'), /TS2306/);
+  assert.match(refusal('const value = 1; export { value as renamed };'), /TS2460/);
+});
+
 test('the type gate checks package imports without paths or baseUrl', (context) => {
   const reader = 'export const value = 1; export const other = 2;';
   const root = tempProject(context, {

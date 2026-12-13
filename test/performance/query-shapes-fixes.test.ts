@@ -155,7 +155,23 @@ export async function hit(redis: Redis, key: string) {
   });
 });
 
-test('an assigned ioredis counter reads its value from the exec reply and rethrows a failed increment', (context) => {
+test('an expiry that depends on the returned counter cannot be queued with the increment', (context) => {
+  const findings = fixesFor(
+    context,
+    redisFiles,
+    `import { Redis } from 'ioredis';
+export async function hit(redis: Redis, key: string) {
+  const count = await redis.incr(key);
+  await redis.expire(key, count * 60);
+  return count;
+}`,
+    incrThenExpire,
+  );
+  assert.equal(findings.length, 1);
+  assertReportedWithoutFix(findings);
+});
+
+test('an assigned ioredis counter throws on a WATCH abort or either failed command', (context) => {
   const source = `import { Redis } from 'ioredis';
 export async function hit(redis: Redis, key: string, limit: number) {
   const count = await redis.incr(key);
@@ -168,9 +184,10 @@ export async function hit(redis: Redis, key: string, limit: number) {
     before: 'const count = await redis.incr(key);\nawait redis.expire(key, 60);',
     after: [
       'const counterReplies = await redis.multi().incr(key).expire(key, 60).exec();',
-      'const counterError = counterReplies?.[0]?.[0];',
+      "if (!counterReplies) throw new Error('Redis counter transaction aborted');",
+      'const counterError = counterReplies[0]?.[0] ?? counterReplies[1]?.[0];',
       'if (counterError) throw counterError;',
-      'const count = Number(counterReplies?.[0]?.[1]);',
+      'const count = Number(counterReplies[0]?.[1]);',
     ].join('\n'),
   });
   // The rewrite type-checks under strict mode, where destructuring the nullable reply did not.

@@ -71,16 +71,25 @@ function helperRunnerParameter(helper: FunctionLike, call: CallExpression, conte
   return index === -1 ? context.firstParameter : helper.parameters[index]?.name.getText(context.sourceFile);
 }
 
-function isNestedIn(helper: FunctionLike, enclosing: UpTarget | undefined) {
-  return enclosing !== undefined && helper.pos >= enclosing.pos && helper.end <= enclosing.end;
+// Expand local helpers at their calls, where the runner and SQL arguments are known. A callback
+// passed by reference only has its declaration to inspect, so keep walking those bodies in place.
+function directlyCalledHelpers(source: Node) {
+  const helpers = new Set<Node>();
+  function visit(node: Node): void {
+    if (ts.isCallExpression(node) && ts.isIdentifier(unwrapExpression(node.expression))) {
+      const helper = sameFileHelper(node, undefined);
+      if (helper) helpers.add(helper);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return helpers;
 }
 
 function helperCallOperations(call: CallExpression, context: UnitContext, scope: Scope): MigrationOperation[] {
   if (scope.helpers.length > MAX_HELPER_DEPTH) return [];
   const helper = sameFileHelper(call, scope.owner);
   if (!helper?.body || scope.helpers.includes(helper)) return [];
-  // The walk of the enclosing function already reads a helper declared inside it.
-  if (isNestedIn(helper, scope.helpers.at(-1))) return [];
   const budget = context.helperBudget;
   if (budget.remaining <= 0) {
     budget.exhausted = true;
@@ -101,6 +110,7 @@ function helperCallOperations(call: CallExpression, context: UnitContext, scope:
 function functionOperations(fn: FunctionLike, context: UnitContext, scope: Scope): MigrationOperation[] {
   const operations: MigrationOperation[] = [];
   const visit = (node: Node) => {
+    if (context.directlyCalledHelpers.has(node)) return;
     if (!ts.isCallExpression(node)) {
       ts.forEachChild(node, visit);
       return;
@@ -160,7 +170,14 @@ function extractCodeFile(text: string, { file, dialect }: { file: string; dialec
   const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKindFor(file));
   const framework = detectFramework(text);
   const helperBudget = { remaining: MAX_HELPER_WORK, exhausted: false };
-  const context: CodeContext = { sourceFile, file, dialect, framework, helperBudget };
+  const context: CodeContext = {
+    sourceFile,
+    file,
+    dialect,
+    framework,
+    helperBudget,
+    directlyCalledHelpers: directlyCalledHelpers(sourceFile),
+  };
   const units: ExtractedUnit[] = findUpFunctions(sourceFile).map(({ fn, owner }) => ({
     inTransaction: defaultTransaction(framework, owner, sourceFile),
     operations: upFunctionOperations(fn, owner, context),

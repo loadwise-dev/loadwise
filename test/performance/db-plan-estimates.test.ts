@@ -198,6 +198,7 @@ test('a MySQL plan that names a table by its alias resolves it through the state
     "SELECT o.id FROM `public`.`orders` AS o WHERE o.status = 'paid'",
     "SELECT o.id FROM customers c, orders o WHERE o.status = 'paid'",
     "SELECT o.id FROM customers c JOIN orders AS o ON o.customer_id = c.id WHERE o.status = 'paid'",
+    'SELECT o.id FROM orders o UNION ALL SELECT o.id FROM orders o',
   ]) {
     assert.deepEqual(
       mysqlFullScans(scanOf('o'), model, sql).scans.map((scan) => scan.table.name),
@@ -207,6 +208,10 @@ test('a MySQL plan that names a table by its alias resolves it through the state
   }
   assert.deepEqual(mysqlFullScans(scanOf('o'), model, "SELECT id FROM orders WHERE status = 'paid'").scans, []);
   assert.deepEqual(mysqlFullScans(scanOf('o'), model, 'SELECT o.id FROM other.orders o WHERE o.x = 1').scans, []);
+  const reused = 'SELECT o.id FROM customers o UNION ALL SELECT o.id FROM orders o';
+  assert.deepEqual(mysqlFullScans(scanOf('o'), model, reused).scans, []);
+  const shadowed = 'SELECT orders.id FROM orders UNION ALL SELECT orders.id FROM customers orders';
+  assert.deepEqual(mysqlFullScans(scanOf('orders'), model, shadowed).scans, []);
 });
 
 test('MySQL plans report expensive nested sort and temporary-table operators with row evidence', () => {

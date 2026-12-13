@@ -104,11 +104,25 @@ utils:
                   stopBy: end
                   any:
                     - kind: parameter
-                    - kind: variable_declarator
-                    - kind: implicit_parameter
                     - kind: foreach_statement
                     - kind: declaration_pattern
+                    - any:
+                        - kind: declaration_expression
+                        - kind: catch_declaration
+                        - kind: variable_declarator
+                        - kind: tuple_pattern
+                      has: { field: name, pattern: $CONSTANT }
                   has: { kind: identifier, pattern: $CONSTANT }
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                kind: query_expression
+                has: { kind: from_clause, has: { field: name, pattern: $CONSTANT } }
+          - not:
+              inside:
+                stopBy: { kind: declaration_list }
+                kind: lambda_expression
+                has: { field: parameters, kind: implicit_parameter, pattern: $CONSTANT }
           - not:
               inside:
                 stopBy: { kind: declaration_list }

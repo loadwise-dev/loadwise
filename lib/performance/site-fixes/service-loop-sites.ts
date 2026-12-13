@@ -80,7 +80,8 @@ export function prefetchSite(call: CallExpression): PrefetchSite | undefined {
     if (ts.isFunctionLike(current) || ts.isTryStatement(current)) return;
     if (ts.isForOfStatement(current)) {
       const binding = forOfBinding(current);
-      if (!binding) return;
+      // Prefetch reads the collection before the original loop, draining a one-shot iterator.
+      if (!binding || !collectionKind(unwrap(current.expression))) return;
       return {
         kind: 'prefetch',
         loop: current,

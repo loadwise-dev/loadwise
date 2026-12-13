@@ -594,5 +594,6 @@ export {
   historyReport,
   saveReviewOutcomes,
   sourceHistoryProject,
+  historyCandidates,
   pendingReviewStorage,
 };
