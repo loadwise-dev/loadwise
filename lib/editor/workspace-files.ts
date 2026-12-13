@@ -12,6 +12,7 @@ import { dismissalsPath } from './dismissals.js';
 import { samePathSpelling } from './workspace-paths.js';
 import { loadwiseConfigFileNames } from './project-policy.js';
 import { isNamedConfigFile, yamlFile } from '../security/files/index.js';
+import { isPathInside } from '../shared/system/path-inside.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
 
 /** What a changed file means for the folder's scans. */
@@ -66,6 +67,27 @@ const watchedGlobs = [
   ...infrastructureGlobs,
   '**/' + toPosixPath(dismissalsPath),
 ];
+
+// Eglot rejects the entire registration if a brace alternative contains a character class
+// or wildcard. Expand just those groups and keep the compact literal lists.
+function eglotPatterns(glob: string): string[] {
+  for (const [group, options] of glob.matchAll(/\{([^{}]+)\}/g)) {
+    if (options.includes('[') || options.includes('*'))
+      return options.split(',').flatMap((option) => eglotPatterns(glob.replace(group, option)));
+  }
+  return [glob];
+}
+
+function watchPatternsFor(clientName?: string): readonly string[] {
+  if (clientName !== 'Eglot') return watchedGlobs;
+  // Eglot 30.2 requires a single star to consume at least one character.
+  return [
+    ...watchedGlobs.flatMap(eglotPatterns),
+    '**/{tsconfig.json,jsconfig.json,.env,Dockerfile,dockerfile}',
+    '**/{Dockerfile,dockerfile}*',
+    '**/*{Dockerfile,dockerfile}',
+  ];
+}
 
 function suffixOf(filename: string): string {
   return path.extname(filename).slice(1).toLowerCase();
@@ -148,6 +170,24 @@ interface FolderInputs {
   hasPerformanceMarkup: boolean;
 }
 
+// A creation event can name a directory, or arrive through a link the full probe never follows.
+async function isProbeFile(root: string, filename: string): Promise<boolean> {
+  if (!isPathInside(root, filename)) return false;
+  const segments = path.relative(root, filename).split(path.sep);
+  let directory = root;
+  try {
+    for (const name of segments.slice(0, -1)) {
+      if (ignoredFolders.has(name)) return false;
+      directory = path.join(directory, name);
+      if (!(await fs.lstat(directory)).isDirectory()) return false;
+    }
+    return (await fs.lstat(filename)).isFile();
+  } catch {
+    // The entry may already have disappeared.
+    return false;
+  }
+}
+
 /** Turns on the source groups that one input file belongs to. */
 function recordInputFile(inputs: FolderInputs, directory: string, name: string, includeKotlin: boolean): void {
   const suffix = suffixOf(name);
@@ -196,5 +236,14 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
   return inputs;
 }
 
-export { classifyChange, ignoredFolders, probeWorkspaceFiles, recordInputFile, sourceSuffixes, watchedGlobs };
+export {
+  classifyChange,
+  ignoredFolders,
+  isProbeFile,
+  probeWorkspaceFiles,
+  recordInputFile,
+  sourceSuffixes,
+  watchedGlobs,
+  watchPatternsFor,
+};
 export type { FolderInputs };

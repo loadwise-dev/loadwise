@@ -8,7 +8,13 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { startPerfWatch } from './perf-watch.js';
 import { readFindings } from './checker-run.js';
-import { probeWorkspaceFiles, recordInputFile, sourceSuffixes, type FolderInputs } from './workspace-files.js';
+import {
+  isProbeFile,
+  probeWorkspaceFiles,
+  recordInputFile,
+  sourceSuffixes,
+  type FolderInputs,
+} from './workspace-files.js';
 import { isMarkupFile, isPerfMarkupFile } from '../accessibility/frontend-detect.js';
 import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
 import { hasInfrastructureFiles, isNamedConfigFile, yamlFile } from '../security/files/index.js';
@@ -101,6 +107,7 @@ interface WorkspaceProbe {
   includeKotlin: boolean;
   controller: AbortController;
   result?: ProbeResult;
+  created: Set<string>;
 }
 
 /** The `-p` input of the source checkers, and whether the incremental watcher can follow it. */
@@ -379,7 +386,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     };
     const { findings, coverageNote } = await readFindings(script, task.args, root, scanSignal, env);
     if (scanSignal.aborted || disposed.signal.aborted) return;
-    if (coverageNote) logError(task.id, coverageNote);
+    if (coverageNote) logFailure(task.id, coverageNote);
     show(
       task.id,
       task.source,
@@ -401,10 +408,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function recordCreatedFiles(created: readonly string[]): boolean {
     const probe = inputs;
     if (!probe?.result || !('files' in probe.result)) return false;
-    const files = { ...probe.result.files };
-    for (const filename of created)
-      recordInputFile(files, path.dirname(filename), path.basename(filename), probe.includeKotlin);
-    probe.result = { files };
+    for (const filename of created) probe.created.add(filename);
     return true;
   }
 
@@ -416,7 +420,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         await once(probeEvents, 'settled', { signal: scanSignal });
       }
       scanSignal.throwIfAborted();
-      const probe: WorkspaceProbe = { includeKotlin, controller: new AbortController() };
+      const probe: WorkspaceProbe = { includeKotlin, controller: new AbortController(), created: new Set() };
       inputs = probe;
       outstandingProbes++;
       function settle(result: ProbeResult) {
@@ -433,6 +437,14 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     // An aborted scan drops its subscription without adding a reaction to a pending probe.
     while (!probe.result) await once(probeEvents, 'settled', { signal: scanSignal });
     if ('error' in probe.result) throw probe.result.error;
+    // Validate only the new paths, after debouncing, without blocking the editor's event handler.
+    for (const filename of probe.created) {
+      const visible = await isProbeFile(root, filename);
+      scanSignal.throwIfAborted();
+      if (visible)
+        recordInputFile(probe.result.files, path.dirname(filename), path.basename(filename), probe.includeKotlin);
+      probe.created.delete(filename);
+    }
     return probe.result.files;
   }
 

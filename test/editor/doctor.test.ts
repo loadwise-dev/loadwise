@@ -231,6 +231,22 @@ test('editor doctor reads workspace metadata only from within the selected proje
   }
 });
 
+test('editor doctor reads a JSONC-only policy and prefers JSON when both exist', async (context) => {
+  const { runDoctor } = await import('../../lib/editor/doctor.js');
+  const directory = tempDirectory(context, 'loadwise-doctor-jsonc-');
+  const log = context.mock.method(console, 'log', () => {});
+  function configuration() {
+    assert.equal(runDoctor([directory, '--json']), 0);
+    const call = log.mock.calls.at(-1);
+    assert.ok(call);
+    return JSON.parse(call.arguments[0]).config;
+  }
+  fs.writeFileSync(path.join(directory, 'loadwise.config.jsonc'), '{ // local policy\n "checkers":["rel"] }');
+  assert.deepEqual(configuration(), { file: 'loadwise.config.jsonc', checkers: ['rel'] });
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"checkers":["perf"]}');
+  assert.deepEqual(configuration(), { file: 'loadwise.config.json', checkers: ['perf'] });
+});
+
 test('editor doctor reports only root config files that resolve within the selected project', async (context) => {
   const { runDoctor } = await import('../../lib/editor/doctor.js');
   const directory = tempDirectory(context, 'loadwise-doctor-root-config-');

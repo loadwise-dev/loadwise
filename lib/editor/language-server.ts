@@ -34,7 +34,7 @@ import { createDismissals } from './dismissals.js';
 import { createEditorDocument, readDiskDocument } from './editor-document.js';
 import { createScanSession, explicitProject } from './scan-session.js';
 import { createProjectWatches } from './project-watches.js';
-import { classifyChange, watchedGlobs } from './workspace-files.js';
+import { classifyChange, watchPatternsFor } from './workspace-files.js';
 import { yamlFile } from '../security/files/index.js';
 import { runCommand } from './server-commands.js';
 import { fileKey, filenameOf, isRealPathInside, readEditorSnapshotText } from './workspace-paths.js';
@@ -478,7 +478,7 @@ function startServer(connection: Connection): void {
       if (capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration) {
         void connection.client
           .register(DidChangeWatchedFilesNotification.type, {
-            watchers: watchedGlobs.map((globPattern) => ({ globPattern })),
+            watchers: watchPatternsFor(params.clientInfo?.name).map((globPattern) => ({ globPattern })),
           })
           .catch((error: unknown) => connection.console.error('Could not watch files: ' + String(error)));
       }
