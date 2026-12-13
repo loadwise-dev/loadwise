@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { packageManifest, packageRoot } from '../shared/package-root.js';
 
 const execute = promisify(execFile);
+const installTimeoutMs = 300_000;
 
 export function editorDataDirectory(): string {
   const home = os.homedir();
@@ -107,7 +108,8 @@ export async function ensureEditorServer(): Promise<EditorServerCommand> {
         '--no-save',
         packageRoot,
       ],
-      { cwd: stage, windowsHide: true },
+      // A stalled npm can trap SIGTERM and leave setup waiting instead of falling back to the running CLI.
+      { cwd: stage, windowsHide: true, timeout: installTimeoutMs, killSignal: 'SIGKILL' },
     );
     await access(path.join(stage, cli));
     try {

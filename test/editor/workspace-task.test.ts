@@ -46,11 +46,9 @@ fs.writeFileSync(path.join(bin, 'loadwise.js'), '');`
   );
   const home = path.join(directory, 'home');
   const data = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : home;
+  const servers = path.join(data, 'loadwise', 'editor', 'servers');
   const server = path.join(
-    data,
-    'loadwise',
-    'editor',
-    'servers',
+    servers,
     [packageManifest.version, process.platform, process.arch].join('-'),
     'node_modules',
     'loadwise',
@@ -67,7 +65,7 @@ fs.writeFileSync(path.join(bin, 'loadwise.js'), '');`
     XDG_DATA_HOME: home,
     npm_execpath: npmCli,
   };
-  return { env, server };
+  return { env, server, servers };
 }
 
 test('extension-free setup without a workspace installation runs the per-user server', (context) => {
@@ -136,6 +134,45 @@ test('extension-free setup warns and uses the running CLI when the per-user serv
   assert.doesNotMatch(setup.stdout, /local Loadwise CLI|Loadwise server installed for your user/);
   const config = JSON.parse(fs.readFileSync(path.join(directory, '.vscode', 'tasks.json'), 'utf8'));
   assert.deepEqual(config.tasks[0].args, [cli, 'check', '--watch', '--format', 'editor']);
+});
+
+test('extension-free setup falls back after a stalled npm install and cleans the staging folder', (context) => {
+  const scratch = tempDirectory(context, 'loadwise task timeout ');
+  const directory = path.join(scratch, 'project');
+  fs.mkdirSync(directory);
+  const { env, server, servers } = perUserFixture(scratch, true);
+  const preload = path.join(scratch, 'short-timeout.mjs');
+  // Only shorten a real installation timeout. Without one the stand-in succeeds and the assertion fails.
+  fs.writeFileSync(
+    preload,
+    `
+    import childProcess from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const execute = childProcess.execFile;
+    childProcess.execFile = (command, args, options, callback) => {
+      if (args.includes('--install-links') && options.timeout > 0 && options.killSignal === 'SIGKILL')
+        return execute(command, args, { ...options, timeout: 1 }, callback);
+      return execute(command, args, options, callback);
+    };
+    syncBuiltinESMExports();
+  `,
+  );
+  const setup = spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(preload).href, cli, 'editor', 'setup', '--no-extension', '--editor', 'codium'],
+    {
+      cwd: directory,
+      encoding: 'utf8',
+      env,
+      timeout: 30_000,
+    },
+  );
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.match(setup.stderr, /CLI that ran this setup/);
+  const config = JSON.parse(fs.readFileSync(path.join(directory, '.vscode', 'tasks.json'), 'utf8'));
+  assert.equal(config.tasks[0].args[0], cli);
+  assert.equal(fs.existsSync(server), false);
+  assert.deepEqual(fs.readdirSync(servers), []);
 });
 
 test('setup falls back to the running CLI when an installed version lacks editor format', (context) => {
