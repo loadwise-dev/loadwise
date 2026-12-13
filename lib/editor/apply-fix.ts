@@ -104,16 +104,21 @@ function relocatedChanges(
     left.file === right.file && left.line === right.line && left.before === right.before;
   const unmatchedReported = reported
     .map((change, index) => ({ change, shownLine: asReported[index].line }))
-    .filter(({ change }) => !change.create && !applied.some((it) => sameSpot(it, change)));
+    .filter(({ change }) => !change.create);
   const relocated: RelocatedChange[] = [];
-  for (const change of applied.filter((it) => !reported.some((other) => sameSpot(it, other)))) {
-    const index = unmatchedReported.findIndex(
-      (it) => it.change.file === change.file && it.change.before === change.before,
+  function pair(change: FixChange, exact: boolean): boolean {
+    const index = unmatchedReported.findIndex(({ change: original }) =>
+      exact ? sameSpot(original, change) : original.file === change.file && original.before === change.before,
     );
-    if (index === -1) continue;
+    if (index === -1) return false;
     const [original] = unmatchedReported.splice(index, 1);
-    relocated.push({ file: change.file, reportedLine: original.shownLine, line: change.line, text: change.before });
+    if (original.shownLine !== change.line)
+      relocated.push({ file: change.file, reportedLine: original.shownLine, line: change.line, text: change.before });
+    return true;
   }
+  // Reserve exact rebased matches first so repeated statements retain their original line numbers.
+  const unmatchedApplied = applied.filter((change) => !pair(change, true));
+  for (const change of unmatchedApplied) pair(change, false);
   return relocated;
 }
 
