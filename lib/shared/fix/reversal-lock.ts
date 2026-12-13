@@ -31,7 +31,7 @@ function withReversalLock<Result>(directory: string, runId: string, run: () => R
       const owner = claimName.exec(name.slice(prefix.length));
       if (!owner || ownsLiveProcess(Number(owner[1])))
         throw new ReversalLockBusy(
-          `This fix run is already in progress. If no other Loadwise run is active, delete its claim file ${peer} and retry.`,
+          `Another Loadwise operation is already in progress. If no other Loadwise run is active, delete its claim file ${peer} and retry.`,
         );
       fs.rmSync(peer, { force: true });
     }

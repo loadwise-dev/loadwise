@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import semver from 'semver';
 import { packageManifest, packageRoot } from '../shared/package-root.js';
 
 const execute = promisify(execFile);
@@ -75,11 +76,13 @@ export function editorServerCli(): string {
 }
 
 /** A generated task can still use a previous install for this user and platform. */
-export function isEditorServerCli(cli: string): boolean {
-  if (!path.isAbsolute(cli)) return false;
+export function editorServerVersion(cli: string): string | null {
+  if (!path.isAbsolute(cli)) return null;
   const servers = path.dirname(editorServerDestination());
   const [install] = path.relative(servers, cli).split(path.sep);
-  return install.endsWith(`-${process.platform}-${process.arch}`) && cli === path.join(servers, install, serverCli);
+  const suffix = `-${process.platform}-${process.arch}`;
+  if (!install.endsWith(suffix) || cli !== path.join(servers, install, serverCli)) return null;
+  return semver.valid(install.slice(0, -suffix.length));
 }
 
 export async function ensureEditorServer(): Promise<EditorServerCommand> {

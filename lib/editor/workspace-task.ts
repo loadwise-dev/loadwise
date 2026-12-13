@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import semver from 'semver';
 import * as ts from 'typescript';
 import { ReversalLockBusy, withReversalLock } from '../shared/fix/reversal-lock.js';
 import { editorProblemPattern, editorScanBeginPattern, editorScanEnd } from '../shared/formats/editor.js';
@@ -8,7 +9,7 @@ import { cliEntryPath, packageRoot } from '../shared/package-root.js';
 import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
-import { isEditorServerCli } from './setup-server.js';
+import { editorServerVersion } from './setup-server.js';
 
 const version = '2.0.0';
 const label = 'Loadwise: watch';
@@ -212,8 +213,7 @@ function withTaskClaim(folder: string, write: () => void): void {
     try {
       return withReversalLock(folder, '.loadwise-tasks', write);
     } catch (error) {
-      if (!(error instanceof ReversalLockBusy)) throw error;
-      if (attempt >= delays.length) throw new Error('Workspace task setup already in progress. Run setup again.');
+      if (!(error instanceof ReversalLockBusy) || attempt >= delays.length) throw error;
       Atomics.wait(pause, 0, 0, delays[attempt]);
     }
   }
@@ -228,10 +228,13 @@ export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, p
   const matches = (cli: string) => {
     if (local) return cli === local;
     if (cli === fallback) return true;
-    // Preserve a server another setup published during provisioning, or one already working if npm failed.
-    return (
-      isEditorServerCli(cli) && (fallback === cliEntryPath || (previousServer !== undefined && cli !== previousServer))
-    );
+    const installed = editorServerVersion(cli);
+    if (!installed) return false;
+    if (fallback === cliEntryPath) return true;
+    // Explicit setup may replace the original version, but a concurrent upgrade takes precedence.
+    if (previousServer === undefined || cli === previousServer) return false;
+    const requested = editorServerVersion(fallback);
+    return requested !== null && semver.gte(installed, requested);
   };
   if (taskFileExists(file) && workspaceRunner(directory, matches)) return file;
   fs.mkdirSync(folder, { recursive: true });
@@ -258,12 +261,12 @@ export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, p
 export function hasWorkspaceTask(directory: string): boolean {
   return !!workspaceRunner(
     directory,
-    (cli) => isEditorServerCli(cli) || cli === (projectCli(directory) ?? cliEntryPath),
+    (cli) => editorServerVersion(cli) !== null || cli === (projectCli(directory) ?? cliEntryPath),
   );
 }
 
 export function workspaceTaskServer(directory: string): string | null {
-  return workspaceRunner(directory, isEditorServerCli) ?? null;
+  return workspaceRunner(directory, (cli) => editorServerVersion(cli) !== null) ?? null;
 }
 
 function workspaceRunner(directory: string, matches: (cli: string) => boolean): string | undefined {

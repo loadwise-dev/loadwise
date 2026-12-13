@@ -642,13 +642,21 @@ test('a competing setup cannot publish between the final task check and rename',
   context.mock.method(fs, 'renameSync', (from: string, to: string) => {
     if (to === file && !attempted) {
       attempted = true;
-      assert.throws(() => setupWorkspaceTask(directory, newer, null), /already in progress/);
+      assert.throws(
+        () => setupWorkspaceTask(directory, newer, null),
+        /already in progress.*claim file .*\.loadwise-tasks.*\.lock and retry/,
+      );
     }
     rename(from, to);
   });
   setupWorkspaceTask(directory, undefined, null);
   assert.ok(attempted);
+  fs.mkdirSync(path.dirname(server), { recursive: true });
+  fs.writeFileSync(server, '');
+  setupWorkspaceTask(directory, server, null);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], server);
   setupWorkspaceTask(directory, newer, null);
+  setupWorkspaceTask(directory, server, null);
   setupWorkspaceTask(directory, undefined, null);
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], newer);
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['tasks.json']);
