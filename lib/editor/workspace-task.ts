@@ -261,10 +261,22 @@ export function setupWorkspaceTask(directory: string, fallback: string | null = 
 
 /** Whether the folder has the generated task, running the project's CLI or the per-user server. */
 export function hasWorkspaceTask(directory: string): boolean {
-  return !!workspaceRunner(
-    directory,
-    (cli) => editorServerVersion(cli) !== null || cli === (projectCli(directory) ?? cliEntryPath),
-  );
+  return !!workspaceRunner(directory, (cli) => recognizedCli(directory, cli));
+}
+
+function recognizedCli(directory: string, cli: string): boolean {
+  return editorServerVersion(cli) !== null || cli === (projectCli(directory) ?? cliEntryPath);
+}
+
+export function configuredTaskCli(directory: string, taskVersion: unknown, task: unknown): string | undefined {
+  if (taskVersion !== version) return;
+  const cli = generatedWorkspaceCli(directory, task);
+  if (
+    cli &&
+    recognizedCli(directory, cli) &&
+    fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile()
+  )
+    return cli;
 }
 
 export function workspaceTaskServer(directory: string): string | null {

@@ -44,7 +44,7 @@ test('editor doctor diagnoses a selected workspace without printing machine path
   assert.equal(fs.readdirSync(directory).length, 3);
 
   for (const [args, reason] of [
-    [['--editor', 'nvim'], /Choose one of the VSIX editors/],
+    [['--editor', 'unknown'], /Choose one of the VSIX editors/],
     [['--workspace', path.join(directory, 'missing')], /Invalid --workspace selector/],
   ] as const) {
     const rejected = spawnSync(process.execPath, [cli, 'editor', 'doctor', directory, ...args], {
@@ -99,6 +99,8 @@ test('editor doctor reports missing native binaries and stale extension versions
   assert.doesNotMatch(JSON.stringify(missing), /private\/path/);
   assert.equal(nativeStatus(() => process.execPath).status, 'available');
   assert.equal(extensionStatus('other.editor@1.2.3\r\nloadwise.loadwise@0.6.2', '0.7.0').status, 'mismatch');
+  assert.match(extensionStatus('loadwise.loadwise@0.6.2', '0.7.0').reason ?? '', /Rerun loadwise editor setup/);
+  assert.match(extensionStatus('loadwise.loadwise@0.10.0', '0.7.0').reason ?? '', /Update the Loadwise CLI/);
   assert.equal(extensionStatus('Loadwise.loadwise@0.7.0', '0.7.0').status, 'matching');
   assert.equal(extensionStatus('other.editor@1.2.3', '0.7.0').status, 'missing');
 });

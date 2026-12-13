@@ -24,7 +24,7 @@ function isPrivateDirectory(directory: string) {
   return stat?.isDirectory() && (!process.getuid || (stat.uid === process.getuid() && (stat.mode & 0o077) === 0));
 }
 
-function registeredSignals(directory: string): string[] {
+export function registeredSignals(directory: string): string[] {
   if (!isPrivateDirectory(directory)) return [];
   return fs
     .readdirSync(directory, { withFileTypes: true })

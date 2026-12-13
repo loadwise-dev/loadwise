@@ -5,6 +5,7 @@ interface LoadwiseManifest {
   name: string;
   version: string;
   homepage: string;
+  engines: { node: string };
 }
 
 // The build emits into dist/, but the manifest, polyglot rules, schema and vendored compiler stay at
