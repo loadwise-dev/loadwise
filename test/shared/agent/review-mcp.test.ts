@@ -37,6 +37,7 @@ interface McpResult {
 }
 
 interface McpReply {
+  id?: number | null;
   result?: McpResult;
   error?: { code: number };
 }
@@ -186,6 +187,30 @@ test('an active session can scan its project, read all pages and keep project fi
   ]);
   assert.ok(foreign);
   assert.equal(resultOf(foreign).isError, true);
+});
+
+test('a ping sent during a running scan is answered before the scan finishes', async (context) => {
+  const project = tempProject(context, {
+    'tsconfig.json': '{}',
+    'example.ts': await fs.readFile(packagePath('examples/slow.ts'), 'utf8'),
+  });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const replies = createInterface({ input: output })[Symbol.asyncIterator]();
+  const server = runReviewMcp(project, input, output);
+  const nextId = async () => {
+    const { value } = await replies.next();
+    assert.ok(value);
+    return JSON.parse(value).id;
+  };
+  input.write(JSON.stringify(request(1, 'initialize', { protocolVersion: '2025-11-25' })) + '\n');
+  assert.equal(await nextId(), 1);
+  input.write(JSON.stringify(call(2, 'loadwise_check', { checkers: ['performance'] })) + '\n');
+  input.write(JSON.stringify(request(3, 'ping')) + '\n');
+  assert.deepEqual([await nextId(), await nextId()], [3, 2]);
+  input.end();
+  assert.equal(await server, 0);
+  output.end();
 });
 
 test('MCP paginates the same workspace-scoped changed-line findings as the offline CLI', async (context) => {
@@ -415,12 +440,14 @@ test('MCP negotiates the client protocol and keeps notifications and diagnostics
 test('modern MCP clients discover read-only tools and call them without an initialize handshake', async () => {
   const key = 'io.modelcontextprotocol/protocolVersion';
   const meta = { _meta: { [key]: '2026-07-28' } };
-  const [discover, tools, callResult, unsupported] = await exchange(process.cwd(), [
+  const replies = await exchange(process.cwd(), [
     request(1, 'server/discover', meta),
     request(2, 'tools/list', meta),
     request(3, 'tools/call', { ...meta, name: 'loadwise_read_report', arguments: { id: '../another' } }),
     request(4, 'server/discover', { _meta: { [key]: 'unknown' } }),
   ]);
+  // A tool call is answered after the requests that arrive while it runs, so replies are matched by id.
+  const [discover, tools, callResult, unsupported] = [1, 2, 3, 4].map((id) => replies.find((reply) => reply.id === id));
   assert.ok(discover && tools && callResult && unsupported);
   assert.ok(resultOf(discover).supportedVersions?.includes('2026-07-28'));
   assert.equal(resultOf(discover)._meta?.['io.modelcontextprotocol/serverInfo']?.name, 'loadwise');
@@ -543,4 +570,14 @@ test('tools read only original validated receipts from the configured package wi
   const shiftedSecondPage: ReportPage = JSON.parse(textOf(resultOf(shiftedSecond), 0));
   assert.ok(!/^[\uDC00-\uDFFF]/.test(shiftedSecondPage.text));
   assert.deepEqual(JSON.parse(shiftedFirstPage.text + shiftedSecondPage.text), shifted);
+});
+
+test('an unreadable inbox is reported as an inbox failure', async (context) => {
+  const project = tempProject(context, { 'package.json': '{}' });
+  const send = openSession(context, project);
+  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
+  await fs.rm(project, { recursive: true, force: true });
+  const listing = await send(call(2, 'loadwise_list_reports', {}));
+  assert.equal(listing.isError, true);
+  assert.equal(textOf(listing, 0), 'Could not read the private Loadwise inbox for this project.');
 });

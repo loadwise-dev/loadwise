@@ -1,5 +1,6 @@
 // Node's default old-space limit is about 4 GB, which a 25,000-file monorepo scan exceeds (it peaked at 8.6 GB).
 // The checkers get a larger limit derived from the machine unless the user already chose one.
+import { childEnvironment } from './child-environment.js';
 import os from 'node:os';
 import v8 from 'node:v8';
 import { spawn } from 'node:child_process';
@@ -27,7 +28,8 @@ function userSetHeapLimit(nodeOptions = process.env.NODE_OPTIONS, execArgv = pro
 }
 
 // The flags to pass a child node process: the user's own execArgv limit, nothing when NODE_OPTIONS
-// sets one (the child inherits it), otherwise the machine-derived limit.
+// sets one (the child inherits it), otherwise the machine-derived limit. The limit is a cap, not a
+// reservation, so concurrent children each get the full budget.
 function childHeapFlags(nodeOptions = process.env.NODE_OPTIONS, execArgv = process.execArgv) {
   const inherited = execArgv.filter((flag) => heapFlagPattern.test(flag));
   if (inherited.length) return inherited;
@@ -56,13 +58,10 @@ const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
 // Sets process.exitCode once the child exits.
 function respawnWithLargerHeap(scriptPath: string, args: readonly string[]): void {
-  // The child inherits process.env; copying it here would read every variable, connection strings
-  // included.
-  process.env[respawnMarker] = '1';
   const child = spawn(
     process.execPath,
     [`${heapFlagName}=${recommendedHeapMegabytes()}`, ...process.execArgv, scriptPath, ...args],
-    { stdio: 'inherit', windowsHide: true },
+    { stdio: 'inherit', windowsHide: true, env: childEnvironment({ [respawnMarker]: '1' }) },
   );
   const forward = (signal: NodeJS.Signals) => child.kill(signal);
   for (const signal of forwardedSignals) process.on(signal, forward);

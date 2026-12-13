@@ -1,6 +1,7 @@
 import { findingLevel, localPath, repositoryPathFor } from './finding-location.js';
+import { noSourceConfigReason } from '../reporting/checker-names.js';
 import type { Finding } from '../types.js';
-import type { FormatPillar, ReportEntry } from '../types/report-formats.js';
+import type { FormatPillar, ReportCoverage, ReportEntry } from '../types/report-formats.js';
 
 export function escapeMarkup(text: string): string {
   return (
@@ -26,18 +27,29 @@ export function reportRows({ pillar, root, repositoryDirectory, report }: Report
   }));
 }
 
+const incompleteReasonText: Readonly<Record<string, string>> = {
+  [noSourceConfigReason]: 'no source configuration (tsconfig.json or jsconfig.json) was found',
+};
+
+export function incompleteReason(coverage: Extract<ReportCoverage, { status: 'incomplete' }>): string {
+  if (coverage.exitCode !== undefined) return `Incomplete checker run (exit ${coverage.exitCode}).`;
+  return `Checker report unavailable: ${incompleteReasonText[coverage.reason] ?? coverage.reason}.`;
+}
+
 interface CoverageNote {
   pillar: FormatPillar;
   reason: string;
   file?: string;
+  /** The pillar does not apply to the project: an explanation, not missing coverage. */
+  notApplicable?: true;
 }
 
 export function coverageNotes({ pillar, root, repositoryDirectory, report, coverage }: ReportEntry): CoverageNote[] {
   const notes: CoverageNote[] = [];
   if (coverage?.status === 'not-applicable') {
-    notes.push({ pillar, reason: `Not applicable. ${coverage.reason}` });
+    notes.push({ pillar, reason: `Not applicable. ${coverage.reason}`, notApplicable: true });
   } else if (coverage?.status === 'incomplete') {
-    notes.push({ pillar, reason: `Incomplete checker run (exit ${coverage.exitCode}).` });
+    notes.push({ pillar, reason: incompleteReason(coverage) });
   } else if (!report) {
     notes.push({ pillar, reason: 'Checker report unavailable.' });
   }

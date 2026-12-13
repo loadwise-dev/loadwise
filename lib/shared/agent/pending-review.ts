@@ -3,7 +3,7 @@ import type { BigIntStats, Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { findProjectRoot } from './agent-init.js';
-import { pendingReviewStorage } from '../fix/fix-history.js';
+import { historyCandidates, pendingReviewStorage } from '../fix/fix-history.js';
 import type { HistoryStorage } from '../types/review-history.js';
 import type { ReviewEvent } from '../types/review-event.js';
 
@@ -89,7 +89,8 @@ async function readReceipt(inbox: HistoryStorage, name: string): Promise<Pending
     const event: unknown = JSON.parse(await handle.readFile('utf8'));
     if (!isPendingEvent(event)) return;
     const reportRoot = findProjectRoot(await fs.realpath(event.directory));
-    if (path.relative(inbox.root, reportRoot)) return;
+    // Workspace packages can share the repository inbox, but never cross a nested Git root.
+    if (!historyCandidates(reportRoot).includes(inbox.root)) return;
     return { receipt, event };
   } finally {
     await handle.close();

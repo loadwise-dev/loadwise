@@ -101,23 +101,20 @@ function directGetterValue(property: ObjectLiteralElementLike): Expression | und
   if (ts.isReturnStatement(onlyStatement)) return onlyStatement.expression;
 }
 
-// Every other identifier under `scope` that resolves to the same symbol as `identifier`.
+// Every other identifier under `scope` that resolves to the same symbol as `identifier`, in source order. Rules ask
+// once per declaration, so the file's cached name index replaces a walk of the whole scope on every call.
 function referencesOf(identifier: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
   const symbol = checker.getSymbolAtLocation(identifier);
-  const references: Identifier[] = [];
-  (function visit(node: Node): void {
-    if (
-      ts.isIdentifier(node) &&
+  const sameName = identifiersByName(scope.getSourceFile()).get(identifier.text) ?? [];
+  return sameName.filter(
+    (node) =>
       node !== identifier &&
-      node.text === identifier.text &&
+      node.pos >= scope.pos &&
+      node.end <= scope.end &&
       (ts.isShorthandPropertyAssignment(node.parent)
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : checker.getSymbolAtLocation(node)) === symbol
-    )
-      references.push(node);
-    ts.forEachChild(node, visit);
-  })(scope);
-  return references;
+        : checker.getSymbolAtLocation(node)) === symbol,
+  );
 }
 
 function isImmutableVariable(declaration: VariableDeclaration): boolean {

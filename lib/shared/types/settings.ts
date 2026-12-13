@@ -28,6 +28,12 @@ export interface LoadwiseConfig {
   maintainability?: RulePolicy;
   rulePacks?: string[];
   security?: SecurityPolicy;
+  accessibility?: AccessibilityPolicy;
+}
+
+export interface AccessibilityPolicy {
+  /** Component names mapped to the native element each renders, such as { Image: 'img' }. */
+  components?: Readonly<Record<string, string>>;
 }
 
 export type TrustedBindingUse = 'auth-route-middleware' | 'redirect-target-predicate';
@@ -65,6 +71,7 @@ export interface LoadwiseSettings {
   performance: RulePolicy | undefined;
   maintainability: RulePolicy | undefined;
   security: SecurityPolicy | undefined;
+  accessibility?: AccessibilityPolicy;
   checkers: string[] | undefined;
   declarativeRules?: readonly DeclarativeImportRule[];
   /** Returns the effective per-rule options for a rule and optional relative file path, if any. */

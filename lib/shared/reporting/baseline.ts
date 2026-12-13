@@ -63,17 +63,36 @@ function resolveBaselineFile(option: BaselineOption, projectRoot: string): strin
     : path.resolve(option.file);
 }
 
+const entryKeyFields = ['ruleId', 'file', 'fingerprint'];
+
+function isPlainObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isBaselineCount(value: unknown): value is BaselineCount {
+  return (
+    isPlainObject(value) &&
+    entryKeyFields.every((field) => typeof Reflect.get(value, field) === 'string') &&
+    typeof Reflect.get(value, 'count') === 'number'
+  );
+}
+
+// A hand-edited or badly merged section would otherwise fail later with a TypeError that does not
+// name the baseline file.
+function isBaselineSection(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const findings: unknown = Reflect.get(value, 'findings');
+  return findings === undefined || (Array.isArray(findings) && findings.every(isBaselineCount));
+}
+
 function isBaselineDocument(value: unknown): value is BaselineDocument {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
+    isPlainObject(value) &&
     'version' in value &&
     value.version === BASELINE_VERSION &&
     'pillars' in value &&
-    typeof value.pillars === 'object' &&
-    value.pillars !== null &&
-    !Array.isArray(value.pillars)
+    isPlainObject(value.pillars) &&
+    Object.values(value.pillars).every(isBaselineSection)
   );
 }
 
@@ -144,11 +163,18 @@ function createFindingKeys(
 
 const keyText = ({ ruleId, file, fingerprint }: BaselineEntry): string => [ruleId, file, fingerprint].join('\0');
 
+// Code-point order: localeCompare depends on the machine's locale and ICU data, so two machines
+// would write the same entries in different orders.
+function compareText(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 function compareEntries(left: BaselineEntry, right: BaselineEntry): number {
   return (
-    left.ruleId.localeCompare(right.ruleId) ||
-    left.file.localeCompare(right.file) ||
-    left.fingerprint.localeCompare(right.fingerprint)
+    compareText(left.ruleId, right.ruleId) ||
+    compareText(left.file, right.file) ||
+    compareText(left.fingerprint, right.fingerprint)
   );
 }
 
@@ -218,14 +244,13 @@ function writePillarBaseline(
   }
   const entries = [...counts.values()].sort(compareEntries);
   const pillars = { ...document?.pillars, [pillar]: { findings: entries } };
-  const sorted = Object.fromEntries(Object.entries(pillars).sort(([left], [right]) => left.localeCompare(right)));
+  const sorted = Object.fromEntries(Object.entries(pillars).sort(([left], [right]) => compareText(left, right)));
   writeFileAtomic(baselineFile, JSON.stringify({ version: BASELINE_VERSION, pillars: sorted }, null, 2) + '\n');
   return findings.length;
 }
 
 function sectionEntries(document: BaselineDocument, section: string): BaselineCount[] {
-  const recorded = document.pillars[section]?.findings;
-  return Array.isArray(recorded) ? recorded : [];
+  return document.pillars[section]?.findings ?? [];
 }
 
 // The entries that judge a pillar's findings. A rule that moved to another pillar (reliability took

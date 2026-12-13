@@ -35,12 +35,43 @@ function resetCoverageNotes() {
   reportedNotes.clear();
 }
 
+interface SkippedIndex {
+  keys: Set<string>;
+  size: number;
+  last: SkippedFile | undefined;
+}
+
+// The file and reason pairs each list holds, so recording one is a lookup instead of a scan of the
+// list. Other code appends to and splices the same lists, so the index catches up with appended
+// entries and is rebuilt when the list no longer starts with the entries it saw.
+const skippedIndexes = new WeakMap<SkippedFile[], SkippedIndex>();
+
+function skippedKey({ file, reason }: SkippedFile): string {
+  return JSON.stringify([file, reason]);
+}
+
+function skippedKeys(skippedFiles: SkippedFile[]): Set<string> {
+  let index = skippedIndexes.get(skippedFiles);
+  if (!index || index.size > skippedFiles.length || skippedFiles[index.size - 1] !== index.last) {
+    index = { keys: new Set(), size: 0, last: undefined };
+    skippedIndexes.set(skippedFiles, index);
+  }
+  for (const skipped of skippedFiles.slice(index.size)) index.keys.add(skippedKey(skipped));
+  index.size = skippedFiles.length;
+  index.last = skippedFiles.at(-1);
+  return index.keys;
+}
+
+function isSkippedFileRecorded(skippedFiles: SkippedFile[], skipped: SkippedFile): boolean {
+  return skippedKeys(skippedFiles).has(skippedKey(skipped));
+}
+
 // A skipped file is coverage the report lacks, so it is listed once and the run can never look like
 // a pass.
 export function recordSkippedFile(skippedFiles: SkippedFile[], { file, reason }: SkippedFile, note: string): void {
-  if (skippedFiles.some((skipped) => skipped.file === file && skipped.reason === reason)) return;
+  if (isSkippedFileRecorded(skippedFiles, { file, reason })) return;
   skippedFiles.push({ file, reason });
   console.error('Note: ' + note);
 }
 
-export { noteOnce, noteUnreadable, resetCoverageNotes };
+export { isSkippedFileRecorded, noteOnce, noteUnreadable, resetCoverageNotes };

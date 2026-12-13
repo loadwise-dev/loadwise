@@ -1,0 +1,22 @@
+---
+section: Fixed
+---
+
+- The fix type check now follows a solution-style `tsconfig.json` (`"files": []` with `"references"`) to the referenced config that lists the edited file, so it uses that config's options and `paths` instead of TypeScript's defaults; a file no referenced config lists is reported as not type-checked.
+- One fix that would break the syntax of a file no longer refuses the other fixes in that file; only the fix that fails on its own is refused.
+- Type-check trials in one fix run reuse the parsed project, its file reads and the previous program, so runs that split a batch no longer rebuild the whole program for each fix.
+- `loadwise completion <shell>` reads every command's help in one process and finishes in about two seconds instead of half a minute or more; the `agent init` options on a wrapped usage line (`--edit-hooks`, `--mcp`, `--tools`, `--global` and their `--no-` forms) are now completed, and `sec deps --online` no longer expects a path.
+- A live process's fix claim is kept regardless of age. If a killed process's PID has been reused, the refusal names the claim file, and the leftover note lists it.
+- In a monorepo, a fix run in a workspace package is recorded in the repository's history, where `agent history` and `agent pending` at the root read it.
+- History commands in a workspace package still read the history an earlier release stored for that package, so `agent history` lists those runs and `fix --reverse <id>` finds their receipts.
+- Review history is no longer placed at a Git repository in the home folder (such as a dotfiles repository) or one that holds the Loadwise state folder; the project's own folder is used instead, so `agent history`, `agent pending` and recorded fixes keep working there.
+- The fix type check reads a solution-style `tsconfig.json` and its referenced configs once per fix run instead of again for every edited file on every trial.
+- An editor refresh listener keeps working when another listener on the same project closes right after a refresh request and removes the shared signal folder.
+- The MCP server answers `ping` and `tools/list` while a `loadwise_check` scan runs; tool calls still run one at a time.
+- `fix --rule <id>` without `--only` scans only the checker that owns the rule.
+- `fix --review` without `--apply`, `--all` or `--id` now says that a preview saves no report, instead of silently saving nothing.
+- On Windows, `agent init` now prints the Git index change it makes when it marks a tracked Cline hook script executable, or the command to run when that fails.
+- `check --staged` and `check --changed-since` outside a Git repository print one usage line instead of Git's full usage and a crash hint.
+- Unknown options on `perf`, `rel`, `maint`, `sec`, `a11y`, their subcommands and `fix` suggest the nearest option and name that command's `--help`, as `check` already did.
+- `check` gives a not-applicable checker its own heading, and when checkers were skipped for a missing `tsconfig.json` or `jsconfig.json` it says how to include them.
+- A `loadwise.config.jsonc` is now loaded automatically when the folder has no `loadwise.config.json`; when both exist, `loadwise.config.json` wins and a note names the ignored `.jsonc` file. `agent init --write-config` refuses to add a `loadwise.config.json` beside an existing `loadwise.config.jsonc`.

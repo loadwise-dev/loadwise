@@ -548,6 +548,7 @@ test('the shipped schema lists exactly the configurable rule ids and config keys
   assert.deepEqual(schema.properties.checkers.items.enum, [...pillarNames]);
   assert.deepEqual(Object.keys(schema.properties).sort(), [
     '$schema',
+    'accessibility',
     'checkers',
     'extends',
     'ignore',

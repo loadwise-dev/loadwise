@@ -163,7 +163,7 @@ test('missing module probes share parent resolution but check every candidate on
   const names = ['generated/client.ts', 'generated/client.js', 'generated/client.d.ts'];
   const seen = new Map(names.map((name) => [name, 'missing']));
   const resolves = context.mock.method(fs.realpathSync, 'native');
-  const check = () => extraInputs(root, new Set(), seen);
+  const check = () => extraInputs(root, new Set(), seen, Infinity);
   assert.deepEqual(check()?.names, names);
   assert.equal(resolves.mock.calls.filter((call) => call.arguments[0] === parent).length, 1);
   fs.writeFileSync(path.join(root, names[2]), 'export function save(): void;');
@@ -235,6 +235,38 @@ test('a missing dependency that appears before a scan finishes prevents storage'
   assert.equal(second.stdout, 'after creation');
   assert.deepEqual(await cachedRun(args, root, async () => assert.fail('the stable report should replay')), second);
   assert.deepEqual(delta(before), { hits: 1, misses: 2, bypasses: 0 });
+});
+
+test('a listed file rewritten after the key was hashed is not stored under the old contents', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  const file = path.join(root, 'math.ts');
+  const args = ['rel', '--json'];
+  const before = counts();
+  await cachedRun(args, root, async (_receive, watch) => {
+    // An editor saves between the parent's hash and the child's read; the final stat still matches the child's.
+    fs.writeFileSync(file, 'export const version = 2;\n');
+    const { dev, ino, mode, size, mtimeMs, ctimeMs } = fs.lstatSync(file);
+    const observed = [dev, ino, mode, size, mtimeMs, ctimeMs].join(':');
+    watch?.onMessage?.({ kind: 'loadwise:repository-inputs', entries: [['math.ts', observed]] });
+    return { code: 0, stdout: 'version 2', stderr: '' };
+  });
+  fs.writeFileSync(file, duplicatedSource);
+  const restored = await cachedRun(args, root, async () => ({ code: 0, stdout: 'version 1', stderr: '' }));
+  assert.equal(restored.stdout, 'version 1');
+  assert.deepEqual(delta(before), { hits: 0, misses: 2, bypasses: 0 });
+});
+
+test('an ignored Loadwise config that cannot be fingerprinted bypasses the cache', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'loadwise.config.json\n');
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), '{');
+  const scan = () => cachedRun(['perf', '--json'], root, async () => ({ code: 0, stdout: 'scanned', stderr: '' }));
+  const before = counts();
+  await scan();
+  await scan();
+  assert.deepEqual(delta(before), { hits: 0, misses: 0, bypasses: 2 });
 });
 
 test('a nested install below an ignored owner cannot reuse a stale report', async (context) => {
@@ -616,6 +648,37 @@ test('editing a gitignored loadwise.config.json misses the cache', async (contex
   fs.writeFileSync(path.join(root, 'loadwise.config.json'), JSON.stringify({ ignore: ['math.ts'] }));
   assert.equal((await scan('--json')).stdout, '2');
   assert.deepEqual(delta(before), { hits: 0, misses: 1, bypasses: 0 });
+});
+
+test('editing a gitignored loadwise.config.jsonc misses the cache', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  fs.writeFileSync(path.join(root, '.gitignore'), 'loadwise.config.jsonc\n');
+  fs.writeFileSync(path.join(root, 'loadwise.config.jsonc'), '{ "rules": {} } // no rules yet');
+  const scan = countedMaintainabilityScan(root);
+  assert.equal((await scan('--json')).stdout, '1');
+  const before = counts();
+  fs.writeFileSync(path.join(root, 'loadwise.config.jsonc'), '{ "ignore": ["math.ts"] } // skip the duplicate');
+  assert.equal((await scan('--json')).stdout, '2');
+  assert.deepEqual(delta(before), { hits: 0, misses: 1, bypasses: 0 });
+});
+
+test('a launch-folder loadwise.config.jsonc is keyed like loadwise.config.json', async (context) => {
+  isolateCache(context);
+  const { grand, launch, insideRepository } = nestedLaunchProject(context);
+  if (insideRepository) return context.skip('the temp folder is inside a git repository');
+  const base = path.join(grand, 'base.json');
+  fs.writeFileSync(base, JSON.stringify({ ignore: ['first-rule'] }));
+  fs.writeFileSync(path.join(launch, 'loadwise.config.jsonc'), '{ "extends": "../base.json" } // shared policy');
+  let executions = 0;
+  const scan = () =>
+    cachedRun(['perf', '-p', 'app'], launch, async () => ({ code: 0, stdout: String(++executions), stderr: '' }));
+  await scan();
+  await scan();
+  assert.equal(executions, 1);
+  fs.writeFileSync(base, JSON.stringify({ ignore: ['second-rule'] }));
+  await scan();
+  assert.equal(executions, 2, 'editing the config the JSONC file inherits misses');
 });
 
 test('changing an external inherited policy invalidates implicit and explicit config cache entries', async (context) => {
@@ -1870,7 +1933,7 @@ test('probing a directory tracks its identity while a later listing also tracks 
   const listings = new Map<string, string>();
   await watchedReadSignals(repository, [], probe, directory, probes);
   await watchedReadSignals(repository, [], probe + ' fs.readdirSync(process.argv[1]);', directory, listings);
-  const inputs = (seen: Map<string, string>) => extraInputs(repository, new Set(), seen);
+  const inputs = (seen: Map<string, string>) => extraInputs(repository, new Set(), seen, Infinity);
   const original = inputs(probes);
   assert.ok(original);
   assert.ok(inputs(listings));
@@ -1897,7 +1960,7 @@ test('a marker probe follows a link before resolving a parent segment', async (c
   );
   assert.ok(seen.has('actual/pyvenv.cfg'));
   fs.unlinkSync(marker);
-  assert.equal(extraInputs(repository, new Set(), seen), undefined);
+  assert.equal(extraInputs(repository, new Set(), seen, Infinity), undefined);
 });
 
 test('an unkeyed alias into the repository and a directory link probe prevent reuse', async (context) => {

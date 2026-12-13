@@ -169,3 +169,12 @@ test('the preview apply command carries the original scope, review mode and reci
   assert.match(conflict.stderr, /--handoff is read-only/);
   assert.equal(project.read('slow.ts'), slow);
 });
+
+test('a rule filter without a checker list scans only the checker that owns the rule', (context) => {
+  const project = fixture(context);
+  const preview = project.run('--dry-run', '--rule', 'array-repeated-membership', '--no-format');
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  assert.match(preview.stdout, /^Checkers: perf$/m);
+  assert.match(preview.stdout, /perf\/array-repeated-membership/);
+  assert.equal(project.read('slow.ts'), slow);
+});

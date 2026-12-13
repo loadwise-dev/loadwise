@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import { isolateHistory } from '../history-test-state.js';
 import { tempDirectory } from '../temp-project.js';
 import { collidingFileIds, withFileId } from '../file-id-stats.js';
-import { initAgent as runInit } from '../../../lib/shared/agent/agent-init.js';
+import { findProjectRoot, initAgent as runInit } from '../../../lib/shared/agent/agent-init.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 isolateHistory();
@@ -90,6 +90,11 @@ test('starter config previews without setup and writes without overwriting', (co
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /already exists/);
   assert.equal(fs.readFileSync(configFile, 'utf8'), '{"rules":{"unused-binding":"off"}}');
+  fs.renameSync(configFile, path.join(root, 'loadwise.config.jsonc'));
+  const shadowing = initAgent(root, '--write-config');
+  assert.equal(shadowing.status, 2);
+  assert.match(shadowing.stderr, /loadwise\.config\.jsonc already exists/);
+  assert.equal(fs.existsSync(configFile), false);
   for (const filename of ['AGENTS.md', 'CLAUDE.md', '.git']) {
     assert.equal(fs.existsSync(path.join(root, filename)), false);
   }
@@ -259,4 +264,31 @@ test('agent verify accepts fix runs that omit notApplied', (context) => {
     windowsHide: true,
   });
   assert.equal(verifyResult.status, 0, verifyResult.stderr);
+});
+
+test('the project root stops at the Git work tree and never takes the home folder package.json', (context) => {
+  const outer = tempDirectory(context, 'loadwise-agent-root-');
+  fs.writeFileSync(path.join(outer, 'package.json'), '{}');
+  const repository = path.join(outer, 'repository');
+  fs.mkdirSync(path.join(repository, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repository, 'src'));
+  assert.equal(findProjectRoot(path.join(repository, 'src')), repository);
+
+  // HOME names the home folder through a link, as a Windows 8.3 short name or a linked home folder would.
+  const project = path.join(outer, 'project');
+  fs.mkdirSync(path.join(project, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'tsconfig.json'), '{}');
+  const linkedHome = path.join(tempDirectory(context, 'loadwise-agent-home-'), 'home');
+  fs.symlinkSync(outer, linkedHome, process.platform === 'win32' ? 'junction' : 'dir');
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  context.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.HOME = linkedHome;
+  process.env.USERPROFILE = linkedHome;
+  assert.equal(findProjectRoot(path.join(project, 'src')), project);
+  assert.equal(findProjectRoot(outer), outer);
 });

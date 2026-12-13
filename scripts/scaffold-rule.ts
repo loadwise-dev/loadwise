@@ -4,18 +4,14 @@ import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import { writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { impactLevels } from '../lib/shared/reporting/impact-levels.js';
-import type { ImpactLevel } from '../lib/shared/types.js';
 import { escapeMdx, parsePage, readRegistry } from './rule-docs.js';
+import { checkerPlans, scaffoldCheckers } from './scaffold-rule-checkers.js';
+import type { CheckerPlan, RuleStarter, ScaffoldChecker } from './scaffold-rule-checkers.js';
 
-const registryFile = 'lib/maintainability/rule-ids.ts';
 const schemaFile = 'schema/loadwise.config.schema.json';
 const idPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-
-interface RuleStarter {
-  id: string;
-  description: string;
-  impact: ImpactLevel;
-}
+const cwePattern = /^CWE-(\d{1,5})$/;
+const cweDigits = 3;
 
 interface Row {
   id: string;
@@ -34,7 +30,12 @@ function sortedOffset(source: ts.SourceFile, rows: readonly Row[], end: number, 
   return start;
 }
 
-function registryWithRule(original: string, rule: RuleStarter): string {
+function registryWithRule(
+  original: string,
+  registryFile: string,
+  tables: CheckerPlan['tables'],
+  rule: RuleStarter,
+): string {
   const source = ts.createSourceFile(registryFile, original, ts.ScriptTarget.Latest);
   if (source.parseDiagnostics?.length)
     throw new Error('Fix the syntax errors in ' + registryFile + ' before scaffolding.');
@@ -44,13 +45,9 @@ function registryWithRule(original: string, rule: RuleStarter): string {
   const newline = original.includes('\r\n') ? '\r\n' : '\n';
   const description = ts.factory.createStringLiteral(rule.description, !rule.description.includes("'"));
   const descriptionText = ts.createPrinter().printNode(ts.EmitHint.Expression, description, source);
-  const entries = new Map([
-    ['knownRules', "  '" + rule.id + "',"],
-    ['impactByRule', "  '" + rule.id + "': '" + rule.impact + "',"],
-    ['descriptionByRule', "  '" + rule.id + "': " + descriptionText + ','],
-  ]);
   const edits = [];
-  for (const [name, text] of entries) {
+  for (const { list: name, entry } of tables) {
+    const text = entry(rule, descriptionText).replaceAll('\n', newline);
     const binding = declarations.find(
       (declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name,
     );
@@ -102,14 +99,14 @@ function schemaWithRule(text: string, id: string): string {
   return patched;
 }
 
-function canonicalPage(rule: RuleStarter): string {
+function canonicalPage(plan: CheckerPlan, rule: RuleStarter): string {
   return [
     '---',
     'id: ' + rule.id,
     'title: ' + rule.id,
     'description: ' + JSON.stringify(rule.description),
-    'checker: maintainability',
-    'group: "What gets checked"',
+    'checker: ' + plan.name,
+    'group: ' + JSON.stringify(plan.docsGroup),
     'impact: ' + rule.impact,
     'fixable: manual',
     '---',
@@ -118,7 +115,7 @@ function canonicalPage(rule: RuleStarter): string {
     '',
     escapeMdx(rule.description),
     '',
-    '## How to review',
+    '## ' + plan.reviewHeading,
     '',
     '{/* Add a failing example, its safe counterpart, and the evidence needed for this rule. */}',
     '',
@@ -135,47 +132,74 @@ function withinRepository(root: string, relative: string): string {
   return path.join(actualParent, path.basename(filename));
 }
 
-function scaffoldRule(directory: string, rule: RuleStarter): void {
-  const { id, description } = rule;
-  if (id.length > 80 || !idPattern.test(id)) throw new Error('--id must be lower-case hyphen-separated text.');
-  if (!description.trim() || description.length > 240 || /[\r\n]/.test(description))
-    throw new Error('--description must be a single line of at most 240 characters.');
-  if (readRegistry().some((record) => record.id === id)) throw new Error('Rule ID already exists: ' + id);
-  const root = fs.realpathSync(directory);
-  const page = withinRepository(root, 'docs/rules/maintainability/' + id + '.md');
-  const test = withinRepository(root, 'test/maintainability/' + id + '.test.ts');
-  for (const output of [page, test]) {
-    if (fs.lstatSync(output, { throwIfNoEntry: false })) throw new Error('Scaffold output already exists: ' + output);
+function placeholderTest(plan: CheckerPlan, id: string): string {
+  if (plan.failingTestStub) {
+    return [
+      "import assert from 'node:assert/strict';",
+      "import test from 'node:test';",
+      '',
+      "test('" + id + ": placeholder, replace with the positive and control tests', () => {",
+      "  assert.fail('Write the tests for " + id + " before merging.');",
+      '});',
+      '',
+    ].join('\n');
   }
-  const registry = withinRepository(root, registryFile);
-  const schema = withinRepository(root, schemaFile);
-  for (const existing of [registry, schema]) {
-    const stats = fs.lstatSync(existing);
-    if (!stats.isFile() || stats.nlink > 1) throw new Error('Expected an ordinary repository file: ' + existing);
-  }
-  const registryBefore = fs.readFileSync(registry, 'utf8');
-  const schemaBefore = fs.readFileSync(schema, 'utf8');
-  const registryAfter = registryWithRule(registryBefore, rule);
-  const schemaAfter = schemaWithRule(schemaBefore, id);
-  const documentation = canonicalPage(rule);
-  parsePage('maintainability/' + id + '.md', documentation);
-  const testSource = [
+  return [
     "import test from 'node:test';",
     '',
     "test.todo('" + id + ": reports the positive example at its source location');",
     "test.todo('" + id + ": leaves the matching control quiet');",
     '',
   ].join('\n');
+}
+
+function readMetadata(filename: string): string {
+  const stats = fs.lstatSync(filename);
+  if (!stats.isFile() || stats.nlink > 1) throw new Error('Expected an ordinary repository file: ' + filename);
+  return fs.readFileSync(filename, 'utf8');
+}
+
+function registryUpdates(root: string, plan: CheckerPlan, rule: RuleStarter): [string, string, string][] {
+  const tablesByFile = Map.groupBy(plan.tables, (table) => table.file);
+  return [...tablesByFile].map(([relative, tables]) => {
+    const filename = withinRepository(root, relative);
+    const before = readMetadata(filename);
+    return [filename, before, registryWithRule(before, relative, tables, rule)];
+  });
+}
+
+// Returns the written files relative to the repository root. Every edit is computed before the first write.
+function scaffoldRule(directory: string, checker: ScaffoldChecker, rule: RuleStarter): string[] {
+  const { id, description } = rule;
+  const plan = checkerPlans[checker];
+  if (id.length > 80 || !idPattern.test(id)) throw new Error('--id must be lower-case hyphen-separated text.');
+  if (!description.trim() || description.length > 240 || /[\r\n]/.test(description))
+    throw new Error('--description must be a single line of at most 240 characters.');
+  if (readRegistry().some((record) => record.id === id)) throw new Error('Rule ID already exists: ' + id);
+  const root = fs.realpathSync(directory);
+  const pageRelative = 'docs/rules/' + plan.name + '/' + id + '.md';
+  const testRelative = 'test/' + plan.name + '/' + id + '.test.ts';
+  const page = withinRepository(root, pageRelative);
+  const test = withinRepository(root, testRelative);
+  for (const output of [page, test]) {
+    if (fs.lstatSync(output, { throwIfNoEntry: false })) throw new Error('Scaffold output already exists: ' + output);
+  }
+  const schema = withinRepository(root, schemaFile);
+  const updates = registryUpdates(root, plan, rule);
+  const schemaBefore = readMetadata(schema);
+  updates.push([schema, schemaBefore, schemaWithRule(schemaBefore, id)]);
+  const documentation = canonicalPage(plan, rule);
+  parsePage(plan.name + '/' + id + '.md', documentation);
 
   writeScaffoldFiles(
     [
       [page, documentation],
-      [test, testSource],
+      [test, placeholderTest(plan, id)],
     ],
-    [
-      [registry, registryBefore, registryAfter],
-      [schema, schemaBefore, schemaAfter],
-    ],
+    updates,
+  );
+  return [...updates.map(([filename]) => path.relative(root, filename)), pageRelative, testRelative].map((relative) =>
+    relative.split(path.sep).join('/'),
   );
 }
 
@@ -209,10 +233,10 @@ function writeScaffoldFiles(
       createScaffoldOutput(filename, contents, completed);
     }
     for (const [filename, before, after] of updates) {
-      if (fs.readFileSync(filename, 'utf8') !== before) throw new Error('File changed during scaffolding: ' + filename);
+      if (readMetadata(filename) !== before) throw new Error('File changed during scaffolding: ' + filename);
       writeResolvedFileAtomic(filename, after);
       completed.push(() => {
-        if (fs.readFileSync(filename, 'utf8') === after) writeResolvedFileAtomic(filename, before);
+        if (readMetadata(filename) === after) writeResolvedFileAtomic(filename, before);
       });
     }
   } catch (error) {
@@ -230,7 +254,26 @@ function writeScaffoldFiles(
   }
 }
 
-function main(args: readonly string[]): number {
+function parseChecker(value: string): ScaffoldChecker {
+  const checker = scaffoldCheckers.find((name) => name === value);
+  if (!checker) throw new Error('--checker must be one of ' + scaffoldCheckers.join(', ') + '.');
+  return checker;
+}
+
+function parseCwe(checker: ScaffoldChecker, values: readonly string[]): string[] {
+  if (checker !== 'sec') {
+    if (values.length) throw new Error('--cwe applies only to --checker sec.');
+    return [];
+  }
+  if (!values.length) throw new Error('Security rules need --cwe CWE-<number>.');
+  return values.map((value) => {
+    const match = cwePattern.exec(value);
+    if (!match) throw new Error('--cwe must look like CWE-79, got ' + value + '.');
+    return match[1].padStart(cweDigits, '0');
+  });
+}
+
+export function main(args: readonly string[], cwd = process.cwd()): number {
   try {
     const { values } = parseArgs({
       args: [...args],
@@ -238,23 +281,39 @@ function main(args: readonly string[]): number {
         id: { type: 'string' },
         description: { type: 'string' },
         impact: { type: 'string', default: 'low' },
+        checker: { type: 'string', default: 'maint' },
+        cwe: { type: 'string', multiple: true, default: [] },
         help: { type: 'boolean' },
       },
     });
     if (values.help) {
       console.log(
-        'Usage: node dist/scripts/scaffold-rule.js --id <id> --description <text> [--impact <low|medium|high|critical>]',
+        'Usage: node dist/scripts/scaffold-rule.js --id <id> --description <text> [--impact <low|medium|high|critical>]\n' +
+          '  [--checker <' +
+          scaffoldCheckers.join('|') +
+          '>] (default maint) [--cwe CWE-<number>] (required for sec, repeatable)',
       );
       return 0;
     }
     const impact = impactLevels.find((level) => level === values.impact);
     if (!values.id || !values.description || !impact)
       throw new Error('Supply an ID, description, and valid impact. See --help.');
-    scaffoldRule(process.cwd(), { id: values.id, description: values.description, impact });
+    const checker = parseChecker(values.checker);
+    const cwe = parseCwe(checker, values.cwe);
+    const written = scaffoldRule(cwd, checker, {
+      id: values.id,
+      description: values.description,
+      impact,
+      cwe,
+    });
     console.log(
-      'Created maintainability starter files for ' +
-        values.id +
-        '. Complete the detector and fixtures, then run npm run docs:rules.',
+      [
+        'Created ' + checkerPlans[checker].name + ' starter files for ' + values.id + ':',
+        ...written.map((file) => '  ' + file),
+        '',
+        'Remaining manual steps:',
+        ...checkerPlans[checker].manualSteps.map((step, index) => '  ' + (index + 1) + '. ' + step),
+      ].join('\n'),
     );
     return 0;
   } catch (error) {

@@ -24,6 +24,7 @@ import { printTerminalLine, terminalSafe } from './system/terminal-safe.js';
 import { optionArguments, quoteArgument } from './system/shell-argument.js';
 import { relativePosix } from './system/posix-path.js';
 import { fixUsage } from './fix/fix-usage.js';
+import { printRunNotes } from './fix/fix-run-notes.js';
 import { CliUsageError } from './system/sentry.js';
 
 interface BulkFixOptions {
@@ -175,6 +176,10 @@ function fixOptions(args: string[], { values, positionals, tokens } = parseFixAr
   );
   if (values['record-reversal'] && (dryRun || values.handoff))
     throw new Error('--record-reversal requires an applied run with --apply, --all, or --id.');
+  if (values.review && dryRun)
+    throw new Error(
+      '--review saves an applied fix report; add --apply, --all or --id, or use check --review for a read-only report.',
+    );
   if (ids?.includes('')) throw new Error('--id must be a nonempty finding ID for each selection.');
   if (ids && values.handoff) throw new Error('--id cannot be combined with --handoff.');
   if (values.recipe !== undefined && (!values.all || !values.recipe.trim())) {
@@ -407,10 +412,10 @@ function printDryRunDiff(updates: readonly FileUpdate[], directory: string): voi
 
 function printFixReport(
   result: FixRunResult,
-  includeReview: boolean,
-  dryRun: boolean,
   directory: string,
   instructions: string,
+  { includeReview, dryRun }: { includeReview: boolean; dryRun: boolean },
+  runNotes: { format: boolean; staged: boolean | undefined },
 ): void {
   const { applied, manual, review, refused, changedFiles, updates } = result;
   const editKind = dryRun ? 'proposed' : includeReview ? 'generated' : 'automatic';
@@ -436,6 +441,7 @@ function printFixReport(
     }
   }
   if (!dryRun || changedFiles) console.log('\n' + terminalSafe(instructions));
+  printRunNotes({ dryRun, changedFiles, reversalId: result.reversalId, ...runNotes });
 }
 
 async function prepareFixes(
@@ -499,6 +505,7 @@ async function runFix(args: string[]): Promise<number> {
     scopeArgs,
     json || handoff || patch || polyglotPreview ? undefined : action,
     ids,
+    rules,
   );
   const scanned = selectFindingIds(rules ? scannedAll.filter((finding) => rules.has(finding.ruleId)) : scannedAll, ids);
   if (polyglotPreview) {
@@ -601,7 +608,13 @@ async function outputFixResult(
     console.log(JSON.stringify(report));
     return 0;
   }
-  printFixReport(result, includeReview || interactive, dryRun, scope.directory, instructions);
+  printFixReport(
+    result,
+    scope.directory,
+    instructions,
+    { includeReview: includeReview || interactive, dryRun },
+    { format: options.format, staged: scope.staged },
+  );
   if (reversalId)
     console.log(
       terminalSafe(

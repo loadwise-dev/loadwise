@@ -8,6 +8,7 @@ import type { Finding } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { parsedReport } from '../../lib/shared/check.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -203,8 +204,9 @@ test('plain loadwise checks the current folder with every checker in titled sect
   assert.doesNotMatch(run.stderr, /agent instructions/);
   assert.match(
     run.stdout,
-    /^Scope: \. \(all files\)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nPerformance: 1 file checked, 0 findings\.\n\n== Reliability ==\nReliability: 1 file checked, 0 findings\.\n\n== Maintainability ==\nMaintainability: 1 source file, 0 findings, 0 contract findings\.\n\n== Security ==\nSecurity: 1 file checked, 0 findings\.\n\nTotal: 0 findings\.\n$/,
+    /^Scope: \. \(all files\)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nPerformance: 1 file checked, 0 findings\.\n\n== Reliability ==\nReliability: 1 file checked, 0 findings\.\n\n== Maintainability ==\nMaintainability: 1 source file, 0 findings, 0 contract findings\.\n\n== Security ==\nSecurity: 1 file checked, 0 findings\.\n\n== Accessibility ==\n\nTotal: 0 findings\.\n$/,
   );
+  assert.match(run.stderr, /no frontend sources/);
   assert.deepEqual(loadwise(root, 'check', '.'), run);
 });
 
@@ -351,8 +353,66 @@ test('without a tsconfig or jsconfig the performance, reliability and security c
   assert.equal(report.reliability, null);
   assert.equal(report.security, null);
   assert.deepEqual(report._coverage, {
+    performance: { status: 'incomplete', reason: 'no-source-config' },
+    reliability: { status: 'incomplete', reason: 'no-source-config' },
+    security: { status: 'incomplete', reason: 'no-source-config' },
     accessibility: { status: 'not-applicable', reason: 'no-frontend-sources' },
   });
+});
+
+test('a checker named with --only that cannot run is listed in _coverage and leaves the exit code alone', (context) => {
+  const root = project(context, { 'a.ts': quietSource });
+  const run = loadwise(root, 'check', '--only', 'perf', '--json');
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), {
+    performance: null,
+    _coverage: { performance: { status: 'incomplete', reason: 'no-source-config' } },
+  });
+});
+
+test('a missing project path is named, and a file path keeps the generic message', (context) => {
+  const root = project(context, { 'a.ts': quietSource });
+  const missing = loadwise(root, 'check', 'does-not-exist', '--json');
+  assert.equal(missing.code, 2);
+  assert.match(missing.stderr, /No such project directory: does-not-exist/);
+  const file = loadwise(root, 'check', 'a.ts', '--json');
+  assert.equal(file.code, 2);
+  assert.match(file.stderr, /Expected a project directory\./);
+});
+
+test('parsedReport treats unreadable output from a clean exit as a missing report', () => {
+  let unreadable = 0;
+  const run = { code: 0, stdout: 'stray line\n{"findings":[]}', stderr: '' };
+  assert.equal(
+    parsedReport(run, false, () => unreadable++),
+    null,
+  );
+  assert.equal(unreadable, 1);
+  assert.equal(
+    parsedReport({ ...run, code: 2 }, false, () => unreadable++),
+    null,
+  );
+  assert.equal(unreadable, 1, 'an exit 2 run is already a failure');
+});
+
+test('parsedReport validates findings before adding confidence and exempts inapplicable checkers', () => {
+  for (const code of [0, 1]) {
+    for (const stdout of ['', 'null', '{}', '{"findings":[null]}', '{"findings":[{}]}']) {
+      let unreadable = false;
+      assert.equal(
+        parsedReport({ code, stdout, stderr: '' }, true, () => {
+          unreadable = true;
+        }),
+        null,
+      );
+      assert.ok(unreadable);
+    }
+  }
+  const skipped = { code: 0, stdout: '', stderr: '', notApplicable: 'no-frontend-sources' } as const;
+  assert.equal(
+    parsedReport(skipped, true, () => assert.fail('inapplicable checker')),
+    null,
+  );
 });
 
 test('--only and --skip select checkers, and --json keys follow the selection', (context) => {
@@ -581,4 +641,16 @@ test('parallel source failure preserves verified API contract findings in reliab
   assert.equal(bothFailedJson.performance, null);
   assert.deepEqual(bothFailedJson.reliability, { findings: [], incomplete: true });
   assert.equal(bothFailedJson._coverage?.reliability?.status, 'incomplete');
+});
+
+test('checkers skipped for a missing tsconfig get a next step, and an inapplicable one its own heading', (context) => {
+  const root = project(context, { 'a.ts': quietSource });
+  const run = loadwise(root, 'check');
+  assert.match(run.stderr, /skipped the .*checker/);
+  assert.match(
+    run.stdout,
+    /\nTo include the skipped checkers, run loadwise from the folder that holds the tsconfig\.json/,
+  );
+  assert.match(run.stdout, /^== Accessibility ==$/m);
+  assert.match(run.stderr, /no frontend sources/);
 });

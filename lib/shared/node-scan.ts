@@ -13,9 +13,20 @@ function scanArguments({
   changedSince,
   confidence,
   includeContextual,
+  minImpact,
+  ignore = [],
+  skip = [],
+  baseline,
+  online,
 }: ScanOptions): string[] {
   return [
     ...(checkers ? optionArguments('--only', checkers.join(',')) : []),
+    ...(skip.length ? optionArguments('--skip', skip.join(',')) : []),
+    ...(minImpact === undefined ? [] : optionArguments('--min-impact', minImpact)),
+    ...ignore.flatMap((ruleId) => optionArguments('--ignore', ruleId)),
+    // The equals form keeps a baseline path from being read as a directory.
+    ...(baseline === undefined ? [] : [`--baseline=${baseline}`]),
+    ...(online ? ['--online'] : []),
     ...(config === undefined ? [] : optionArguments('--config', config)),
     ...workspace.flatMap((selector) => optionArguments('--workspace', selector)),
     ...(staged ? ['--staged'] : []),
@@ -26,35 +37,65 @@ function scanArguments({
   ];
 }
 
-export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
-  if (
+const invalidOptionsNote =
+  'Expected scan options with string paths, lists of names and boolean scope and reporting flags.';
+
+const abortedResult: ScanResult = {
+  status: 'incomplete',
+  exitCode: 2,
+  report: null,
+  notes: 'The scan was aborted.',
+};
+
+function invalidInput(notes: string): ScanResult {
+  return { status: 'invalid-input', exitCode: 2, notes };
+}
+
+function isStringList(values: unknown): boolean {
+  return Array.isArray(values) && values.every((value) => typeof value === 'string');
+}
+
+function hasInvalidShape(options: ScanOptions): boolean {
+  return (
     !options ||
     typeof options !== 'object' ||
     Array.isArray(options) ||
-    [options.directory, options.config, options.changedSince].some(
+    [options.directory, options.config, options.changedSince, options.minImpact, options.baseline].some(
       (value) => value !== undefined && typeof value !== 'string',
     ) ||
-    [options.staged, options.uncommitted, options.confidence, options.includeContextual].some(
+    [options.staged, options.uncommitted, options.confidence, options.includeContextual, options.online].some(
       (value) => value !== undefined && typeof value !== 'boolean',
     ) ||
-    [options.checkers, options.workspace].some(
-      (values) => values !== undefined && (!Array.isArray(values) || values.some((value) => typeof value !== 'string')),
-    )
-  )
-    return {
-      status: 'invalid-input',
-      exitCode: 2,
-      notes: 'Expected scan options with string paths, lists of names and boolean scope and reporting flags.',
-    };
-  const root = path.resolve(options.directory ?? process.cwd());
-  if (!(await isProjectDirectory(root)))
-    return { status: 'invalid-input', exitCode: 2, notes: 'Expected a project directory.' };
+    [options.checkers, options.workspace, options.ignore, options.skip].some(
+      (values) => values !== undefined && !isStringList(values),
+    ) ||
+    (options.signal !== undefined && !(options.signal instanceof AbortSignal))
+  );
+}
+
+// The CLI rejects these combinations before running anything; fail the same way without a child process.
+async function selectionError(options: ScanOptions): Promise<string | undefined> {
+  if (options.checkers !== undefined && options.skip?.length) return 'Choose either checkers or skip.';
+  if (options.baseline === '') return 'baseline requires a file path.';
+  if (options.minImpact === undefined) return undefined;
+  const { parseMinImpact } = await import('./reporting/impact-levels.js');
+  try {
+    parseMinImpact(options.minImpact);
+  } catch (error) {
+    return String(error instanceof Error ? error.message : error);
+  }
+  return undefined;
+}
+
+async function runScan(options: ScanOptions, root: string, signal?: AbortSignal): Promise<ScanResult> {
   const args = scanArguments({
     ...options,
     config: options.config === undefined ? undefined : path.resolve(root, options.config),
+    baseline: options.baseline === undefined ? undefined : path.resolve(root, options.baseline),
   });
   const { spawnChecker } = await import('./reporting/spawn-checker.js');
-  const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root);
+  const { code, stdout, stderr } = await spawnChecker(['check', '--json', ...args], root, undefined, undefined, signal);
+  if (signal?.aborted) return abortedResult;
   const notes = stderr.trim();
   if (!stdout.trim()) {
     // A checker can stop before emitting JSON. Only a failed CLI argument/config check establishes invalid input.
@@ -62,9 +103,20 @@ export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
     try {
       parseCheckArgs(['--json', ...args, root]);
     } catch (error) {
-      return { status: 'invalid-input', exitCode: 2, notes: notes || String(error) };
+      return invalidInput(notes || String(error));
     }
     return { status: 'incomplete', exitCode: 2, report: null, notes };
   }
   return scanResponse(code, stdout, notes, options.checkers);
+}
+
+export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
+  if (hasInvalidShape(options)) return invalidInput(invalidOptionsNote);
+  const error = await selectionError(options);
+  if (error) return invalidInput(error);
+  const root = path.resolve(options.directory ?? process.cwd());
+  if (!(await isProjectDirectory(root))) return invalidInput('Expected a project directory.');
+  const { signal } = options;
+  if (signal?.aborted) return abortedResult;
+  return runScan(options, root, signal);
 }

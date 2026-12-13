@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { listFiles } from '../maintainability/cli/inputs.js';
-import { configFileName } from './config.js';
+import { projectConfigFile } from './config.js';
 import { isBuildOutputFolder } from './system/build-output.js';
 import {
   coveringConfig,
@@ -15,7 +15,7 @@ import type { WorkspaceFileInventory, WorkspacePackage } from './workspaces.js';
 // Some multi-service repositories have no workspace manifest. Only search the immediate
 // conventional app and service folders, and require a visible source in each candidate.
 function conventionalProjectGroups(root: string): { parent: string; projects: WorkspacePackage[] }[] {
-  if (projectConfig(root) || fs.existsSync(path.join(root, configFileName))) return [];
+  if (projectConfig(root) || projectConfigFile(root)) return [];
   if (hasWorkspaceDeclaration(root) || coveringConfig(root)) return [];
   return ['apps', 'services'].flatMap((group) => {
     const parent = path.join(root, group);

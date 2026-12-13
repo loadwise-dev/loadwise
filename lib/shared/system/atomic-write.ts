@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { errorCode } from './error-code.js';
+import { realTarget } from './real-target.js';
 
 const TRANSIENT_FILE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RETRY_DELAYS_MS = [10, 20, 40, 80];
@@ -45,8 +46,9 @@ function unlinkWithRetry(filename: string, assertStillRemovable?: () => void): v
 
 // `mode` sets the file's permissions; without it a replaced file keeps its own.
 function writeFileAtomic(filename: string, text: string, mode?: number) {
-  // Renaming over a symlink would replace the link itself, so write where it points.
-  const target = fs.existsSync(filename) ? fs.realpathSync(filename) : filename;
+  // Renaming over a symlink would replace the link itself, so write where it points, also when the
+  // link's target does not exist yet.
+  const target = fs.existsSync(filename) ? fs.realpathSync(filename) : realTarget(filename);
   const existing = fs.statSync(target, { throwIfNoEntry: false });
   // A rename would split a hard link in two; write such a file in place so every name sees the
   // change.

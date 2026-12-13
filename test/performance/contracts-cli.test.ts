@@ -110,20 +110,32 @@ async function contractsAsync(root: string, ...args: string[]) {
   return { code: run.status, stderr: run.stderr, report };
 }
 
+// Git runs by absolute path on Windows behind leading global options (`-c`/`-C` pairs and flags such as
+// `--no-optional-locks`), so match by name and skip them.
+function gitSubcommand(command: unknown, args: unknown): string[] | undefined {
+  if (typeof command !== 'string' || !Array.isArray(args)) return undefined;
+  if (
+    path
+      .basename(command)
+      .replace(/\.exe$/i, '')
+      .toLowerCase() !== 'git'
+  )
+    return undefined;
+  let start = 0;
+  while (String(args[start]).startsWith('-')) start += args[start] === '-c' || args[start] === '-C' ? 2 : 1;
+  return args.slice(start);
+}
+
 function withUnavailableBaseline(context: TestContext, files: string[], run: () => void): void {
   const originalSpawn = childProcess.spawnSync;
   const targets = new Set(files.map((file) => ':./' + file));
   const mock = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
     const [command, args] = call;
     // Batched reads fail as a whole, so every base text goes through `git show`, where the targets fail.
-    if (command === 'git' && Array.isArray(args) && args[0] === 'cat-file')
+    if (gitSubcommand(command, args)?.[0] === 'cat-file')
       return { pid: 0, output: [], stdout: Buffer.alloc(0), stderr: '', status: 128, signal: null };
-    if (
-      command === 'git' &&
-      Array.isArray(args) &&
-      args[0] === 'show' &&
-      targets.has(args[1].slice(args[1].indexOf(':')))
-    )
+    const [subcommand, revision] = gitSubcommand(command, args) ?? [];
+    if (subcommand === 'show' && targets.has(revision.slice(revision.indexOf(':'))))
       return { pid: 0, output: [], stdout: '', stderr: 'baseline blob fixture unavailable', status: 128, signal: null };
     return originalSpawn(...call);
   });
@@ -456,10 +468,13 @@ test('tRPC discovery reuses the batched base text of an initializer instead of s
     { 'changed.ts': router.replace(', old: t.procedure.query(() => null)', '') },
   );
   const shown: string[] = [];
+  const batched: string[] = [];
   const originalSpawn = childProcess.spawnSync;
   const spawns = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
-    const [command, args] = call;
-    if (command === 'git' && Array.isArray(args) && args[0] === 'show') shown.push(String(args[1]));
+    const [command, args, options] = call;
+    const [subcommand, revision] = gitSubcommand(command, args) ?? [];
+    if (subcommand === 'show') shown.push(String(revision));
+    if (subcommand === 'cat-file') batched.push(String(options?.input));
     return originalSpawn(...call);
   });
   syncBuiltinESMExports();
@@ -470,6 +485,10 @@ test('tRPC discovery reuses the batched base text of an initializer instead of s
     spawns.mock.restore();
     syncBuiltinESMExports();
   }
+  assert.ok(
+    batched.some((input) => input.includes(':./factory.ts')),
+    'the initializer is read in a batch',
+  );
   // A batched text lost on the way would leave the initializer unreadable and the comparison incomplete.
   assert.equal(result.incomplete, undefined);
   // The removed procedure is only found once the router's initializer resolves from the batched base text.

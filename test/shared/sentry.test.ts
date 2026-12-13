@@ -192,7 +192,7 @@ test('crash reporting treats its opt-in as a global prefix and preserves subcomm
 
   const positional = run(['check', '--only', 'a11y', '--', '--report-crashes']);
   assert.equal(positional.status, 2);
-  assert.match(positional.stderr, /Expected a project directory/);
+  assert.match(positional.stderr, /No such project directory: --report-crashes/);
 
   const ambiguous = run(['report-fp', '--rule', 'array-repeated-find', '--expected', '--report-crashes']);
   assert.equal(ambiguous.status, 2);
@@ -264,6 +264,11 @@ test('isExpectedCliError classifies CliUsageError regardless of message wording 
   assert.equal(isExpectedCliError(new TypeError('Cannot read properties of undefined')), false);
 });
 
+test('a missing project directory is an expected usage error, not a crash to report', async () => {
+  const { isExpectedCliError } = await import('../../lib/shared/system/sentry.js');
+  assert.equal(isExpectedCliError(new Error('No such project directory: ./missing')), true);
+});
+
 test('source option validation throws CliUsageError that isExpectedCliError classifies as expected', async () => {
   const { CliUsageError, isExpectedCliError } = await import('../../lib/shared/system/sentry.js');
   for (const args of [
@@ -296,7 +301,7 @@ test('check accepts crash-reporting flags and keeps option values unambiguous', 
   for (const command of [[], ['check']]) {
     const scoped = run(...command, directory, '--report-crashes');
     assert.equal(scoped.status, 2);
-    assert.match(scoped.stderr, /Expected a project directory/);
+    assert.match(scoped.stderr, /Expected a project directory|No such project directory/);
   }
 
   const help = run('check', '--report-crashes', '--help');

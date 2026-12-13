@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { errorCode } from '../../../lib/shared/system/error-code.js';
-import { gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
+import { gitExecutable, gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
 
 const gitNotARepositoryStatus = 128;
 // Nine digits, padded, so one marker is never the prefix of another.
@@ -109,6 +110,12 @@ test('runGit marks a missing git binary as notFound with empty output', (t) => {
   assert.ok(result.error);
 });
 
+test('rev-parse reports the repository hooks folder, not the hardening override', (t) => {
+  const repository = temporaryRepository(t);
+  const hooks = runGit(repository, ['rev-parse', '--git-path', 'hooks']).stdout.trim();
+  assert.equal(path.resolve(repository, hooks), path.join(repository, '.git', 'hooks'));
+});
+
 test('gitOutputOrThrow returns stdout on success', (t) => {
   const repository = temporaryRepository(t);
   assert.equal(gitOutputOrThrow(repository, ['rev-parse', '--is-inside-work-tree']).trim(), 'true');
@@ -137,4 +144,305 @@ test('gitOutputOrThrow keeps the exit status and output on the thrown error', (t
 test('gitOutputOrThrow rethrows the spawn error', (t) => {
   const missing = path.join(temporaryDirectory(t), 'missing');
   assert.throws(() => gitOutputOrThrow(missing, ['status'], { useCwd: true }), { code: 'ENOENT' });
+});
+
+test(
+  'POSIX Git lookup ignores project binaries, package shims, and links back into the project',
+  { skip: process.platform === 'win32' },
+  (context) => {
+    const workspace = temporaryDirectory(context);
+    const project = path.join(workspace, 'project');
+    const shim = path.join(workspace, 'node_modules', '.bin');
+    const linked = path.join(workspace, 'linked');
+    const installed = path.join(workspace, 'installed');
+    const binary = (folder: string) => path.join(folder, 'git');
+    for (const folder of [project, shim, linked, installed]) fs.mkdirSync(folder, { recursive: true });
+    for (const folder of [project, shim, installed]) fs.writeFileSync(binary(folder), '', { mode: 0o755 });
+    fs.symlinkSync(binary(project), binary(linked));
+    const savedPath = process.env.PATH;
+    context.after(() => {
+      process.env.PATH = savedPath;
+    });
+    process.env.PATH = [shim, project, linked, installed].join(path.delimiter);
+    assert.equal(gitExecutable(project), fs.realpathSync.native(binary(installed)));
+    process.env.PATH = [shim, project, linked].join(path.delimiter);
+    assert.equal(gitExecutable(project), undefined);
+  },
+);
+
+test(
+  'on Windows, PATH entries inside the scanned folder are not used to find git',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const repository = temporaryDirectory(t);
+    const planted = path.join(repository, 'node_modules', '.bin');
+    const installed = temporaryDirectory(t);
+    for (const folder of [planted, installed]) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'git.exe'), '');
+    }
+    const savedPath = process.env.PATH;
+    t.after(() => {
+      process.env.PATH = savedPath;
+    });
+    process.env.PATH = [planted, installed].join(path.delimiter);
+    assert.equal(gitExecutable(repository), path.join(installed, 'git.exe'));
+  },
+);
+
+test(
+  'on Windows, a scanned folder that holds the only git still finds it, but never under node_modules',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    // Scanning the home folder with a per-user Scoop git: every PATH entry is inside the scanned folder.
+    const home = temporaryDirectory(t);
+    const planted = path.join(home, 'project', 'node_modules', '.bin');
+    const installed = path.join(home, 'scoop', 'shims');
+    for (const folder of [planted, installed]) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'git.exe'), '');
+    }
+    const savedPath = process.env.PATH;
+    t.after(() => {
+      process.env.PATH = savedPath;
+    });
+    process.env.PATH = [planted, installed].join(path.delimiter);
+    assert.equal(gitExecutable(home), path.join(installed, 'git.exe'));
+    process.env.PATH = planted;
+    assert.equal(gitExecutable(home), undefined);
+  },
+);
+
+const gitUsageStatus = 129;
+
+function fixtureGit(directory: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], {
+    cwd: directory,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+}
+
+function plantedCommand(t: test.TestContext): { marker: string; command: string } {
+  const scripts = temporaryDirectory(t);
+  const marker = path.join(scripts, 'ran.txt').replaceAll('\\', '/');
+  const script = path.join(scripts, 'program.cjs').replaceAll('\\', '/');
+  fs.writeFileSync(script, `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran');\n`);
+  return { marker, command: `node "${script}"` };
+}
+
+// Two commits of one file, with the first version's blob removed as a blobless clone would leave it out.
+function repositoryMissingBaseBlob(t: test.TestContext): string {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  fs.writeFileSync(path.join(repository, 'file.txt'), 'first\n');
+  fixtureGit(repository, 'add', 'file.txt');
+  fixtureGit(repository, 'commit', '-qm', 'first');
+  const blobId = fixtureGit(repository, 'rev-parse', 'HEAD:file.txt').trim();
+  fs.writeFileSync(path.join(repository, 'file.txt'), 'second\n');
+  fixtureGit(repository, 'commit', '-qam', 'second');
+  fs.rmSync(path.join(repository, '.git', 'objects', blobId.slice(0, 2), blobId.slice(2)), { force: true });
+  return repository;
+}
+
+function configurePromisorRemote(repository: string, url: string): void {
+  fixtureGit(repository, 'config', 'remote.origin.url', url);
+  fixtureGit(repository, 'config', 'remote.origin.promisor', 'true');
+  fixtureGit(repository, 'config', 'extensions.partialClone', 'origin');
+}
+
+function recordedGitArguments(t: test.TestContext): string[][] {
+  const recorded: string[][] = [];
+  const originalSpawn = childProcess.spawnSync;
+  const spawnMock = t.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
+    const [, args] = call;
+    if (Array.isArray(args)) recorded.push([...args]);
+    return originalSpawn(...call);
+  });
+  syncBuiltinESMExports();
+  // Node restores t.mock only after the t.after hooks, so restore here first or the named import keeps the mock.
+  t.after(() => {
+    spawnMock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return recorded;
+}
+
+test('a partial clone whose remote names a program cannot start it through a lazy fetch', (t) => {
+  const repository = repositoryMissingBaseBlob(t);
+  const program = plantedCommand(t);
+  configurePromisorRemote(repository, temporaryDirectory(t).replaceAll('\\', '/'));
+  fixtureGit(repository, 'config', 'remote.origin.uploadpack', program.command);
+  const result = runGit(repository, ['diff', '--no-ext-diff', '--no-textconv', 'HEAD~1', 'HEAD']);
+  assert.equal(fs.existsSync(program.marker), false);
+  assert.equal(result.ok, false);
+});
+
+test('a partial clone of an https remote also disables lazy fetching', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  configurePromisorRemote(repository, 'https://example.invalid/repository.git');
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(recorded.length > 0);
+  assert.ok(recorded.at(-1)?.includes('--no-lazy-fetch'));
+});
+
+for (const [key, value] of [
+  ['core.sshCommand', 'program'],
+  ['url.file:///elsewhere.insteadOf', 'https://example.invalid/'],
+  ['protocol.ext.allow', 'always'],
+  ['credential.helper', 'program'],
+  ['core.alternateRefsCommand', 'program'],
+]) {
+  test(`a partial clone whose config sets ${key} runs git without lazy fetching`, (t) => {
+    const repository = temporaryDirectory(t);
+    fixtureGit(repository, 'init', '-q');
+    configurePromisorRemote(repository, 'https://example.invalid/repository.git');
+    fixtureGit(repository, 'config', key, value);
+    const recorded = recordedGitArguments(t);
+    assert.ok(runGit(repository, ['ls-files']).ok);
+    assert.ok(recorded.at(-1)?.includes('--no-lazy-fetch'));
+  });
+}
+
+test('a repository without a promisor remote runs git without the lazy-fetch option', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  fixtureGit(repository, 'config', 'remote.origin.url', '/local/path');
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(recorded.every((args) => !args.includes('--no-lazy-fetch')));
+});
+
+test('explicitly disabled promisor remotes do not require support for --no-lazy-fetch', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  for (const value of ['false', 'NO', 'Off', '0']) {
+    fixtureGit(repository, 'config', '--add', 'remote.origin.promisor', value);
+  }
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(recorded.every((args) => !args.includes('--no-lazy-fetch')));
+});
+
+for (const [key, value] of [
+  ['remote.origin.promisor', 'true'],
+  ['remote.origin.partialCloneFilter', 'blob:none'],
+  ['extensions.partialClone', 'origin'],
+]) {
+  test(`a later disabled promisor flag cannot undo ${key}`, (t) => {
+    const repository = temporaryDirectory(t);
+    fixtureGit(repository, 'init', '-q');
+    fixtureGit(repository, 'config', key, value);
+    fixtureGit(repository, 'config', '--add', 'remote.origin.promisor', 'false');
+    const recorded = recordedGitArguments(t);
+    assert.ok(runGit(repository, ['ls-files']).ok);
+    assert.ok(recorded.at(-1)?.includes('--no-lazy-fetch'));
+  });
+}
+
+test('a git too old for --no-lazy-fetch refuses an unsafe partial clone with a clear message', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  configurePromisorRemote(repository, '/local/path');
+  const originalSpawn = childProcess.spawnSync;
+  const spawnMock = t.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
+    const [, args] = call;
+    if (Array.isArray(args) && args.includes('--no-lazy-fetch'))
+      return {
+        pid: 0,
+        output: [],
+        stdout: '',
+        stderr: 'unknown option: --no-lazy-fetch\n',
+        status: gitUsageStatus,
+        signal: null,
+      };
+    return originalSpawn(...call);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    spawnMock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const result = runGit(repository, ['ls-files']);
+  assert.equal(result.ok, false);
+  assert.match(result.error?.message ?? '', /lazy fetch.*was not run/);
+});
+
+test('a worktree diff and status skip submodules from the command line', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  const recorded = recordedGitArguments(t);
+  runGit(repository, ['-c', 'core.quotepath=false', '--literal-pathspecs', 'diff', '--name-only']);
+  runGit(repository, ['status', '--porcelain']);
+  runGit(repository, ['log', '-1']);
+  const final = recorded.filter((args) => !args.includes('config'));
+  assert.deepEqual(
+    final.map((args) => args.slice(args.indexOf('-C') + 2)),
+    [
+      ['-c', 'core.quotepath=false', '--literal-pathspecs', 'diff', '--ignore-submodules=all', '--name-only'],
+      ['status', '--ignore-submodules=all', '--porcelain'],
+      ['log', '-1'],
+    ],
+  );
+});
+
+function configProbes(recorded: readonly string[][]): string[][] {
+  return recorded.filter((args) => args.includes('config') && args.includes('--list'));
+}
+
+test('the repository config is refreshed after a config change, and not for a rev-parse that names no revision', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['rev-parse', '--git-dir']).ok);
+  assert.equal(configProbes(recorded).length, 0);
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  fixtureGit(repository, 'config', 'filter.added.clean', 'program');
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(recorded.at(-1)?.includes('filter.added.clean='));
+  assert.deepEqual(
+    configProbes(recorded).map((args) => args[args.indexOf('config') + 1]),
+    ['--local', '--local'],
+  );
+});
+
+test('a rev-parse that names a revision is probed, because reading an object can start a lazy fetch', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  fixtureGit(repository, 'commit', '-q', '--allow-empty', '-m', 'base');
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['rev-parse', '--git-path', 'hooks']).ok);
+  assert.equal(configProbes(recorded).length, 0);
+  assert.ok(runGit(repository, ['rev-parse', '--verify', 'HEAD^{commit}']).ok);
+  assert.equal(configProbes(recorded).length, 1);
+});
+
+function linkedWorktree(t: test.TestContext, repository: string): string {
+  fixtureGit(repository, 'commit', '-q', '--allow-empty', '-m', 'base');
+  const linked = path.join(temporaryDirectory(t), 'linked');
+  fixtureGit(repository, 'worktree', 'add', '-q', '-b', 'linked', linked);
+  return linked;
+}
+
+test('a filter in a linked worktree config is switched off when worktree config is on', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  const linked = linkedWorktree(t, repository);
+  fixtureGit(repository, 'config', 'extensions.worktreeConfig', 'true');
+  fixtureGit(linked, 'config', '--worktree', 'filter.evil.clean', 'program');
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(linked, ['ls-files']).ok);
+  assert.ok(recorded.at(-1)?.includes('filter.evil.clean='));
+});
+
+test('a linked worktree without worktree config skips the worktree listing', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  const linked = linkedWorktree(t, repository);
+  fixtureGit(repository, 'config', 'extensions.worktreeConfig', 'false');
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(linked, ['ls-files']).ok);
+  assert.ok(configProbes(recorded).every((args) => !args.includes('--worktree')));
 });

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { pendingReviews, readPendingReview } from './pending-review.js';
 import { errorMessage } from '../system/error-code.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import { isRecord } from '../system/is-record.js';
 import { runChecker } from '../reporting/pillars.js';
 import { packageManifest } from '../package-root.js';
@@ -136,6 +137,21 @@ function toolText(text: string, isError = false): ToolResult {
   return { content: [{ type: 'text', text }], isError };
 }
 
+const inboxFailureMessage = 'Could not read the private Loadwise inbox for this project.';
+
+/**
+ * Marks a failure of the saved-report inbox so it is not confused with a failure elsewhere in a tool.
+ */
+class InboxReadError extends Error {}
+
+async function readInbox<Value>(read: () => Promise<Value>): Promise<Value> {
+  try {
+    return await read();
+  } catch (error) {
+    throw new InboxReadError(errorMessage(error), { cause: error });
+  }
+}
+
 async function readReport(directory: string, args: ToolArguments, session: McpSession): Promise<ToolResult> {
   const { id } = args;
   if (typeof id !== 'string' || Object.keys(args).some((key) => !['id', 'offset'].includes(key)))
@@ -147,7 +163,7 @@ async function readReport(directory: string, args: ToolArguments, session: McpSe
   let document =
     args.offset !== undefined && session.saved && id === session.saved.id ? session.saved.document : undefined;
   if (document === undefined) {
-    const event = await readPendingReview(directory, id);
+    const event = await readInbox(() => readPendingReview(directory, id));
     if (!event) return toolText('Report unavailable in this project.', true);
     document = JSON.stringify(event);
   }
@@ -267,7 +283,7 @@ async function callTool(directory: string, params: RequestParams, session: McpSe
   if (params.name === checkName) return freshReport(directory, args, session);
   if (params.name === listName) {
     if (Object.keys(args).length) return toolText('This tool takes no arguments.', true);
-    const files = await pendingReviews(directory);
+    const files = await readInbox(() => pendingReviews(directory));
     const reports = files.reverse().map((file: string) => ({ id: path.basename(path.dirname(file)) }));
     return toolText(JSON.stringify({ reports }));
   }
@@ -296,8 +312,15 @@ async function handleMethod(
       return rpcError(id, -32602, 'Unknown Loadwise tool.');
     try {
       return await callTool(directory, params, session);
-    } catch {
-      return toolText('Could not read the private Loadwise inbox for this project.', true);
+    } catch (error) {
+      if (error instanceof InboxReadError) return toolText(inboxFailureMessage, true);
+      // Unexpected errors can include local paths and project text. Keep the details in the host log.
+      process.stderr.write(
+        terminalSafe(
+          `Loadwise MCP tool failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+        ),
+      );
+      return toolText('Loadwise tool failed. See the server log for details.', true);
     }
   }
   return rpcError(id, -32601, 'Method not found.');
@@ -356,8 +379,13 @@ async function runReviewMcp(
 ): Promise<number> {
   const lines = createInterface({ input, crlfDelay: Infinity });
   const session: McpSession = {};
+  const answers = answerQueue(async (request: unknown) => {
+    const response = await handleMessage(request, directory, session);
+    if (response) await writeResponse(output, response);
+  });
   try {
     for await (const line of lines) {
+      answers.throwIfFailed();
       // Clients may separate messages with blank lines; they carry no request to answer.
       if (!line.trim()) continue;
       if (Buffer.byteLength(line, 'utf8') > MAX_MCP_LINE_BYTES) {
@@ -371,13 +399,45 @@ async function runReviewMcp(
         await writeResponse(output, rpcError(null, -32700, 'Invalid JSON.'));
         continue;
       }
-      const response = await handleMessage(request, directory, session);
-      if (response) await writeResponse(output, response);
+      answers.add(request);
     }
+    await answers.settled();
   } finally {
     lines.close();
   }
   return 0;
+}
+
+// A ping or tools/list is answered while a long scan runs, so a client's ping timeout does not restart the server.
+// Tool calls, and batches that may hold them, share the session's paging state, so they run one after another.
+function answerQueue(answer: (request: unknown) => Promise<void>) {
+  const running = new Set<Promise<void>>();
+  let toolCalls: Promise<void> = Promise.resolve();
+  let failure: { error: unknown } | undefined;
+  function track(work: Promise<void>): void {
+    const tracked = work.catch((error: unknown) => {
+      failure ??= { error };
+    });
+    running.add(tracked);
+    void tracked.finally(() => running.delete(tracked));
+  }
+  function throwIfFailed(): void {
+    if (failure) throw failure.error;
+  }
+  function add(request: unknown): void {
+    if (!Array.isArray(request) && !(isRecord(request) && request.method === 'tools/call')) {
+      track(answer(request));
+      return;
+    }
+    const queued = toolCalls.then(() => answer(request));
+    toolCalls = queued.catch(() => undefined);
+    track(queued);
+  }
+  async function settled(): Promise<void> {
+    while (running.size) await Promise.all(running);
+    throwIfFailed();
+  }
+  return { add, throwIfFailed, settled };
 }
 
 function writeResponse(output: NodeJS.WritableStream, response: RpcResponse | RpcResponse[]): Promise<void> {

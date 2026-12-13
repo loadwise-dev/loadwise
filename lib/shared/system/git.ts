@@ -1,8 +1,15 @@
-// One synchronous way to run git. Callers keep their own limits and error wording; this module only
-// fixes the shared parts: UTF-8 text, a hidden Windows console and a clear signal when git is missing.
-import { spawnSync } from 'node:child_process';
+// One synchronous way to run git. Callers keep their own limits and error wording; this module fixes the shared
+// parts: UTF-8 text, a hidden Windows console, a clear signal when git is missing, the trusted executable, and the
+// hardening that keeps an untrusted repository from starting programs.
+import { execFile, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import { errorCode } from './error-code.js';
-import { findGitRoot, killOrphanedDescendants } from './windows-orphans.js';
+import { fileKey } from './file-key.js';
+import { isPathInsideOrEqual } from './path-inside.js';
+import { killOrphanedDescendants } from './windows-orphans.js';
+import { gitRootFromExecutable } from './windows-orphans-script.js';
 
 interface GitRunOptions {
   /** Kills git after this long. Undefined keeps Node's default of no timeout. */
@@ -31,31 +38,335 @@ interface GitResult {
   notFound: boolean;
 }
 
-function spawnOptions(directory: string, { timeoutMs, maxBuffer, useCwd = false }: GitRunOptions) {
-  return { cwd: useCwd ? directory : undefined, maxBuffer, timeout: timeoutMs, windowsHide: true };
+// A repository can be an untrusted archive whose files name programs that read-only commands would start:
+// `core.fsmonitor` runs on any diff, status or ls-files that refreshes the index; a hook such as `post-index-change`
+// (in .git/hooks or a configured `core.hooksPath`) runs when a porcelain diff rewrites a stat-dirty index; and a
+// worktree diff runs status inside each submodule, which reads that submodule's own config and filters, so every
+// such command gets `--ignore-submodules=all` (see withSubmodulesIgnored). The hooks path points below this process's own executable, a regular file, so no hook can exist there on any platform.
+// `diff.external` and textconv are neutralized by the callers' own --no-ext-diff and --no-textconv; pagers need a
+// terminal. Ssh, proxy, credential and upload-pack settings apply only when git fetches, which a read-only command
+// does only to fill in a blob a partial clone left out; scans disable lazy fetching in every partial clone.
+// Filters the repository's own config defines are
+// neutralized per directory below. Optional locks stop read-only commands from rewriting the index.
+const hardeningWithRealHooksPath = ['--no-optional-locks', '-c', 'core.fsmonitor=false'];
+const hardeningConfig = [...hardeningWithRealHooksPath, '-c', `core.hooksPath=${process.execPath}`];
+// `rev-parse` never writes the index, so it starts no hook, and `--git-path hooks` must name the repository's real
+// hooks folder for the pre-commit hook installer. It passes no file through a filter and reads only commits, which a
+// partial clone always holds, so it skips the config probe; lazy fetching is still switched off where git supports it.
+const revParseCommand = 'rev-parse';
+const gitPathOption = '--git-path';
+const windowsGitFile = 'git.exe';
+const packageFolderSegment = 'node_modules';
+const filterProbeTimeoutMs = 30_000;
+const filterKeyPattern = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
+// An empty command means "no filter" to git; a required filter that is switched off must not fail the command.
+const filterOverrides = ['clean=', 'smudge=', 'process=', 'required=false'];
+const notARepositoryStatus = 128;
+// `git config --get` exits 1 when the key is unset.
+const listingStatuses = new Set([0, 1]);
+// Git's own name for the partial-clone remote, written in lower case as `config --list` prints keys.
+const partialCloneKey = 'extensions.partialclone';
+const partialCloneFilterKeyPattern = /^remote\..*\.partialclonefilter$/s;
+const promisorRemoteKeyPattern = /^remote\..*\.promisor$/s;
+const noLazyFetchOption = '--no-lazy-fetch';
+const gitUsageStatus = 129;
+const unsupportedLazyFetchRefusal =
+  'The repository is a partial clone and this git is too old to switch lazy fetching off (it needs git 2.45 or later), so git was not run.';
+// Commands that would run status inside each submodule, and the global options whose value is a separate argument.
+const submoduleCheckingCommands = new Set(['diff', 'diff-files', 'diff-index', 'status']);
+const ignoreSubmodulesOption = '--ignore-submodules=all';
+const globalOptionsTakingValue = new Set(['-c', '-C', '--git-dir', '--work-tree', '--namespace', '--config-env']);
+
+// Lower case, as `config --list` prints keys; values git reads as false for a boolean setting.
+const worktreeConfigKey = 'extensions.worktreeconfig';
+const falseBooleanPattern = /^(?:false|no|off|0+)$/i;
+
+type FilterNeutralization =
+  { arguments: string[]; refusal?: undefined; gitNotFound?: undefined } | { refusal: string; gitNotFound?: boolean };
+type ConfigEntry = { key: string; value: string };
+type ProbeTarget = { executable: string; directory: string; timeoutMs: number };
+
+let lastWindowsLookup: { key: string; executable: string | undefined } | undefined;
+
+function absolutePathEntries(searchPath: string): string[] {
+  return searchPath
+    .split(path.delimiter)
+    .map((rawEntry) => rawEntry.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((entry) => path.isAbsolute(entry));
 }
 
-function gitArguments(directory: string, args: readonly string[], { useCwd = false }: GitRunOptions): string[] {
-  return useCwd ? [...args] : ['-C', directory, ...args];
+function hasPackageFolderSegment(comparableEntry: string): boolean {
+  return comparableEntry.split(/[\\/]/).includes(packageFolderSegment);
+}
+
+function firstGitIn(entries: readonly string[]): string | undefined {
+  return entries.map((entry) => path.join(entry, windowsGitFile)).find((candidate) => fs.existsSync(candidate));
+}
+
+// libuv looks in the child's working directory (and, without one, this process's) before PATH for a bare command,
+// so a git.exe planted in the scanned folder would run instead of the installed one. Searching PATH ourselves skips
+// relative entries and prefers entries outside those folders. Scanning a folder that holds the installation itself
+// (the drive root, or the home folder with a per-user winget or Scoop git) falls back to entries inside them, except
+// under node_modules, where npm prepends the project's own node_modules\.bin to PATH.
+function windowsGitExecutable(directory: string): string | undefined {
+  const searchPath = process.env.PATH ?? '';
+  const key = [searchPath, process.cwd(), directory].join('\0');
+  if (lastWindowsLookup?.key === key) return lastWindowsLookup.executable;
+  const untrustedFolders = [fileKey(process.cwd()), fileKey(directory)];
+  const isUntrusted = (entry: string) => untrustedFolders.some((folder) => isPathInsideOrEqual(folder, fileKey(entry)));
+  const entries = absolutePathEntries(searchPath);
+  const outside = entries.filter((entry) => !isUntrusted(entry));
+  const insideOutsidePackages = entries.filter(
+    (entry) => isUntrusted(entry) && !hasPackageFolderSegment(fileKey(entry)),
+  );
+  const executable = firstGitIn(outside) ?? firstGitIn(insideOutsidePackages);
+  lastWindowsLookup = { key, executable };
+  return executable;
+}
+
+// npm prepends local package binaries to PATH, including those in ancestor workspaces.
+// Check both spellings so a symlink outside the project cannot point back to a project executable.
+function posixGitExecutable(directory: string): string | undefined {
+  const projectFolders = new Set([process.cwd(), path.resolve(directory)]);
+  for (const folder of projectFolders) {
+    try {
+      projectFolders.add(fs.realpathSync.native(folder));
+    } catch {
+      // Git reports missing working directories itself.
+    }
+  }
+  projectFolders.delete(path.sep);
+  function untrusted(candidate: string): boolean {
+    return (
+      hasPackageFolderSegment(candidate) || [...projectFolders].some((folder) => isPathInsideOrEqual(folder, candidate))
+    );
+  }
+  const searchPath = process.env.PATH ?? '/usr/bin:/bin';
+  for (const entry of searchPath.split(path.delimiter)) {
+    if (!path.isAbsolute(entry)) continue;
+    const candidate = path.join(entry, 'git');
+    if (untrusted(candidate)) continue;
+    try {
+      const resolved = fs.realpathSync.native(candidate);
+      if (untrusted(resolved) || !fs.statSync(resolved).isFile()) continue;
+      fs.accessSync(resolved, fs.constants.X_OK);
+      return resolved;
+    } catch {
+      // Missing or inaccessible candidates do not end a PATH search.
+    }
+  }
+  return undefined;
+}
+
+function gitExecutable(directory: string): string | undefined {
+  return process.platform === 'win32' ? windowsGitExecutable(directory) : posixGitExecutable(directory);
+}
+
+function spawnOptions(directory: string, { timeoutMs, maxBuffer, useCwd = false }: GitRunOptions) {
+  return {
+    cwd: useCwd ? directory : undefined,
+    maxBuffer,
+    timeout: timeoutMs,
+    windowsHide: true,
+  };
+}
+
+// `config -z --list` ends each entry with NUL and separates the key from its value with a newline; a key written
+// without `=` has no value.
+function configEntries(output: string): ConfigEntry[] {
+  return output
+    .split('\0')
+    .filter((entry) => entry !== '')
+    .map((entry) => {
+      const separator = entry.indexOf('\n');
+      return separator < 0
+        ? { key: entry, value: '' }
+        : { key: entry.slice(0, separator), value: entry.slice(separator + 1) };
+    });
+}
+
+function filterNames(entries: readonly ConfigEntry[]): string[] {
+  const names: string[] = [];
+  for (const { key } of entries) {
+    const name = filterKeyPattern.exec(key)?.[1];
+    if (name !== undefined) names.push(name);
+  }
+  return names;
+}
+
+// A scan must not contact a repository-configured remote, even when Git trusts its transport.
+function lazyFetchArguments(entries: readonly ConfigEntry[]): string[] {
+  // Git ignores a false promisor entry but does not undo an earlier true entry or a partial-clone filter.
+  const partial = entries.some(
+    ({ key, value }) =>
+      key === partialCloneKey ||
+      partialCloneFilterKeyPattern.test(key) ||
+      (promisorRemoteKeyPattern.test(key) && !falseBooleanPattern.test(value)),
+  );
+  return partial ? [noLazyFetchOption] : [];
+}
+
+function neutralizeFilters(names: ReadonlySet<string>): FilterNeutralization {
+  const unexpressible = [...names].find((name) => name.includes('=') || name.includes('\n'));
+  if (unexpressible !== undefined) {
+    return {
+      refusal: `The repository configures the git filter ${JSON.stringify(unexpressible)}, whose name cannot be switched off, so git was not run.`,
+    };
+  }
+  const overrides = [...names].flatMap((name) =>
+    filterOverrides.flatMap((override) => ['-c', `filter.${name}.${override}`]),
+  );
+  return { arguments: overrides };
 }
 
 // On Windows `git` is often a wrapper that starts the real git; Node's kill reaches only the wrapper.
 // Only that Git installation's own programs are ever stopped; without a known root nothing more is stopped.
-function stopOrphans(run: { error?: Error; pid: number }, startedAt: Date): void {
+function stopOrphans(run: { error?: Error; pid: number }, startedAt: Date, executable: string): void {
   if (process.platform !== 'win32' || !run.error || !run.pid) return;
   const endedAt = new Date();
-  const gitRoot = findGitRoot();
+  const gitRoot = gitRootFromExecutable(executable);
   if (gitRoot) killOrphanedDescendants(run.pid, startedAt, endedAt, gitRoot);
 }
 
-function runGit(directory: string, args: readonly string[], options: GitRunOptions = {}): GitResult {
+function withOrphanCleanup<Run extends { error?: Error; pid: number }>(executable: string, spawn: () => Run): Run {
   const startedAt = new Date();
-  const run = spawnSync('git', gitArguments(directory, args, options), {
-    ...spawnOptions(directory, options),
-    encoding: 'utf8',
-    input: options.input,
-  });
-  stopOrphans(run, startedAt);
+  const run = spawn();
+  stopOrphans(run, startedAt, executable);
+  return run;
+}
+
+// `--includes` makes a single-scope query follow `include.path` and `includeIf` as git itself does.
+function readScopeEntries({ executable, directory, timeoutMs }: ProbeTarget, scope: string) {
+  return withOrphanCleanup(executable, () =>
+    spawnSync(executable, [...hardeningConfig, '-C', directory, 'config', scope, '--includes', '-z', '--list'], {
+      encoding: 'utf8',
+      timeout: timeoutMs,
+      windowsHide: true,
+    }),
+  );
+}
+
+function listedCleanly({ status }: { status: number | null }): boolean {
+  return status !== null && listingStatuses.has(status);
+}
+
+// The probe passes `-C`, so git itself reports a missing directory and a spawn ENOENT means git is not on PATH.
+function inspectionFailure(error: Error): FilterNeutralization {
+  if (errorCode(error) === 'ENOENT') return { refusal: error.message, gitNotFound: true };
+  return inspectionRefusal(error.message);
+}
+
+function inspectionRefusal(detail: string): FilterNeutralization {
+  return { refusal: `Could not inspect the repository's git filters: ${detail}` };
+}
+
+// Without `extensions.worktreeConfig` git never reads a worktree's config file, and `config --worktree` fails (exit
+// 128) once the repository has a linked worktree. The last setting wins; a value git would not read as false counts
+// as on, so the worktree file is read whenever git might read it.
+function worktreeConfigEnabled(entries: readonly ConfigEntry[]): boolean {
+  const setting = entries.findLast(({ key }) => key === worktreeConfigKey);
+  return setting !== undefined && !falseBooleanPattern.test(setting.value);
+}
+
+// Reads the filters and fetch settings the repository's own config (local, included and per-worktree files) defines.
+// The global and system config belong to the user and stay trusted. A directory that is not a repository has none;
+// any other failure to read a scope git would read refuses to run git.
+function probeRepositoryConfig(target: ProbeTarget): FilterNeutralization | undefined {
+  const local = readScopeEntries(target, '--local');
+  if (local.error) return inspectionFailure(local.error);
+  if (local.status === notARepositoryStatus) return undefined;
+  if (!listedCleanly(local)) return inspectionRefusal(local.stderr.trim());
+  const entries = configEntries(local.stdout);
+  if (worktreeConfigEnabled(entries)) {
+    const worktree = readScopeEntries(target, '--worktree');
+    if (worktree.error) return inspectionFailure(worktree.error);
+    if (!listedCleanly(worktree)) return inspectionRefusal(worktree.stderr.trim());
+    entries.push(...configEntries(worktree.stdout));
+  }
+  const filters = neutralizeFilters(new Set(filterNames(entries)));
+  if (filters.refusal !== undefined) return filters;
+  return { arguments: [...lazyFetchArguments(entries), ...filters.arguments] };
+}
+
+function subcommandIndex(args: readonly string[]): number {
+  let index = 0;
+  while (index < args.length && args[index].startsWith('-')) index += globalOptionsTakingValue.has(args[index]) ? 2 : 1;
+  return index;
+}
+
+// Only `--ignore-submodules` on the command line outranks a submodule's own `submodule.<name>.ignore` setting.
+function withSubmodulesIgnored(args: readonly string[]): readonly string[] {
+  const index = subcommandIndex(args);
+  if (!submoduleCheckingCommands.has(args[index])) return args;
+  return [...args.slice(0, index + 1), ignoreSubmodulesOption, ...args.slice(index + 1)];
+}
+
+function isRevParse(args: readonly string[]): boolean {
+  return args[subcommandIndex(args)] === revParseCommand;
+}
+
+// A `rev-parse` made only of options (`--show-toplevel`, `--git-dir`, `--git-path hooks`) asks about the repository
+// and reads no object, so it can start neither a filter nor a lazy fetch. One that names a revision such as
+// `HEAD:path` can need an object a partial clone left out, so it is probed like every other command.
+function asksOnlyAboutRepository(args: readonly string[]): boolean {
+  if (!isRevParse(args)) return false;
+  const queries = args.slice(subcommandIndex(args) + 1);
+  return queries.every((query, index) => query.startsWith('-') || queries[index - 1] === gitPathOption);
+}
+
+function gitArguments(
+  directory: string,
+  args: readonly string[],
+  { useCwd = false }: GitRunOptions,
+  filterArguments: readonly string[] = [],
+): string[] {
+  const location = useCwd ? [] : ['-C', directory];
+  const hardening = isRevParse(args) ? hardeningWithRealHooksPath : hardeningConfig;
+  return [...hardening, ...filterArguments, ...location, ...withSubmodulesIgnored(args)];
+}
+
+function missingGitError(): Error {
+  return Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' });
+}
+
+type PreparedGit = { executable: string; spawnArguments: string[] } | { failure: GitResult };
+
+function failedResult(error: Error, notFound: boolean): GitResult {
+  return { ok: false, status: null, stdout: '', stderr: '', error, notFound };
+}
+
+function prepareGit(directory: string, args: readonly string[], options: GitRunOptions): PreparedGit {
+  const executable = gitExecutable(directory);
+  if (executable === undefined) return { failure: failedResult(missingGitError(), true) };
+  if (asksOnlyAboutRepository(args)) return { executable, spawnArguments: gitArguments(directory, args, options) };
+  const timeoutMs = options.timeoutMs ?? filterProbeTimeoutMs;
+  const neutralization = probeRepositoryConfig({ executable, directory, timeoutMs }) ?? { arguments: [] };
+  if (neutralization.gitNotFound) return { failure: failedResult(missingGitError(), true) };
+  if (neutralization.refusal !== undefined) return { failure: failedResult(new Error(neutralization.refusal), false) };
+  return { executable, spawnArguments: gitArguments(directory, args, options, neutralization.arguments) };
+}
+
+// Git before 2.45 stops with a usage error at the unknown global option, before reading any object.
+function rejectedLazyFetchOption(spawnArguments: readonly string[], run: { status: number | null; stderr?: string }) {
+  return (
+    spawnArguments.includes(noLazyFetchOption) &&
+    run.status === gitUsageStatus &&
+    (run.stderr ?? '').includes(noLazyFetchOption)
+  );
+}
+
+function runGit(directory: string, args: readonly string[], options: GitRunOptions = {}): GitResult {
+  const prepared = prepareGit(directory, args, options);
+  if ('failure' in prepared) return prepared.failure;
+  const run = withOrphanCleanup(prepared.executable, () =>
+    spawnSync(prepared.executable, prepared.spawnArguments, {
+      ...spawnOptions(directory, options),
+      encoding: 'utf8',
+      input: options.input,
+    }),
+  );
+  if (rejectedLazyFetchOption(prepared.spawnArguments, run))
+    return failedResult(new Error(unsupportedLazyFetchRefusal), false);
   return {
     ok: !run.error && run.status === 0,
     status: run.status,
@@ -69,13 +380,40 @@ function runGit(directory: string, args: readonly string[], options: GitRunOptio
 
 // Raw stdout for output measured in bytes, such as `git cat-file --batch`; undefined unless git exited with 0.
 function gitBytes(directory: string, args: readonly string[], options: GitRunOptions = {}): Buffer | undefined {
-  const startedAt = new Date();
-  const run = spawnSync('git', gitArguments(directory, args, options), {
-    ...spawnOptions(directory, options),
-    input: options.input === undefined ? undefined : Buffer.from(options.input),
-  });
-  stopOrphans(run, startedAt);
+  const prepared = prepareGit(directory, args, options);
+  if ('failure' in prepared) return undefined;
+  const run = withOrphanCleanup(prepared.executable, () =>
+    spawnSync(prepared.executable, prepared.spawnArguments, {
+      ...spawnOptions(directory, options),
+      input: options.input === undefined ? undefined : Buffer.from(options.input),
+    }),
+  );
   return !run.error && run.status === 0 ? run.stdout : undefined;
+}
+
+interface AsyncGitOptions {
+  signal?: AbortSignal;
+  maxBuffer?: number;
+}
+
+const runGitFile = promisify(execFile);
+
+// The non-blocking form for the language server: the same executable and hardening, `-C directory`, no filter
+// probe (it only runs rev-parse and config, which never pass file contents through a filter). Rejects as
+// `execFile` does, with the exit status in `code`.
+async function gitOutputAsync(
+  directory: string,
+  args: readonly string[],
+  options: AsyncGitOptions = {},
+): Promise<string> {
+  const executable = gitExecutable(directory);
+  if (executable === undefined) throw missingGitError();
+  const { stdout } = await runGitFile(executable, gitArguments(directory, args, {}), {
+    ...options,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  return stdout;
 }
 
 /** Git's stdout, or the error `execFileSync` would have thrown for the same failure. */
@@ -90,5 +428,5 @@ function gitOutputOrThrow(directory: string, args: readonly string[], options: G
   return result.stdout;
 }
 
-export { gitBytes, gitOutputOrThrow, runGit };
+export { hardeningConfig as gitHardeningArguments, gitBytes, gitExecutable, gitOutputAsync, gitOutputOrThrow, runGit };
 export type { GitResult };

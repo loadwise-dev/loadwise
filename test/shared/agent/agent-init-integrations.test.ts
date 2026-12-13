@@ -510,6 +510,28 @@ test('removal keeps other Copilot and Devin hooks and a user-written Cline scrip
   assert.equal(read(root, '.clinerules/hooks/PostToolUse'), '#!/bin/sh\necho mine\n');
 });
 
+test(
+  'on Windows, agent init names the Git index change it makes for a tracked Cline script',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const project = installedProject(context, { folders: ['.clinerules'] });
+    const { root } = project;
+    const script = '.clinerules/hooks/PostToolUse';
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    assert.equal(git('init', '-q').status, 0);
+    const untracked = init(project);
+    assert.equal(untracked.status, 0, untracked.stderr);
+    assert.ok(untracked.stdout.includes(`git add --chmod=+x ${script}`), untracked.stdout);
+    assert.equal(git('add', '--', script).status, 0);
+    fs.appendFileSync(path.join(root, script), '# stale\n');
+
+    const tracked = init(project);
+    assert.equal(tracked.status, 0, tracked.stderr);
+    assert.ok(tracked.stdout.includes(`Changed the Git index: marked ${script} executable`), tracked.stdout);
+    assert.match(git('ls-files', '--stage', '--', script).stdout, /^100755 /);
+  },
+);
+
 test('the Codex MCP entry finds the installed CLI from a session folder below the project root', (context) => {
   const project = installedProject(context, { folders: ['.codex'] });
   const { root } = project;

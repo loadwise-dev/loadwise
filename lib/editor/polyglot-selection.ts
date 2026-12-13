@@ -1,15 +1,13 @@
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { gitOutputAsync } from '../shared/system/git.js';
 import type { BigIntStats } from 'node:fs';
 import { errorCode } from '../shared/system/error-code.js';
 import { configFileName } from '../shared/config.js';
 
-const runGit = promisify(execFile);
 const ignoreNames = ['.gitignore', '.ignore'];
 const polyglotFiles = /\.(?:py|go|java|cs|rs|rb|php|kt|kts)$/i;
 const excludedDirectories = new Set(
@@ -30,9 +28,9 @@ interface SelectionStamp {
 }
 
 async function gitSelectionFiles(root: string, repository: string, signal: AbortSignal): Promise<string[]> {
-  const options = { cwd: root, signal, windowsHide: true, maxBuffer: 8192, encoding: 'utf8' as const };
-  const common = await runGit('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], options);
-  const commonDir = common.stdout.replace(/\r?\n$/, '');
+  const options = { signal, maxBuffer: 8192 };
+  const common = await gitOutputAsync(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'], options);
+  const commonDir = common.replace(/\r?\n$/, '');
   const infoExclude = path.join(commonDir, 'info', 'exclude');
   const home = os.homedir();
   const xdg = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
@@ -43,8 +41,12 @@ async function gitSelectionFiles(root: string, repository: string, signal: Abort
     path.join(xdg, 'git', 'config'),
   ];
   try {
-    const configured = await runGit('git', ['config', '--null', '--path', '--get', 'core.excludesFile'], options);
-    const filename = configured.stdout.replace(/\0$/, '');
+    const configured = await gitOutputAsync(
+      root,
+      ['config', '--null', '--path', '--get', 'core.excludesFile'],
+      options,
+    );
+    const filename = configured.replace(/\0$/, '');
     return filename ? [...files, path.resolve(root, filename), path.resolve(repository, filename)] : files;
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 1)) throw error;

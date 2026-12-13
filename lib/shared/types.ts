@@ -2,7 +2,7 @@
 // with `import type`.
 import type * as ts from 'typescript';
 import type { PillarName } from './types/pillar-name.js';
-import type { RuleOptions, RuleOptionValue, SecurityPolicy } from './types/settings.js';
+import type { AccessibilityPolicy, RuleOptions, RuleOptionValue, SecurityPolicy } from './types/settings.js';
 
 export type ImpactLevel = 'low' | 'medium' | 'high' | 'critical';
 export type Pillar = 'perf' | 'rel' | 'maint' | 'sec' | 'a11y';
@@ -257,6 +257,7 @@ export interface RuleContext {
 /** The project policy rules read; each checker uses the members it knows. */
 export interface RulePolicy {
   security?: SecurityPolicy;
+  accessibility?: AccessibilityPolicy;
   fireAndForget?: readonly string[];
   parallelReads?: unknown;
   prismaScopes?: Readonly<Record<string, ScopePolicy>>;
@@ -270,6 +271,9 @@ export interface RulePolicy {
   knexScopes?: Readonly<Record<string, ScopePolicy>>;
   ruleOptions?: (ruleId: string, relativeFile?: string) => Readonly<RuleOptions> | undefined;
   isRuleEnabled?: (ruleId: string, filename: string) => boolean;
+  /** Rule ids named by `--ignore`, which reporting drops after the scan. */
+  ignoredRules?: readonly string[];
+  minImpact?: ImpactLevel;
   projectDirectory?: string;
   [setting: string]: unknown;
 }

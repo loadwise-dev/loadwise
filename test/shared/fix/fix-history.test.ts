@@ -31,6 +31,105 @@ const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const example = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
 const untouched = '// existing unrelated change outside every edited hunk';
 
+test('a fix in a workspace package is recorded in the history that the repository root reads', (context) => {
+  const root = tempDirectory(context, 'loadwise-monorepo-history-');
+  const app = path.join(root, 'packages', 'app');
+  fs.mkdirSync(path.join(root, '.git'));
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(root, 'package.json'), '{}');
+  fs.writeFileSync(path.join(app, 'package.json'), '{}');
+  fs.writeFileSync(path.join(app, 'existing.txt'), 'updated\n');
+  enableHistory(root);
+  const finding: FixableFinding = {
+    id: 'package-fix',
+    file: 'existing.txt',
+    line: 1,
+    checker: 'perf',
+    ruleId: 'test-rule',
+    message: 'Update the file',
+    fix: { changes: [{ file: 'existing.txt', line: 1, before: 'original', after: 'updated' }] },
+  };
+  recordBulk(app, { applied: [finding], manual: [], pendingReview: [] });
+  for (const directory of [root, app]) {
+    const { runs } = historyReport(directory, []);
+    assert.deepEqual(
+      runs.flatMap(({ applied }) => (applied ?? []).map(({ id }) => id)),
+      ['package-fix'],
+      directory,
+    );
+  }
+});
+
+test('package history and reversal receipts stay readable after the repository root gains history', (context) => {
+  const root = tempDirectory(context, 'loadwise-package-receipts-');
+  const app = path.join(root, 'packages', 'app');
+  const file = path.join(app, 'existing.txt');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(root, 'package.json'), '{}');
+  fs.writeFileSync(path.join(app, 'package.json'), '{}');
+  fs.writeFileSync(file, 'updated\n');
+  const result = (id: string, relativeFile: string) => ({
+    applied: [
+      {
+        id,
+        checker: 'perf',
+        ruleId: 'test-rule',
+        message: 'Update the file',
+        fix: { changes: [{ file: relativeFile, line: 1, before: 'original', after: 'updated' }] },
+      },
+    ],
+    manual: [],
+    pendingReview: [],
+  });
+  // Without Git the package run is stored under the package's own history, as earlier releases did.
+  const reversalId = recordBulk(app, result('package-fix', 'existing.txt'), [
+    { file, before: 'original\n', after: 'updated\n' },
+  ]);
+  assert.ok(reversalId);
+  fs.mkdirSync(path.join(root, '.git'));
+  enableHistory(root);
+  recordBulk(root, result('root-fix', 'packages/app/existing.txt'));
+  const { runs } = historyReport(app, []);
+  assert.deepEqual(
+    runs.flatMap(({ applied }) => (applied ?? []).map(({ id }) => id)),
+    ['package-fix', 'root-fix'],
+  );
+  const preview = spawnSync(process.execPath, [bin, 'fix', '--reverse', reversalId, '--json'], {
+    cwd: app,
+    encoding: 'utf8',
+  });
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).dryRun, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'updated\n');
+});
+
+test('history ignores a dotfiles repository at home and a repository that holds the state folder', (context) => {
+  const dotfiles = tempDirectory(context, 'loadwise-dotfiles-');
+  const project = path.join(dotfiles, 'project');
+  const sibling = path.join(dotfiles, 'sibling');
+  fs.mkdirSync(path.join(dotfiles, '.git'));
+  for (const directory of [project, sibling]) {
+    fs.mkdirSync(directory);
+    fs.writeFileSync(path.join(directory, 'package.json'), '{}');
+  }
+  const home = context.mock.method(os, 'homedir', () => dotfiles);
+  enableHistory(project);
+  assert.equal(historyReport(project, []).enabled, true);
+  assert.equal(historyReport(sibling, []).enabled, false);
+  home.mock.restore();
+
+  const variable = process.platform === 'win32' ? 'LOCALAPPDATA' : 'XDG_STATE_HOME';
+  const original = process.env[variable];
+  context.after(() => {
+    if (original === undefined) delete process.env[variable];
+    else process.env[variable] = original;
+  });
+  process.env[variable] = path.join(dotfiles, 'state');
+  enableHistory(sibling);
+  assert.equal(historyReport(sibling, []).enabled, true);
+  assert.equal(historyReport(project, []).enabled, false);
+});
+
 test('a recorded inverse is read-only until confirmed and refuses an edited target as a batch', (context) => {
   const root = tempDirectory(context, 'loadwise-reverse-');
   const first = path.join(root, 'first file.html');

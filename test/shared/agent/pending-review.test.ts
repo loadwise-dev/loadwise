@@ -7,7 +7,7 @@ import { createTempDirectory, removeTempDirectory } from '../temp-project.js';
 import type { StatOptions } from 'node:fs';
 import type { TestContext } from 'node:test';
 import { prepareReviewRequest } from '../../../lib/shared/agent/review-request.js';
-import { pendingReviews } from '../../../lib/shared/agent/pending-review.js';
+import { pendingReviews, readPendingReview } from '../../../lib/shared/agent/pending-review.js';
 import { collidingFileIds, withFileId } from '../file-id-stats.js';
 
 async function fixture(context: TestContext) {
@@ -42,6 +42,20 @@ test('project inbox supports concurrent receipts, exact package scope and cleanu
   assert.deepEqual(await pendingReviews(child), [nested.file]);
   await fs.unlink(first.file);
   assert.deepEqual(await pendingReviews(project), [second.file]);
+});
+
+test('a workspace handoff is visible at the Git root and in the package, but not in a nested repository', async (context) => {
+  const { project, child, save } = await fixture(context);
+  await fs.mkdir(path.join(project, '.git'));
+  const saved = await save(child);
+  const id = path.basename(path.dirname(saved.file));
+  for (const directory of [project, child]) {
+    assert.deepEqual(await pendingReviews(directory), [saved.file]);
+    assert.equal((await readPendingReview(directory, id))?.directory, child);
+  }
+  await fs.mkdir(path.join(child, '.git'));
+  assert.deepEqual(await pendingReviews(project), []);
+  assert.equal(await readPendingReview(child, id), undefined);
 });
 
 test('malformed, hard-linked, and cross-project receipts cannot appear in a prompt', async (context) => {

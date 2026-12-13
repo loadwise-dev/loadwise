@@ -13,6 +13,9 @@ import { stopWatchWorker, verifyClosedWatchWorker } from '../../lib/shared/check
 import { refreshListeningEditor, skipEditorRefreshVariable } from '../../lib/shared/agent/notify-editor.js';
 import { watchCheck } from '../../lib/shared/check-watch.js';
 import { tempDirectory, tempProject } from './temp-project.js';
+import { removeEditorSignalFolder } from './editor-signal-cleanup.js';
+import { eventDeadlineMilliseconds } from './event-deadline.js';
+import { until } from '../editor/lsp-client.js';
 import {
   editorProblemPattern,
   editorScanEnd,
@@ -60,6 +63,7 @@ test('editor format preserves separator paths and surfaces filenames the task te
 
 test('an editor refresh starts a new scan after an incomplete snapshot', { timeout: scanBudgetMs }, async (context) => {
   const root = tempProject(context, {});
+  removeEditorSignalFolder(context, root);
   const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
   const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
   const launched = new EventEmitter();
@@ -122,6 +126,7 @@ test(
     const sourceFile = 'photo gallery.html';
     const cleanups: (() => void)[] = [];
     const root = tempProject({ after: (cleanup) => cleanups.push(cleanup) }, { [sourceFile]: '<img src="photo.png">' });
+    removeEditorSignalFolder({ after: (cleanup) => cleanups.push(cleanup) }, root);
     const child = spawn(process.execPath, [cli, 'check', '--watch', '--only', 'a11y', '--format', 'editor'], {
       cwd: root,
       env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
@@ -560,9 +565,12 @@ test('watch holds a queued refresh until a closed worker process group is gone',
       assert.equal(launches, 1);
       assert.equal(output.mock.callCount(), 0);
       assert.equal(signals[0], 0);
+      const workerOptions = launch.mock.calls[0]?.arguments[2];
+      assert.equal(workerOptions?.detached, true);
+      assert.equal(workerOptions?.env?.LOADWISE_CHECKER_GROUP, '1');
       assert.ok(signals.includes('SIGTERM'));
       groupAlive = false;
-      for (let attempt = 0; launches === 1 && attempt < 20; attempt++) await delay(50);
+      await until(() => launches > 1, 'the queued refresh to relaunch the worker', eventDeadlineMilliseconds());
       assert.equal(launches, 2);
     } finally {
       groupAlive = false;
@@ -656,6 +664,7 @@ async function verifyEditorWatchTimeout(context: TestContext, platformName: 'lin
   assert.ok(platform);
   Object.defineProperty(process, 'platform', { ...platform, value: platformName });
   syncBuiltinESMExports();
+  removeEditorSignalFolder(context, root);
   const signals = new Set(process.rawListeners('SIGTERM'));
   try {
     const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
@@ -739,6 +748,7 @@ test('editor watch exits and reports failure when a timed-out worker cannot be k
   assert.ok(platform);
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
   syncBuiltinESMExports();
+  removeEditorSignalFolder(context, root);
   try {
     const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
     context.mock.timers.tick(10 * 60 * 1000);
@@ -829,15 +839,28 @@ test('process-group shutdown escalates while a descendant remains', { timeout: 1
   assert.equal(signals.at(-1), 0);
 });
 
+const descendantExitDeadlineMs = eventDeadlineMilliseconds();
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
 test(
   'Windows tree shutdown reaches a worker descendant with its own pipes',
   {
     skip: process.platform !== 'win32',
-    timeout: 30_000,
+    timeout: 3 * descendantExitDeadlineMs,
   },
   async (context) => {
-    // Keep both processes alive through taskkill and the descendant exit check.
-    const fixtureLifetimeMs = 20_000;
+    // Keep both processes alive through taskkill and the whole descendant exit wait, so only the tree shutdown can
+    // end the descendant before the deadline.
+    const fixtureLifetimeMs = 2 * descendantExitDeadlineMs;
     const script = [
       "const { spawn } = require('node:child_process');",
       `const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, ${fixtureLifetimeMs})"], { stdio: "pipe", windowsHide: true });`,
@@ -859,16 +882,11 @@ test(
     assert.equal(process.kill(descendant, 0), true);
     assert.equal(await stopWatchWorker(worker), true);
     await exited;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      try {
-        process.kill(descendant, 0);
-      } catch (error) {
-        assert.ok(error instanceof Error && 'code' in error && error.code === 'ESRCH');
-        return;
-      }
-      await delay(50);
-    }
-    assert.fail('The separately piped descendant survived Windows tree shutdown.');
+    await until(
+      () => !isRunning(descendant),
+      'the separately piped descendant to exit after Windows tree shutdown',
+      descendantExitDeadlineMs,
+    );
   },
 );
 

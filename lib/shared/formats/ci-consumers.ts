@@ -1,19 +1,68 @@
 import { createHash } from 'node:crypto';
 import { packageManifest } from '../package-root.js';
 import type { ReportEntry } from '../types/report-formats.js';
-import { positivePosition } from './finding-location.js';
+import { findingFileFor, positivePosition, repositoryPathFor } from './finding-location.js';
 import { coverageNotes, escapeMarkup, reportRows } from './report-rows.js';
 
 function attribute(text: string): string {
   return escapeMarkup(text).replaceAll('\n', '&#10;').replaceAll('\r', '&#13;').replaceAll('\t', '&#9;');
 }
 
+function entryFindingFile(entry: ReportEntry) {
+  return findingFileFor(
+    repositoryPathFor(entry.root, entry.repositoryDirectory),
+    entry.repositoryDirectory ?? entry.root,
+  );
+}
+
+// A finding with no file in the repository (a dependency or project-level finding) is attached to line 1 of
+// the project's fallback file, as SARIF and the GitHub annotations do, so these reports do not drop it.
+function locatedRows(entry: ReportEntry) {
+  const findingFile = entryFindingFile(entry);
+  return reportRows(entry).flatMap((row) => {
+    const located = findingFile(row.finding.file);
+    if (!located) return [];
+    return [
+      {
+        ...row,
+        file: located.path,
+        line: located.fallback ? 1 : positivePosition(row.finding.line),
+        column: located.fallback ? 1 : positivePosition(row.finding.column),
+      },
+    ];
+  });
+}
+
+const coverageSource = 'loadwise.coverage';
+
+// Missing coverage, such as an incomplete checker, would otherwise leave a problem list that reads as a
+// clean pass. A note without a file in the repository goes on the fallback file, like a file-less finding.
+// A pillar that does not apply to the project is no gap and is left out.
+function locatedCoverage(entry: ReportEntry) {
+  const findingFile = entryFindingFile(entry);
+  return coverageNotes(entry).flatMap((note) => {
+    if (note.notApplicable) return [];
+    const file = note.file ?? findingFile(undefined)?.path;
+    return file === undefined ? [] : [{ ...note, file }];
+  });
+}
+
+function gitlabCoverage(entry: ReportEntry) {
+  return locatedCoverage(entry).map(({ pillar, file, reason }) => ({
+    description: reason,
+    check_name: coverageSource,
+    fingerprint: createHash('sha256')
+      .update(JSON.stringify([pillar, file, coverageSource, reason]))
+      .digest('hex'),
+    severity: 'info',
+    location: { path: file, lines: { begin: 1 } },
+  }));
+}
+
 const gitlabSeverity = { low: 'minor', medium: 'major', high: 'critical', critical: 'blocker' };
 
 export function formatGitlab(entries: readonly ReportEntry[]): string {
-  const problems = entries.flatMap(reportRows).flatMap(({ finding, file, level, pillar }) => {
-    if (!file) return [];
-    const line = positivePosition(finding.line);
+  const problems = entries.flatMap(locatedRows).flatMap(({ finding, file, line, level, pillar }) => {
     const fingerprint =
       finding.id ??
       createHash('sha256')
@@ -37,7 +86,7 @@ export function formatGitlab(entries: readonly ReportEntry[]): string {
       },
     ];
   });
-  return JSON.stringify(problems, null, 2);
+  return JSON.stringify([...problems, ...entries.flatMap(gitlabCoverage)], null, 2);
 }
 
 const xml = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -76,23 +125,22 @@ export function formatJunit(entries: readonly ReportEntry[]): string {
 
 export function formatCheckstyle(entries: readonly ReportEntry[]): string {
   const files = new Map<string, string[]>();
-  function add(file: string | undefined, error: string): void {
-    if (!file) return;
+  function add(file: string, error: string): void {
     const errors = files.get(file) ?? [];
     errors.push(error);
     files.set(file, errors);
   }
   for (const entry of entries) {
-    for (const { finding, file, level } of reportRows(entry)) {
+    for (const { finding, file, line, column, level } of locatedRows(entry)) {
       add(
         file,
-        `<error line="${positivePosition(finding.line)}" column="${positivePosition(finding.column)}"` +
+        `<error line="${line}" column="${column}"` +
           ` severity="${level === 'note' ? 'info' : level}" message="${attribute(finding.message)}"` +
           ` source="loadwise.${entry.pillar}.${attribute(finding.ruleId)}"/>`,
       );
     }
-    for (const note of coverageNotes(entry)) {
-      add(note.file, `<error severity="warning" message="${attribute(note.reason)}" source="loadwise.coverage"/>`);
+    for (const note of locatedCoverage(entry)) {
+      add(note.file, `<error severity="warning" message="${attribute(note.reason)}" source="${coverageSource}"/>`);
     }
   }
   const blocks = [...files].map(([file, errors]) => `<file name="${attribute(file)}">\n${errors.join('\n')}\n</file>`);

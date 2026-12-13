@@ -19,7 +19,10 @@ export interface FormatReport {
   batchedConfigs?: readonly BatchedConfig[];
 }
 
-export type ReportCoverage = { status: 'not-applicable'; reason: string } | { status: 'incomplete'; exitCode: number };
+export type ReportCoverage =
+  | { status: 'not-applicable'; reason: string }
+  | { status: 'incomplete'; exitCode: number; reason?: undefined }
+  | { status: 'incomplete'; reason: string; exitCode?: undefined };
 
 /** One pillar's report; a null report stands for a checker that did not run. */
 export interface ReportEntry {

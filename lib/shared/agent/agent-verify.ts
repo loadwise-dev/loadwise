@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pillars } from '../reporting/pillars.js';
+import { noSourceConfigReason } from '../reporting/checker-names.js';
 import { isRecord } from '../system/is-record.js';
 import type { ReviewOutcome } from '../types/review-history.js';
 import { saveReviewOutcomes } from '../fix/fix-history.js';
@@ -198,6 +199,13 @@ function hasSkippedFiles(report: JsonRecord, source: string): boolean {
   throw new Error(source + '.skippedFiles must be a nonnegative count or an array.');
 }
 
+/** An incomplete checker carries its failing exit code, or the reason it never started (then it has no report). */
+function isValidIncompleteCoverage(detail: JsonRecord, result: unknown): boolean {
+  if (detail.status !== 'incomplete') return false;
+  if ('reason' in detail) return detail.reason === noSourceConfigReason && !('exitCode' in detail) && result === null;
+  return Number.isInteger(detail.exitCode) && Number(detail.exitCode) >= 2;
+}
+
 function recordCombinedScan(report: JsonRecord, source: string, state: VerifyState): void {
   const coverage = report._coverage === undefined ? {} : report._coverage;
   if (!isRecord(coverage) || Object.keys(coverage).some((name) => !checkerNamed(name) || !Object.hasOwn(report, name)))
@@ -219,8 +227,7 @@ function recordCombinedScan(report: JsonRecord, source: string, state: VerifySta
         state.notApplicable.push({ source, checker, reason: detail.reason });
         continue;
       }
-      if (detail.status !== 'incomplete' || !Number.isInteger(detail.exitCode) || Number(detail.exitCode) < 2)
-        throw new Error(source + ' has invalid coverage for ' + name);
+      if (!isValidIncompleteCoverage(detail, result)) throw new Error(source + ' has invalid coverage for ' + name);
     }
     if (result === null || detail !== undefined || (isRecord(result) && hasSkippedFiles(result, source + '.' + name)))
       state.unavailable.push({ source, checker });

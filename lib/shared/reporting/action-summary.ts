@@ -1,6 +1,46 @@
 import { printFindings } from '../../performance/cli/finding-text.js';
 import { terminalPrinter } from '../system/terminal-safe.js';
+import { impactRankOf } from '../formats/finding-impact.js';
+import { markdownCell } from '../formats/readable.js';
+import { reportRows } from '../formats/report-rows.js';
 import type { ReportEntry } from '../types/report-formats.js';
+
+// GitHub rejects a job summary over 1 MiB. Each cell is cut and each row escapes to at most six characters
+// per character, so this stays far below that limit.
+const maxFindingRows = 100;
+const maxCellCharacters = 200;
+const unknownImpact = '—';
+
+function truncated(text: string): string {
+  const characters = [...text];
+  return characters.length > maxCellCharacters ? `${characters.slice(0, maxCellCharacters - 1).join('')}…` : text;
+}
+
+function summaryCell(text: string): string {
+  return markdownCell(truncated(text));
+}
+
+function findingsTable(entries: readonly ReportEntry[]): string[] {
+  const findings = entries
+    .flatMap((entry) => reportRows(entry).map((row) => ({ ...row, rank: impactRankOf(row.finding) })))
+    .sort((left, right) => right.rank - left.rank);
+  if (findings.length === 0) return [];
+  const rows = findings.slice(0, maxFindingRows).map(({ finding, file }) => {
+    const location = file ? [file, finding.line].filter((part) => part !== undefined).join(':') : 'Project';
+    const impact = finding.impactLevel ?? unknownImpact;
+    return `| ${summaryCell(finding.ruleId)} | ${summaryCell(location)} | ${impact} |`;
+  });
+  const hidden = findings.length - rows.length;
+  return [
+    '### Findings',
+    '',
+    '| Rule | Location | Impact |',
+    '| --- | --- | --- |',
+    ...rows,
+    ...(hidden > 0 ? ['', `${hidden} more finding${hidden === 1 ? '' : 's'} not listed.`] : []),
+    '',
+  ];
+}
 
 function actionSummary(entries: readonly ReportEntry[]): string {
   const rows = entries.map(({ pillar, report, coverage }) => {
@@ -16,6 +56,7 @@ function actionSummary(entries: readonly ReportEntry[]): string {
     '| --- | ---: | ---: | --- |',
     ...rows,
     '',
+    ...findingsTable(entries),
   ].join('\n');
 }
 

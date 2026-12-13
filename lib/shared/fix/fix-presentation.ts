@@ -9,8 +9,16 @@ import { packagePath } from '../package-root.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { readFixText } from './read-fix-text.js';
 import { writeFileAtomic } from '../system/atomic-write.js';
+import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { createWhyCommentTools, formatComment, withoutComment } from './fix-presentation-comments.js';
-import { formatInChild, formatRanges, missingPrettierNote, scriptFile } from './fix-presentation-prettier.js';
+import {
+  formatInChild,
+  formatRanges,
+  missingPrettierNote,
+  projectBoundary,
+  scriptFile,
+  withinProject,
+} from './fix-presentation-prettier.js';
 import {
   followSteps,
   ownedHunks,
@@ -48,20 +56,26 @@ function loadTs(): TypeScript {
 
 const loadProjectModule = createRequire(import.meta.url);
 
-// The project's own Prettier: the nearest `node_modules/prettier` at or above `folder`. A global
-// install, such as one on NODE_PATH, is not the project's formatter.
-function projectPrettier(folder: string): PrettierApi | undefined {
+// The project's own Prettier: the nearest `node_modules/prettier` at or above `folder`, up to the project
+// boundary. A global install, such as one on NODE_PATH, or a copy in a parent of the project is not the
+// project's formatter, and loading it would run code from outside the project.
+function projectPrettier(folder: string, root: string): PrettierApi | undefined {
+  const boundary = projectBoundary(root);
+  if (!isPathInsideOrEqual(boundary, folder)) return undefined;
   for (let directory = folder; ; directory = path.dirname(directory)) {
     const candidate = path.join(directory, 'node_modules', 'prettier');
     if (existsSync(path.join(candidate, 'package.json'))) {
       try {
-        const prettier: PrettierApi = loadProjectModule(candidate);
+        if (!withinProject(boundary, path.join(candidate, 'package.json'))) return undefined;
+        const entry = loadProjectModule.resolve(candidate);
+        if (!withinProject(boundary, entry)) return undefined;
+        const prettier: PrettierApi = loadProjectModule(entry);
         return prettier;
       } catch {
         return undefined;
       }
     }
-    if (path.dirname(directory) === directory) return undefined;
+    if (!path.relative(boundary, directory) || path.dirname(directory) === directory) return undefined;
   }
 }
 
@@ -227,6 +241,7 @@ export {
   formatComment,
   formatUpdates,
   missingPrettierNote,
+  projectPrettier,
   rememberCommentRow,
   ruleWhy,
   whyComment,

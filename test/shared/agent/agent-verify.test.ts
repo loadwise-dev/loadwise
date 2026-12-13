@@ -124,6 +124,10 @@ test('a legacy null or a partially analyzed report remains incomplete even when 
   for (const [scan, checker] of [
     [{ performance, accessibility: null }, 'a11y'],
     [{ performance, _coverage: { performance: { status: 'incomplete', exitCode: 2 } } }, 'perf'],
+    [
+      { performance, security: null, _coverage: { security: { status: 'incomplete', reason: 'no-source-config' } } },
+      'sec',
+    ],
     [{ performance: { ...performance, skippedFiles: [{ file: 'routes.ts', reason: 'unreadable' }] } }, 'perf'],
   ] as const) {
     project.write('scan.json', scan);
@@ -205,6 +209,9 @@ test('unsupported skip reasons and coverage for missing or mismatched checkers f
     { accessibility: { findings: [] }, _coverage: { accessibility: backend } },
     { accessibility: null, _coverage: null },
     { accessibility: null, _coverage: { accessibility: { ...backend, exitCode: 2 } } },
+    { security: null, _coverage: { security: { status: 'incomplete', reason: 'failed' } } },
+    { security: { findings: [] }, _coverage: { security: { status: 'incomplete', reason: 'no-source-config' } } },
+    { security: null, _coverage: { security: { status: 'incomplete', reason: 'no-source-config', exitCode: 2 } } },
   ]) {
     project.write('scan.json', report);
     assert.equal(project.run('scan.json').status, 2);

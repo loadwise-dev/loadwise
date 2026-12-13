@@ -1,9 +1,28 @@
 import { isRecord } from '../system/is-record.js';
 import { pillarOrder, reportNames } from './checker-names.js';
+import type { PillarName } from '../types/pillar-name.js';
 import type { ScanChecker, ScanReport, ScanResult } from '../../../types/scan.js';
 
 export function hasRequiredFindingFields(value: unknown): boolean {
   return isRecord(value) && typeof value.ruleId === 'string' && typeof value.message === 'string';
+}
+
+const noReportReason = 'no-report';
+
+function coverageReason(coverage: unknown, fallback: string): string {
+  return isRecord(coverage) && typeof coverage.reason === 'string' ? coverage.reason : fallback;
+}
+
+/** The reason a checker did not complete, or undefined when its section is complete or legitimately empty. */
+function incompleteReason(report: ScanReport, key: PillarName, wasRequested: boolean): string | undefined {
+  const coverage = report._coverage?.[key];
+  if (coverage?.status === 'incomplete')
+    return 'exitCode' in coverage ? `exit-code-${String(coverage.exitCode)}` : coverage.reason;
+  if (report[key]) return undefined;
+  if (report[key] === undefined && !wasRequested) return undefined;
+  const exempt =
+    key === 'accessibility' && coverage?.status === 'not-applicable' && coverage.reason === 'no-frontend-sources';
+  return exempt ? undefined : coverageReason(coverage, noReportReason);
 }
 
 /** The CLI owns config-based selection. Explicit selections must also be present in the response. */
@@ -35,16 +54,12 @@ export function scanResponse(
   }
   const exitCode = code === 0 || code === 1 ? code : 2;
   const requested = new Set(checkers?.flatMap((checker) => checker.split(',').map((name) => name.trim())));
-  const missing = Object.entries(reportNames).some(([name, key]) => {
-    const coverage = report._coverage?.[key];
-    if (coverage?.status === 'incomplete') return true;
-    if (report[key]) return false;
-    if (report[key] === undefined && !requested.has(key) && !requested.has(name)) return false;
-    return (
-      key !== 'accessibility' || coverage?.status !== 'not-applicable' || coverage.reason !== 'no-frontend-sources'
-    );
+  const incompleteCheckers = Object.entries(reportNames).flatMap(([name, key]) => {
+    const reason = incompleteReason(report, key, requested.has(key) || requested.has(name));
+    return reason === undefined ? [] : [{ checker: key, reason }];
   });
+  const missing = incompleteCheckers.length > 0;
   return exitCode === 2 || missing
-    ? { status: 'incomplete', exitCode, report, notes }
-    : { status: 'complete', exitCode, report, notes };
+    ? { status: 'incomplete', exitCode, report, notes, incompleteCheckers }
+    : { status: 'complete', exitCode, report, notes, incompleteCheckers };
 }

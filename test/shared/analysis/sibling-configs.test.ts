@@ -4,7 +4,26 @@ import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import { siblingConfigs, withSiblingConfigInventory } from '../../../lib/shared/analysis/sibling-configs.js';
+import { callerNames } from '../../../lib/shared/analysis/caller-name-inventory.js';
 import { tempDirectory } from '../temp-project.js';
+
+test('a sibling file read as text yields the caller names of its parsed source', (context) => {
+  const repository = tempDirectory(context);
+  const siblingDirectory = path.join(repository, 'sibling');
+  const caller = path.join(siblingDirectory, 'caller.ts');
+  const text = '\uFEFFfirst();\r\nsecond?.(1);\nthird<string>("x");\n';
+  fs.mkdirSync(path.join(repository, '.git'));
+  fs.mkdirSync(siblingDirectory);
+  fs.writeFileSync(path.join(siblingDirectory, 'tsconfig.json'), '{"files":["caller.ts"]}');
+  fs.writeFileSync(caller, text);
+  const program = ts.createProgram([], { configFilePath: path.join(repository, 'tsconfig.json'), noLib: true });
+  const parsedNames = [...callerNames(ts.createSourceFile(caller, text, ts.ScriptTarget.Latest, false))];
+  assert.deepEqual(parsedNames, ['first', 'second', 'third']);
+  assert.deepEqual(
+    siblingConfigs(program).flatMap(({ files }) => files.map(({ names }) => [...names])),
+    [parsedNames],
+  );
+});
 
 test('one scan keeps the inventories of distinct repositories with case-folded paths separate', (context) => {
   const directory = tempDirectory(context);

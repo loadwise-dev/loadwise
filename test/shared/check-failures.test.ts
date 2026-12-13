@@ -34,6 +34,20 @@ function quietProject(context: TestContext) {
   return project(context, { 'a.ts': 'export const a = 1;\n', 'tsconfig.json': '{"include":["*.ts"]}' });
 }
 
+function git(root: string, ...args: string[]) {
+  const run = spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 0, run.stderr);
+}
+
+// --changed-since requires a Git repository before any checker starts.
+function committedQuietProject(context: TestContext) {
+  const root = quietProject(context);
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'initial');
+  return root;
+}
+
 function skippedFileProject(context: TestContext) {
   return project(context, {
     'flag.ts': findingSource,
@@ -93,6 +107,9 @@ function checkWithTinyHeap(root: string, args: readonly string[]) {
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
+const sourceFinding = { ruleId: 'source', message: 'Source finding' };
+const contractFinding = { ruleId: 'contract', message: 'Contract finding' };
+
 function runConcurrentCheck(context: TestContext, contractStdout: string, contractCode: number) {
   const mockLauncher = `
     import childProcess from 'node:child_process';
@@ -109,7 +126,7 @@ function runConcurrentCheck(context: TestContext, contractStdout: string, contra
       if (isContract) contractStarted = true;
       const complete = () => {
         const report = (findings) => ({ code: 0, stdout: JSON.stringify({ scannedFiles: 1, findings }) });
-        const source = { performance: report([]), reliability: report([{ id: 'source' }]) };
+        const source = { performance: report([]), reliability: report([${JSON.stringify(sourceFinding)}]) };
         child.stdout.end(isContract ? ${JSON.stringify(contractStdout)} : JSON.stringify(source));
         child.stderr.end(isContract ? 'contract finished\\n' : 'source observed contract start: ' + contractStarted + '\\n');
         child.emit('close', isContract ? ${contractCode} : 0, null);
@@ -126,7 +143,7 @@ function runConcurrentCheck(context: TestContext, contractStdout: string, contra
     process.execPath,
     ['--input-type=module', '-e', mockLauncher, 'check', '--only', 'perf,rel', '--changed-since', 'HEAD', '--json'],
     {
-      cwd: quietProject(context),
+      cwd: committedQuietProject(context),
       encoding: 'utf8',
       env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
     },
@@ -134,12 +151,12 @@ function runConcurrentCheck(context: TestContext, contractStdout: string, contra
 }
 
 test('changed-since starts the contract child before the shared source report finishes', (context) => {
-  const run = runConcurrentCheck(context, JSON.stringify({ findings: [{ id: 'contract' }] }), 1);
+  const run = runConcurrentCheck(context, JSON.stringify({ findings: [contractFinding] }), 1);
   assert.equal(run.status, 1, run.stderr);
   assert.equal(run.stderr, 'source observed contract start: true\ncontract finished\n');
   assert.deepEqual(JSON.parse(run.stdout).reliability, {
     scannedFiles: 1,
-    findings: [{ id: 'source' }, { id: 'contract' }],
+    findings: [sourceFinding, contractFinding],
   });
 });
 
@@ -149,7 +166,7 @@ test('invalid contract output preserves a completed source report', (context) =>
   assert.equal(run.stderr, 'source observed contract start: true\ncontract finished\n');
   assert.deepEqual(JSON.parse(run.stdout).reliability, {
     scannedFiles: 1,
-    findings: [{ id: 'source' }],
+    findings: [sourceFinding],
   });
 });
 
@@ -258,6 +275,25 @@ test('check treats a malformed shared response as incomplete even with exit 1', 
   });
 });
 
+test('an invalid checker report fails the scan and preserves the other reports', (context) => {
+  const clean = { findings: [] };
+  const run = runWithEnvelope(
+    context,
+    {
+      performance: { code: 0, stdout: JSON.stringify(clean) },
+      security: { code: 0, stdout: '{}' },
+    },
+    0,
+  );
+  assert.equal(run.status, 2, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), {
+    performance: clean,
+    security: null,
+    _coverage: { security: { status: 'incomplete', exitCode: 2 } },
+  });
+  assert.match(run.stderr, /Security checker produced unreadable output/);
+});
+
 test('a malformed shared response is retried before the complete response is cached', (context) => {
   const cache = { directory: quietProject(context), root: project(context, {}) };
   const init = spawnSync('git', ['init', '-q'], { cwd: cache.directory, encoding: 'utf8' });
@@ -279,14 +315,14 @@ test('check keeps the finished reports of a shared child whose other checker fai
   const run = runWithEnvelope(
     context,
     {
-      performance: { code: 1, stdout: JSON.stringify({ scannedFiles: 1, findings: [{ id: 'kept' }] }) },
+      performance: { code: 1, stdout: JSON.stringify({ scannedFiles: 1, findings: [sourceFinding] }) },
       security: { code: 2, stdout: '' },
     },
     2,
   );
   assert.equal(run.status, 2, run.stderr);
   const report = JSON.parse(run.stdout);
-  assert.deepEqual(report.performance, { scannedFiles: 1, findings: [{ id: 'kept' }] });
+  assert.deepEqual(report.performance, { scannedFiles: 1, findings: [sourceFinding] });
   assert.equal(report.security, null);
   assert.deepEqual(report._coverage, { security: { status: 'incomplete', exitCode: 2 } });
   assert.match(run.stderr, /The security checker failed: boom/);
@@ -414,7 +450,9 @@ test('sarif and github formats keep findings and list skipped files', (context) 
   const [performanceRun] = JSON.parse(sarifRun.stdout).runs;
   assert.ok(performanceRun.results.length >= 1);
   assert.equal(performanceRun.invocations[0].executionSuccessful, false);
-  assert.match(performanceRun.invocations[0].toolExecutionNotifications[0].message.text, /broken\.ts/);
+  const notifications = performanceRun.invocations[0].toolExecutionNotifications;
+  assert.match(notifications[0].message.text, /broken\.ts/);
+  assert.equal(notifications.at(-1).message.text, 'Incomplete checker run (exit 2).');
   const github = loadwise(root, ['check', '--only', 'perf', '--format', 'github']);
   assert.equal(github.code, 2);
   assert.match(github.stdout, /::(warning|error|notice) file=flag\.ts/);

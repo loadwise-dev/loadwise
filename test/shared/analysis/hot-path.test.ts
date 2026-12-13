@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import * as bundledTs from 'typescript';
+import type { Node, SourceFile } from 'typescript';
 import { lint, withProgram } from '../../performance/helpers.js';
+import { withSyntax } from '../../../lib/shared/analysis/compiler.js';
+import { hotPathOf } from '../../../lib/shared/analysis/hot-path-graph.js';
 import { assignFindingIds } from '../../../lib/performance/cli/finding-ids.js';
 import { sortByImpactWithinFiles } from '../../../lib/shared/reporting/impact-levels.js';
 import { hotPathLabel, hotPathOrder } from '../../../lib/shared/analysis/hot-path.js';
@@ -41,6 +45,58 @@ test('a project function called from a request handler ranks as request, and an 
   assert.equal(rankOf(lint(service, {}))[0]?.rank, 'unknown');
 });
 
+test('an unchanged file reused by the next build is reranked when another file starts calling it', () => {
+  const directory = packagePath('test/performance/virtual-project');
+  const helpersFile = path.join(directory, 'helpers.ts');
+  const routesFile = path.join(directory, 'routes.ts');
+  const helpers = `export function load(rows: {id: string}[], items: {id: string}[]) {\n  return ${findLoop};\n}\n`;
+  const options: bundledTs.CompilerOptions = {
+    module: bundledTs.ModuleKind.ESNext,
+    moduleResolution: bundledTs.ModuleResolutionKind.Bundler,
+    noLib: true,
+    types: [],
+  };
+  const host = bundledTs.createCompilerHost(options);
+  // A watch build hands the next program the same SourceFile for a file whose text did not change.
+  const parsed = new Map<string, SourceFile>();
+  const build = (routes: string, oldProgram?: bundledTs.Program) => {
+    const texts = new Map([
+      [helpersFile, helpers],
+      [routesFile, routes],
+    ]);
+    host.fileExists = (fileName) => texts.has(path.normalize(fileName));
+    host.readFile = (fileName) => texts.get(path.normalize(fileName));
+    host.getSourceFile = (fileName, languageVersion) => {
+      const text = texts.get(path.normalize(fileName));
+      if (text === undefined) return undefined;
+      const key = `${path.normalize(fileName)}\0${text}`;
+      const sourceFile = parsed.get(key) ?? bundledTs.createSourceFile(fileName, text, languageVersion, true);
+      parsed.set(key, sourceFile);
+      return sourceFile;
+    };
+    return bundledTs.createProgram([helpersFile, routesFile], options, host, oldProgram);
+  };
+  const uncalled = build('export {};\n');
+  const shared = uncalled.getSourceFile(helpersFile);
+  assert.ok(shared);
+  const findLookup = (node: Node): Node | undefined =>
+    bundledTs.isCallExpression(node) && node.getText(shared).startsWith('items.find')
+      ? node
+      : node.forEachChild(findLookup);
+  const lookup = findLookup(shared);
+  assert.ok(lookup);
+  withSyntax(bundledTs, () => assert.equal(hotPathOf(lookup, uncalled).rank, 'unknown'));
+
+  const called = build(
+    "import { load } from './helpers.js';\nexport function list(req, res) {\n  res.json(load([], []));\n}\n",
+    uncalled,
+  );
+  assert.equal(called.getSourceFile(helpersFile), shared);
+  withSyntax(bundledTs, () =>
+    assert.deepEqual(hotPathOf(lookup, called), { rank: 'request', reason: 'called from a request handler' }),
+  );
+});
+
 test('overlapping projects match caller names once per scan and rerank edited callers', async (context) => {
   const service = `export function link(rows: {id: string}[], items: {id: string}[]) { return ${findLoop}; }`;
   const caller = 'export function list(req, res) { res.json(link([], [])); }';
@@ -54,7 +110,13 @@ test('overlapping projects match caller names once per scan and rerank edited ca
     ? (await import('../../../lib/performance/engine/native.js')).analyzeNative
     : (await import('../../../lib/performance/projects.js')).analyzeSources;
   const project = ['first.json', 'second.json'].map((file) => path.join(root, file));
+  // Node's mock restore leaves a symbol-keyed method undefined, which would break `matchAll` for
+  // every later test in this file, so the original is put back by hand.
+  const matchAllDescriptor = Object.getOwnPropertyDescriptor(RegExp.prototype, Symbol.matchAll);
   const matches = context.mock.method(RegExp.prototype, Symbol.matchAll);
+  context.after(() => {
+    if (matchAllDescriptor) Object.defineProperty(RegExp.prototype, Symbol.matchAll, matchAllDescriptor);
+  });
   const scanFindings = () => {
     const result = scan({ project, files: [] });
     assert.ok('findings' in result);
