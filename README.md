@@ -211,7 +211,7 @@ The [fixes guide](https://loadwise.mintlify.app/commands#fixes) covers recipes, 
 npx loadwise@latest editor setup
 ```
 
-Setup installs the extension or prepares a language client for VS Code, VSCodium, Grok Build (formerly Cursor), Devin (formerly Windsurf), Antigravity IDE, Zed, Sublime Text, Neovim, Helix, Emacs, Vim and JetBrains IDEs. Choose one with `--editor <name>`, or use `--editor stdio` for any other LSP client. A client can also launch `loadwise lsp --stdio` directly. Zed installs from the npm package (`loadwise editor setup --editor zed`). Diagnostics carry the rule as their code, with hovers, quick fixes, **Apply all** and dismissals. Requirements per editor are in the [editor guide](https://loadwise.mintlify.app/editor).
+Setup installs the extension or prepares a language client for VS Code, VS Code Insiders, VSCodium, Grok Build (formerly Cursor), Devin (formerly Windsurf), Antigravity IDE, Trae, Qoder, Kiro, Positron, Zed, Sublime Text, Neovim, Helix, Emacs, Vim and JetBrains IDEs. Choose one with `--editor <name>`, or use `--editor stdio` for any other LSP client. A client can also launch `loadwise lsp --stdio` directly. Zed installs from the npm package (`loadwise editor setup --editor zed`). Diagnostics carry the rule as their code, with hovers, quick fixes, **Apply all** and dismissals. Requirements per editor are in the [editor guide](https://loadwise.mintlify.app/editor).
 
 ## AI coding agents
 

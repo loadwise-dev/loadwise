@@ -2,30 +2,88 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { childEnvironment } from '../shared/system/child-environment.js';
 import { CliUsageError } from '../shared/system/sentry.js';
+import { childEnvironment } from '../shared/system/child-environment.js';
 import { absoluteSetting } from './setup-server.js';
 
 // Devin (formerly Windsurf) and Grok Build (formerly Cursor) keep their old product ids; windsurf also accepts the new
-// Devin launcher, executable and folder.
+// Devin launcher, executable and folder, and cursor the grok-build launcher. `terminal` matches the environment
+// evidence of an integrated terminal. Products are tested in table order, so a product whose evidence also matches
+// another (Insiders and stable VS Code) comes first.
 const products = {
   'antigravity-ide': {
     folders: ['Antigravity IDE'],
     apps: ['Antigravity IDE.app'],
     exes: ['Antigravity IDE.exe'],
     commands: ['antigravity-ide'],
+    terminal: /antigravity[ -]ide/i,
   },
-  cursor: { folders: ['cursor'], apps: ['Cursor.app'], exes: ['Cursor.exe'], commands: ['cursor'] },
+  cursor: {
+    folders: ['cursor'],
+    apps: ['Cursor.app'],
+    exes: ['Cursor.exe'],
+    commands: ['cursor', 'grok-build'],
+    terminal: /cursor|grok-build/i,
+  },
   windsurf: {
     folders: ['Devin', 'Windsurf'],
     apps: ['Devin.app', 'Windsurf.app'],
     exes: ['Devin.exe', 'Windsurf.exe'],
     commands: ['devin-desktop', 'windsurf'],
+    // Match Devin's product files, not a bare "devin" that could be a user name.
+    terminal: /windsurf|devin-desktop|devin\.(?:exe|app)|programs[/\\]devin[/\\]|^devin$/im,
   },
-  code: { folders: ['Microsoft VS Code'], apps: ['Visual Studio Code.app'], exes: ['Code.exe'], commands: ['code'] },
-  codium: { folders: ['VSCodium'], apps: ['VSCodium.app'], exes: ['VSCodium.exe'], commands: ['codium'] },
+  trae: {
+    folders: ['Trae'],
+    apps: ['Trae.app'],
+    exes: ['Trae.exe'],
+    commands: ['trae'],
+    terminal: /trae\.(?:exe|app)|[/\\]trae[/\\]resources[/\\]|com\.trae\./i,
+  },
+  qoder: {
+    folders: ['Qoder'],
+    apps: ['Qoder.app'],
+    exes: ['Qoder.exe'],
+    commands: ['qoder'],
+    terminal: /qoder\.(?:exe|app)|[/\\]qoder[/\\]resources[/\\]|com\.qoder\./i,
+  },
+  kiro: {
+    folders: ['Kiro'],
+    apps: ['Kiro.app'],
+    exes: ['Kiro.exe'],
+    commands: ['kiro'],
+    terminal: /kiro\.(?:exe|app)|[/\\]kiro[/\\]resources[/\\]/i,
+  },
+  positron: {
+    folders: ['Positron'],
+    apps: ['Positron.app'],
+    exes: ['Positron.exe'],
+    commands: ['positron'],
+    terminal: /positron\.(?:exe|app)|[/\\]positron[/\\]resources[/\\]/i,
+  },
+  'code-insiders': {
+    folders: ['Microsoft VS Code Insiders'],
+    apps: ['Visual Studio Code - Insiders.app'],
+    exes: ['Code - Insiders.exe'],
+    commands: ['code-insiders'],
+    terminal: /code[ -]+insiders|vscodeinsiders/i,
+  },
+  codium: {
+    folders: ['VSCodium'],
+    apps: ['VSCodium.app'],
+    exes: ['VSCodium.exe'],
+    commands: ['codium'],
+    terminal: /vscodium|com\.vscodium\.codium|[/\\]codium[/\\]/i,
+  },
+  code: {
+    folders: ['Microsoft VS Code'],
+    apps: ['Visual Studio Code.app'],
+    exes: ['Code.exe'],
+    commands: ['code'],
+    terminal: /visual studio code|microsoft vs code|com\.microsoft\.vscode|[/\\]code(?:\.exe|[/\\]resources)/i,
+  },
 };
-const productAliases: Record<string, string> = { devin: 'windsurf' };
+const productAliases: Record<string, string> = { devin: 'windsurf', 'grok-build': 'cursor' };
 type Product = keyof typeof products;
 
 export const extensionId = 'loadwise.loadwise';
@@ -38,32 +96,50 @@ export interface EditorLauncher {
   args: string[];
 }
 
+// The macOS Insiders bundle ships `bin/code`; the `code-insiders` name exists only as the shim on PATH. Only that
+// product's own bundle may use the stable name, because on PATH `code` would be stable VS Code.
+const macBundleCommands: Partial<Record<string, string[]>> = { 'code-insiders': ['code'] };
+
+interface BinDirectory {
+  directory: string;
+  commands: string[];
+}
+
 function pathDirectories(): string[] {
   return (process.env.PATH ?? '').split(path.delimiter).filter((dir) => path.isAbsolute(dir));
 }
 
-function binDirectories(product: Product): string[] {
-  const directories = pathDirectories();
-  if (process.platform === 'win32') {
-    const local = absoluteSetting(process.env.LOCALAPPDATA);
-    const bases = [
-      local && path.join(local, 'Programs'),
-      absoluteSetting(process.env.ProgramFiles),
-      absoluteSetting(process.env['ProgramFiles(x86)']),
-    ];
-    for (const base of bases) {
-      if (!base) continue;
-      for (const folder of products[product].folders) {
-        const root = path.join(base, folder);
-        directories.push(path.join(root, 'bin'), path.join(root, 'resources', 'app', 'bin'));
-      }
-    }
-  }
-  if (process.platform === 'darwin') {
-    for (const base of ['/Applications', path.join(os.homedir(), 'Applications')])
-      for (const app of products[product].apps)
-        directories.push(path.join(base, app, 'Contents', 'Resources', 'app', 'bin'));
-  }
+function windowsInstallBinDirectories(product: Product): BinDirectory[] {
+  const { commands, folders } = products[product];
+  const local = absoluteSetting(process.env.LOCALAPPDATA);
+  const bases = [
+    local === undefined ? undefined : path.join(local, 'Programs'),
+    absoluteSetting(process.env.ProgramFiles),
+    absoluteSetting(process.env['ProgramFiles(x86)']),
+  ].filter((base): base is string => base !== undefined);
+  return bases.flatMap((base) =>
+    folders.flatMap((folder) => [
+      { directory: path.join(base, folder, 'bin'), commands },
+      { directory: path.join(base, folder, 'resources', 'app', 'bin'), commands },
+    ]),
+  );
+}
+
+function macBundleBinDirectories(product: Product): BinDirectory[] {
+  const { commands, apps } = products[product];
+  return ['/Applications', path.join(os.homedir(), 'Applications')].flatMap((base) =>
+    apps.map((app) => ({
+      directory: path.join(base, app, 'Contents', 'Resources', 'app', 'bin'),
+      commands: macBundleCommands[product] ?? commands,
+    })),
+  );
+}
+
+function binDirectories(product: Product): BinDirectory[] {
+  const { commands } = products[product];
+  const directories = pathDirectories().map((directory) => ({ directory, commands }));
+  if (process.platform === 'win32') directories.push(...windowsInstallBinDirectories(product));
+  if (process.platform === 'darwin') directories.push(...macBundleBinDirectories(product));
   return directories;
 }
 
@@ -85,8 +161,8 @@ function launcherFromFile(product: Product, directory: string, file: string): Ed
 }
 
 function locate(product: Product): EditorLauncher | undefined {
-  for (const directory of binDirectories(product)) {
-    for (const command of products[product].commands) {
+  for (const { directory, commands } of binDirectories(product)) {
+    for (const command of commands) {
       const file = path.join(directory, process.platform === 'win32' ? command + '.cmd' : command);
       const launcher = launcherFromFile(product, directory, file);
       if (launcher) return launcher;
@@ -95,6 +171,10 @@ function locate(product: Product): EditorLauncher | undefined {
 }
 
 function terminalProduct(env: NodeJS.ProcessEnv = process.env): Product | undefined {
+  // A known executable is stronger evidence than a product name in a parent directory.
+  const executable = path.win32.basename(env.VSCODE_GIT_ASKPASS_NODE ?? '').toLowerCase();
+  const host = productNames().find((product) => products[product].exes.some((exe) => exe.toLowerCase() === executable));
+  if (host) return host;
   const evidence = [
     env.VSCODE_GIT_ASKPASS_NODE,
     env.VSCODE_GIT_ASKPASS_MAIN,
@@ -103,18 +183,22 @@ function terminalProduct(env: NodeJS.ProcessEnv = process.env): Product | undefi
   ]
     .filter(Boolean)
     .join('\n');
-  if (/antigravity[ -]ide/i.test(evidence)) return 'antigravity-ide';
-  // Devin is the renamed Windsurf. Match its product files, not a bare "devin" that could be a user name.
-  if (/windsurf|devin-desktop|devin\.(?:exe|app)|programs[/\\]devin[/\\]|^devin$/im.test(evidence)) return 'windsurf';
-  if (/cursor/i.test(evidence)) return 'cursor';
-  if (/vscodium|com\.vscodium\.codium|[/\\]codium[/\\]/i.test(evidence)) return 'codium';
-  if (/visual studio code|microsoft vs code|com\.microsoft\.vscode|[/\\]code(?:\.exe|[/\\]resources)/i.test(evidence))
-    return 'code';
-  // Both products set TERM_PROGRAM=vscode in integrated terminals.
+  // Every VS Code host sets TERM_PROGRAM=vscode, so that value alone names no product.
+  return productNames().find((product) => products[product].terminal.test(evidence));
 }
 
 export function isProduct(value: string): value is Product {
   return Object.hasOwn(products, value);
+}
+
+function productNames(): Product[] {
+  return Object.keys(products).filter(isProduct);
+}
+
+/** The product names that install the VSIX, in table order, for usage and error messages. */
+export function vsixEditorList(): string {
+  const names = productNames();
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
 /** Maps editor names that alias a product, such as `devin` for the renamed Windsurf. */
@@ -144,6 +228,8 @@ async function chooseEditor(available: string[]): Promise<string> {
   }
 }
 
+// Only editor CLI commands run with this (version, extension listing, install and uninstall); none
+// opens a window the user then works in, so none needs a connection string.
 export function editorEnvironment(): NodeJS.ProcessEnv {
   const env = childEnvironment();
   if (process.platform === 'win32') {
@@ -172,13 +258,23 @@ const nativeCommands = {
     'pycharm',
     'pycharm64',
     'webstorm',
+    'webstorm64',
     'goland',
+    'goland64',
     'clion',
+    'clion64',
     'rider',
+    'rider64',
     'rustrover',
+    'rustrover64',
     'rubymine',
+    'rubymine64',
     'phpstorm',
+    'phpstorm64',
     'datagrip',
+    'datagrip64',
+    'studio',
+    'studio64',
   ],
   zed: ['zed'],
   sublime: ['subl', 'sublime_text'],
@@ -197,9 +293,7 @@ function hasNativeExecutable(command: string, directories: readonly string[]): b
 export async function detectEditor(vsixOnly: boolean): Promise<string> {
   const preferred = (!vsixOnly && nativeTerminal()) || terminalProduct();
   if (preferred) return preferred;
-  const available: string[] = Object.keys(products)
-    .filter(isProduct)
-    .filter((product) => locate(product));
+  const available: string[] = productNames().filter((product) => locate(product));
   if (!vsixOnly) {
     const directories = pathDirectories();
     for (const [editor, commands] of Object.entries(nativeCommands)) {

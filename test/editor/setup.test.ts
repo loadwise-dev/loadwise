@@ -5,7 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { editorReleaseTarget } from '../../lib/editor/setup.js';
-import { detectEditor } from '../../lib/editor/editor-launcher.js';
+import {
+  canonicalEditor,
+  detectEditor,
+  editorFromTerminal,
+  editorLauncher,
+  isProduct,
+} from '../../lib/editor/editor-launcher.js';
 import { downloadVsix, vsixFilename } from '../../lib/editor/release-vsix.js';
 import { tempDirectory } from '../shared/temp-project.js';
 
@@ -234,6 +240,188 @@ test('windsurf setup finds the renamed Devin launcher, accepts devin as an alias
   assert.match(missing.stderr, /add its bin directory to PATH/);
   assert.doesNotMatch(missing.stderr, /Unexpected Loadwise error|Install from VSIX/);
 });
+
+const vsCodeHosts = [
+  { editor: 'trae', command: 'trae', executable: 'Trae.exe' },
+  { editor: 'qoder', command: 'qoder', executable: 'Qoder.exe' },
+  { editor: 'kiro', command: 'kiro', executable: 'Kiro.exe' },
+  { editor: 'positron', command: 'positron', executable: 'Positron.exe' },
+  { editor: 'code-insiders', command: 'code-insiders', executable: 'Code - Insiders.exe' },
+  { editor: 'cursor', command: 'grok-build', executable: 'Cursor.exe' },
+  { editor: 'grok-build', command: 'grok-build', executable: 'Cursor.exe' },
+];
+
+function fakeLauncher(root: string, command: string, executable: string, runnable = false): string {
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  if (process.platform === 'win32') {
+    // Discovery only checks that the executable exists, so only the end-to-end run needs a real one.
+    if (runnable) fs.copyFileSync(process.execPath, path.join(root, executable), fs.constants.COPYFILE_FICLONE);
+    else fs.writeFileSync(path.join(root, executable), '');
+    const script = path.join(root, 'resources/app/out/cli.js');
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(
+      script,
+      "require('node:fs').appendFileSync(process.env.EDITOR_TEST_LOG,[...process.argv.slice(2), ''].join('\\n'))",
+    );
+    fs.writeFileSync(
+      path.join(bin, command + '.cmd'),
+      `"%~dp0..\\${executable}" "%~dp0..\\resources\\app\\out\\cli.js" %*`,
+    );
+  } else {
+    fs.writeFileSync(path.join(bin, command), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$EDITOR_TEST_LOG"\n', {
+      mode: 0o755,
+    });
+  }
+  return bin;
+}
+
+for (const { editor, command, executable } of vsCodeHosts) {
+  test(`${editor} launcher discovery finds the ${command} launcher in a fake install`, (context) => {
+    const root = tempDirectory(context, 'loadwise-editor-discovery-');
+    const bin = fakeLauncher(root, command, executable);
+    const product = canonicalEditor(editor);
+    assert.ok(isProduct(product));
+    const originalPath = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      assert.deepEqual(editorLauncher(product), {
+        product,
+        executable: process.platform === 'win32' ? path.resolve(root, executable) : path.join(bin, command),
+        args: process.platform === 'win32' ? [path.resolve(root, 'resources/app/out/cli.js')] : [],
+      });
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+}
+
+// The executable-bit check cannot be satisfied on Windows file systems, so this runs on POSIX hosts only.
+test(
+  'on macOS the Insiders bundle launcher is `code`, which stable VS Code on PATH does not satisfy',
+  {
+    skip: process.platform === 'win32',
+  },
+  (context) => {
+    const root = tempDirectory(context, 'loadwise-editor-insiders-bundle-');
+    const writeExecutable = (directory: string, name: string) => {
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(path.join(directory, name), '#!/bin/sh\n', { mode: 0o755 });
+      return path.join(directory, name);
+    };
+    const stableBin = path.join(root, 'stable-bin');
+    writeExecutable(stableBin, 'code');
+    const bundleBin = path.join(root, 'Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin');
+    writeExecutable(bundleBin, 'code');
+    const originals = { platform: process.platform, path: process.env.PATH, home: process.env.HOME };
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    process.env.PATH = stableBin;
+    process.env.HOME = root;
+    try {
+      // A machine with Insiders in /Applications finds that bundle first, so only the bundle path shape is asserted.
+      assert.match(
+        editorLauncher('code-insiders').executable,
+        /Visual Studio Code - Insiders\.app\/Contents\/Resources\/app\/bin\/code$/,
+      );
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originals.platform });
+      process.env.PATH = originals.path;
+      process.env.HOME = originals.home;
+    }
+  },
+);
+
+{
+  const { editor, command, executable } = vsCodeHosts[0];
+  test(`${editor} setup finds the ${command} launcher from a fake install and installs a local VSIX`, (context) => {
+    const root = tempDirectory(context, 'loadwise-editor-host-');
+    const log = path.join(root, 'arguments.txt');
+    const env = editorTestEnv([fakeLauncher(root, command, executable, true)], log);
+    const file = path.join(root, 'loadwise.vsix');
+    fs.writeFileSync(file, '');
+    const result = spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', editor, '--vsix', file], {
+      env,
+      encoding: 'utf8',
+      cwd: root,
+      windowsHide: true,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trimEnd().split('\n'), [
+      '--install-extension',
+      file,
+      '--list-extensions',
+    ]);
+  });
+}
+
+test('the usage text and the --vsix error name every VS Code host', (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-names-');
+  const env = editorTestEnv([], path.join(root, 'arguments.txt'));
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, 'editor', ...args], { env, encoding: 'utf8', cwd: root, windowsHide: true });
+  const names = ['code-insiders', 'trae', 'qoder', 'kiro', 'positron', 'grok-build'];
+  const usage = run('--help').stdout;
+  const rejected = run('setup', '--editor', 'nvim', '--vsix', path.join(root, 'x.vsix')).stderr;
+  for (const name of names) assert.match(usage, new RegExp(`\\b${name}\\b`));
+  for (const name of names.filter((product) => product !== 'grok-build'))
+    assert.match(rejected, new RegExp(`\\b${name}\\b`));
+});
+
+test('terminal detection recognizes the new hosts and tests Insiders before stable VS Code', () => {
+  const detect = (evidence: string) =>
+    editorFromTerminal({ VSCODE_GIT_ASKPASS_NODE: evidence, TERM_PROGRAM: 'vscode' });
+  assert.equal(
+    detect('C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code Insiders\\Code - Insiders.exe'),
+    'code-insiders',
+  );
+  assert.equal(detect('/Applications/Visual Studio Code - Insiders.app/Contents/MacOS/Electron'), 'code-insiders');
+  assert.equal(detect('C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe'), 'code');
+  assert.equal(detect('C:\\Users\\me\\AppData\\Local\\Programs\\Trae\\Trae.exe'), 'trae');
+  assert.equal(detect('/Applications/Qoder.app/Contents/MacOS/Electron'), 'qoder');
+  assert.equal(detect('C:\\Users\\me\\AppData\\Local\\Programs\\Kiro\\Kiro.exe'), 'kiro');
+  assert.equal(detect('C:\\Program Files\\Positron\\Positron.exe'), 'positron');
+  assert.equal(detect('/Applications/Cursor.app/Contents/MacOS/Cursor'), 'cursor');
+  assert.equal(detect('/Applications/Trae.app/Contents/MacOS/Electron'), 'trae');
+  assert.equal(detect('com.trae.app'), 'trae');
+  assert.equal(detect('com.qoder.ide'), 'qoder');
+  assert.equal(detect('C:\\Users\\me\\AppData\\Local\\Programs\\Qoder\\Qoder.exe'), 'qoder');
+});
+
+test('a home folder named after a product does not hide stable VS Code', () => {
+  const stableCode = 'AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe';
+  for (const user of [
+    'Trae',
+    'Qoder',
+    'Kiro',
+    'Positron',
+    'Cursor',
+    'grok-build',
+    'code-insiders',
+    'Windsurf',
+    'VSCodium',
+  ])
+    assert.equal(
+      editorFromTerminal({ VSCODE_GIT_ASKPASS_NODE: `C:\\Users\\${user}\\${stableCode}`, TERM_PROGRAM: 'vscode' }),
+      'code',
+      user,
+    );
+});
+
+for (const command of ['studio64', 'webstorm64', 'rustrover64', 'studio']) {
+  test(`a lone ${command} launcher selects the JetBrains integration`, async (context) => {
+    const root = tempDirectory(context, 'loadwise-jetbrains-discovery-');
+    const program = path.join(root, command + (process.platform === 'win32' ? '.exe' : ''));
+    fs.writeFileSync(program, '', { mode: 0o755 });
+    const environment = process.env;
+    process.env = { PATH: root };
+    context.after(() => {
+      process.env = environment;
+    });
+    const stat = fs.statSync;
+    context.mock.method(fs, 'statSync', (file: string) => (file === program ? stat(file) : undefined));
+    assert.equal(await detectEditor(false), 'jetbrains');
+  });
+}
 
 test('a single native executable in a plain terminal selects that integration', async (context) => {
   const root = tempDirectory(context, 'loadwise-native-discovery-');

@@ -89,6 +89,22 @@ test('editor doctor resolves inherited checkers within the enclosing Git reposit
   assert.match(configuration().reason, /configuration could not be read/i);
 });
 
+test('editor doctor reports loadwise.config.jsonc unless a loadwise.config.json takes precedence', async (context) => {
+  const { runDoctor } = await import('../../lib/editor/doctor.js');
+  const directory = tempDirectory(context, 'loadwise-doctor-jsonc-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.jsonc'), '{ "checkers": ["sec"] } // security only');
+  const log = context.mock.method(console, 'log', () => {});
+  function configuration() {
+    assert.equal(runDoctor([directory, '--json']), 0);
+    const call = log.mock.calls.at(-1);
+    assert.ok(call);
+    return JSON.parse(call.arguments[0]).config;
+  }
+  assert.deepEqual(configuration(), { file: 'loadwise.config.jsonc', checkers: ['sec'] });
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"checkers":["perf"]}');
+  assert.deepEqual(configuration(), { file: 'loadwise.config.json', checkers: ['perf'] });
+});
+
 test('editor doctor reports missing native binaries and stale extension versions without exposing paths', async () => {
   const { extensionStatus, nativeStatus } = await import('../../lib/editor/doctor.js');
   const missing = nativeStatus(() => {

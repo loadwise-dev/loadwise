@@ -58,13 +58,28 @@ export interface EditorServerCommand {
   args: [string, 'lsp', '--stdio'];
 }
 
+const serverCli = path.join('node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
+
+function editorServerDestination(): string {
+  return path.join(
+    editorDataDirectory(),
+    'servers',
+    [packageManifest.version, process.platform, process.arch].join('-'),
+  );
+}
+
+/** The CLI of this version's per-user install, which `ensureEditorServer` prepares. */
+export function editorServerCli(): string {
+  return path.join(editorServerDestination(), serverCli);
+}
+
 export async function ensureEditorServer(): Promise<EditorServerCommand> {
-  const versions = path.join(editorDataDirectory(), 'servers');
-  const destination = path.join(versions, [packageManifest.version, process.platform, process.arch].join('-'));
-  const cli = path.join('node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
+  const destination = editorServerDestination();
+  const versions = path.dirname(destination);
+  const cli = serverCli;
   const command: EditorServerCommand = {
     command: process.execPath,
-    args: [path.join(destination, cli), 'lsp', '--stdio'],
+    args: [editorServerCli(), 'lsp', '--stdio'],
   };
   if (await isFile(command.args[0])) return command;
   await mkdir(versions, { recursive: true });
