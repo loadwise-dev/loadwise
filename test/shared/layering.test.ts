@@ -46,6 +46,16 @@ function nodeLoader(source: ts.SourceFile) {
   function binding(expression: ts.Expression): Binding | undefined {
     if (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isNonNullExpression(expression))
       return binding(expression.expression);
+    if (ts.isAwaitExpression(expression)) {
+      const awaited = ts.skipOuterExpressions(expression.expression);
+      if (
+        ts.isCallExpression(awaited) &&
+        awaited.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        isModuleName(awaited.arguments[0])
+      )
+        return 'module';
+      return binding(awaited);
+    }
     if (ts.isCallExpression(expression)) {
       const callee = binding(expression.expression);
       if (callee === 'factory') return 'loader';
@@ -179,6 +189,19 @@ test('layer checks include deferred CommonJS aliases and resolved dynamic import
     ts.ScriptTarget.Latest,
   );
   assert.deepEqual(moduleNames(source), ['./deferred', 'node:module', './alias', './dynamic']);
+});
+
+test('layer checks recognize loaders from an awaited Node module import', () => {
+  const source = ts.createSourceFile(
+    'example.ts',
+    [
+      "const { createRequire } = await import('node:module');",
+      'const load = createRequire(import.meta.url);',
+      "load('./deferred');",
+    ].join('\n'),
+    ts.ScriptTarget.Latest,
+  );
+  assert.deepEqual(moduleNames(source), ['node:module', './deferred']);
 });
 
 test('layer checks distinguish Node loaders from shadowed functions and unrelated factories', () => {
