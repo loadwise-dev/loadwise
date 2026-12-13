@@ -162,6 +162,20 @@ test('a validated receiver must survive until the read and a local parser cannot
   assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11, 12, 13]);
 });
 
+test('local validate methods and computed replacements cannot vouch for a boundary read', (context) => {
+  const body = [
+    'declare const schema: {parse(value: unknown): unknown};',
+    'function fake(req: Req) { const schema = {validate(input: unknown) { return {error: null}; }}; const {error} = schema.validate(req.body); if (error) return; return req.body.user.email; }',
+    'function dynamic(req: Req, key: string) { schema.parse(req.body); req[key] = req.query; return req.body.user.email; }',
+    'function known(req: Req) { schema.parse(req.body); const key = "body"; req[key] = req.query; return req.body.user.email; }',
+    'function nested(req: Req, key: string) { schema.parse(req.body); delete req.body[key]; return req.body.user.email; }',
+    'function sibling(req: Req) { schema.parse(req.body); const key = "query"; req[key] = {}; return req.body.user.email; }',
+    'function later(req: Req, key: string) { schema.parse(req.body); const email = req.body.user.email; req[key] = {}; return email; }',
+    'function other(req: Req, second: Req, key: string) { schema.parse(req.body); second[key] = {}; return req.body.user.email; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11]);
+});
+
 test('indexing repeated schema checks does not rescan the whole scope per call', (context) => {
   const scans = new Map(
     [1, 1 / 4].map((scale) => {
