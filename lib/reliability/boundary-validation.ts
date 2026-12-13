@@ -1,7 +1,9 @@
 import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import { ts } from '../shared/analysis/compiler.js';
 import { assignmentTargetNames, memberPath } from '../shared/analysis/binding-names.js';
+import { isProjectFunction } from '../shared/analysis/function-syntax.js';
 import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
+import type { AccessExpression } from './source-helpers.js';
 import { isAccess, isAssignmentOperator } from './source-helpers.js';
 import { isValidatingCall } from './json-cast.js';
 import type { Block, Expression, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
@@ -17,7 +19,11 @@ function throwingInput(value: Expression, checker: CheckerAdapter): Expression |
   if (!ts.isCallExpression(call) || call.questionDotToken) return;
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken) return;
-  if (throwingMethods.has(callee.name.text) && isValidatingCall(call, checker)) return call.arguments[0];
+  if (!throwingMethods.has(callee.name.text) || !isValidatingCall(call, checker)) return;
+  // A locally implemented parse method can simply return its input. Its name supplies no validation contract.
+  const declaration = checker.getResolvedSignature(call)?.declaration;
+  if (!declaration || isProjectFunction(declaration)) return;
+  return call.arguments[0];
 }
 
 // An error-returning validator succeeds only after the caller rejects its error.
@@ -133,7 +139,7 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
     return false;
   }
 
-  function isValidatedInScope(root: Expression, read: Node, scope: Node): boolean {
+  function isValidatedInScope(root: Expression, read: AccessExpression, scope: Node): boolean {
     const key = memberPath(root);
     if (!key) return false;
     for (let parent = read.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
@@ -142,7 +148,9 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
       if (!input) continue;
       const binding = ownerBinding(root);
       if (!binding || binding !== ownerBinding(input)) return false;
-      return !replacedSince(scope, key, binding, input.pos);
+      // Reading req.body.user.email also requires req.body.user itself to have survived validation.
+      const receiver = memberPath(read.expression);
+      return receiver !== undefined && !replacedSince(scope, receiver, binding, input.pos);
     }
     return false;
   }

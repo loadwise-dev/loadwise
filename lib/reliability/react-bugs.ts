@@ -153,7 +153,22 @@ function settlesOnNonfinite(initial: Expression | undefined, operator: number, c
   return isUnshadowedGlobal(value, 'NaN', checker) || isUnshadowedGlobal(value, 'Infinity', checker);
 }
 
-// A nonzero literal changes the value. A second state read or an unknown step may settle, as in count - count.
+function literalNumber(expression: Expression): number | undefined {
+  const value = unwrapExpression(expression);
+  if (ts.isNumericLiteral(value)) return Number(value.text);
+  if (!ts.isPrefixUnaryExpression(value) || !ts.isNumericLiteral(value.operand)) return;
+  if (value.operator === ts.SyntaxKind.MinusToken) return -Number(value.operand.text);
+  if (value.operator === ts.SyntaxKind.PlusToken) return Number(value.operand.text);
+}
+
+// A reflected update is a loop only if the two values actually alternate after rounding.
+function alternates(initial: number | undefined, constant: number): boolean {
+  if (initial === undefined) return false;
+  const next = constant - initial;
+  const again = constant - next;
+  return Number.isFinite(next) && !Object.is(next, again) && Object.is(constant - again, next);
+}
+
 function shiftsState(
   value: Expression,
   stateSymbol: object | undefined,
@@ -167,14 +182,17 @@ function shiftsState(
     ts.isIdentifier(operand) && checker.getSymbolAtLocation(operand) === stateSymbol;
   const left = unwrapExpression(value.left);
   const right = unwrapExpression(value.right);
-  // A reflected value (constant - state) may already be at the midpoint.
-  const step = isState(left) ? right : kind === ts.SyntaxKind.PlusToken && isState(right) ? left : undefined;
-  if (!step) return false;
+  const stateFirst = isState(left);
+  if (!stateFirst && !isState(right)) return false;
+  const step = stateFirst ? right : left;
   if (ts.isStringLiteralLike(step)) return kind === ts.SyntaxKind.PlusToken && step.text.length > 0;
-  if (settlesOnNonfinite(initialValue, kind, checker)) return false;
-  const magnitude =
-    ts.isPrefixUnaryExpression(step) && step.operator === ts.SyntaxKind.MinusToken ? step.operand : step;
-  return ts.isNumericLiteral(magnitude) && Number.isFinite(Number(magnitude.text)) && Number(magnitude.text) !== 0;
+  const amount = literalNumber(step);
+  if (amount === undefined || !Number.isFinite(amount) || settlesOnNonfinite(initialValue, kind, checker)) return false;
+  const initial = initialValue && literalNumber(initialValue);
+  if (!stateFirst && kind === ts.SyntaxKind.MinusToken) return alternates(initial, amount);
+  if (initial === undefined) return amount !== 0;
+  const next = kind === ts.SyntaxKind.PlusToken ? initial + amount : initial - amount;
+  return amount !== 0 && Number.isFinite(next) && !Object.is(initial, next);
 }
 
 function returnsOrThrows(statement: Node): boolean {

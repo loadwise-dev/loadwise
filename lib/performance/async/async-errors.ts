@@ -3,6 +3,7 @@ import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   isUnshadowedGlobal,
+  resolveRequiredModule,
   staticPropertyName,
   symbolOf,
 } from '../../shared/analysis/ast-semantics.js';
@@ -64,9 +65,9 @@ const REQUEST_PARAMETER = /^_?req(?:uest)?$/;
 const RESPONSE_PARAMETER = /^_?res(?:ponse)?$/;
 const ASYNC_ERROR_PACKAGES = /['"]express-async-(?:errors|handler)['"]/;
 const FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS = 5;
-const EXPRESS_MODULE = /(?:\bfrom|\bimport|\brequire\()\s*(?:\(\s*)?['"]express['"]/;
+const EXPRESS_MODULE = 'express';
 // Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
-const EXPRESS_TYPE_PACKAGES = ['express', '@types/express', '@types/express-serve-static-core'];
+const EXPRESS_TYPE_PACKAGES = [EXPRESS_MODULE, '@types/express', '@types/express-serve-static-core'];
 const WORKER_THREADS_MODULE = /['"](?:node:)?worker_threads['"]/;
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'] as const;
 
@@ -575,9 +576,38 @@ function expressMajor(program: ProgramAdapter, fileName: string): number | undef
   return expressDependency(program, fileName).major;
 }
 
+// A file can register many routes. Whether require is shadowed depends on the current checker.
+const expressImports = new WeakMap<CheckerAdapter, WeakMap<SourceFile, boolean>>();
+
+function loadsExpress(node: Node, checker: CheckerAdapter): boolean {
+  if (ts.isImportDeclaration(node))
+    return ts.isStringLiteralLike(node.moduleSpecifier) && node.moduleSpecifier.text === EXPRESS_MODULE;
+  if (ts.isExternalModuleReference(node))
+    return ts.isStringLiteralLike(node.expression) && node.expression.text === EXPRESS_MODULE;
+  if (!ts.isCallExpression(node)) return false;
+  if (node.expression.kind !== ts.SyntaxKind.ImportKeyword)
+    return resolveRequiredModule(node, checker)?.module === EXPRESS_MODULE;
+  const [specifier] = node.arguments;
+  return !!specifier && ts.isStringLiteralLike(specifier) && specifier.text === EXPRESS_MODULE;
+}
+
+function importsExpress(sourceFile: SourceFile, checker: CheckerAdapter): boolean {
+  let byFile = expressImports.get(checker);
+  if (!byFile) expressImports.set(checker, (byFile = new WeakMap()));
+  const known = byFile.get(sourceFile);
+  if (known !== undefined) return known;
+  let found = false;
+  walkNodes(sourceFile, (node) => {
+    found = loadsExpress(node, checker);
+    return found;
+  });
+  byFile.set(sourceFile, found);
+  return found;
+}
+
 // The file imports express itself, or the receiver is typed by it.
 function usesExpress(receiver: Expression, sourceFile: SourceFile, context: PerformanceRuleContext): boolean {
-  return EXPRESS_MODULE.test(sourceFile.text) || context.isPackageType(receiver, EXPRESS_TYPE_PACKAGES);
+  return importsExpress(sourceFile, context.checker) || context.isPackageType(receiver, EXPRESS_TYPE_PACKAGES);
 }
 
 function checkRoute(node: CallExpression, context: PerformanceRuleContext): void {

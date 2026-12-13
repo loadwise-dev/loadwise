@@ -397,6 +397,20 @@ export class Users {
   );
 });
 
+test('a one-id limit is a cap with the length on either side of the comparison', () => {
+  const source = `import { Body } from '@nestjs/common';
+import { SINGLE_ID } from './limits.js';
+${header}export class Users {
+  @Post('a') a(@Body() body: { ids: number[] }) { if (body.ids.length > 1) return []; return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('b') b(@Body() body: { ids: number[] }) { if (1 < body.ids.length) throw new Error(); return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('c') c(@Body() body: { ids: number[] }) { if (body.ids.length <= SINGLE_ID) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+  @Post('d') d(@Body() body: { ids: number[] }) { if (1 >= body.ids.length) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+  @Post('e') e(@Body() body: { ids: number[] }) { if (body.ids.length >= SINGLE_ID) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+}`;
+  const limits = { 'limits.ts': 'export const SINGLE_ID = 1;' };
+  assert.deepEqual(ruleFindings(source, { ...bodyFiles, ...limits }).map(lineOf), linesOf(source, ["@Post('e')"]));
+});
+
 test('a compound guard must cap the id list on every path to the query', () => {
   const source = `import { Body } from '@nestjs/common';
 ${header}declare const strict: boolean;

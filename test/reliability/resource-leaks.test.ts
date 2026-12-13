@@ -298,6 +298,19 @@ test('browser-not-closed covers Playwright and Puppeteer launches', () => {
   for (const source of quiet) assert.deepEqual(ruleIds(source), [], source);
 });
 
+test('a catch release does not cover a skipped success-path release', () => {
+  const source = (cleanup: string) => `import { open } from 'node:fs/promises';
+    async function read(skip: boolean) {
+      const handle = await open('a');
+      try { await handle.stat(); ${cleanup} }
+      catch { await handle.close(); }
+    }`;
+  assert.deepEqual(ruleIds(source('if (skip) await handle.close();')), ['file-handle-not-closed']);
+  assert.deepEqual(ruleIds(source('if (skip) return; await handle.close();')), ['file-handle-not-closed']);
+  assert.deepEqual(ruleIds(source('if (skip) await handle.close(); else await handle.close();')), []);
+  assert.deepEqual(ruleIds(source('await handle.close();')), []);
+});
+
 test('long-lived and fully released resources are not reported', () => {
   const header = "import puppeteer from 'puppeteer';\nimport { open } from 'node:fs/promises';\n";
   const quiet = [

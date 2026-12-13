@@ -26,10 +26,11 @@ test('a MySQL snapshot keyed by database name matches the table', () => {
 
 test('a MongoDB snapshot keyed by database name matches the collection', () => {
   assert.equal(rowsWith('mongo', { 'shop.orders': { rowEstimate: 900, indexes: [], foreignKeys: [] } }), 900);
-  assert.equal(
-    rowsWith('mongo', { 'shop.orders.open': { rowEstimate: 12, indexes: [], foreignKeys: [] } }, 'orders.open'),
-    12,
-  );
+  const tables = { 'shop.orders.open': { rowEstimate: 12, indexes: [], foreignKeys: [] } };
+  assert.equal(rowsWith('mongo', tables, 'orders.open'), 12);
+  assert.equal(rowsWith('mongo', tables, 'open'), undefined);
+  const withOpen = { ...tables, 'shop.open': { rowEstimate: 7, indexes: [], foreignKeys: [] } };
+  assert.equal(rowsWith('mongo', withOpen, 'open'), 7);
 });
 
 test('a new scan rebuilds qualified names even when the caller reuses a snapshot', () => {
