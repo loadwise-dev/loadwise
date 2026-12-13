@@ -1059,6 +1059,7 @@ test('a claimed first row, a thrown conflict and loose empty checks also guard l
     handler(`const claimed = ${insert} if (claimed.length < 1) return;`),
     handler(`const claimed = ${insert} if (!claimed) return;`),
     handler(`const [claimed] = ${insert} if (!claimed.length) return;`),
+    handler(`const [claimed = {}] = ${insert} if (!claimed) return;`),
   ].join('\n');
   const packages = {
     ...expressFiles,
@@ -1069,7 +1070,7 @@ test('a claimed first row, a thrown conflict and loose empty checks also guard l
   };
   assert.deepEqual(
     findings(source, packages, webhookRule).map(({ line }) => line),
-    [7, 8],
+    [7, 8, 9],
   );
 });
 

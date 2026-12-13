@@ -68,11 +68,13 @@ function isRfc3394DefaultIv(node: Expression, context: SecurityRuleContext) {
   );
 }
 
-// The IV argument of another cipher call only reads the buffer.
-function isCipherIvArgument(reference: Node) {
+// Size checks and the IV argument of another cipher call only read the buffer.
+function isReadOnlyIvUse(reference: Node) {
   let use = reference;
   while (ts.isOuterExpression(use.parent)) use = use.parent;
   const call = use.parent;
+  if (ts.isPropertyAccessExpression(call) && call.expression === use)
+    return call.name.text === 'length' || call.name.text === 'byteLength';
   if (!ts.isCallExpression(call) || call.arguments[ivArgumentIndex] !== use) return false;
   const callee = ts.skipOuterExpressions(call.expression);
   const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : '';
@@ -84,7 +86,7 @@ function isFixedNodeIv(iv: Expression, call: CallExpression, context: SecurityRu
   const value = resolveConstant(iv, context.checker);
   if (!isStaticInitializationVector(iv, context) || hasRandomFill(value, context)) return false;
   const argument = ts.skipOuterExpressions(iv);
-  return ts.isStringLiteralLike(value) || !mayChangeBeforeUse(argument, context, argument, call, isCipherIvArgument);
+  return ts.isStringLiteralLike(value) || !mayChangeBeforeUse(argument, context, argument, call, isReadOnlyIvUse);
 }
 
 function weaknessOf(name: string, call: CallExpression, context: SecurityRuleContext): string | undefined {
@@ -109,8 +111,9 @@ function weaknessOf(name: string, call: CallExpression, context: SecurityRuleCon
 function upgradesToGcm(name: string, call: CallExpression, context: SecurityRuleContext) {
   const algorithm = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (name !== 'createCipheriv' || !algorithm || !ts.isStringLiteralLike(algorithm)) return false;
-  const iv = call.arguments[2];
-  return brokenCipher.test(algorithm.text) && !(iv && isFixedNodeIv(iv, call, context));
+  const iv = call.arguments[ivArgumentIndex] && ts.skipOuterExpressions(call.arguments[ivArgumentIndex]);
+  if (!iv || !ts.isCallExpression(iv) || !brokenCipher.test(algorithm.text)) return false;
+  return libraryFunction(iv, context, ['crypto']) === 'randomBytes';
 }
 
 function checkCipher(call: CallExpression, context: SecurityRuleContext) {

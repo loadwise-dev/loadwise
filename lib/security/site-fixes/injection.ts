@@ -94,6 +94,9 @@ function parameterizeTemplate(
   sourceFile: SourceFile,
   placeholderFor: (index: number) => string,
 ): { sql: string; params: string[] } | undefined {
+  // MySQL also substitutes question marks inside quoted text and comments.
+  if (template.head.text.includes('?') || template.templateSpans.some((span) => span.literal.text.includes('?')))
+    return;
   let sql = template.head.text;
   const params: string[] = [];
   for (let index = 0; index < template.templateSpans.length; index++) {
@@ -110,7 +113,10 @@ function parameterizeTemplate(
       return;
     }
     sql += placeholderFor(index + 1) + nextLiteral;
-    params.push(span.expression.getText(sourceFile));
+    const expression = span.expression;
+    const text = expression.getText(sourceFile);
+    const comma = ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.CommaToken;
+    params.push(comma ? `(${text})` : text);
   }
   if (!params.length || openSqlQuote(sql) >= 0) return;
   return { sql: JSON.stringify(sql), params };
@@ -150,7 +156,7 @@ function prismaRawSafeFix({ node, sourceFile }: SiteFixInput): FixResult | undef
   const call = textArgumentCall(node, sourceFile);
   if (!call || call.arguments.length !== 1) return;
   const callee = ts.skipOuterExpressions(call.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return;
+  if (!ts.isPropertyAccessExpression(callee) || ts.isOptionalChain(call) || ts.isOptionalChain(callee)) return;
   const method = callee.name.text;
   if (method !== '$queryRawUnsafe' && method !== '$executeRawUnsafe') return;
   const arg = ts.skipOuterExpressions(call.arguments[0]);

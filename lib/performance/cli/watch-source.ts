@@ -12,11 +12,21 @@ import { appendPrismaSchemaFindings } from './prisma-schema-findings.js';
 import { printWatchReport, watchSecurity } from './watch-security.js';
 import type { EngineCommand } from '../analysis/source-pillars.js';
 import type { SourceAnalyzer } from '../types/source-analyzer.js';
-import type { PolicySource, ScanValues } from './cli-types.js';
+import type { PerformanceScanResult, PolicySource, ScanValues } from './cli-types.js';
 
 interface WatchedChecker {
   pillar: EngineCommand;
   analyzers: SourceAnalyzer[];
+}
+
+function selectWatchFindings(
+  result: Pick<PerformanceScanResult, 'findings'>,
+  project: string,
+  pillar: EngineCommand,
+  allCheckers: boolean,
+): void {
+  if (allCheckers || pillar.command === 'perf') appendPrismaSchemaFindings(result, [project]);
+  if (!allCheckers) result.findings = takePillar(result.findings, pillar.jsonKey);
 }
 
 async function watchSource(
@@ -68,8 +78,7 @@ async function watchSource(
         },
       },
       onResult(result, securityResult) {
-        appendPrismaSchemaFindings(result, [values.project ?? '.']);
-        if (!allCheckers) result.findings = takePillar(result.findings, pillar.jsonKey);
+        selectWatchFindings(result, values.project ?? '.', pillar, allCheckers);
         void printWatchReport(result, securityResult, { ...values, settings: current.settings }).catch(logError);
       },
       onError: logError,
@@ -83,4 +92,4 @@ async function watchSource(
   return 0;
 }
 
-export { watchSource };
+export { selectWatchFindings, watchSource };

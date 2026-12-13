@@ -160,6 +160,27 @@ export class Report {
   assert.match(changesByFile(finding)['main.ts'][0].after, /^const ids = Array\.from\(unique\);$/m);
 });
 
+test('prefetch does not drain a one-shot iterator before the loop', (context) => {
+  const [finding] = scan(context, {
+    'lookup.ts': lookupService,
+    'main.ts': `import { LookupService } from './lookup.js';
+export class Report {
+  constructor(private lookup: LookupService) {}
+  async names(ids: IterableIterator<string>) {
+    const names: string[] = [];
+    for (const id of ids) {
+      const grade = await this.lookup.findGrade(id);
+      if (grade) names.push(grade.id);
+    }
+    return names;
+  }
+}
+`,
+  });
+  assert.ok(finding, 'rule should report');
+  assert.equal(finding.fix, undefined);
+});
+
 test('a prefetch key built from a loop-body local gets no fix, as the local is out of scope before the loop', (context) => {
   const [finding] = scan(context, {
     'lookup.ts': lookupService,

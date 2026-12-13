@@ -26,6 +26,24 @@ test('a MySQL snapshot keyed by database name matches the table', () => {
 
 test('a MongoDB snapshot keyed by database name matches the collection', () => {
   assert.equal(rowsWith('mongo', { 'shop.orders': { rowEstimate: 900, indexes: [], foreignKeys: [] } }), 900);
+  assert.equal(
+    rowsWith('mongo', { 'shop.orders.open': { rowEstimate: 12, indexes: [], foreignKeys: [] } }, 'orders.open'),
+    12,
+  );
+});
+
+test('a new scan rebuilds qualified names even when the caller reuses a snapshot', () => {
+  const snapshot = asSnapshot({ version: 1, dialect: 'postgres', tables: { 'sales.orders': { rowEstimate: 9 } } });
+  const table = createTable({ name: 'orders', dialect: 'postgres' });
+  try {
+    useSnapshot(snapshot);
+    assert.equal(describe(table).rows, 9);
+    snapshot.tables['audit.orders'] = { rowEstimate: 7, indexes: [], foreignKeys: [] };
+    useSnapshot(snapshot);
+    assert.equal(describe(table).rows, undefined);
+  } finally {
+    useSnapshot(undefined);
+  }
 });
 
 test('a PostgreSQL table outside public matches when no other schema has the name', () => {
@@ -38,4 +56,8 @@ test('a PostgreSQL table outside public matches when no other schema has the nam
     'two schemas with the same table name are ambiguous',
   );
   assert.equal(rowsWith('postgres', { 'sales.customer_orders': entry(50_000) }), undefined);
+  assert.equal(
+    rowsWith('postgres', { 'sales.orders': entry(1), 'audit.orders': entry(2), 'raw.orders': entry(3) }),
+    undefined,
+  );
 });
