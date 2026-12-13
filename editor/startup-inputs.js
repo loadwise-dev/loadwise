@@ -38,6 +38,6 @@ export const inputGlob =
   '**/{' +
   startupInputs.join(',').replaceAll(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`) +
   '}';
-// The folders the server's workspace probe skips; editor/test/startup-inputs.test.js pins both lists to the server.
+// The folders the server's workspace probe skips; test/editor/startup-inputs.test.ts pins both lists to the server.
 export const ignoredFolders = '.git node_modules dist build coverage .next .nuxt .venv venv __pycache__ target vendor';
 export const ignoredInputGlob = '**/{' + ignoredFolders.split(' ').join(',') + '}/**';
