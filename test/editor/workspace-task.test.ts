@@ -142,16 +142,20 @@ test('extension-free setup falls back after a stalled npm install and cleans the
   fs.mkdirSync(directory);
   const { env, server, servers } = perUserFixture(scratch, true);
   const preload = path.join(scratch, 'short-timeout.mjs');
+  const installMarker = path.join(scratch, 'install-attempted');
   // Only shorten a real installation timeout. Without one the stand-in succeeds and the assertion fails.
   fs.writeFileSync(
     preload,
     `
     import childProcess from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
     const execute = childProcess.execFile;
     childProcess.execFile = (command, args, options, callback) => {
-      if (args.includes('--install-links') && options.timeout > 0 && options.killSignal === 'SIGKILL')
+      if (args.includes('--install-links') && options.timeout > 0 && options.killSignal === 'SIGKILL') {
+        writeFileSync(${JSON.stringify(installMarker)}, String(options.timeout));
         return execute(command, args, { ...options, timeout: 1 }, callback);
+      }
       return execute(command, args, options, callback);
     };
     syncBuiltinESMExports();
@@ -168,6 +172,7 @@ test('extension-free setup falls back after a stalled npm install and cleans the
     },
   );
   assert.equal(setup.status, 0, setup.stderr);
+  assert.ok(fs.existsSync(installMarker), 'expected to intercept a timed npm install');
   assert.match(setup.stderr, /CLI that ran this setup/);
   const config = JSON.parse(fs.readFileSync(path.join(directory, '.vscode', 'tasks.json'), 'utf8'));
   assert.equal(config.tasks[0].args[0], cli);

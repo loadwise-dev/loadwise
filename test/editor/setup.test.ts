@@ -458,6 +458,12 @@ test('generic terminal executables and askpass scripts ignore product names in p
   );
   assert.equal(editorFromTerminal({ TERM_PROGRAM: '/Users/Windsurf/bin/node' }), undefined);
   assert.equal(editorFromTerminal({ VSCODE_GIT_ASKPASS_NODE: '/usr/share/codium/codium' }), 'codium');
+  for (const product of ['trae', 'qoder', 'kiro', 'positron']) {
+    assert.equal(
+      editorFromTerminal({ TERM_PROGRAM: 'vscode', VSCODE_GIT_ASKPASS_NODE: `/opt/${product}/${product}` }),
+      product,
+    );
+  }
   assert.equal(
     editorFromTerminal({
       VSCODE_GIT_ASKPASS_MAIN: 'C:\\Programs\\Devin\\resources\\app\\extensions\\git\\dist\\askpass-main.js',

@@ -192,7 +192,11 @@ function terminalPathEvidence(value: string): string {
 function terminalProduct(env: NodeJS.ProcessEnv = process.env): Product | undefined {
   // A known executable is stronger evidence than a product name in a parent directory.
   const executable = path.win32.basename(env.VSCODE_GIT_ASKPASS_NODE ?? '').toLowerCase();
-  const host = productNames().find((product) => products[product].exes.some((exe) => exe.toLowerCase() === executable));
+  const host = productNames().find(
+    (product) =>
+      products[product].commands.some((command) => command === executable) ||
+      products[product].exes.some((exe) => exe.toLowerCase() === executable),
+  );
   if (host) return host;
   // Every VS Code host sets TERM_PROGRAM=vscode, so that value alone names no product.
   for (const value of [
