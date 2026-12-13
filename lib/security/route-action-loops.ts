@@ -1,6 +1,6 @@
 // Loop analysis for the route action walk: iteration guards and the do-loop analysis that keeps a
 // condition guard only on the paths that actually reach the condition.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { collectOwnLabels, recordDoLoopJump } from './route-action-predicates.js';
 import type { DoLoopContext } from './route-action-predicates.js';
 import type { BreakStatement, ContinueStatement, DoStatement, Node } from 'typescript';

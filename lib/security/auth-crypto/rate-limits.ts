@@ -1,7 +1,7 @@
 // auth-route-without-rate-limit: a credential endpoint is registered with no rate limiter in sight.
 import { workspaceScopedPath } from '../../shared/analysis/execution-context.js';
 import { testRelativePath } from '../../performance/request/node-fs-context.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { trustedBindingAt, withBindingGuidance } from '../trusted-bindings.js';
 import { unwrap, methodName } from '../exposure/literals.js';
@@ -107,6 +107,7 @@ interface ModuleResolvingProgram extends ProgramAdapter {
 }
 
 const programSummaries = new WeakMap<ProgramAdapter, ProgramSummary>();
+const registeredTestFiles = new WeakMap<SecurityRuleContext, boolean>();
 
 function setFor<Key, Item>(map: Map<Key, Set<Item>>, key: Key): Set<Item> {
   let items = map.get(key);
@@ -592,8 +593,19 @@ function isRegisteredTest(source: SourceFile) {
   return registeredTestSource.test(scopedPath(source));
 }
 
+// Asked once per analysed file rather than per call. Keyed by the analysis, not the SourceFile:
+// package boundaries can move between watch refreshes that reuse the SourceFile.
+function isRegisteredTestFile(context: SecurityRuleContext) {
+  let isTest = registeredTestFiles.get(context);
+  if (isTest === undefined) {
+    isTest = isRegisteredTest(context.sourceFile);
+    registeredTestFiles.set(context, isTest);
+  }
+  return isTest;
+}
+
 function checkCall(call: CallExpression, context: SecurityRuleContext) {
-  if (isRegisteredTest(call.getSourceFile())) return;
+  if (isRegisteredTestFile(context)) return;
   if (call.parent && ts.isDecorator(call.parent)) checkNestRoute(call, context);
   else checkRoute(call, context);
 }

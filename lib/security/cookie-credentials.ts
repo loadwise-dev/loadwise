@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { memberKeyText } from './constant-text.js';
 import { hasBitMask, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../shared/analysis/ast-semantics.js';

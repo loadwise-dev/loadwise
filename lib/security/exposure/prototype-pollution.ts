@@ -1,8 +1,10 @@
 // prototype-pollution: request-controlled keys written into an object without filtering.
-import { ts } from '../../performance/engine/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isGuardedByCondition, isReassigned } from '../taint/guards.js';
 import { unwrap } from './literals.js';
 import { reportTraced } from './report.js';
+import { safeReleaseReason } from './prototype-safe-releases.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -25,6 +27,7 @@ const pathLibraries = /^(?:lodash(?:-es)?(?:\/.*)?|object-path|dot-prop)$/;
 const parameterPathReason =
   'Contextual: the key path is a function parameter; confirm callers never pass request-controlled keys.';
 const prototypeKeys = ['__proto__', 'constructor', 'prototype'];
+const pollutingKeys = ['__proto__', 'constructor'];
 
 function reportMessage(traced: Pick<Trace, 'label'>) {
   return message.replace('<source>', traced.label);
@@ -100,8 +103,23 @@ function isSetMutated(declaration: VariableDeclaration, checker: CheckerAdapter)
   return mutated;
 }
 
+// Global pollution needs `__proto__`, or `constructor` followed by `prototype`. A `prototype` key
+// on a plain object reaches no shared object; on a function it reaches the prototype of its
+// instances, so it must be excluded only when the indexed object can be called.
+function requiredExclusions(indexed: Expression | undefined, checker: CheckerAdapter) {
+  if (!indexed) return pollutingKeys;
+  const type = checker.getTypeAtLocation(indexed);
+  const callable = (type.isUnion() ? (type.types ?? [type]) : [type]).some(
+    (member) =>
+      hasBitFlag(member.flags, ts.TypeFlags.Any) ||
+      hasBitFlag(member.flags, ts.TypeFlags.Unknown) ||
+      member.getCallSignatures().length > 0,
+  );
+  return callable ? prototypeKeys : pollutingKeys;
+}
+
 // Every sensitive name must be excluded on the control-flow path that reaches this use.
-function hasPrototypeKeyGuard(key: Expression, use: Node, checker: CheckerAdapter) {
+function hasPrototypeKeyGuard(key: Expression, use: Node, checker: CheckerAdapter, indexed?: Expression) {
   const binding = unwrap(key);
   if (!ts.isIdentifier(binding)) return false;
   const symbol = checker.getSymbolAtLocation(binding);
@@ -109,7 +127,7 @@ function hasPrototypeKeyGuard(key: Expression, use: Node, checker: CheckerAdapte
   if (!declaration || !ts.isVariableDeclaration(declaration)) return false;
   const scope = ts.findAncestor(use, ts.isFunctionLike) ?? use.getSourceFile();
   if (!(declaration.parent.flags & ts.NodeFlags.Const) && isReassigned(scope, symbol, checker)) return false;
-  return prototypeKeys.every((excluded) =>
+  return requiredExclusions(indexed, checker).every((excluded) =>
     isGuardedByCondition(use, (condition, truth) => {
       if (ts.isCallExpression(condition) && ts.isPropertyAccessExpression(condition.expression)) {
         const method = condition.expression;
@@ -218,7 +236,7 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
     if (!ts.isElementAccessExpression(access) && !ts.isPropertyAccessExpression(access)) break;
     if (!ts.isElementAccessExpression(access) || ts.isStringLiteralLike(access.argumentExpression)) continue;
     const traced = context.taint.trace(access.argumentExpression, 'proto-key');
-    if (traced && hasPrototypeKeyGuard(access.argumentExpression, node, context.checker)) continue;
+    if (traced && hasPrototypeKeyGuard(access.argumentExpression, node, context.checker, access.expression)) continue;
     if (traced) return reportTraced(context, node, ruleId, reportMessage(traced), traced);
   }
   if (!ts.isElementAccessExpression(target) || ts.isStringLiteralLike(target.argumentExpression)) return;
@@ -226,7 +244,7 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
   if (isDefaultingWrite(target, node.right)) return;
   const traced = context.taint.trace(target.argumentExpression, 'proto-key');
   if (!traced) return checkParameterPathWrite(node, context);
-  if (!hasPrototypeKeyGuard(target.argumentExpression, node, context.checker))
+  if (!hasPrototypeKeyGuard(target.argumentExpression, node, context.checker, target.expression))
     context.report(node, ruleId, reportMessage(traced), singleKeyReason, { taint: traced });
 }
 
@@ -371,15 +389,32 @@ function checkLibraryCall(call: CallExpression, context: SecurityRuleContext) {
   if (!info?.module || !pathLibraries.test(info.module) || info.tier === 'name') return;
   const name = functionName(info);
   if (name === undefined) return;
+  const libraryModule = info.module;
   if (deepMergeFunctions.has(name)) {
     for (const argument of sourceArguments(call, name)) {
       const traced = wholeRequest(argument, context);
-      if (traced) return reportTraced(context, argument, ruleId, reportMessage(traced), traced);
+      if (traced)
+        return reportTraced(
+          context,
+          argument,
+          ruleId,
+          reportMessage(traced),
+          traced,
+          safeReleaseReason(libraryModule, context),
+        );
     }
   } else if (pathWriteFunctions.has(name) && call.arguments.length >= 3) {
     if (isNullPrototypeRoot(call.arguments[0], context.checker)) return;
     const traced = context.taint.trace(call.arguments[1], 'proto-key');
-    if (traced) reportTraced(context, call.arguments[1], ruleId, reportMessage(traced), traced);
+    if (traced)
+      reportTraced(
+        context,
+        call.arguments[1],
+        ruleId,
+        reportMessage(traced),
+        traced,
+        safeReleaseReason(libraryModule, context),
+      );
   }
 }
 

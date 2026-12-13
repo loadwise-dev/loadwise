@@ -20,6 +20,37 @@ test('a session or token cookie without httpOnly, or with a false literal, is re
   for (const body of bodies) assert.equal(defaultFindingsOf(ruleId, handler(body)).length, 1, body);
 });
 
+test('a credential word inside an ordinary word does not make a cookie a session cookie', () => {
+  const source = (body: string) => `declare const residence: string;\n${handler(body)}`;
+  const clean = [
+    "res.cookie('residence', req.body.city, { secure: true, sameSite: 'lax' });",
+    "res.cookie('accessibility_mode', 'high-contrast', { secure: true, sameSite: 'lax' });",
+    "res.cookie('author', 'ada', { secure: true, sameSite: 'lax' });",
+    "res.cookie('city', residence, { secure: true, sameSite: 'lax' });",
+  ];
+  for (const body of clean) assert.equal(findingsOf(ruleId, source(body)).length, 0, body);
+  const sensitive = [
+    'sid',
+    'session_id',
+    'accessToken',
+    'refresh-token',
+    'PHPSESSID',
+    'sessionid',
+    'connect.sid',
+    'jwttoken',
+    'authentication',
+    'JWTSecret',
+    'sessiontoken',
+    'usertoken',
+    'apitoken',
+    'JWTToken',
+  ];
+  for (const name of sensitive) {
+    const body = `res.cookie('${name}', 'value', { secure: true, sameSite: 'lax' });`;
+    assert.equal(defaultFindingsOf(ruleId, source(body)).length, 1, name);
+  }
+});
+
 test('the message names what is missing', () => {
   const [finding] = findingsOf(ruleId, handler("res.cookie('session', token, { sameSite: 'lax' });"));
   assert.match(finding.message, /without httpOnly, secure\./);

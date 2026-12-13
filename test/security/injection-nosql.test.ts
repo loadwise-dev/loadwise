@@ -370,3 +370,19 @@ test('a field written to a local $or branch is reported, an $eq-wrapped one is s
   );
   assert.deepEqual(nosqlLines(source), [[6, 'D']]);
 });
+
+test("Hono's c.req.query('name') is always a string; its JSON body can still be an object", () => {
+  const source = [
+    "import { Hono } from 'hono';",
+    "import { User } from './models/user';",
+    'const app = new Hono();',
+    "app.get('/h', async (c) => {",
+    "  const name = c.req.query('name');",
+    '  await User.findOne({ name });',
+    '  const payload = await c.req.json();',
+    '  await User.findOne({ name: payload.name });',
+    '  return c.json({});',
+    '});',
+  ].join('\n');
+  assert.deepEqual(nosqlLines(source), [[8, 'D']]);
+});

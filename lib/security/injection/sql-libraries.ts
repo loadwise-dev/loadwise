@@ -3,7 +3,7 @@
 // identifier helpers, MikroORM raw SQL, and Objection `raw`. Each sink needs import or type evidence
 // for its package; tagged templates such as postgres.js `sql\`...\`` bind their values and are never
 // sinks. `sql.ts` decides whether the text is dynamic.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calledExport, createdBy, initializerOf, methodName } from './shared.js';
 import type { CallExpression, Expression, NewExpression } from 'typescript';
 import type { CheckerAdapter, LibraryCall, SecurityRuleContext } from '../../shared/types.js';

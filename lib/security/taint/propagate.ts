@@ -1,10 +1,19 @@
 // Calls that carry taint from an input to their result (design section 2.3). Any call not listed
 // here, and not a project-local function with a return summary, returns a clean value:
 // under-tainting is the precision lever.
-import { isDefaultLibrary, ts } from '../../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
-import { couldBeString } from './sanitizers.js';
-import type { CallExpression, Expression, Node, PropertyAccessExpression } from 'typescript';
+import { couldBeString, isNumericCall, isNumericFunction } from './sanitizers.js';
+import { isBuiltinReference } from './guards.js';
+import type {
+  ArrowFunction,
+  CallExpression,
+  Expression,
+  FunctionExpression,
+  Identifier,
+  Node,
+  PropertyAccessExpression,
+} from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { Propagation, PropagationSource } from '../types/propagation.js';
 import { isGlobalIdentifier } from '../../shared/analysis/ast-helpers.js';
@@ -92,6 +101,84 @@ function ignoresElement(callback: Expression | undefined): boolean {
   })(fn.body);
 }
 
+const numberChecks = new Set(['isInteger', 'isSafeInteger', 'isFinite']);
+
+function callbackFunction(callback: Expression | undefined): ArrowFunction | FunctionExpression | undefined {
+  const fn = callback && ts.skipOuterExpressions(callback);
+  return fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? fn : undefined;
+}
+
+// The one expression a callback returns: its expression body or its lone `return`.
+function returnedExpression(fn: ArrowFunction | FunctionExpression): Expression | undefined {
+  if (!ts.isBlock(fn.body)) return ts.skipOuterExpressions(fn.body);
+  const [statement] = fn.body.statements;
+  if (fn.body.statements.length !== 1 || !ts.isReturnStatement(statement) || !statement.expression) return;
+  return ts.skipOuterExpressions(statement.expression);
+}
+
+// `ids.map(Number)` or `ids.map((id) => parseInt(id, 10))`: every element becomes a number.
+function mapsToNumbers(callback: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!callback) return false;
+  if (isNumericFunction(callback, checker)) return true;
+  const fn = callbackFunction(callback);
+  const returned = fn && returnedExpression(fn);
+  return !!returned && ts.isCallExpression(returned) && isNumericCall(returned, checker);
+}
+
+function isNumberCheck(expression: Expression, checker: CheckerAdapter): boolean {
+  const callee = ts.skipOuterExpressions(expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    callee.expression.text === 'Number' &&
+    numberChecks.has(callee.name.text) &&
+    isBuiltinReference(callee.expression, checker)
+  );
+}
+
+// `typeof element === 'number'` in either operand order.
+function isNumberTypeof(value: Expression, isElement: (node: Expression) => boolean): boolean {
+  if (!ts.isBinaryExpression(value)) return false;
+  const operator = value.operatorToken.kind;
+  if (operator !== ts.SyntaxKind.EqualsEqualsEqualsToken && operator !== ts.SyntaxKind.EqualsEqualsToken) return false;
+  return [
+    [value.left, value.right],
+    [value.right, value.left],
+  ].some(([operand, other]) => {
+    const typeOf = ts.skipOuterExpressions(operand);
+    const result = ts.skipOuterExpressions(other);
+    return (
+      ts.isTypeOfExpression(typeOf) &&
+      isElement(typeOf.expression) &&
+      ts.isStringLiteralLike(result) &&
+      result.text === 'number'
+    );
+  });
+}
+
+// `ids.filter(Number.isInteger)` or `ids.filter((id) => typeof id === 'number')`: only numbers
+// remain.
+function keepsOnlyNumbers(callback: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!callback) return false;
+  if (isNumberCheck(callback, checker)) return true;
+  const fn = callbackFunction(callback);
+  if (!fn || fn.asteriskToken || fn.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword))
+    return false;
+  const element = fn.parameters[0]?.name;
+  const returned = returnedExpression(fn);
+  if (!element || !ts.isIdentifier(element) || !returned) return false;
+  const elementSymbol = checker.getSymbolAtLocation(element);
+  const isElement = (node: Expression) => {
+    const value = ts.skipOuterExpressions(node);
+    return ts.isIdentifier(value) && !!elementSymbol && checker.getSymbolAtLocation(value) === elementSymbol;
+  };
+  if (ts.isCallExpression(returned))
+    return (
+      returned.arguments.length === 1 && isElement(returned.arguments[0]) && isNumberCheck(returned.expression, checker)
+    );
+  return isNumberTypeof(returned, isElement);
+}
+
 // Own-property lookup so inherited Object.prototype members (e.g. toString) never act as propagators.
 function ownLookup<T>(record: Record<string, T> | undefined, key: string): T | undefined {
   return record && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
@@ -126,21 +213,22 @@ function argumentSourcesOf(
   return undefined;
 }
 
+// A direct call of a global function or of a function imported from a listed module.
+function functionPropagation(callee: Identifier, checker: CheckerAdapter): Propagation | undefined {
+  const from = globalFunctions.get(callee.text);
+  if (from && isGlobalIdentifier(callee, checker)) return { from, name: callee.text };
+  const binding = importedFrom(callee, checker);
+  const exported = binding?.exported;
+  const mode =
+    binding && exported !== undefined ? ownLookup(ownLookup(namespaceFunctions, binding.module), exported) : undefined;
+  return mode ? { from: mode, name: exported } : undefined;
+}
+
 // How a call propagates: { from: 'receiver' } or { from: 'first' | 'any' | 'keep' | 'keep-any',
 // name }, or undefined when it does not.
 function propagation(call: CallExpression, checker: CheckerAdapter): Propagation | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
-  if (ts.isIdentifier(callee)) {
-    const from = globalFunctions.get(callee.text);
-    if (from && isGlobalIdentifier(callee, checker)) return { from, name: callee.text };
-    const binding = importedFrom(callee, checker);
-    const exported = binding?.exported;
-    const mode =
-      binding && exported !== undefined
-        ? ownLookup(ownLookup(namespaceFunctions, binding.module), exported)
-        : undefined;
-    return mode ? { from: mode, name: exported } : undefined;
-  }
+  if (ts.isIdentifier(callee)) return functionPropagation(callee, checker);
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   const receiver = ts.skipOuterExpressions(callee.expression);
@@ -155,7 +243,10 @@ function propagation(call: CallExpression, checker: CheckerAdapter): Propagation
       return mode ? { from: mode, name: method } : undefined;
     }
   }
-  if ((method === 'map' || method === 'flatMap') && ignoresElement(call.arguments[0])) return;
+  const [callback] = call.arguments;
+  if ((method === 'map' || method === 'flatMap') && (ignoresElement(callback) || mapsToNumbers(callback, checker)))
+    return;
+  if (method === 'filter' && keepsOnlyNumbers(callback, checker)) return;
   if (receiverMethods.has(method)) {
     const argumentSources = argumentSourcesOf(callee, method, checker);
     return {

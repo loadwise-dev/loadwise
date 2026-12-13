@@ -1,5 +1,5 @@
 // Recognize same-file named handlers only for the reflected response rule.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   importedMember,

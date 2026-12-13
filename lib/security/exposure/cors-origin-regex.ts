@@ -1,5 +1,5 @@
 // cors-origin-regex-unanchored: a CORS origin regex that a look-alike host also passes.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrap, findProperty, isTrue, methodName } from './literals.js';
 import type { CallExpression, Expression, Node, ObjectLiteralExpression } from 'typescript';
 import type { FixResult, SecurityRuleContext, SiteFixInput } from '../../shared/types.js';
@@ -59,7 +59,6 @@ interface BranchFlaws {
   dots: boolean;
   start: boolean;
   end: boolean;
-  startFixable: boolean;
   endFixable: boolean;
 }
 
@@ -77,7 +76,6 @@ function branchFlaws(branch: string): BranchFlaws | undefined {
     dots: hosts.some((host) => hasUnescapedDot(host[0])),
     start: !boundaryBeforeHost.test(prefix),
     end: !anchoredEnd,
-    startFixable: prefix === '',
     endFixable: !suffix.endsWith('$') && portSuffixPattern.test(suffix),
   };
 }

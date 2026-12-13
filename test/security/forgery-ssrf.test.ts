@@ -351,3 +351,78 @@ test('a ternary host allowlist counts only while no code can add an entry to it'
   assert.equal(findings(expressRoute(setBody, set)).length, 0);
   assert.equal(findings(expressRoute(setBody, `${set} ALLOWED.add(String(process.env.EXTRA));`)).length, 1);
 });
+
+function requireRoute(body: string) {
+  return [
+    "const express = require('express');",
+    "const axios = require('axios');",
+    "const got = require('got');",
+    "const fetch = require('node-fetch');",
+    "const request = require('request');",
+    "const rp = require('request-promise');",
+    'const app = express();',
+    `app.get('/proxy', async (req: any, res: any) => { ${body} });`,
+  ].join('\n');
+}
+
+test('a required client called directly is reported like its default import', () => {
+  for (const call of [
+    'await axios(req.query.url);',
+    'await got(req.query.url);',
+    'await fetch(req.query.url);',
+    'await axios({ url: req.query.url });',
+    'await request(req.query.url, () => {});',
+    'await request.get(req.query.url);',
+    'await rp(req.query.url);',
+    'await rp({ uri: req.query.url });',
+  ])
+    assert.equal(findings(requireRoute(call)).length, 1, call);
+  assert.equal(findings(requireRoute("await got('https://api.example.com/items', { json: req.body });")).length, 0);
+});
+
+test('a named options object with a fixed URL is not reported for a tainted body field', () => {
+  const fixed = "const options = { url: 'https://api.example.com/v1/items', method: 'POST', data: req.body };";
+  assert.equal(findings(expressRoute(`${fixed} await axios(options);`)).length, 0);
+  assert.equal(findings(expressRoute(`${fixed} await axios.request(options);`)).length, 0);
+  assert.equal(findings(requireRoute(`${fixed} await axios(options);`)).length, 0);
+  assert.equal(
+    findings(expressRoute('const options = { url: req.query.u as string }; await axios(options);')).length,
+    1,
+  );
+  // A later write can replace the fixed URL, so the object is traced whole as before.
+  const rewritten = `const options: Record<string, unknown> = { url: 'https://api.example.com', data: req.body }; options.url = req.query.u; await axios(options);`;
+  assert.equal(findings(expressRoute(rewritten)).length, 1);
+  const spread = "const options = { ...req.body, method: 'POST' }; await axios(options);";
+  assert.equal(findings(expressRoute(spread)).length, 1);
+});
+
+test('overrides and aliases can replace an initially fixed URL', () => {
+  const fixed = "url: 'https://api.example.com'";
+  for (const body of [
+    `await axios({ ${fixed}, ...req.body });`,
+    `const options = { ${fixed}, url: req.query.url }; await axios(options);`,
+    `const options = { ${fixed} }; const alias = options; alias.url = req.query.url; await axios(options);`,
+    `const options = { ${fixed} }; function update(config: any, url: string) { config.url = url; } update(options, req.query.url); await axios(options);`,
+  ])
+    assert.equal(findings(expressRoute(body)).length, 1, body);
+  assert.equal(findings(expressRoute(`await axios({ url: req.query.url, ${fixed} });`)).length, 0);
+});
+
+test('request filtering requires the right transport and disabled redirects and proxy', () => {
+  const imports = "import request from 'request'; import { RequestFilteringHttpAgent } from 'request-filtering-agent';";
+  const options = 'url: `http://${req.query.host}/`, agent: new RequestFilteringHttpAgent()';
+  assert.equal(
+    findings(expressRoute(`request({ ${options}, followRedirect: false, proxy: null }, callback);`, imports)).length,
+    0,
+  );
+  assert.equal(findings(expressRoute(`request({ ${options} }, callback);`, imports)).length, 1);
+});
+
+test('an element callback parameter of a request array reaches the request URL', () => {
+  assert.equal(
+    findings(expressRoute('await Promise.all(req.body.urls.map((url: string) => axios.get(url)));')).length,
+    1,
+  );
+  assert.equal(findings(expressRoute('req.body.urls.forEach((url: string) => fetch(url));')).length, 1);
+  assert.equal(findings(expressRoute("['https://a.example.com'].forEach((url) => fetch(url));")).length, 0);
+});

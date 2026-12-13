@@ -1,7 +1,7 @@
 // The scope evidence MongoDB-style collection calls need, shared by the Mongoose and MongoDB driver
 // policies: the filter argument, the update or replacement document, inserted documents and
 // aggregation pipelines.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { mongoSyntax, objectEntries, scopedDocument, scopedFilter, scopedMongoUpdate } from './object-filter.js';
 import type { Expression } from 'typescript';

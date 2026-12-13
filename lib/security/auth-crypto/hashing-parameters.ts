@@ -1,6 +1,6 @@
 // weak-password-hash, parameter half: a password hashing function (argon2, PBKDF2, scrypt) whose
 // work factors are set below the OWASP Password Storage Cheat Sheet minimums.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { relativeToBase } from '../../shared/project-root.js';
 import {
   fileMentions,
@@ -176,11 +176,13 @@ function checkPbkdf2(call: CallExpression, context: SecurityRuleContext) {
   );
 }
 
+// Only a cost the code spells out is judged: Node's default cost (N=16384) is left alone.
 function checkScrypt(call: CallExpression, context: SecurityRuleContext) {
   const options = optionsObject(call.arguments[scryptOptionsIndex], context);
   const costNode = options && (optionValue(options, 'N') ?? optionValue(options, 'cost'));
-  const cost = costNode && numericValue(costNode, context.checker);
-  if (!costNode || cost === undefined) return;
+  if (!costNode) return;
+  const cost = numericValue(costNode, context.checker);
+  if (cost === undefined) return;
   const minimum = configuredMinimums(context).scryptCost;
   if (cost >= minimum) return;
   context.report(

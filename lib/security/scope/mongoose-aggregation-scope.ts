@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outermostExpression, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { methodName, resolvedDeclaration } from './object-filter.js';
 import type { CallExpression, Expression, Identifier, Node, VariableDeclaration } from 'typescript';

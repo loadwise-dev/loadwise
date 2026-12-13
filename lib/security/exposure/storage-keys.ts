@@ -1,5 +1,5 @@
 // Which storage keys name a credential, for frontend-storage-secret-token and for postMessage payloads.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapAwaited as unwrap } from './literals.js';
 import type { CallExpression, Expression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';

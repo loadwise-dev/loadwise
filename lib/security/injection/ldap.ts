@@ -1,6 +1,6 @@
 // `ldap-filter-injection`: request-derived data reaches the filter slot of a resolved LDAP search
 // call without RFC 4515 filter escaping or a filter builder.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { createdBy, initializerOf, methodName, reportTraced, sourceSuffix } from './shared.js';
 import type { CallExpression, Expression, NewExpression, Node, ObjectLiteralExpression } from 'typescript';

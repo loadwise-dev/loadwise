@@ -1,5 +1,5 @@
 // Property chains such as `req.query.next`, used to match a redirect guard to the request property it checks.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { stripExpression as strip } from '../bindings.js';
 import type { Expression, Node } from 'typescript';
 

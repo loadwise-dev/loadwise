@@ -1,6 +1,6 @@
 // Helpers the taint resolver uses to project a traced value: the field of a tainted value, the field
 // of an object literal result, binary-operator operand selection and sanitizing-helper calls.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { oneLine, partOf } from './trace-nodes.js';
 import { validatedField, schemaShape } from './validators.js';
 import { argumentValidations } from './summaries.js';

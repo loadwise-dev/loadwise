@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { analyzeFragment } from '../performance/datastores/pg-fragments.js';
 import { importedFrom } from './bindings.js';
 import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
@@ -11,6 +11,8 @@ import { unmodifiedListInitializer } from './taint/filename-guard.js';
 // let SQL syntax through.
 const openAlphabet = /[.'"`;\s]|\[\^|\\[SWDsbxupP]/;
 const escapedPunctuation = /\\[\\^$.*+?()[\]{}|/-]/g;
+// The characters openAlphabet rejects, which a class range such as `[!-~]` covers without writing.
+const openCharacters = [...'.\'"`; \t\n\v\f\r'];
 
 function operandsOf(query: Expression): Expression[] {
   const value = ts.skipOuterExpressions(query);
@@ -35,6 +37,49 @@ function hasTopLevelAlternation(source: string) {
   return false;
 }
 
+function spansOpenCharacter(first: string, last: string) {
+  const low = first.codePointAt(0) ?? 0;
+  const high = last.codePointAt(0) ?? 0;
+  return openCharacters.some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code >= low && code <= high;
+  });
+}
+
+// The literal character an escape inside a class stands for; `\d` and other letter escapes are sets.
+function escapedLiteral(char: string | undefined) {
+  return char !== undefined && !/[A-Za-z0-9]/.test(char) ? char : undefined;
+}
+
+// A range inside a character class whose span includes a quote, semicolon, dot or whitespace.
+function hasOpenRange(source: string) {
+  let inClass = false;
+  let previous: string | undefined;
+  let rangeStart: string | undefined;
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index];
+    if (!inClass) {
+      if (char === '\\') index++;
+      inClass = char === '[';
+      previous = undefined;
+      continue;
+    }
+    if (char === ']') {
+      inClass = false;
+      continue;
+    }
+    if (char === '-' && previous !== undefined && rangeStart === undefined && source[index + 1] !== ']') {
+      rangeStart = previous;
+      continue;
+    }
+    const literal = char === '\\' ? escapedLiteral(source[++index]) : char;
+    if (rangeStart !== undefined && literal !== undefined && spansOpenCharacter(rangeStart, literal)) return true;
+    previous = rangeStart === undefined ? literal : undefined;
+    rangeStart = undefined;
+  }
+  return false;
+}
+
 // An expression, or the initializer of the `const` it names.
 function constantValue(node: Expression, checker: CheckerAdapter): Expression | undefined {
   const value = ts.skipOuterExpressions(node);
@@ -53,7 +98,17 @@ function isClosedAnchoredRegex(node: Expression, checker: CheckerAdapter) {
   const flags = literal.slice(literal.lastIndexOf('/') + 1);
   const source = literal.slice(1, literal.lastIndexOf('/'));
   if (flags.includes('m') || !source.startsWith('^') || !source.endsWith('$') || source.endsWith('\\$')) return false;
-  return !hasTopLevelAlternation(source) && !openAlphabet.test(source.replaceAll(escapedPunctuation, ''));
+  // A Unicode intersection is a subset of either operand. Restrict this shortcut to an
+  // entire identifier made of two simple, unescaped ranges, never a union or complement.
+  if (flags.includes('v')) {
+    const intersection = /^\^\[\[([^\\[\]^]-[^\\[\]^])\]&&\[([^\\[\]^]-[^\\[\]^])\]\][+*]?\$$/.exec(source);
+    if (intersection) return intersection.slice(1).some((range) => !spansOpenCharacter(range[0], range[2]));
+  }
+  return (
+    !hasTopLevelAlternation(source) &&
+    !hasOpenRange(source) &&
+    !openAlphabet.test(source.replaceAll(escapedPunctuation, ''))
+  );
 }
 
 // A literal array or Set, inline or in a const that is never modified.

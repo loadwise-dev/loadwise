@@ -7,7 +7,7 @@ import { returnedRouter } from './express-router-factories.js';
 import { returnedValues } from './request-forgery/upload-client-names.js';
 import { constantDeclaration, scopeOf } from './request-forgery/shared.js';
 import { isProjectSource } from './taint/summaries.js';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
 import { effectiveProperty, forEachExecutedNode, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type {

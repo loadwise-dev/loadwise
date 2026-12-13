@@ -1,7 +1,7 @@
 // `typeorm-scope-unverified`: a Repository, EntityManager or select QueryBuilder call on an entity
 // that `typeormScopes` protects must pin the configured property to the trusted authorization
 // helper. Needs resolved typeorm types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { isTypeormPackage } from '../../performance/orm/orm-owners.js';
 import { packageNameOf } from '../../shared/system/text-helpers.js';

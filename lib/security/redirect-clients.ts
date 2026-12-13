@@ -1,7 +1,7 @@
 // ssrf-redirect-bypass for ky and superagent. ky passes fetch's `redirect` option through, so its calls are
 // checked as fetch calls. superagent follows up to 5 redirects and has no options object; only a chained
 // `.redirects(0)`, or one on the agent the request is made on, turns them off.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { resolveImportedBinding, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import {
   chainedCalls,

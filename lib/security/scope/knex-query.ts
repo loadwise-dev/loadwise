@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,
@@ -48,6 +48,10 @@ export interface KnexQuery {
   tables: TableTarget[];
   steps: Step[];
   site: Node;
+}
+
+export function isKnexMethod(name: Node, checker: CheckerAdapter): boolean {
+  return declaredInPackage(name, checker, knexPackages);
 }
 
 function isKnexInstance(node: Expression, checker: CheckerAdapter): boolean {
@@ -148,8 +152,13 @@ export function readTableReferences(argument: Expression | undefined, checker: C
   return targets;
 }
 
-// Walks from the outermost call down to `db('invoice')` or `db.from('invoice')`.
-export function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQuery | undefined {
+// Walks from the outermost call down to `db('invoice')` or `db.from('invoice')`. Later steps come from
+// statements that change a stored builder before it runs.
+export function readQuery(
+  top: CallExpression,
+  checker: CheckerAdapter,
+  laterSteps: readonly Step[] = [],
+): KnexQuery | undefined {
   const steps: Step[] = [];
   let reference: Expression | undefined;
   let current: Expression = top;
@@ -165,6 +174,7 @@ export function readQuery(top: CallExpression, checker: CheckerAdapter): KnexQue
     steps.unshift({ name, call: current });
     current = plain(callee.expression);
   }
+  steps.push(...laterSteps);
   // The last table setter replaces earlier selections, including a callable Knex root.
   const tableSelection = steps.findLast((step) => tableSteps.has(step.name));
   if (tableSelection) reference = tableSelection.name === 'fromRaw' ? undefined : tableSelection.call.arguments[0];

@@ -1,9 +1,12 @@
 // Credentials written into source: known token shapes, signing keys and named secret values.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { hasProviderCredential } from '../provider-credentials.js';
 import { shannonEntropy } from '../credential-entropy.js';
+import { impactRank } from '../../shared/reporting/impact-levels.js';
+import { impactByRule } from '../rule-ids.js';
+import { reportsWeakJwtSecret } from '../phase5-rules.js';
 import {
   fileMentions,
   libraryInfo,
@@ -28,21 +31,10 @@ const message =
   'A credential is hardcoded here and will be readable by anyone with the repository or the build. Load it from the environment or a secret manager and rotate the exposed value.';
 const lowEntropyReason = 'The value has low entropy; confirm it is a real credential and not a label or sample.';
 
-const credentialShapes = [
-  /\b[sr]k_live_[0-9A-Za-z]{16,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bgh[pousr]_[A-Za-z0-9]{30,}/,
-  /\bgithub_pat_[A-Za-z0-9_]{22,}/,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}/,
-  /\bAIza[0-9A-Za-z_-]{35}/,
-  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/,
-  /\bglpat-[A-Za-z0-9_-]{20,}/,
-  /\bwhsec_[A-Za-z0-9]{16,}/,
-  /\bnpm_[A-Za-z0-9]{36}/,
-  /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----\s*[A-Za-z0-9+/=\s]{40,}/,
-];
-// Quick gate so that ordinary strings skip the shape regexes.
-const credentialMarker = /_live_|AKIA|gh[pousr]_|github_pat_|xox[baprs]-|AIza|SG\.|glpat-|whsec_|npm_|PRIVATE KEY/;
+// Token formats come from the shared provider table; only the key block is a source-specific shape.
+const privateKeyBlock = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----\s*[A-Za-z0-9+/=\s]{40,}/;
+// Quick gate so that ordinary strings skip the key block regex.
+const privateKeyMarker = /PRIVATE KEY/;
 const shortestKnownCredential = 20;
 const shortestNamedSecret = 12;
 const shortestSigningKey = 6;
@@ -177,12 +169,12 @@ function isRepeatedCharacters(value: string) {
 function checkKnownCredential(literal: StringLiteralLike | TemplateLiteralLikeNode, context: SecurityRuleContext) {
   const text = literal.text ?? ('rawText' in literal ? literal.rawText : undefined);
   if (!text || text.length < shortestKnownCredential) return;
-  const legacyCredential =
-    credentialMarker.test(text) &&
-    credentialShapes.some((shape) => shape.test(text)) &&
+  const hasPrivateKey =
+    privateKeyMarker.test(text) &&
+    privateKeyBlock.test(text) &&
     !publicKeyShape.test(text) &&
     !hasStrongPlaceholder(text);
-  if (!legacyCredential && !hasProviderCredential(text)) return;
+  if (!hasPrivateKey && !hasProviderCredential(text)) return;
   const isFixture =
     !context.fileContext.isTestSource && classifyExecutionContext(context.sourceFile).runtime === 'test-fixture';
   context.report(
@@ -413,15 +405,22 @@ function isSampleName(name: string | undefined) {
 }
 
 const samplePersonaValues = /^(?:john\s+doe|jane\s+doe|john@doe\.com|jane@doe\.com)$/i;
+// Every string inside an object asks about it, so the scan runs once per object, not once per
+// string. The answer depends only on the object's own syntax, so a reused node keeps it.
+const sampleObjectLiterals = new WeakMap<Node, boolean>();
 
 function isSampleObjectLiteral(node: Node): boolean {
   if (!ts.isObjectLiteralExpression(node)) return false;
-  return node.properties.some(
+  const cached = sampleObjectLiterals.get(node);
+  if (cached !== undefined) return cached;
+  const isSample = node.properties.some(
     (prop) =>
       ts.isPropertyAssignment(prop) &&
       ts.isStringLiteralLike(prop.initializer) &&
       samplePersonaValues.test(prop.initializer.text.trim()),
   );
+  sampleObjectLiterals.set(node, isSample);
+  return isSample;
 }
 
 // API documentation samples (`@ApiBody({ example: { password: 'Pass123!' } })`,
@@ -506,6 +505,18 @@ function reportSigningKey(keyExpression: Expression, context: SecurityRuleContex
   context.report(literal, 'hardcoded-secret', message, contextualReason);
 }
 
+const jwtWeakSecretRule = 'jwt-weak-secret-literal';
+
+// Suppress the generic finding only when the more specific JWT rule will survive reporting filters.
+function jwtRuleEnabled(context: SecurityRuleContext): boolean {
+  const policy = context.policy;
+  return (
+    policy?.isRuleEnabled?.(jwtWeakSecretRule, context.sourceFile.fileName) !== false &&
+    policy?.ignoredRules?.includes(jwtWeakSecretRule) !== true &&
+    impactRank(impactByRule[jwtWeakSecretRule]) >= impactRank(policy?.minImpact)
+  );
+}
+
 function checkSigningKey(call: CallExpression, context: SecurityRuleContext) {
   if (context.fileContext.isTestSource || context.sourceFile.isDeclarationFile) return;
   if (!fileMentions(context.sourceFile, ['jsonwebtoken', 'crypto', 'express-session'])) return;
@@ -524,6 +535,7 @@ function checkSigningKey(call: CallExpression, context: SecurityRuleContext) {
     return;
   }
   const name = libraryFunction(call, context, Object.keys(signingKeyCalls));
+  if (info.module === 'jsonwebtoken' && jwtRuleEnabled(context) && reportsWeakJwtSecret(call, context)) return;
   if (name && signingKeyCalls[info.module]?.has(name) && call.arguments[1]) {
     const reason =
       name === 'createHmac' && isTruncatedHmacSuffix(call)

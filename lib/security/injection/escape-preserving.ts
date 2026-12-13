@@ -1,6 +1,6 @@
 // Transformations that cannot undo a backslash escape already applied to a string. The escape-replace
 // rule uses them to keep following the escaped value across a map callback or a conditional rewrite.
-import { ts, isDefaultLibrary } from '../../performance/engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { declarationsOf, unwrap } from '../exposure/frontend-security.js';
 import { isReassigned } from '../taint/guards.js';
 import type { BinaryExpression, Block, CallExpression, Expression, Node, ParameterDeclaration } from 'typescript';

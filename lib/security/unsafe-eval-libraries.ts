@@ -1,6 +1,6 @@
 // `vm-sandbox-escape` for npm packages sold as a "safe eval": safe-eval, notevil and static-eval.
 // Each has public sandbox escapes, so evaluating anything but fixed text with them runs host code.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import {
   constInitializer,
   importedMember,

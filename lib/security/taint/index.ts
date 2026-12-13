@@ -9,12 +9,13 @@ import {
   propertyName,
   declarationOf,
   promiseOfThenCallback,
+  arrayOfElementCallback,
   partOf,
   callerHopLimit,
   isTraced,
   publicTrace,
 } from './trace-nodes.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { parameterSource, h3SourceCall } from './sources.js';
 import { archiveParameter, archiveLoopEntry } from './archive-sources.js';
 import { propagation } from './propagate.js';
@@ -29,6 +30,8 @@ import {
 } from './sanitizers.js';
 import { schemaCall, schemaShape } from './validators.js';
 import { createSummaries } from './summaries.js';
+import type { TaintSummaryEngine } from './summaries.js';
+import { recordTaintLimit } from './limits.js';
 import { createShapeFlows } from './shape-flows.js';
 import { assignmentsTo, conditionalAllowlistBranches, fieldWritesTo, alwaysOverwrites } from './guards.js';
 import { boundField, fieldOf, isSanitizingCall, maxLabelLength, objectField, resolveBinary } from './field-access.js';
@@ -75,7 +78,6 @@ import type {
   TaintParameterModel,
   TaintResult,
   TaintState,
-  TaintSummaries,
   Trace,
 } from '../../shared/types.js';
 import type { Propagation } from '../types/propagation.js';
@@ -102,11 +104,14 @@ const sinkKinds = new Set<string>([
   'template',
   'trust-boundary',
 ]);
-const summariesByProgram = new WeakMap<ProgramAdapter, TaintSummaries>();
+// Summaries are cut at the caller hop limit, so a different limit needs its own summaries.
+const summariesByProgram = new WeakMap<ProgramAdapter, { summaries: TaintSummaryEngine; maxHops: number }>();
 
-function summariesOf(program: ProgramAdapter): TaintSummaries {
-  let summaries = summariesByProgram.get(program);
-  if (!summaries) summariesByProgram.set(program, (summaries = createSummaries(program)));
+function summariesOf(program: ProgramAdapter, maxHops: number): TaintSummaryEngine {
+  const cached = summariesByProgram.get(program);
+  if (cached?.maxHops === maxHops) return cached.summaries;
+  const summaries = createSummaries(program);
+  summariesByProgram.set(program, { summaries, maxHops });
   return summaries;
 }
 
@@ -120,9 +125,11 @@ function createTaint(program: ProgramAdapter): TaintApi {
   const cached = taintByProgram.get(program);
   if (cached?.maxHops === maxHops) return cached.api;
   const checker = program.getTypeChecker();
-  const summaries = summariesOf(program);
-  const resolveCached = createResolutionCache((expression, state) =>
-    isPrunedType(expression, checker) ? undefined : resolveExpression(expression, state),
+  const summaries = summariesOf(program, maxHops);
+  const resolveCached = createResolutionCache(
+    (expression, state) => (isPrunedType(expression, checker) ? undefined : resolveExpression(expression, state)),
+    summaries.incompleteEvents,
+    summaries.summaryDepth,
   );
   const shapes = createShapeFlows({ checker, summaries, resolve, step });
 
@@ -191,7 +198,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
   ): TaintResult | undefined {
     const name = propertyName(expression);
     if (name === 'length') return;
-    if (!state.summary && isGuarded(expression, expression, checker, state.sinkKind)) return;
+    if (isGuarded(expression, expression, checker, state.sinkKind)) return;
     const accessed = ts.isPropertyAccessExpression(expression) && shapes.resolveAccessor(expression, state);
     if (accessed) return accessed;
     const receiver = next(expression.expression);
@@ -228,7 +235,6 @@ function createTaint(program: ProgramAdapter): TaintApi {
     const declaration = declarationOf(identifier, checker);
     if (!declaration) return;
     if (
-      !state.summary &&
       (ts.isParameter(declaration) || ts.isVariableDeclaration(declaration) || ts.isBindingElement(declaration)) &&
       isGuarded(identifier, identifier, checker, state.sinkKind)
     )
@@ -292,6 +298,8 @@ function createTaint(program: ProgramAdapter): TaintApi {
     }
     const settled = index === 0 && promiseOfThenCallback(fn);
     if (settled) return withStep(resolve(settled, state), parameter);
+    const array = arrayOfElementCallback(fn, index, checker);
+    if (array) return withStep(elementOf(resolve(array, state)), parameter);
     const model = state.parameterModel;
     if (model?.declaration === parameter)
       return {
@@ -316,7 +324,10 @@ function createTaint(program: ProgramAdapter): TaintApi {
     state: TaintState,
   ): TaintResult | undefined {
     const fn = parameter.parent;
-    if (state.hops >= maxHops) return;
+    if (state.hops >= maxHops) {
+      if (summaries.hasNamedCalls(fn)) recordTaintLimit(program, 'callDepth', parameter);
+      return;
+    }
     const nextState = { ...state, hops: state.hops + 1 };
     const restFields = new Map<string, TaintResult>();
     let pinned = state.defaultCall;
@@ -380,7 +391,11 @@ function createTaint(program: ProgramAdapter): TaintApi {
       const archive = archiveSource(archiveLoopEntry(declaration, checker), declaration, state.hops);
       if (archive) return archive;
     }
-    const iterated = resolve(loop.expression, state);
+    return elementOf(resolve(loop.expression, state));
+  }
+
+  // One element of an iterated value.
+  function elementOf(iterated: TaintResult | undefined): TaintResult | undefined {
     if (iterated?.container) {
       const element = iterated.container.element;
       return element && { container: element, label: iterated.label, hops: iterated.hops, steps: iterated.steps };
@@ -509,9 +524,10 @@ function createTaint(program: ProgramAdapter): TaintApi {
     if (isSanitizingCall(call, state.sinkKind, program)) return;
     const propagated = propagation(call, checker);
     if (propagated) return resolvePropagation(call, callee, propagated, state);
-    if (state.summary) return;
     const fn = summaries.localCallee(call);
     if (!fn) return;
+    // Inside a return summary the nested lookup is bounded by the summaries' own cycle guard and
+    // depth limit.
     const indexes = summaries.returnSummary(fn, state.sinkKind, (expression: Expression, index: number) =>
       Boolean(resolve(expression, { sinkKind: state.sinkKind, hops: 0, summary: { fn, index } })),
     );
@@ -520,6 +536,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
       const result = argument && partOf(resolve(argument, state), true);
       if (result) return withStep(result, call);
     }
+    if (state.summary) return;
     return shapes.resolveCaptured(call, fn, state);
   }
 

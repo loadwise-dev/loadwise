@@ -1,11 +1,11 @@
 // storage-object-public-acl beyond upload options: S3 ACL, bucket policy and Block Public Access
 // commands, Google Cloud Storage makePublic, ACL and IAM grants, Azure Blob container access and
 // MinIO bucket policies and ACL metadata. Every call needs import or type evidence of its library.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeImport, importedFrom, stripExpression } from '../bindings.js';
 import { initializerOf } from '../injection/shared.js';
-import { isFalse, isFullyLiteral, nameText, objectLiteralOf, unwrap } from './literals.js';
+import { effectiveDataProperty, isFalse, isFullyLiteral, nameText, objectLiteralOf, unwrap } from './literals.js';
 import { publicAssetsPattern, publicAssetsReason, publicS3Acls, readWriteAcls } from './storage-acl.js';
 import type { CallExpression, Expression, Identifier, NewExpression, Node, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
@@ -35,7 +35,7 @@ const s3AclCalls = new Set([
 const s3PolicyCalls = new Set(['PutBucketPolicyCommand', 'putBucketPolicy']);
 const s3AccessBlockCalls = new Set(['PutPublicAccessBlockCommand', 'putPublicAccessBlock']);
 const s3AccessBlockDeletes = new Set(['DeletePublicAccessBlockCommand', 'deletePublicAccessBlock']);
-const accessBlockFlags = ['BlockPublicAcls', 'IgnorePublicAcls', 'BlockPublicPolicy', 'RestrictPublicBuckets'];
+const policyAccessBlockFlags = ['BlockPublicPolicy', 'RestrictPublicBuckets'];
 const gcsEveryone = new Set(['allUsers', 'allAuthenticatedUsers']);
 const gcsEveryoneAdders = new Set(['addAllUsers', 'addAllAuthenticatedUsers']);
 const gcsReadOnlyRoles = new Set([
@@ -363,8 +363,13 @@ function checkS3(call: Call, name: string, context: SecurityRuleContext) {
   }
   const configuration = optionsLiteral(optionProperty(options, 'PublicAccessBlockConfiguration')?.value, context);
   if (!configuration || !isFullyLiteral(configuration)) return;
-  if (accessBlockFlags.every((flag) => isFalse(optionProperty(configuration, flag)?.value)))
-    report(configuration, call, 'read', context, accessBlockMessage);
+  // AWS reads an omitted flag as false. With both policy flags off a public bucket policy takes
+  // effect whatever the ACL flags say.
+  const isOff = (flag: string) => {
+    const setting = effectiveDataProperty(configuration, flag);
+    return setting === undefined || (setting !== null && isFalse(setting.value));
+  };
+  if (policyAccessBlockFlags.every(isOff)) report(configuration, call, 'read', context, accessBlockMessage);
 }
 
 function gcsRoleAccess(role: string | undefined): Access {

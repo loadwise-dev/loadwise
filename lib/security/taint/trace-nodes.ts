@@ -1,5 +1,5 @@
 import { stripExpression as strip } from '../bindings.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { ElementAccessExpression, Expression, Identifier, Node, PropertyAccessExpression } from 'typescript';
 import type { CheckerAdapter, TaintResult, Trace, TraceStep } from '../../shared/types.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
@@ -65,6 +65,31 @@ export function promiseOfThenCallback(fn: Node): Expression | undefined {
   if (!ts.isCallExpression(call) || call.arguments[0] !== fn) return;
   const callee = strip(call.expression);
   return ts.isPropertyAccessExpression(callee) && callee.name.text === 'then' ? callee.expression : undefined;
+}
+
+// Array methods whose callback receives each element as its first parameter.
+const elementCallbackMethods = new Set(['forEach', 'map', 'flatMap', 'filter', 'find', 'findLast', 'some', 'every']);
+
+// `items.forEach((item) => ...)` or `items.reduce((total, item) => ..., start)`: the array whose
+// elements the callback parameter at `index` receives, as `for (const item of items)` would.
+export function arrayOfElementCallback(fn: Node, index: number, checker: CheckerAdapter): Expression | undefined {
+  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return;
+  const call = fn.parent;
+  if (!ts.isCallExpression(call) || call.arguments[0] !== fn) return;
+  const callee = strip(call.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return;
+  const method = callee.name.text;
+  const elementIndex = method === 'reduce' ? 1 : elementCallbackMethods.has(method) ? 0 : undefined;
+  if (index !== elementIndex) return;
+  const receiver = checker.getTypeAtLocation(callee.expression);
+  const cases = receiver.isUnion() ? (receiver.types ?? []) : [receiver];
+  // Untyped request arrays have no method declaration. An explicit non-array method can pass any value.
+  if (
+    checker.getSymbolAtLocation(callee.name)?.declarations?.length &&
+    !cases.some((type) => checker.isArrayType(type) || checker.isTupleType?.(type))
+  )
+    return;
+  return callee.expression;
 }
 
 const defaultCallerHops = 3;

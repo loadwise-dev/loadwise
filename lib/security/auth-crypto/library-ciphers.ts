@@ -1,16 +1,9 @@
 // Weak ciphers through crypto-js and node-forge, and fixed IVs passed to WebCrypto `subtle.encrypt`.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
-import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
-import {
-  fileMentions,
-  moduleBinding,
-  resolveConstant,
-  resolveStable,
-  referencesOf,
-  variableDeclarationOf,
-} from './shared.js';
-import { isStaticInitializationVector } from './transport-and-ciphers.js';
+import { fileMentions, isWebCryptoObject, moduleBinding, resolveConstant, resolveStable } from './shared.js';
+import { isStaticInitializationVector } from './node-ciphers.js';
+import { hasRandomFill, mayChangeBeforeUse } from './value-changes.js';
 import type {
   CallExpression,
   Expression,
@@ -151,22 +144,6 @@ function isSubtleCrypto(expression: Expression, checker: CheckerAdapter): boolea
   return isWebCryptoObject(ts.skipOuterExpressions(value.expression), checker);
 }
 
-function isWebCryptoObject(owner: Expression, checker: CheckerAdapter): boolean {
-  if (ts.isIdentifier(owner)) {
-    if (isUnshadowedGlobal(owner, 'crypto', checker)) return true;
-    const binding = moduleBinding(owner, checker);
-    return binding?.module === 'crypto' && ['default', '*', 'webcrypto'].includes(binding.exported ?? '');
-  }
-  if (!(ts.isPropertyAccessExpression(owner) || ts.isElementAccessExpression(owner))) return false;
-  const member = staticMemberName(owner);
-  const base = ts.skipOuterExpressions(owner.expression);
-  if (member === 'crypto')
-    return ['globalThis', 'window', 'self'].some((name) => isUnshadowedGlobal(base, name, checker));
-  if (member !== 'webcrypto' || !ts.isIdentifier(base)) return false;
-  const binding = moduleBinding(base, checker);
-  return binding?.module === 'crypto' && (binding.exported === 'default' || binding.exported === '*');
-}
-
 // The expression a `name: value` or shorthand `name` property holds; the shorthand name resolves to
 // its variable.
 function propertyValue(property: PropertyAssignment | ShorthandPropertyAssignment): Expression {
@@ -235,58 +212,6 @@ function constantFillReceiver(value: Expression, checker: CheckerAdapter): Expre
   if (ts.isStringLiteralLike(fill) || isConstantNumber(fill, checker)) return receiver;
 }
 
-// Whether `reference` can run before `call`: it comes earlier, sits inside the call, shares a loop
-// with it, or lives in another function, which may run at any time.
-function mayRunBefore(reference: Node, call: Node) {
-  if (reference.getStart() < call.end) return true;
-  const callFunction = enclosingFunction(call);
-  if (enclosingFunction(reference) !== callFunction) return true;
-  for (let node = call.parent; node && node !== callFunction; node = node.parent)
-    if (ts.isIterationStatement(node, false) && reference.pos >= node.pos && reference.end <= node.end) return true;
-  return false;
-}
-
-// The reference hands the value on, so the value may change through that other name: a call
-// argument, a member read or write, a copy to another variable, property or array, or a new value
-// assigned to the variable itself.
-function passesValueOn(use: Node) {
-  const parent = use.parent;
-  return (
-    (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === use)) ||
-    ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === use) ||
-    (ts.isVariableDeclaration(parent) && parent.initializer === use) ||
-    (ts.isBinaryExpression(parent) && parent.right === use) ||
-    (ts.isPropertyAssignment(parent) && parent.initializer === use) ||
-    ts.isShorthandPropertyAssignment(parent) ||
-    ts.isArrayLiteralExpression(parent) ||
-    ts.isAssignmentTarget(use)
-  );
-}
-
-// `const iv = new Uint8Array(12); crypto.getRandomValues(iv)`: a value handed on before `call` may
-// change before use. `ownUse` is the reference being checked, which does not count.
-function mayChangeBeforeUse(expression: Expression, context: SecurityRuleContext, ownUse: Node, call: Node) {
-  const identifier = ts.skipOuterExpressions(expression);
-  if (!ts.isIdentifier(identifier)) return false;
-  const declaration = variableDeclarationOf(identifier, context.checker);
-  if (!declaration || !ts.isIdentifier(declaration.name)) return false;
-  return referencesOf(declaration.name, context.sourceFile, context.checker).some((reference) => {
-    if (reference === ownUse || !mayRunBefore(reference, call)) return false;
-    let use: Node = reference;
-    while (ts.isOuterExpression(use.parent)) use = use.parent;
-    return passesValueOn(use);
-  });
-}
-
-// `Buffer.alloc(12, randomBytes(12))` fills the buffer from its second argument, which is fixed
-// only when it is a literal.
-function hasComputedFill(value: Expression, checker: CheckerAdapter) {
-  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
-  if (value.expression.name.text !== 'alloc' || value.arguments.length < 2) return false;
-  const fill = resolveConstant(value.arguments[1], checker);
-  return !ts.isNumericLiteral(fill) && !ts.isStringLiteralLike(fill);
-}
-
 function checkWebCryptoEncrypt(call: CallExpression, context: SecurityRuleContext) {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!(ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))) return;
@@ -306,8 +231,7 @@ function checkWebCryptoEncrypt(call: CallExpression, context: SecurityRuleContex
   const fixed = filled ?? initializer;
   const isFixed =
     isFixedByteArray(fixed, context.checker) ||
-    (isStaticInitializationVector(fixed, context) &&
-      (filled !== undefined || !hasComputedFill(fixed, context.checker)));
+    (isStaticInitializationVector(fixed, context) && (filled !== undefined || !hasRandomFill(fixed, context)));
   if (!isFixed || mayChangeBeforeUse(nonceValue, context, nonceValue, call)) return;
   // `algorithm.iv = randomIv` after the literal replaces the fixed value.
   const argument = ts.skipOuterExpressions(call.arguments[0]);

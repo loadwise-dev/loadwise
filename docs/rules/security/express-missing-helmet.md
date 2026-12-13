@@ -12,7 +12,7 @@ fixable: manual
 
 A Node server (Express, NestJS, Fastify, Koa or Hono) starts without security headers middleware (contextual: a proxy may set them).
 
-The finding is on the server start, and any project file that imports the framework's header middleware or sets `X-Content-Type-Options` or `Strict-Transport-Security` by hand silences it:
+The finding is on the server start, and any non-test source in the server's own package that imports the framework's header middleware or sets `X-Content-Type-Options` or `Strict-Transport-Security` by hand silences it:
 
 | Server start                                                    | Middleware that counts                               |
 | --------------------------------------------------------------- | ---------------------------------------------------- |

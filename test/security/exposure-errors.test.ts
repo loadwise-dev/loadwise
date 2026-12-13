@@ -68,6 +68,16 @@ test('a stack returned only outside production is clean', () => {
   for (const body of bodies) assert.equal(findingsOf(ruleId, handler(body)).length, 0, body);
 });
 
+test('a stack field of typed application data is clean, an error-shaped owner is still reported', () => {
+  const project =
+    'interface Project { name: string; stack: string[] }\ndeclare const project: Project; declare const res: any;\n';
+  assert.equal(findingsOf(ruleId, `${project}res.json({ name: project.name, stack: project.stack });`).length, 0);
+  const appError =
+    'interface AppError { message: string; stack?: string }\ndeclare const failure: AppError; declare const res: any;\n';
+  assert.equal(defaultFindingsOf(ruleId, `${appError}res.json({ stack: failure.stack });`).length, 1);
+  assert.equal(defaultFindingsOf(ruleId, handler('res.json({ stack: (err as Error).stack });')).length, 1);
+});
+
 test('a stack passed to a receiver that is not a response is clean', () => {
   const source = (body: string) => `declare const logger: any; declare const other: any;
 ${handler(body)}`;

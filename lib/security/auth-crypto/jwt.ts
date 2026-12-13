@@ -1,7 +1,7 @@
 // jsonwebtoken, @nestjs/jwt, jwt-decode, jose, fast-jwt and passport-jwt misuse: unverified payloads,
 // unpinned algorithms, `none`, no expiry.
 import { calleeName } from '../../performance/analysis/call-syntax.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isEffectivelySet, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { signingAlgorithm, signingSourceHash } from './signing-algorithm.js';
 import { isClientSideFile, isVerifiedForClaim, isVerifiedInside, isWithin } from './jwt-decode-helpers.js';

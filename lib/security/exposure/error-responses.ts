@@ -1,5 +1,5 @@
 // error-stack-in-response: the stack of an error, or a whole error object, goes back to the client.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { typeAnnotationOf } from '../declarations.js';
 import { isHonoErrorHandler } from './hono-apps.js';
@@ -163,9 +163,19 @@ function instanceofErrorTest(condition: Expression) {
   return { name: value.text, negated };
 }
 
+// `project.stack` on a typed object that is neither an error nor error-shaped (it has no `message`)
+// is application data, such as a tech stack or an undo stack, not a stack trace. Untyped, `any` and
+// `unknown` owners stay reported.
+function isApplicationDataStack(read: PropertyAccessExpression, checker: CheckerAdapter) {
+  const owner = checker.getNonNullableType(checker.getTypeAtLocation(read.expression));
+  if (!(owner.flags & ts.TypeFlags.Object) || isErrorDerived(owner, checker)) return false;
+  return !owner.getProperty('message');
+}
+
 function checkStackReads(body: Node, context: SecurityRuleContext) {
   for (const read of findStackReads(body))
-    if (!underNonProductionGuard(read)) context.report(read, ruleId, stackMessage);
+    if (!underNonProductionGuard(read) && !isApplicationDataStack(read, context.checker))
+      context.report(read, ruleId, stackMessage);
 }
 
 function checkBody(body: Expression, context: SecurityRuleContext) {

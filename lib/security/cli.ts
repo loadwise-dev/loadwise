@@ -31,14 +31,18 @@ import {
   coveringConfig,
   projectConfig,
   configlessCoverage,
+  implementationSource,
   isProjectDirectory,
   requireCompleteConfiglessSources,
   sourceSettingsDirectory,
 } from '../shared/workspaces.js';
+import { listFiles } from '../shared/system/project-files.js';
+import { noteOnce } from '../shared/reporting/coverage-notes.js';
 import { enableCompileCache } from 'node:module';
 import { noteOffline, main as mainCli } from './deps/cli.js';
 import { scanDependencies, incompleteDependencyCoverage } from './deps/scan.js';
 import { analyzeFile as analyzeSecurityFile } from './analyze.js';
+import { noteTaintLimits } from './taint-limit-note.js';
 import { kubernetesScanFilter, scanDockerfiles, scanProjectFiles } from './files/index.js';
 import { templateRawHtmlRule } from './files/component-markup.js';
 import { templateJavaScriptUrlRule } from './files/template-url-bindings.js';
@@ -74,7 +78,7 @@ The js-yaml-unsafe-schema rule requires the JS engine; until js-yaml is installe
 --fix shows each available code fix and asks before applying it; --fix --yes skips the ValidationPipe whitelist change.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 --fix adds a "// Loadwise <rule-id>: <why>" comment above each fixed statement and formats the changed lines with the project's Prettier; --no-comments and --no-format turn these off.
---staged and --changed-since report only findings on lines changed in the git index or since a ref, with a fix and a dismiss command per finding.
+--staged and --changed-since report only findings on lines changed in the git index or since the point where the current branch left a ref, with a fix and a dismiss command per finding.
 --online also checks the lockfile's packages against the OSV vulnerability database (only names and versions are sent; see loadwise sec deps -h); without it dependency checks are skipped with a note.
 --include-contextual includes contextual findings (test sources, reviewed lines) with their reasons.
 --ignore accepts any loadwise rule id. --fail-on contract exits 1 only for contract rules; no security rule is one yet.
@@ -159,7 +163,7 @@ const pillar: SourceReportPillar = { command: 'sec', contractRules };
 // Both the standalone scan and the shared source pass use the same security analyzer.
 const analyzer: SourceAnalyzer = {
   pillar: 'security',
-  analyzeFile: (program, sourceFile, policy) => analyzeSecurityFile(program, sourceFile, policy),
+  analyzeFile: analyzeSecurityFile,
 };
 
 // The same choices as `loadwise perf --engine`.
@@ -245,6 +249,17 @@ function changedScope(values: SecurityFlags): ChangedScope | undefined {
   return { changedLines, isChangedFile: (filename: string) => changedLines.has(fileKey(filename)) };
 }
 
+// Without a tsconfig.json, jsconfig.json or package.json no source is inferred, so a folder of
+// sources would otherwise pass with only its project files checked.
+function noteUnconfiguredSources(directory: string) {
+  if (fs.statSync(path.join(directory, 'package.json'), { throwIfNoEntry: false })?.isFile()) return;
+  if (!listFiles(directory).some((file) => implementationSource.test(file))) return;
+  noteOnce(
+    'unconfigured-sources:' + directory,
+    `Note: ${directory} has no tsconfig.json, jsconfig.json or package.json, so its JavaScript and TypeScript sources were not checked. Pass source files explicitly or add a tsconfig.json.`,
+  );
+}
+
 async function scanProjectSources(
   values: SecurityFlags,
   positionals: string[],
@@ -268,6 +283,7 @@ async function scanProjectSources(
     if (values.fix) requireCompleteConfiglessSources(input, coverage.skippedSources);
     noteConfiglessCoverage(input, coverage.skippedSources);
   }
+  if (filesOnly && !coverage) noteUnconfiguredSources(input);
   // The language server's incremental watcher reports the source findings of this project.
   const sourcesWatched = isEditorWatchSecurity() && !filesOnly && !values.fix;
   const result: SourceScan['result'] =
@@ -283,6 +299,8 @@ async function scanProjectSources(
               ...sourcePolicy(values.policy, values.settings).read(),
               ruleOptions: values.settings.ruleOptions,
               isRuleEnabled: values.settings.isRuleEnabled,
+              ignoredRules: values.ignore,
+              minImpact: parseMinImpact(values['min-impact']),
               projectDirectory: values.settings.directory ?? directory,
               security: values.settings.security,
             },
@@ -291,6 +309,8 @@ async function scanProjectSources(
           },
           values.sourceEngine,
         );
+  const taintCoverage = noteTaintLimits();
+  if (taintCoverage) result.taintCoverage = taintCoverage;
   if (workspace) result.packages = workspace.packages;
   return { workspace, project, directory, filesOnly, result };
 }

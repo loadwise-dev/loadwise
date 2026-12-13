@@ -3,7 +3,7 @@
 // `*`, `(` and `)`. For the sinks below a pattern closes the value only when it can match none of the
 // characters that sink treats as syntax, and a single character class such as `/^[a-zA-Z0-9_.%]+$/`
 // qualifies even when the general check rejects it.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { isClosedAnchoredRegex, isValidation } from '../pg-identifier-guards.js';
 import { onlyRegexCalls } from './filename-guard.js';

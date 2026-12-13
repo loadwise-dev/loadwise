@@ -5,7 +5,7 @@ import { credentialCookiePattern, sessionIdentityPattern } from './cookie-creden
 import { importedFrom } from './bindings.js';
 import { constantText, memberKeyText } from './constant-text.js';
 import { isTestSource } from './file-context.js';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
 import { staticPropertyName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { constantDeclaration } from './request-forgery/shared.js';

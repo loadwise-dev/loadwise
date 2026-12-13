@@ -1,6 +1,6 @@
 // MongoDB driver and Mongoose TLS options, and connection-string parameters, that skip certificate
 // or hostname verification.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   effectiveProperty,
   outermostExpression,

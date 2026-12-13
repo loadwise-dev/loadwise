@@ -175,6 +175,7 @@ test('Knex queries must pin the configured column before they run', () => {
           update(data: object): QueryBuilder;
           del(): QueryBuilder;
           insert(data: object | object[]): QueryBuilder;
+          clone(): QueryBuilder;
           then<R>(done: (rows: unknown[]) => R): Promise<R>;
         }
         interface Knex {
@@ -435,8 +436,76 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('note').joinRaw('join (WITH ties AS NOT MATERIALIZED (SELECT id FROM catalog) SELECT id FROM ties) AS q ON true');
   await db('note').joinRaw('join (SELECT id FROM ties FETCH FIRST 1 ROWS WITH TIES) AS q ON true'); // contextual
   await db('note').joinRaw('join (SELECT * FROM generate_series(1) WITH ORDINALITY AS t(id)) AS q ON true');
-  const pending = db('invoice').where({ id: 1 });
+  const pending = db('invoice').where({ id: 1 }); // contextual
   return pending;
+}
+async function storedUnscoped(status?: string) {
+  const query = db('invoice'); // contextual
+  if (status) query.where('status', status);
+  return await query;
+}
+async function storedScoped(status?: string) {
+  const query = db('invoice');
+  query.where('organization_id', requireOrg());
+  if (status) query.where('status', status);
+  return await query;
+}
+async function storedConditionallyScoped(status?: string) {
+  const query = db('invoice').select('id'); // contextual
+  if (status) query.andWhere('organization_id', requireOrg());
+  const rows = await query;
+  return rows;
+}
+function storedNeverRun() {
+  const query = db('invoice');
+  query.where({ id: 1 });
+}
+declare function widen(builder: unknown): void;
+async function storedWidenedInCallback(ids: number[]) {
+  const query = db('invoice').where('organization_id', requireOrg()); // contextual
+  ids.forEach((id) => query.orWhere('id', id));
+  return await query;
+}
+async function storedPassedToHelper() {
+  const query = db('invoice').where('organization_id', requireOrg()); // contextual
+  widen(query);
+  return await query;
+}
+async function storedWidenedByCondition(all: boolean) {
+  const query = db('invoice').where('organization_id', requireOrg()); // contextual
+  all && query.orWhere('public', true);
+  return await query;
+}
+async function storedAliased() {
+  const query = db('invoice'); // contextual
+  const select = query.select('id');
+  const alias = select;
+  return await alias;
+}
+async function storedTwice() {
+  const query = db('invoice').where('organization_id', requireOrg()); // contextual
+  await query;
+  query.orWhere('public', true);
+  return await query;
+}
+async function storedBranch(enabled: boolean) {
+  const query = db('invoice');
+  if (enabled) return await query.where('organization_id', requireOrg());
+  return [];
+}
+async function storedTable(enabled: boolean) {
+  const query = db('note');
+  if (false) query.from('invoice');
+  if (enabled) {
+    await query;
+    query.from('invoice');
+  }
+}
+async function storedCloned() {
+  const query = db('invoice').where('organization_id', requireOrg());
+  const copy = query.clone();
+  if (copy) query.andWhere('status', 'open');
+  return await query;
 }
 `;
   const findings = assertScopeFindings('knex-scope-unverified', source, files, {
@@ -457,4 +526,9 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
     const finding = findings.find((entry) => entry.line === line);
     assert.match(finding?.message ?? '', /billing[.]invoice.*billing_org/);
   }
+  const storedLine = lines.findIndex((text) => text.includes("const query = db('invoice'); // contextual")) + 1;
+  assert.equal(
+    findings.find((entry) => entry.line === storedLine)?.contextualReason,
+    'Builder stored before execution; verify its scope.',
+  );
 });

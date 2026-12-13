@@ -1,5 +1,5 @@
 // Lexical lookup of the declaration an identifier refers to, so constants resolve through real scoping.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import type {
   ArrayBindingElement,
   BindingName,
@@ -26,22 +26,36 @@ function bindingDeclaresName(name: BindingName, target: string): boolean {
   return elements.some((element) => !ts.isOmittedExpression(element) && bindingDeclaresName(element.name, target));
 }
 
+// Every lookup that reaches a function or the file asks for its `var` names, so each scope is walked
+// once. The names depend only on the scope's own syntax, so a reused node keeps them.
+const hoistedVarNamesByScope = new WeakMap<Node, ReadonlySet<string>>();
+
+function addBindingNames(name: BindingName, names: Set<string>): void {
+  if (ts.isIdentifier(name)) {
+    names.add(name.text);
+    return;
+  }
+  const elements: readonly ArrayBindingElement[] = name.elements;
+  for (const element of elements) if (!ts.isOmittedExpression(element)) addBindingNames(element.name, names);
+}
+
 // `var` is function-scoped, so it can sit in a nested block; nested functions have their own scope.
-function declaresHoistedVar(root: Node, target: string): boolean {
-  let found = false;
+function hoistedVarNames(root: Node): ReadonlySet<string> {
+  const cached = hoistedVarNamesByScope.get(root);
+  if (cached) return cached;
+  const names = new Set<string>();
   (function visit(node: Node): void {
-    if (found || (node !== root && ts.isFunctionLike(node))) return;
-    if (
-      ts.isVariableDeclarationList(node) &&
-      !(node.flags & ts.NodeFlags.BlockScoped) &&
-      node.declarations.some((decl) => bindingDeclaresName(decl.name, target))
-    ) {
-      found = true;
-      return;
-    }
+    if (node !== root && ts.isFunctionLike(node)) return;
+    if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped))
+      for (const decl of node.declarations) addBindingNames(decl.name, names);
     ts.forEachChild(node, visit);
   })(root);
-  return found;
+  hoistedVarNamesByScope.set(root, names);
+  return names;
+}
+
+function declaresHoistedVar(root: Node, target: string): boolean {
+  return hoistedVarNames(root).has(target);
 }
 
 function hasMergedNamespace(declaration: ModuleDeclaration): boolean {

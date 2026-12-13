@@ -1,6 +1,6 @@
 // upload-client-filename beyond multer: busboy, formidable, @fastify/multipart, h3, express-fileupload,
 // Web `File` and AdonisJS uploads written to disk under the name the client sent.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { strip, nameText, constantDeclaration, propertyValue } from './shared.js';
 import { message, preservingMethods, ruleId } from './upload-filename.js';
 import { uncontainedPathTrace } from './path-traversal.js';

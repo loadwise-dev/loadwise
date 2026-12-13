@@ -26,6 +26,7 @@ test('a server options literal with no depth or cost limit is reported', () => {
 test('a configured limit keeps the server clean', () => {
   const clean = [
     'new ApolloServer({ typeDefs, validationRules: [depthLimit(7)] });',
+    'new ApolloServer({ typeDefs, validationRules: [limits["depthLimit"](7)] });',
     'createYoga({ schema, plugins: [useDepthLimit({ maxDepth: 8 })] });',
     'app.register(mercurius, { schema, queryDepth: 8 });',
     'GraphQLModule.forRoot({ driver, validationRules: [createComplexityLimitRule(1000)] });',
@@ -33,6 +34,17 @@ test('a configured limit keeps the server clean', () => {
     'new ApolloServer({ typeDefs, plugins: [...armor.protect().plugins] });',
   ];
   for (const line of clean) assert.equal(findingsOf(ruleId, declarations + line).length, 0, line);
+});
+
+test('limit words in schema text, resolvers or comments are not a configured limit', () => {
+  const reported = [
+    'new ApolloServer({ typeDefs: `type Product { id: ID! cost: Float }`, resolvers: {} });',
+    'new ApolloServer({ typeDefs, resolvers: { Product: { depth: () => 1 } } });',
+    'createYoga({ schema /* add a depth limit later */ });',
+  ];
+  for (const line of reported) assert.equal(findingsOf(ruleId, declarations + line).length, 1, line);
+  const clean = 'new ApolloServer({ typeDefs: `type Product { cost: Float }`, validationRules: [depthLimit(5)] });';
+  assert.equal(findingsOf(ruleId, declarations + clean).length, 0);
 });
 
 test('unseen options, spreads and factories are contextual only', () => {

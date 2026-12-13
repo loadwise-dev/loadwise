@@ -1,6 +1,6 @@
 // Helpers shared by the request-forgery rules: argument and option lookup, response receivers, hop
 // tiering, and the validation evidence that keeps a traced value quiet.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, stripExpression as strip } from '../bindings.js';
 import { isLiteralList } from '../pg-identifier-guards.js';

@@ -1,5 +1,5 @@
 // Pino redacts paths on the child bindings using the effective settings of each possible logger.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   directGetterValue,

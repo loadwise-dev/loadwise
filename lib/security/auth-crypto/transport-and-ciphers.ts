@@ -1,7 +1,7 @@
-// Disabled TLS verification and weak or misused ciphers.
+// Disabled TLS verification; Node cipher checks live in node-ciphers.ts.
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { effectiveProperty, isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import {
@@ -14,7 +14,6 @@ import {
 } from './shared.js';
 import { enclosingBranches } from '../exposure/literals.js';
 import { bodyOf } from '../declarations.js';
-import { importedFrom } from '../bindings.js';
 import type {
   ArrowFunction,
   BinaryExpression,
@@ -38,8 +37,6 @@ import { parseJsonFile } from '../../shared/system/read-json.js';
 
 const verificationOptions = new Set(['rejectUnauthorized', 'strictSSL']);
 const tlsEnvironmentVariable = 'NODE_TLS_REJECT_UNAUTHORIZED';
-const brokenCipher = /^(?:des|des-ede|rc4|rc2|bf)|-ecb$/i;
-const cipherFunctions = new Set(['createCipher', 'createDecipher', 'createCipheriv', 'createDecipheriv']);
 const tlsMessage =
   'TLS certificate verification is turned off. Enable verification, connect using a host name covered by the server certificate, and configure the trusted CA if it is private.';
 const tlsServerMessage =
@@ -555,101 +552,12 @@ function checkTlsAssignment(assignment: BinaryExpression, context: SecurityRuleC
     reportTlsOverride(assignment, context);
 }
 
-// Node's `Buffer`: the global or the export of node:buffer, not a local class of that name.
-function isNodeBuffer(receiver: Expression, checker: CheckerAdapter) {
-  if (isUnshadowedGlobal(receiver, 'Buffer', checker)) return true;
-  const binding = importedFrom(receiver, checker);
-  return binding?.module === 'buffer' && binding.exported === 'Buffer';
-}
-
-// A fixed IV: a string literal, `Buffer.alloc(...)`, or `Buffer.from(<literal>, ...)`.
-function isStaticInitializationVector(node: Expression, context: SecurityRuleContext) {
-  const value = resolveConstant(node, context.checker);
-  if (ts.isStringLiteralLike(value)) return true;
-  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
-  const { expression: receiver, name } = value.expression;
-  if (!isNodeBuffer(receiver, context.checker)) return false;
-  if (name.text === 'alloc') return true;
-  const source = value.arguments[0] && ts.skipOuterExpressions(value.arguments[0]);
-  return (
-    name.text === 'from' &&
-    Boolean(source) &&
-    (ts.isStringLiteralLike(source) ||
-      (ts.isArrayLiteralExpression(source) && source.elements.every((element) => ts.isNumericLiteral(element))))
-  );
-}
-
-const aesKeyWrapAlgorithm = /^(?:id-)?aes(?:128|192|256)-wrap$/i;
-
-function isRfc3394DefaultIv(node: Expression, context: SecurityRuleContext) {
-  const value = resolveConstant(node, context.checker);
-  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
-  const { expression: receiver, name } = value.expression;
-  if (!ts.isIdentifier(receiver) || receiver.text !== 'Buffer') return false;
-  if (name.text === 'alloc') {
-    const size = value.arguments[0] && ts.skipOuterExpressions(value.arguments[0]);
-    const fill = value.arguments[1] && ts.skipOuterExpressions(value.arguments[1]);
-    return (
-      Boolean(size && ts.isNumericLiteral(size) && Number(size.text) === 8) &&
-      Boolean(fill && ts.isNumericLiteral(fill) && Number(fill.text) === 0xa6)
-    );
-  }
-  if (name.text !== 'from') return false;
-  const source = value.arguments[0] && ts.skipOuterExpressions(value.arguments[0]);
-  const encoding = value.arguments[1] && ts.skipOuterExpressions(value.arguments[1]);
-  if (
-    source &&
-    ts.isStringLiteralLike(source) &&
-    encoding &&
-    ts.isStringLiteralLike(encoding) &&
-    encoding.text.toLowerCase() === 'hex'
-  ) {
-    return source.text.toLowerCase() === 'a6a6a6a6a6a6a6a6';
-  }
-  if (!source || !ts.isArrayLiteralExpression(source)) return false;
-  return (
-    source.elements.length === 8 &&
-    source.elements.every((element) => ts.isNumericLiteral(element) && Number(element.text) === 0xa6)
-  );
-}
-
-function weaknessOf(name: string, call: CallExpression, context: SecurityRuleContext): string | undefined {
-  if (name === 'createCipher' || name === 'createDecipher')
-    return 'the deprecated `' + name + '` derives its key without a salt and uses no IV';
-  const algorithmNode = call.arguments[0] && resolveConstant(call.arguments[0], context.checker);
-  const algorithm = algorithmNode && ts.isStringLiteralLike(algorithmNode) ? algorithmNode.text : undefined;
-  if (algorithm && brokenCipher.test(algorithm))
-    return /-ecb$/i.test(algorithm)
-      ? 'ECB mode encrypts equal blocks to equal output'
-      : `${algorithm} is a broken or outdated cipher`;
-  if (call.arguments[2] && isStaticInitializationVector(call.arguments[2], context)) {
-    if (algorithm && aesKeyWrapAlgorithm.test(algorithm) && isRfc3394DefaultIv(call.arguments[2], context))
-      return undefined;
-    return 'a fixed IV makes equal messages encrypt identically';
-  }
-}
-
-function checkCipher(call: CallExpression, context: SecurityRuleContext) {
-  if (!fileMentions(context.sourceFile, ['crypto'])) return;
-  const name = libraryFunction(call, context, ['crypto']);
-  if (!name || !cipherFunctions.has(name)) return;
-  const reason = weaknessOf(name, call, context);
-  if (reason)
-    context.report(
-      call,
-      'insecure-cipher',
-      `This cipher setup is weak (${reason}). Use \`aes-256-gcm\` with a random 12-byte IV per message.`,
-    );
-}
-
 export {
   checkTlsProperty,
   checkTlsAssignment,
   checkTlsHostnameVerification,
   checkMysqlTls,
-  checkCipher,
   reportTlsOverride,
   settingValue,
   isOverriddenAtEveryUse,
-  isStaticInitializationVector,
 };

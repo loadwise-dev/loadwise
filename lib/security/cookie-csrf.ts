@@ -14,7 +14,7 @@ import type { CsrfCoverage, MiddlewareKind } from './cookie-csrf-middleware.js';
 import { mountedFactories, returnedRouter } from './express-router-factories.js';
 import { importedFrom } from './bindings.js';
 import { isTestSource } from './file-context.js';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
 import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { constantDeclaration } from './request-forgery/shared.js';

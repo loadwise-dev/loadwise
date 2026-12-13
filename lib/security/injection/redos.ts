@@ -2,7 +2,7 @@
 // polynomially runs on request text. The pattern check is a small, conservative parser: anything it
 // does not fully understand (backreferences, Unicode property escapes, the `v` flag, inline
 // modifiers) is skipped rather than guessed.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { reportTraced, isGlobalName, methodName, initializerOf } from './shared.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
@@ -341,9 +341,30 @@ function hasAmbiguousRun(sequence: readonly PatternNode[], followed: boolean) {
     )
       return true;
     const trailing = characters ?? edgeRunCharacters(item, true);
-    reachable = canFail(item) ? trailing : normalize([...reachable, ...trailing]);
+    // A required character the earlier repeats also match (`,` after `.*`) lets a stretch of that
+    // character split between those repeats and a later one that matches it too: `.*,.*`.
+    const absorbed = item.kind === 'char' ? intersection(reachable, item.ranges) : [];
+    if (absorbed.length) reachable = absorbed;
+    else reachable = canFail(item) ? trailing : normalize([...reachable, ...trailing]);
   }
   return false;
+}
+
+// The characters both sets contain.
+function intersection(left: readonly CodePointRange[], right: readonly CodePointRange[]): CodePointRange[] {
+  const common: CodePointRange[] = [];
+  let leftIndex = 0;
+  let rightIndex = 0;
+  while (leftIndex < left.length && rightIndex < right.length) {
+    const [leftLow, leftHigh] = left[leftIndex];
+    const [rightLow, rightHigh] = right[rightIndex];
+    const from = Math.max(leftLow, rightLow);
+    const to = Math.min(leftHigh, rightHigh);
+    if (from <= to) common.push([from, to]);
+    if (leftHigh <= rightHigh) leftIndex++;
+    if (rightHigh <= leftHigh) rightIndex++;
+  }
+  return common;
 }
 
 // Polynomial (O(n^2) or worse) backtracking anywhere in the pattern. `followed` says whether
@@ -352,7 +373,11 @@ function hasAmbiguousRun(sequence: readonly PatternNode[], followed: boolean) {
 function hasPolynomialSequence(node: PatternNode, followed = false): boolean {
   switch (node.kind) {
     case 'group':
+      return hasPolynomialSequence(node.body, followed);
     case 'quant':
+      // In a bounded repeat such as `(.*a){10}`, one turn's trailing run and the next turn's leading
+      // run can split the same stretch, as two copies of the body in a row would.
+      if (node.max > 1 && node.max !== Infinity && hasAmbiguousRun([node.body, node.body], followed)) return true;
       return hasPolynomialSequence(node.body, followed);
     case 'alt':
       return node.alternatives.some((alternative) => hasPolynomialSequence(alternative, followed));

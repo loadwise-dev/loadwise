@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { constInitializer, forEachExecutedNode, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {

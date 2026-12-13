@@ -1,7 +1,7 @@
 // Property reads that run project code: a getter (`get value() { return input; }`) and a field a
 // class constructor assigns (`this.input = input`) on an instance created in view (`new Box(x)`).
 import { stripExpression as strip } from '../bindings.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isProjectSource, returnedExpressions } from './summaries.js';
 import { declarationOf } from './trace-nodes.js';
 import type {

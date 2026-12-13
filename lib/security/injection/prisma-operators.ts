@@ -1,7 +1,7 @@
 // `prisma-operator-injection`: request data that can arrive as an object used as a field value in a
 // Prisma `where`. Prisma reads `{ "not": "" }` or `{ "startsWith": "" }` there as a filter, so a
 // lookup by a secret value can match any row.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { referencesOf } from '../auth-crypto/shared.js';
 import {

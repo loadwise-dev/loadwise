@@ -1,6 +1,6 @@
 import { effectiveProperty, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { assignmentsTo } from './guards.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type {
   BinaryExpression,
   BindingElement,
@@ -132,6 +132,16 @@ function bindingInitialization(declaration: Declaration, use: Node, block: Node)
   return { end: binding.end, possible };
 }
 
+// Whether a callback or another function writes the variable; such a write can run between the
+// last plain overwrite and the use.
+function writtenOutside(declaration: VariableDeclaration, owner: Node | undefined, checker: CheckerAdapter) {
+  const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  if (!scope) return true;
+  return assignmentsTo(declaration, scope, checker).some(
+    (assignment) => ts.findAncestor(assignment, ts.isFunctionLike) !== owner,
+  );
+}
+
 // Index direct object destructuring writes in this block once. A sibling branch, callback or
 // later statement cannot establish the value used at this site.
 function bindingWritesBefore(declaration: Declaration, use: Node, checker: CheckerAdapter) {
@@ -159,11 +169,20 @@ function bindingWritesBefore(declaration: Declaration, use: Node, checker: Check
   const preceding = (writes.get(declaration) ?? []).filter(
     ({ assignment }) => assignment.pos >= start && assignment.end <= use.pos,
   );
-  // Plain variable writes outside a destructuring chain use the engine's existing variable analysis.
   const last = preceding.at(-1);
-  if (!last || !(ts.isBindingElement(declaration) || preceding.some((write) => write.field !== undefined))) return;
-  // A conditional or compound write after the last definite value can still supply input.
+  if (!last) return;
   const owner = ts.findAncestor(use, ts.isFunctionLike);
+  // A plain `let id = …; id = parseInt(id, 10);` takes the value of its last `=` statement before
+  // the use in the same function. A callback beside the write may run after a later write, so other
+  // plain variable uses, and any variable also written from another function, keep the engine's
+  // existing variable analysis.
+  const overwritesVariable =
+    ts.isVariableDeclaration(declaration) &&
+    ts.findAncestor(last.assignment, ts.isFunctionLike) === owner &&
+    !writtenOutside(declaration, owner, checker);
+  if (!(ts.isBindingElement(declaration) || overwritesVariable || preceding.some((write) => write.field !== undefined)))
+    return;
+  // A conditional or compound write after the last definite value can still supply input.
   const possible = assignmentsTo(declaration, block, checker).filter(
     (assignment) =>
       assignment.pos >= last.assignment.end &&

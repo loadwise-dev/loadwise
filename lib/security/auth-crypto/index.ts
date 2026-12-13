@@ -24,8 +24,8 @@ import {
   checkTlsAssignment,
   checkTlsHostnameVerification,
   checkMysqlTls,
-  checkCipher,
 } from './transport-and-ciphers.js';
+import { checkCipher } from './node-ciphers.js';
 import { checkLibraryCipher } from './library-ciphers.js';
 import { checkMongoTlsOption, checkMongoTlsUri, checkMongoTlsAssignment } from './mongodb-tls.js';
 

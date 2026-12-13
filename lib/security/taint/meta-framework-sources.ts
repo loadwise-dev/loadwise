@@ -1,6 +1,6 @@
 // SvelteKit and Nuxt/h3 entry points, recognised from file conventions and how handlers are exported
 // or registered. The request containers they read stay in sources.ts.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import type { CallExpression, Expression, Identifier, Node, SignatureDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';

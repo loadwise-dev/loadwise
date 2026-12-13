@@ -16,7 +16,7 @@ An awaited, returned or `then`-chained Knex query on a table named in `knexScope
 - `update` may not move the row to another scope, each `insert` row must set the column from the helper, and `truncate` always reports.
 - When an otherwise verified scope is combined with `orWhere*`, a union, a join, `clear*`, `modify` or a composed builder, the finding is contextual. Known static join targets without a verified scope produce ordinary findings unless the join condition or selected schema needs contextual review.
 
-A builder stored in a variable and run later is not checked, and neither is `knex.raw` SQL.
+A builder stored in a `const` and awaited or returned later in the same block is checked through its statement-level `where` calls, and its findings are contextual. A `where` inside a condition does not prove the scope. `knex.raw` SQL is not checked.
 
 When a quoted value contains a backslash before a single quote, raw clauses are checked under both ordinary PostgreSQL string quoting and backslash-escaping quoting. When either interpretation exposes a disjunction after a verified scope, the finding is contextual. A base query without a verified scope still produces an ordinary finding. Raw checks also consider PostgreSQL JSON path operators and executable MySQL versioned comments.
 

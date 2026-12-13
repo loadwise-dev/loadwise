@@ -2,7 +2,7 @@
 // and every rendered view trusts: Express `app.locals` (also through `req.app` / `res.app`) and Koa
 // `app.context`. Per-user stores such as the session are left alone: storing the caller's own input
 // there is routine.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredTypeImport, declaringModule, importedFrom } from '../bindings.js';
 import type {
   BinaryExpression,

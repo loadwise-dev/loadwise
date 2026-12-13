@@ -41,6 +41,28 @@ test('lodash merge, defaultsDeep and path writes with request data are reported'
   }
 });
 
+test('lodash merge is contextual when the installed release skips prototype keys', () => {
+  const source = route(
+    'const settings: any = {}; merge(settings, req.body); set(settings, req.body.path, 1);',
+    "import { merge, set } from 'lodash';",
+  );
+  const lodash = (version: string) => ({
+    ...stubs.express,
+    'node_modules/lodash/package.json': JSON.stringify({ name: 'lodash', version, types: 'index.d.ts' }),
+    'node_modules/lodash/index.d.ts':
+      'export declare function merge(...values: any[]): any;\nexport declare function set(...values: any[]): any;',
+  });
+  const commonJs = source.replace("import { merge, set } from 'lodash';", "const { merge, set } = require('lodash');");
+  const required = findingsOf(ruleId, commonJs, lodash('4.17.21'));
+  assert.equal(required.length, 2);
+  for (const finding of required) assert.match(finding.contextualReason ?? '', /installed lodash 4\.17\.21 skips/);
+  assert.equal(defaultFindingsOf(ruleId, commonJs, lodash('4.17.4')).length, 2);
+  const fixed = findingsOf(ruleId, source, lodash('4.17.21'));
+  assert.equal(fixed.length, 2);
+  for (const finding of fixed) assert.match(finding.contextualReason ?? '', /installed lodash 4\.17\.21 skips/);
+  assert.equal(defaultFindingsOf(ruleId, source, lodash('4.17.4')).length, 2);
+});
+
 test('a project-local recursive merge that does not guard its keys is reported', () => {
   const merge = [
     'function deepMerge(target: any, source: any) {',
@@ -101,13 +123,14 @@ test('guarded keys, literal keys, safe targets, copies and non-request data are 
   assert.equal(findingsOf(ruleId, lodashWithoutRequest).length, 0);
 });
 
-test('a const Set of blocked keys guards a write only when it lists every prototype key and is never changed', () => {
+test('a const Set of blocked keys guards a write only when it lists __proto__ and constructor and is never changed', () => {
   const write = 'const key = req.params.key; if (BLOCKED.has(key)) return; settings[key] = req.body.value;';
-  const preamble = (keys: string) => `const settings: any = {};\nconst BLOCKED = new Set([${keys}]);`;
+  const preamble = (keys: string) => `const settings = {};\nconst BLOCKED = new Set([${keys}]);`;
   const complete = "'__proto__', 'constructor', 'prototype'";
   assert.equal(findingsOf(ruleId, route(write, preamble(complete)), stubs.express).length, 0);
+  assert.equal(findingsOf(ruleId, route(write, preamble("'__proto__', 'constructor'")), stubs.express).length, 0);
   for (const unsafe of [
-    preamble("'__proto__', 'constructor'"),
+    preamble("'__proto__', 'prototype'"),
     `${preamble(complete)}\nBLOCKED.delete('constructor');`,
     `const settings: any = {};\nlet BLOCKED = new Set([${complete}]);`,
     `${preamble(complete)}\nconst alias = BLOCKED; alias.delete('constructor');`,
@@ -116,6 +139,20 @@ test('a const Set of blocked keys guards a write only when it lists every protot
     `const settings: any = {};\nexport const BLOCKED = new Set([${complete}]);`,
   ])
     assert.equal(findingsOf(ruleId, route(write, unsafe), stubs.express).length, 1, unsafe);
+});
+
+test('a __proto__ and constructor guard is enough unless the indexed object is a function', () => {
+  const guard = "if (key === '__proto__' || key === 'constructor') continue;";
+  const loop = (target: string, check: string) =>
+    `for (const key of Object.keys(req.body)) { ${check} ${target}[key] = { ...req.body[key] }; }`;
+  const preamble =
+    'const target = {};\ndeclare const dynamic: any; declare const unknownTarget: unknown; declare const handlers: { (): void; [key: string]: any };';
+  const count = (body: string) => findingsOf(ruleId, route(body, preamble), stubs.express).length;
+  assert.equal(count(loop('target', guard)), 0);
+  assert.equal(count(loop('target', "if (key === '__proto__') continue;")), 1);
+  assert.equal(count(loop('handlers', guard)), 1);
+  assert.equal(count(loop('dynamic', guard)), 1);
+  assert.equal(count(loop('unknownTarget', guard)), 1);
 });
 
 test('a defaulting write of the same slot in a recursive merge is clean; the leaf write and the call stay', () => {

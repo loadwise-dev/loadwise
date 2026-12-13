@@ -1,5 +1,5 @@
 import { major, valid } from 'semver';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, stripExpression } from '../bindings.js';
 import { calledExport, fieldWritesOf, initializerOf, positionalArguments } from '../injection/shared.js';

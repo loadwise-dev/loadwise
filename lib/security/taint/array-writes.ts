@@ -1,7 +1,7 @@
 // `const parts = []; for (...) parts.push(value)`: the elements a local array literal receives
 // through `push` and `unshift` calls in its own function, so `parts.join(',')` carries their taint.
 import { stripExpression as strip } from '../bindings.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declarationOf } from './trace-nodes.js';
 import type {
   ArrayLiteralExpression,

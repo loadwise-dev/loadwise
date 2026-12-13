@@ -1,7 +1,7 @@
 // upload-client-filename value shapes shared by the multer and the other upload checks: aliases,
 // a constant suffix after the client's name, `path.basename(name)`, and callbacks declared apart
 // from the call they are passed to.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { referencesOf } from '../auth-crypto/shared.js';
 import { isReassigned } from '../taint/guards.js';
 import { strip } from './shared.js';

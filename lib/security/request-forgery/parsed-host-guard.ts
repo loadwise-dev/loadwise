@@ -4,7 +4,7 @@
 //   redirect(target);
 // The guard parses the same value the sink uses, through `const` aliases and `String(...)`, and the
 // allowlist names whole hosts, so a link cannot pick another site.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { unmodifiedListInitializer } from '../taint/filename-guard.js';
 import { isGuardedByCondition } from '../taint/guards.js';

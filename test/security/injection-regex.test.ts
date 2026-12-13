@@ -169,3 +169,19 @@ test('escape-string-regexp, lodash and es-toolkit escapes are silent, a local lo
   );
   assert.deepEqual(regexLines(lookAlike), [8]);
 });
+
+test('an untyped request value used as the receiver of a pattern method is a string receiver', () => {
+  const source = route(
+    'const index: any = res;',
+    'req.body.text.match(req.query.pattern);',
+    'index.search(req.query.pattern);',
+    'const text = req.body.text;\ntext.search(req.query.pattern);',
+  );
+  assert.deepEqual(regexLines(source), [8, 11]);
+  assert.deepEqual(
+    lintWithoutTypes(source, stubs.express)
+      .filter((finding: Finding) => finding.ruleId === ruleId)
+      .map((finding: Finding) => finding.line),
+    [8, 11],
+  );
+});

@@ -1,5 +1,5 @@
 // open-redirect: a response redirect whose target site a link can choose.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import {
   strip,

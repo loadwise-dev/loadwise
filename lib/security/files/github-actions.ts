@@ -8,20 +8,23 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 const workflowPath = /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i;
 const actionMetadataName = /(?:^|\/)action\.ya?ml$/i;
+// An index such as `[0]` or `[*]`. The bound keeps an unclosed `[` from scanning to the end of the
+// text from every `pages[` start, which made the search quadratic.
+const indexAccess = String.raw`\[[^\]\n]{0,64}\]`;
 // Event fields that whoever opens the issue, pull request, comment or commit fully controls
 // (GitHub Security Lab's list of untrusted input). Expressions are case-insensitive.
 const untrustedContext = new RegExp(
   [
     String.raw`github\.event\.(?:issue|pull_request|discussion)\.(?:title|body)`,
     String.raw`github\.event\.(?:comment|review|review_comment)\.body`,
-    String.raw`github\.event\.pages\[[^\]]*\]\.page_name`,
-    String.raw`github\.event\.commits\[[^\]]*\]\.(?:message|(?:author|committer)\.(?:email|name))`,
+    String.raw`github\.event\.pages${indexAccess}\.page_name`,
+    String.raw`github\.event\.commits${indexAccess}\.(?:message|(?:author|committer)\.(?:email|name))`,
     String.raw`github\.event\.head_commit\.(?:message|(?:author|committer)\.(?:email|name))`,
     String.raw`github\.event\.pull_request\.head\.(?:ref|label|repo\.(?:default_branch|description))`,
     String.raw`github\.event\.workflow_run\.(?:head_branch|display_title|head_repository\.(?:default_branch|description)|head_commit\.(?:message|(?:author|committer)\.(?:email|name)))`,
     String.raw`github\.head_ref`,
     // Serializing an object that holds those fields expands them too.
-    String.raw`tojson\(\s*github(?:\.event(?:\.(?:issue|pull_request(?:\.head(?:\.repo)?)?|discussion|comment|review|review_comment|pages|commits(?:\[[^\]]*\])?|head_commit|workflow_run(?:\.(?:head_repository|head_commit))?))?)?\s*\)`,
+    String.raw`tojson\(\s*github(?:\.event(?:\.(?:issue|pull_request(?:\.head(?:\.repo)?)?|discussion|comment|review|review_comment|pages|commits(?:${indexAccess})?|head_commit|workflow_run(?:\.(?:head_repository|head_commit))?))?)?\s*\)`,
   ]
     // A longer property name such as `github.head_ref_name` is a different, empty context.
     .map((field) => String.raw`(?:${field})(?![\w-])`)

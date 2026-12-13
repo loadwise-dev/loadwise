@@ -13,7 +13,7 @@ import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { signingSourceHash } from '../auth-crypto/signing-algorithm.js';
 import { mathRandomMessage } from '../auth-crypto/random.js';
 import { nameText } from '../exposure/literals.js';
-import type { CallExpression, Node, PropertyAssignment, SourceFile } from 'typescript';
+import type { CallExpression, ImportDeclaration, Node, PropertyAssignment, SourceFile } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
 
 const suggestedBcryptCost = 12;
@@ -109,8 +109,31 @@ function floorOfScaledRandom(randomCall: CallExpression): { floor: CallExpressio
   return isFloor ? { floor, bound } : undefined;
 }
 
-function randomIntImportEdit(sourceFile: SourceFile, text: string): TextEdit | undefined {
+function importedRandomInt(declaration: ImportDeclaration) {
+  const module = ts.isStringLiteral(declaration.moduleSpecifier) ? declaration.moduleSpecifier.text : '';
+  const clause = declaration.importClause;
+  const bindings = clause?.namedBindings;
+  if ((module !== 'crypto' && module !== 'node:crypto') || clause?.isTypeOnly || !bindings) return;
+  if (!ts.isNamedImports(bindings)) return;
+  return bindings.elements.find(
+    (element) => !element.isTypeOnly && (element.propertyName ?? element.name).text === 'randomInt',
+  )?.name;
+}
+
+function randomIntBinding(sourceFile: SourceFile, text: string): { name: string; edits: TextEdit[] } | undefined {
   const imports = sourceFile.statements.filter(ts.isImportDeclaration);
+  for (const declaration of imports) {
+    const binding = importedRandomInt(declaration);
+    if (!binding) continue;
+    // Fix builders have no type checker. Decline reuse if any second declaration could shadow the import.
+    const name = binding.text;
+    function shadows(node: Node): true | undefined {
+      if (node !== binding && ts.isIdentifier(node) && node.text === name && ts.isDeclarationName(node)) return true;
+      return ts.forEachChild(node, shadows);
+    }
+    if (shadows(sourceFile)) return;
+    return { name, edits: [] };
+  }
   if (!imports.length || /\brandomInt\b/.test(text)) return;
   const hasNodeImport = imports.some((decl) => {
     const spec = decl.moduleSpecifier && ts.isStringLiteral(decl.moduleSpecifier) ? decl.moduleSpecifier.text : '';
@@ -118,7 +141,7 @@ function randomIntImportEdit(sourceFile: SourceFile, text: string): TextEdit | u
   });
   if (!hasNodeImport) return;
   const [last] = imports.slice(-1);
-  return { start: last.end, end: last.end, text: `\n${secureRandomImport}` };
+  return { name: 'randomInt', edits: [{ start: last.end, end: last.end, text: `\n${secureRandomImport}` }] };
 }
 
 function insecureRandomFix({ finding, node, sourceFile, text }: SiteFixInput): FixResult | undefined {
@@ -127,16 +150,21 @@ function insecureRandomFix({ finding, node, sourceFile, text }: SiteFixInput): F
   const randomCall = node && ancestor(node, ts.isCallExpression);
   const shape = randomCall && floorOfScaledRandom(randomCall);
   if (!shape || !sourceFile || text === undefined) return;
-  const importEdit = randomIntImportEdit(sourceFile, text);
-  if (!importEdit) return;
+  const binding = randomIntBinding(sourceFile, text);
+  if (!binding) return;
   return {
-    edits: [{ start: shape.floor.getStart(), end: shape.floor.end, text: `randomInt(${shape.bound})` }, importEdit],
+    edits: [
+      { start: shape.floor.getStart(), end: shape.floor.end, text: `${binding.name}(${shape.bound})` },
+      ...binding.edits,
+    ],
     note: '`randomInt` draws from the operating system random generator and returns the same range, 0 up to the bound.',
   };
 }
 
-function insecureCipherFix({ node }: SiteFixInput): FixResult | undefined {
-  if (!node) return;
+// The detector marks the findings an algorithm rename can fix. A fixed-IV or decipher finding would
+// keep its defect or stop existing data from decrypting.
+function insecureCipherFix({ finding, node }: SiteFixInput): FixResult | undefined {
+  if (!node || finding.upgradesToGcm !== true) return;
   const call = calleeCall(node);
   // The finding must sit on the cipher call itself, not on an option inside a call it is nested in.
   if (!call || call.getStart() !== node.getStart() || !call.arguments.length) return;

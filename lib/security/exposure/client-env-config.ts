@@ -1,7 +1,7 @@
 // client-env-secret-exposed in config objects the build ships to the browser whole: Nuxt's
 // `runtimeConfig.public` in nuxt.config, every key of Nuxt's app.config, and the exported object of
 // an Angular `src/environments/environment*.ts`. Only the key name is reported, never its value.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';

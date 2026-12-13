@@ -2,7 +2,7 @@
 // a MongoDB filter or filter value on a Mongoose model, a MongoDB collection, a MikroORM entity
 // manager or repository or a TypeORM Mongo repository, and request text used as a `$where`
 // expression.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { reportTraced, methodName, createdBy, calledExport, initializerOf, fieldWritesOf } from './shared.js';
 import { isProjectSource, returnedExpressions } from '../taint/summaries.js';
 import { validatesOriginalString } from '../taint/original-string-validation.js';
@@ -48,9 +48,9 @@ const sanitizerFactoryExports = new Set(['default', '*']);
 const logicalOperators = new Set(['$or', '$and', '$nor']);
 const maxBranchDepth = 3;
 // Request parts that a body parser or query-string parser can turn into objects. Route parameters,
-// headers, URLs and `request.text()` are always strings.
+// headers, URLs, `request.text()` and Hono's `c.req.query('name')` are always strings.
 const objectCapableSource =
-  /\.(?:body|query|cookies|signedCookies|input)\b|\.(?:json|parseBody|formData|queries)\(|^\s*(?:\{\s*)?input\b|@(?:Body|Query|Args|MessageBody)\(/;
+  /\.(?:body|query\b(?!\s*\()|cookies|signedCookies|input)\b|\.(?:json|parseBody|formData|queries)\(|^\s*(?:\{\s*)?input\b|@(?:Body|Query|Args|MessageBody)\(/;
 
 function message(label: string) {
   return `\`${label}\` is used as a query filter value and can be an object such as \`{ "$ne": null }\`, changing what the query matches. Pass \`String(value)\` or wrap it as \`{ $eq: value }\`, or validate the body with a schema.`;

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import type { TestContext } from 'node:test';
 import type { Node } from 'typescript';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import type { SourceAnalyzer } from '../../lib/performance/types/source-analyzer.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { analyzer } from '../../lib/security/cli.js';

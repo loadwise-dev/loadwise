@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { assignmentsTo, isGuardedByCondition, isReassigned } from '../taint/guards.js';
 import { isUrlConstructor } from '../taint/url-parts.js';

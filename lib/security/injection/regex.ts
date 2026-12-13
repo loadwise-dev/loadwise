@@ -1,6 +1,6 @@
 // `regex-from-input`: request text compiled as a regular expression, by `RegExp`, by a string
 // method that converts its argument to a pattern, or as a MongoDB `$regex` operand.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { reportTraced, isGlobalName } from './shared.js';
 import type { CallExpression, Expression, NewExpression, PropertyAssignment, PropertyName } from 'typescript';
 import type { SecurityRuleContext, TypeAdapter } from '../../shared/types.js';
@@ -35,6 +35,15 @@ function canBeString(type: TypeAdapter): boolean {
   return type.isUnion() && (type.types?.some(canBeString) ?? false);
 }
 
+// A string receiver, or an untyped one that is request data: parsed request data has no `match` or
+// `search` method other than the string ones, while a search client such as `index.search(q)` is
+// not request data.
+function isStringReceiver(receiver: Expression, context: SecurityRuleContext): boolean {
+  const flags = context.checker.getTypeAtLocation(receiver).flags;
+  if (flags & ts.TypeFlags.StringLike) return true;
+  return !!(flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) && !!context.taint.trace(receiver, 'regex-subject');
+}
+
 function checkCall(node: CallExpression | NewExpression, context: SecurityRuleContext) {
   const callee = ts.skipOuterExpressions(node.expression);
   if (isGlobalName(callee, regexConstructors, context.checker)) return reportPattern(node.arguments?.[0], context);
@@ -43,7 +52,7 @@ function checkCall(node: CallExpression | NewExpression, context: SecurityRuleCo
   if (stringCall === undefined || !patternMethods.has(stringCall.method)) return;
   const [pattern] = node.arguments;
   if (!pattern) return;
-  if (!(context.checker.getTypeAtLocation(stringCall.receiver).flags & ts.TypeFlags.StringLike)) return;
+  if (!isStringReceiver(stringCall.receiver, context)) return;
   // A RegExp object built elsewhere is reported where it is built.
   if (!canBeString(context.checker.getTypeAtLocation(pattern))) return;
   reportPattern(pattern, context);

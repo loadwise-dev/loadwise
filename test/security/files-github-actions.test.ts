@@ -339,6 +339,15 @@ test('many boolean uses of event text in one expression do not make the scan qua
   });
 });
 
+test('many unclosed index brackets before event text do not make the scan quadratic', () => {
+  const pageNameRun = (scale: number) =>
+    runStep(
+      `      - run: echo \${{ ${'github.event.pages['.repeat(20_000 * scale)} github.event.pages[0].page_name }}`,
+    );
+  for (const scale of [1, 2]) assert.deepEqual(rules(pageNameRun(scale)), ['github-actions-script-injection:6']);
+  assertLinearTime((scale) => assert.deepEqual(rules(pageNameRun(scale)), ['github-actions-script-injection:6']));
+});
+
 test('untrusted text that only feeds a comparison or contains/startsWith/endsWith passes', () => {
   const safe = runStep(
     "      - run: echo ${{ contains(github.event.issue.title, 'bug') }} ${{ github.event.issue.title == 'x' }}",

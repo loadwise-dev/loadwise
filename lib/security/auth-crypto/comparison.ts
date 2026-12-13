@@ -1,5 +1,5 @@
 // Secrets compared with ===, which stops at the first differing character.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { fileMentions, libraryFunction, resolveConstant, lastSegment } from './shared.js';
 import type { BinaryExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';

@@ -2,7 +2,7 @@
 // and require bindings, type annotations), so it works when node_modules is missing; the type tier
 // needs installed packages. The import tier is tried first: with types installed a call is
 // recognised whenever it is without them, so a rule never reports more findings with fewer types.
-import { ts, isDefaultLibrary } from '../performance/engine/compiler.js';
+import { ts, isDefaultLibrary } from '../shared/analysis/compiler.js';
 import { declaredNameOf } from './declarations.js';
 import type {
   BindingElement,

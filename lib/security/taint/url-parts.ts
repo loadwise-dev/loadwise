@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import type { Expression, NewExpression, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, TaintApi, UrlControl } from '../../shared/types.js';

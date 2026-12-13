@@ -1,6 +1,6 @@
 // Runs every registered security check over one source file: one full syntax walk, dispatched by
 // node kind.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { createPackageTypeChecker } from '../performance/analysis/package-types.js';
 import { reviewedReason, reviewMarkers, repeatedReviewContext } from '../performance/analysis/review-context.js';
 import { movedRules } from './rule-ids.js';

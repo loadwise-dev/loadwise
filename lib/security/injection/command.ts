@@ -3,7 +3,7 @@
 // `execFile`, execa and cross-spawn only with a `shell` option or an explicit `sh -c`. Argument
 // injection into a fixed executable is out of scope. The execa and zx `$` templates are in
 // command-template.ts.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { analyzeFragment } from '../../performance/datastores/pg-fragments.js';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { libraryWrites } from '../../lib/security/exposure/mass-assignment-libraries.js';
 import { listBindings, sqlAndValues } from '../../lib/security/injection/mysql-object-placeholder.js';
 import { ormFilterArguments } from '../../lib/security/injection/nosql-orms.js';

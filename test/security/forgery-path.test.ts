@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { analyzeFile } from '../../lib/security/analyze.js';
 import { withProgram } from '../performance/helpers.js';
-import { lintBothWays, lintWithoutTypes, stubs } from './helpers.js';
+import { lintBothWays, lintWithoutTypes, sourceFileNamed, stubs } from './helpers.js';
 import type { LocatedFinding } from '../types/security.js';
 
 const ruleId = 'path-traversal';
@@ -589,4 +589,52 @@ test('a Set allowlist counts only when Set is the built-in constructor', () => {
   assert.equal(findings(expressRoute(body, list)).length, 0);
   const customSet = 'class Set<T> { constructor(_entries: T[]) {} has(_value: T) { return true; } }';
   assertSingleFindingAt(expressRoute(body, `${customSet} ${list}`), 'file');
+});
+
+test('an element callback parameter of a request array reaches the file sink like a for...of variable', () => {
+  assert.equal(
+    findings(expressRoute("req.body.files.forEach((name: string) => fs.readFileSync(path.join('/srv', name)));"))
+      .length,
+    1,
+  );
+  assert.equal(
+    findings(
+      expressRoute("await Promise.all(req.body.files.map((name: string) => readFile(path.join('/srv', name))));"),
+    ).length,
+    1,
+  );
+  assert.equal(
+    findings(expressRoute("['a.txt', 'b.txt'].forEach((name) => fs.readFileSync(path.join('/srv', name)));")).length,
+    0,
+  );
+  assert.equal(
+    findings(
+      expressRoute(
+        "req.body.files.forEach((name: string, index: number) => fs.readFileSync(path.join('/srv', String(index))));",
+      ),
+    ).length,
+    0,
+  );
+});
+
+test('a request value reaches a file sink in an anonymous default export or a module.exports helper', () => {
+  const esmHelper =
+    "import fs from 'fs';\nexport default function (name: string) { return fs.readFileSync('/srv/docs/' + name); }";
+  const esmRoute = expressRoute('res.send(loadDoc(req.query.name));', "import loadDoc from './docs.js';");
+  const esmFindings = withProgram(esmRoute, { ...stubs.express, 'docs.ts': esmHelper }, (program) =>
+    analyzeFile(program, sourceFileNamed(program, 'docs.ts')),
+  ).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
+  assert.equal(esmFindings.length, 1);
+  const cjsHelper =
+    "const fs = require('fs');\nmodule.exports = function (name) { return fs.readFileSync('/srv/docs/' + name); };";
+  const cjsRoute = [
+    "const express = require('express');",
+    "const read = require('./read');",
+    'const app = express();',
+    "app.get('/r', (req, res) => res.send(read(req.query.name)));",
+  ].join('\n');
+  const cjsFindings = withProgram('', { ...stubs.express, 'read.js': cjsHelper, 'route.js': cjsRoute }, (program) =>
+    analyzeFile(program, sourceFileNamed(program, 'read.js')),
+  ).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
+  assert.equal(cjsFindings.length, 1);
 });

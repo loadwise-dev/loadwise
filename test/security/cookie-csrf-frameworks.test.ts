@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withProgram } from '../performance/helpers.js';
-import { collectPhase5SecurityFindings } from '../../lib/security/phase5-rules.js';
+import { createAnalyzer } from '../../lib/security/analyze.js';
+import * as phase5Rules from '../../lib/security/phase5-rules.js';
 import type { SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
+
+const collectPhase5SecurityFindings = createAnalyzer([phase5Rules]);
 
 const ruleId = 'express-cookie-auth-missing-csrf';
 

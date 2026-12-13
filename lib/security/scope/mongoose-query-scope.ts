@@ -1,5 +1,5 @@
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
 import { effectiveProperty, outermostExpression, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, packageOf, stringValue } from '../../performance/schema/ts-helpers.js';

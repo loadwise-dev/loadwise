@@ -91,6 +91,8 @@ export interface CheckerResult {
   skippedFiles?: readonly { file: string; reason: string }[] | number;
   skippedRules?: readonly string[];
   partialRules?: readonly string[];
+  /** Present only when security taint analysis stopped at a configured bound. */
+  taintCoverage?: { status: 'incomplete'; callDepth: number; helperSize: number; callSiteCap: number };
   standaloneCoverage?: { checked: number; skipped: number; excluded: number };
   batchedConfigs?: readonly { config: string; batches: number }[];
   [detail: string]: unknown;

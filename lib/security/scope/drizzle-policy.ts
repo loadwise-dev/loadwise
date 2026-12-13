@@ -1,7 +1,7 @@
 // `drizzle-scope-unverified`: an executed Drizzle query over a table that the performance
 // policy protects must constrain the configured column to the trusted authorization function. Needs
 // resolved drizzle-orm types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { executedQuery } from '../../performance/orm/drizzle.js';
 import type { CallExpression, Expression, NamedDeclaration, Node } from 'typescript';
 import type { DrizzleQuery } from '../../performance/types/drizzle-query.js';
@@ -27,8 +27,9 @@ const supportedSteps = new Set([
   'run',
   'all',
   'get',
-  'values',
 ]);
+// An upsert's `onConflictDoUpdate` can rewrite the scope column, so it stays a shape to review.
+const insertSteps = new Set(['values', 'returning', 'execute', 'run', 'all', 'get']);
 
 // A declaration node that may carry a name, such as `declare function eq` or `declare const eq`.
 function isNamedDeclaration(node: Node): node is NamedDeclaration {
@@ -146,23 +147,12 @@ function simpleProjection(
   );
 }
 
-function missingEvidence(
-  query: DrizzleQuery,
-  context: SecurityRuleContext,
+function orderingAndPaginationEvidence(
+  steps: DrizzleQuery['steps'],
   table: string,
   scopes: ScopePolicies,
+  checker: CheckerAdapter,
 ): string | undefined {
-  const { root, steps } = query;
-  const checker = context.checker;
-  if (!context.strictNullChecks) return 'Enable strictNullChecks to verify the scope value.';
-  if (!['select', 'update', 'delete'].includes(root.text) || steps.some((step) => !supportedSteps.has(step.name))) {
-    return 'Review this query shape, including joined tables, projections and statement branches.';
-  }
-  const from = steps.filter((step) => step.name === 'from');
-  if (root.text === 'select' && (from.length !== 1 || !simpleProjection(root.parent.parent, table, scopes, checker))) {
-    return 'Only direct projections of this table have a verified scope.';
-  }
-  if (root.text !== 'select' && from.length) return 'Verify each table involved in this write.';
   for (const step of steps) {
     if (step.name === 'orderBy' && !step.call.arguments.every((value) => tableColumn(value, table, scopes, checker))) {
       return 'Review ordering expressions outside the protected table.';
@@ -180,6 +170,28 @@ function missingEvidence(
       }
     }
   }
+}
+
+function missingEvidence(
+  query: DrizzleQuery,
+  context: SecurityRuleContext,
+  table: string,
+  scopes: ScopePolicies,
+): string | undefined {
+  const { root, steps } = query;
+  const checker = context.checker;
+  if (!context.strictNullChecks) return 'Enable strictNullChecks to verify the scope value.';
+  if (root.text === 'insert') return insertEvidence(query, table, scopes, checker);
+  if (!['select', 'update', 'delete'].includes(root.text) || steps.some((step) => !supportedSteps.has(step.name))) {
+    return 'Review this query shape, including joined tables, projections and statement branches.';
+  }
+  const from = steps.filter((step) => step.name === 'from');
+  if (root.text === 'select' && (from.length !== 1 || !simpleProjection(root.parent.parent, table, scopes, checker))) {
+    return 'Only direct projections of this table have a verified scope.';
+  }
+  if (root.text !== 'select' && from.length) return 'Verify each table involved in this write.';
+  const orderingEvidence = orderingAndPaginationEvidence(steps, table, scopes, checker);
+  if (orderingEvidence) return orderingEvidence;
   if (steps.some((step) => step.name === 'returning' && !simpleProjection(step.call, table, scopes, checker))) {
     return 'Verify the scope of the returned data.';
   }
@@ -202,6 +214,33 @@ function missingEvidence(
       return 'Verify the update preserves the authorized scope using explicit scalar assignments.';
     }
   }
+}
+
+// `insert(table).values(row)` or `.values([row, ...])`: every row sets the scope field from the
+// authorization function.
+function insertEvidence(
+  { steps }: DrizzleQuery,
+  table: string,
+  scopes: ScopePolicies,
+  checker: CheckerAdapter,
+): string | undefined {
+  const values = steps.filter((step) => step.name === 'values');
+  if (values.length !== 1 || steps.some((step) => !insertSteps.has(step.name))) {
+    return 'Review this query shape, including joined tables, projections and statement branches.';
+  }
+  if (steps.some((step) => step.name === 'returning' && !simpleProjection(step.call, table, scopes, checker))) {
+    return 'Verify the scope of the returned data.';
+  }
+  const [argument] = values[0].call.arguments;
+  const data = argument && plain(argument);
+  const rows = data && ts.isArrayLiteralExpression(data) ? data.elements : [data];
+  const scope = scopes[table];
+  if (
+    values[0].call.arguments.length !== 1 ||
+    !rows.length ||
+    !rows.every((row) => row && scopedData(row, scope, checker, true, false))
+  )
+    return 'Each inserted row needs ' + scope.field + ' set by the configured authorization function.';
 }
 
 function checkDrizzlePolicy(query: DrizzleQuery, context: SecurityRuleContext, scopes: ScopePolicies) {

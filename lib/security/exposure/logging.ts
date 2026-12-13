@@ -1,5 +1,5 @@
 // secret-in-log: a credential-like value passed to a logger call.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { directGetterValue, isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { loggerLibraryOf } from '../../shared/analysis/logger-libraries.js';

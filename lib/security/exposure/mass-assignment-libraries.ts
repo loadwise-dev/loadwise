@@ -2,7 +2,7 @@
 // Objection, the MongoDB driver, mysql/mysql2 and postgres.js). Each call is recognised from the
 // package its chain starts at, through imports, require() calls, const initialisers or installed
 // types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
 import { effectiveProperty, importedMember } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';

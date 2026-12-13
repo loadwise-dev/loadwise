@@ -1,6 +1,6 @@
 // nest-validation-without-whitelist: a ValidationPipe that keeps properties the DTO does not
 // declare.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { memberAccess } from '../../shared/analysis/ast-semantics.js';
 import { singleUseConstValue } from '../../shared/analysis/ast-const-references.js';
 import { importedFrom } from '../bindings.js';

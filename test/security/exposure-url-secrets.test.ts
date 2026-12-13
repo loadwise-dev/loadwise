@@ -178,6 +178,19 @@ test('outgoing URLs and axios params with credentials are reported', () => {
   assert.equal(defaultFindingsOf(ruleId, source).length, 3);
 });
 
+test('shorthand axios params named as credentials are reported', () => {
+  const source = [
+    header,
+    'declare const token: string;',
+    'axios.get(base, { params: { token } });',
+    'axios.get(base, { params: { apiKey } });',
+    'axios.get(base, { params: { token: token } });',
+    'axios.get(base, { params: { base } });',
+    "axios.get(base, { params: { token, ...{ token: 'public' } } });",
+  ].join('\n');
+  assert.equal(defaultFindingsOf(ruleId, source).length, 3);
+});
+
 test('literal values, other parameters and third-party key APIs are handled', () => {
   const source = [
     header,

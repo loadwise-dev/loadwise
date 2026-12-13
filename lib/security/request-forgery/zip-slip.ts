@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isContainedPath, hopReason, strip } from './shared.js';
 import type { CallExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';

@@ -1,5 +1,5 @@
 // compose-hardcoded-secret: secret-looking keys under `environment:` that carry a literal value.
-import { isDefaultPassword, isSecretKey, isPlaceholderValue, redactedPrefix } from './secret-values.js';
+import { isDefaultPassword, isSecretKey, isPlaceholderValue, redactedValueNote } from './secret-values.js';
 import type { FileFinding } from '../types/file-finding.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
@@ -15,7 +15,7 @@ const flowEnvironment = /^(\s*)environment:\s*\{(.*)$/;
 // A list item or mapping value that opens a literal or folded block scalar; its deeper lines are text, not entries.
 const blockScalarStart = /[:-]\s+[|>][+-]?\d?[+-]?\s*(?:#.*)?$/;
 const sequenceLine = /^\s*-(?:\s|$)/;
-const listEntry = /^\s*-\s*["']?([A-Za-z_][\w.]*)=(.*?)["']?$/;
+const listEntry = /^([A-Za-z_][\w.]*)=(.*)$/;
 const mapEntry = /^\s*["']?([A-Za-z_][\w.]*)["']?\s*:\s*(\S.*)$/;
 // A list item or mapping value that opens a quoted scalar; the scalar may continue on later lines.
 const quotedScalarStart = /^\s*(?:-\s+)?(?:["']?[A-Za-z_][\w.]*["']?\s*:\s+)?(["'])/;
@@ -103,17 +103,30 @@ function openQuoteAfter(text: string, openQuote: string | undefined) {
   return open;
 }
 
+// A quoted scalar ends at its closing quote, so a ` #` inside it belongs to the value.
+const quotedScalar = /^"((?:[^"\\]|\\.)*)"|^'((?:[^']|'')*)'/;
+const listPrefix = /^\s*-\s+/;
+
 function entryOf(line: string) {
   const trimmed = line.trimEnd();
-  const match = listEntry.exec(trimmed) ?? mapEntry.exec(trimmed);
+  const prefix = listPrefix.exec(trimmed);
+  const item = prefix && trimmed.slice(prefix[0].length);
+  const scalar = item && quotedScalar.exec(item);
+  const match = item ? listEntry.exec(scalar ? unquoteScalar(scalar[0]) : item) : mapEntry.exec(trimmed);
   if (!match) return undefined;
-  return { key: match[1], value: match[2].replace(/(?<!\s)\s+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2') };
+  const [, key, rawValue] = match;
+  const quoted = quotedScalar.exec(rawValue);
+  if (quoted) return { key, value: quoted[1] ?? quoted[2] };
+  if (scalar) return { key, value: rawValue };
+  return { key, value: rawValue.replace(/(?<!\s)\s+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2') };
 }
 
 // True when the service that owns the environment block at headerIndex runs a stock datastore
 // image.
 function runsDatastoreImage(lines: readonly string[], headerIndex: number, headerIndent: number) {
-  const isServiceBoundary = (line: string) => line.trim() && indentOf(line) < headerIndent;
+  // A comment line, even at column 0, does not end the service.
+  const isServiceBoundary = (line: string) =>
+    line.trim() && !line.trimStart().startsWith('#') && indentOf(line) < headerIndent;
   const isSiblingImage = (line: string) => indentOf(line) === headerIndent && datastoreImage.test(line);
   for (let index = headerIndex - 1; index >= 0 && !isServiceBoundary(lines[index]); index--) {
     if (isSiblingImage(lines[index])) return true;
@@ -170,7 +183,7 @@ function checkCompose(text: string, file?: string): FileFinding[] {
           line: index + 1,
           column: indent + 1,
           ...(contextualReason && { contextualReason }),
-          message: `Compose environment sets "${entry.key}" to a literal value (starts "${redactedPrefix(entry.value)}"). Read it from an env file or a secret instead.`,
+          message: `Compose environment sets "${entry.key}" to a literal value (${redactedValueNote(entry.value)}). Read it from an env file or a secret instead.`,
         });
       }
       return;
@@ -191,7 +204,7 @@ function checkCompose(text: string, file?: string): FileFinding[] {
       line: index + 1,
       column: indent + 1,
       ...(contextualReason && { contextualReason }),
-      message: `Compose environment sets "${entry.key}" to a literal value (starts "${redactedPrefix(entry.value)}"). Read it from an env file or a secret instead.`,
+      message: `Compose environment sets "${entry.key}" to a literal value (${redactedValueNote(entry.value)}). Read it from an env file or a secret instead.`,
     });
   });
   return findings;

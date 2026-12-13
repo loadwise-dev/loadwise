@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-`Math.random()` feeds a token, code, nonce, session or secret. A `Math.random()` test that only picks between two fixed literals for a secret, such as `Math.random() < 0.5 ? 'alpha' : 'beta'`, is contextual.
+`Math.random()` feeds a token, code, nonce, session or secret, such as `const resetToken = Math.random().toString(36).slice(2)`. A `Math.random()` test that only picks between two fixed literals for a secret, such as `Math.random() < 0.5 ? 'alpha' : 'beta'`, is contextual.
 
 Predictable id generators are flagged only when their value lands in a token, code or secret name, since generating plain ids is what they are for:
 

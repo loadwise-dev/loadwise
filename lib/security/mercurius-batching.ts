@@ -1,6 +1,6 @@
 // graphql-batching-unbounded for Mercurius: `app.register(mercurius, { allowBatchedQueries: true })`
 // with no query depth, depth or cost validation rule, or persisted-query allowlist.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,

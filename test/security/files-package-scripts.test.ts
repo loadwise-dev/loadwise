@@ -152,6 +152,20 @@ test('manifests without scripts or with invalid JSON pass', () => {
   assert.deepEqual(checkPackageScripts('package.json', 'not json'), []);
 });
 
+test('closers before the openers or inside comments and quotes do not hide deep nesting from the depth guard', () => {
+  const depth = 3000;
+  for (const leading of [
+    '//\r',
+    '//\u2028',
+    '//\u2029',
+    ']'.repeat(depth),
+    `/* ${']'.repeat(depth)} */`,
+    `// ${'}'.repeat(depth)}\n`,
+    `'${']'.repeat(depth)}'`,
+  ])
+    assert.deepEqual(checkPackageScripts('package.json', leading + '['.repeat(depth)), []);
+});
+
 test('large adversarial manifests are scanned in linear time', () => {
   assertLinearTime((scale) =>
     checkPackageScripts(

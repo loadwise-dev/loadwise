@@ -1,5 +1,5 @@
 import { hash } from 'node:crypto';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { libraryFunction } from './shared.js';
 import type { CallExpression, Expression, Node, SourceFile } from 'typescript';

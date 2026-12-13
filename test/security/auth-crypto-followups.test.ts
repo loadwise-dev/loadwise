@@ -274,7 +274,7 @@ test('fixed WebCrypto IVs from fill, const lengths and node:util TextEncoder are
   assertBothWays(source, 'insecure-cipher', [5, 6, 7, 8, 10]);
 });
 
-test('fixed WebCrypto IVs include deterministic full fills and namespace TextEncoder imports', () => {
+test('fixed WebCrypto IVs include configured seeds, deterministic full fills and namespace TextEncoder imports', () => {
   const source = [
     "import * as util from 'node:util';",
     'declare const seed: number;',
@@ -288,7 +288,7 @@ test('fixed WebCrypto IVs include deterministic full fills and namespace TextEnc
     "  await crypto.subtle.encrypt({ name: 'AES-GCM', iv: Buffer.alloc(12, seed).fill(7, 2) }, key, data);",
     '}',
   ].join('\n');
-  assertBothWays(source, 'insecure-cipher', [4, 5, 6, 7]);
+  assertBothWays(source, 'insecure-cipher', [4, 5, 6, 7, 8]);
 });
 
 test('aliases of nanoid/non-secure and shortid.generate report when their output is a secret', () => {

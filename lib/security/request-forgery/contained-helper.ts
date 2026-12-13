@@ -1,6 +1,6 @@
 // A path from a same-file helper that returns null outside the base directory: every non-nullish
 // return is contained, and the caller checks the result before using it.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { staticNullish } from '../../shared/analysis/ast-semantics.js';
 import { isGuardedByCondition } from '../taint/guards.js';
 import { isContainedPath, strip } from './shared.js';

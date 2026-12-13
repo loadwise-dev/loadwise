@@ -12,9 +12,26 @@ function rules(text: string, file = 'Dockerfile', lockfileBeside = true) {
 }
 
 test('Dockerfile names are recognised', () => {
-  for (const name of ['Dockerfile', 'prod.Dockerfile', 'Dockerfile.dev', 'api/Dockerfile'])
-    assert.ok(isDockerfile(name));
-  assert.ok(!isDockerfile('README.md'));
+  for (const name of ['Dockerfile', 'prod.Dockerfile', 'Dockerfile.dev', 'api/Dockerfile', 'Dockerfile.prod'])
+    assert.ok(isDockerfile(name), name);
+  for (const name of ['README.md', 'Dockerfile.md', 'dockerfile.test.ts', 'Dockerfile.dockerignore'])
+    assert.ok(!isDockerfile(name), name);
+});
+
+test('a Dockerfile with a language suffix is checked only when it starts with FROM or ARG', () => {
+  for (const name of ['services/Dockerfile.go', 'Dockerfile.php', 'scripts/dockerfile.py'])
+    assert.ok(isDockerfile(name), name);
+  const docker = '# syntax=docker/dockerfile:1\n\n# Go service\nFROM golang:1.22\nCOPY .env /app/.env';
+  assert.deepEqual(rules(docker, 'services/Dockerfile.go'), [
+    'dockerfile-runs-as-root:4',
+    'dockerfile-secret-in-build:5',
+  ]);
+  assert.deepEqual(rules('ARG GO_VERSION=1.22\nFROM golang:${GO_VERSION}', 'Dockerfile.php'), [
+    'dockerfile-runs-as-root:2',
+  ]);
+  const python = 'import os\n\nFROM = "node:22"\ndef build():\n    os.system("docker build .")';
+  assert.deepEqual(rules(python, 'scripts/dockerfile.py'), []);
+  assert.deepEqual(rules('from pathlib import Path\nprint(Path("Dockerfile"))', 'scripts/dockerfile.py'), []);
 });
 
 test('an inherited image user calls for verification and an explicit non-root USER passes', () => {
@@ -132,6 +149,36 @@ test('COPY of an env file or private key is reported; templates and stage copies
     'dockerfile-secret-in-build:3',
     'dockerfile-secret-in-build:4',
   ]);
+  const publicKeys = [
+    'FROM node:22',
+    'COPY jwt-public-key.pem /app/',
+    'COPY pubkey.pem /app/',
+    'COPY server.key /app/',
+    'COPY id_rsa /root/.ssh/',
+    'USER node',
+  ].join('\n');
+  assert.deepEqual(rules(publicKeys), ['dockerfile-secret-in-build:4', 'dockerfile-secret-in-build:5']);
+  const privateKeys = [
+    'FROM node:22',
+    'COPY ca-key.pem /certs/',
+    'COPY server-cert-key.pem /certs/',
+    'COPY pubsub-sa-key.pem /certs/',
+    'COPY public-key-private.pem /certs/',
+    'USER node',
+  ].join('\n');
+  assert.deepEqual(rules(privateKeys), [
+    'dockerfile-secret-in-build:2',
+    'dockerfile-secret-in-build:3',
+    'dockerfile-secret-in-build:4',
+    'dockerfile-secret-in-build:5',
+  ]);
+});
+
+test('empty and comment lines inside a continuation do not end the instruction', () => {
+  const text = (separator: string) =>
+    `FROM node:22\nENV A=1 \\\n${separator}\n    API_TOKEN=${realPassword}\nUSER node\nCMD node \\\n`;
+  for (const separator of ['', '# note'])
+    assert.deepEqual(rules(text(separator)), ['dockerfile-secret-in-build:2'], separator);
 });
 
 test('ADD of a remote URL is reported unless it has a checksum', () => {

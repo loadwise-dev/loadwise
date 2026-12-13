@@ -1,6 +1,6 @@
 // storage-object-public-acl: an S3 or Google Cloud Storage upload makes the object readable by
 // everyone. Bucket-level and other library calls live in storage-acl-libraries.ts.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { unwrap, nameText, methodName } from './literals.js';
 import type { CallExpression, Expression, NewExpression, Node, PropertyAssignment } from 'typescript';

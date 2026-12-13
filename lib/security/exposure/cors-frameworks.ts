@@ -1,6 +1,6 @@
 // cors-credentials-any-origin for Hono, h3 and AdonisJS options, and for headers given to `new
 // Response`.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
 import { unwrap, nameText, objectLiteralOf, findProperty, isTrue, isFalse, methodName } from './literals.js';

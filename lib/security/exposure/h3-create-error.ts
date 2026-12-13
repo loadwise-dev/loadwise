@@ -1,6 +1,6 @@
 // h3 `createError` option control-flow replay for `error-stack-in-response` and
 // `database-error-in-response`.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   referencesOf,

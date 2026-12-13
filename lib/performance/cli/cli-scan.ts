@@ -502,7 +502,7 @@ async function checkWithPillars({
           preRead,
         }),
       );
-  if (withSecurity) noteTaintLimits();
+  const taintCoverage = withSecurity ? noteTaintLimits() : undefined;
   // The shared pass always uses the JS compiler. Preserve this evidence when splitting reports.
   result.engine = 'js';
   const namedFiles = [...positionals, ...markupFiles];
@@ -524,6 +524,7 @@ async function checkWithPillars({
     }
     if (isSecurity && securityInputs.filesError) throw securityInputs.filesError;
     const reportResult: PerformanceScanResult = pillarReport(result, jsonKey, analyzerSkips);
+    if (isSecurity && taintCoverage) reportResult.taintCoverage = taintCoverage;
     if (isSecurity) reportResult.findings.push(...(securityFiles?.findings ?? []), ...(dependencies?.findings ?? []));
     if (command === 'perf' && performanceMarkup) appendMarkupFindings(reportResult, performanceMarkup);
     if (command === 'a11y') appendMarkupFindings(reportResult, markupScan(markupInput, command));

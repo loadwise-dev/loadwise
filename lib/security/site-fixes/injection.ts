@@ -1,7 +1,14 @@
 // Rule id -> build({ finding, node, sourceFile, text, load }) => { edits, note } | undefined; see
 // lib/performance/site-fix.js.
-import { ts, textOf, replaceNode, requireReview, calleeCall } from '../../performance/site-fixes/helpers.js';
-import type { Node, PropertyAssignment, ShorthandPropertyAssignment, SourceFile, TemplateExpression } from 'typescript';
+import { ts, textOf, replaceNode, requireReview } from '../../performance/site-fixes/helpers.js';
+import type {
+  CallExpression,
+  Node,
+  PropertyAssignment,
+  ShorthandPropertyAssignment,
+  SourceFile,
+  TemplateExpression,
+} from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput } from '../../shared/types.js';
 
 const equalityNote =
@@ -57,12 +64,29 @@ function regexFromInputFix({ node, sourceFile }: SiteFixInput): FixResult | unde
   };
 }
 
-function countSingleQuotes(text: string): number {
-  let count = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "'" && text[i - 1] !== '\\') count++;
+// Only a complete single-quoted value can be unquoted when inserting a placeholder.
+// Track where the literal opened so an escaped quote cannot be mistaken for its start.
+function openSqlQuote(text: string): number {
+  let open = -1;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (open < 0) {
+      if (char === "'" || char === '"' || char === '`') open = index;
+    } else if (char === '\\' || (char === text[open] && text[index + 1] === char)) index++;
+    else if (char === text[open]) open = -1;
   }
-  return count;
+  return open;
+}
+
+// The scanner reports the SQL text argument, and the fix engine passes the innermost node at its
+// start, so the call is the parent of the outermost node starting there.
+function textArgumentCall(node: Node, sourceFile: SourceFile): CallExpression | undefined {
+  const start = node.getStart(sourceFile);
+  let argument = node;
+  while (argument.parent && !ts.isCallExpression(argument.parent) && argument.parent.getStart(sourceFile) === start)
+    argument = argument.parent;
+  const call = argument.parent;
+  return call && ts.isCallExpression(call) && call.arguments[0] === argument ? call : undefined;
 }
 
 function parameterizeTemplate(
@@ -75,8 +99,10 @@ function parameterizeTemplate(
   for (let index = 0; index < template.templateSpans.length; index++) {
     const span = template.templateSpans[index];
     let nextLiteral = span.literal.text;
-    const inSingleQuotes = countSingleQuotes(sql) % 2 === 1;
-    if (inSingleQuotes) {
+    if (/["`]$/.test(sql) || /^["`]/.test(nextLiteral)) return;
+    const open = openSqlQuote(sql);
+    if (open >= 0) {
+      if (open !== sql.length - 1 || nextLiteral.startsWith("''")) return;
       if (!sql.endsWith("'") || !nextLiteral.startsWith("'")) return;
       sql = sql.slice(0, -1);
       nextLiteral = nextLiteral.slice(1);
@@ -86,7 +112,7 @@ function parameterizeTemplate(
     sql += placeholderFor(index + 1) + nextLiteral;
     params.push(span.expression.getText(sourceFile));
   }
-  if (!params.length || countSingleQuotes(sql) % 2 === 1) return;
+  if (!params.length || openSqlQuote(sql) >= 0) return;
   return { sql: JSON.stringify(sql), params };
 }
 
@@ -96,28 +122,39 @@ function sqlParameterizeFix(
   note: string,
 ): FixResult | undefined {
   if (!node || !sourceFile) return;
-  const call = calleeCall(node);
+  const call = textArgumentCall(node, sourceFile);
   if (!call || call.arguments.length !== 1) return;
   const arg = ts.skipOuterExpressions(call.arguments[0]);
   if (!ts.isTemplateExpression(arg)) return;
   const parameterized = parameterizeTemplate(arg, sourceFile, placeholderFor);
   if (!parameterized) return;
   return {
-    edits: [replaceNode(arg, `${parameterized.sql}, [${parameterized.params.join(', ')}]`)],
+    edits: [replaceNode(call.arguments[0], `${parameterized.sql}, [${parameterized.params.join(', ')}]`)],
     note,
   };
 }
 
+// Prisma binds each interpolation of the tagged template as a parameter, which inside quotes would
+// become literal placeholder text.
+function hasQuotedInterpolation(template: TemplateExpression) {
+  let before = template.head.text;
+  return template.templateSpans.some((span) => {
+    const quoted = openSqlQuote(before) >= 0 || /['"`]$/.test(before) || /^['"`]/.test(span.literal.text);
+    before = span.literal.text;
+    return quoted;
+  });
+}
+
 function prismaRawSafeFix({ node, sourceFile }: SiteFixInput): FixResult | undefined {
   if (!node || !sourceFile) return;
-  const call = calleeCall(node);
+  const call = textArgumentCall(node, sourceFile);
   if (!call || call.arguments.length !== 1) return;
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   if (method !== '$queryRawUnsafe' && method !== '$executeRawUnsafe') return;
   const arg = ts.skipOuterExpressions(call.arguments[0]);
-  if (!ts.isTemplateExpression(arg)) return;
+  if (!ts.isTemplateExpression(arg) || hasQuotedInterpolation(arg)) return;
   const safeMethod = method === '$queryRawUnsafe' ? '$queryRaw' : '$executeRaw';
   return {
     edits: [replaceNode(call, `${callee.expression.getText(sourceFile)}.${safeMethod}${arg.getText(sourceFile)}`)],

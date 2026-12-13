@@ -2,11 +2,12 @@
 // a literal allowlist, equality with a literal, `typeof value === 'number'`,
 // `Number.isInteger(value)`, or a `switch` case over literals. Every guard is recognised from
 // project syntax, so it applies the same with or without types.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { literalListValues, staticAccessPath, stringConversionOperand } from '../pg-identifier-guards.js';
 import { filenameValidation, excludedFilenameParts, excludesFilenamePart } from './filename-guard.js';
 import { sinkValidation } from './sink-alphabets.js';
+import { guardBoundary } from './guard-boundary.js';
 import type {
   BinaryExpression,
   CaseClause,
@@ -359,12 +360,22 @@ function alwaysOverwrites(assignment: BinaryExpression, declaration: VariableDec
   );
 }
 
-// A parameter, a `const`, or a name destructured from either.
-function isStableDeclaration(declaration: Node) {
+// A parameter, a `const`, a `let` with an initializer, or a name destructured from one: 'fixed', or
+// 'let' when it is stable only if no write other than its initializer exists (`letStaysUnwritten`).
+// A `var` initializer inside a loop rewrites the one function-wide binding, so `var` stays out.
+function stableDeclarationKind(declaration: Node): 'fixed' | 'let' | undefined {
   let current: Node = declaration;
   while (ts.isBindingElement(current)) current = current.parent.parent;
-  if (ts.isParameter(current)) return true;
-  return ts.isVariableDeclaration(current) && !!(current.parent.flags & ts.NodeFlags.Const);
+  if (ts.isParameter(current)) return 'fixed';
+  if (!ts.isVariableDeclaration(current)) return;
+  if (current.parent.flags & ts.NodeFlags.Const) return 'fixed';
+  return current.parent.flags & ts.NodeFlags.Let && current.initializer ? 'let' : undefined;
+}
+
+// Walks the declaring function, so callers ask only once a guard was found.
+function letStaysUnwritten(declaration: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
+  const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  return !!scope && !isReassigned(scope, symbol, checker);
 }
 
 // Where a rewrite of the binding can happen: a parameter is writable from every closure of the
@@ -530,10 +541,12 @@ function isGuardedUse(
   if (!access) return false;
   const symbol = checker.getSymbolAtLocation(access.root);
   const declaration = symbol?.valueDeclaration;
-  if (!declaration || !isStableDeclaration(declaration)) return false;
+  const kind = declaration && stableDeclarationKind(declaration);
+  if (!symbol || !declaration || !kind) return false;
   const fn = ts.findAncestor(use, ts.isFunctionLike);
   const body = fn && 'body' in fn ? fn.body : undefined;
   if (!fn || !body) return false;
+  const boundary = guardBoundary(declaration, fn);
   const guard: Guard = {
     name: access.path.length ? `${access.root.text}.${access.path.join('.')}` : access.root.text,
     checker,
@@ -541,9 +554,12 @@ function isGuardedUse(
     filename,
     sinkKind,
   };
-  // The guard is looked for first: the rewrite check walks the whole function, and most uses have
+  // The guard is looked for first: the rewrite checks walk the whole function, and most uses have
   // no guard.
-  for (let child = use, parent = use.parent; parent && child !== fn; child = parent, parent = parent.parent) {
+  const holds = (useBody: Node) =>
+    (kind === 'fixed' || letStaysUnwritten(declaration, symbol, checker)) &&
+    !isPathRewritten(rewriteScope(declaration, useBody), symbol, access.path, checker);
+  for (let child = use, parent = use.parent; parent && child !== boundary; child = parent, parent = parent.parent) {
     if (
       (ts.isCaseClause(parent) && literalCase(parent, guard)) ||
       guardedBy(
@@ -552,8 +568,10 @@ function isGuardedUse(
         (node) => confirms(node, guard),
         (node) => rejects(node, guard),
       )
-    )
-      return !isPathRewritten(rewriteScope(declaration, body), symbol, access.path, checker);
+    ) {
+      const guardedFunction = ts.findAncestor(parent, ts.isFunctionLike);
+      return holds(guardedFunction && 'body' in guardedFunction && guardedFunction.body ? guardedFunction.body : body);
+    }
   }
   if (
     filename &&
@@ -561,7 +579,7 @@ function isGuardedUse(
       isGuardedByCondition(use, (condition, truth) => excludesFilenamePart(condition, truth, part, guard.isSubject)),
     )
   )
-    return !isPathRewritten(rewriteScope(declaration, body), symbol, access.path, checker);
+    return holds(body);
   return false;
 }
 

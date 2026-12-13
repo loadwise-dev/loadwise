@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import ts from 'typescript';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { withProgram } from '../performance/helpers.js';
 import { createAnalyzer } from '../../lib/security/analyze.js';
@@ -8,6 +9,7 @@ import { checkCall } from '../../lib/security/exposure/backend-security-mastery.
 import type { SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 import { reasonOf } from '../types/finding-reason.js';
+import { tempProject } from '../shared/temp-project.js';
 
 const analyzeFile = createAnalyzer([{ checks: { CallExpression: [checkCall] } }]);
 const ruleId = 'express-missing-helmet';
@@ -159,4 +161,36 @@ test('a NestJS microservice is not an HTTP server, typed or untyped', () => {
   const microservice =
     "import { NestFactory } from '@nestjs/core';\nconst app = await NestFactory.createMicroservice({}, { transport: 1 });\nawait app.listen();\n";
   for (const typed of [true, false]) assert.deepEqual(findings(microservice, {}, typed), [], `typed=${typed}`);
+});
+
+test('header middleware counts only in a non-test source of the server package', (context) => {
+  const root = tempProject(context, {
+    'apps/admin/package.json': '{ "name": "admin" }',
+    'apps/admin/security.ts': "import helmet from 'helmet';\nexport const secure = helmet();",
+    'apps/api/package.json': '{ "name": "api" }',
+    'apps/api/server.ts': expressServer,
+    'apps/public/package.json': '{ "name": "public" }',
+    'apps/public/server.ts':
+      "import { secure } from '../admin/security.js';\n" +
+      expressServer.replace('app.listen', 'app.use(secure); app.listen'),
+    'apps/api/server.test.ts': "import helmet from 'helmet';\nexport const secure = helmet();",
+    'apps/web/package.json': '{ "name": "web" }',
+    'apps/web/server.ts': expressServer,
+    'apps/web/security.ts': "import helmet from 'helmet';\nexport const secure = helmet();",
+  });
+  const servers = ['apps/api/server.ts', 'apps/web/server.ts', 'apps/public/server.ts'].map((file) =>
+    path.join(root, file),
+  );
+  const sources = ['apps/admin/security.ts', 'apps/api/server.test.ts', 'apps/web/security.ts'];
+  const program = ts.createProgram([...servers, ...sources.map((file) => path.join(root, file))], {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    types: [],
+  });
+  const reported = servers.map((server) => {
+    const sourceFile = program.getSourceFile(server);
+    assert.ok(sourceFile, server);
+    return analyzeFile(program, sourceFile).filter((finding) => finding.ruleId === ruleId).length;
+  });
+  assert.deepEqual(reported, [1, 0, 0]);
 });

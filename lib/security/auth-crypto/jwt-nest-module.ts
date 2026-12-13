@@ -1,6 +1,6 @@
 // The NestJS JwtModule registration a provider's module makes: what it proves about expiry, pinned
 // verify algorithms and public keys, for JwtService calls on an injected service.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isEffectivelySet } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
 import {

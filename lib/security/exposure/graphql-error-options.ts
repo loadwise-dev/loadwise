@@ -1,7 +1,7 @@
 // GraphQL server options that send error stacks or unmasked error messages to clients: Apollo
 // `includeStacktraceInErrorResponses: true`, stack reads in `formatError`/`errorFormatter`, and Yoga
 // `maskedErrors: false`.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { isServerOptions } from './graphql.js';
 import { projectUsesDatabase } from './error-responses.js';

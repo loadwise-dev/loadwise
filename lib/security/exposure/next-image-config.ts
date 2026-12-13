@@ -2,7 +2,7 @@
 // match every host, so `/_next/image?url=...` fetches and serves images from any host an attacker
 // names within the entry's protocol, port and pathname: a proxy that bills the app for the bandwidth.
 // Before Next.js 16 (or with `dangerouslyAllowLocalIP`) it also reaches local addresses.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { nameText, unwrap } from './literals.js';
 import type { Node, PropertyAssignment } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';

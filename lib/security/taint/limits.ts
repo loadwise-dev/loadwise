@@ -43,10 +43,12 @@ function noteFor(totals: Record<TaintLimitKind, number>): string | undefined {
 
 // The coverage note for every limit reached since the previous call (all programs of a workspace scan
 // count), or undefined when none was; the counts start over afterwards.
-function takeTaintLimitNote(): string | undefined {
-  const note = noteFor(pendingTotals);
+function takeTaintLimitNote() {
+  const message = noteFor(pendingTotals);
+  if (!message) return;
+  const coverage = { status: 'incomplete' as const, ...pendingTotals };
   for (const kind of limitKinds) pendingTotals[kind] = 0;
-  return note;
+  return { message, coverage };
 }
 
 export { recordTaintLimit, takeTaintLimitNote };

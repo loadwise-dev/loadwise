@@ -1,5 +1,5 @@
 // xml-external-entities: libxmljs asked to load external entities or the DTD.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { objectLiteralOf, findProperty, isTrue, unwrap } from './literals.js';
 import type { CallExpression } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
@@ -20,9 +20,10 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (!info?.module || !libxmlModules.has(info.module) || !functionName || !parseFunctions.has(functionName)) return;
   const options = objectLiteralOf(call.arguments[1], context.checker);
   if (!options) return;
+  // One finding per call: the message already names both options.
   for (const name of entityOptions) {
     const option = findProperty(options, name);
-    if (option && isTrue(option.value)) context.report(option.property, ruleId, message);
+    if (option && isTrue(option.value)) return context.report(option.property, ruleId, message);
   }
 }
 

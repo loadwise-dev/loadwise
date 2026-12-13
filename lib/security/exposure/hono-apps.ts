@@ -1,5 +1,5 @@
 // Hono apps and their inline or locally declared error handlers.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { outermostExpression, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { importedFrom } from '../bindings.js';

@@ -1,6 +1,6 @@
 // upload-client-filename: multer disk storage that saves each upload under the file name the client
 // sent.
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { strip, nameText, calleeName } from './shared.js';
 import { aliasInitializer, basenameArgument, nameBeforeSuffix } from './upload-name-values.js';
 import type {

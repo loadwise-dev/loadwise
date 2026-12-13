@@ -5,9 +5,13 @@ import { workspaceScopedPath } from '../../shared/analysis/execution-context.js'
 import { testRelativePath } from '../../performance/request/node-fs-context.js';
 import { startedServerFramework } from '../../performance/request/server-app-start.js';
 import type { ServerFramework } from '../../performance/request/server-app-start.js';
-import type { CallExpression, SourceFile } from 'typescript';
-import type { ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import type { CallExpression, Node, SourceFile } from 'typescript';
+import type { SecurityRuleContext } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { isTestSource } from '../file-context.js';
+import { packageRootOf, projectSourcesMatching } from './program-text.js';
 
 const RULE_ID = 'express-missing-helmet';
 const HEADER_MIDDLEWARE_PATTERN =
@@ -30,25 +34,46 @@ const MESSAGES: Record<ServerFramework, string> = {
   hono: `This Hono server starts without security headers middleware. Add \`app.use(secureHeaders())\` from \`hono/secure-headers\` to set ${HEADER_DEFAULTS} (or set them at your reverse proxy).`,
 };
 
-const headerHandlingByProgram = new WeakMap<ProgramAdapter, boolean>();
-
-function isProjectSource(file: SourceFile) {
-  return !file.isDeclarationFile && !/[\\/]node_modules[\\/]/.test(file.fileName);
+// A server may register shared middleware exported by another workspace package.
+function registeredHeaderMiddleware(call: CallExpression, context: SecurityRuleContext, sources: Set<SourceFile>) {
+  if (!ts.isPropertyAccessExpression(call.expression) || !ts.isIdentifier(call.expression.expression)) return false;
+  const server = context.checker.getSymbolAtLocation(call.expression.expression);
+  if (!server) return false;
+  function visit(node: Node): boolean {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ['use', 'register'].includes(node.expression.name.text) &&
+      context.checker.getSymbolAtLocation(node.expression.expression) === server
+    ) {
+      for (const argument of node.arguments) {
+        const reference = ts.isCallExpression(argument) ? argument.expression : argument;
+        if (!ts.isIdentifier(reference)) continue;
+        const symbol = context.checker.getSymbolAtLocation(reference);
+        if (!symbol || !hasBitFlag(symbol.flags, ts.SymbolFlags.Alias)) continue;
+        const target = context.checker.getAliasedSymbol(symbol);
+        if (target.declarations?.some((declaration) => sources.has(declaration.getSourceFile()))) return true;
+      }
+    }
+    return ts.forEachChild(node, (child) => visit(child) || undefined) ?? false;
+  }
+  return visit(context.sourceFile);
 }
 
-function programHandlesSecurityHeaders(program: ProgramAdapter) {
-  const listSources = program?.getToolingSourceFiles ?? program?.getSourceFiles;
-  if (!listSources) return false;
-  if (!headerHandlingByProgram.has(program)) {
-    const handled = listSources
-      .call(program)
-      .some(
-        (file) =>
-          isProjectSource(file) && (HEADER_MIDDLEWARE_PATTERN.test(file.text) || MANUAL_HEADER_PATTERN.test(file.text)),
-      );
-    headerHandlingByProgram.set(program, handled);
+// Header middleware or hand-set headers in a non-test source of the server's own package: another
+// service of a monorepo, or a test that imports helmet, says nothing about this server.
+function packageHandlesSecurityHeaders(call: CallExpression, context: SecurityRuleContext) {
+  const { program, sourceFile } = context;
+  const serverPackage = packageRootOf(program, sourceFile.fileName);
+  const shared = new Set<SourceFile>();
+  for (const pattern of [HEADER_MIDDLEWARE_PATTERN, MANUAL_HEADER_PATTERN]) {
+    for (const source of projectSourcesMatching(program, pattern)) {
+      if (isTestSource(source.fileName)) continue;
+      if (packageRootOf(program, source.fileName) === serverPackage) return true;
+      shared.add(source);
+    }
   }
-  return headerHandlingByProgram.get(program);
+  return shared.size > 0 && registeredHeaderMiddleware(call, context, shared);
 }
 
 function checkCall(call: CallExpression, context: SecurityRuleContext) {
@@ -57,7 +82,7 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
   const file = call.getSourceFile().fileName;
   if (context.fileContext.isTestSource) return;
   if (registeredTestSource.test(normalizeSlashes(workspaceScopedPath(file, testRelativePath)))) return;
-  if (programHandlesSecurityHeaders(context.program)) return;
+  if (packageHandlesSecurityHeaders(call, context)) return;
   context.report(call, RULE_ID, MESSAGES[framework], CONTEXTUAL_REASON);
 }
 
