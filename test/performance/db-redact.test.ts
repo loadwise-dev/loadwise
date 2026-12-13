@@ -72,6 +72,22 @@ test('very short values are redacted as whole tokens, not inside other words', (
   );
 });
 
+test('a user name and host are redacted as whole tokens, so they do not garble other words', () => {
+  const redact = createRedactor({ user: 'postgres', password: 'hunter22', hosts: ['localhost'] });
+  assert.equal(
+    redact('EXPLAIN (GENERIC_PLAN) needs PostgreSQL 16; role "postgres" at localhost:5432 (hunter22x)'),
+    'EXPLAIN (GENERIC_PLAN) needs PostgreSQL 16; role "[redacted]" at [redacted]:5432 ([redacted]x)',
+  );
+});
+
+test('an error message that already starts with its code does not repeat it', () => {
+  const missing = Object.assign(new Error("ENOENT: no such file or directory, open 'q.sql'"), { code: 'ENOENT' });
+  assert.equal(
+    describeError(missing, (text) => String(text)),
+    "ENOENT: no such file or directory, open 'q.sql'",
+  );
+});
+
 test('an @ inside the database path does not bypass host or password redaction', () => {
   const parsed = parseConnectionUrl('postgres://admin:topsecret@db.internal.example:5432/app@staging');
   assert.equal(parsed?.user, 'admin');

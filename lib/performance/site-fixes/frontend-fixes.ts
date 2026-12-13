@@ -8,6 +8,7 @@ import {
   replaceNode,
   addOptionsArgument,
   addProperty,
+  mentionsIdentifier,
 } from './helpers.js';
 import { listenerCapture } from '../frontend/effect-cleanup.js';
 import { defaultSubpathPackages } from '../frontend/barrel-subpaths.js';
@@ -15,9 +16,11 @@ import { vueRule } from '../frontend/template-tracking.js';
 import { angularTrackingFix, vueTrackingFix } from './template-tracking-fixes.js';
 import { isRecord } from '../../shared/system/is-record.js';
 import type {
+  ArrowFunction,
   CallExpression,
   ConstructorDeclaration,
   Expression,
+  FunctionExpression,
   ImportSpecifier,
   Node,
   SourceFile,
@@ -39,6 +42,29 @@ function mayPreventDefault(handler: Node): boolean {
   return found;
 }
 
+// True when the handler hands its event to other code (an argument, an assignment, a return), which
+// may call preventDefault() where this handler does not show it.
+function passesEventOn(handler: ArrowFunction | FunctionExpression): boolean {
+  // `arguments[0]` is the event in a function expression; an arrow's `arguments` belongs to the
+  // enclosing function, not to the handler.
+  if (ts.isFunctionExpression(handler) && mentionsIdentifier(handler.body, 'arguments')) return true;
+  // A TypeScript `this` parameter only types the receiver, so the event is the next parameter.
+  const eventParameter = handler.parameters.find(
+    (parameter) => !ts.isIdentifier(parameter.name) || parameter.name.text !== 'this',
+  );
+  if (!eventParameter || !ts.isIdentifier(eventParameter.name)) return false;
+  const eventName = eventParameter.name.text;
+  let passed = false;
+  (function visit(node: Node): void {
+    if (ts.isIdentifier(node) && node.text === eventName && node !== eventParameter.name) {
+      const { parent } = node;
+      passed ||= !(ts.isPropertyAccessExpression(parent) && parent.expression === node);
+    }
+    ts.forEachChild(node, visit);
+  })(handler.body);
+  return passed;
+}
+
 // Adds `{ passive: true }` to `addEventListener('wheel' | 'touchmove' | 'touchstart',
 // inlineHandler)` when the handler visibly never calls preventDefault(); any other handler could
 // depend on cancelling the event, so no edit is offered.
@@ -49,7 +75,7 @@ function passiveListenerFix({ node }: SiteFixInput): FixResult | undefined {
   const [eventArg, handler] = call.arguments;
   if (!ts.isStringLiteralLike(eventArg) || !PASSIVE_CAPABLE_EVENTS.has(eventArg.text)) return;
   if (!ts.isArrowFunction(handler) && !ts.isFunctionExpression(handler)) return;
-  if (mayPreventDefault(handler)) return;
+  if (mayPreventDefault(handler) || passesEventOn(handler)) return;
   return {
     edits: [{ start: handler.end, end: handler.end, text: ', { passive: true }' }],
     note: 'Added `{ passive: true }` so the browser does not block scrolling waiting for preventDefault().',

@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { allDefined, createTable, createColumn, createIndex } from './model.js';
 import {
   declaredInPackage,
@@ -38,12 +38,26 @@ function typeName(node: Node | undefined): string {
   return 'unknown';
 }
 
+function isIndexDirection(node: Node | undefined): boolean {
+  if (!node) return false;
+  const value = ts.skipOuterExpressions(node);
+  if (ts.isNumericLiteral(value)) return value.text === '1';
+  return (
+    ts.isPrefixUnaryExpression(value) &&
+    value.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(value.operand) &&
+    value.operand.text === '1'
+  );
+}
+
 function fieldIndex(name: string, options: ObjectLiteralExpression, line: number): SchemaIndex | undefined {
   const index = objectProperty(options, 'index');
   const unique = isTrue(objectProperty(options, 'unique')) || isTrue(objectProperty(index, 'unique'));
   const special = stringValue(index);
   if (special) return createIndex({ keys: [{ column: name }], method: keyMethods[special] ?? special, line });
-  if (unique || isTrue(index) || (index && ts.isObjectLiteralExpression(index))) {
+  // `index: 1` / `index: -1` name a direction, and `expires` makes a TTL index: both index the field.
+  const expires = objectProperty(options, 'expires') !== undefined;
+  if (unique || isTrue(index) || isIndexDirection(index) || expires || (index && ts.isObjectLiteralExpression(index))) {
     return createIndex({ keys: [{ column: name }], unique, line });
   }
   if (isTrue(objectProperty(options, 'text'))) return createIndex({ keys: [{ column: name }], method: 'text', line });

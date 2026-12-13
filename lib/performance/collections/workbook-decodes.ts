@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
 import type {

@@ -1,17 +1,29 @@
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { Expression, ObjectLiteralExpression, SourceFile } from 'typescript';
 import { envOverrideExpression, nestedConfigExpression, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
 
+const ROUTE_GROUP_SEGMENT = /^\([\p{L}\p{N}_-]+\)$/u;
+const CATCH_ALL_SEGMENT = /^\[\[?\.\.\./;
+// A catch-all page serves any number of segments, so only `/**` and prefix patterns cover all of its paths.
+const MULTI_SEGMENT = '**';
+
+// The URL pattern a page serves: a route group adds no segment, a dynamic segment matches one, and a catch-all many.
 function pageRoutePath(segments: readonly string[]): string {
-  const parts = segments.map((segment) => (segment.startsWith('[') ? '*' : segment));
+  const parts = segments
+    .filter((segment) => !ROUTE_GROUP_SEGMENT.test(segment))
+    .map((segment) => {
+      if (CATCH_ALL_SEGMENT.test(segment)) return MULTI_SEGMENT;
+      return segment.startsWith('[') ? '*' : segment;
+    });
   if (parts.at(-1) === 'index') parts.pop();
   return `/${parts.join('/')}`;
 }
 
 function routeRuleMatches(pattern: string, routePath: string): boolean {
   if (pattern === '/**' || pattern === routePath) return true;
-  if (pattern === '/*') return routePath === '/' || !routePath.slice(1).includes('/');
+  if (pattern === '/*')
+    return routePath === '/' || (!routePath.slice(1).includes('/') && routePath !== `/${MULTI_SEGMENT}`);
   if (pattern.endsWith('/**')) {
     const prefix = pattern.slice(0, -3);
     return routePath === prefix || routePath.startsWith(`${prefix}/`);
@@ -104,4 +116,4 @@ function configDisablesSsr({
   return disabled ?? false;
 }
 
-export { configDisablesSsr, routeRuleSsrSetting };
+export { configDisablesSsr, pageRoutePath, ROUTE_GROUP_SEGMENT, routeRuleSsrSetting };

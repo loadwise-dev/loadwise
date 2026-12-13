@@ -101,6 +101,14 @@ export function reportPattern(
   });
 }
 
+// The readers build `fn(column, ...)` or `column::type`, so the column starts right after the opening
+// parenthesis or at the start. Replacing it by position keeps a function name that contains the
+// column name intact (`date(date)`).
+function withColumn(expression: string, fn: string | undefined, dbName: string, replacement: string): string {
+  const start = fn === undefined ? 0 : fn.length + 1;
+  return expression.slice(0, start) + replacement + expression.slice(start + dbName.length);
+}
+
 // `lower(email)` or `created_at::date` -> the index key, the SQL key list and the drizzle sql``
 // template.
 function expressionParts(
@@ -111,8 +119,8 @@ function expressionParts(
   const dbName = info.table.columns.get(column)?.dbName ?? column;
   const cast = /::(\w+)$/.exec(expression);
   const fn = /^(\w+)\(/.exec(expression)?.[1];
-  const sqlKey = (list: string) => (cast ? `(${list}::${cast[1]})` : expression.replace(dbName, list));
-  const template = expression.replace(dbName, '${table.' + column + '}');
+  const sqlKey = (list: string) => (cast ? `(${list}::${cast[1]})` : withColumn(expression, fn, dbName, list));
+  const template = withColumn(expression, fn, dbName, '${table.' + column + '}');
   return { suffix: cast ? cast[1] : fn, sqlKey, template };
 }
 

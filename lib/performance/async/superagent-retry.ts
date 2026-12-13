@@ -1,6 +1,6 @@
 // retry-without-backoff for superagent's own `.retry(count)`, which resends a failed request at once:
 // superagent has no retry delay option.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { describeTimeoutCall } from '../request/http-client-timeouts.js';
 import { literalCount, superagentAgentDefaults } from '../request/superagent-agents.js';

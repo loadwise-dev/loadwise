@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { querySite } from '../schema/query-sites.js';
 import { rawSqlSite } from '../schema/raw-sql-sites.js';
 import { checkRedundantIndexes } from './redundant-indexes.js';

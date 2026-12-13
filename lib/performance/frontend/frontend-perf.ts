@@ -13,11 +13,12 @@
 // frontend-render-blocking-script and react-unthrottled-input-fetch. lifecycle-cleanup.ts adds the Angular, Lit,
 // Solid and Svelte cleanup rules.
 // Every rule rests on where a name comes from (its import), never on the name alone.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   aliasTarget,
   effectCleanup,
   effectDisposes,
+  handleTarget,
   releases,
   sameSnapshot,
   sameValue,
@@ -29,6 +30,7 @@ import { inZonelessAngularApp } from './angular-bootstrap.js';
 import { isTestSource } from '../analysis/review-context.js';
 import { initializerOf, propertyName } from '../schema/ts-helpers.js';
 import { isUnshadowedGlobal, memberAccess, outermostExpression } from '../../shared/analysis/ast-semantics.js';
+import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
 import {
   checkComponentInComponent,
   checkNgForTrackBy,
@@ -64,6 +66,7 @@ import {
   VUE_MODULES,
   effectCallback,
   importedName,
+  isArrayValue,
   isBrowserGlobal,
   isVueImport,
   walkAll,
@@ -96,7 +99,8 @@ const ON_PUSH_REASON =
 // ---------------------------------------------------------------------------------------------------
 
 function cleanupInvalidatesFetch(cleanup: EffectCleanup, call: CallExpression, checker: CheckerAdapter): boolean {
-  // The stale-response flag belongs to this request only if its promise chain reads that flag.
+  // The stale-response flag belongs to this request only if its promise chain reads that flag, or, when the
+  // response is awaited, the rest of the awaiting function does.
   let chain: Node = call;
   while (
     ts.isPropertyAccessExpression(chain.parent) &&
@@ -104,6 +108,10 @@ function cleanupInvalidatesFetch(cleanup: EffectCleanup, call: CallExpression, c
     ts.isCallExpression(chain.parent.parent)
   )
     chain = chain.parent.parent;
+  const awaitedBy = outermostExpression(chain).parent;
+  const awaitingFunction = ts.isAwaitExpression(awaitedBy) ? enclosingFunction(awaitedBy) : undefined;
+  const continuation = awaitingFunction ?? chain;
+  const continuationStart = awaitingFunction ? awaitedBy.end : chain.pos;
   return effectDisposes(cleanup, call, checker, (expression) => {
     if (
       !ts.isBinaryExpression(expression) ||
@@ -115,18 +123,27 @@ function cleanupInvalidatesFetch(cleanup: EffectCleanup, call: CallExpression, c
     const symbol = checker.getSymbolAtLocation(expression.left);
     if (!symbol) return false;
     let read = false;
-    walkAll(chain, (node) => {
-      if (ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol) read = true;
+    walkAll(continuation, (node) => {
+      if (node.pos >= continuationStart && ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === symbol)
+        read = true;
     });
     return read;
   });
 }
 
-function passesSignal(fetchCall: CallExpression): boolean {
-  const options = fetchCall.arguments[1] && ts.skipOuterExpressions(fetchCall.arguments[1]);
-  return Boolean(
-    options && ts.isObjectLiteralExpression(options) && options.properties.some((p) => propertyName(p) === 'signal'),
-  );
+// An options variable is read through its const initializer; one whose object cannot be seen, such as a
+// parameter, may carry a signal.
+function passesSignal(fetchCall: CallExpression, checker: CheckerAdapter): boolean {
+  const argument = fetchCall.arguments[1] && ts.skipOuterExpressions(fetchCall.arguments[1]);
+  if (argument && ts.isIdentifier(argument) && !isUnshadowedGlobal(argument, 'undefined', checker)) {
+    const options = initializerOf(argument, checker);
+    return !options || !ts.isObjectLiteralExpression(options) || hasSignalProperty(options);
+  }
+  return Boolean(argument && ts.isObjectLiteralExpression(argument) && hasSignalProperty(argument));
+}
+
+function hasSignalProperty(options: ObjectLiteralExpression): boolean {
+  return options.properties.some((p) => propertyName(p) === 'signal');
 }
 
 function hasNonEmptyDependencies(effectCall: CallExpression): boolean {
@@ -185,7 +202,7 @@ function checkReactEffect(call: CallExpression, context: PerformanceRuleContext)
       !ts.isIdentifier(node.expression) ||
       node.expression.text !== 'fetch' ||
       !isBrowserGlobal(node.expression, context.checker) ||
-      passesSignal(node) ||
+      passesSignal(node, context.checker) ||
       cleanupInvalidatesFetch(cleanup, node, context.checker)
     )
       return;
@@ -210,12 +227,6 @@ function reportFetch(
     `\`fetch()\` inside \`${hook}\` has no \`AbortController\` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass \`signal: controller.signal\` and call \`controller.abort()\` in the cleanup function.`,
     reason,
   );
-}
-
-function isArrayExpression(expression: Expression, checker: CheckerAdapter) {
-  const type = checker.getNonNullableType(checker.getTypeAtLocation(expression));
-  const name = type.getSymbol()?.name;
-  return name === 'Array' || name === 'ReadonlyArray';
 }
 
 function mapCallback(call: CallExpression) {
@@ -291,7 +302,7 @@ function checkReactIndexKey(call: CallExpression, context: PerformanceRuleContex
     if (attribute) attributes.push(attribute);
   }
   if (!attributes.length) return;
-  if (!isArrayExpression(callee.expression, context.checker) || isStaticList(call, context.checker)) return;
+  if (!isArrayValue(callee.expression, context.checker) || isStaticList(call, context.checker)) return;
   for (const attribute of attributes) {
     context.report(
       attribute,
@@ -445,13 +456,6 @@ function scopeUnmountBodies(scope: Node, checker: CheckerAdapter): (Node | 'unkn
   return bodies;
 }
 
-function vueTarget(node: Node): Expression | undefined {
-  const owner = outermostExpression(node).parent;
-  if (ts.isVariableDeclaration(owner) && ts.isIdentifier(owner.name)) return owner.name;
-  if (ts.isBinaryExpression(owner) && owner.operatorToken.kind === ts.SyntaxKind.EqualsToken)
-    return ts.skipOuterExpressions(owner.left);
-}
-
 // Only straight-line assignments prove that a later acquisition overwrites an earlier one.
 function assignmentBlock(node: Node) {
   const owner = outermostExpression(node).parent;
@@ -492,10 +496,10 @@ function matchingVueRelease(node: Node, release: string, call: CallExpression, c
   const owner = acquisition.parent;
   if (ts.isArrayLiteralExpression(owner)) {
     const slot = memberAccess(receiver);
-    if (!slot || !sameValue(vueTarget(owner), slot.receiver, checker)) return false;
+    if (!slot || !sameValue(handleTarget(owner), slot.receiver, checker)) return false;
     return matchesArraySlot(owner, acquisition, slot.name);
   }
-  return sameSnapshot(vueTarget(node), receiver, checker);
+  return sameSnapshot(handleTarget(node), receiver, checker);
 }
 
 function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns: () => (Node | 'unknown')[]) {
@@ -518,10 +522,10 @@ function unmatchedVueLeak(callback: Node, checker: CheckerAdapter, getTeardowns:
           nextIndex > index &&
           next.leak.release === leak.release &&
           assignmentBlock(next.node) === block &&
-          sameValue(vueTarget(node), vueTarget(next.node), checker),
+          sameValue(handleTarget(node), handleTarget(next.node), checker),
       );
     const matches = (call: CallExpression) => matchingVueRelease(node, leak.release, call, checker);
-    const target = vueTarget(node);
+    const target = handleTarget(node);
     // Distinct writes to a local can still be released through a saved alias.
     const canCompareSnapshots = overwritten && overwritten.node !== node && target && ts.isIdentifier(target);
     if (
@@ -557,9 +561,9 @@ function checkVueMounted(call: CallExpression, context: PerformanceRuleContext) 
 
 // Options API: `defineComponent({ mounted() { ... } })` with no unmount hook that could release what it started.
 function checkVueOptionsMounted(call: CallExpression, context: PerformanceRuleContext) {
-  if (!isVueImport(call.expression, context.checker, 'defineComponent')) return;
   const options = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
+  if (!isVueImport(call.expression, context.checker, 'defineComponent')) return;
   const effective = effectiveOptions(options, context.checker);
   const mounted = effective?.get('mounted');
   const body = mounted && optionsHookBody(mounted);
@@ -607,7 +611,7 @@ function checkVueListKey(call: CallExpression, context: PerformanceRuleContext) 
   if (!callback) return;
   const calls = returnedExpressions(callback).filter((node) => ts.isCallExpression(node));
   if (!calls.length) return;
-  if (!isArrayExpression(callee.expression, context.checker) || isStaticList(call, context.checker)) return;
+  if (!isArrayValue(callee.expression, context.checker) || isStaticList(call, context.checker)) return;
   for (const item of calls) {
     if (!isVueImport(item.expression, context.checker, 'h')) continue;
     if (!lacksKnownKey(item, context.checker)) continue;

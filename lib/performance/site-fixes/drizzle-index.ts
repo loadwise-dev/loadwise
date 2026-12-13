@@ -4,7 +4,7 @@ import { ts, indentationAt, lineStart } from './helpers.js';
 import { isTempRoot, safeExists } from '../../shared/project-root.js';
 import { readTextOrEmpty } from '../../shared/system/text-helpers.js';
 import type { Expression, ObjectLiteralExpression, PropertyAssignment, SourceFile } from 'typescript';
-import type { Finding, FixResult, LoadedFile } from '../../shared/types.js';
+import type { Finding, FixResult, LoadedFile, SiteFixInput } from '../../shared/types.js';
 import type { DeclarationLink } from '../types/declaration-link.js';
 
 const mysqlCore = 'drizzle-orm/mysql-core';
@@ -90,7 +90,12 @@ function canAppendIndex(
   });
 }
 
-function drizzleIndex(entry: LoadedFile, declaration: DeclarationLink, finding: Finding): FixResult | undefined {
+function drizzleIndex(
+  entry: LoadedFile,
+  declaration: DeclarationLink,
+  finding: Finding,
+  load: SiteFixInput['load'],
+): FixResult | undefined {
   const suggestionText = finding.suggestion;
   if (typeof suggestionText !== 'string') return;
   const suggestion = plainIndex.exec(suggestionText);
@@ -151,7 +156,7 @@ function drizzleIndex(entry: LoadedFile, declaration: DeclarationLink, finding: 
     ),
   ];
   if (entry.absolute && !drizzleKitMigrations(path.dirname(entry.absolute))) {
-    notes.push(migrationNote(path.dirname(entry.absolute), finding.message));
+    notes.push(migrationNote(path.dirname(entry.absolute), finding.message, load));
   }
   return {
     targets: [{ file: declaration.file, edits: [{ start, end: start, text }] }],
@@ -166,18 +171,32 @@ const skippedFolders = new Set(['node_modules', 'dist', 'build', 'coverage']);
 const maxMigrationDepth = 4;
 const databaseStatement = /build it with `([^`]+)`/;
 
+// The migrations folder found per package root, kept for one fix run (one file loader) so a project
+// with many index findings walks its tree once, and a later run sees folders added since.
+const migrationFoldersByRun = new WeakMap<SiteFixInput['load'], Map<string, string | undefined>>();
+
+function cachedMigrationsFolder(directory: string, load: SiteFixInput['load']): string | undefined {
+  const packageRoot = packageRootOf(directory);
+  let folders = migrationFoldersByRun.get(load);
+  if (!folders) {
+    folders = new Map();
+    migrationFoldersByRun.set(load, folders);
+  }
+  if (!folders.has(packageRoot)) folders.set(packageRoot, sqlMigrationsFolder(packageRoot));
+  return folders.get(packageRoot);
+}
+
+function packageRootOf(directory: string): string {
+  for (let candidate = directory; ; candidate = path.dirname(candidate)) {
+    if (safeExists(path.join(candidate, 'package.json'))) return candidate;
+    const parent = path.dirname(candidate);
+    if (parent === candidate || isTempRoot(candidate)) return directory;
+  }
+}
+
 // The nearest folder under the package root named `migrations` that holds .sql files, as a
 // root-relative path.
-function sqlMigrationsFolder(directory: string): string | undefined {
-  let packageRoot = directory;
-  for (let candidate = directory; ; candidate = path.dirname(candidate)) {
-    if (safeExists(path.join(candidate, 'package.json'))) {
-      packageRoot = candidate;
-      break;
-    }
-    const parent = path.dirname(candidate);
-    if (parent === candidate || isTempRoot(candidate)) break;
-  }
+function sqlMigrationsFolder(packageRoot: string): string | undefined {
   function search(current: string, depth: number): string | undefined {
     let entries: fs.Dirent[];
     try {
@@ -201,8 +220,8 @@ function sqlMigrationsFolder(directory: string): string | undefined {
 
 // Without drizzle-kit the schema file is not what creates indexes: the database only gets what a
 // migration runs.
-function migrationNote(directory: string, findingMessage: string): string {
-  const folder = sqlMigrationsFolder(directory);
+function migrationNote(directory: string, findingMessage: string, load: SiteFixInput['load']): string {
+  const folder = cachedMigrationsFolder(directory, load);
   if (!folder) {
     return 'This project has no drizzle-kit migrations folder, so write the migration that creates this index by hand.';
   }

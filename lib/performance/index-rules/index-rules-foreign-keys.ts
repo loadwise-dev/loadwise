@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName, propertyName, declaredInPackage } from '../schema/ts-helpers.js';
 import { drizzleTableFromCall } from '../schema/drizzle-schema.js';
 import { typeormTable } from '../schema/typeorm-schema.js';

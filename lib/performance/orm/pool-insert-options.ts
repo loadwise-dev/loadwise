@@ -1,7 +1,7 @@
 // Which operations on a tracked mysql2 options literal preserve its selected value: the known methods
 // that cannot run code which rewrites it, the escapes and hooks that may, and the array-like `length`
 // that `Array.from` converts without running user code.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { orderBeforeRequest } from '../request/http-options-writes.js';
 import {
   declaresGetter,

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lint } from '../helpers.js';
-import { typeorm, drizzle } from '../fixtures/schema/orm-stubs.js';
+import { lint, withProgram } from '../helpers.js';
+import { analyzeFile } from '../../../lib/performance/analyze.js';
+import { typeorm, drizzle, sequelize } from '../fixtures/schema/orm-stubs.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import { lineOf } from '../../types/finding-fix.js';
 import { reasonOf } from '../../types/finding-reason.js';
@@ -345,4 +346,183 @@ export class Capped {
 }`;
   const found = lint(source, files).filter((finding: Finding) => finding.ruleId === RULE_ID);
   assert.equal(found.length, 4);
+});
+
+const bodyFiles = {
+  ...files,
+  'node_modules/@nestjs/common/index.d.ts': `${files['node_modules/@nestjs/common/index.d.ts']}
+    export declare function Body(): ParameterDecorator;`,
+};
+
+// The lines of `source` that hold each marker, in the order given.
+function linesOf(source: string, markers: readonly string[]): number[] {
+  const lines = source.split('\n');
+  return markers.map((marker) => lines.findIndex((line) => line.includes(marker)) + 1);
+}
+
+function ruleFindings(source: string, fileMap: Readonly<Record<string, string>>) {
+  return lint(source, fileMap).filter((finding: Finding) => finding.ruleId === RULE_ID);
+}
+
+test('analysing the same program twice reports the service query both times', () => {
+  const source = `${header}${hopHeader}export class Users {
+  @Get('a') a() { return svc.all(); }
+  @Get('b') b() { return svc.all(); }
+}`;
+  withProgram(source, files, (program, sourceFile) => {
+    const passes = [1, 2].map(() =>
+      analyzeFile(program, sourceFile)
+        .filter((finding: Finding) => finding.ruleId === RULE_ID)
+        .map(({ file, line, message }) => ({ file, line, message })),
+    );
+    assert.equal(passes[0].length, 1, 'one finding for the query both handlers return');
+    assert.deepEqual(passes[1], passes[0]);
+  });
+});
+
+test('an emptiness check on the id list is not a size cap', () => {
+  const source = `import { Body } from '@nestjs/common';
+${header}const MAX_IDS = 100;
+export class Users {
+  @Post('a') a(@Body() body: { ids: number[] }) { if (body.ids.length < 1) return []; return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('b') b(@Body() body: { ids: number[] }) { if (body.ids.length > 0) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+  @Post('c') c(@Body() body: { ids: number[] }) { if (body.ids.length > 100) throw new Error('too many'); return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('d') d(@Body() body: { ids: number[] }) { if (body.ids.length > MAX_IDS) throw new Error('too many'); return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('e') e(@Body() body: { ids: number[] }) { if (body.ids.length <= MAX_IDS) return prisma.user.findMany({ where: { id: { in: body.ids } } }); return []; }
+  @Post('f') f(@Body() body: { ids: number[] }) { const query = prisma.user.findMany({ where: { id: { in: body.ids } } }); if (body.ids.length > 100) throw new Error('too many'); return query; }
+}`;
+  assert.deepEqual(
+    ruleFindings(source, bodyFiles).map(lineOf),
+    linesOf(source, ["@Post('a')", "@Post('b')", "@Post('f')"]),
+  );
+});
+
+test('an imported or configured cap on the id list is a size cap, an imported emptiness check is not', () => {
+  const source = `import { Body } from '@nestjs/common';
+import { MAX_IDS, MIN_IDS } from './limits.js';
+${header}declare const config: { maxIds: number };
+export class Users {
+  @Post('a') a(@Body() body: { ids: number[] }) { if (body.ids.length > MAX_IDS) throw new Error('too many'); return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('b') b(@Body() body: { ids: number[] }) { if (body.ids.length > config.maxIds) throw new Error('too many'); return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+  @Post('c') c(@Body() body: { ids: number[] }) { if (body.ids.length < MIN_IDS) return []; return prisma.user.findMany({ where: { id: { in: body.ids } } }); }
+}`;
+  const limits = { 'limits.ts': 'export const MAX_IDS = 100;\nexport const MIN_IDS = 1;' };
+  assert.deepEqual(ruleFindings(source, { ...bodyFiles, ...limits }).map(lineOf), linesOf(source, ["@Post('c')"]));
+});
+
+test('only the parameter name, word by word, marks a service method as paged', () => {
+  const source = `${header}class Lookup {
+  byName(firstName: string) { return prisma.user.findMany({ where: { name: firstName } }); }
+  byHome(homepage: string) { return prisma.user.findMany({ where: { url: homepage } }); }
+  paged(page: number) { return prisma.user.findMany({ where: { rank: page } }); }
+  limited(pageSize: number) { return prisma.user.findMany({ where: { rank: pageSize } }); }
+  cursored({ cursor }: { cursor?: string }) { return prisma.user.findMany({ where: { after: cursor } }); }
+}
+declare const lookup: Lookup;
+export class Users {
+  @Get('a') a() { return lookup.byName('x'); }
+  @Get('b') b() { return lookup.byHome('x'); }
+  @Get('c') c() { return lookup.paged(1); }
+  @Get('d') d() { return lookup.limited(20); }
+  @Get('e') e() { return lookup.cursored({}); }
+}`;
+  assert.deepEqual(ruleFindings(source, files).map(lineOf), linesOf(source, ['byName(firstName', 'byHome(homepage']));
+});
+
+test('Drizzle: a primary key inside and() pins the row, inside or() it does not', () => {
+  const source = `import { pgTable, uuid, text, type Database } from 'drizzle-orm/pg-core';
+import { eq, and, or } from 'drizzle-orm';
+import { Get } from '@nestjs/common';
+const notes = pgTable('notes', { id: uuid().primaryKey(), orgId: uuid(), title: text() });
+declare const db: Database;
+export class Notes {
+  @Get('a') a() { return db.select().from(notes).where(and(eq(notes.id, 'x'), eq(notes.orgId, 'o'))); }
+  @Get('b') b() { return db.select().from(notes).where(or(eq(notes.id, 'x'), eq(notes.orgId, 'o'))); }
+}`;
+  assert.deepEqual(ruleFindings(source, { ...files, ...drizzle }).map(lineOf), linesOf(source, ["@Get('b')"]));
+});
+
+const operatorTypes = `${typeormTypes}
+export declare function Equal<T>(value: T): FindOperator<T>;
+export interface Repository<T> { findAndCountBy(where: object): Promise<[T[], number]> }`;
+
+test('TypeORM: range and negation operators on the key do not pin a row, Equal does', () => {
+  const source = `${header}import { MoreThan, Not, Equal } from 'typeorm';
+export class Items {
+  @Get('a') a() { return items.find({ where: { id: MoreThan(userId) } }); }
+  @Get('b') b() { return items.findBy({ id: Not(userId) }); }
+  @Get('c') c() { return items.findBy({ id: Equal(userId) }); }
+  @Get('d') d() { return items.find({ where: { id: Number(userId) } }); }
+}`;
+  const typed = { ...files, 'node_modules/typeorm/index.d.ts': operatorTypes };
+  assert.deepEqual(ruleFindings(source, typed).map(lineOf), linesOf(source, ["@Get('a')", "@Get('b')"]));
+});
+
+test('TypeORM: EntityManager reads take the entity first, and findAndCount forms are lists', () => {
+  const source = `${header}import { EntityManager } from 'typeorm';
+declare const manager: EntityManager;
+export class Items {
+  @Get('a') a() { return manager.find(Item, { where: { name: 'x' } }); }
+  @Get('b') b() { return manager.find(Item, { where: { id: userId } }); }
+  @Get('c') c() { return manager.find(Item, { where: { name: 'x' }, take: 20 }); }
+  @Get('e') e() { return items.findAndCount({ where: { name: 'x' } }); }
+  @Get('f') f() { return items.findAndCountBy({ name: 'x' }); }
+  @Get('g') g() { return items.findAndCount({ where: { name: 'x' }, take: 20 }); }
+}`;
+  const typed = { ...files, 'node_modules/typeorm/index.d.ts': operatorTypes };
+  assert.deepEqual(ruleFindings(source, typed).map(lineOf), linesOf(source, ["@Get('a')", "@Get('e')", "@Get('f')"]));
+});
+
+test('Sequelize: an array matched against the key is an id list, as Op.in is', () => {
+  const source = `import { Controller, Post, Body } from '@nestjs/common';
+import { Model, Op } from 'sequelize';
+class User extends Model {}
+@Controller() export class Users {
+  @Post('a') a(@Body() body: { ids: number[] }) { return User.findAll({ where: { id: body.ids } }); }
+  @Post('b') b(@Body() body: { ids: number[] }) { return User.findAll({ where: { id: { [Op.in]: body.ids } } }); }
+  @Post('c') c() { return User.findAll({ where: { id: [1, 2] } }); }
+  @Post('d') d(@Body() body: { id: number }) { return User.findAll({ where: { id: body.id } }); }
+}`;
+  assert.deepEqual(
+    ruleFindings(source, { ...bodyFiles, ...sequelize }).map(lineOf),
+    linesOf(source, ["@Post('a')", "@Post('b')"]),
+  );
+});
+
+test('Sequelize v7 and a MikroORM driver EntityManager are recognised', () => {
+  const sequelizeSource = `import { Get } from '@nestjs/common';
+import { Model } from '@sequelize/core';
+class User extends Model {}
+export class Users { @Get('a') a() { return User.findAll({ where: { active: true } }); } }`;
+  const sequelizeCore = {
+    ...files,
+    'node_modules/@sequelize/core/package.json': '{"name":"@sequelize/core","types":"index.d.ts"}',
+    'node_modules/@sequelize/core/index.d.ts': sequelize['node_modules/sequelize/index.d.ts'],
+  };
+  assert.equal(ruleFindings(sequelizeSource, sequelizeCore).length, 1);
+  const mikroSource = `import { Get } from '@nestjs/common';
+import type { EntityManager } from '@mikro-orm/postgresql';
+declare const manager: EntityManager;
+export class Items { @Get('a') a() { return manager.find('Item', { name: 'x' }); } }`;
+  const mikroDriver = {
+    ...files,
+    'node_modules/@mikro-orm/core/index.d.ts': `export class EntityManager {
+      find<T>(entity: string, where: object, options?: object): Promise<T[]>;
+    }`,
+    'node_modules/@mikro-orm/knex/index.d.ts': `import { EntityManager } from '@mikro-orm/core';
+      export class SqlEntityManager extends EntityManager { getKnex(): unknown; }`,
+    'node_modules/@mikro-orm/postgresql/index.d.ts':
+      "export { SqlEntityManager as EntityManager } from '@mikro-orm/knex';",
+  };
+  assert.equal(ruleFindings(mikroSource, mikroDriver).length, 1);
+});
+
+test('raw SQL: a primary key in an AND chain pins the row, in an OR it does not', () => {
+  const source = `${header}export class Items {
+  @Get('a') async a() { return (await pool.query('select * from items where org_id = $1 and id = $2', [1, userId])).rows; }
+  @Get('b') async b() { return (await pool.query('select * from items i where i.org_id = $1 and i.id = $2 order by i.name', [1, userId])).rows; }
+  @Get('c') async c() { return (await pool.query('select * from items where org_id = $1 or id = $2', [1, userId])).rows; }
+  @Get('d') async d() { return (await pool.query('select * from items where not (org_id = $1 and id = $2)', [1, userId])).rows; }
+}`;
+  assert.deepEqual(ruleFindings(source, files).map(lineOf), linesOf(source, ["@Get('c')", "@Get('d')"]));
 });

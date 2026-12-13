@@ -9,6 +9,7 @@ const largeTableRows = 1_000;
 const sqliteScanRule = 'db-sqlite-large-scan';
 const unaliasedFilteredTable = /^SELECT\s[\w.*\s,]+\sFROM\s+([a-z_]\w*)\s+WHERE\b/i;
 const asciiTableName = /^[a-z_]\w*$/i;
+const tableAccess = /^(?:SCAN|SEARCH)\b/;
 
 /** The database file could not be opened or its catalog read; a usage error, not a crash. */
 export class SqliteReadError extends Error {}
@@ -35,7 +36,12 @@ export async function inspectSqlite(directory: string, databaseFile: string, que
   const filename = path.resolve(directory, databaseFile);
   if (!fs.statSync(filename, { throwIfNoEntry: false })?.isFile())
     throw new Error('SQLite needs an existing database file.');
-  const text = fs.readFileSync(path.resolve(directory, queryFile), 'utf8');
+  let text: string;
+  try {
+    text = fs.readFileSync(path.resolve(directory, queryFile), 'utf8');
+  } catch {
+    throw new SqliteReadError('Could not read the --queries file.');
+  }
   const { DatabaseSync } = await import('node:sqlite');
   let database: DatabaseSync;
   try {
@@ -62,10 +68,12 @@ export async function inspectSqlite(directory: string, databaseFile: string, que
           .all()
           .map(({ detail }) => String(detail));
         plans.push({ line, column, details });
-        // Plan entries name aliases, so multiple operations cannot prove which relation was scanned.
-        if (details.length !== 1) continue;
+        // Plan entries name aliases, so several table accesses cannot prove which relation was
+        // scanned. Other entries (USE TEMP B-TREE FOR ORDER BY) read no table.
+        const accesses = details.filter((detail) => tableAccess.test(detail));
+        if (accesses.length !== 1) continue;
         const filteredTable = unaliasedFilteredTable.exec(statement.text)?.[1]?.toLowerCase();
-        const scannedTable = /^SCAN (?:TABLE )?([a-z_]\w*)$/i.exec(details[0])?.[1]?.toLowerCase();
+        const scannedTable = /^SCAN (?:TABLE )?([a-z_]\w*)$/i.exec(accesses[0])?.[1]?.toLowerCase();
         if (!filteredTable || scannedTable !== filteredTable) continue;
         const table = tables.get(filteredTable);
         if (!table) continue;

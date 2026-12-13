@@ -48,6 +48,21 @@ test('reads equality columns before range columns from a plan filter, skipping f
   assert.deepEqual(filterColumns('(total <> 0)'), { equality: [], range: [] });
 });
 
+test('columns joined by OR are no index candidates, while AND terms beside them still are', () => {
+  assert.deepEqual(filterColumns('((status = 1) or (kind = 2))'), { equality: [], range: [] });
+  assert.deepEqual(filterColumns("((status = 'open'::text) OR (kind = 'rush'::text))"), { equality: [], range: [] });
+  assert.deepEqual(filterColumns("((customer_id = $1) AND ((status = 'open'::text) OR (created_at > $2)))"), {
+    equality: ['customer_id'],
+    range: [],
+  });
+  assert.deepEqual(filterColumns('((status = \'a OR b\'::text) AND ("x OR y" = 1))'), {
+    equality: ['status', 'x OR y'],
+    range: [],
+  });
+  const model = tableModel({ columns: ['id', 'status', 'kind'] });
+  assert.deepEqual(seqScanCandidates(genericPlan("((status = 'open'::text) OR (kind = 'rush'::text))"), model), []);
+});
+
 test('a filtered seq scan on a large table yields an equality-then-range candidate', () => {
   const [candidate, ...rest] = seqScanCandidates(
     genericPlan('((created_at > $2) AND (customer_id = $1) AND (unknown_col = 1))'),
@@ -164,6 +179,34 @@ test('MySQL full scans of large tables are read from nested FORMAT=JSON plans', 
     [['orders', 2_390_000]],
   );
   assert.deepEqual(mysqlFullScans(plan, tableModel({ rowEstimate: 50 })).scans, []);
+});
+
+test('a MySQL plan that names a table by its alias resolves it through the statement', () => {
+  const scanOf = (tableName: string): PlanRoot => ({
+    query_block: {
+      table: {
+        table_name: tableName,
+        access_type: 'ALL',
+        rows_examined_per_scan: 2_390_000,
+        attached_condition: `(\`shop\`.\`${tableName}\`.\`status\` = 'paid')`,
+      },
+    },
+  });
+  const model = tableModel();
+  for (const sql of [
+    "SELECT o.id FROM orders o WHERE o.status = 'paid'",
+    "SELECT o.id FROM `public`.`orders` AS o WHERE o.status = 'paid'",
+    "SELECT o.id FROM customers c, orders o WHERE o.status = 'paid'",
+    "SELECT o.id FROM customers c JOIN orders AS o ON o.customer_id = c.id WHERE o.status = 'paid'",
+  ]) {
+    assert.deepEqual(
+      mysqlFullScans(scanOf('o'), model, sql).scans.map((scan) => scan.table.name),
+      ['orders'],
+      sql,
+    );
+  }
+  assert.deepEqual(mysqlFullScans(scanOf('o'), model, "SELECT id FROM orders WHERE status = 'paid'").scans, []);
+  assert.deepEqual(mysqlFullScans(scanOf('o'), model, 'SELECT o.id FROM other.orders o WHERE o.x = 1').scans, []);
 });
 
 test('MySQL plans report expensive nested sort and temporary-table operators with row evidence', () => {

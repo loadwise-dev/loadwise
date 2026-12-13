@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import ts from 'typescript';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { scanWithFixes, onlyChange, assertReportedWithoutFix, requireOnlyChange } from './site-fix-helpers.js';
@@ -154,22 +155,38 @@ export async function hit(redis: Redis, key: string) {
   });
 });
 
-test('an assigned ioredis counter reads its value from the exec reply', (context) => {
-  const findings = fixesFor(
-    context,
-    redisFiles,
-    `import { Redis } from 'ioredis';
-export async function hit(redis: Redis, key: string) {
+test('an assigned ioredis counter reads its value from the exec reply and rethrows a failed increment', (context) => {
+  const source = `import { Redis } from 'ioredis';
+export async function hit(redis: Redis, key: string, limit: number) {
   const count = await redis.incr(key);
   await redis.expire(key, 60);
-  return count;
-}`,
-    incrThenExpire,
-  );
-  assert.deepEqual(only(findings), {
+  return count > limit;
+}`;
+  const { root, findings } = scanWithFixes(context, { ...redisFiles, 'src/service.ts': source });
+  const change = only(findings.filter((finding) => finding.ruleId === incrThenExpire));
+  assert.deepEqual(change, {
     before: 'const count = await redis.incr(key);\nawait redis.expire(key, 60);',
-    after: 'const [[, count]] = await redis.multi().incr(key).expire(key, 60).exec();',
+    after: [
+      'const counterReplies = await redis.multi().incr(key).expire(key, 60).exec();',
+      'const counterError = counterReplies?.[0]?.[0];',
+      'if (counterError) throw counterError;',
+      'const count = Number(counterReplies?.[0]?.[1]);',
+    ].join('\n'),
   });
+  // The rewrite type-checks under strict mode, where destructuring the nullable reply did not.
+  assert.ok(change);
+  const fixed = path.join(root, 'src', 'fixed.ts');
+  fs.writeFileSync(
+    fixed,
+    source.replace(change.before, () => change.after),
+  );
+  const program = ts.createProgram([fixed], { strict: true, noEmit: true, skipLibCheck: true, types: [] });
+  assert.deepEqual(
+    ts
+      .getPreEmitDiagnostics(program)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+    [],
+  );
 });
 
 test('an assigned node-redis counter and a gated expire stay manual', (context) => {

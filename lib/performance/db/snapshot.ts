@@ -67,7 +67,7 @@ function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-/** Converts the model built by checks.cjs (Map of schema.table) to snapshot tables. */
+/** Converts the model built by checks.ts (Map of schema.table) to snapshot tables. */
 function snapshotTables(model: SchemaModel): SnapshotTables {
   const tables: SnapshotTables = {};
   for (const [key, table] of model) {

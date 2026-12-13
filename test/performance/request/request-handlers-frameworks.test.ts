@@ -12,7 +12,7 @@ import { lineOf } from '../../types/finding-fix.js';
 import { sourceFileAt } from '../../types/schema-lookups.js';
 import { requireNativeSourceFile } from '../../types/native-program.js';
 import { requireNative } from '../../../lib/performance/engine/native-runtime.js';
-import { selectNativeSyntax } from '../../../lib/performance/engine/compiler.js';
+import { selectNativeSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { adaptProgram } from '../../../lib/performance/engine/native-checker.js';
 import { analyzeFile } from '../../../lib/performance/analyze.js';
 import nativeSyntax from '../../../lib/performance/engine/native-syntax.js';

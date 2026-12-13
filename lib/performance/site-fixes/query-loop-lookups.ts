@@ -14,37 +14,66 @@ interface BatchedLookup {
   note: string;
 }
 
+/** What a single-row read resolves to without a match: null for most ORMs, undefined for Drizzle. */
+type MissingRow = 'null' | 'undefined';
+
+/** How the per-item single-row read behaved: its result without a match, and whether its key is unique. */
+interface KeyedLookupOptions {
+  missingRow?: MissingRow;
+  uniqueKey?: boolean;
+}
+
+// Map.get already returns undefined for a missing key.
+const missingRowSuffix: Record<MissingRow, string> = { null: ' ?? null', undefined: '' };
+
 const sameKey = (text: string) => text;
+// Primary keys, which no two rows share.
+const primaryKeyFields = new Set(['id', '_id']);
+
+// The Map entries of rows keyed by `field`. A key rows may share is reversed so the Map keeps the
+// first row per key, as the per-item findOne or findFirst returned.
+export function rowEntries(rows: string, rowName: string, entry: string, uniqueKey: boolean): string {
+  const entries = `${rows}.map((${rowName}) => ${entry})`;
+  return uniqueKey ? entries : `${entries}.reverse()`;
+}
+
+export function isPrimaryKeyField(field: string): boolean {
+  return primaryKeyFields.has(field);
+}
 
 // Batched rows indexed by one key field, then each iteration reads its row from the Map. `setup`
 // lines go first,
 // `fetched` replaces `await fetchLine` as the rows' value, and `keyOf` wraps both sides of the Map
 // key.
-export function keyedLookup({
-  site,
-  sourceFile,
-  rowsBase,
-  rowName,
-  field,
-  keyValue,
-  fetchLine,
-  note,
-  setup = [],
-  fetched = `await ${fetchLine}`,
-  keyOf = sameKey,
-}: LookupRewrite): BatchedLookup | undefined {
+export function keyedLookup(
+  {
+    site,
+    sourceFile,
+    rowsBase,
+    rowName,
+    field,
+    keyValue,
+    fetchLine,
+    note,
+    setup = [],
+    fetched = `await ${fetchLine}`,
+    keyOf = sameKey,
+  }: LookupRewrite,
+  { missingRow = 'null', uniqueKey = isPrimaryKeyField(field) }: KeyedLookupOptions = {},
+): BatchedLookup | undefined {
   const rows = rowsName(sourceFile, rowsBase);
   const byKey = rows && usableName(sourceFile, `${rows}By${capitalized(field)}`);
   if (!byKey) return;
   const entry = `[${keyOf(`${rowName}.${field}`)}, ${rowName}]${asConst(sourceFile)}`;
+  const lookup = `${byKey}.get(${keyOf(textOf(keyValue))})${missingRowSuffix[missingRow]}`;
   return {
     edits: [
       insertLinesBefore(site.loop, [
         ...setup,
         `const ${rows} = ${fetched};`,
-        `const ${byKey} = new Map(${rows}.map((${rowName}) => ${entry}));`,
+        `const ${byKey} = new Map(${rowEntries(rows, rowName, entry, uniqueKey)});`,
       ]),
-      replaceNode(site.awaited, inSlot(site.awaited, `${byKey}.get(${keyOf(textOf(keyValue))}) ?? null`)),
+      replaceNode(site.awaited, inSlot(site.awaited, lookup)),
     ],
     note,
   };
@@ -119,7 +148,7 @@ export const mapKeyNote =
 export const setKeyNote =
   'Keys are matched through a Set, so the key must be a string or number value (not a Date, Decimal or Buffer).';
 export const duplicateKeyNote =
-  'If several rows share a key, the Map keeps the last one, where the per-item query returned whichever came first.';
+  'If several rows share a key, the Map keeps the first one the batched query returns; without an explicit order that may not be the row the per-item query returned.';
 
 export function joinNotes(notes: readonly (string | false | undefined)[]): string {
   return notes.filter(Boolean).join(' ');

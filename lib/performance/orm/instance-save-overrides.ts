@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, initializerOf, stringValue } from '../schema/ts-helpers.js';
 import {
   constInitializer,

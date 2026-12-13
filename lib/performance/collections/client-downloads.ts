@@ -1,6 +1,6 @@
 // whole-payload-in-memory for downloads through HTTP clients whose bodies are not typed as a fetch
 // `Response`: axios and got with a buffer `responseType`, got's `.buffer()`, undici `request` bodies and ky.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,

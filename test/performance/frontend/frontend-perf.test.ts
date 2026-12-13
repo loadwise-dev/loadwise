@@ -1240,6 +1240,44 @@ test('passive fix declines scroll, preventDefault handlers, and named handlers',
   );
 });
 
+test('passive fix declines an inline handler that hands its event to other code', () => {
+  const zoom = 'declare function zoomOnWheel(event: WheelEvent): void;\n';
+  assert.equal(
+    passiveFixFor(
+      `${zoom}window.addEventListener('wheel', (event) => { document.body.scrollTop; zoomOnWheel(event); });`,
+    ),
+    undefined,
+  );
+  assert.equal(
+    passiveFixFor(
+      `${zoom}window.addEventListener('wheel', function (event) { document.body.scrollTop; const last = event; zoomOnWheel(last); });`,
+    ),
+    undefined,
+  );
+  assert.ok(passiveFixFor("window.addEventListener('wheel', (event) => { document.body.scrollTop = event.deltaY; });"));
+});
+
+test('passive fix looks past a `this` parameter and treats `arguments` as handing the event on', () => {
+  const zoom = 'declare function zoomOnWheel(event: WheelEvent): void;\n';
+  assert.equal(
+    passiveFixFor(
+      `${zoom}window.addEventListener('wheel', function (this: Window, event: WheelEvent) { document.body.scrollTop; zoomOnWheel(event); });`,
+    ),
+    undefined,
+  );
+  assert.equal(
+    passiveFixFor(
+      `${zoom}window.addEventListener('wheel', function () { document.body.scrollTop; zoomOnWheel(arguments[0]); });`,
+    ),
+    undefined,
+  );
+  assert.ok(
+    passiveFixFor(
+      "window.addEventListener('wheel', function (this: Window, event: WheelEvent) { document.body.scrollTop = event.deltaY; });",
+    ),
+  );
+});
+
 test('frontend-barrel-heavy-import reports lodash and moment in client modules only', () => {
   const client =
     "import _ from 'lodash';\nimport moment from 'moment';\nexport const A = () => <div>{String(_.debounce)}{String(moment)}</div>;";
@@ -1515,4 +1553,78 @@ test('Angular field-presence guards, composite subscriptions and replaying notif
     warnings('this.two && this.one.unsubscribe(); this.two.unsubscribe(); this.children.unsubscribe();'),
     ['interval(1).subscribe()'],
   );
+});
+
+test('react-missing-cleanup matches a release of a handle kept in a ref, a later assignment or a cast', () => {
+  const lines = (body: string) =>
+    only(
+      `${REACT_IMPORT}declare const timerRef: { current: number | undefined };
+declare const ws: { current: WebSocket | null };
+declare function tick(): void;
+export function A(u: string) { useEffect(() => { ${body} }, []); return null; }`,
+      'react-missing-cleanup',
+    ).map((finding) => finding.node.getText());
+  assert.deepEqual(
+    lines('timerRef.current = window.setInterval(tick, 1000); return () => window.clearInterval(timerRef.current);'),
+    [],
+  );
+  assert.deepEqual(
+    lines('let timer: number; timer = window.setInterval(tick, 1000); return () => clearInterval(timer);'),
+    [],
+  );
+  assert.deepEqual(
+    lines('const timer = window.setInterval(tick, 1000) as unknown as number; return () => clearInterval(timer);'),
+    [],
+  );
+  assert.deepEqual(lines('ws.current = new WebSocket(u); return () => ws.current?.close();'), []);
+  assert.deepEqual(lines('timerRef.current = window.setInterval(tick, 1000); return () => clearInterval(0);'), [
+    'window.setInterval(tick, 1000)',
+  ]);
+  assert.deepEqual(lines('ws.current = new WebSocket(u); return () => { ws.current = null; };'), ['new WebSocket(u)']);
+});
+
+test('react-fetch-in-effect-no-abort accepts a stale flag read after an awaited response and an options variable', () => {
+  const effect = (body: string) =>
+    only(
+      `${REACT_IMPORT}declare function setData(value: unknown): void;
+export function A(url: string, shared: RequestInit) { useEffect(() => { ${body} }, [url]); return null; }`,
+      'react-fetch-in-effect-no-abort',
+    ).length;
+  const awaited =
+    'let ignore = false; async function load() { const response = await fetch(url); const json = await response.json(); if (!ignore) setData(json); } load(); return () => { ignore = true; };';
+  const readBefore =
+    'let ignore = false; async function load() { if (ignore) return; const response = await fetch(url); setData(await response.json()); } load(); return () => { ignore = true; };';
+  assert.equal(effect(awaited), 0);
+  assert.equal(effect(readBefore), 1);
+  assert.equal(
+    effect(
+      'const controller = new AbortController(); const options = { signal: controller.signal }; fetch(url, options); return () => controller.abort();',
+    ),
+    0,
+  );
+  assert.equal(effect("const options = { method: 'GET' }; fetch(url, options);"), 1);
+  assert.equal(effect('fetch(url, shared);'), 0);
+  assert.equal(effect('fetch(url, undefined);'), 1);
+});
+
+test('dom-layout-thrashing reads the loop condition and incrementor as well as the body', () => {
+  const shrink = `export function fit(el: HTMLElement) {
+  let size = 40;
+  while (el.scrollWidth > el.clientWidth) { size--; el.style.fontSize = size + 'px'; }
+}`;
+  const grow = `export function grow(el: HTMLElement, limit: number) {
+  for (let step = 0; el.offsetHeight < limit; step++) { el.style.height = step + 'px'; }
+}`;
+  const once = `export function each(el: HTMLElement, items: string[][]) {
+  for (const item of el.offsetWidth > 0 ? items : []) { el.className = item.join(' '); }
+}`;
+  assert.deepEqual(
+    only(shrink, 'dom-layout-thrashing', 'fit.ts').map((finding) => finding.node.getText()),
+    ['el.scrollWidth'],
+  );
+  assert.deepEqual(
+    only(grow, 'dom-layout-thrashing', 'grow.ts').map((finding) => finding.node.getText()),
+    ['el.offsetHeight'],
+  );
+  assert.deepEqual(only(once, 'dom-layout-thrashing', 'once.ts'), []);
 });

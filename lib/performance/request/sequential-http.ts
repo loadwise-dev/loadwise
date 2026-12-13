@@ -1,9 +1,10 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isTestSource } from '../analysis/review-context.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { isLoopStatement, type LoopStatement } from '../../shared/analysis/ast-helpers.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js';
+import { runsOnServerInJsxFile } from './server-jsx-code.js';
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
 import { initializerOf } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
@@ -452,7 +453,7 @@ function sharesSuperAgentSession(
 
 export function checkSequentialHttp(call: CallExpression, context: PerformanceRuleContext): void {
   const sourceFile = call.getSourceFile();
-  if (JSX_FILE_RE.test(sourceFile.fileName)) return;
+  if (JSX_FILE_RE.test(sourceFile.fileName) && !runsOnServerInJsxFile(call)) return;
   if (!isAwaitedRequest(call) || !isHttpRequest(call, context)) return;
   const loop = findRepeatOwner(call, context.checker);
   if (!isIndependentRequestLoop(call, loop, context.checker) || sharesSuperAgentSession(call, loop, context)) return;

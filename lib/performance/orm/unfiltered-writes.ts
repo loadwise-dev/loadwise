@@ -1,13 +1,14 @@
 // orm-unfiltered-write: an UPDATE or DELETE with no filter rewrites or removes every row. Only a
 // statement written in one expression is read: a builder kept in a variable may gain its filter
 // later, so it stays quiet.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
 import { hasStrictUndefinedChecks, prismaModelName } from './prisma.js';
 import { prismaClientReceiver } from '../models/client-imports.js';
 import { knexDatabaseTypes } from './knex-loop-operations.js';
+import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { mainStatement, sqlCode } from './sql-statement-text.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, TaggedTemplateExpression } from 'typescript';
@@ -47,19 +48,6 @@ const MIKRO_ORM_WRITES = new Map<string, UnfilteredWrite['operation']>([
   ['nativeUpdate', 'update'],
   ['nativeDelete', 'delete'],
 ]);
-const MIKRO_ORM_PACKAGES = [
-  '@mikro-orm/core',
-  '@mikro-orm/knex',
-  '@mikro-orm/sql',
-  '@mikro-orm/postgresql',
-  '@mikro-orm/mysql',
-  '@mikro-orm/mariadb',
-  '@mikro-orm/sqlite',
-  '@mikro-orm/better-sqlite',
-  '@mikro-orm/libsql',
-  '@mikro-orm/mssql',
-  '@mikro-orm/mongodb',
-];
 // Mongoose query options that leave the filter unchanged; any other chained call, such as
 // `.where()`, may add one.
 const MONGOOSE_OPTION_STEPS = new Set(['session', 'setOptions']);

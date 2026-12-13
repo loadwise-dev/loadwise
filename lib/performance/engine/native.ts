@@ -5,6 +5,7 @@ import {
   compareFindings,
   isInScope,
   isSourceInput,
+  sourceFileInputError,
   scopedProjectRoots,
   mergeFinding,
   scanEntries,
@@ -12,8 +13,9 @@ import {
 } from '../analysis/source-inputs.js';
 import type { ScanEntry, WorkspaceSourceOwnership } from '../analysis/source-inputs.js';
 import { fileKey } from '../../shared/system/file-key.js';
+import { CliUsageError } from '../../shared/system/sentry.js';
 import { withoutEmitOptions } from '../cli/emit-options.js';
-import { selectNativeSyntax } from './compiler.js';
+import { selectNativeSyntax } from '../../shared/analysis/compiler.js';
 import { requireNative, executable, nativeStartupError } from './native-runtime.js';
 import { withWorkspaceSources } from './native-workspaces.js';
 import { recordSkippedFile } from '../../shared/reporting/coverage-notes.js';
@@ -95,8 +97,6 @@ function componentFilesOf(config: string): string[] {
 type ScanProject = [roots: string[], options: CompilerOptions, analyzes: (filename: string) => boolean];
 
 function openCompiler(): { api: NativeApi; binding: NativeBinding } {
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major < 22 || (major === 22 && minor < 13)) throw new Error('--native requires Node.js 22.13 or newer.');
   const tsserverPath = executable();
   const binding = requireNative('typescript/sync');
   return { api: new binding.API({ tsserverPath }), binding };
@@ -551,7 +551,7 @@ function scanNative({
     if (files.length) {
       const roots = files.map((filename) => {
         if (!isSourceInput(filename) || !fs.statSync(filename, { throwIfNoEntry: false })?.isFile()) {
-          throw new Error('Expected an existing JS or TS source file: ' + filename);
+          throw sourceFileInputError(filename);
         }
         return path.resolve(filename);
       });
@@ -604,7 +604,7 @@ function scanNative({
       !skippedFiles.length &&
       !allowNoSourceFiles
     )
-      throw new Error('No JavaScript or TypeScript source files to check.');
+      throw new CliUsageError('No JavaScript or TypeScript source files to check.');
     return {
       ...countsWithStandalone(scanned.size, standaloneCoverage),
       findings: [...findings.values()].sort(compareFindings),

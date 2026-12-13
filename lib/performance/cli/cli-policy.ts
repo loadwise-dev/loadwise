@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../../shared/config.js';
+import { CliUsageError } from '../../shared/system/sentry.js';
 import { conventionalProjects } from '../../shared/conventional-projects.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
 import type { ScanSettings } from '../types/source-scan-values.js';
@@ -237,7 +238,7 @@ export function workspaceTarget(values: WorkspaceOptions, positionals: readonly 
   const directory = path.resolve(values.project ?? '.');
   const isDirectory = fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory();
   if (positionals.length || !isDirectory) {
-    if (values.workspace.length) throw new Error('--workspace needs a monorepo directory.');
+    if (values.workspace.length) throw new CliUsageError('--workspace needs a monorepo directory.');
     return undefined;
   }
   const { config: rootConfig, alone } = ownRootConfig(directory, values);
@@ -274,7 +275,7 @@ export function workspaceTarget(values: WorkspaceOptions, positionals: readonly 
   if (!rootConfig || chosen.length) reportUncheckedWorkspaces(unchecked, values.fix);
   if (!chosen.length) {
     if (values.workspace.length)
-      throw new Error('--workspace found no workspace package with JavaScript or TypeScript.');
+      throw new CliUsageError('--workspace found no workspace package with JavaScript or TypeScript.');
     return conventionalTarget(directory, values, rootConfig);
   }
   // The root joins as its folder, so its config reports only the files inside the chosen project.

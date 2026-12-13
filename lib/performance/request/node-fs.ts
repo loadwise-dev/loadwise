@@ -1,11 +1,12 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { contextualReason, privateProcessEntries, requiredModule } from './node-fs-context.js';
+import { keepsInitialValue } from './commonjs-bindings.js';
 import { isRequestHandler } from './request-handlers.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import type { CallExpression, MethodDeclaration, Node, SignatureDeclaration } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
-import { hasBitFlag, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
+import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 // A built-in module whose synchronous methods block the event loop, with the rule that reports
@@ -120,6 +121,7 @@ const blockingModules = new Map<string, BlockingModule>([
     },
   ],
 ]);
+const syncHandlerModules = new Set(['fs', 'crypto']);
 const moduleForMethod = new Map<string, string>();
 for (const [moduleName, { methods }] of blockingModules) {
   for (const method of methods) moduleForMethod.set(method, moduleName);
@@ -169,7 +171,11 @@ function builtinBinding(symbol: SymbolAdapter | undefined, checker: CheckerAdapt
 
   const destructured = ts.isBindingElement(declaration) && ts.isObjectBindingPattern(declaration.parent);
   const variable = destructured ? declaration.parent.parent : declaration;
-  if (!ts.isVariableDeclaration(variable) || !hasBitFlag(variable.parent.flags, ts.NodeFlags.Const)) return undefined;
+  if (
+    !ts.isVariableDeclaration(variable) ||
+    !keepsInitialValue(variable, destructured ? declaration : variable, checker)
+  )
+    return undefined;
   const moduleName = requiredBuiltin(variable.initializer, checker);
   if (!moduleName) return;
   if (!destructured) return { moduleName };
@@ -342,13 +348,18 @@ function reportBlockingCall(
   if (!binding?.method || moduleName === undefined || moduleForMethod.get(binding.method) !== moduleName) return;
   const { rule, advice } = blockingModuleOf(moduleName);
   if (!asyncOwner(call)) {
-    // Only file reads are reported in plain request handlers; see syncRequestHandler.
-    if (moduleName !== 'fs') return;
+    // Only file reads and crypto are reported in plain request handlers; see syncRequestHandler. The
+    // password rule leaves a crypto hash on a request path to this rule.
+    if (!syncHandlerModules.has(moduleName)) return;
+    // A file can be read once and reused; a hash depends on each request's input.
+    const remedy =
+      moduleName === 'fs'
+        ? 'Do it once at startup and reuse the result, or make the handler async.'
+        : 'Make the handler async.';
     context.report(
       call,
       rule,
-      `${moduleName}.${binding.method} blocks the event loop on every request to this handler. ` +
-        `Do it once at startup and reuse the result, or make the handler async. ${advice}`,
+      `${moduleName}.${binding.method} blocks the event loop on every request to this handler. ${remedy} ${advice}`,
       blockingContext(call, context, moduleName),
     );
     return;

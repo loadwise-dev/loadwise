@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { namesIdentity, selectsMongoIdentity } from './mongo-identity.js';
 import { classifyPredicateValue } from './predicate-values.js';
 import type { Expression, ObjectLiteralExpression } from 'typescript';

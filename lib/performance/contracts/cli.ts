@@ -18,6 +18,7 @@ import {
   trpcBaselineCandidates,
 } from './git-files.js';
 import { compareOpenApi } from './openapi.js';
+import { cacheContractReads, readProjectDocument } from './contract-reads.js';
 import { compareProtobuf, protobufRpcNames } from './protobuf.js';
 import { compareTrpc, hasTrpcInitializerImport, traceBaselineTrpcModules } from './trpc.js';
 import { movedTrpcExports } from './trpc-moves.js';
@@ -30,7 +31,6 @@ import { printTerminalLine, terminalSafe } from '../../shared/system/terminal-sa
 import { reportTextFindings } from '../../shared/reporting/automatic-fix-signal.js';
 import { impactByRule } from '../../reliability/rule-ids.js';
 import { discoverWorkspaces } from '../../shared/workspaces.js';
-import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 import type { Finding } from '../../shared/types.js';
 import type {
   ContractCompare,
@@ -50,6 +50,8 @@ interface ContractContext {
   deleted: Set<string>;
   includesFile: (file: string) => boolean;
   forbidsUnknownInput: boolean;
+  /** Set when a changed GraphQL or DTO file could not be compared. */
+  incomplete: boolean;
 }
 
 /**
@@ -80,13 +82,19 @@ const usage = `Usage:
   loadwise rel contracts [--changed-since <git-ref>] [--json] [--min-impact <level>] [--ignore <rule-id>] [--workspace <name|path>] [--loadwise-config <file>]
 
 Compares the working tree with the merge base of <git-ref> (default HEAD) and flags changes that break API clients:
-  OpenAPI/Swagger JSON, GraphQL SDL, Protobuf, statically composed tRPC routers, and NestJS controller @Body and return classes.
+  OpenAPI/Swagger JSON or YAML, GraphQL SDL, Protobuf, statically composed tRPC routers, and NestJS controller @Body and return classes.
 Removed or required-now inputs behind a version bump (a new /v2 next to a kept /v1) are not flagged.
 Reads files and git history only; never uses the network.
 Exit codes: 0 no breaking changes, 1 breaking changes found, 2 incomplete comparison or invalid input/configuration.`;
 
-const openApiNames = new Set(['openapi.json', 'swagger.json']);
-const yamlOpenApiNames = new Set(['openapi.yaml', 'openapi.yml', 'swagger.yaml', 'swagger.yml']);
+const openApiNames = new Set([
+  'openapi.json',
+  'swagger.json',
+  'openapi.yaml',
+  'openapi.yml',
+  'swagger.yaml',
+  'swagger.yml',
+]);
 
 function parseOptions(argv: string[]) {
   const { values, positionals } = parseArgs({
@@ -119,6 +127,7 @@ function comparison(context: ContractContext, file: string, compare: ContractCom
     }));
   } catch (error) {
     if (!(error instanceof OperationDocumentError)) {
+      context.incomplete = true;
       console.error(terminalSafe(`Skipped ${file}: ${error instanceof Error ? error.message : String(error)}`));
     }
     return [];
@@ -127,50 +136,8 @@ function comparison(context: ContractContext, file: string, compare: ContractCom
 
 function documentFindings(context: ContractContext, file: string) {
   const name = path.posix.basename(file);
-  if (yamlOpenApiNames.has(name)) {
-    console.error(
-      terminalSafe(
-        `Skipped ${file}: YAML OpenAPI documents are not compared (no YAML parser is available). Check a JSON export instead.`,
-      ),
-    );
-    return [];
-  }
   if (/\.(graphql|gql)$/.test(name)) return comparison(context, file, compareGraphql);
   return [];
-}
-
-function readProjectDocument(root: string, file: string) {
-  const requested = path.join(root, file);
-  if (fs.lstatSync(requested).isSymbolicLink()) throw new OpenApiSymlinkError(file);
-  const actual = fs.realpathSync.native(requested);
-  if (path.relative(requested, actual)) throw new OpenApiSymlinkError(file);
-  if (!isPathInsideOrEqual(root, actual) || !fs.statSync(actual).isFile()) return null;
-  return fs.readFileSync(actual, 'utf8');
-}
-
-// Cache small dependency snapshots across entry comparisons without retaining the entire project.
-function cacheContractReads(read: (side: ContractSide, file: string) => string | null) {
-  const documents = { old: new Map<string, string | null>(), new: new Map<string, string | null>() };
-  const maxCachedCharacters = 4 * 1024 * 1024;
-  const maxFilesPerSide = 256;
-  let cachedCharacters = 0;
-  // Texts read elsewhere, such as by a batched base read, are remembered under the same limits.
-  const remember = (side: ContractSide, file: string, text: string | null) => {
-    const snapshot = documents[side];
-    const characters = text?.length ?? 0;
-    if (snapshot.size < maxFilesPerSide && cachedCharacters + characters <= maxCachedCharacters) {
-      snapshot.set(file, text);
-      cachedCharacters += characters;
-    }
-  };
-  const lookup = (side: ContractSide, file: string) => {
-    const saved = documents[side].get(file);
-    if (saved !== undefined) return saved;
-    const text = read(side, file);
-    remember(side, file, text);
-    return text;
-  };
-  return Object.assign(lookup, { remember });
 }
 
 function openApiFindings(context: ContractContext, projectFiles: Set<string>, inScope: (file: string) => boolean) {
@@ -497,9 +464,7 @@ function trpcFindings(
     incomplete = true;
     console.error(terminalSafe(`${file}: ${reason}`));
   };
-  const findings = files.flatMap((file) => {
-    if (!baseline.has(file)) return [];
-    const oldText = read('old', file);
+  const routerFindings = (file: string, oldText: string | null) => {
     if (oldText === null) {
       unavailable(file, 'tRPC baseline source is unavailable.');
       return [];
@@ -522,7 +487,14 @@ function trpcFindings(
     for (const reason of new Set([...compared.incomplete, ...unreadable, ...compared.unknown]))
       console.error(terminalSafe(`${file}: ${reason}`));
     return compared.findings.map((finding) => ({ ...finding, file }));
-  });
+  };
+  const findings: (ContractFinding & { file: string })[] = [];
+  // Batched base reads: a `git show` per baseline file dominated runs in large tRPC projects.
+  const baselineFiles = files.filter((file) => baseline.has(file));
+  for (const [file, oldText] of readManyAtBase(context.base, baselineFiles, context.cwd)) {
+    read.remember('old', file, oldText);
+    findings.push(...routerFindings(file, oldText));
+  }
   return { findings, incomplete };
 }
 
@@ -551,7 +523,15 @@ function checkContracts({
   includesFile = () => true,
 }: CheckContractsInput): ContractsResult {
   const { base, changed, deleted } = changedSince(ref, cwd);
-  const context: ContractContext = { cwd, base, changed, deleted, includesFile, forbidsUnknownInput: false };
+  const context: ContractContext = {
+    cwd,
+    base,
+    changed,
+    deleted,
+    includesFile,
+    forbidsUnknownInput: false,
+    incomplete: false,
+  };
   const inScope = (file: string) => !excludedContractPath(file) && includesFile(file);
   const documents = [...changed].filter((file) => inScope(file) && !openApiNames.has(path.posix.basename(file)));
   const projectFiles = changed.size || deleted.size ? new Set(listProjectFiles(cwd)) : new Set<string>();
@@ -592,7 +572,7 @@ function checkContracts({
   return {
     scannedFiles: documents.length + openApi.compared + controllers.length + comparedFormats.size,
     findings: result,
-    ...((openApi.incomplete || trpc.incomplete || protobuf.incomplete) && { incomplete: true }),
+    ...((openApi.incomplete || trpc.incomplete || protobuf.incomplete || context.incomplete) && { incomplete: true }),
   };
 }
 

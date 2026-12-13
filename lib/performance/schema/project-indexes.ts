@@ -7,9 +7,9 @@ import type { Dirent } from 'node:fs';
 import type { IndexCreation, LiveIndex, MigrationDeclarations, MigrationTableEntry } from '../types/project-indexes.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
+import { MYSQL_PACKAGES, POSTGRES_PACKAGES } from '../migrations/driver-packages.js';
 
 interface MigrationScan {
-  directories: string[];
   stamp: string;
   tables: Map<string, MigrationTableEntry>;
   live: LiveIndex[];
@@ -26,8 +26,6 @@ interface PackageManifest {
   devDependencies?: Record<string, string>;
 }
 
-const postgresDrivers = ['pg', 'postgres', 'pg-promise', '@neondatabase/serverless', '@vercel/postgres'];
-const mysqlDrivers = ['mysql', 'mysql2', 'mariadb'];
 const skippedDirectories = new Set(['node_modules', 'dist', 'build', 'coverage', 'out']);
 const migrationDirectory = /^migrations?$/i;
 const migrationFile = /\.(?:sql|[cm]?[jt]s)$/;
@@ -64,8 +62,8 @@ function readManifest(root: string): PackageManifest | undefined {
 function projectDialect(root: string): 'postgres' | 'mysql' | undefined {
   const manifest = readManifest(root);
   const dependencies = { ...manifest?.dependencies, ...manifest?.devDependencies };
-  const postgres = postgresDrivers.some((name) => Object.hasOwn(dependencies, name));
-  const mysql = mysqlDrivers.some((name) => Object.hasOwn(dependencies, name));
+  const postgres = POSTGRES_PACKAGES.some((name) => Object.hasOwn(dependencies, name));
+  const mysql = MYSQL_PACKAGES.some((name) => Object.hasOwn(dependencies, name));
   if (postgres !== mysql) return postgres ? 'postgres' : 'mysql';
 }
 
@@ -155,7 +153,8 @@ function isBaseline(filename: string) {
 function compareReplayOrder(left: string, right: string): number {
   const baselineOrder = Number(isBaseline(right)) - Number(isBaseline(left));
   if (baselineOrder) return baselineOrder;
-  return left < right ? -1 : left > right ? 1 : 0;
+  // Numeric, as migration discovery orders them, so unpadded numbering (`V2__`, `V10__`) replays in order.
+  return left.localeCompare(right, 'en', { numeric: true });
 }
 
 function migrationFiles(directories: string[]): string[] {
@@ -167,10 +166,24 @@ function migrationFiles(directories: string[]): string[] {
   );
 }
 
-function stamp(directories: string[]): string {
-  return directories
-    .map((directory: string) => directory + ':' + (fs.statSync(directory, { throwIfNoEntry: false })?.mtimeMs ?? -1))
+interface MigrationFileSet {
+  directories: string[];
+  files: string[];
+  stamp: string;
+}
+
+// Each file's modification time and size, so an edit to an existing migration (which leaves its
+// folder's time alone) or a new migrations folder is noticed.
+function currentMigrationFiles(root: string): MigrationFileSet {
+  const directories = migrationDirectories(root);
+  const files = migrationFiles(directories);
+  const stamp = files
+    .map((file) => {
+      const stats = fs.statSync(file, { throwIfNoEntry: false });
+      return `${file}:${stats?.mtimeMs ?? -1}:${stats?.size ?? -1}`;
+    })
     .join('|');
+  return { directories, files, stamp };
 }
 
 // The innermost migrations folder holding a file; tables with the same name in different folders
@@ -229,12 +242,11 @@ function applyMigrationEvent(
   return live.filter((index) => !index.name || !(drop ?? []).includes(index.name));
 }
 
-function scanMigrations(root: string): MigrationScan {
-  const directories = migrationDirectories(root);
+function scanMigrations({ directories, files, stamp }: MigrationFileSet): MigrationScan {
   // Indexes in creation order; a later drop removes those with its name.
   let live: LiveIndex[] = [];
   const opaqueTables = new Set<string>();
-  for (const filename of migrationFiles(directories)) {
+  for (const filename of files) {
     const size = fs.statSync(filename, { throwIfNoEntry: false })?.size ?? 0;
     if (size > maxMigrationBytes) continue;
     const directory = owningDirectory(directories, filename);
@@ -245,18 +257,19 @@ function scanMigrations(root: string): MigrationScan {
   const tables = new Map<string, MigrationTableEntry>();
   for (const index of live) recordIndex(tables, index);
   for (const table of opaqueTables) entryFor(tables, table).opaque = true;
-  return { directories, stamp: stamp(directories), tables, live, opaqueTables };
+  return { stamp, tables, live, opaqueTables };
 }
 
 function migrationScan(root: string): MigrationScan {
   const cached = migrationCache.get(root);
   const now = Date.now();
   if (cached && now - cached.checkedAt < revalidateAfterMilliseconds) return cached.result;
-  if (cached && stamp(cached.result.directories) === cached.result.stamp) {
+  const current = currentMigrationFiles(root);
+  if (cached && current.stamp === cached.result.stamp) {
     cached.checkedAt = now;
     return cached.result;
   }
-  const result = scanMigrations(root);
+  const result = scanMigrations(current);
   migrationCache.set(root, { result, checkedAt: now });
   return result;
 }

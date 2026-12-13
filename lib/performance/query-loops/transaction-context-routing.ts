@@ -8,7 +8,7 @@ import {
   resolveImportedBinding,
 } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type {
   CallExpression,
   ExportDeclaration,
@@ -216,30 +216,38 @@ function exportRuns(statement: ExportDeclaration, checker: CheckerAdapter): bool
   return clause.elements.some((element) => !element.isTypeOnly && exportRunsCode(element.name, checker));
 }
 
-// `runtime` keeps only the module loads TypeScript emits; otherwise every import declaration counts, so a
+// `runtime` keeps only the module loads TypeScript emits; `all` counts every import declaration, so a
 // module reached only through erased imports is still not mistaken for an entry that nothing imports.
+interface FileImports {
+  readonly runtime: readonly SourceFile[];
+  readonly all: readonly SourceFile[];
+}
+
+// Both edge kinds come from one walk of the file.
 function directImports(
   file: SourceFile,
   checker: CheckerAdapter,
   filesByPath: ReadonlyMap<string, SourceFile>,
-  runtime = true,
-): SourceFile[] {
-  const imported: SourceFile[] = [];
-  const add = (specifier: Expression) => {
+): FileImports {
+  const runtime: SourceFile[] = [];
+  const all: SourceFile[] = [];
+  const add = (specifier: Expression, runs: boolean) => {
     const target = resolveModuleFile(specifier, file, checker, filesByPath);
-    if (target && target !== file) imported.push(target);
+    if (!target || target === file) return;
+    all.push(target);
+    if (runs) runtime.push(target);
   };
   for (const statement of file.statements) {
     if (ts.isImportDeclaration(statement)) {
-      if (!runtime || importRuns(statement, checker)) add(statement.moduleSpecifier);
+      add(statement.moduleSpecifier, importRuns(statement, checker));
     } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) {
-      if (!runtime || exportRuns(statement, checker)) add(statement.moduleSpecifier);
+      add(statement.moduleSpecifier, exportRuns(statement, checker));
     }
   }
   (function visit(node: Node): void {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       if (node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0]) && executesOnStartup(node))
-        add(node.arguments[0]);
+        add(node.arguments[0], true);
       return;
     }
     if (
@@ -249,11 +257,11 @@ function directImports(
       ts.isStringLiteral(node.arguments[0]) &&
       executesOnStartup(node)
     ) {
-      add(node.arguments[0]);
+      add(node.arguments[0], true);
     }
     ts.forEachChild(node, visit);
   })(file);
-  return imported;
+  return { runtime, all };
 }
 
 interface ImportGraph {
@@ -268,12 +276,12 @@ const importGraphs = new WeakMap<ProgramAdapter, ImportGraph>();
 
 function buildImportGraph(files: readonly SourceFile[], checker: CheckerAdapter): ImportGraph {
   const filesByPath = new Map(files.map((file) => [file.fileName.replaceAll('\\', '/'), file]));
-  const edges = new Map(files.map((file) => [file, directImports(file, checker, filesByPath)]));
-  const allImports = new Map(files.map((file) => [file, directImports(file, checker, filesByPath, false)]));
+  const imports = new Map(files.map((file) => [file, directImports(file, checker, filesByPath)]));
+  const edges = new Map([...imports].map(([file, found]) => [file, found.runtime]));
   const importers = new Map<SourceFile, SourceFile[]>(files.map((file) => [file, []]));
   for (const [file, targets] of edges) for (const target of targets) importers.get(target)?.push(file);
   const anyImporter = new Map<SourceFile, boolean>(files.map((file) => [file, false]));
-  for (const targets of allImports.values()) for (const target of targets) anyImporter.set(target, true);
+  for (const found of imports.values()) for (const target of found.all) anyImporter.set(target, true);
   const entries = files.filter((file) => !anyImporter.get(file));
   return { files, edges, importers, entries, entryPaths: new Map() };
 }

@@ -1,7 +1,7 @@
 // Where a file sits in a Next.js app: an App Router page, the App Router root layout, a Pages Router
 // page or one of the Pages Router document shells. The SEO rules only look at files Next serves as routes.
 import path from 'node:path';
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import { unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { packageUsesNext } from '../../../shared/analysis/execution-context.js';
 import { normalizeSlashes } from '../../../shared/system/posix-path.js';

@@ -383,3 +383,40 @@ test('prisma-distinct-in-memory splits compound keys only at top-level commas', 
     [4],
   );
 });
+
+test('a commented-out nativeDistinct preview feature leaves the distinct finding on', (context) => {
+  const { findings: scanned } = scanWithFixes(context, {
+    ...files,
+    'package.json': '{}',
+    'prisma/schema.prisma':
+      'generator client {\n  provider = "prisma-client-js"\n  // previewFeatures = ["nativeDistinct"]\n}\n',
+    'main.ts': `${header}async function run(db: PrismaClient) { await db.user.findMany({ distinct: ['tenantId'] }); }`,
+  });
+  assert.equal(scanned.filter((finding) => finding.ruleId === 'prisma-distinct-in-memory').length, 1);
+});
+
+test('a multi-file schema folder supplies the preview features and the primary key', (context) => {
+  const projectFiles = (generator: string) => ({
+    ...files,
+    'package.json': '{}',
+    'prisma/schema/generator.prisma': generator,
+    'prisma/schema/user.prisma': 'model User {\n  handle   String @id\n  tenantId Int\n}\n',
+    'main.ts': `${header}async function run(db: PrismaClient) {
+      await db.user.findMany({ distinct: ['handle'] });
+      await db.user.findMany({ distinct: ['tenantId'] });
+    }`,
+  });
+  const plain = scanWithFixes(context, projectFiles('generator client {\n  provider = "prisma-client-js"\n}\n'));
+  assert.deepEqual(
+    plain.findings.filter((finding) => finding.ruleId === 'prisma-distinct-in-memory').map((finding) => finding.line),
+    [4],
+  );
+  const native = scanWithFixes(
+    context,
+    projectFiles('generator client {\n  provider = "prisma-client-js"\n  previewFeatures = ["nativeDistinct"]\n}\n'),
+  );
+  assert.deepEqual(
+    native.findings.filter((finding) => finding.ruleId === 'prisma-distinct-in-memory'),
+    [],
+  );
+});

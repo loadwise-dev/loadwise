@@ -153,7 +153,9 @@ test('a Drizzle relational findFirst per item becomes findMany with inArray and 
       'const userRows = userIds.length ? await db.query.users.findMany({ where: inArray(users.id, userIds) }) : [];',
     ),
   );
-  assert.ok(text.includes('const user = userRowsById.get(order.userId) ?? null;'));
+  // findFirst resolved to undefined without a match, so `user === undefined` guards keep working.
+  assert.ok(text.includes('const user = userRowsById.get(order.userId);'));
+  assert.doesNotMatch(text, /\?\? null/);
 });
 
 test('Drizzle reads with selected fields, a raw condition or other work on the client are left alone', (context) => {
@@ -197,7 +199,8 @@ test('a Mongoose findOne per item becomes one $in find matched by String(key), m
   assert.ok(
     text.includes('const users = await User.find({ email: { $in: orders.map((order) => order.email) } }).lean();'),
   );
-  assert.ok(text.includes('new Map(users.map((user) => [String(user.email), user] as const));'));
+  // Reversed so the first of several users sharing an email wins, as findOne returned.
+  assert.ok(text.includes('new Map(users.map((user) => [String(user.email), user] as const).reverse());'));
   assert.ok(text.includes('const user = usersByEmail.get(String(order.email)) ?? null;'));
   assert.equal(fix.requiresReview, true);
   assert.match(fixNoteOf(fix), /String\(key\)/);
@@ -261,6 +264,25 @@ export async function load(orders: { userId: number }[]) {
   assert.equal(fix.requiresReview, undefined);
 });
 
+test('a later findOrCreate on the same model counts as a write, so a lookup by a shared key is left alone', (context) => {
+  assertNoFix(
+    context,
+    sequelizeFiles,
+    `import { Model } from 'sequelize';
+class User extends Model {
+  declare email: string;
+  declare static findOrCreate: (options: object) => Promise<[User, boolean]>;
+}
+export async function load(orders: { email: string }[]) {
+  for (const order of orders) {
+    const user = await User.findOne({ where: { email: order.email } });
+    if (!user) await User.findOrCreate({ where: { email: order.email } });
+  }
+}`,
+    'orm-query-in-loop',
+  );
+});
+
 test('a Sequelize lookup without a named sequelize import or with per-item options is left alone', (context) => {
   assertNoFix(
     context,
@@ -310,6 +332,21 @@ export async function run(devices: { token: string }[]) {
   );
   assert.equal(fix.requiresReview, true);
   assert.match(fixNoteOf(fix), /failureCount/);
+});
+
+test('a send loop with a comment outside the message is not replaced, which would drop the comment', (context) => {
+  assertNoFix(
+    context,
+    notificationFiles,
+    `import { messaging } from 'firebase-admin';
+export async function run(devices: { token: string }[]) {
+  for (const device of devices) {
+    // eslint-disable-next-line no-await-in-loop
+    await messaging().send({ token: device.token });
+  }
+}`,
+    'notification-send-in-loop',
+  );
 });
 
 test('SendGrid sends per item become array sends; Expo sends go through chunkPushNotifications', (context) => {

@@ -1,5 +1,4 @@
-import path from 'node:path';
-import { ts } from './engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { withPrismaPackageInventory } from './schema/prisma-owners.js';
 import { withSeoFileInventory } from './frontend/seo/package-inventory.js';
 import { check as checkServiceLoops } from './query-loops/service-loops.js';
@@ -76,14 +75,15 @@ import { check as checkFloatingPromise } from './async/floating-promises.js';
 import { checkPromiseReturnEscapesCatch } from './async/promise-return-escapes-catch.js';
 import { checkReturnInFinally } from './async/return-in-finally.js';
 import { checkReturnNewline } from './async/return-newline.js';
-import { checkFrontendFile, checkFrontendNode } from './frontend/frontend-perf.js';
-import { checkPhase5PerfNode, collectPhase5PerfFindings, phase5CliReason } from './request/phase5-rules.js';
+import { checkFrontendNode } from './frontend/frontend-perf.js';
+import { checkPhase5PerfNode, phase5CliReason } from './request/phase5-rules.js';
 import { checkLastInsertId } from './orm/last-insert-id.js';
 import { check as checkPoolLastInsertId } from './orm/pool-last-insert-id.js';
 import { check as checkMongodbUncastId } from './orm/mongodb-uncast-id.js';
 import { check as checkInstanceLoadThenSave } from './orm/instance-load-then-save.js';
 import { checkWorkbookDecodes } from './collections/workbook-decodes.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
+import { newlineLineAndCharacter } from './analysis/source-lines.js';
 import { hotPathOf } from '../shared/analysis/hot-path-graph.js';
 import type { CallExpression, Node, SourceFile } from 'typescript';
 import type { PerformancePolicy } from './types/performance-policy.js';
@@ -166,24 +166,16 @@ function includesDrizzle(program: ProgramAdapter): boolean {
   return included;
 }
 
-function analyzeFile(
-  program: ProgramAdapter,
-  sourceFile: SourceFile,
-  policy?: PerformancePolicy,
-  forEachSourceCandidate = program.forEachSourceCandidate,
-): Finding[] {
-  return withPrismaPackageInventory(() =>
-    withSeoFileInventory(() => scanFile(program, sourceFile, policy, forEachSourceCandidate)),
-  );
+function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: PerformancePolicy): Finding[] {
+  return withPrismaPackageInventory(() => withSeoFileInventory(() => scanFile(program, sourceFile, policy)));
 }
 
-function scanFile(
-  program: ProgramAdapter,
-  sourceFile: SourceFile,
-  policy: PerformancePolicy | undefined,
-  forEachSourceCandidate: ProgramAdapter['forEachSourceCandidate'],
-): Finding[] {
-  if (isVendoredMinified(sourceFile.fileName)) return [];
+function scanFile(program: ProgramAdapter, sourceFile: SourceFile, policy: PerformancePolicy | undefined): Finding[] {
+  const relativeFile = policy?.projectDirectory
+    ? relativePosix(policy.projectDirectory, sourceFile.fileName)
+    : normalizeSlashes(sourceFile.fileName);
+  // A `vendor/` folder counts inside the project only: a checkout below one is still first-party code.
+  if (isVendoredMinified(relativeFile)) return [];
   const checker = program.getTypeChecker();
   const findings: Finding[] = [];
   const checkRegExp = policy?.performanceRuleEnabled?.(fixedRegExpRuleId, sourceFile.fileName) !== false;
@@ -195,9 +187,6 @@ function scanFile(
   const compilerOptions = program.getCompilerOptions();
   const repeatedCache = new WeakMap<Node, boolean>();
   let hasReviewComments: boolean | undefined;
-  const relativeFile = policy?.projectDirectory
-    ? normalizeSlashes(path.relative(policy.projectDirectory, sourceFile.fileName))
-    : normalizeSlashes(sourceFile.fileName);
   const context: PerformanceRuleContext = {
     checker,
     program,
@@ -215,19 +204,15 @@ function scanFile(
       return repeated;
     },
     isPackageType: createPackageTypeChecker(checker),
-    ruleOption(ruleId: string, option: string) {
-      if (!policy?.ruleOptions) return undefined;
-      const rel = policy.projectDirectory
-        ? relativePosix(policy.projectDirectory, sourceFile.fileName)
-        : sourceFile.fileName;
-      return policy.ruleOptions(ruleId, rel)?.[option];
-    },
+    ruleOption: (ruleId: string, option: string) => policy?.ruleOptions?.(ruleId, relativeFile)?.[option],
     // details carries optional suggestion and related links, which index rules attach.
     report(node: Node, ruleId: string, message: string, contextualReason?: string, details?: ReportDetails) {
-      const { line, character } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+      const start = node.getStart(sourceFile);
+      const { line, character } = newlineLineAndCharacter(sourceFile, start);
       hasReviewComments ??= reviewMarkers.some((marker) => sourceFile.text.includes(marker));
       const reason =
-        (hasReviewComments && reviewedReason(sourceFile, line, ruleId)) ||
+        (hasReviewComments &&
+          reviewedReason(sourceFile, sourceFile.getLineAndCharacterOfPosition(start).line, ruleId)) ||
         contextualReason ||
         repeatedReviewContext(node, ruleId, checker, sourceFile);
       const finding: Finding = { file: sourceFile.fileName, line: line + 1, column: character + 1, ruleId, message };
@@ -288,14 +273,12 @@ function scanFile(
     }
   }
   const runFullFileRules = !isTestSource(sourceFile.fileName);
-  if (forEachSourceCandidate && !checkParallelReads) {
-    // The JS watcher supplies its own cached visitor limited to core candidates.
-    const useNativeFullFileCandidates = runFullFileRules && forEachSourceCandidate === program.forEachSourceCandidate;
-    const cliReason = useNativeFullFileCandidates ? phase5CliReason(sourceFile, context) : undefined;
-    forEachSourceCandidate(
+  if (program.forEachSourceCandidate && !checkParallelReads) {
+    const cliReason = runFullFileRules ? phase5CliReason(sourceFile, context) : undefined;
+    program.forEachSourceCandidate(
       sourceFile,
       checkNode,
-      useNativeFullFileCandidates
+      runFullFileRules
         ? (node) => {
             checkFrontendNode(node, context);
             checkPhase5PerfNode(node, sourceFile, context, cliReason);
@@ -304,10 +287,6 @@ function scanFile(
     );
     if (pendingBlockingCalls?.length) flushBlockingCalls(pendingBlockingCalls, context);
     checkWorkbookDecodes(sourceFile, context);
-    if (runFullFileRules && !useNativeFullFileCandidates) {
-      checkFrontendFile(sourceFile, context);
-      collectPhase5PerfFindings(sourceFile, context);
-    }
   } else {
     const cliReason = runFullFileRules ? phase5CliReason(sourceFile, context) : undefined;
     function visit(node: Node): void {

@@ -1,7 +1,7 @@
 import { resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeNode } from '../collections/collection-bindings.js';
 import { findRepeatOwner } from '../collections/repeated.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isBatchCollection } from '../query-loops/query-loops.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
 import type { CallExpression, Expression } from 'typescript';

@@ -1,6 +1,6 @@
 // guard-query-per-request queries for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver, recognized by where the called method is declared.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syntax.js';
 import { mongoCursorRuns, storedQueryRuns } from '../analysis/stored-query.js';

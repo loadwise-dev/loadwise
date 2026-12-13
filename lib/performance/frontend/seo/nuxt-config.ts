@@ -1,7 +1,8 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
 import { parse as parseYaml } from 'yaml';
-import { ts, withSyntax } from '../../engine/compiler.js';
+import { ts, withSyntax } from '../../../shared/analysis/compiler.js';
 import { effectiveProperty, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import { hasBitFlag } from '../../../shared/analysis/ast-helpers.js';
 import { isRecord } from '../../../shared/system/is-record.js';
@@ -9,9 +10,14 @@ import type { Expression, ObjectLiteralExpression, SourceFile } from 'typescript
 import { readTextOutcome } from './component-pages.js';
 import { configObject } from './nuxt-sitewide-noindex.js';
 import { commonJsConfigObject, finalCjsLiterals, mutatedCjsKeys } from './nuxt-cjs-config.js';
+import { shadowsTopLevelName } from './name-shadowing.js';
+import { memoizeForScan } from './package-inventory.js';
+import type { ScanMemo } from './package-inventory.js';
 
 // c12 resolves only the first matching config, in its supported extension order.
 const CONFIG_EXTENSIONS = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'toml'];
+const configFiles: ScanMemo<string | undefined> = new WeakMap();
+const parsedConfigs: ScanMemo<ReturnType<typeof parseConfigObject>> = new WeakMap();
 
 function nullProtoRecord(): Record<string, unknown> {
   const record: Record<string, unknown> = Object.create(null);
@@ -403,15 +409,26 @@ function parseConfigObject(
   return config ? { config, sourceFile } : undefined;
 }
 
+/** The config file c12 loads for a package: the first one that exists, in its extension order. */
+function nuxtConfigFile(root: string): string | undefined {
+  return memoizeForScan(configFiles, root, () =>
+    CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find((file) =>
+      fs.existsSync(file),
+    ),
+  );
+}
+
+// Every page of a project reads the same config, so each scan reads and parses it once.
 function nuxtConfigValue<Result>(
   configFile: string | undefined,
   read: (config: ObjectLiteralExpression, sourceFile: SourceFile) => Result,
 ): Result | undefined {
   if (!configFile) return undefined;
-  const outcome = readTextOutcome(configFile);
-  if (outcome.status !== 'ok') return undefined;
   return withSyntax(bundled, () => {
-    const parsed = parseConfigObject(configFile, outcome.text);
+    const parsed = memoizeForScan(parsedConfigs, configFile, () => {
+      const outcome = readTextOutcome(configFile);
+      return outcome.status === 'ok' ? parseConfigObject(configFile, outcome.text) : undefined;
+    });
     return parsed && read(parsed.config, parsed.sourceFile);
   });
 }
@@ -446,50 +463,6 @@ function memberRootIdentifier(expression: Expression | undefined): bundled.Ident
     return ts.isIdentifier(cursor) ? cursor : undefined;
   }
   return undefined;
-}
-
-function bindingDeclaresName(binding: bundled.BindingName, name: string): boolean {
-  if (ts.isIdentifier(binding)) return binding.text === name;
-  return binding.elements.some((element) => ts.isBindingElement(element) && bindingDeclaresName(element.name, name));
-}
-
-function blockDeclaresName(statements: readonly bundled.Statement[], name: string): boolean {
-  for (const statement of statements) {
-    if (
-      ts.isVariableStatement(statement) &&
-      statement.declarationList.declarations.some((d) => bindingDeclaresName(d.name, name))
-    ) {
-      return true;
-    }
-    if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === name) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function shadowsTopLevelName(identifier: bundled.Identifier, sourceFile: SourceFile): boolean {
-  for (
-    let current: bundled.Node | undefined = identifier.parent;
-    current && current !== sourceFile;
-    current = current.parent
-  ) {
-    if (
-      ts.isFunctionLike(current) &&
-      current.parameters.some((parameter) => bindingDeclaresName(parameter.name, identifier.text))
-    ) {
-      return true;
-    }
-    if (ts.isBlock(current) && blockDeclaresName(current.statements, identifier.text)) return true;
-    if (
-      ts.isCatchClause(current) &&
-      current.variableDeclaration &&
-      bindingDeclaresName(current.variableDeclaration.name, identifier.text)
-    ) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function targetOfObjectAssign(call: Expression): bundled.Identifier | undefined {
@@ -591,10 +564,10 @@ function envOverrideExpression(
 }
 
 export {
-  CONFIG_EXTENSIONS,
   effectiveConfigProperty,
   envOverrideExpression,
   nestedConfigExpression,
+  nuxtConfigFile,
   nuxtConfigValue,
   propertyExpression,
 };

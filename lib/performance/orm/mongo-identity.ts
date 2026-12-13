@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unchangedConstant } from '../collections/collection-bindings.js';
 import type { Expression, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';

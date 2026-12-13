@@ -100,6 +100,33 @@ test('an existing helper is reused instead of written again', (context) => {
   assert.equal(fs.readFileSync(path.join(root, 'src/database/read-inserted-id.ts'), 'utf8'), helperText);
 });
 
+test('the helper import carries .js where the file writes extensions on its relative imports', (context) => {
+  const withExtensions = service('orders').replace(
+    "import { sql } from 'drizzle-orm';",
+    "import { sql } from 'drizzle-orm';\nimport type {} from '../database/schema.js';",
+  );
+  const { findings } = lastInsertFindings(context, { 'src/orders/orders.service.ts': withExtensions });
+  assert.equal(findings.length, 1);
+  assert.ok(
+    requireFix(findings[0]).changes.some((change: FixChange) =>
+      change.after.includes("from '../database/read-inserted-id.js'"),
+    ),
+  );
+});
+
+test('the helper import carries .js after a relative re-export or under a NodeNext tsconfig', (context) => {
+  const writesJsImport = (files: FileMap) =>
+    requireFix(lastInsertFindings(context, files).findings[0]).changes.some((change: FixChange) =>
+      change.after.includes("from '../database/read-inserted-id.js'"),
+    );
+  const reexporting = service('orders') + "export * from '../database/schema.js';\n";
+  assert.ok(writesJsImport({ 'src/orders/orders.service.ts': reexporting }));
+  const nodeNext = '{\n  // Node ESM resolution\n  "compilerOptions": { "module": "NodeNext" }\n}\n';
+  assert.ok(writesJsImport({ 'tsconfig.json': nodeNext, 'src/orders/orders.service.ts': service('orders') }));
+  const bundler = '{ "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler" } }';
+  assert.ok(!writesJsImport({ 'tsconfig.json': bundler, 'src/orders/orders.service.ts': service('orders') }));
+});
+
 test('without database code to put a helper beside, the lookup stays inline', (context) => {
   const { 'src/database/schema.ts': _schema, ...withoutDatabase } = stubs;
   const { findings } = scanWithFixes(context, {

@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { standardInterface } from './repeated.js';
 import type {
   CallExpression,

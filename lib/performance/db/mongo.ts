@@ -1,4 +1,4 @@
-import { formatCount, minimumStatsAgeDays, sinceEvent, tableKey } from './checks.js';
+import { formatCount, minimumStatsAgeDays, sinceEvent, sizeGateRows, tableKey } from './checks.js';
 import type { MongoAdapter, MongoCommand } from '../types/db-connection.js';
 import type { DbFinding, IndexKey } from '../types/db-model.js';
 import type { SnapshotIndex, SnapshotTables } from '../types/db-snapshot.js';
@@ -65,10 +65,6 @@ function onlyKeys(document: MongoCommand, allowed: readonly string[]) {
 }
 
 // The command allowlist of design 4.2. Anything else is refused before it reaches the driver.
-function hasStringFind(value: unknown) {
-  return typeof value === 'object' && value !== null && 'find' in value && typeof value.find === 'string';
-}
-
 function validateCommand(document: MongoCommand): void {
   const name = Object.keys(document)[0];
   const value = document[name];
@@ -105,10 +101,6 @@ function validateCommand(document: MongoCommand): void {
     case 'profile':
       // Reading the level is -1; any other value would change it.
       if (value === -1 && onlyKeys(document, [name])) return;
-      break;
-    case 'explain':
-      if (document.verbosity === 'queryPlanner' && hasStringFind(value) && onlyKeys(document, [name, 'verbosity']))
-        return;
       break;
     default:
   }
@@ -261,7 +253,16 @@ function collectionScanFindings(databaseName: string, operations: MongoProfiledO
       `measured by the profiler), examining up to ${formatCount(group.examined)} documents (measured) to return up ` +
       `to ${formatCount(group.returned)}. Index the fields those queries filter on, and confirm with ` +
       '`explain("executionStats")` and `loadwise perf plan`.',
+    ...scanSizeGate(group),
   }));
+}
+
+// As with relational tables, scanning a small collection is cheap, so the finding stays contextual.
+function scanSizeGate(group: ScanGroup): Pick<DbFinding, 'contextualReason'> {
+  if (group.examined >= sizeGateRows) return {};
+  return {
+    contextualReason: `The scans examined at most ${formatCount(group.examined)} documents (measured), below the ${formatCount(sizeGateRows)}-document threshold.`,
+  };
 }
 
 async function profiledCollectionScans(gateway: MongoGateway, notes: string[]) {

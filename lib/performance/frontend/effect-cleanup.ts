@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   identifiersByName,
@@ -131,6 +131,14 @@ export function sameSnapshot(
     );
 }
 
+// Where an acquisition keeps its handle: `const timer = ...`, `timer = ...` or `ref.current = ...`, through casts.
+export function handleTarget(acquisition: Node): Expression | undefined {
+  const owner = outermostExpression(acquisition).parent;
+  if (ts.isVariableDeclaration(owner) && ts.isIdentifier(owner.name)) return owner.name;
+  if (ts.isBinaryExpression(owner) && owner.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+    return ts.skipOuterExpressions(owner.left);
+}
+
 export function releases(acquisition: Node, method: string, release: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isCallExpression(release)) return false;
   if (method === 'removeEventListener') {
@@ -150,19 +158,19 @@ export function releases(acquisition: Node, method: string, release: Expression,
       sameSnapshot(acquisition.arguments[1], release.arguments[1], checker)
     );
   }
-  const owner = acquisition.parent;
-  if (!ts.isVariableDeclaration(owner) || !ts.isIdentifier(owner.name)) return false;
+  const handle = handleTarget(acquisition);
+  if (!handle) return false;
   if (method === 'clearInterval')
     return (
       ((ts.isIdentifier(release.expression) && release.expression.text === method) ||
         (ts.isPropertyAccessExpression(release.expression) && release.expression.name.text === method)) &&
       isTimerGlobal(release.expression, checker) &&
-      sameValue(owner.name, release.arguments[0], checker)
+      sameValue(handle, release.arguments[0], checker)
     );
   return (
     ts.isPropertyAccessExpression(release.expression) &&
     release.expression.name.text === method &&
-    sameValue(owner.name, release.expression.expression, checker)
+    sameValue(handle, release.expression.expression, checker)
   );
 }
 

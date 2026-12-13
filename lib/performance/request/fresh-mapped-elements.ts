@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { enclosingLoop, identifiersByName, isGlobalMethodCall, valueSymbol } from './phase5-ast.js';
 import type { CallExpression, Expression, ForOfStatement, Identifier, Node, VariableDeclaration } from 'typescript';

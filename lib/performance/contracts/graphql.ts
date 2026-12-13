@@ -220,10 +220,12 @@ function definitionKeyword(parser: SdlParser): Token {
 function parseDefinition(parser: SdlParser, document: SdlDocument) {
   parser.skipDescription();
   if (!parser.peek()) return;
-  parser.accept('extend');
+  const extended = parser.accept('extend');
   const keyword = definitionKeyword(parser);
   if (keyword.value === 'schema') {
     parser.skipDirectives();
+    // `extend schema @link(...)` with no operation types opens every Apollo Federation 2 subgraph.
+    if (extended && parser.peek()?.value !== '{') return;
     parser.expect('{');
     while (!parser.accept('}')) {
       const operation = parser.name().value;
@@ -261,11 +263,17 @@ function parseDefinition(parser: SdlParser, document: SdlDocument) {
   }
 }
 
+// The legacy `implements A, B` form arrives without its commas, so a name that does not start the next
+// definition is another interface.
+function isInterfaceName(token: Token | undefined) {
+  return isName(token) && token !== undefined && !definitionKeywords.has(token.value) && token.value !== 'extend';
+}
+
 function skipImplementedInterfaces(parser: SdlParser) {
   if (parser.accept('implements')) {
     parser.accept('&');
     parser.name();
-    while (parser.accept('&')) parser.name();
+    while (parser.accept('&') || isInterfaceName(parser.peek())) parser.name();
   }
 }
 

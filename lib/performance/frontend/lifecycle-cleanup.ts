@@ -7,13 +7,15 @@
 // A handle kept in a variable or field counts as released as soon as anything other than one of its own
 // non-releasing methods reads it, so a cleanup in another hook, a helper or a returned function keeps the
 // finding away.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { propertyName, declaredInPackage } from '../schema/ts-helpers.js';
 import { thisField } from './angular-teardown.js';
 import { valueSymbol } from '../request/phase5-ast.js';
 import { resolveConstAlias } from '../request/node-event-listener-leak.js';
 import { outermostWrapper } from '../../reliability/resource-leaks.js';
+import { memberAccess } from '../../shared/analysis/ast-semantics.js';
 import { walkAll, walkSkippingFunctions } from './frontend-helpers.js';
+import { sameValue } from './effect-cleanup.js';
 import { leakOfNode, type Leak } from './lifecycle-leaks.js';
 import {
   LIT_SETUP_METHODS,
@@ -27,6 +29,7 @@ import type {
   ClassDeclaration,
   ClassElement,
   ClassLikeDeclaration,
+  Expression,
   ExpressionWithTypeArguments,
   Node,
 } from 'typescript';
@@ -167,11 +170,32 @@ function globalListenerLeaks(call: CallExpression, scopes: readonly Node[], chec
         ts.isCallExpression(node) &&
         ts.isPropertyAccessExpression(node.expression) &&
         node.expression.name.text === 'removeEventListener' &&
-        resolveConstAlias(node.expression.expression, checker).getText() === target
+        resolveConstAlias(node.expression.expression, checker).getText() === target &&
+        mayRemoveListener(node, event.text, handler, checker)
       )
         removed = true;
     });
   return !removed;
+}
+
+// A computed event name or handler expression could still name this listener.
+function mayRemoveListener(removal: CallExpression, event: string, handler: Expression, checker: CheckerAdapter) {
+  const removedEvent = removal.arguments[0] && ts.skipOuterExpressions(removal.arguments[0]);
+  const removedHandler = removal.arguments[1] && ts.skipOuterExpressions(removal.arguments[1]);
+  if (removedEvent && ts.isStringLiteralLike(removedEvent) && removedEvent.text !== event) return false;
+  if (!removedHandler) return !!removedEvent && ts.isSpreadElement(removedEvent);
+  if (!isNamedReference(handler) || !isNamedReference(removedHandler)) return true;
+  return sameValue(handler, removedHandler, checker);
+}
+
+// `onScroll`, `this.onScroll` or `this.handlers.scroll`: a reference whose identity can be compared.
+function isNamedReference(expression: Expression): boolean {
+  if (ts.isIdentifier(expression)) return true;
+  const member = memberAccess(expression);
+  return (
+    member !== undefined &&
+    (member.receiver.kind === ts.SyntaxKind.ThisKeyword || isNamedReference(ts.skipOuterExpressions(member.receiver)))
+  );
 }
 
 // The code that can release what a hook starts. `unknownBase` marks a class whose inherited teardown the rule

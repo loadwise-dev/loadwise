@@ -241,7 +241,8 @@ function statement(tokens: Token[]): StatementFields | undefined {
   if (/^(?:COMMIT|END|ROLLBACK)(?: TRANSACTION)?$/.test(words))
     return { kind: 'transaction-end', transactionRollback: keyword(tokens, 0, 'ROLLBACK') };
   if (keyword(tokens, 0, 'INSERT')) return sqliteCopy(tokens);
-  if (['SELECT', 'UPDATE', 'DELETE', 'REPLACE'].includes(tokens[0]?.word ?? '')) return { kind: 'data' };
+  // In SQLite a leading WITH can only prefix SELECT, INSERT, UPDATE, DELETE or REPLACE.
+  if (['SELECT', 'UPDATE', 'DELETE', 'REPLACE', 'WITH'].includes(tokens[0]?.word ?? '')) return { kind: 'data' };
   if (keyword(tokens, 0, 'PRAGMA')) return sqlitePragma(tokens);
   if (keyword(tokens, 0, 'CREATE', 'INDEX')) return sqliteIndex(tokens, 2);
   if (keyword(tokens, 0, 'CREATE', 'UNIQUE', 'INDEX')) return sqliteIndex(tokens, 3);

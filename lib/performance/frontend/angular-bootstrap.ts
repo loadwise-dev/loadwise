@@ -1,6 +1,6 @@
 import * as bundled from 'typescript';
 import { mayChange } from '../collections/collection-bindings.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { initializerOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { ANGULAR_MODULES, importedName, walkAll, walkSkippingFunctions } from './frontend-helpers.js';
 import { collectEdges, exportedConstEnums } from '../../maintainability/architecture/architecture.js';

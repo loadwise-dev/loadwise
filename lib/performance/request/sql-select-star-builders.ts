@@ -1,7 +1,7 @@
 // Query-builder forms of sql-select-star-in-query: Knex `.select('*')`, `.select()`, `.columns('*')` and
 // a read that never picks columns, and Kysely `.selectAll()` on a `selectFrom` chain. The chain must
 // start at a recognised client; anything else stays quiet.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedClient } from '../models/client-imports.js';
 import { knexDatabaseTypes } from '../orm/knex-loop-operations.js';
 import { symbolDeclarations } from '../schema/ts-helpers.js';

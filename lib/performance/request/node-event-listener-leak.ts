@@ -1,10 +1,11 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isBulkListenerRegistration } from './bulk-listener-registration.js';
 import { hasEffectDestroyedFreshNodeCleanup, isStoredReceiverAlias } from './effect-node-cleanup.js';
 import { isFixedEmitterLoop } from './fixed-emitter-loop.js';
 import { isFreshLoopSocket } from './fresh-loop-socket.js';
 import { isFreshMappedElement } from './fresh-mapped-elements.js';
 import { enclosingRequestHandler } from './request-handlers.js';
+import { isRequestLocalEmitter } from './request-local-emitters.js';
 import { frameworkMountHook, isFrameworkUnmountHook, svelteEffectRune } from '../frontend/lifecycle-frameworks.js';
 import { isNonEscapingLocalTarget, removesStoredSubscription } from './framework-listener-cleanup.js';
 import { propertyName } from '../schema/ts-helpers.js';
@@ -613,6 +614,7 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
   if (loop && !hook && !handler && isBoundedLoopRegistration(call, callee, loop, context.checker)) return;
   if (isFreshReceiver(callee, call, hook, handler, context.checker)) return;
   if (!loop && !hook && handler && isRequestOwnedStreamCall(callee, call, handler, context.checker)) return;
+  if (!loop && !hook && handler && isRequestLocalEmitter(callee, handler, context.checker)) return;
   if (callsOwnRegistryMethod(callee)) return;
   if (handler && !loop && !hook && isRequestScopedEmitter(callee)) return;
   const cleanupScope = hook ?? ts.findAncestor(call, ts.isFunctionLike);

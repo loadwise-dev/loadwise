@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { parameterName } from '../request/request-handlers.js';
 import { chainRoot } from '../request/request-inputs.js';
@@ -33,6 +33,7 @@ export const STRING_CONVERSIONS = new Set(['toString', 'trim', 'String']);
 export const MAX_ALIAS_DEPTH = 3;
 
 export const PATH_BUILDERS = new Set(['join', 'resolve', 'normalize']);
+const URL_WITH_BASE_ARGUMENTS = 2;
 
 export function hasRequestDecorator(parameter: ParameterDeclaration): boolean {
   return !!parameter.modifiers?.some(
@@ -42,6 +43,24 @@ export function hasRequestDecorator(parameter: ParameterDeclaration): boolean {
       ts.isIdentifier(modifier.expression.expression) &&
       REQUEST_DECORATORS.has(modifier.expression.expression.text),
   );
+}
+
+// `import.meta.dirname` or `import.meta.url`.
+export function isImportMetaMember(node: Node, member: string): boolean {
+  return (
+    ts.isPropertyAccessExpression(node) &&
+    node.name.text === member &&
+    ts.isMetaProperty(node.expression) &&
+    node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+  );
+}
+
+// `new URL('./data.json', import.meta.url)`: a fixed file beside the module.
+function isModuleRelativeUrl(node: Node): boolean {
+  if (!ts.isNewExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== 'URL') return false;
+  const urlArguments = node.arguments;
+  if (urlArguments?.length !== URL_WITH_BASE_ARGUMENTS) return false;
+  return ts.isStringLiteralLike(urlArguments[0]) && isImportMetaMember(ts.skipOuterExpressions(urlArguments[1]), 'url');
 }
 
 interface JsonInputScopeLookups {
@@ -98,8 +117,9 @@ export function createJsonInputOrigin({ localInitializer, enclosingFunction }: J
   // `path.join(import.meta.dirname, 'uploads', name)` still counts as outside input.
   function isBundledPath(node: Node, depth = 0): boolean {
     const value = ts.skipOuterExpressions(node);
+    if (isImportMetaMember(value, 'dirname') || isModuleRelativeUrl(value)) return true;
     if (ts.isIdentifier(value)) {
-      if (value.text === '__dirname' || value.text === 'import.meta.dirname') return true;
+      if (value.text === '__dirname') return true;
       const initializer = depth < MAX_ALIAS_DEPTH ? localInitializer(value) : undefined;
       return !!initializer && isBundledPath(initializer, depth + 1);
     }

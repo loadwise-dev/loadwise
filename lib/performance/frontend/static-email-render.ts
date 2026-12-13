@@ -1,6 +1,6 @@
 import { hasUseClientDirective } from '../../shared/analysis/execution-context.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   referencesOf,
   singleUseConstValue,

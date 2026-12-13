@@ -1,10 +1,11 @@
 // orm-deep-offset for libraries that take the offset in another place than a same-named chain step:
 // Objection `page(n, size)`, MikroORM `limit(n, offset)` and its `offset` option, the MongoDB
 // driver's `skip` option, and the `?` placeholders of mysql2 and better-sqlite3 SQL text.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { sqlCode } from './sql-statement-text.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, initializerOf, symbolDeclarations } from '../schema/ts-helpers.js';
+import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
 import type { CallExpression, Expression, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
@@ -12,7 +13,6 @@ import type { PerformanceRuleContext } from '../../shared/types.js';
 type LibraryOffset = { value: Expression | undefined } | { options: Expression | undefined; option: string };
 
 const MIKRO_ORM_BUILDERS = ['@mikro-orm/knex', '@mikro-orm/sql'];
-const MIKRO_ORM_CORE = ['@mikro-orm/core'];
 const MYSQL2_PACKAGES = ['mysql2'];
 const SQLITE_PACKAGES = ['better-sqlite3', '@types/better-sqlite3'];
 const SQLITE_READS = new Set(['all', 'iterate']);
@@ -24,9 +24,12 @@ const PLACEHOLDER = /\?\?|\?\d*/g;
 // Quoted text, quoted identifiers and comments, whose `?` and keywords are not SQL.
 const SQL_NOT_CODE = /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.)*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\//g;
 const MIKRO_ORM_READS = new Set(['find', 'findAndCount', 'findAll']);
-// `em.find(Entity, where, options)` takes the entity first; a repository starts at `where`.
+// `em.find(Entity, where, options)` takes the entity first; a repository starts at `where`. The
+// SQL and MongoDB drivers declare their own managers.
 const MIKRO_ORM_FIRST_ARGUMENT: ReadonlyMap<string, number> = new Map([
   ['EntityManager', 1],
+  ['SqlEntityManager', 1],
+  ['MongoEntityManager', 1],
   ['EntityRepository', 0],
 ]);
 
@@ -76,7 +79,7 @@ function sqliteOffset(call: CallExpression, access: PropertyAccessExpression, co
 
 function mikroOrmOptions(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext) {
   const method = access.name.text;
-  if (!MIKRO_ORM_READS.has(method) || !declaredInPackage(access, context.checker, MIKRO_ORM_CORE)) return;
+  if (!MIKRO_ORM_READS.has(method) || !declaredInPackage(access, context.checker, MIKRO_ORM_PACKAGES)) return;
   const [declaration] = symbolDeclarations(access, context.checker);
   const owner = declaration?.parent;
   const first = owner && ts.isClassDeclaration(owner) && owner.name && MIKRO_ORM_FIRST_ARGUMENT.get(owner.name.text);

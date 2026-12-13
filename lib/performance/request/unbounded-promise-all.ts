@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { hasPromiseType } from '../async/awaits.js';
 import { declaredTypeNode, smallLiteralLimit, syncCallback } from '../collections/collection-bindings.js';
 import { hasSmallReadonlyTuple } from '../collections/collection-bounds.js';
@@ -536,6 +536,33 @@ function isAlreadyResolvedCollection(
   return scalarElements || awaitsLocalSettledBatches(source.expression, checker);
 }
 
+// The receiver a chain of size-preserving transforms starts from: `items` in `items.filter(f).map(g)`.
+function transformChainRoot(collection: CallExpression): Expression {
+  let value: Expression = collection;
+  while (ts.isCallExpression(value)) {
+    const callee = unwrapExpression(value.expression);
+    if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) break;
+    const method = staticMemberName(callee);
+    if (method === undefined || method === 'flatMap' || (!COLLECTION_TRANSFORMS.has(method) && method !== 'slice'))
+      break;
+    value = unwrapExpression(callee.expression);
+  }
+  return value;
+}
+
+// A single-use const can hold any helper's result, so the alias stays reported unless its
+// transforms start from a provably small collection, as the inline spelling of a literal does.
+function transformsSmallCollection(source: Expression, checker: CheckerAdapter): boolean {
+  const value = unwrapExpression(source);
+  if (!ts.isCallExpression(value)) return false;
+  const root = transformChainRoot(value);
+  if (ts.isArrayLiteralExpression(root)) return !root.elements.some(ts.isSpreadElement);
+  return (
+    hasDeclaredReadonlyTupleBound(root, checker) ||
+    (ts.isIdentifier(root) && isSmallLiteralWithFixedPushes(root, checker))
+  );
+}
+
 function checkUnboundedPromiseAll(call: CallExpression, context: PerformanceRuleContext, cliReason?: string): void {
   const settled = isGlobalMethodCall(call, 'Promise', 'allSettled', context.checker);
   if ((!settled && !isGlobalMethodCall(call, 'Promise', 'all', context.checker)) || call.arguments.length === 0) return;
@@ -564,6 +591,7 @@ function checkUnboundedPromiseAll(call: CallExpression, context: PerformanceRule
   if (task && schedulesLimitedWork(task, schedulerInput, context.checker)) return;
   if (isDbQueryInMap(arg)) return;
   if (ts.isCallExpression(arg) && !isUnboundedCollection(arg, context.checker)) return;
+  if (singleUseSource && transformsSmallCollection(singleUseSource, context.checker)) return;
   const semaphore = !settled && usesSharedSemaphore(schedulerInput, context.checker);
   context.report(
     call,

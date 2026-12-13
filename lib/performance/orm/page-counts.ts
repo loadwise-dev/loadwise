@@ -1,9 +1,11 @@
 // A total count and the page of rows for the same filter, awaited one after another.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { prismaModelName } from './prisma.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { createLibraryPairs } from './page-count-libraries.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
+import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
+import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import type { CallExpression, Expression, Node, Statement } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { CountedCall, PageCountKind, PageCountMatch, PageCountPair } from '../types/page-count-pair.js';
@@ -34,9 +36,7 @@ const SEQUELIZE_PAGE_OPTIONS = ['offset', 'limit'];
 // `group` turns the count into one count per group; `having` filters the page's groups, which a
 // count cannot take.
 const SEQUELIZE_ROW_SET_OPTIONS = new Set(['group', 'having']);
-const SEQUELIZE_PACKAGES = ['sequelize', 'sequelize-typescript'];
 const MONGO_PACKAGES = ['mongoose', 'mongodb'];
-const MIKRO_ORM_PACKAGES = ['@mikro-orm/core'];
 
 // The syntax module is a parameter because site fixes parse with TypeScript while the checker may
 // run on the native compiler, and the two disagree on node kinds.

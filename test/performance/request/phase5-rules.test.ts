@@ -986,6 +986,35 @@ test('node-event-listener-leak distinguishes a request-local parser from a share
   );
 });
 
+test('node-event-listener-leak ignores emitters a handler creates and keeps to itself', () => {
+  const source = `import { spawn } from 'node:child_process';
+  import { EventEmitter } from 'node:events';
+  declare const children: unknown[];
+  export function convert(req: unknown, res: { end(body: string): void }) {
+    const child = spawn('convert', ['-']);
+    child.on('close', (code: number) => res.end(String(code)));
+    child.stdout.on('data', () => {});
+  }
+  export function work(req: unknown, res: { end(body: string): void }) {
+    const job = new EventEmitter();
+    job.on('done', () => res.end('ok'));
+    job.emit('done');
+  }
+  export function tracked(req: unknown, res: unknown) {
+    const child = spawn('convert', ['-']);
+    children.push(child);
+    child.on('close', () => {});
+  }
+  export function returned(req: unknown, res: unknown) {
+    const job = new EventEmitter();
+    return job.on('done', () => {});
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'node-event-listener-leak').map((finding) => finding.line),
+    [17, 21],
+  );
+});
+
 test('node-event-listener-leak distinguishes per-config Rollup watchers from a shared watcher', () => {
   const source = `import { watch as watchBundle } from 'rollup';
   export function bind(configs: unknown[]) {
@@ -1248,6 +1277,20 @@ test('json-stringify-in-loop flags JSON.stringify inside statement and array loo
   assert.equal(lint(mapLoop).filter((finding) => finding.ruleId === 'json-stringify-in-loop').length, 1);
 });
 
+test('json-stringify-in-loop reports a seed script as contextual and a request module as firm', () => {
+  const source = `export function logSummary(teams: { counts: object }[], summary: object, log: (s: string) => void) {
+  for (const team of teams) {
+    log(JSON.stringify(summary));
+  }
+}`;
+  const seed = findingsFor(source, 'json-stringify-in-loop', {}, 'prisma/seed/analytics-seed.ts');
+  assert.equal(seed.length, 1);
+  assert.match(seed[0].contextualReason ?? '', /seed or demo-data setup/);
+  const request = findingsFor(source, 'json-stringify-in-loop', {}, 'src/summary.ts');
+  assert.equal(request.length, 1);
+  assert.equal(request[0].contextualReason, undefined);
+});
+
 test('json-stringify-in-loop ignores per-item mapping, push and write output', () => {
   const source = `export function serializeLabels(
     items: { label: string }[],
@@ -1261,6 +1304,29 @@ test('json-stringify-in-loop ignores per-item mapping, push and write output', (
     return lines;
   }`;
   assert.equal(lint(source).filter((finding) => finding.ruleId === 'json-stringify-in-loop').length, 0);
+});
+
+test('json-stringify-in-loop ignores each item written to a store or queue but keeps an invariant value', () => {
+  const source = `declare const redis: { set(key: string, value: string): Promise<unknown> };
+declare const queue: { add(name: string, payload: string): Promise<unknown> };
+export async function cacheRows(rows: { id: string; name: string }[]) {
+  for (const row of rows) {
+    await redis.set(\`row:\${row.id}\`, JSON.stringify(row));
+  }
+}
+export async function enqueue(jobs: { id: string }[]) {
+  for (const job of jobs) await queue.add('job', JSON.stringify(job));
+}
+export function storeAll(items: { id: string }[], storage: { setItem(key: string, value: string): void }) {
+  items.forEach((item) => storage.setItem(item.id, JSON.stringify(item)));
+}
+export async function cacheConfig(rows: { id: string }[], config: object) {
+  for (const row of rows) await redis.set(row.id, JSON.stringify(config));
+}`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map(({ line }) => line),
+    [15],
+  );
 });
 
 test('json-stringify-in-loop distinguishes per-request GraphQL variables from repeated serialization', () => {

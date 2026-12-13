@@ -85,12 +85,11 @@ function unscannedJavaScript(
   const toCheck = new Set<string>();
   const notes: (() => void)[] = [];
   for (const [scope, { configs, checksLeftOut }] of scopes) {
+    // Listed names are relative to the scanned folder, so a `vendor/` above the project does not count.
     const candidates = filesIn(scope)
-      .filter((file) => javaScript.test(file) && !toolConfig.test(file))
+      .filter((file) => javaScript.test(file) && !toolConfig.test(file) && !isVendoredMinified(file))
       .map((file) => path.resolve(scope, file))
-      .filter(
-        (filename) => !isScanned(filename) && !isVendoredMinified(filename) && (!onlyFiles || onlyFiles(filename)),
-      );
+      .filter((filename) => !isScanned(filename) && (!onlyFiles || onlyFiles(filename)));
     // Resolving inherited excludes walks the config's tree. TypeScript-only scopes need no walk.
     if (!candidates.length) continue;
     const exclusions = configs.map(excludedBy);

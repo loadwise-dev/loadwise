@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { constInitializer, effectiveProperty, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { mayWriteLimit } from '../request/http-options-writes.js';

@@ -30,6 +30,10 @@ import type {
 } from './extract-code-types.js';
 
 const MAX_HELPER_DEPTH = 3;
+// Each call re-reads its helper's body, so work grows as calls per helper to the power of the depth.
+// Past this many helper expansions plus operations read inside helpers, the rest of the file's helper
+// calls are not expanded and the caller is told.
+const MAX_HELPER_WORK = 5_000;
 
 // `this.helper(...)` resolves to a method of the migration class; `helper(...)` to a function
 // declared in the file.
@@ -67,10 +71,22 @@ function helperRunnerParameter(helper: FunctionLike, call: CallExpression, conte
   return index === -1 ? context.firstParameter : helper.parameters[index]?.name.getText(context.sourceFile);
 }
 
+function isNestedIn(helper: FunctionLike, enclosing: UpTarget | undefined) {
+  return enclosing !== undefined && helper.pos >= enclosing.pos && helper.end <= enclosing.end;
+}
+
 function helperCallOperations(call: CallExpression, context: UnitContext, scope: Scope): MigrationOperation[] {
   if (scope.helpers.length > MAX_HELPER_DEPTH) return [];
   const helper = sameFileHelper(call, scope.owner);
   if (!helper?.body || scope.helpers.includes(helper)) return [];
+  // The walk of the enclosing function already reads a helper declared inside it.
+  if (isNestedIn(helper, scope.helpers.at(-1))) return [];
+  const budget = context.helperBudget;
+  if (budget.remaining <= 0) {
+    budget.exhausted = true;
+    return [];
+  }
+  budget.remaining--;
   const helperContext: UnitContext = {
     ...context,
     firstParameter: helperRunnerParameter(helper, call, context),
@@ -104,6 +120,7 @@ function functionOperations(fn: FunctionLike, context: UnitContext, scope: Scope
         // The receiver of a chained builder call (`schema.createTable(...).alterTable(...)`) runs
         // first. Arguments, including Knex alterTable callbacks, were already read with their call.
         visit(parts.receiver);
+        if (scope.helpers.length > 1) context.helperBudget.remaining -= found.length;
         for (const fields of found) {
           operations.push(
             createOperation({
@@ -142,12 +159,13 @@ function upFunctionOperations(upFunction: UpTarget, owner: Node, context: CodeCo
 function extractCodeFile(text: string, { file, dialect }: { file: string; dialect: MigrationDialect }) {
   const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKindFor(file));
   const framework = detectFramework(text);
-  const context: CodeContext = { sourceFile, file, dialect, framework };
+  const helperBudget = { remaining: MAX_HELPER_WORK, exhausted: false };
+  const context: CodeContext = { sourceFile, file, dialect, framework, helperBudget };
   const units: ExtractedUnit[] = findUpFunctions(sourceFile).map(({ fn, owner }) => ({
     inTransaction: defaultTransaction(framework, owner, sourceFile),
     operations: upFunctionOperations(fn, owner, context),
   }));
-  return { framework, units };
+  return { framework, units, helpersTruncated: helperBudget.exhausted };
 }
 
 // Helper modules kept next to migrations (shared SQL, support utilities) define no `up` and are not
@@ -157,4 +175,4 @@ function definesUpFunction(text: string, file: string) {
   return findUpFunctions(sourceFile).length > 0;
 }
 
-export { extractCodeFile, detectFramework, definesUpFunction };
+export { MAX_HELPER_WORK, extractCodeFile, detectFramework, definesUpFunction };

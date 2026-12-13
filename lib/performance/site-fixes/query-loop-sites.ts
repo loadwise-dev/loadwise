@@ -304,7 +304,16 @@ export function itemKeys(site: LoopLookupSite, key: Pick<LoopItemKey, 'perItem'>
   return site.guarded ? `${keys}.filter((key) => key != null)` : keys;
 }
 
-const readMethodPattern = /^(?:find|count|exists|aggregate|groupBy|get|has)/;
+// A read name that goes on to write (`findOneAndUpdate`, `findOrCreate`, `getOrCreate`) is not a read,
+// and neither are Redis GETDEL and GETSET in any spelling.
+const readPrefixPattern =
+  /^(?:find|count|exists|aggregate|groupBy|get|has)(?!\w*(?:And(?:Update|Delete|Replace|Modify|Remove)|OrCreate))/;
+const redisGetWritePattern = /^get(?:del|set)$/i;
+
+function isReadMethod(method: string): boolean {
+  return readPrefixPattern.test(method) && !redisGetWritePattern.test(method);
+}
+
 const batchWritePattern = /Many$/;
 
 // What the reader must check once the read moves before the loop, or undefined when awaited work
@@ -314,7 +323,7 @@ function mayWriteSameRows(awaited: AwaitExpression, receiverText: string, prisma
   const call = ts.skipParentheses(awaited.expression);
   if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return true;
   const receiver = call.expression.expression;
-  if (readMethodPattern.test(call.expression.name.text)) return false;
+  if (isReadMethod(call.expression.name.text)) return false;
   if (receiver.kind === ts.SyntaxKind.ThisKeyword || textOf(receiver) === receiverText) return true;
   // Prisma writes on the same client can write this model through nested relations.
   return !!prismaRoot && receiverRoot(receiver) === prismaRoot;
@@ -347,7 +356,7 @@ export function loopWorkNote(
     const receiver = call.expression.expression;
     const method = call.expression.name.text;
     if (receiver.kind === ts.SyntaxKind.ThisKeyword || textOf(receiver) === receiverText) return;
-    if (readMethodPattern.test(method)) continue;
+    if (isReadMethod(method)) continue;
     if (prismaRoot && receiverRoot(receiver) === prismaRoot && !batchWritePattern.test(method)) return;
     earlierWrites.push(textOf(call.expression));
   }

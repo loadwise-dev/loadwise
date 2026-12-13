@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 
 import { analyzeFragment } from './pg-fragments.js';
 import { checkMysqlSession } from './mysql-session.js';
@@ -7,9 +7,8 @@ import { newSessionEffects, recordSessionEffects, sessionSqlCandidate } from './
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, MemberName, Node, PropertyName, StringLiteralLike } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { declaringPackageFolder, PG_PACKAGES } from './package-declarations.js';
 
-const pgPackages = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const poolTypes = ['Pool'];
 const queryTypes = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
 const mode =
@@ -78,17 +77,14 @@ function textArgument(argument: Expression): Expression | undefined {
 }
 
 function usesDriverQuery(call: CallExpression, receiver: Expression, types: readonly string[], context: RuleContext) {
-  if (!context.isPackageType(receiver, pgPackages, types)) return false;
+  if (!context.isPackageType(receiver, PG_PACKAGES, types)) return false;
   const declaration = context.checker.getResolvedSignature(call)?.declaration;
   if (!declaration) return false;
   const declaringType = declaration.parent;
   const declaringName =
     ts.isClassLike(declaringType) || ts.isInterfaceDeclaration(declaringType) ? declaringType.name?.text : undefined;
   if (declaringName === undefined || !queryTypes.includes(declaringName)) return false;
-  const filename = normalizeSlashes(declaration.getSourceFile().fileName);
-  const marker = '/node_modules/';
-  const start = filename.lastIndexOf(marker);
-  return start >= 0 && pgPackages.some((name) => filename.startsWith(name + '/', start + marker.length));
+  return declaringPackageFolder(declaration, PG_PACKAGES) !== undefined;
 }
 
 // The `query` name node of `client.query(...)` or `client['query'](...)`, or undefined.

@@ -281,6 +281,41 @@ test('TypeORM repository and manager writes and row-changing raw queries in loop
   assert.match(findings[5].message, /^TypeORM DataSource\.query\(\)/);
 });
 
+test('TypeORM counterpart writes and EntityManager reads in loops are reported', () => {
+  const source = `import { Repository, EntityManager } from 'typeorm';
+    class Item { id!: number; stock!: number; }
+    declare const repo: Repository<Item>, manager: EntityManager;
+    declare const ids: number[], items: Item[];
+    async function run() {
+      for (const id of ids) await repo.decrement({ id }, 'stock', 1); // loop
+      for (const id of ids) await repo.softDelete({ id }); // loop
+      for (const item of items) await repo.remove(item); // loop
+      for (const item of items) await repo.softRemove(item); // loop
+      for (const id of ids) await repo.restore({ id }); // loop
+      for (const item of items) await repo.recover(item); // loop
+      for (const id of ids) await manager.findOne(Item, { where: { id } }); // loop
+      for (const id of ids) await manager.findOneBy(Item, { id }); // loop
+      await repo.remove(items);
+    }`;
+  const declarations = `export class Repository<T> {
+      decrement(where: object, column: string, by: number): Promise<object>; softDelete(where: object): Promise<object>;
+      remove(entity: T | T[]): Promise<T>; softRemove(entity: T | T[]): Promise<T>; restore(where: object): Promise<object>;
+      recover(entity: T | T[]): Promise<T>;
+    }
+    export class EntityManager {
+      findOne<T>(entity: new () => T, options: object): Promise<T | null>;
+      findOneBy<T>(entity: new () => T, where: object): Promise<T | null>;
+    }`;
+  const findings = lint(source, { 'node_modules/typeorm/index.d.ts': declarations }).filter(
+    (finding: Finding) => finding.ruleId === 'orm-query-in-loop',
+  );
+  assert.deepEqual(
+    findings.map((finding: Finding) => finding.line),
+    source.split('\n').flatMap((line, index) => (line.endsWith('// loop') ? [index + 1] : [])),
+  );
+  assert.match(findings[6].message, /^TypeORM EntityManager\.findOne\(\) can run one database operation per item/);
+});
+
 test('existence checks returned or compared with null on the next statement are recognized', () => {
   const source = `import { Repository } from 'typeorm';
     declare const repo: Repository<object>;

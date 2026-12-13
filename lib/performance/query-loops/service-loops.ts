@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner, promiseCombinatorOf } from '../collections/repeated.js';
 import {
   calleeLabel,
@@ -108,8 +108,9 @@ const lazyBuilderFamilies = new Set(['knex', 'objection']);
 const cacheWrapperName =
   /^(?:(?:get|fetch|load|read)Or(?:Set|Fetch|Load|Compute|Cache)|remember|memoi[sz]e|cached|withCache)/i;
 
-// Per callee declaration: { operations, callees }, computed once per program.
-const bodySummaries = new WeakMap<FunctionWithBody, BodySummary>();
+// Per callee declaration: { operations, callees }, computed once per program. A summary names
+// functions in other files, so a watch refresh that reuses this file's syntax tree must not reuse it.
+const summariesByChecker = new WeakMap<CheckerAdapter, WeakMap<FunctionWithBody, BodySummary>>();
 
 function receiverLabel(receiver: Expression): string {
   let current = ts.skipOuterExpressions(receiver);
@@ -268,6 +269,11 @@ function runsBuilder(node: CallExpression, checker: CheckerAdapter): boolean {
 }
 
 function summarize(declaration: FunctionWithBody, checker: CheckerAdapter): BodySummary {
+  let bodySummaries = summariesByChecker.get(checker);
+  if (!bodySummaries) {
+    bodySummaries = new WeakMap();
+    summariesByChecker.set(checker, bodySummaries);
+  }
   const cached = bodySummaries.get(declaration);
   if (cached) return cached;
   const summary: BodySummary = { operations: [], scopedReads: [], callees: [], memberCalls: new Map() };

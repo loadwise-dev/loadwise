@@ -5,6 +5,7 @@ export interface PrismaSchema {
   dialect: string | undefined;
   provider: string | undefined;
   strictUndefinedChecks?: boolean;
+  nativeDistinct?: boolean;
   models: Map<string, SchemaTable>;
   views: Set<string>;
   enums: Set<string>;

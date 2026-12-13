@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner, outerExpression } from '../collections/repeated.js';
 import { isSessionIndependentCheckoutQuery } from './pg-integrity.js';
 import { importedMember, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
@@ -18,7 +18,7 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { declaringPackageFolder } from './package-declarations.js';
 
 const httpModules = new Set(['http', 'https', 'node:http', 'node:https']);
 const routeMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all']);
@@ -206,14 +206,7 @@ function cachedInitialization(node: Node, owner: RepeatOwner, checker: CheckerAd
 
 function verifiedDriver(target: Expression, driver: DriverSpec, checker: CheckerAdapter) {
   const declarations = checker.getTypeAtLocation(target).getSymbol()?.declarations;
-  return declarations?.some((declaration) => {
-    const path = normalizeSlashes(declaration.getSourceFile().fileName);
-    const marker = '/node_modules/';
-    const start = path.lastIndexOf(marker);
-    if (start < 0) return false;
-    const withinModules = path.slice(start + marker.length);
-    return driver.declarations.some((name) => withinModules.startsWith(name + '/'));
-  });
+  return declarations?.some((declaration) => declaringPackageFolder(declaration, driver.declarations) !== undefined);
 }
 
 function checkLostCheckout(query: CallExpression, callee: PropertyAccessExpression, context: PerformanceRuleContext) {

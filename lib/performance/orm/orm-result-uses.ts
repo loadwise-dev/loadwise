@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isDiscardedValue, outsideWrappers } from '../query-loops/query-results.js';
 import type { AwaitExpression, Block, CallExpression, Expression, MemberName, Node, SyntaxKind } from 'typescript';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';

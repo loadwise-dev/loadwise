@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { breaksOutOf, catchesItemFailure, isBreakTarget, isolatesEachItem } from './query-loop-item-failure.js';
 import { findRepeatOwner, outerExpression, promiseCombinatorOf } from '../collections/repeated.js';
 import {

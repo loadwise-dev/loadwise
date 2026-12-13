@@ -1,8 +1,10 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { searchClientOwner } from '../datastores/search-clients.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { prismaModelName } from './prisma.js';
+import { cacheWithin } from './scoped-caches.js';
+import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import { filtersById, mongoIdList } from './unbounded-list-builders.js';
 import { isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
@@ -37,7 +39,7 @@ interface LimitOptionSite {
 const RULE_ID = 'unbounded-list-query';
 const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
-const SEQUELIZE_PACKAGES = ['sequelize', 'sequelize-typescript'];
+const limitCallsByChecker = new WeakMap<CheckerAdapter, WeakMap<FunctionWithBody, readonly LimitCall[]>>();
 
 // A method, a function, or a function assigned to a variable (`export const list = async () =>
 // ...`).
@@ -242,13 +244,18 @@ function checkSearchWindow(
   return true;
 }
 
-function limitCallsIn(method: FunctionWithBody, context: PerformanceRuleContext): LimitCall[] {
+// Memoized per method, which every handler calling it would otherwise walk again.
+function limitCallsIn(method: FunctionWithBody, context: PerformanceRuleContext): readonly LimitCall[] {
+  const cache = cacheWithin(limitCallsByChecker, context.checker);
+  const known = cache.get(method);
+  if (known) return known;
   const found: LimitCall[] = [];
   (function visit(node: Node): void {
     const value = ts.isCallExpression(node) ? limitValue(node, context) : undefined;
     if (ts.isCallExpression(node) && value) found.push({ call: node, value });
     if (!ts.isFunctionLike(node) || node === method) ts.forEachChild(node, visit);
   })(method);
+  cache.set(method, found);
   return found;
 }
 

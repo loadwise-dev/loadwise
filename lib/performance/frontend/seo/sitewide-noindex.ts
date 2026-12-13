@@ -1,6 +1,6 @@
 // next-sitewide-noindex: the App Router root layout or the Pages Router `_app`/`_document` marks
 // every route noindex with no condition around it, so a production deploy drops out of search.
-import { ts } from '../../engine/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import { staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, JsxAttributes, Node, SourceFile } from 'typescript';

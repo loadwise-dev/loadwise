@@ -1,6 +1,7 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { coverage, fixFor, createIndex, patternIndex, expressionIndex } from '../schema/model.js';
 import { currentSnapshot } from '../schema/context.js';
+import { snapshotTableEntry } from '../schema/snapshot-table.js';
 import { isSeedSource, isToolingSource } from '../analysis/review-context.js';
 import { projectRootOf, projectDialect, migrationIndexes, tableKey } from '../schema/project-indexes.js';
 import { relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
@@ -59,8 +60,7 @@ export function ordinal(position: number): string {
 
 function snapshotEntry(snapshot: SchemaSnapshot | undefined, table: SchemaTable): SnapshotTable | undefined {
   if (!snapshot || (table.dialect && snapshot.dialect !== table.dialect)) return;
-  const name = table.dbName;
-  return snapshot.tables[name] ?? snapshot.tables['public.' + name];
+  return snapshotTableEntry(snapshot, table.dbName);
 }
 
 function migrationEntry(table: SchemaTable, root: string): MigrationTableEntry | undefined {
@@ -69,7 +69,6 @@ function migrationEntry(table: SchemaTable, root: string): MigrationTableEntry |
   return keys.map((key) => migrations.get(key)).find(Boolean);
 }
 
-// The table as the rules see it: snapshot indexes win over code, migrations add what entities omit.
 export function describe(table: SchemaTable): TableInfo {
   const snapshot = currentSnapshot();
   const cached = tableInfos.get(table);
@@ -326,7 +325,6 @@ export function indexedColumns(info: TableInfo, filtered: string[]): string[] {
   return foreignKeys.length ? foreignKeys : filtered;
 }
 
-// Returns true when a finding was reported.
 export function infoOf(infos: ReadonlyMap<SchemaTable, TableInfo>, table: SchemaTable): TableInfo {
   const info = infos.get(table);
   if (!info) throw new Error('No table information for ' + table.name);

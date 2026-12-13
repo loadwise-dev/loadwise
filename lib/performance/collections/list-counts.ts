@@ -1,8 +1,9 @@
 // list-count-per-request: a request handler that counts every matching row on each list request and
 // puts the total in the response. A serial count then page pair is already reported by
 // count-then-page-serial, which wins.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isMikroOrmQueryMethod } from '../orm/mikro-orm-packages.js';
+import { SEQUELIZE_PACKAGES } from '../orm/sequelize-packages.js';
 import { prismaModelName } from '../orm/prisma.js';
 import { createPairMatcher } from '../orm/page-counts.js';
 import { declaredInPackage, initializerOf, propertyName } from '../schema/ts-helpers.js';
@@ -10,6 +11,8 @@ import { awaitedPromiseGroupInput, outerParentheses } from '../analysis/call-syn
 import { bindingUses } from '../request/http-options-writes.js';
 import { enclosingRequestHandler, reachesResponse } from '../request/request-handlers.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
+import { PG_PACKAGES } from '../datastores/package-declarations.js';
+import { identifierUses } from './list-overfetch.js';
 import {
   chainEnd,
   isAggregateCountChain,
@@ -36,13 +39,11 @@ import type { PerformanceRuleContext, RuleContext } from '../../shared/types.js'
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 
 const RULE_ID = 'list-count-per-request';
-const PG_PACKAGES = ['pg', '@types/pg', 'pg-pool', '@types/pg-pool'];
 const PG_RECEIVERS = ['Pool', 'Client', 'ClientBase', 'PoolClient'];
 const SQL_COUNT_ALL = /^\s*select\s+count\s*\(/i;
 const SQL_GROUP_BY = /\bgroup\s+by\b/i;
 const TYPEORM_COUNTS = new Set(['count', 'countBy', 'findAndCount', 'findAndCountBy', 'getCount', 'getManyAndCount']);
 const SEQUELIZE_COUNTS = new Set(['count', 'findAndCountAll']);
-const SEQUELIZE_PACKAGES = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
 // Methods that return the rows together with the total: `[rows, total]`, or `{ rows, count }` for
 // Sequelize.
 const TUPLE_COUNTS = new Set(['findAndCount', 'findAndCountBy', 'getManyAndCount']);
@@ -322,12 +323,7 @@ function declaredCountName(
 }
 
 function usesOf(handler: FunctionWithBody, name: Identifier): Identifier[] {
-  const uses: Identifier[] = [];
-  (function visit(node: Node): void {
-    if (ts.isIdentifier(node) && node.text === name.text && node !== name) uses.push(node);
-    ts.forEachChild(node, visit);
-  })(handler.body);
-  return uses;
+  return identifierUses(handler.body, name.text, name);
 }
 
 // Follows a count through arithmetic such as `Math.ceil(total / size)` and one level of local

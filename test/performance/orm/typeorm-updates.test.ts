@@ -14,7 +14,7 @@ const typeorm = `export class Repository<T> {
   update(criteria: object, values: object): Promise<{ affected?: number }>;
   increment(criteria: object, column: string, value: number): Promise<{ affected?: number }>;
 }
-export declare function Column(): PropertyDecorator;
+export declare function Column(options?: object): PropertyDecorator;
 export declare function ManyToOne(): PropertyDecorator;
 export declare function BeforeUpdate(): MethodDecorator;
 export declare function Entity(): ClassDecorator;`;
@@ -50,8 +50,67 @@ test('reports a load that is only assigned to and saved', () => {
     finding.message,
     /^`save\(user\)` after loading it only to change lastLoginAt and tokenVersion costs a SELECT/,
   );
-  assert.match(finding.message, /`users\.update\(\{ id \}, \{ lastLoginAt \}\)` is one UPDATE/);
+  // Unquoted `tokenVersion` in raw SQL is `tokenversion` on PostgreSQL, so no concrete expression.
+  assert.match(
+    finding.message,
+    /one `users\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column, with SQL expressions for the counters, is one atomic UPDATE/,
+  );
+  assert.doesNotMatch(finding.message, /tokenVersion \+ 1/);
   assert.match(finding.message, /increment\(\)/);
+});
+
+test('the suggestion keeps every counter when several change', () => {
+  const [finding] = reported(`async function bump(id: number) {
+    const user = await users.findOne({ where: { id } });
+    if (!user) return;
+    user.tokenVersion += 1;
+    user.id -= 2;
+    await users.save(user);
+  }`);
+  assert.match(
+    finding.message,
+    /one `users\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column, with SQL expressions for the counters, is one atomic UPDATE/,
+  );
+  assert.doesNotMatch(finding.message, /\.increment\(/);
+  const [single] = reported(`async function bump(id: number) {
+    const user = await users.findOne({ where: { id } });
+    if (!user) return;
+    user.tokenVersion += 1;
+    await users.save(user);
+  }`);
+  assert.match(single.message, /`users\.increment\(\{ id \}, 'tokenVersion', \.\.\.\)` is one atomic UPDATE/);
+});
+
+test('the concrete counter expression is printed only for an unrenamed lowercase or snake_case column', () => {
+  const counters = `@Entity()
+class Page {
+  @Column() id!: number;
+  @Column() views!: number;
+  @Column() share_count!: number;
+  @Column({ name: 'hit_total' }) hits!: number;
+}
+declare const pages: Repository<Page>;
+`;
+  const [plain] = reported(`${counters}async function bump(id: number) {
+    const page = await pages.findOne({ where: { id } });
+    if (!page) return;
+    page.views += 1;
+    page.share_count -= 2;
+    await pages.save(page);
+  }`);
+  assert.match(
+    plain.message,
+    /`pages\.update\(\{ id \}, \{ views: \(\) => 'views \+ 1', share_count: \(\) => 'share_count - 2' \}\)` is one atomic UPDATE/,
+  );
+  const [renamed] = reported(`${counters}async function bump(id: number) {
+    const page = await pages.findOne({ where: { id } });
+    if (!page) return;
+    page.views += 1;
+    page.hits += 1;
+    await pages.save(page);
+  }`);
+  assert.match(renamed.message, /one `pages\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column/);
+  assert.doesNotMatch(renamed.message, /hits \+ 1/);
 });
 
 test('findOneBy and ++ are reported too', () => {

@@ -1,6 +1,6 @@
 // The MikroORM packages whose declarations count as MikroORM: the core, the SQL layer, the drivers
 // and, from v7, the decorators.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, resolvedSymbol } from '../schema/ts-helpers.js';
 import type { Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';

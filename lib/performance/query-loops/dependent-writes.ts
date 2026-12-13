@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { awaitedResult, outsideWrappers } from './query-results.js';
 import { prismaModelName, isGeneratedPrismaFile } from '../orm/prisma.js';
 import { objectField, isPrismaTransactionMethod } from '../orm/prisma-integrity.js';

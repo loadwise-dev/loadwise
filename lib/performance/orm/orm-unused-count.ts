@@ -1,14 +1,14 @@
 // orm-unused-count: the Sequelize, MikroORM and Objection counterparts of typeorm-unused-count. A
 // rows-plus-total call runs a second COUNT query, but the awaited destructuring keeps only the rows.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
+import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import type { BindingName, CallExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'orm-unused-count';
-const SEQUELIZE = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
 const OBJECTION = ['objection'];
 
 /** Where a library puts the rows in its rows-plus-total result, and what to call instead. */
@@ -21,7 +21,10 @@ interface CountingMethod {
 }
 
 const METHODS = new Map<string, CountingMethod>([
-  ['findAndCountAll', { library: 'Sequelize', packages: SEQUELIZE, rowsSlot: 'rows', replacement: '`findAll`' }],
+  [
+    'findAndCountAll',
+    { library: 'Sequelize', packages: SEQUELIZE_PACKAGES, rowsSlot: 'rows', replacement: '`findAll`' },
+  ],
   ['findAndCount', { library: 'MikroORM', packages: MIKRO_ORM_PACKAGES, rowsSlot: 0, replacement: '`find`' }],
   [
     'page',

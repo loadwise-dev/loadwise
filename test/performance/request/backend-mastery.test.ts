@@ -1045,6 +1045,34 @@ test('an atomic event claim with an empty-result early return guards later inser
   );
 });
 
+test('a claimed first row, a thrown conflict and loose empty checks also guard later inserts', () => {
+  const insert =
+    'await db.insert(events).values({eventId:req.body.id}).onConflictDoNothing({target:events.eventId}).returning({eventId:events.eventId});';
+  const handler = (claim: string) =>
+    `app.post('/webhook', async (req,res) => { ${claim} await Payment.create({eventId:req.body.id}); });`;
+  const source = [
+    "import express from 'express'; import {db, events} from 'drizzle-orm'; import { Payment } from './models';",
+    'const app = express();',
+    handler(`const [claimed] = ${insert} if (!claimed) return;`),
+    handler(`const claimed = ${insert} if (!claimed.length) throw new Error('duplicate');`),
+    handler(`const claimed = ${insert} if (claimed.length == 0) return;`),
+    handler(`const claimed = ${insert} if (claimed.length < 1) return;`),
+    handler(`const claimed = ${insert} if (!claimed) return;`),
+    handler(`const [claimed] = ${insert} if (!claimed.length) return;`),
+  ].join('\n');
+  const packages = {
+    ...expressFiles,
+    'node_modules/drizzle-orm/index.d.ts': [
+      'export declare const events: {eventId:string}; export declare const db: {query(s:string):unknown;',
+      'insert(table: typeof events): {values(row:unknown): {onConflictDoNothing(options:unknown):{returning(fields:unknown):Promise<unknown[]>}}}};',
+    ].join('\n'),
+  };
+  assert.deepEqual(
+    findings(source, packages, webhookRule).map(({ line }) => line),
+    [7, 8],
+  );
+});
+
 test('a post() on an untyped object is quiet for webhook paths', () => {
   const source = `const app = { post(path: string, handler: () => void) { handler(); } };
 const db = { create(doc: object) { return doc; } };

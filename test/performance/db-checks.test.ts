@@ -6,6 +6,7 @@ import {
   sizeGateRows,
   sinceEvent,
 } from '../../lib/performance/db/checks.js';
+import * as pgCatalog from '../../lib/performance/db/pg-catalog.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type {
   PostgresCatalogRows,
@@ -85,6 +86,22 @@ test('an FK with no index starting with its columns is reported with the CREATE 
   );
   assert.match(findings[0].message, /about 50,000 rows \(estimated from planner statistics\)/);
   assert.equal(findings[0].contextualReason, undefined);
+});
+
+test('an FK of a partitioned table is read once from the parent, whose fix builds without CONCURRENTLY', () => {
+  assert.match(pgCatalog.statements.foreignKeys, /c\.conparentid = 0/);
+  assert.match(pgCatalog.statements.tables, /c\.relkind = 'p' AS is_partitioned/);
+  const findings = byRule(
+    findingsFor({
+      tables: [table('events', { is_partitioned: true }), table('customers')],
+      foreignKeys: [foreignKey('events', 'events_customer_id_fkey', ['customer_id'])],
+    }),
+    'db-unindexed-foreign-key',
+  );
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].suggestion, 'CREATE INDEX "events_customer_id_idx" ON "public"."events" ("customer_id");');
+  assert.match(findings[0].message, /partitioned, so the index cannot be built concurrently/);
+  assert.match(findings[0].message, /ON ONLY the parent/);
 });
 
 test('dotted schema and table identifiers keep their own catalog rows and recommendations', () => {
@@ -248,4 +265,26 @@ test('periods read naturally for unknown, sub-day and multi-day statistics', () 
   assert.equal(sinceEvent(undefined, 'statistics were reset'), 'since statistics were reset');
   assert.equal(sinceEvent(0.2, 'statistics were reset'), 'since statistics were reset less than a day ago');
   assert.equal(sinceEvent(1.5, 'the server started'), 'in the 1 day since the server started');
+});
+
+test('the suggested FK index name skips a name an existing partial index already holds in the schema', () => {
+  const [finding] = byRule(
+    findingsFor({
+      tables: [table('orders'), table('customers')],
+      indexes: [
+        index('orders', 'orders_customer_id_idx', ['customer_id'], { predicate: '(deleted_at IS NULL)' }),
+        index('customers', 'orders_customer_id_idx1', ['id']),
+      ],
+      foreignKeys: [foreignKey('orders', 'orders_customer_id_fkey', ['customer_id'])],
+    }),
+    'db-unindexed-foreign-key',
+  );
+  assert.equal(
+    finding.suggestion,
+    'CREATE INDEX CONCURRENTLY "orders_customer_id_idx2" ON "public"."orders" ("customer_id");',
+  );
+});
+
+test('an index attached to a partitioned index is read as protected, so it is never suggested for dropping', () => {
+  assert.match(pgCatalog.statements.indexes, /OR c\.relispartition AS is_protected/);
 });

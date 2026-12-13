@@ -1,7 +1,7 @@
 // webhook-missing-idempotency-check for handlers whose route is not an `app.post('/webhook', fn)`
 // call: NestJS controller methods, file-routed handlers (Next.js, Remix and React Router, SvelteKit,
 // Nuxt) and AdonisJS controller actions named in `router.post('/webhooks/...', [Controller, 'method'])`.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { valueSymbol } from './phase5-ast.js';
 import { joinPaths as joinRoute } from './nest-route-prefixes.js';

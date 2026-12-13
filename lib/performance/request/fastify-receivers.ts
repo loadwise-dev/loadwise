@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { Expression, Identifier, Node, SourceFile } from 'typescript';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 

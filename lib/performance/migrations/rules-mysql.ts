@@ -43,6 +43,9 @@ function groupByStatement(operations: MigrationOperation[]): MigrationOperation[
 function copyReason(statement: MigrationOperation[]): CopyReason | null {
   const [first] = statement;
   if (first.algorithm === 'COPY') return { reason: 'requests `ALGORITHM=COPY`', operation: first };
+  // With an explicit INSTANT or INPLACE algorithm MySQL rejects a change it cannot do that way instead of
+  // copying the table.
+  if (first.algorithm === 'INSTANT' || first.algorithm === 'INPLACE') return null;
   const copying = statement.find((operation) => COPY_REASONS[operation.kind]);
   return copying ? { reason: COPY_REASONS[copying.kind], operation: copying } : null;
 }

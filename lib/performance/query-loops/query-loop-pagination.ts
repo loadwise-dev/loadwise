@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { exitsLoop } from './query-loop-exits.js';
 import { fixedBatchSize, localInitializer, readProperty, sameBinding } from './query-loop-helpers.js';
 import type { Expression, Identifier, Node } from 'typescript';

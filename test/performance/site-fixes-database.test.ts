@@ -110,6 +110,17 @@ test('writes a CommonJS Knex migration that opts out of the transaction', (conte
   assertParses(target.file, target.text);
 });
 
+test('an empty Knex migrations folder takes the module style of the knexfile', (context) => {
+  const commonJs = project(context, {
+    'knexfile.js': "module.exports = { client: 'pg', migrations: { directory: './db/migrations' } };\n",
+  });
+  assert.match(onlyTarget(built(commonJs, foreignKeyFinding)).text, /^exports\.up = async function \(knex\) \{$/m);
+  const esm = project(context, {
+    'knexfile.js': "export default { client: 'pg', migrations: { directory: './db/migrations' } };\n",
+  });
+  assert.match(onlyTarget(built(esm, foreignKeyFinding)).text, /^export async function up\(knex\) \{$/m);
+});
+
 test('writes a Sequelize migration', (context) => {
   const root = project(context, { '.sequelizerc': "module.exports = { 'migrations-path': 'database/migrations' };\n" });
   const target = onlyTarget(built(root, foreignKeyFinding));

@@ -8,7 +8,6 @@ import type { HoistAnchor } from '../types/hoist-anchor.js';
 type FreeCheck = (node: Node) => boolean;
 
 const neverFree: FreeCheck = () => false;
-const clockCalls = new Set(['Date.now', 'performance.now']);
 const unaryWrites = new Set<SyntaxKind>([ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken]);
 
 // True when evaluating `node` has no effect another expression could observe, so its position among
@@ -47,10 +46,15 @@ function isPure(node: Node | undefined, isFree: FreeCheck = neverFree): boolean 
   if (ts.isObjectLiteralExpression(node)) return node.properties.every((child) => isPure(child, isFree));
   if (ts.isPropertyAssignment(node)) return !ts.isComputedPropertyName(node.name) && isPure(node.initializer, isFree);
   if (ts.isShorthandPropertyAssignment(node) || ts.isMethodDeclaration(node)) return true;
-  if (ts.isCallExpression(node))
-    return clockCalls.has(textOf(node.expression)) && node.arguments.every((child) => isPure(child, isFree));
+  // A clock read (`Date.now()`, `new Date()`) is not free to move: after the awaits it records a later
+  // time. `new Date(value)` only converts its argument.
   if (ts.isNewExpression(node)) {
-    return textOf(node.expression) === 'Date' && (node.arguments ?? []).every((child) => isPure(child, isFree));
+    const dateArguments = node.arguments ?? [];
+    return (
+      textOf(node.expression) === 'Date' &&
+      dateArguments.length > 0 &&
+      dateArguments.every((child) => isPure(child, isFree))
+    );
   }
   return false;
 }
@@ -97,11 +101,13 @@ function reachesChildPurely(parent: Node, child: Node, isFree: FreeCheck): boole
   if (ts.isArrayLiteralExpression(parent)) return before([...parent.elements]);
   if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
     if (parent.expression === child) return true;
-    if (ts.isCallExpression(parent) && parent.questionDotToken) return false;
+    // Anywhere in `a?.b.c(...)` the arguments are skipped when the chain short-circuits.
+    if (ts.isOptionalChain(parent)) return false;
     return isPure(parent.expression, isFree) && before([...(parent.arguments ?? [])]);
   }
   if (ts.isPropertyAccessExpression(parent)) return parent.expression === child;
-  if (ts.isElementAccessExpression(parent)) return parent.expression === child || isPure(parent.expression, isFree);
+  if (ts.isElementAccessExpression(parent))
+    return parent.expression === child || (!ts.isOptionalChain(parent) && isPure(parent.expression, isFree));
   if (ts.isBinaryExpression(parent)) {
     if (parent.left === child) return true;
     return !sequentialBinaryOperators.has(parent.operatorToken.kind) && isPure(parent.left, isFree);

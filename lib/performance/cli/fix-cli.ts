@@ -2,7 +2,9 @@
 import path from 'node:path';
 import { isControlledAutoplayReview } from '../../accessibility/media-rules.js';
 import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
-import { applyFix } from '../../editor/apply-fix.js';
+import { CliUsageError } from '../../shared/system/sentry.js';
+import { applyFix, relocatedChanges, relocationNote } from '../../editor/apply-fix.js';
+import type { RelocatedChange } from '../../editor/apply-fix.js';
 import {
   boundedSnapshotReader,
   compatibleSnapshotKey,
@@ -137,6 +139,11 @@ function captureFor(tracker: WriteTracker, history: FixHistory) {
   return capture;
 }
 
+interface FixOutcome {
+  error?: string;
+  relocated?: RelocatedChange[];
+}
+
 // Applies a fix where earlier fixes of this run have moved its lines. A refused path, such as one
 // outside the project, fails this fix only.
 type TrackedFileAccess = ReturnType<typeof fileAccessFor>;
@@ -147,7 +154,7 @@ function applyTracked(
   tracker: WriteTracker,
   capture: FixCapture,
   access: TrackedFileAccess,
-) {
+): FixOutcome {
   try {
     const files = access.forFinding(finding, fix);
     if (!files) return { error: staleSourceSnapshot };
@@ -156,16 +163,25 @@ function applyTracked(
       // Site hunks include the file's BOM, which the checker accessor handles separately.
       return { ...change, before: change.before.slice(1), after: change.after.replace(/^\uFEFF/, '') };
     });
-    return applyFixSafely(
-      applyFix,
-      tracker.rebase({ ...fix, changes }, (file: string) => path.resolve(file)),
-      files,
-      { capture },
-    );
+    const rebased = tracker.rebase({ ...fix, changes }, (file: string) => path.resolve(file));
+    const appliedChanges: FixChange[] = [];
+    const result = applyFixSafely(applyFix, rebased, files, {
+      capture: (change) => {
+        appliedChanges.push(change);
+        capture(change);
+      },
+    });
+    return { ...result, relocated: relocatedChanges(rebased.changes, appliedChanges, fix.changes) };
   } catch (error) {
     if (error instanceof UnrestoredFixError) capture.recover(finding);
     return { error: errorMessage(error) };
   }
+}
+
+// In the text report, an edit that landed away from the reported line is shown; the JSON result has no
+// relocation field.
+function printRelocations(relocated: readonly RelocatedChange[] | undefined): void {
+  for (const change of relocated ?? []) printTerminalLine(relocationNote(change));
 }
 
 // Applies the finding's fix and returns why it could not be applied, or undefined once it is. Two
@@ -178,23 +194,61 @@ function chosenFixFailure(
   tracker: WriteTracker,
   capture: FixCapture,
   files: TrackedFileAccess,
-): string | undefined {
-  if (!finding) return 'unknown id';
-  if (!finding.fix) return 'no automatic fix; this finding needs a manual change';
+): FixOutcome {
+  if (!finding) return { error: 'unknown id' };
+  if (!finding.fix) return { error: 'no automatic fix; this finding needs a manual change' };
   const changes = JSON.stringify(finding.fix.changes);
-  if (appliedChanges.has(changes)) return alreadyAppliedError;
-  const { error } = applyTracked(finding, finding.fix, tracker, capture, files);
-  if (!error) {
+  if (appliedChanges.has(changes)) return { error: alreadyAppliedError };
+  const outcome = applyTracked(finding, finding.fix, tracker, capture, files);
+  if (!outcome.error) {
     appliedChanges.add(changes);
     capture.commit();
   }
-  return error;
+  return outcome;
 }
 
 async function attachLoadedSiteFixes(findings: Finding[]): Promise<void> {
   if (!findings.length) return;
   await loadBuilders();
   attachSiteFixes(findings);
+}
+
+type ChosenStatus = 'applied' | 'alreadyApplied' | 'failed';
+
+// Only a change made earlier in this run counts as done; one already in the file before the run
+// is stale.
+function chosenStatus(reason: string | undefined, appliedBefore: number): ChosenStatus {
+  if (reason === alreadyAppliedError && appliedBefore) return 'alreadyApplied';
+  return reason ? 'failed' : 'applied';
+}
+
+function printChosenResult(status: ChosenStatus, id: string, reason: string | undefined): void {
+  if (status === 'alreadyApplied') console.log('  Already applied by an earlier fix in this run.');
+  else if (status === 'failed') printTerminalLine(`  ${id}: not applied, ${reason}.`);
+  else console.log('  Applied.');
+}
+
+interface ChosenRunResults {
+  applied: readonly string[];
+  alreadyApplied: readonly { id: string; status: string }[];
+  failed: readonly FixFailure[];
+  skippedFiles?: readonly SkippedFile[];
+}
+
+function printChosenRunResults(
+  { applied, alreadyApplied, failed, skippedFiles }: ChosenRunResults,
+  total: number,
+  json: boolean,
+): void {
+  if (json) {
+    console.log(
+      JSON.stringify({ applied, alreadyApplied, failed, ...(skippedFiles?.length && { skippedFiles }) }, null, 2),
+    );
+    return;
+  }
+  const shared = alreadyApplied.length ? `, ${alreadyApplied.length} already applied by another` : '';
+  console.log(`\nApplied ${applied.length} of ${total} chosen fix(es)${shared}.`);
+  if (applied.length) console.log('Review the changes and run your tests; rerun the check to confirm.');
 }
 
 // `--fix --only`: applies exactly the named fixes without asking and reports each id that could not
@@ -225,33 +279,27 @@ async function applyChosenFixes(
   const files = fileAccessFor(roots);
   for (const [index, id] of ids.entries()) {
     const finding = findingsById.get(id);
-    const reason = chosenFixFailure(finding, appliedChanges, tracker, captureFor(tracker, history), files);
+    const { error: reason, relocated } = chosenFixFailure(
+      finding,
+      appliedChanges,
+      tracker,
+      captureFor(tracker, history),
+      files,
+    );
     if (!json && finding && hasFix(finding)) printFix(finding, index + 1, ids.length);
-    // Only a change made earlier in this run counts as done; one already in the file before the run
-    // is stale.
-    if (reason === alreadyAppliedError && applied.length) {
-      alreadyApplied.push({ id, status: alreadyAppliedError });
-      if (!json) console.log('  Already applied by an earlier fix in this run.');
-    } else if (reason) {
-      failed.push({ id, reason });
-      if (!json) printTerminalLine(`  ${id}: not applied, ${reason}.`);
-    } else {
+    if (!json && !reason) printRelocations(relocated);
+    const status = chosenStatus(reason, applied.length);
+    if (status === 'alreadyApplied') alreadyApplied.push({ id, status: alreadyAppliedError });
+    else if (reason) failed.push({ id, reason });
+    else {
       applied.push(id);
       if (finding) history?.accept(finding);
-      if (!json) console.log('  Applied.');
     }
+    if (!json) printChosenResult(status, id, reason);
   }
   if (format !== false && applied.length) tracker.format(project ?? process.cwd());
   history?.finish(alreadyApplied, failed);
-  if (json)
-    console.log(
-      JSON.stringify({ applied, alreadyApplied, failed, ...(skippedFiles?.length && { skippedFiles }) }, null, 2),
-    );
-  else {
-    const shared = alreadyApplied.length ? `, ${alreadyApplied.length} already applied by another` : '';
-    console.log(`\nApplied ${applied.length} of ${ids.length} chosen fix(es)${shared}.`);
-    if (applied.length) console.log('Review the changes and run your tests; rerun the check to confirm.');
-  }
+  printChosenRunResults({ applied, alreadyApplied, failed, skippedFiles }, ids.length, json);
   return failed.length ? 2 : 0;
 }
 
@@ -301,6 +349,7 @@ async function applyInteractiveFixLoop(
       printTerminalLine('  Skipped: ' + result.error + '.');
     } else {
       applied.push(finding);
+      printRelocations(result.relocated);
       capture.commit();
       history?.accept(finding);
       console.log('  Applied.');
@@ -333,8 +382,9 @@ async function applyFixes(
   const fixable = findings.filter(
     (finding): finding is FixableFinding => hasFix(finding) && (!all || !needsFixReview(finding.fix)),
   );
-  if (!all && !process.stdin.isTTY)
-    throw new Error('--fix asks before each change; use --fix --yes without a terminal.');
+  // With nothing to apply there is no question to ask, so a clean project passes without a terminal.
+  if (!all && fixable.length && !process.stdin.isTTY)
+    throw new CliUsageError('--fix asks before each change; use --fix --yes without a terminal.');
   const history = checkerHistoryFixHistory(project, process.cwd(), checker);
   if (history && withheld.length) attachSiteFixes(withheld);
   const files = fileAccessFor(roots);

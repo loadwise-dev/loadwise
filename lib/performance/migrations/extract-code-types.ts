@@ -68,6 +68,13 @@ export interface BuilderDefault {
   defaultExpression: PgNode | null;
 }
 
+/** Helper expansion work left for a whole file, shared by every context made from its CodeContext. */
+
+export interface HelperBudget {
+  remaining: number;
+  exhausted: boolean;
+}
+
 /** What the extractor knows about a whole migration file. */
 
 export interface CodeContext {
@@ -75,6 +82,7 @@ export interface CodeContext {
   file: string;
   dialect: MigrationDialect;
   framework: CodeFramework;
+  helperBudget: HelperBudget;
 }
 
 /**

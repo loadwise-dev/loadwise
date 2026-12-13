@@ -36,6 +36,21 @@ function openingAttributes(document: MarkupDocument, element: MarkupElement, sta
   return /^\s*\/?>/.test(text.slice(end, end + 100)) ? attributes : [];
 }
 
+type ReadAttributes = (element: MarkupElement) => Attribute[];
+
+// The Vue rules each read every opening tag, so parse each one once per scan.
+function attributeReader(document: MarkupDocument, starts: number[]): ReadAttributes {
+  const parsed = new WeakMap<MarkupElement, Attribute[]>();
+  return (element) => {
+    let attributes = parsed.get(element);
+    if (!attributes) {
+      attributes = openingAttributes(document, element, starts);
+      parsed.set(element, attributes);
+    }
+    return attributes;
+  };
+}
+
 function explicitIdentity(attributes: Attribute[], names: ReadonlySet<string>, alias: string | undefined) {
   if (!alias) return;
   const ids = attributes.filter(({ name }) => names.has(name));
@@ -49,8 +64,8 @@ function lineStarts(text: string): number[] {
 }
 
 function* vueLoops(
-  document: MarkupDocument,
   elements: readonly MarkupElement[],
+  readAttributes: ReadAttributes,
   starts: number[],
 ): Generator<{
   line: number;
@@ -59,7 +74,7 @@ function* vueLoops(
 }> {
   for (const element of elements) {
     if (element.vuePre) continue;
-    const attributes = openingAttributes(document, element, starts);
+    const attributes = readAttributes(element);
     const loops = attributes.filter(({ name }) => name === 'v-for');
     const hasKey = attributes.some(({ name }) => name === 'key' || /^(?::|v-bind:)key(?:\.|$)/.test(name));
     const mayBindKey = attributes.some(({ name }) => /^v-bind(?:\.|$)|^(?::|v-bind:)\[/.test(name));
@@ -81,7 +96,7 @@ function* vueLoops(
         preview: identity ? { binding: identity.binding, end: loop.end } : undefined,
       };
     }
-    yield* vueLoops(document, element.children, starts);
+    yield* vueLoops(element.children, readAttributes, starts);
   }
 }
 
@@ -161,18 +176,18 @@ function readsLoopVariable(loop: Attribute, condition: Attribute): boolean {
 
 // `<li v-for="order in orders" v-if="order.paid">`: a per-item filter on the loop element itself.
 function* vueFilteredLoops(
-  document: MarkupDocument,
   elements: readonly MarkupElement[],
+  readAttributes: ReadAttributes,
   starts: number[],
 ): Generator<{ line: number; column: number }> {
   for (const element of elements) {
     if (element.vuePre) continue;
-    const attributes = openingAttributes(document, element, starts);
+    const attributes = readAttributes(element);
     const loops = attributes.filter(({ name }) => name === 'v-for');
     const condition = attributes.find(({ name }) => name === 'v-if');
     if (loops.length === 1 && condition && readsLoopVariable(loops[0], condition))
       yield attributePosition(element, condition, starts);
-    yield* vueFilteredLoops(document, element.children, starts);
+    yield* vueFilteredLoops(element.children, readAttributes, starts);
   }
 }
 
@@ -189,7 +204,8 @@ function scanVueTracking(file: string, text: string): { findings: Finding[]; doc
   );
   if (!document) return { findings: [] };
   const starts = lineStarts(text);
-  const findings: Finding[] = Array.from(vueLoops(document, document.roots, starts), ({ line, column }) => ({
+  const readAttributes = attributeReader(document, starts);
+  const findings: Finding[] = Array.from(vueLoops(document.roots, readAttributes, starts), ({ line, column }) => ({
     file,
     line,
     column,
@@ -197,7 +213,7 @@ function scanVueTracking(file: string, text: string): { findings: Finding[]; doc
     message:
       'This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching nodes when the list changes.',
   }));
-  for (const { line, column } of vueFilteredLoops(document, document.roots, starts)) {
+  for (const { line, column } of vueFilteredLoops(document.roots, readAttributes, starts)) {
     findings.push({
       file,
       line,
@@ -207,7 +223,6 @@ function scanVueTracking(file: string, text: string): { findings: Finding[]; doc
         'This `v-if` filters the items of the `v-for` on the same element. Vue 2 re-checks every item of the whole list on every render; Vue 3 evaluates the `v-if` before the loop, where the loop variable does not exist. Loop over a `computed` list that is already filtered, or move the `v-if` to an inner element.',
     });
   }
-  const readAttributes = (element: MarkupElement) => openingAttributes(document, element, starts);
   const at = (element: MarkupElement, attribute: Attribute) => attributePosition(element, attribute, starts);
   findings.push(...vueIndexKeyFindings(document, readAttributes, at, numeric, scopes));
   return { findings: withReviewedReasons(text, findings), document };
@@ -216,7 +231,8 @@ function scanVueTracking(file: string, text: string): { findings: Finding[]; doc
 function vueTrackingPreview(file: string, text: string, line: number, column: number) {
   const document = readVueTemplate(file, text);
   if (!document) return;
-  for (const candidate of vueLoops(document, document.roots, lineStarts(text))) {
+  const starts = lineStarts(text);
+  for (const candidate of vueLoops(document.roots, attributeReader(document, starts), starts)) {
     if (candidate.line === line && candidate.column === column) return candidate.preview;
   }
 }

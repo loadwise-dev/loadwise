@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import {
   constInitializer,
@@ -17,6 +17,7 @@ import {
   MAX_SOURCE_DEPTH,
   valueSymbol,
 } from './phase5-ast.js';
+import { isSeedSource, SEED_REASON } from '../analysis/review-context.js';
 import { consoleDiagnosticCall, enclosingText, isPerItemOutput } from './json-stringify-output.js';
 import type { CallExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
@@ -429,7 +430,7 @@ function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRule
     call,
     'json-stringify-in-loop',
     'JSON.stringify runs inside a loop; serialize once outside the loop or stream the output.',
-    cliReason,
+    cliReason ?? (isSeedSource(call.getSourceFile().fileName) ? SEED_REASON : undefined),
   );
 }
 

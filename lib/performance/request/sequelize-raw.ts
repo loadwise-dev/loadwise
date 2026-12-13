@@ -1,6 +1,6 @@
 // sequelize-missing-raw: a Sequelize read whose model instances are only returned or serialized,
 // where `raw: true` would skip building them. Modeled on mongoose-missing-lean.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, symbolDeclarations } from '../schema/ts-helpers.js';
 import {
   constInitializer,

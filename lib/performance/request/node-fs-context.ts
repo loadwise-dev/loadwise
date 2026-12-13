@@ -1,8 +1,9 @@
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { runsOnlyInSchemaTooling, schemaToolingReason } from '../analysis/schema-tooling.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { isTempRoot, safeExists } from '../../shared/project-root.js';
+import { enclosingRequestHandler } from './request-handlers.js';
 import type {
   CallExpression,
   Expression,
@@ -21,8 +22,8 @@ const cliCommandDirectory = /\/src\/commands\//;
 // in them can still be heavy.
 const toolingPath = /(?:^|\/)(?:scripts?|tools?|tooling|bin|cli|e2e|startup|docker)\//;
 // Folders and files named as one-off tasks stay contextual even when the call sits in a loop.
-const oneOffTaskPath =
-  /(?:(?:^|\/)(?:[\w.-]*(?:release|generator|scaffold)[\w.-]*|create-[\w-]+)\/)|(?:(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$)/;
+const oneOffTaskDirectory = /(?:^|\/)(?:[\w.-]*(?:release|generator|scaffold)[\w.-]*|create-[\w-]+)\//;
+const oneOffTaskFile = /(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$/;
 const applicationType = /^(?:Nest\w*Application|INestApplication\w*)$/;
 const projectRootMarkers = ['package.json', 'tsconfig.json', 'jsconfig.json'];
 const rootRelativePaths = new Map<string, string | null>();
@@ -337,12 +338,22 @@ function testRelativePath(fileName: string): string {
   return scopedRelativePath(fileName) ?? fileName;
 }
 
+// `export-users.ts` or `generate.ts` names a one-off task, but `export.controller.ts` can hold a route
+// handler, and a handler serves requests whatever its file is called.
+function isOneOffTaskFile(node: Node, relative: string): boolean {
+  return oneOffTaskFile.test(relative) && !enclosingRequestHandler(node);
+}
+
 function pathContext(call: CallExpression, isRepeated: (node: Node) => boolean): string | undefined {
   const relative = rootRelativePath(call.getSourceFile().fileName);
   if (cliCommandDirectory.test(`/${relative}`)) {
     return 'Runs in a CLI command under src/commands rather than a request path; assess only if it shares a process with request handling.';
   }
-  if (oneOffTaskPath.test(relative) || (!isRepeated(call) && toolingPath.test(relative))) {
+  if (
+    oneOffTaskDirectory.test(relative) ||
+    isOneOffTaskFile(call, relative) ||
+    (!isRepeated(call) && toolingPath.test(relative))
+  ) {
     return 'Runs in a script, tooling or boot-time file rather than a request path; assess only if it shares a process with request handling.';
   }
 }
@@ -461,4 +472,11 @@ function contextualReason(
   return owner ? ownerContext(call, context, moduleName, owner) : undefined;
 }
 
-export { contextualReason, privateProcessEntries, requiredModule, rootRelativePath, testRelativePath };
+export {
+  contextualReason,
+  isOneOffTaskFile,
+  privateProcessEntries,
+  requiredModule,
+  rootRelativePath,
+  testRelativePath,
+};

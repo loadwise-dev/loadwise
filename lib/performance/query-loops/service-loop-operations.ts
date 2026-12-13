@@ -1,5 +1,5 @@
 // The client packages Loadwise knows as database, cache and queue clients, and the methods of each
-// that cost a round trip. Pure data: the loop analysis in service-loops.cjs decides what a call to
+// that cost a round trip. Pure data: the loop analysis in service-loops.ts decides what a call to
 // one of them means.
 
 /** A client package family and the methods of it that cost a round trip. */

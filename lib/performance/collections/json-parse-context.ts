@@ -1,8 +1,9 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName } from '../analysis/call-syntax.js';
+import { isImportMetaMember } from '../async/json-input-origin.js';
 import type { CallExpression, Expression, Identifier, Node, SignatureDeclaration } from 'typescript';
 
-// The helpers stream-errors.cjs shares with this module.
+// The helpers stream-errors.ts shares with this module.
 interface JsonParseHelpers {
   READ_FILE: RegExp;
   STRING_CONVERSIONS: ReadonlySet<string>;
@@ -19,8 +20,7 @@ interface JsonParseContext {
   isResponseJsonWrapper(node: Node): boolean;
 }
 
-// The helpers are injected because they are shared with the rest of stream-errors.cjs, which
-// requires this module.
+// The helpers are injected by stream-errors.ts, the only caller, which also uses them itself.
 function createJsonParseContext({
   READ_FILE,
   STRING_CONVERSIONS,
@@ -74,18 +74,9 @@ function createJsonParseContext({
     }
   }
 
-  function isImportMetaDirname(node: Node): boolean {
-    return (
-      ts.isPropertyAccessExpression(node) &&
-      node.name.text === 'dirname' &&
-      ts.isMetaProperty(node.expression) &&
-      node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
-    );
-  }
-
   function anchorsAtBundledFolder(node: Node, depth = 0): boolean {
     const value = ts.skipOuterExpressions(node);
-    if (isImportMetaDirname(value)) return true;
+    if (isImportMetaMember(value, 'dirname')) return true;
     if (ts.isIdentifier(value)) {
       if (value.text === '__dirname') return true;
       const initializer = depth < MAX_ALIAS_DEPTH ? localInitializer(value) : undefined;

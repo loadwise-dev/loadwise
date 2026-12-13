@@ -21,6 +21,9 @@ const NON_VOLATILE_FUNCTIONS = new Set([
   'make_timestamptz',
   'make_interval',
   'date_trunc',
+  'date_part',
+  // PostgreSQL 14+ parses `EXTRACT(field FROM source)` as a call to `pg_catalog.extract`.
+  'extract',
   'timezone',
   'lower',
   'upper',
@@ -38,6 +41,12 @@ const NON_VOLATILE_FUNCTIONS = new Set([
   'replace',
   'substring',
   'substr',
+  'left',
+  'right',
+  'lpad',
+  'rpad',
+  'split_part',
+  'nullif',
   'format',
   'md5',
   'encode',
@@ -76,21 +85,26 @@ function functionName(node: FuncCall): string | undefined {
     ?.toLowerCase();
 }
 
-// 'dynamic' when a template hole is involved, the first volatile function name, or null.
 function isFuncCall(value: unknown): value is FuncCall {
   return Boolean(value) && typeof value === 'object';
 }
 
-function volatileFunction(expression: PgStatementNode): string | null {
+interface VolatileCall {
+  name: string;
+  hasArguments: boolean;
+}
+
+// 'dynamic' when a template hole is involved, the first volatile function call, or null.
+function volatileFunction(expression: PgStatementNode): VolatileCall | 'dynamic' | null {
   if (containsPlaceholder(JSON.stringify(expression))) return 'dynamic';
-  let found: string | null = null;
+  let found: VolatileCall | null = null;
   const visit = (value: unknown): void => {
     if (found || !value || typeof value !== 'object') return;
     if (Array.isArray(value)) return value.forEach(visit);
     if ('FuncCall' in value && isFuncCall(value.FuncCall)) {
       const name = functionName(value.FuncCall);
       if (name === undefined || !NON_VOLATILE_FUNCTIONS.has(name)) {
-        found = name ?? 'unknown';
+        found = { name: name ?? 'unknown', hasArguments: Boolean(value.FuncCall.args?.length) };
         return;
       }
     }
@@ -123,9 +137,11 @@ function volatileDefaultReason(operation: MigrationOperation): { reason: string;
   if (operation.generatedStored)
     return { reason: 'A stored generated column is computed for every existing row', call: null };
   if (!operation.hasDefault || !operation.defaultExpression) return null;
-  const name = volatileFunction(operation.defaultExpression);
-  if (!name || name === 'dynamic') return null;
-  return { reason: `\`DEFAULT ${name}()\` is volatile`, call: `${name}()` };
+  const volatile = volatileFunction(operation.defaultExpression);
+  if (!volatile || volatile === 'dynamic') return null;
+  // The suggested SET DEFAULT keeps a placeholder for the arguments rather than dropping them.
+  const call = `${volatile.name}(${volatile.hasArguments ? '...' : ''})`;
+  return { reason: `\`DEFAULT ${volatile.name}()\` is volatile`, call };
 }
 
 export function volatileDefault(operation: MigrationOperation): MigrationFinding | null {

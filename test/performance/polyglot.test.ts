@@ -338,6 +338,7 @@ test(
         const result = scan(target);
         assert.equal(result.status, 2, pillar + ' ' + target);
         assert.match(result.stderr, /broken\.py:1:1:.*invalid or unsupported syntax/);
+        assert.doesNotMatch(result.stderr, /Unexpected Loadwise error/);
       }
       const clean = scan('clean.py');
       assert.equal(clean.status, 0, clean.stderr);

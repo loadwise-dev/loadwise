@@ -1,6 +1,6 @@
 // Framework-specific cleanup that node-event-listener-leak accepts: a React Native subscription released
 // with `.remove()`, and a target a Svelte or Solid hook creates and never lets escape.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { frameworkMountHook, svelteEffectRune } from '../frontend/lifecycle-frameworks.js';
 import { containsMatchingNode, valueSymbol } from './phase5-ast.js';
 import type { CallExpression, Node, PropertyAccessExpression } from 'typescript';

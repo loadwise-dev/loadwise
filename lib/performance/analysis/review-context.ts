@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import path from 'node:path';
 import { classifyExecutionContext, testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { isTempRoot, safeExists } from '../../shared/project-root.js';
@@ -158,7 +158,8 @@ const clientSourcePattern = /\.[jt]sx$/i;
 // Only unambiguous demo-data names: a bare "data" directory often holds production code.
 const seedSourcePattern =
   /(?:^|[/\\])(?:seeds?|seeders?|rich-data|demo-data|sample-data)[/\\]|[.-]seed\.[cm]?[jt]sx?$|(?:^|[/\\])seed\.[cm]?[jt]sx?$/i;
-const benchmarkSourcePattern = /(?:^|[/\\.-])bench(?:mark)?[.-][^/\\]*$|[/\\](?:bench|benchmarks)[/\\]/i;
+// Matched from the repository root, so a checkout below a folder named bench is not a benchmark.
+const benchmarkSourcePattern = /(?:^|[/\\.-])bench(?:mark)?[.-][^/\\]*$|(?:^|[/\\])(?:bench|benchmarks)[/\\]/i;
 const toolingDirectoryPattern =
   /(?:^|[/\\])(?:scripts?|deploy|migrations?|seeds?|seeders?|database[/\\]commands)[/\\]/i;
 const predefinedMigrationPattern = /(?:^|[/\\])predefined[-_]?migrations[/\\]v\d+-v\d+[/\\]/i;
@@ -208,6 +209,10 @@ const relativeToProject = createProjectRelativizer();
 
 function isTestSource(file: string): boolean {
   return testPathKindInProject(file) !== undefined;
+}
+
+function isBenchmarkSource(file: string): boolean {
+  return benchmarkSourcePattern.test(rootRelativePath(file));
 }
 
 function isSeedSource(file: string): boolean {
@@ -337,6 +342,8 @@ function clientHookContext(node: Node, source: SourceFile): string | undefined {
   return 'Runs in a browser UI hook or composable module over UI state rather than on a server request path. Review in a front-end context if the list can grow large.';
 }
 
+const SEED_REASON = 'Runs in seed or demo-data setup rather than a request path.';
+
 function setupSourceContext(source: SourceFile, ruleId: string): string | undefined {
   const file = source.fileName;
   const runtime = classifyExecutionContext(source).runtime;
@@ -345,7 +352,7 @@ function setupSourceContext(source: SourceFile, ruleId: string): string | undefi
     return 'Runs in CLI or developer tooling rather than a request path.';
   if (ruleId === 'await-before-early-exit' && runtime === 'browser')
     return 'Runs in a browser UI hook rather than a server request path.';
-  if (isSeedSource(file)) return 'Runs in seed or demo-data setup rather than a request path.';
+  if (isSeedSource(file)) return SEED_REASON;
   if (buildConfigPattern.test(file)) return 'Runs in a build or tool configuration file rather than a request path.';
   if (isToolingSource(source))
     return 'Runs in operator tooling (scripts, standalone entry points, deployment, migrations or commands) rather than a request path.';
@@ -364,7 +371,7 @@ function perItemQueryContext(ruleId: string, source: SourceFile): string | undef
     : 'Review only if the data set can grow large or setup time matters.';
   if (isTestSource(file)) return subject + ' in a test source rather than a request path. ' + advice;
   if (isSeedSource(file)) return subject + ' in seed or demo-data setup rather than a request path. ' + advice;
-  if (benchmarkSourcePattern.test(file)) return subject + ' in a benchmark rather than a request path. ' + advice;
+  if (isBenchmarkSource(file)) return subject + ' in a benchmark rather than a request path. ' + advice;
   if (isToolingSource(source) || (!dynamicText && isPredefinedMigrationSource(file)))
     return (
       subject +
@@ -465,7 +472,7 @@ function specificReviewContext(
     if (owner && ts.isForStatement(owner) && owner.condition && waitsBetweenPolls(owner))
       return 'This test polls with a timer between attempts. Compare lookup cost with the wait before allocating a Set.';
   }
-  if (/(?:^|[/\\.-])bench(?:mark)?[.-][^/\\]*$|[/\\](?:bench|benchmarks)[/\\]/i.test(file)) {
+  if (isBenchmarkSource(file)) {
     for (let parent = node.parent; parent; parent = parent.parent) {
       if (!ts.isFunctionLike(parent)) continue;
       if (
@@ -503,4 +510,5 @@ export {
   repeatedReviewContext,
   isTestSource,
   isSeedSource,
+  SEED_REASON,
 };

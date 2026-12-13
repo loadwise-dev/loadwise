@@ -1,8 +1,10 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { skipParentheses } from '../analysis/call-syntax.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import { operationFamily, signatureDeclaration } from '../query-loops/service-loops.js';
-import type { BindingName, CallExpression, Expression, IfStatement, Node, Statement } from 'typescript';
+import { writtenBindings } from '../collections/collection-bindings.js';
+import type { BindingName, CallExpression, Expression, Identifier, IfStatement, Node, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 /** The statement holding an awaited value and the names it binds. */
@@ -68,6 +70,17 @@ const readMethods = new Set(
 // Raw SQL text (pg) can be a write, and queues start work, so neither counts as a read.
 const readFamilies = new Set(['prisma', 'typeorm', 'drizzle', 'sequelize', 'mongoose', 'redis']);
 const httpReadMethods = new Set(['get', 'head', 'options']);
+const volatileMemberNames = new Set([
+  'aborted',
+  'cancelled',
+  'canceled',
+  'current',
+  'destroyed',
+  'closed',
+  'disposed',
+  'throwIfAborted',
+]);
+const volatileStateCheck = /^is(?:Mounted|Unmounted|Cancell?ed|Aborted|Closed)$/;
 
 function isOrmRead(call: CallExpression, checker: CheckerAdapter): boolean {
   if (!ts.isPropertyAccessExpression(call.expression)) return false;
@@ -127,6 +140,48 @@ function mentionsAny(root: Node, names: ReadonlySet<string>): boolean {
   return found;
 }
 
+function isVolatileName(name: string): boolean {
+  return volatileMemberNames.has(name) || volatileStateCheck.test(name);
+}
+
+// `signal.aborted`, `ref.current`, `this.destroyed` or `isMounted()` read state the pending call
+// can outlive, so the guard is a cancellation check that has to run after the await.
+function readsVolatileState(root: Node): boolean {
+  let found = false;
+  (function visit(node: Node): void {
+    if (found) return;
+    const callee = ts.isCallExpression(node) ? skipParentheses(node.expression) : undefined;
+    if (
+      (ts.isPropertyAccessExpression(node) && isVolatileName(node.name.text)) ||
+      (callee && ts.isIdentifier(callee) && volatileStateCheck.test(callee.text))
+    )
+      found = true;
+    else ts.forEachChild(node, visit);
+  })(root);
+  return found;
+}
+
+// A `let` or `var` the code assigns anywhere in its scope, such as a cleanup closure setting
+// `cancelled = true`, can change while the call is pending.
+function isReassignedBinding(identifier: Identifier, checker: CheckerAdapter): boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration)) return false;
+  if (hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return false;
+  const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  return scope !== undefined && writtenBindings(scope, checker).reassigned.has(symbol);
+}
+
+function readsReassignedBinding(root: Node, checker: CheckerAdapter): boolean {
+  let found = false;
+  (function visit(node: Node): void {
+    if (found) return;
+    if (ts.isIdentifier(node) && isReassignedBinding(node, checker)) found = true;
+    else ts.forEachChild(node, visit);
+  })(root);
+  return found;
+}
+
 function containsAwait(root: Node): boolean {
   let found = false;
   (function visit(node: Node): void {
@@ -177,14 +232,15 @@ function guardAfterAwait(awaited: Expression): EarlyExitGuard | undefined {
   const siblings = found.statement.parent.statements;
   const guard = siblings[siblings.indexOf(found.statement) + 1];
   if (!guard || !ts.isIfStatement(guard) || guard.elseStatement || !exitsEarly(guard.thenStatement)) return;
-  if (mentionsAny(guard, found.names) || containsAwait(guard)) return;
+  if (mentionsAny(guard, found.names) || containsAwait(guard) || readsVolatileState(guard.expression)) return;
   return { awaitStatement: found.statement, guard };
 }
 
 function check(call: CallExpression, context: PerformanceRuleContext): void {
   const awaited = awaitedResult(call);
   if (!awaited || !(isOrmRead(call, context.checker) || isHttpRead(call, context))) return;
-  if (!guardAfterAwait(awaited)) return;
+  const match = guardAfterAwait(awaited);
+  if (!match || readsReassignedBinding(match.guard.expression, context.checker)) return;
   context.report(
     awaited,
     rule,

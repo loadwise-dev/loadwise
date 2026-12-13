@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { resolvedSymbol } from '../schema/ts-helpers.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import type { Expression, Identifier, Node, Statement } from 'typescript';

@@ -54,27 +54,35 @@ function hostForms(host: string): string[] {
   return values;
 }
 
+function longestFirst(values: Iterable<string>) {
+  return [...new Set(values)].sort((left, right) => right.length - left.length);
+}
+
+function wholeTokenPattern(secret: string, flags: string) {
+  return new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(secret)}(?![A-Za-z0-9_])`, flags);
+}
+
 function createRedactor({ url, user, password, hosts = [], extra = [] }: RedactorSecrets = {}): Redactor {
-  const secrets = new Set([
-    ...forms(url),
-    ...forms(user),
-    ...forms(password),
-    ...hosts.flatMap(hostForms),
-    ...extra.flatMap(forms),
-  ]);
   // Longest first, so a password containing the user name is removed whole.
-  const ordered = [...secrets].sort((left, right) => right.length - left.length);
-  const longPatterns = ordered
+  const hidden = longestFirst([...forms(url), ...forms(password), ...extra.flatMap(forms)]);
+  // The user name and hosts are ordinary words (`postgres`, `localhost`), so they are replaced as
+  // whole tokens: inside other words they are not the secret and would garble the message.
+  const named = longestFirst([...forms(user), ...hosts.flatMap(hostForms)]);
+  const substringPatterns = hidden
     .filter((secret) => secret.length >= minimumSubstringSecretLength)
     .map((secret) => new RegExp(escapeRegExp(secret), 'gi'));
+  const longTokens = named
+    .filter((secret) => secret.length >= minimumSubstringSecretLength)
+    .map((secret) => wholeTokenPattern(secret, 'gi'));
   // Very short values (user `u`, host `db`) are replaced only as whole tokens: replacing every
   // letter would garble the message and reveal the value by the pattern of the gaps.
-  const shortTokens = ordered
+  const shortTokens = longestFirst([...hidden, ...named])
     .filter((secret) => secret.length < minimumSubstringSecretLength)
-    .map((secret) => new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(secret)}(?![A-Za-z0-9_])`, 'g'));
+    .map((secret) => wholeTokenPattern(secret, 'g'));
   return function redact(text: unknown): string {
     let result = String(text ?? '');
-    for (const pattern of longPatterns) result = result.replaceAll(pattern, replacement);
+    for (const pattern of substringPatterns) result = result.replaceAll(pattern, replacement);
+    for (const token of longTokens) result = result.replaceAll(token, replacement);
     for (const token of shortTokens) result = result.replace(token, replacement);
     return result
       .replaceAll(socketErrorTarget, `$1 ${replacement}`)
@@ -100,7 +108,8 @@ function safeError(error: unknown, redact: Redactor): SafeError {
 
 function describeError(error: unknown, redact: Redactor): string {
   const { code, message } = safeError(error, redact);
-  return code ? `${code}: ${message}` : message;
+  // Node fs errors already start with their code ("ENOENT: no such file ...").
+  return code && !message.startsWith(code) ? `${code}: ${message}` : message;
 }
 
 // Parses scheme://user:password@host1:port,host2/db?options without WHATWG URL, which rejects

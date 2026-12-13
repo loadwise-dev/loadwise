@@ -1,6 +1,6 @@
 // payment-missing-idempotency-key for Stripe's REST API called without the SDK: a global `fetch` or
 // default `axios` POST to an endpoint that moves money, whose headers carry no `Idempotency-Key`.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../../security/bindings.js';
 import {
   constInitializer,
@@ -11,7 +11,7 @@ import {
 import { resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import {
   precedingAxiosInterceptorRemovesKey,
-  precedingAxiosPostDefaultProvidesKey,
+  precedingAxiosPostDefaultSetsLiteralKey,
   idempotencyKeyHeader,
 } from './axios-idempotency-interceptors.js';
 import { isDefaultAxios } from './axios-timeout-defaults.js';
@@ -32,6 +32,8 @@ const substitution = 'id';
 const axiosConfigMethods = new Set(['request']);
 const axiosHeaderBuckets = new Set(['common', 'post']);
 const cryptoModules = new Set(['node:crypto', 'crypto']);
+const constantKeyHeader = Symbol('constant Idempotency-Key');
+type KeyHeader = boolean | string | typeof constantKeyHeader | undefined;
 
 function constantValue(expression: Expression, checker: CheckerAdapter): Expression | undefined {
   let value = expression;
@@ -93,21 +95,26 @@ function tupleMayCarryKey(tuple: Expression): boolean {
   return name === undefined || name.toLowerCase() === idempotencyKeyHeader;
 }
 
+// A string literal, or a const holding one, reuses one key for every payment, so Stripe replays
+// the first response instead of performing the new operation.
+function isConstantKey(node: Expression, checker: CheckerAdapter): boolean {
+  const value = constantValue(ts.skipOuterExpressions(node), checker);
+  return value !== undefined && ts.isStringLiteralLike(value);
+}
+
 function objectCarriesIdempotencyKey(
   values: ObjectLiteralExpression,
   transport: 'fetch' | 'axios',
   checker: CheckerAdapter,
   checkAxiosBuckets: boolean,
-): boolean | string | undefined {
+): KeyHeader {
   for (const property of values.properties.toReversed()) {
     const name = ts.isSpreadAssignment(property) ? undefined : staticPropertyName(property.name);
     if (name === undefined) return true;
     if (name.toLowerCase() === idempotencyKeyHeader) {
-      return transport === 'axios' &&
-        ts.isPropertyAssignment(property) &&
-        axiosOmitsHeader(property.initializer, checker)
-        ? false
-        : name;
+      if (!ts.isPropertyAssignment(property)) return name;
+      if (transport === 'axios' && axiosOmitsHeader(property.initializer, checker)) return false;
+      return isConstantKey(property.initializer, checker) ? constantKeyHeader : name;
     }
     if (checkAxiosBuckets && axiosHeaderBuckets.has(name)) {
       if (!ts.isPropertyAssignment(property)) return true;
@@ -123,8 +130,9 @@ function objectCarriesIdempotencyKey(
 // Options with dynamic header declarations may carry the key. Axios skips certain explicit
 // values when serializing headers, while Fetch accepts a tuple array for its header names.
 // Undefined means no request header overrides the key; false means the request leaves it unset
-// by assigning an explicit omitted value. A string preserves the header name for value analysis.
-function idempotencyHeader(post: StripePost, checker: CheckerAdapter): boolean | string | undefined {
+// by assigning an explicit omitted value. A string preserves the header name for value analysis,
+// and constantKeyHeader marks a key that is the same for every operation.
+function idempotencyHeader(post: StripePost, checker: CheckerAdapter): KeyHeader {
   if (!post.options) return;
   const config = ts.skipOuterExpressions(post.options);
   if (!ts.isObjectLiteralExpression(config)) return true;
@@ -247,7 +255,9 @@ function checkRawHttpPaymentIdempotency(call: CallExpression, context: Performan
   if (!post) return;
   const header = idempotencyHeader(post, context.checker);
   const defaulted =
-    post.transport === 'axios' && header === undefined && precedingAxiosPostDefaultProvidesKey(call, context.checker);
+    post.transport === 'axios' &&
+    header === undefined &&
+    precedingAxiosPostDefaultSetsLiteralKey(call, context.checker);
   if (header || defaulted) {
     const headerName = typeof header === 'string' ? header : undefined;
     if (post.transport === 'axios' && precedingAxiosInterceptorRemovesKey(call, context.checker)) {
@@ -256,6 +266,12 @@ function checkRawHttpPaymentIdempotency(call: CallExpression, context: Performan
         RULE_ID,
         `The preceding Axios request interceptor removes the Idempotency-Key before \`POST ${post.endpoint}\`. Retain the key so retries reuse the same operation ID.`,
         'Other Axios interceptors or configuration may restore the header. Verify the effective request before changing it.',
+      );
+    } else if (header === constantKeyHeader || defaulted) {
+      context.report(
+        call,
+        RULE_ID,
+        `\`POST ${post.endpoint}\` sends the same \`Idempotency-Key\` for every payment, so Stripe replays the first response instead of performing the new operation. The key must be unique per operation; derive it from a stable order or attempt id.`,
       );
     } else if (headerName && retryCallbackCanRegenerateKey(call, post.options, headerName, context.checker)) {
       context.report(

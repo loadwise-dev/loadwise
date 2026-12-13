@@ -54,6 +54,19 @@ test('reports a local stream variable and marks name-only evidence contextual', 
   assert.ok(named[0].contextualReason);
 });
 
+test('reports a file pipe that passes Node pipe options, but not a two-operator pipe', () => {
+  const withOptions = pipe(
+    'export function copy(from: string, to: string) { fs.createReadStream(from).pipe(fs.createWriteStream(to), { end: false }); }',
+  );
+  assert.equal(withOptions.length, 1);
+  assert.deepEqual(
+    pipe(
+      'declare const first: any; declare const second: any;\nexport function f(dataStream: any) { return dataStream.pipe(first, second); }',
+    ),
+    [],
+  );
+});
+
 test('stays silent with error handlers, pipeline, finished or unknown receivers', () => {
   const quiet = [
     'export function a(res: any) { const file = fs.createReadStream("a"); file.on("error", () => {}); file.pipe(res); }',
@@ -266,6 +279,12 @@ test('stays silent on files read from beside the tool, and still reports other p
   assert.equal(parse(foreign).length, 1);
   const uploaded = `${header}export function uploaded(name: string) { return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "uploads", name), "utf8")); }`;
   assert.equal(parse(uploaded).length, 1, 'a variable path part beside import.meta.dirname is still outside input');
+  const esmDirect = `${header}export function own() { return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "data.json"), "utf8")); }`;
+  assert.deepEqual(parse(esmDirect), []);
+  const moduleUrl = `${header}export function own() { return JSON.parse(fs.readFileSync(new URL("./data.json", import.meta.url), "utf8")); }`;
+  assert.deepEqual(parse(moduleUrl), []);
+  const variableUrl = `${header}export function uploaded(name: string) { return JSON.parse(fs.readFileSync(new URL(name, import.meta.url), "utf8")); }`;
+  assert.equal(parse(variableUrl).length, 1);
 });
 
 test('marks a parse of a project-local file contextual, and keeps request-derived paths at default level', () => {

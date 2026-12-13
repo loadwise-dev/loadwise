@@ -1,7 +1,7 @@
 // Rewrites per-item Drizzle, Mongoose and Sequelize reads in a for-of into one batched read indexed
 // in a Map, and per-item push or mail sends into the provider's batch call. Any shape not proven
 // safe is left to the rule example.
-import { ts, textOf, replaceNode, calleeCall, freshName, isPlainReference } from './helpers.js';
+import { ts, textOf, replaceNode, calleeCall, freshName, hasCommentBetween, isPlainReference } from './helpers.js';
 import { shared } from './query-loops.js';
 import type {
   CallExpression,
@@ -255,10 +255,11 @@ function drizzleQueryInLoop({ node, sourceFile }: SiteFixInput): FixResult | und
   const fix =
     query.mode === 'list'
       ? groupedLookup({ ...lookup, note: joinNotes([groupedKeyNote, emptyKeysNote, ...workNotes]) })
-      : keyedLookup({
-          ...lookup,
-          note: joinNotes([mapKeyNote, !unique && duplicateKeyNote, emptyKeysNote, ...workNotes]),
-        });
+      : keyedLookup(
+          { ...lookup, note: joinNotes([mapKeyNote, !unique && duplicateKeyNote, emptyKeysNote, ...workNotes]) },
+          // A relational findFirst resolves to undefined when no row matches.
+          { missingRow: 'undefined' },
+        );
   return fix && { edits: [...fix.edits, ...inArray.edits], note: fix.note };
 }
 
@@ -466,6 +467,10 @@ function notificationSendInLoop({ node, finding, sourceFile }: SiteFixInput): Fi
   if (!payload || !plainSender(receiver)) return;
   const binding = sendLoop(call);
   if (!binding) return;
+  // Only the message text survives the rewrite, so a comment elsewhere in the loop would be dropped.
+  const { text: sourceText } = sourceFile;
+  if (hasCommentBetween(sourceText, binding.loop.getStart(sourceFile), payload.getStart(sourceFile))) return;
+  if (hasCommentBetween(sourceText, payload.end, binding.loop.end)) return;
   const receiverReads = readsOnlyNames(receiver, binding.names, binding.locals);
   if (!receiverReads || receiverReads.usesLoopVariable || !readsOnlyNames(payload, binding.names, binding.locals))
     return;

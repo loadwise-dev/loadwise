@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { containsMatchingNode, valueSymbol } from './phase5-ast.js';
 import type {

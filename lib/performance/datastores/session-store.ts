@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, isEffectivelySet, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../security/bindings.js';
 import { walkNodes } from '../../reliability/walk.js';

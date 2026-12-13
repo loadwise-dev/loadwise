@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { checkFilterExistence } from '../orm/filter-existence.js';
 import { syncCallback } from './collection-bindings.js';
 import { isMemberCall } from '../../shared/analysis/ast-helpers.js';

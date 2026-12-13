@@ -178,6 +178,16 @@ function reviewedReason(lines: string[], finding: MigrationFinding, isSqlFile: b
   return match && match[1] === finding.ruleId ? 'Reviewed in source: ' + match[2] : null;
 }
 
+// Directives naming a `migration-` rule that does not exist (a guess such as `migration-drop-column`)
+// would otherwise mark nothing reviewed without a word. Other checkers' rule ids are theirs to judge.
+function unknownReviewDirectives(text: string, isSqlFile: boolean, knownRules: ReadonlySet<string>) {
+  const pattern = isSqlFile ? SQL_DIRECTIVE : CODE_DIRECTIVE;
+  return text.split(/\r?\n/).flatMap((line, index) => {
+    const ruleId = pattern.exec(line)?.[1];
+    return ruleId?.startsWith('migration-') && !knownRules.has(ruleId) ? [{ line: index + 1, ruleId }] : [];
+  });
+}
+
 function applyReviewComments(findings: MigrationFinding[], text: string, isSqlFile: boolean) {
   const lines = text.split(/\r?\n/);
   for (const finding of findings) {
@@ -199,5 +209,6 @@ export {
   hashMigration,
   mergeBaseSince,
   readBaseline,
+  unknownReviewDirectives,
   writeBaseline,
 };

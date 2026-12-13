@@ -54,20 +54,22 @@ function selectedFixIds(values: SourceCheckValues, baselineOptions: BaselineSele
     .filter(Boolean);
   if (values.only.length && !values.fix) throw new CliUsageError('--only is only valid with --fix.');
   if (values.only.length && !onlyIds.length) throw new CliUsageError('--only needs at least one finding id.');
-  if (values.fix && values.watch) throw new Error('--fix cannot be combined with --watch.');
+  if (values.fix && values.watch) throw new CliUsageError('--fix cannot be combined with --watch.');
   if ((baselineOptions.baseline || baselineOptions.writeBaseline) && (values.fix || values.watch)) {
-    throw new Error('--baseline and --write-baseline cannot be combined with --fix or --watch.');
+    throw new CliUsageError('--baseline and --write-baseline cannot be combined with --fix or --watch.');
   }
   if (baselineOptions.writeBaseline && (values.staged || values['changed-since'] !== undefined)) {
-    throw new Error('--write-baseline records every finding; it cannot be combined with --staged or --changed-since.');
+    throw new CliUsageError(
+      '--write-baseline records every finding; it cannot be combined with --staged or --changed-since.',
+    );
   }
   if (values.fix && resolveFormat(values) === 'json' && !onlyIds.length)
-    throw new Error('--fix prints a report with --json only with --only.');
-  if (values.yes && !values.fix) throw new Error('--yes is only valid with --fix.');
+    throw new CliUsageError('--fix prints a report with --json only with --only.');
+  if (values.yes && !values.fix) throw new CliUsageError('--yes is only valid with --fix.');
   if ((values.comments || values['no-comments'] || values['no-format']) && !values.fix)
-    throw new Error('--comments, --no-comments and --no-format are only valid with --fix.');
+    throw new CliUsageError('--comments, --no-comments and --no-format are only valid with --fix.');
   if (['sarif', 'github'].includes(resolveFormat(values)) && (values.fix || values.watch)) {
-    throw new Error('--format sarif and github cannot be combined with --watch or --fix.');
+    throw new CliUsageError('--format sarif and github cannot be combined with --watch or --fix.');
   }
   return onlyIds;
 }
@@ -81,7 +83,7 @@ function withCommands(values: Pick<SourceCheckValues, 'with'>, own: SourceComman
   const others = sharedCommands.filter((command) => command !== own);
   const chosen = others.filter((command) => names.includes(command));
   if (names.some((name) => !others.some((command) => command === name)) || chosen.length !== names.length)
-    throw new Error(`--with accepts ${others.join(', ')}.`);
+    throw new CliUsageError(`--with accepts ${others.join(', ')}.`);
   return chosen;
 }
 
@@ -91,14 +93,15 @@ function validateSourceOptions(
   baselineOptions: BaselineSelection,
   own: SourceCommand = 'perf',
 ): { engine: string; onlyIds: string[]; withCommands: SourceCommand[] } {
-  if (values.project && positionals.length) throw new Error('Choose either a project or explicit source files.');
-  if (!['all', 'contract'].includes(values['fail-on'])) throw new Error('--fail-on must be all or contract.');
+  if (values.project && positionals.length)
+    throw new CliUsageError('Choose either a project or explicit source files.');
+  if (!['all', 'contract'].includes(values['fail-on'])) throw new CliUsageError('--fail-on must be all or contract.');
   const engine = sourceEngine(values, positionals);
   const onlyIds = selectedFixIds(values, baselineOptions);
   const shared = withCommands(values, own);
-  if (values.online && !shared.includes('sec')) throw new Error('--online needs the security checker.');
+  if (values.online && !shared.includes('sec')) throw new CliUsageError('--online needs the security checker.');
   if (shared.length && (values.watch || values.fix || engine === 'native'))
-    throw new Error('--with cannot be combined with --watch, --fix or the native engine.');
+    throw new CliUsageError('--with cannot be combined with --watch, --fix or the native engine.');
   parseMinImpact(values['min-impact']);
   return { engine, onlyIds, withCommands: shared };
 }

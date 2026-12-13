@@ -14,7 +14,7 @@ import {
   normalize,
   validFix,
 } from '../shared/fix/fix-hunks.js';
-import { withSyntax } from './engine/compiler.js';
+import { withSyntax } from '../shared/analysis/compiler.js';
 import {
   dropConflictingComments,
   rememberCommentRow,
@@ -74,94 +74,107 @@ const maxBuilderWarnings = 5;
 
 type BuilderRegistryModule = { default: Record<string, SiteFixBuilder> };
 
-const builderModuleLoaders: readonly (() => Promise<BuilderRegistryModule>)[] = [
-  () => import('./site-fixes/sync-calls.js'),
-  () => import('./site-fixes/typeorm.js'),
-  () => import('./site-fixes/collections.js'),
-  () => import('./site-fixes/query-loops.js'),
-  () => import('./site-fixes/batch-loops.js'),
-  () => import('./site-fixes/error-handling.js'),
-  () => import('./site-fixes/streams.js'),
-  () => import('./site-fixes/small-rewrites.js'),
-  () => import('./site-fixes/query-shapes.js'),
-  () => import('./site-fixes/list-queries.js'),
-  () => import('./site-fixes/indexes.js'),
-  () => import('./site-fixes/writes.js'),
-  () => import('./site-fixes/service-loops.js'),
-  () => import('./site-fixes/http-timeouts.js'),
-  () => import('./site-fixes/literal-awaits.js'),
-  () => import('./site-fixes/typeorm-updates.js'),
-  () => import('./site-fixes/queue-loops.js'),
-  () => import('./site-fixes/last-insert-id.js'),
-  () => import('./site-fixes/workbook-decodes.js'),
-  () => import('./site-fixes/upload-limits.js'),
-  () => import('./site-fixes/llm-max-tokens.js'),
-  () => import('./site-fixes/frontend-fixes.js'),
-  () => import('./site-fixes/backend-mastery-fixes.js'),
-  () => import('./site-fixes/prisma-aggregates.js'),
-  () => import('./site-fixes/transaction-io.js'),
-  () => import('./site-fixes/pure-js-hashing.js'),
-  () => import('./site-fixes/page-counts.js'),
-  () => import('./site-fixes/redis-keys.js'),
-  () => import('./site-fixes/promise-catch.js'),
-  () => import('./site-fixes/delete-preflight.js'),
-  () => import('./site-fixes/guard-queries.js'),
-  () => import('./site-fixes/integrity.js'),
-  () => import('./site-fixes/await-before-early-exit.js'),
-  () => import('./site-fixes/migrations.js'),
-  () => import('./site-fixes/database.js'),
-  () => import('./site-fixes/transaction-escape.js'),
-  () => import('./site-fixes/json-parse.js'),
-  () => import('../reliability/site-fixes/suspicious-logic.js'),
-  () => import('../reliability/site-fixes/boundary-access.js'),
-  () => import('../reliability/site-fixes/crlf-line-split.js'),
-  () => import('../reliability/site-fixes/resource-leaks.js'),
-  () => import('../reliability/site-fixes/error-values.js'),
-  () => import('../accessibility/site-fixes/positive-tabindex.js'),
-  () => import('../reliability/site-fixes/pool-timeout.js'),
-  () => import('../accessibility/site-fixes/buttons.js'),
-  () => import('../accessibility/site-fixes/aria-typo.js'),
-  () => import('../accessibility/site-fixes/html-language.js'),
-  () => import('../accessibility/site-fixes/email-autocomplete.js'),
-  () => import('../accessibility/site-fixes/viewport.js'),
-  () => import('../accessibility/site-fixes/media-autoplay.js'),
-  () => import('../security/site-fixes/injection.js'),
-  () => import('../security/site-fixes/request-forgery.js'),
-  () => import('../security/site-fixes/auth-crypto.js'),
-  () => import('../security/site-fixes/secret-comparison.js'),
-  () => import('../security/site-fixes/exposure.js'),
-  () => import('../security/site-fixes/error-responses.js'),
-  () => import('../security/site-fixes/jwt.js'),
-  () => import('../security/site-fixes/template-autoescape.js'),
-  () => import('../security/site-fixes/frontend-security-fixes.js'),
-  () => import('../security/site-fixes/backend-security-fixes.js'),
-  () => import('../security/site-fixes/files.js'),
+// Each builder module with the name a load failure reports.
+const builderModuleLoaders: readonly (readonly [string, () => Promise<BuilderRegistryModule>])[] = [
+  ['site-fixes/sync-calls', () => import('./site-fixes/sync-calls.js')],
+  ['site-fixes/typeorm', () => import('./site-fixes/typeorm.js')],
+  ['site-fixes/collections', () => import('./site-fixes/collections.js')],
+  ['site-fixes/query-loops', () => import('./site-fixes/query-loops.js')],
+  ['site-fixes/batch-loops', () => import('./site-fixes/batch-loops.js')],
+  ['site-fixes/error-handling', () => import('./site-fixes/error-handling.js')],
+  ['site-fixes/streams', () => import('./site-fixes/streams.js')],
+  ['site-fixes/small-rewrites', () => import('./site-fixes/small-rewrites.js')],
+  ['site-fixes/query-shapes', () => import('./site-fixes/query-shapes.js')],
+  ['site-fixes/list-queries', () => import('./site-fixes/list-queries.js')],
+  ['site-fixes/indexes', () => import('./site-fixes/indexes.js')],
+  ['site-fixes/writes', () => import('./site-fixes/writes.js')],
+  ['site-fixes/service-loops', () => import('./site-fixes/service-loops.js')],
+  ['site-fixes/http-timeouts', () => import('./site-fixes/http-timeouts.js')],
+  ['site-fixes/literal-awaits', () => import('./site-fixes/literal-awaits.js')],
+  ['site-fixes/typeorm-updates', () => import('./site-fixes/typeorm-updates.js')],
+  ['site-fixes/queue-loops', () => import('./site-fixes/queue-loops.js')],
+  ['site-fixes/last-insert-id', () => import('./site-fixes/last-insert-id.js')],
+  ['site-fixes/workbook-decodes', () => import('./site-fixes/workbook-decodes.js')],
+  ['site-fixes/upload-limits', () => import('./site-fixes/upload-limits.js')],
+  ['site-fixes/llm-max-tokens', () => import('./site-fixes/llm-max-tokens.js')],
+  ['site-fixes/frontend-fixes', () => import('./site-fixes/frontend-fixes.js')],
+  ['site-fixes/backend-mastery-fixes', () => import('./site-fixes/backend-mastery-fixes.js')],
+  ['site-fixes/prisma-aggregates', () => import('./site-fixes/prisma-aggregates.js')],
+  ['site-fixes/transaction-io', () => import('./site-fixes/transaction-io.js')],
+  ['site-fixes/pure-js-hashing', () => import('./site-fixes/pure-js-hashing.js')],
+  ['site-fixes/page-counts', () => import('./site-fixes/page-counts.js')],
+  ['site-fixes/redis-keys', () => import('./site-fixes/redis-keys.js')],
+  ['site-fixes/promise-catch', () => import('./site-fixes/promise-catch.js')],
+  ['site-fixes/delete-preflight', () => import('./site-fixes/delete-preflight.js')],
+  ['site-fixes/guard-queries', () => import('./site-fixes/guard-queries.js')],
+  ['site-fixes/integrity', () => import('./site-fixes/integrity.js')],
+  ['site-fixes/await-before-early-exit', () => import('./site-fixes/await-before-early-exit.js')],
+  ['site-fixes/migrations', () => import('./site-fixes/migrations.js')],
+  ['site-fixes/database', () => import('./site-fixes/database.js')],
+  ['site-fixes/transaction-escape', () => import('./site-fixes/transaction-escape.js')],
+  ['site-fixes/json-parse', () => import('./site-fixes/json-parse.js')],
+  ['reliability/site-fixes/suspicious-logic', () => import('../reliability/site-fixes/suspicious-logic.js')],
+  ['reliability/site-fixes/boundary-access', () => import('../reliability/site-fixes/boundary-access.js')],
+  ['reliability/site-fixes/crlf-line-split', () => import('../reliability/site-fixes/crlf-line-split.js')],
+  ['reliability/site-fixes/resource-leaks', () => import('../reliability/site-fixes/resource-leaks.js')],
+  ['reliability/site-fixes/error-values', () => import('../reliability/site-fixes/error-values.js')],
+  ['accessibility/site-fixes/positive-tabindex', () => import('../accessibility/site-fixes/positive-tabindex.js')],
+  ['reliability/site-fixes/pool-timeout', () => import('../reliability/site-fixes/pool-timeout.js')],
+  ['accessibility/site-fixes/buttons', () => import('../accessibility/site-fixes/buttons.js')],
+  ['accessibility/site-fixes/aria-typo', () => import('../accessibility/site-fixes/aria-typo.js')],
+  ['accessibility/site-fixes/html-language', () => import('../accessibility/site-fixes/html-language.js')],
+  ['accessibility/site-fixes/email-autocomplete', () => import('../accessibility/site-fixes/email-autocomplete.js')],
+  ['accessibility/site-fixes/viewport', () => import('../accessibility/site-fixes/viewport.js')],
+  ['accessibility/site-fixes/media-autoplay', () => import('../accessibility/site-fixes/media-autoplay.js')],
+  ['security/site-fixes/injection', () => import('../security/site-fixes/injection.js')],
+  ['security/site-fixes/request-forgery', () => import('../security/site-fixes/request-forgery.js')],
+  ['security/site-fixes/auth-crypto', () => import('../security/site-fixes/auth-crypto.js')],
+  ['security/site-fixes/secret-comparison', () => import('../security/site-fixes/secret-comparison.js')],
+  ['security/site-fixes/exposure', () => import('../security/site-fixes/exposure.js')],
+  ['security/site-fixes/error-responses', () => import('../security/site-fixes/error-responses.js')],
+  ['security/site-fixes/jwt', () => import('../security/site-fixes/jwt.js')],
+  ['security/site-fixes/template-autoescape', () => import('../security/site-fixes/template-autoescape.js')],
+  ['security/site-fixes/frontend-security-fixes', () => import('../security/site-fixes/frontend-security-fixes.js')],
+  ['security/site-fixes/backend-security-fixes', () => import('../security/site-fixes/backend-security-fixes.js')],
+  ['security/site-fixes/files', () => import('../security/site-fixes/files.js')],
 ];
 
 let builders: Map<string, SiteFixBuilder> | undefined;
 let buildersPromise: Promise<Map<string, SiteFixBuilder> | undefined> | undefined;
+// Set while some builder modules failed to load; the next load retries them.
+let buildersIncomplete = false;
 
 /**
  * Lazily imports all performance and security site-fix registries on first fix generation or
  * application so clean scans pay zero module-load cost.
  */
 async function loadBuilders(): Promise<Map<string, SiteFixBuilder> | undefined> {
-  if (builders) return builders;
-  buildersPromise ??= Promise.all(builderModuleLoaders.map((load) => load()))
-    .then((modules) => {
-      const registered = new Map<string, SiteFixBuilder>();
-      for (const mod of modules) {
-        for (const [ruleId, build] of Object.entries(mod.default)) registered.set(ruleId, build);
-      }
-      builders = registered;
-      return registered;
-    })
-    .catch(() => {
-      buildersPromise = undefined;
-      console.error('Could not load automatic fix builders. Findings are available without generated fixes.');
-      return undefined;
-    });
+  if (builders && !buildersIncomplete) return builders;
+  buildersPromise ??= Promise.allSettled(builderModuleLoaders.map(([, load]) => load())).then(registerBuilders);
   return buildersPromise;
+}
+
+// One module that fails to load removes only its own rules' fixes. The error text can hold private
+// paths, so the warning names the module alone.
+function registerBuilders(
+  results: readonly PromiseSettledResult<BuilderRegistryModule>[],
+): Map<string, SiteFixBuilder> | undefined {
+  const registered = new Map<string, SiteFixBuilder>();
+  const failed: string[] = [];
+  for (const [index, result] of results.entries()) {
+    if (result.status === 'rejected') failed.push(builderModuleLoaders[index][0]);
+    else for (const [ruleId, build] of Object.entries(result.value.default)) registered.set(ruleId, build);
+  }
+  buildersIncomplete = failed.length > 0;
+  if (buildersIncomplete) {
+    buildersPromise = undefined;
+    console.error(
+      `Could not load automatic fix builders from ${failed.join(', ')}. Those findings are available without generated fixes.`,
+    );
+  }
+  if (!registered.size) return undefined;
+  builders = registered;
+  return registered;
 }
 
 function buildersByRule(): Map<string, SiteFixBuilder> {
@@ -292,10 +305,10 @@ function editedFileChanges({
 }: EditedFileInput): FileChanges | undefined {
   const targetEntry = target.file === finding.file ? entry : load(target.file);
   if (!targetEntry || !Array.isArray(target.edits) || !validFix(targetEntry, target.edits)) return;
-  // A builder that wrote its own comment into the edits gets no generic one.
+  // A builder that wrote its own comment into the edits, or asked for none, gets no generic one.
   const commented = result.comment
     ? { edits: target.edits, comment: result.comment }
-    : comments && entry && findingOffset !== undefined && targetEntry === entry
+    : comments && !result.omitWhyComment && entry && findingOffset !== undefined && targetEntry === entry
       ? withWhyComment({
           ruleId: finding.ruleId,
           entry,

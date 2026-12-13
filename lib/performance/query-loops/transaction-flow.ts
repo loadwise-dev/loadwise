@@ -1,6 +1,6 @@
 import { isUnshadowedGlobal, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { isStandardArrayCall } from '../collections/repeated.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { stripSqlCommentsAndLiterals } from '../request/sql-select-star.js';
 import type {
   ArrowFunction,

@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { consumesPrismaQuery, prismaModelName } from '../orm/prisma.js';
 import { isProjectFunction, operationFamily, signatureDeclaration } from '../query-loops/service-call-resolution.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';

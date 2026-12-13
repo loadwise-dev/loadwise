@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { rulesByPillar } from '../../shared/rule-registry.js';
+import { CliUsageError } from '../../shared/system/sentry.js';
 import { annotateImpact, filterMinImpact, sortByImpactWithinFiles } from '../../shared/reporting/impact-levels.js';
 import { applyBaselineOptions, baselineNoteLines } from '../../shared/reporting/baseline.js';
 import { resolveFormat, renderReports } from '../../shared/formats/index.js';
@@ -176,10 +177,10 @@ export function readChangedScope(
 ): ChangedScope | undefined {
   if (values.help || (!values.staged && values['changed-since'] === undefined)) return undefined;
   if (values.staged && values['changed-since'] !== undefined) {
-    throw new Error('Choose either --staged or --changed-since.');
+    throw new CliUsageError('Choose either --staged or --changed-since.');
   }
   if (positionals.length || values.watch || values.fix) {
-    throw new Error('--staged and --changed-since cannot be combined with explicit files, --watch or --fix.');
+    throw new CliUsageError('--staged and --changed-since cannot be combined with explicit files, --watch or --fix.');
   }
   // `check` runs the security checker too, which also reads env, Dockerfile and compose files; accessibility reads
   // HTML, Vue and Svelte files.

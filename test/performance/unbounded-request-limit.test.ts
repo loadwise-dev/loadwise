@@ -99,6 +99,14 @@ test('accepts a capped page size', () => {
   );
 });
 
+test('a lower bound from Math.max does not cap the page size', () => {
+  const found = findings(`export async function a(req: { query: { take?: string } }, res: typeof response) {
+      const take = Number(req.query.take);
+      res.json(await prisma.user.findMany({ take: Math.max(1, take) }));
+    }`);
+  assert.equal(found.length, 1);
+});
+
 test('accepts schema validation with a max and literal or non-request page sizes', () => {
   assert.deepEqual(
     findings(`const querySchema = { limit: z.coerce.number().max(100) };

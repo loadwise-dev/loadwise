@@ -1,4 +1,4 @@
-import { ts, textOf, replaceNode, calleeCall, requireReview } from './helpers.js';
+import { ts, textOf, replaceNode, calleeCall, hasCommentBetween, requireReview } from './helpers.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import type {
@@ -223,6 +223,10 @@ function jsonCloneFix({ node }: SiteFixInput): FixResult | undefined {
   if (!twoStep) return;
   const parseStatement = ts.findAncestor(parse, ts.isStatement);
   if (!parseStatement) return;
+  // The stringify statement is deleted up to the parse, so only its value may hold a comment.
+  const { text } = parse.getSourceFile();
+  if (hasCommentBetween(text, twoStep.statement.getStart(), twoStep.value.getStart())) return;
+  if (hasCommentBetween(text, twoStep.value.end, parseStatement.getStart())) return;
   return {
     edits: [
       { start: twoStep.statement.getStart(), end: parseStatement.getStart(), text: '' },

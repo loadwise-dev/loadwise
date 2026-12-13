@@ -1,8 +1,9 @@
 // list-query-overfetch for Mongoose: an awaited `Model.find()` without a projection or `.select()`
 // on a schema with Buffer, Mixed, Map or subdocument-array fields.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { calleeName, declaredInPackage, initializerOf, objectProperty, propertyName } from '../schema/ts-helpers.js';
+import { SMALL_PAGE_ROWS } from './list-overfetch-shared.js';
 import type {
   CallExpression,
   Expression,
@@ -14,8 +15,6 @@ import type {
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'list-query-overfetch';
-// A small page of wide rows is cheap enough that the projection advice is not worth the noise.
-const SMALL_PAGE_ROWS = 100;
 const MONGOOSE_PACKAGES = ['mongoose'];
 // Chain steps that neither project nor bound the rows; any other step (a cursor, setOptions, a
 // stored query) keeps the rule quiet.

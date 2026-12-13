@@ -5,7 +5,7 @@ import type { Node, SourceFile } from 'typescript';
 import type { Finding, PerformanceRuleContext, ProgramAdapter } from '../../../lib/shared/types.js';
 import { lineOfFinding } from '../../types/finding-line.js';
 import { checkPrismaRawTemplate } from '../../../lib/performance/orm/prisma.js';
-import { loadSyntax } from '../../../lib/performance/engine/compiler.js';
+import { loadSyntax } from '../../../lib/shared/analysis/compiler.js';
 
 const delegateDeclaration = `
   export interface UserDelegate {

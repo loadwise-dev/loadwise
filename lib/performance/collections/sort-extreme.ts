@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { isStandardArrayCall, outerExpression, standardInterface } from './repeated.js';
 import type {

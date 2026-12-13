@@ -1,6 +1,6 @@
 import { ensureLoaded, parseExplainCandidate } from '../sql/pg-parser.js';
 import * as pgCatalog from './pg-catalog.js';
-import * as mysqlCatalog from './mysql-catalog.js';
+import * as mysqlCatalogModule from './mysql-catalog.js';
 import type {
   DbRow,
   ExplainOptions,
@@ -37,10 +37,6 @@ const interruptExitCode = 130;
 
 // The gateway refused to send something. Messages never quote the refused SQL.
 class GatewayRefusal extends Error {}
-
-function loadMysqlCatalog(): MysqlCatalogModule {
-  return mysqlCatalog;
-}
 
 function stripTerminator(sql: string) {
   return sql.trim().replace(/;\s*$/, '');
@@ -82,7 +78,7 @@ function firstPlanDocument(rows: PlanRow[]): PlanDocument {
 function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {}): RelationalGateway {
   const { allowAnalyze = false, allowMeasure = false, signals = process, exit = process.exit } = options;
   const engine = adapter.engine;
-  const mysqlCatalog = engine === 'mysql' ? loadMysqlCatalog() : undefined;
+  const mysqlCatalog: MysqlCatalogModule | undefined = engine === 'mysql' ? mysqlCatalogModule : undefined;
   const catalog: CatalogModule = mysqlCatalog ?? pgCatalog;
   let depth = 0;
   let broken = false;
@@ -177,10 +173,12 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
     if (depth > 0) throw new GatewayRefusal('A measurement cannot run inside another transaction.');
     const { measureControl } = pgCatalog;
     depth += 1;
-    let failed = false;
     try {
       return await withInterruptGuard(measureControl.rollback, async () => {
         await send(measureControl.begin);
+        // A failed statement (a lock timeout on CREATE INDEX, SET LOCAL or EXPLAIN ANALYZE) keeps the
+        // session: a successful ROLLBACK drops the index and the SET LOCAL values and returns to the
+        // session's read-only default. Only a failed ROLLBACK destroys the session.
         try {
           await send(measureControl.localLockTimeout);
           await send(measureControl.localStatementTimeout);
@@ -194,14 +192,8 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
               );
             },
           });
-        } catch (error) {
-          failed = true;
-          throw error;
         } finally {
           await rollbackOrDestroy(measureControl.rollback);
-          // On any error the session is destroyed, not reused, so a half-finished transaction
-          // cannot linger.
-          if (failed && !broken) await destroy();
         }
       });
     } finally {

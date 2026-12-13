@@ -27,7 +27,7 @@ describe('MySQL migration rules', () => {
 
   test('known COPY operations', () => {
     const findings = check(
-      'ALTER TABLE orders MODIFY total BIGINT, ALGORITHM=INPLACE, LOCK=NONE;\n' +
+      'ALTER TABLE orders MODIFY total BIGINT;\n' +
         'ALTER TABLE orders DROP PRIMARY KEY, ADD PRIMARY KEY (id, shop_id);\n' +
         'ALTER TABLE orders CONVERT TO CHARACTER SET utf8mb4;\n' +
         'ALTER TABLE orders ADD COLUMN note TEXT, ALGORITHM=COPY;',
@@ -45,6 +45,14 @@ describe('MySQL migration rules', () => {
     );
     assert.equal(typeof first.suggestion, 'string');
     assert.equal(typeof first.example.after, 'string');
+  });
+
+  test('a stated INSTANT or INPLACE algorithm is not a silent table copy', () => {
+    const findings = check(
+      'ALTER TABLE orders MODIFY total BIGINT, ALGORITHM=INPLACE, LOCK=NONE;\n' +
+        'ALTER TABLE users MODIFY name VARCHAR(100) NOT NULL, ALGORITHM=INSTANT;',
+    );
+    assert.deepEqual(summary(findings), []);
   });
 
   test('ALTER TABLE and CREATE INDEX without ALGORITHM/LOCK', () => {

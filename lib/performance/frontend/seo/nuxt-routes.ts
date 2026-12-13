@@ -8,7 +8,7 @@ import path from 'node:path';
 import * as bundled from 'typescript';
 import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
 import { normalizeSlashes } from '../../../shared/system/posix-path.js';
-import { ts, withSyntax } from '../../engine/compiler.js';
+import { ts, withSyntax } from '../../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdapter } from '../../../shared/types.js';
 import type { Expression, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
@@ -33,10 +33,12 @@ import {
   stripMarkupRanges,
 } from './component-pages.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
-import { CONFIG_EXTENSIONS, envOverrideExpression, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
+import { envOverrideExpression, nuxtConfigFile, nuxtConfigValue, propertyExpression } from './nuxt-config.js';
 import { configDisablesSsr } from './nuxt-route-rules.js';
 import { leafPageRoute, routeDisablesServerRendering } from './nuxt-route-ssr.js';
 import { isNuxtGlobal, NUXT_MODULES } from './nuxt-globals.js';
+import { memoizeForScan } from './package-inventory.js';
+import type { ScanMemo } from './package-inventory.js';
 import { propertyValue } from './sitewide-noindex.js';
 
 const DEFAULT_PAGE = /^(?:app\/)?pages\/(.+)\.vue$/i;
@@ -59,6 +61,7 @@ const SCRIPT_EXTENSIONS = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'];
 const ROOT_ALIAS_PREFIX = /^(?:~~|@@)\//;
 const ALIAS_PREFIX = /^(?:~~|@@|~|@)\//;
 const sourcesByProgram = new WeakMap<ProgramAdapter, Map<string, SourceFile>>();
+const siteWideHeadByScan: ScanMemo<WeakMap<ProgramAdapter, boolean>> = new WeakMap();
 
 interface NuxtPage {
   component: string;
@@ -87,9 +90,7 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   if (!page) return undefined;
   const root = packageRootOf(page.component);
   if (!root || !packageDependsOn(page.component, 'nuxt')) return undefined;
-  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find((file) =>
-    fs.existsSync(file),
-  );
+  const configFile = nuxtConfigFile(root);
   const sourceDirectory = configuredSourceDirectory(root, configFile);
   if (sourceDirectory === null) return undefined;
   const configuredPages = configuredDirectoryOption(configFile, 'pages');
@@ -272,8 +273,22 @@ function configuredPlugins(
   return { clientOnly, registered };
 }
 
+// Pages of one package that select the same layout share the answer, so a scan works it out once per program.
+function setsHeadSiteWide(page: NuxtPage, layout: string | undefined, context: PerformanceRuleContext): boolean {
+  const byProgram = memoizeForScan(
+    siteWideHeadByScan,
+    `${page.root}\0${layout ?? ''}`,
+    () => new WeakMap<ProgramAdapter, boolean>(),
+  );
+  const known = byProgram.get(context.program);
+  if (known !== undefined) return known;
+  const answer = shellsSetHead(page, layout, context);
+  byProgram.set(context.program, answer);
+  return answer;
+}
+
 // The app shell and server/shared plugins apply globally. Layouts contribute only when the page selects them.
-function setsHeadSiteWide(
+function shellsSetHead(
   { root, configFile, sourceDirectory }: NuxtPage,
   layout: string | undefined,
   context: PerformanceRuleContext,
@@ -553,9 +568,9 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
     mountBody: (call) => onMountedBody(call, checker),
     stateWrite: refWrite,
     isFetch,
+    isRendered: (state) => markupReads(markup, 'vue', state),
     checker,
     visit: (found) => {
-      if (![...found.filledStates].some((state) => markupReads(markup, 'vue', state))) return;
       report(
         found.fetchCall,
         'nuxt-client-fetched-page-content',
@@ -575,10 +590,7 @@ function checkNuxtPage(sourceFile: SourceFile, context: PerformanceRuleContext):
 
 // Another Nuxt rule may only know the project root, so it resolves the active config itself.
 function nuxtSsrDisabled(root: string, segments?: readonly string[]): boolean {
-  const configFile = CONFIG_EXTENSIONS.map((extension) => path.join(root, `nuxt.config.${extension}`)).find((file) =>
-    fs.existsSync(file),
-  );
-  return configDisablesSsr({ configFile, segments }) === true;
+  return configDisablesSsr({ configFile: nuxtConfigFile(root), segments }) === true;
 }
 
 export { checkNuxtPage, nuxtPage, nuxtSsrDisabled };

@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { Node, ReturnStatement } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 

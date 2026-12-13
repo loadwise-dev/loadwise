@@ -5,10 +5,5 @@ import type { PillarName } from '../../shared/types/pillar-name.js';
 
 export interface SourceAnalyzer {
   pillar: PillarName;
-  analyzeFile(
-    program: ProgramAdapter,
-    sourceFile: SourceFile,
-    policy?: RulePolicy,
-    forEachSourceCandidate?: ProgramAdapter['forEachSourceCandidate'],
-  ): Finding[];
+  analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: RulePolicy): Finding[];
 }

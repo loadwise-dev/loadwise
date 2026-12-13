@@ -1,7 +1,8 @@
 // A list query with no projection that drags large columns or deeply nested relations along with
 // every row.
-import { ts } from '../engine/compiler.js';
-import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { isUnshadowedGlobal, unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { identifiersByName } from '../../shared/analysis/ast-const-references.js';
 import { prismaModelName } from '../orm/prisma.js';
 import { querySite } from '../schema/query-sites.js';
 import { declaredInPackage, objectProperty } from '../schema/ts-helpers.js';
@@ -20,14 +21,13 @@ import type {
   ObjectLiteralExpression,
   PropertyAccessExpression,
 } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { SchemaColumn, SchemaTable } from '../types/schema-model.js';
+import { SMALL_PAGE_ROWS } from './list-overfetch-shared.js';
 import type { WideList } from './list-overfetch-shared.js';
 
 const RULE_ID = 'list-query-overfetch';
 const MIN_NESTED_RELATIONS = 2;
-// A small page of wide rows is cheap enough that the projection advice is not worth the noise.
-const SMALL_PAGE_ROWS = 100;
 const PRISMA_WIDE_TYPES = new Set(['Json', 'Bytes']);
 const PRISMA_WIDE_NATIVE_TYPES = new Set(['Text', 'MediumText', 'LongText', 'Xml']);
 const SMALL_JSON_COLUMN_NAME = /^(?:meta|metadata|settings|tags|config|preferences)$/i;
@@ -48,7 +48,17 @@ function objectArgument(call: CallExpression): ObjectLiteralExpression | undefin
   return options && ts.isObjectLiteralExpression(options) ? options : undefined;
 }
 
-function isSmallPage(options: Node): boolean {
+// A missing or explicitly undefined argument cannot carry a projection.
+function hasUnreadableOptions(
+  call: CallExpression,
+  options: ObjectLiteralExpression | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  if (options || !call.arguments.length) return false;
+  return !isUnshadowedGlobal(unwrap(call.arguments[0]), 'undefined', checker);
+}
+
+function isSmallPage(options: Node | undefined): boolean {
   const take = objectProperty(options, 'take');
   return !!take && ts.isNumericLiteral(take) && Number(take.text) <= SMALL_PAGE_ROWS;
 }
@@ -78,7 +88,7 @@ function isWideTypeormColumn(column: SchemaColumn): boolean {
 }
 
 // `include` inside `include`: how many relation levels one query loads.
-function prismaIncludeDepth(options: Node): number {
+function prismaIncludeDepth(options: Node | undefined): number {
   const include = objectProperty(options, 'include');
   if (!include || !ts.isObjectLiteralExpression(include)) return 0;
   const nested = include.properties.map((property) => {
@@ -97,7 +107,7 @@ function relationObjectDepth(relations: ObjectLiteralExpression): number {
 }
 
 // 'a.b' in the array form and `{ a: { b: true } }` in the object form both load two levels.
-function typeormRelationDepth(options: Node): number {
+function typeormRelationDepth(options: Node | undefined): number {
   const relations = objectProperty(options, 'relations');
   if (!relations) return 0;
   if (ts.isObjectLiteralExpression(relations)) return relationObjectDepth(relations);
@@ -126,13 +136,9 @@ function bodyUsesOnlyFields(name: BindingName, body: Node, fields: Set<string>):
   });
 }
 
-function identifierUses(root: Node, name: string, declaration: Node): Identifier[] {
-  const uses: Identifier[] = [];
-  (function visit(node: Node): void {
-    if (ts.isIdentifier(node) && node.text === name && node !== declaration) uses.push(node);
-    ts.forEachChild(node, visit);
-  })(root);
-  return uses;
+// Every identifier spelled `name` under `root` except the declaration itself, by text and not by symbol.
+function identifierUses(root: Node, name: string, declaration?: Node): Identifier[] {
+  return (identifiersByName(root).get(name) ?? []).filter((use) => use !== declaration);
 }
 
 // How one use of the result list touches its rows: only counts and per-row field reads can be
@@ -217,7 +223,13 @@ function isExportFunction(call: CallExpression): boolean {
 function checkPrisma(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext): void {
   if (access.name.text !== 'findMany' || !prismaModelName(access.name, context.checker)) return;
   const options = objectArgument(call);
-  if (!options || objectProperty(options, 'select') || objectProperty(options, 'omit')) return;
+  if (
+    hasUnreadableOptions(call, options, context.checker) ||
+    objectProperty(options, 'select') ||
+    objectProperty(options, 'omit')
+  ) {
+    return;
+  }
   const table = querySite(call, context.checker)?.table;
   const found = table && !isSmallPage(options) ? wideColumns(table, isWidePrismaColumn) : [];
   const { columns: wide, followed } = unreadWide(call, found);
@@ -233,7 +245,7 @@ function checkPrisma(call: CallExpression, access: PropertyAccessExpression, con
 function checkTypeorm(call: CallExpression, access: PropertyAccessExpression, context: PerformanceRuleContext): void {
   if (access.name.text !== 'find' || !declaredInPackage(access, context.checker, ['typeorm'])) return;
   const options = objectArgument(call);
-  if (!options || objectProperty(options, 'select')) return;
+  if (hasUnreadableOptions(call, options, context.checker) || objectProperty(options, 'select')) return;
   const awaited = awaitedResult(call);
   if (awaited && returnedRowMap(awaited)) return;
   const table = querySite(call, context.checker)?.table;

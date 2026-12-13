@@ -1,6 +1,6 @@
 // The fallback fix: when no batch sibling can be derived and the helper only runs overlap-safe
 // cache commands, run the calls a few at a time.
-import { ts, freshName, indentationAt, textOf } from './helpers.js';
+import { ts, freshName, hasCommentBetween, indentationAt, textOf } from './helpers.js';
 import { isPropertyName, contains, lastSegment } from './service-loop-ast.js';
 import { relatedLocations } from './service-loop-callee.js';
 import { soleLoopSite } from './service-loop-sites.js';
@@ -55,6 +55,8 @@ export function concurrentFix({ finding, call, sourceFile }: Omit<BatchedFixInpu
   const site = soleLoopSite(call);
   // Several statements replace the loop, which only a block (not an `if` body or a label) can hold.
   if (!site || !(ts.isBlock(site.loop.parent) || ts.isSourceFile(site.loop.parent))) return;
+  // The whole loop is replaced, so a comment inside it would be silently dropped.
+  if (hasCommentBetween(sourceFile.text, site.loop.getStart(sourceFile), site.loop.end)) return;
   const operand = site.awaited.expression;
   if (contains(operand, ts.isAwaitExpression)) return;
   const handles = new Set<string>();

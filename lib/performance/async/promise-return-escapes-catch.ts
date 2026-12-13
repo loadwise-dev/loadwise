@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { enclosingFunction, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { outermostExpression, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, CatchClause, Node, ReturnStatement, Statement, SwitchStatement } from 'typescript';

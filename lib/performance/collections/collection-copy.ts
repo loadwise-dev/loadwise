@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { findRepeatOwner, isStandardArrayCall, outerExpression } from './repeated.js';
 import { isDotSplitCall } from './collection-bounds.js';

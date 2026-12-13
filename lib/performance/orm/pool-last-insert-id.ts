@@ -2,7 +2,7 @@
 // Knex instance or a Kysely instance. LAST_INSERT_ID() is per connection and each pool query may check
 // out a different one, so the lookup can return another request's ID. Transactions, checked-out
 // connections and handles received as parameters can hold one connection, so they are left alone.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import { bindingElementKey } from '../../shared/analysis/ast-helpers.js';

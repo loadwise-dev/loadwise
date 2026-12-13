@@ -6,7 +6,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../../lib/shared/types.js';
-import { proveBarrelSubpaths } from '../../../lib/performance/frontend/barrel-subpaths.js';
+import { proveBarrelSubpaths, readSource } from '../../../lib/performance/frontend/barrel-subpaths.js';
 import { tempProject } from '../../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
@@ -422,4 +422,30 @@ test('explicit Vue scans keep project-wide schema and security findings out of s
   const securityReport = JSON.parse(security.stdout);
   assert.deepEqual(securityReport.findings, []);
   assert.match(securityReport.skippedFiles[0].reason, /only explicit markup files/i);
+});
+
+test('barrel proofs evict old parses as new package paths are visited', (context) => {
+  const root = tempProject(context, { 'index.js': 'export {};' });
+  const firstPath = path.join(root, 'index.js');
+  const first = readSource(firstPath);
+  assert.ok(first);
+  const cacheCapacity = 64;
+  for (let i = 0; i < cacheCapacity; i++) {
+    const filename = path.join(root, `module-${i}.js`);
+    fs.writeFileSync(filename, 'export {};');
+    readSource(filename);
+  }
+  assert.notEqual(readSource(firstPath), first);
+});
+
+test('barrel proofs reuse the parse of an unchanged package file and parse it again after any change', (context) => {
+  const root = tempProject(context, { 'index.js': 'export { a } from "./a.js";\n' });
+  const barrelFile = path.join(root, 'index.js');
+  const first = readSource(barrelFile);
+  assert.ok(first);
+  assert.equal(readSource(barrelFile), first);
+  fs.writeFileSync(barrelFile, 'export { b } from "./b.js";\n');
+  const rewritten = readSource(barrelFile);
+  assert.notEqual(rewritten, first);
+  assert.match(rewritten?.text ?? '', /"\.\/b\.js"/);
 });

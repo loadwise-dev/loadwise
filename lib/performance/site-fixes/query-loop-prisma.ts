@@ -15,6 +15,7 @@ import type {
   ArrowFunction,
   CallExpression,
   Expression,
+  Identifier,
   Node,
   ObjectLiteralElementLike,
   ObjectLiteralExpression,
@@ -165,36 +166,41 @@ function prismaLookup(call: MethodCall, sourceFile: SourceFile): FixResult | und
       ]),
     });
   const unique = call.expression.name.text === 'findUnique' || key.field === 'id';
-  return keyedLookup({
-    site,
-    sourceFile,
-    rowsBase: plural(model),
-    rowName: model,
-    field: key.field,
-    keyValue: key.value,
-    fetchLine,
-    note: joinNotes([
-      mapKeyNote,
-      !unique && duplicateKeyNote,
-      select?.added && `The select now also reads \`${key.field}\` to match rows to items.`,
-      ...workNotes,
-    ]),
-  });
+  return keyedLookup(
+    {
+      site,
+      sourceFile,
+      rowsBase: plural(model),
+      rowName: model,
+      field: key.field,
+      keyValue: key.value,
+      fetchLine,
+      note: joinNotes([
+        mapKeyNote,
+        !unique && duplicateKeyNote,
+        select?.added && `The select now also reads \`${key.field}\` to match rows to items.`,
+        ...workNotes,
+      ]),
+    },
+    { uniqueKey: unique },
+  );
 }
 
-// `data: { ... }` holding only scalar values; nested objects may be relation writes createMany
-// cannot run.
+// Nested objects in `data` may be relation writes (`connect`, `create`) createMany cannot run.
+export function holdsNestedValue(data: ObjectLiteralExpression): boolean {
+  return someNode(
+    data,
+    (node: Node) =>
+      node !== data && (ts.isObjectLiteralExpression(node) || ts.isFunctionLike(node) || ts.isAwaitExpression(node)),
+  );
+}
+
+// `data: { ... }` holding only scalar values.
 function flatData(options: Expression | undefined): ObjectLiteralExpression | undefined {
   const properties = plainProperties(options);
   const data = properties?.size === 1 && properties.get('data');
   if (!data || !ts.isPropertyAssignment(data) || !ts.isObjectLiteralExpression(data.initializer)) return;
-  const nested = someNode(
-    data.initializer,
-    (node: Node) =>
-      node !== data.initializer &&
-      (ts.isObjectLiteralExpression(node) || ts.isFunctionLike(node) || ts.isAwaitExpression(node)),
-  );
-  return nested ? undefined : data.initializer;
+  return holdsNestedValue(data.initializer) ? undefined : data.initializer;
 }
 
 const createManyNote =
@@ -226,7 +232,8 @@ function prismaCreateMany(call: MethodCall): FixResult | undefined {
     `await ${textOf(delegate)}.createMany({ data: `,
     ' });',
   );
-  return edits && { edits, note: createManyNote };
+  // As for the map form: one failing row now rejects the whole batch.
+  return edits && { edits, note: createManyNote, requiresReview: true };
 }
 
 // A for-of whose whole body is one awaited write with an unused result.
@@ -280,7 +287,27 @@ function prismaClientOf(delegate: Expression): string | undefined {
   if (!ts.isPropertyAccessExpression(delegate) || !isPlainReference(delegate)) return;
   const client = delegate.expression;
   const name = ts.isPropertyAccessExpression(client) ? client.name.text : textOf(client);
-  if (/prisma/i.test(name)) return textOf(client);
+  if (/prisma/i.test(name) && !(ts.isIdentifier(client) && isTransactionCallbackParameter(client)))
+    return textOf(client);
+}
+
+// `prismaTx` in `prisma.$transaction(async (prismaTx) => ...)`: an interactive transaction client,
+// which has no `$transaction` of its own.
+function isTransactionCallbackParameter(client: Identifier): boolean {
+  for (let scope: Node | undefined = client.parent; scope; scope = scope.parent) {
+    if (!ts.isFunctionLike(scope)) continue;
+    const declares = scope.parameters.some(
+      (parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === client.text,
+    );
+    if (!declares) continue;
+    const call = scope.parent;
+    return (
+      ts.isCallExpression(call) &&
+      ts.isPropertyAccessExpression(call.expression) &&
+      call.expression.name.text === '$transaction'
+    );
+  }
+  return false;
 }
 
 // Per-item Prisma writes become one `$transaction([...])`: one round trip to the engine and one
@@ -314,7 +341,7 @@ function prismaWriteTransaction(call: MethodCall): FixResult | undefined {
     return;
   const transaction = (items: string) => `await ${client}.$transaction(${items});`;
   const edits = wrapLoop({ site, inner: call }, transaction, ['', ''], `await ${client}.$transaction(`, ');');
-  return edits && { edits, note: transactionNote };
+  return edits && { edits, note: transactionNote, requiresReview: true };
 }
 
 // The callback's whole job is the create: `(item) => db.m.create(...)` or a block that only awaits

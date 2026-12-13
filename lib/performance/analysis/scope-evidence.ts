@@ -1,6 +1,6 @@
 import type { Expression, Node } from 'typescript';
 import type { CheckerAdapter, ScopePolicy, SymbolAdapter, TypeAdapter } from '../../shared/types.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 
 function plain(node: Expression): Expression;
 function plain(node: Expression | undefined): Expression | undefined;

@@ -83,15 +83,34 @@ test('an awaited superagent chain without .timeout() is reported; with one, or a
   assert.deepEqual(findings(`${header}export function build() { return request.get('https://a.test'); }`), []);
 });
 
-test('http.request without a timeout is reported; with the option or req.setTimeout, quiet', () => {
+test('http.request without a timeout that aborts is reported; with req.setTimeout destroying it, quiet', () => {
   const header = "import https from 'node:https';\n";
   assert.equal(findings(`${header}export function run() { https.get('https://a.test', () => {}); }`).length, 1);
   assert.equal(
     findings(`${header}export function run() { const req = https.request({ host: 'a.test' }); req.end(); }`).length,
     1,
   );
+  // The option and the event only notify; the request keeps waiting unless a callback destroys it.
+  assert.equal(
+    findings(`${header}export function run() { https.get('https://a.test', { timeout: 5000 }, () => {}); }`).length,
+    1,
+  );
+  assert.equal(
+    findings(
+      `${header}export function run() { const req = https.request({ host: 'a.test', timeout: 5000 }); req.on('timeout', () => {}); req.end(); }`,
+    ).length,
+    1,
+  );
+  assert.equal(
+    findings(
+      `${header}export function run() { const req = https.request({ host: 'a.test' }); req.setTimeout(5000); req.end(); }`,
+    ).length,
+    1,
+  );
   assert.deepEqual(
-    findings(`${header}export function run() { https.get('https://a.test', { timeout: 5000 }, () => {}); }`),
+    findings(
+      `${header}export function run() { const req = https.request({ host: 'a.test', timeout: 5000 }); req.on('timeout', () => req.destroy()); req.end(); }`,
+    ),
     [],
   );
   assert.deepEqual(

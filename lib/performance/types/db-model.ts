@@ -64,6 +64,8 @@ export interface TableModel {
   seqTupRead?: number;
   idxScan?: number;
   liveTuples?: number;
+  /** A PostgreSQL partitioned parent, which cannot build an index concurrently. */
+  partitioned?: boolean;
   columns: string[];
   indexes: IndexModel[];
   foreignKeys: ForeignKeyModel[];
@@ -81,6 +83,7 @@ export interface PgTableRow {
   seq_tup_read?: CatalogNumber;
   idx_scan?: CatalogNumber;
   n_live_tup?: CatalogNumber;
+  is_partitioned?: boolean;
 }
 
 interface PgColumnRow {

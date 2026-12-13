@@ -1,6 +1,6 @@
 // Shared syntax helpers for site-fix builders. Builders return edits as { start, end, text } file
 // offsets.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingNames } from '../../shared/analysis/binding-names.js';
@@ -12,6 +12,7 @@ import type {
   SignatureDeclaration,
   SourceFile,
   Statement,
+  SyntaxKind,
 } from 'typescript';
 import type { FixResult, TextEdit } from '../../shared/types.js';
 import { ancestor } from '../../shared/analysis/ast-helpers.js';
@@ -235,9 +236,63 @@ function requireReview<Args extends unknown[]>(
 // drop.
 function hasCommentBetween(text: string, from: number, to: number): boolean {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text.slice(from, to));
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan())
+  // Open braces inside each `${...}` substitution still open; the scanner alone cannot tell the
+  // brace that resumes a template from one that closes a block.
+  const substitutionBraces: number[] = [];
+  let previous: SyntaxKind | undefined;
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
     if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) return true;
+    if (token === ts.SyntaxKind.CloseBraceToken && substitutionBraces.at(-1) === 0)
+      token = scanner.reScanTemplateToken(false);
+    else if ((token === ts.SyntaxKind.SlashToken || token === ts.SyntaxKind.SlashEqualsToken) && startsRegex(previous))
+      token = scanner.reScanSlashToken();
+    trackSubstitution(token, substitutionBraces);
+    if (!isTrivia(token)) previous = token;
+  }
   return false;
+}
+
+function trackSubstitution(token: SyntaxKind, substitutionBraces: number[]): void {
+  const depth = substitutionBraces.length - 1;
+  if (token === ts.SyntaxKind.TemplateHead) substitutionBraces.push(0);
+  else if (token === ts.SyntaxKind.TemplateTail) substitutionBraces.pop();
+  else if (depth < 0) return;
+  else if (token === ts.SyntaxKind.OpenBraceToken) substitutionBraces[depth]++;
+  else if (token === ts.SyntaxKind.CloseBraceToken) substitutionBraces[depth]--;
+}
+
+function isTrivia(token: SyntaxKind): boolean {
+  return token === ts.SyntaxKind.WhitespaceTrivia || token === ts.SyntaxKind.NewLineTrivia;
+}
+
+// Tokens after which a slash divides; after anything else it starts a regular expression.
+const valueEndTokens = new Set<SyntaxKind>([
+  ts.SyntaxKind.Identifier,
+  ts.SyntaxKind.PrivateIdentifier,
+  ts.SyntaxKind.NumericLiteral,
+  ts.SyntaxKind.BigIntLiteral,
+  ts.SyntaxKind.StringLiteral,
+  ts.SyntaxKind.RegularExpressionLiteral,
+  ts.SyntaxKind.NoSubstitutionTemplateLiteral,
+  ts.SyntaxKind.TemplateTail,
+  ts.SyntaxKind.CloseParenToken,
+  ts.SyntaxKind.CloseBracketToken,
+  ts.SyntaxKind.CloseBraceToken,
+  ts.SyntaxKind.PlusPlusToken,
+  ts.SyntaxKind.MinusMinusToken,
+  ts.SyntaxKind.ThisKeyword,
+  ts.SyntaxKind.SuperKeyword,
+  ts.SyntaxKind.TrueKeyword,
+  ts.SyntaxKind.FalseKeyword,
+  ts.SyntaxKind.NullKeyword,
+]);
+
+function startsRegex(previous: SyntaxKind | undefined): boolean {
+  if (previous === undefined) return true;
+  // Contextual keywords such as `of` or `type`, which follow the reserved words, are ordinary names
+  // in expressions.
+  const contextual = previous > ts.SyntaxKind.LastFutureReservedWord && previous <= ts.SyntaxKind.LastKeyword;
+  return !contextual && !valueEndTokens.has(previous);
 }
 
 export {

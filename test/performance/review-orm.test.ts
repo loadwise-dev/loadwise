@@ -4,7 +4,7 @@ import * as ts from 'typescript';
 import { withProgram } from './helpers.js';
 import { checkRedisCall } from '../../lib/performance/datastores/redis.js';
 import { isRepeated } from '../../lib/performance/collections/repeated.js';
-import { withSyntax } from '../../lib/performance/engine/compiler.js';
+import { withSyntax } from '../../lib/shared/analysis/compiler.js';
 import type { CallExpression, Node, SourceFile } from 'typescript';
 import type { PerformanceRuleContext, ProgramAdapter } from '../../lib/shared/types.js';
 

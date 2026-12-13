@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileKey } from '../../shared/system/file-key.js';
+import { CliUsageError } from '../../shared/system/sentry.js';
 import type { Finding } from '../../shared/types.js';
 import { coveringConfig } from '../../shared/workspaces.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
@@ -55,18 +56,26 @@ function mergeFinding(byKey: Map<string, Finding>, key: string, finding: Finding
   }
 }
 
+// A folder where a source file belongs is most likely a project to scan with -p.
+function sourceFileInputError(filename: string): CliUsageError {
+  if (fs.statSync(filename, { throwIfNoEntry: false })?.isDirectory()) {
+    return new CliUsageError(`${filename} is a directory; pass it with -p ${filename} to scan a project.`);
+  }
+  return new CliUsageError('Expected an existing JS or TS source file: ' + filename);
+}
+
 function resolveConfig(input: string): string {
   const absolute = path.resolve(input);
   const info = fs.statSync(absolute, { throwIfNoEntry: false });
   if (info?.isFile()) return absolute;
-  if (!info?.isDirectory()) throw new Error('Project config does not exist: ' + input);
+  if (!info?.isDirectory()) throw new CliUsageError('Project config does not exist: ' + input);
   for (const filename of ['tsconfig.json', 'jsconfig.json']) {
     const candidate = path.join(absolute, filename);
     if (fs.statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
   }
   const ancestor = coveringConfig(absolute);
   if (ancestor) return ancestor;
-  throw new Error('No tsconfig.json or jsconfig.json in ' + input + '. Pass source files explicitly.');
+  throw new CliUsageError('No tsconfig.json or jsconfig.json in ' + input + '. Pass source files explicitly.');
 }
 
 // The configs to scan for one `-p` input, each with the folder whose files it reports: the input
@@ -121,4 +130,13 @@ function isInScope(scope: string | undefined, filename: string): boolean {
   return !scope || isPathInsideOrEqual(scope, filename);
 }
 
-export { compareFindings, isInScope, isSourceInput, scopedProjectRoots, mergeFinding, resolveConfig, scanEntries };
+export {
+  compareFindings,
+  isInScope,
+  isSourceInput,
+  scopedProjectRoots,
+  mergeFinding,
+  resolveConfig,
+  scanEntries,
+  sourceFileInputError,
+};

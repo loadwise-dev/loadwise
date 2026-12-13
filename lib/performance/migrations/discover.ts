@@ -11,11 +11,13 @@ import type {
 } from '../types/migration-files.js';
 import type { MigrationDialect } from '../types/migration-operations.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
+import { isRecord } from '../../shared/system/is-record.js';
+import { MYSQL_PACKAGES, POSTGRES_PACKAGES, SQLITE_PACKAGES, SQL_SERVER_PACKAGES } from './driver-packages.js';
 
 interface PackageJson {
   prisma?: { schema?: string };
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
+  dependencies: Record<string, unknown>;
+  devDependencies: Record<string, unknown>;
 }
 
 interface DiscoverOptions {
@@ -27,32 +29,15 @@ interface CollectOptions extends DiscoverOptions {
 }
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', 'build', 'coverage']);
+// Searching for migrations folders also skips build output and sample code: a `migrations` folder under
+// test fixtures or examples is not the project's own. Naming such a folder explicitly still checks it.
+const SKIPPED_SEARCH_DIRECTORIES = new Set(['out', 'fixtures', '__fixtures__', 'examples']);
+// Migration folders sit near the project root; deeper trees are vendored code or build output.
+const MAX_SEARCH_DEPTH = 6;
 const MIGRATION_EXTENSION = /\.(?:sql|[cm]?[jt]s)$/i;
 const NON_MIGRATION_FILE = /\.d\.[cm]?ts$|[.-](?:spec|test)\.[cm]?[jt]s$/i;
 const DRIZZLE_CONFIGS = ['drizzle.config.ts', 'drizzle.config.js', 'drizzle.config.mjs', 'drizzle.config.cjs'];
 const KNEX_CONFIGS = ['knexfile.ts', 'knexfile.js', 'knexfile.mjs', 'knexfile.cjs'];
-// Medusa's framework package bundles MikroORM's PostgreSQL driver; Medusa supports no other
-// database.
-const POSTGRES_PACKAGES = [
-  'pg',
-  'postgres',
-  'pg-promise',
-  'pg-native',
-  '@neondatabase/serverless',
-  '@vercel/postgres',
-  '@mikro-orm/postgresql',
-  '@medusajs/framework',
-];
-const MYSQL_PACKAGES = [
-  'mysql2',
-  'mysql',
-  'mariadb',
-  '@planetscale/database',
-  '@mikro-orm/mysql',
-  '@mikro-orm/mariadb',
-];
-const SQLITE_PACKAGES = ['sqlite3', 'better-sqlite3', '@mikro-orm/sqlite', '@mikro-orm/better-sqlite'];
-const SQL_SERVER_PACKAGES = ['tedious', 'mssql', '@mikro-orm/mssql'];
 const DIALECT_NAMES: Record<string, MigrationDialect> = {
   postgresql: 'postgres',
   postgres: 'postgres',
@@ -120,9 +105,13 @@ function listFilesRecursively(directory: string): string[] {
   return files;
 }
 
+function isSkippedSearchDirectory(name: string) {
+  return isSkippedDirectory(name) || SKIPPED_SEARCH_DIRECTORIES.has(name);
+}
+
 function findMigrationDirectories(root: string) {
   const found: string[] = [];
-  const walk = (directory: string) => {
+  const walk = (directory: string, depth: number) => {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(directory, { withFileTypes: true });
@@ -130,13 +119,13 @@ function findMigrationDirectories(root: string) {
       return;
     }
     for (const entry of entries) {
-      if (!entry.isDirectory() || isSkippedDirectory(entry.name)) continue;
+      if (!entry.isDirectory() || isSkippedSearchDirectory(entry.name)) continue;
       const target = path.join(directory, entry.name);
       if (entry.name.toLowerCase() === 'migrations') found.push(target);
-      else walk(target);
+      else if (depth < MAX_SEARCH_DEPTH) walk(target, depth + 1);
     }
   };
-  walk(root);
+  walk(root, 0);
   return found;
 }
 
@@ -234,12 +223,26 @@ function configuredDirectories(root: string) {
   return directories.filter(isDirectory);
 }
 
+function dependencyRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+// Only the fields discovery reads, each kept when it has the documented type, so a hand-edited
+// manifest cannot abort discovery with a type error.
 function readJson(file: string): PackageJson | null {
+  let parsed: unknown;
   try {
-    return parseJsonFile(file);
+    parsed = parseJsonFile(file);
   } catch {
     return null;
   }
+  if (!isRecord(parsed)) return null;
+  const { prisma } = parsed;
+  return {
+    prisma: isRecord(prisma) && typeof prisma.schema === 'string' ? { schema: prisma.schema } : undefined,
+    dependencies: dependencyRecord(parsed.dependencies),
+    devDependencies: dependencyRecord(parsed.devDependencies),
+  };
 }
 
 interface PackageDialectHints {

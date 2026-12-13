@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { modelFallbackInPackages } from '../models/index.js';
 import { importedClient } from '../models/client-imports.js';
 import type { Node, PropertyAccessExpression, SourceFile } from 'typescript';

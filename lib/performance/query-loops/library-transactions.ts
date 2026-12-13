@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { isGeneratedPrismaFile } from '../orm/prisma.js';
 import { namedFunction } from './transaction-flow.js';

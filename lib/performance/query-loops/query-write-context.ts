@@ -1,5 +1,5 @@
 import { outerExpression } from '../collections/repeated.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { Block, CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
 

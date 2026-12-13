@@ -42,6 +42,7 @@ const KNEX_CONFIGS = ['knexfile.ts', 'knexfile.js', 'knexfile.mjs', 'knexfile.cj
 const DRIZZLE_CONFIGS = ['drizzle.config.ts', 'drizzle.config.js', 'drizzle.config.mjs', 'drizzle.config.cjs'];
 const MONGO_CONFIGS = ['migrate-mongo-config.js', 'migrate-mongo-config.cjs'];
 const CODE_EXTENSION = /\.(?:[cm]?[jt]s)$/;
+const COMMON_JS_EXPORT = /\bmodule\.exports\b|\bexports\.\w+/;
 const MAX_NAME_LENGTH = 60;
 
 // What the finding asks to change in a relational database: its DDL, and how to undo it.
@@ -269,7 +270,13 @@ function codeMigrationStyle(root: string, directory: string): CodeMigrationStyle
   const sample = files.map((name) => readTextOrEmpty(path.join(root, directory, name))).find(Boolean) ?? '';
   const lastFile = files.at(-1);
   const extension = lastFile ? path.extname(lastFile).slice(1) : undefined;
-  return { framework: detectFramework(sample), extension, commonJs: /\bmodule\.exports\b|\bexports\.\w+/.test(sample) };
+  return { framework: detectFramework(sample), extension, commonJs: COMMON_JS_EXPORT.test(sample) };
+}
+
+// Without a migration to copy, the knexfile shows the module style Knex loads `.js` files with.
+function knexCommonJs(root: string, config: string, style: CodeMigrationStyle, extension: string): boolean {
+  if (style.extension) return style.commonJs || extension === 'cjs';
+  return extension === 'cjs' || (extension === 'js' && COMMON_JS_EXPORT.test(readTextOrEmpty(path.join(root, config))));
 }
 
 function sqlFolderStyle(
@@ -306,7 +313,12 @@ function relationalLayout(root: string): MigrationLayout {
   if (knex) {
     const style = codeMigrationStyle(root, knex.directory);
     const extension = style.extension ?? path.extname(knex.config).slice(1);
-    return { tool: 'knex', directory: knex.directory, extension, commonJs: style.commonJs || extension === 'cjs' };
+    return {
+      tool: 'knex',
+      directory: knex.directory,
+      extension,
+      commonJs: knexCommonJs(root, knex.config, style, extension),
+    };
   }
   const sequelize = configuredDirectory(root, ['.sequelizerc'], 'migrations-path');
   if (sequelize) return { tool: 'sequelize', directory: sequelize.directory };

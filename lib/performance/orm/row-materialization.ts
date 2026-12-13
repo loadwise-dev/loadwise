@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   awaitedResult,
   clientSideQuery,
@@ -12,6 +12,8 @@ import { filtersField, pinsUniqueKey } from './row-filter-keys.js';
 import { rowSource } from './row-sources.js';
 import { hasTypeormEntityDecorator, typeormRowTable } from '../schema/typeorm-schema.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
+import { drizzleTable } from '../schema/drizzle-schema.js';
+import { mongooseTableOf } from '../schema/mongoose-schema.js';
 import { pinsTypeormKey } from './typeorm-row-key.js';
 import { typeormReadableColumn } from './typeorm-projection.js';
 import type { CallExpression, ClassDeclaration, Expression, MemberName, Node, PropertyDeclaration } from 'typescript';
@@ -212,6 +214,44 @@ function modelUniqueKeys(row: TypeAdapter | undefined, checker: CheckerAdapter):
     }
   }
   return { uniqueSets, nonUniqueColumns };
+}
+
+// `db.select().from(posts).where(...)`: the table a Drizzle chain reads.
+function drizzleFromTable(call: CallExpression): Expression | undefined {
+  for (
+    let current: Expression = call;
+    ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression);
+    current = ts.skipOuterExpressions(current.expression.expression)
+  ) {
+    if (current.expression.name.text === 'from') return current.arguments[0];
+  }
+}
+
+// Drizzle tables, Sequelize models and Mongoose schemas declare their keys outside any decorated
+// class, so their schema readers supply the table.
+function schemaTableOf(source: RowSource, call: CallExpression, checker: CheckerAdapter): SchemaTable | undefined {
+  if (source.library === 'Drizzle') {
+    const table = drizzleFromTable(call);
+    return table && drizzleTable(table, checker);
+  }
+  if (!ts.isPropertyAccessExpression(call.expression)) return;
+  if (source.library === 'Sequelize') return sequelizeTableOf(call.expression.expression, checker);
+  if (source.library === 'Mongoose') return mongooseTableOf(call.expression.expression, checker);
+}
+
+// The unique keys the schema declares, by property name. A partial or expression index does not make
+// every row unique, and a join repeats the row of a unique key.
+function withSchemaKeys(keys: ModelUniqueKeys, source: RowSource, table: SchemaTable | undefined): ModelUniqueKeys {
+  if (!table || source.joined) return keys;
+  const columns = [...table.columns.values()];
+  const propertyOf = (column: string) =>
+    columns.find((candidate) => candidate.name === column || candidate.dbName === column)?.name ?? column;
+  const schemaSets = table.indexes
+    .filter((index) => (index.unique || index.primary) && !index.predicate && index.keys.length > 0)
+    .map((index) => index.keys.map((key) => key.column))
+    .filter((names): names is string[] => names.every((name) => name !== undefined))
+    .map((names) => names.map(propertyOf));
+  return { uniqueSets: [...keys.uniqueSets, ...schemaSets], nonUniqueColumns: keys.nonUniqueColumns };
 }
 
 // TypeORM: the schema reader knows which columns a composite @JoinColumn or a partial index covers,
@@ -482,9 +522,15 @@ function reportRowReads(call: CallExpression, result: Expression, context: Perfo
       ((row) =>
         source.library === 'TypeORM'
           ? pinsTypeormRowKey(source, row, context.checker)
-          : pinsUniqueKey(source, modelUniqueKeys(row, context.checker), context.checker))(
-        rowType(result, context.checker),
-      ) === false)
+          : pinsUniqueKey(
+              source,
+              withSchemaKeys(
+                modelUniqueKeys(row, context.checker),
+                source,
+                schemaTableOf(source, call, context.checker),
+              ),
+              context.checker,
+            ))(rowType(result, context.checker)) === false)
   ) {
     context.report(
       source.method,

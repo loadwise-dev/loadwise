@@ -2,7 +2,7 @@
 // app, or `serve()` from @hono/node-server. Shared by express-missing-helmet and
 // express-missing-compression, which both report the server start when the project registers no
 // middleware for it.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { importedFrom } from '../../security/bindings.js';
 import type { CallExpression, Expression, NewExpression, SourceFile } from 'typescript';

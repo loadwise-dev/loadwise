@@ -451,7 +451,7 @@ export async function register(password: string) {
   });
 });
 
-test('a named bcrypt rewrite adds its async binding', (context) => {
+test('a named bcrypt rewrite adds its async binding to the existing import', (context) => {
   const { change, note } = changeFor(
     context,
     bcryptRule,
@@ -461,9 +461,36 @@ export async function register(password: string) {
 }`,
   );
   assert.ok(change);
-  assert.match(change.after, /import \{ hash \} from 'bcrypt';/);
+  assert.match(change.after, /^import \{ hashSync, hash \} from 'bcrypt';\n/);
+  assert.doesNotMatch(change.after, /import \{ hash \}/);
   assert.match(change.after, /return await hash\(password, 10\);/);
   assert.equal(note, undefined);
+});
+
+test('a destructured bcrypt require gains the async binding in the same list', (context) => {
+  const { change } = changeFor(
+    context,
+    bcryptRule,
+    `declare const require: (name: 'bcryptjs') => typeof import('bcryptjs');
+const { compareSync } = require('bcryptjs');
+export async function login(password: string, stored: string) {
+  return compareSync(password, stored);
+}`,
+  );
+  assert.ok(change);
+  assert.match(change.after, /^const \{ compareSync, compare \} = require\('bcryptjs'\);\n/);
+  assert.match(change.after, /return await compare\(password, stored\);/);
+});
+
+test('no bcrypt fix for a one-argument hashSync, since async hash needs rounds or a salt', (context) => {
+  assertNoFix(
+    context,
+    bcryptRule,
+    `import { hashSync } from 'bcryptjs';
+export async function register(password: string) {
+  return hashSync(password);
+}`,
+  );
 });
 
 test('no bcrypt fix in a sync request handler', (context) => {
@@ -489,8 +516,8 @@ export async function register(password: string) {
   );
 });
 
-test('bcrypt inside a map callback of an async function hashes in parallel under Promise.all', (context) => {
-  const { change, note } = changeFor(
+test('bcrypt inside a map callback of an async function hashes in parallel under Promise.all, for review', (context) => {
+  const [finding] = fixesFor(
     context,
     bcryptRule,
     `import * as bcrypt from 'bcrypt';
@@ -503,6 +530,10 @@ export async function seed(keys: string[], roleId: string | null) {
   return owners;
 }`,
   );
+  assert.ok(finding, 'rule should report');
+  const change = onlyChange(finding);
+  const note = finding.fix?.note;
+  assert.equal(finding.fix?.requiresReview, true);
   assert.deepEqual(change, {
     before: `const owners = keys.map((key) => ({
   id: key,

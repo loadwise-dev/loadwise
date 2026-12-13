@@ -61,7 +61,7 @@ const CONSTRAINT_TYPES: Partial<Record<string, ConstraintType>> = {
   CONSTR_EXCLUSION: 'exclusion',
 };
 const MYSQL_CREATE_TABLE =
-  /^\s*CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"]?[\w$]+[`"]?\.)?[`"]?([\w$]+)[`"]?/i;
+  /^\s*CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(IF\s+NOT\s+EXISTS\s+)?(?:[`"]?[\w$]+[`"]?\.)?[`"]?([\w$]+)[`"]?/i;
 const MYSQL_TRANSACTION_START = /^\s*(?:START\s+TRANSACTION|BEGIN)\b/i;
 const MYSQL_TRANSACTION_END = /^\s*(?:COMMIT|ROLLBACK)\b/i;
 const MYSQL_DATA = /^\s*(?:INSERT|UPDATE|DELETE|REPLACE|SELECT|SET|CALL|WITH)\b/i;
@@ -555,7 +555,7 @@ function mysqlStatementFields(statement: MysqlStatement): MysqlOperationFields[]
 
 function otherMysqlFields(text: string): OperationFields {
   const created = MYSQL_CREATE_TABLE.exec(text);
-  if (created) return { kind: 'create-table', table: created[1] };
+  if (created) return { kind: 'create-table', table: created[2], createIfAbsent: created[1] !== undefined };
   // MySQL commits implicitly around DDL, so transactions only matter for data statements; they are
   // tracked anyway.
   if (MYSQL_TRANSACTION_START.test(text)) return { kind: 'transaction-begin' };

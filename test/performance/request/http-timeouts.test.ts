@@ -291,3 +291,33 @@ test('an AbortController and timer only cover the requests that receive the cont
   ].join('\n');
   assert.deepEqual(findings(userAbort), []);
 });
+
+function ruleLines(fileName: string, source: string, ruleId: string): number[] {
+  return withProgram('export {};', { [fileName]: source }, (program: ProgramAdapter) => {
+    const sourceFile = program.getSourceFiles?.().find((candidate) => candidate.fileName.endsWith(fileName));
+    assert.ok(sourceFile);
+    return analyzeFile(program, sourceFile)
+      .filter((finding) => finding.ruleId === ruleId)
+      .map((finding) => finding.line ?? 0);
+  });
+}
+
+test('server exports in a JSX file are reported while its components and client modules stay quiet', () => {
+  const loader = [
+    "import { json } from '@remix-run/node';",
+    'export async function loader({ ids }: { ids: string[] }) {',
+    "  const response = await fetch('https://api.example.com/users');",
+    "  for (const id of ids) await fetch('https://api.example.com/users/' + id);",
+    '  return json(await response.json());',
+    '}',
+    "export default function Users() { void fetch('https://api.example.com/users'); return null; }",
+  ].join('\n');
+  assert.deepEqual(ruleLines('app/routes/users.tsx', loader, rule), [3, 4]);
+  assert.deepEqual(ruleLines('app/routes/users.tsx', loader, 'sequential-http-in-loop'), [4]);
+  const clientModule = `'use client';\n${loader}`;
+  assert.deepEqual(ruleLines('app/routes/users.tsx', clientModule, rule), []);
+  assert.deepEqual(ruleLines('app/routes/users.tsx', clientModule, 'sequential-http-in-loop'), []);
+  const dataFunction =
+    "export const getServerSideProps = async () => ({ props: await (await fetch('https://a.test/x')).json() });";
+  assert.deepEqual(ruleLines('pages/users.jsx', dataFunction, rule), [1]);
+});

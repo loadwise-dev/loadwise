@@ -466,6 +466,41 @@ export async function login(id: string) {
   assert.match(reason, /catches its own failures/);
 });
 
+test('a helper returning uninstalled fp-ts results from its try and catch is contextual', () => {
+  const helper = (imports: string, success: string, failure: string) =>
+    contextualReasons(`${imports}
+class UserService {
+  async updateUserLastLoggedOn(userUid: string) {
+    try {
+      await sendEmail(userUid);
+      return ${success};
+    } catch (e) {
+      return ${failure};
+    }
+  }
+}
+export class AuthService {
+  constructor(private usersService: UserService) {}
+  async verify(userUid: string) {
+    this.usersService.updateUserLastLoggedOn(userUid);
+  }
+}`);
+  for (const [imports, success, failure] of [
+    ["import * as E from 'fp-ts/Either';", 'E.right(true)', "E.left('USER_NOT_FOUND')"],
+    ["import { left, right } from 'fp-ts/lib/Either';", 'right(true)', "left('USER_NOT_FOUND')"],
+    ["import * as O from 'fp-ts/Option';", 'O.some(true)', 'O.some(false)'],
+  ]) {
+    assert.match(helper(imports, success, failure)[0] ?? '', /catches its own failures/, success);
+  }
+  for (const [imports, success] of [
+    ["import * as E from 'fp-ts/TaskEither';", 'E.right(true)'],
+    ["import * as E from 'fp-ts/Either';", 'E.fromTask(true)'],
+    ["import * as E from './either';", 'E.right(true)'],
+  ]) {
+    assert.deepEqual(helper(imports, success, 'false'), [undefined], `${imports} ${success}`);
+  }
+});
+
 test('Promise.resolve with no value or a plain value cannot reject and is quiet', () => {
   assert.equal(reported(`export async function run() {\n  Promise.resolve();\n  Promise.resolve(1);\n}`).length, 0);
   assert.equal(reported(`export async function run() {\n  Promise.resolve(sendEmail('a'));\n}`).length, 1);

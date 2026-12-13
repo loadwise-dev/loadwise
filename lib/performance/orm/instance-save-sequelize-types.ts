@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,
@@ -8,10 +8,11 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
+import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import type { Expression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
-export const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
+export const sequelizePackages = SEQUELIZE_PACKAGES;
 const numericAttributes = new Set(['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INTEGER', 'FLOAT', 'DOUBLE', 'REAL']);
 const scalarAttributes = new Set([
   ...numericAttributes,

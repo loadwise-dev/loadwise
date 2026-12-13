@@ -1,7 +1,7 @@
 // Breaking changes in the classes a NestJS controller accepts with @Body() or returns. Syntax-level
 // only: property names, optionality and written type text, compared between the base version and
 // the working tree.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type {
   ClassDeclaration,
   Decorator,

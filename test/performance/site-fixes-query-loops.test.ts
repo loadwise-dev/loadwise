@@ -88,6 +88,25 @@ test('a for-of of Prisma creates becomes one createMany over the same rows', (co
     after: 'await prisma.user.createMany({ data: items.map((item) => ({ name: item.name, active: true })) });',
   });
   assert.match(noteOf(findings[0]), /count/);
+  // Like the Promise.all form, a failing row now rejects the whole batch.
+  assert.equal(fixOf(findings[0]).requiresReview, true);
+});
+
+test('updates on an interactive transaction client are not batched into a $transaction it does not have', (context) => {
+  const findings = fixesFor(
+    context,
+    prismaFiles,
+    `${prismaHeader}export async function save(items: Item[]) {
+  await prisma.$transaction(async (prismaTx: PrismaClient) => {
+    for (const item of items) {
+      await prismaTx.user.update({ where: { id: item.userId }, data: { name: item.name } });
+    }
+  });
+}`,
+    'prisma-query-in-loop',
+  );
+  assert.ok(findings.length > 0, 'rule should report');
+  assert.doesNotMatch(JSON.stringify(findings.map((finding) => finding.fix ?? null)), /prismaTx\.\$transaction/);
 });
 
 test('Promise.all over mapped Prisma creates becomes one createMany', (context) => {
@@ -330,7 +349,7 @@ export async function load(emails: string[]) {
 declare const repo: Repository<{ id: number }>;
 export async function load(emails: string[]) {
   const rows = await repo.findBy({ email: In(emails) });
-  const rowsByEmail = new Map(rows.map((row) => [row.email, row] as const));
+  const rowsByEmail = new Map(rows.map((row) => [row.email, row] as const).reverse());
   for (const email of emails) {
     const found = rowsByEmail.get(email) ?? null;`,
   );
@@ -356,7 +375,7 @@ export async function load(pool: Pool, items: Item[]) {
   const { rows } = await pool.query('SELECT id, label FROM users WHERE id = $1', [item.userId]);`,
     after: `const { rows: users } = await pool.query('SELECT id, label FROM users WHERE id = ANY($1)', [items.map((item) => item.userId)]);
 const usersById = new Map();
-for (const row of users) usersById.set(String(row.id), [...(usersById.get(String(row.id)) ?? []), row]);
+for (const row of users) { const group = usersById.get(String(row.id)); if (group) group.push(row); else usersById.set(String(row.id), [row]); }
 for (const item of items) {
   const rows = usersById.get(String(item.userId)) ?? [];`,
   });
@@ -406,6 +425,25 @@ for (const id of ids) {
   });
   const [nodeRedis] = fixesFor(context, redisFiles, source('RedisClientType'), 'redis-command-in-loop');
   assert.match(requireOnlyChange(nodeRedis).after, /await redis\.mGet\(keys\)/);
+});
+
+test('a Redis get is not batched when the loop later runs GETDEL or GETSET on the same client', (context) => {
+  const source = (laterCall: string) => `import type { Redis } from 'ioredis';
+declare const redis: Redis & { [name: string]: (key: string) => Promise<string | null> };
+export async function load(ids: string[]) {
+  for (const id of ids) {
+    const cached = await redis.get(\`user:\${id}\`);
+    await redis.${laterCall}(\`user:\${id}:next\`);
+    console.log(cached);
+  }
+}`;
+  const [readOnly] = fixesFor(context, redisFiles, source('get'), 'redis-command-in-loop');
+  assert.ok(readOnly.fix);
+  for (const write of ['getDel', 'getdel', 'getSet', 'GETSET']) {
+    const findings = fixesFor(context, redisFiles, source(write), 'redis-command-in-loop');
+    assert.equal(findings.length, 1, write);
+    assert.equal(findings[0].fix, undefined, write);
+  }
 });
 
 test('a Redis key built from the previous reply is not batched', (context) => {
@@ -544,11 +582,11 @@ export async function seed() {
   assert.deepEqual(afterTexts(findings[0]), [
     "import { DataSource, IsNull, Repository, In } from 'typeorm';",
     `  const roles = await roleRepo.find({ where: { name: In(ROLES.map((roleData) => roleData.name)), clinicId: IsNull() }, relations: { permissions: true } });
-  const rolesByName = new Map(roles.map((role) => [role.name, role] as const));
+  const rolesByName = new Map(roles.map((role) => [role.name, role] as const).reverse());
   for (const roleData of ROLES) {
     const existing = rolesByName.get(roleData.name) ?? null;`,
   ]);
-  assert.match(noteOf(findings[0]), /the Map keeps the last one/);
+  assert.match(noteOf(findings[0]), /the Map keeps the first one/);
   assert.match(noteOf(findings[0]), /check that no two items share a key\.$/);
 });
 
@@ -825,6 +863,9 @@ export async function run(names: string[], sessions: { token: string }[]) {
     // A later command may act on the key just read, and a queried list can repeat a token.
     undefined,
   ]);
+  // MGET, like a multi-key DEL, fails on a cluster when the keys hash to different slots.
+  for (const multiKey of [findings[0], findings[2]])
+    assert.match(noteOf(multiKey), /On Redis Cluster every key must hash to the same slot/);
 });
 
 test('a TypeORM list read per item becomes one In read grouped by key, keeping the shared order', (context) => {

@@ -618,6 +618,36 @@ export async function load(id: string) {
     after: `return Promise.all([loadUser(id), (loadPosts(id))]);`,
   });
   assert.match(note ?? '', /rejection/);
+  const [finding] = findingsFor(
+    context,
+    promiseRule,
+    `declare function loadUser(id: string): Promise<string>;
+declare function loadPosts(id: string): Promise<string>;
+export async function load(id: string) {
+  return Promise.all([await loadUser(id), await loadPosts(id)]);
+}`,
+  );
+  assert.equal(finding.fix?.requiresReview, undefined);
+});
+
+test('Promise.allSettled and awaited writes in a combinator are rewritten for review only', (context) => {
+  const sources = [
+    `declare function loadUser(id: string): Promise<string>;
+declare function loadPosts(id: string): Promise<string>;
+export async function load(id: string) {
+  return Promise.allSettled([await loadUser(id), await loadPosts(id)]);
+}`,
+    `declare function chargeCard(id: string): Promise<string>;
+declare function sendReceipt(id: string): Promise<string>;
+export async function pay(id: string) {
+  return Promise.all([await chargeCard(id), await sendReceipt(id)]);
+}`,
+  ];
+  for (const source of sources) {
+    const [finding] = findingsFor(context, promiseRule, source);
+    assert.ok(finding?.fix, source);
+    assert.equal(finding.fix.requiresReview, true, source);
+  }
 });
 
 test('known reads awaited one after another merge into one Promise.all', (context) => {

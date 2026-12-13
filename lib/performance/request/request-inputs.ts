@@ -1,6 +1,6 @@
 // Request-input tracing shared by the page-size and offset rules: walks a computed value back to
 // the request fields it reads and decides whether a cap is visible.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { initializerOf, propertyName, resolvedSymbol, symbolDeclarations } from '../schema/ts-helpers.js';
 import { isFunctionLikeDeclaration, parameterName } from './request-handlers.js';
 import { mayChangeBefore, writtenBindings } from '../collections/collection-bindings.js';
@@ -59,7 +59,8 @@ const VALUE_PRESERVING_FUNCTIONS = new Set(['Number', 'parseInt', 'parseFloat'])
 const VALUE_PRESERVING_MATH = new Set(['max', 'floor', 'ceil', 'round', 'trunc', 'abs']);
 const CLAMP_NAME = /clamp|Math\.min/i;
 // Validation text that caps a numeric field: zod, joi, yup and class-validator.
-const MAX_CONSTRAINT = /\.(?:max|lte|lt|maximum|less)\(|@Max\(|\.between\(|@Clamp/;
+// `Math.max(1, take)` is a lower bound, not a cap.
+const MAX_CONSTRAINT = /(?<!\bMath)\.(?:max|lte|lt|maximum|less)\(|@Max\(|\.between\(|@Clamp/;
 function isArithmeticOperator(kind: number): boolean {
   return (
     kind === ts.SyntaxKind.PlusToken ||

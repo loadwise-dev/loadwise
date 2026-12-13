@@ -1,6 +1,7 @@
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { Node } from 'typescript';
+import { isYamlDocumentName, parseYamlOpenApi } from './openapi-yaml.js';
 import type { ContractFinding, ContractSide } from '../types/contract-findings.js';
 import type { SourcePosition } from '../types/source-position.js';
 
@@ -146,16 +147,17 @@ function isOpenApiDocument(value: unknown): value is OpenApiDocument {
 }
 
 function createSources(text: string, side: ContractSide, options: OpenApiReferenceOptions | undefined): OpenApiSources {
-  const parse = (source: string): OpenApiSource => {
+  const parse = (source: string, file: string): OpenApiSource => {
+    if (isYamlDocumentName(file)) return parseYamlOpenApi(source);
     const value: unknown = JSON.parse(source);
     let locate: Locator | undefined;
     return { value, locate: (segments) => (locate ??= createLocator(source))(segments) };
   };
-  const parsed = parse(text);
+  const entryFile = options?.entryFile ?? '';
+  const parsed = parse(text, entryFile);
   if (!isOpenApiDocument(parsed.value))
     throw new Error('expected an OpenAPI document with object-valued paths, webhooks, and Path Items');
   const entry = { ...parsed, value: parsed.value };
-  const entryFile = options?.entryFile ?? '';
   const sources = new Map<string, OpenApiSource | undefined>([[entryFile, entry]]);
   return {
     entryFile,
@@ -165,7 +167,7 @@ function createSources(text: string, side: ContractSide, options: OpenApiReferen
       if (!sources.has(file)) {
         try {
           const source = options?.readDocument(side, file);
-          sources.set(file, source == null ? undefined : parse(source));
+          sources.set(file, source == null ? undefined : parse(source, file));
         } catch {
           sources.set(file, undefined);
         }

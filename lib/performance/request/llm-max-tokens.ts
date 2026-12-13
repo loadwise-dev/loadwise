@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { modulePathOf } from '../analysis/call-syntax.js';
 import { staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { checkSdkCall, lacksOutputCap } from './llm-sdk-calls.js';

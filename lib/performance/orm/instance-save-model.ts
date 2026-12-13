@@ -1,6 +1,6 @@
 import { configurationArgumentHasOwner, configurationPropertyValue } from './instance-save-configuration.js';
 import { constAliasRoot } from './instance-save-overrides.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import { declaredInPackage, decoratorsOf, initializerOf, resolvedSymbol, stringValue } from '../schema/ts-helpers.js';
 import {

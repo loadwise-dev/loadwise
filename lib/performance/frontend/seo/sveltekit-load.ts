@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
-import { ts, withSyntax } from '../../engine/compiler.js';
+import { ts, withSyntax } from '../../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
 import type { Block, Declaration, Expression, FunctionLikeDeclaration, Node, SourceFile } from 'typescript';

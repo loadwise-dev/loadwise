@@ -567,7 +567,8 @@ test('a limiter only bounds work scheduled by its binding; allSettled checks new
 test('a proven semaphore narrows an active warning to eager promise allocation', () => {
   const source = `import { Sema as Gate } from 'async-sema';
 const concurrency = 5;
-export async function upload(items: string[], work: (item: string) => Promise<void>) {
+export async function upload(request: { body: { items: string[] } }, work: (item: string) => Promise<void>) {
+  const { items } = request.body;
   const semaphore = new Gate(concurrency, { capacity: items.length });
   const uploads = items.map(async (item) => {
     try {
@@ -613,7 +614,8 @@ declare function retryTag(parts: TemplateStringsArray, item: string): Promise<vo
 const release = Gate.prototype.release;
 function releaseTwice(this: InstanceType<typeof Gate>) { release.call(this); release.call(this); }
 const concurrency = 5;
-export async function upload(items: string[], work: (item: string) => Promise<void>) {
+export async function upload(request: { body: { items: string[] } }, work: (item: string) => Promise<void>) {
+  const { items } = request.body;
   const semaphore = new Gate(concurrency, { capacity: items.length });
   const uploads = items.map(async (item) => {
     try {
@@ -651,7 +653,11 @@ export async function upload(items: string[], work: (item: string) => Promise<vo
 
 test('a limiter also bounds a mapped promise list held in a single-use const', () => {
   const source = `import pLimit from 'p-limit';
-export async function count(tasks: readonly string[], getCount: (task: string) => Promise<number>) {
+export async function count(
+  request: { body: { tasks: readonly string[] } },
+  getCount: (task: string) => Promise<number>,
+) {
+  const { tasks } = request.body;
   const limit = pLimit(3);
   const calls = tasks.map((task) => limit(getCount, task));
   return await Promise.all(calls);
@@ -699,4 +705,46 @@ export async function count(tasks: readonly string[], getCount: (task: string) =
   ]) {
     assert.equal(findings(unrelated).length, 1, unrelated);
   }
+});
+
+test('unbounded-promise-all applies the same bound inline and through a single-use const', () => {
+  const findings = (body: string) =>
+    lint(`export async function saveAll(
+  request: { body: { users: string[] } },
+  save: (user: string) => Promise<void>,
+) {
+  ${body}
+}`).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+  for (const { users, expected } of [
+    { users: "['ada', 'grace']", expected: 0 },
+    { users: 'request.body.users', expected: 1 },
+  ]) {
+    assert.equal(findings(`await Promise.all(${users}.map(save));`).length, expected, users);
+    assert.equal(findings(`const jobs = ${users}.map(save);\n  await Promise.all(jobs);`).length, expected, users);
+  }
+});
+
+test('unbounded-promise-all keeps a single-use const quiet only when its transforms start from a small collection', () => {
+  const findings = (body: string) =>
+    lint(`declare function getWebhooks(trigger: string): Promise<{ secret: string }[]>;
+declare function sendPayload(secret: string): Promise<void>;
+declare function getSingleRequest(id: string): Promise<unknown>;
+export async function trigger(request: { body: { pair: readonly [string, string] } }) {
+  ${body}
+}`).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+  const reported = [
+    `const webhooks = await getWebhooks('RECORDING_READY');
+  const promises = webhooks.map((webhook) => sendPayload(webhook.secret).catch(() => undefined));
+  await Promise.all(promises);`,
+    `const results: Record<string, { id: string }> = {};
+  const requestFetchingPromises = Object.values(results).map((req) => getSingleRequest(req.id));
+  await Promise.all(requestFetchingPromises);`,
+  ];
+  for (const body of reported) assert.equal(findings(body).length, 1, body);
+  const bounded = [
+    `const jobs = ['a', 'b'].filter(Boolean).map(sendPayload);\n  await Promise.all(jobs);`,
+    `const secrets = ['a', 'b'];\n  const jobs = secrets.map(sendPayload);\n  await Promise.all(jobs);`,
+    `const jobs = request.body.pair.map(sendPayload);\n  await Promise.all(jobs);`,
+  ];
+  for (const body of bounded) assert.deepEqual(findings(body), [], body);
 });

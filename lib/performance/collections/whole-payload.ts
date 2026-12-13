@@ -1,5 +1,5 @@
 // Whole files or bodies held in memory only to be written out again.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { enclosingRequestHandler } from '../request/request-handlers.js';
 import { frameworkHandlerKind } from '../request/framework-request-handlers.js';
@@ -7,6 +7,7 @@ import { destructuredRequestBindings } from '../request/request-input-frameworks
 import { valueSymbol } from '../request/phase5-ast.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import { clientDownload, type ClientDownload } from './client-downloads.js';
+import { identifierUses } from './list-overfetch.js';
 import type {
   ArrayBindingPattern,
   ArrayLiteralExpression,
@@ -31,15 +32,6 @@ const FS_READS = new Set(['readFile', 'readFileSync']);
 const WHOLE_BODY_READS = new Set(['arrayBuffer', 'blob', 'text']);
 const WRITE_SINKS = new Set(['writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'write', 'end', 'send']);
 const BYTE_WRAPPERS = new Set(['from']);
-
-function identifierReferences(scope: Node, name: string, declaration?: Node): Identifier[] {
-  const references: Identifier[] = [];
-  (function visit(node: Node): void {
-    if (ts.isIdentifier(node) && node.text === name && node !== declaration) references.push(node);
-    ts.forEachChild(node, visit);
-  })(scope);
-  return references;
-}
 
 function importedModule(identifier: Identifier, checker: CheckerAdapter): string | undefined {
   const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
@@ -327,16 +319,10 @@ function isParsedOrTransformedRead(call: CallExpression): boolean {
 
 function checkRequestFileRead(call: CallExpression, context: PerformanceRuleContext): void {
   const [path] = call.arguments;
-  const handler = path && enclosingRequestHandler(call);
-  if (
-    !path ||
-    !handler ||
-    !hasFunctionBody(handler) ||
-    !isFsRead(call, context.checker) ||
-    ts.isStringLiteralLike(unwrap(path)) ||
-    isParsedOrTransformedRead(call)
-  )
-    return;
+  // The callee test comes first: the handler lookup walks every ancestor of every call.
+  if (!path || !isFsRead(call, context.checker) || ts.isStringLiteralLike(unwrap(path))) return;
+  const handler = enclosingRequestHandler(call);
+  if (!handler || !hasFunctionBody(handler) || isParsedOrTransformedRead(call)) return;
   const mentions = requestMentions(handler, context.checker);
   if (!mentions(path, requestDerivedSymbols(handler, context.checker, mentions))) return;
   const handlerText = handler.body.getText();
@@ -380,7 +366,7 @@ function isOnlyWrittenOut(value: Node, scope: Node, fileOrStreamOnly = false): b
   const parent = outer.parent;
   if (ts.isCallExpression(parent)) return isWriteSink(parent, outer, fileOrStreamOnly);
   if (!ts.isVariableDeclaration(parent) || parent.initializer !== outer || !ts.isIdentifier(parent.name)) return false;
-  const uses = identifierReferences(scope, parent.name.text, parent.name);
+  const uses = identifierUses(scope, parent.name.text, parent.name);
   return (
     uses.length > 0 &&
     uses.every((use) => {
@@ -436,7 +422,7 @@ function pushesFromStream(pushCall: CallExpression): boolean {
 }
 
 function accumulatesStream(chunks: Identifier, scope: Node): boolean {
-  return identifierReferences(scope, chunks.text).some((use) => {
+  return identifierUses(scope, chunks.text).some((use) => {
     const access = use.parent;
     const call = access.parent;
     return (
@@ -478,4 +464,4 @@ function checkWholePayload(node: CallExpression, context: PerformanceRuleContext
   checkRequestFileRead(node, context);
 }
 
-export { checkWholePayload, identifierReferences };
+export { checkWholePayload };

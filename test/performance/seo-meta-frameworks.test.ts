@@ -1668,3 +1668,93 @@ test('Nuxt inline route rules require an effective experimental opt-in', (contex
     assert.deepEqual(findings(context, nuxtPackage, config, rule), expected, options);
   }
 });
+
+test('Nuxt route rules match dynamic pages, route groups and catch-all routes the same way in both rules', (context) => {
+  const filledOnMounted = vuePage(
+    "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+    '<p>{{ items }}</p>',
+  );
+  const clientOnlySubtree = {
+    'nuxt.config.ts': "export default defineNuxtConfig({ routeRules: { '/products/**': { ssr: false } } });",
+    'pages/products/[id].vue': filledOnMounted,
+    'pages/products/list.vue': filledOnMounted,
+    'pages/about.vue': filledOnMounted,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, clientOnlySubtree, 'nuxt-client-fetched-page-content'), [
+    ['pages/about.vue', 2],
+  ]);
+
+  // A route group adds no URL segment, and `/*` covers one segment, not every path a catch-all page serves.
+  const waterfall = vuePage("const a = await useFetch('/api/a');\nconst b = await useFetch('/api/b');");
+  const groupedAndCatchAll = {
+    'nuxt.config.ts':
+      "export default defineNuxtConfig({ routeRules: { '/deals': { ssr: false }, '/*': { ssr: false } } });",
+    'pages/(shop)/deals.vue': waterfall,
+    'pages/[...slug].vue': waterfall,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, groupedAndCatchAll, 'nuxt-fetch-waterfall'), [
+    ['pages/[...slug].vue', 3],
+  ]);
+});
+
+// How often a scan touches each matching path, counted through spies on the file system calls the rules make.
+function fileSystemTouches(
+  context: TestContext,
+  files: Record<string, string>,
+  packageJson: string,
+  matches: (normalizedPath: string) => boolean,
+): number {
+  const root = tempProject(context, { 'tsconfig.json': config, 'package.json': packageJson, ...files });
+  const opened = context.mock.method(fs, 'openSync');
+  const probed = context.mock.method(fs, 'existsSync');
+  const listed = context.mock.method(fs, 'readdirSync');
+  try {
+    const output = analyze({ project: path.join(root, 'tsconfig.json'), files: [] });
+    assert.ok('findings' in output);
+  } finally {
+    for (const spy of [opened, probed, listed]) spy.mock.restore();
+  }
+  const touchedPaths = [
+    ...opened.mock.calls.map((call) => call.arguments[0]),
+    ...probed.mock.calls.map((call) => call.arguments[0]),
+    ...listed.mock.calls.map((call) => call.arguments[0]),
+  ];
+  return touchedPaths.filter((touched) => matches(String(touched).replaceAll('\\', '/'))).length;
+}
+
+function numberedPages(count: number, fileName: (index: number) => string, page: string): Record<string, string> {
+  return Object.fromEntries(Array.from({ length: count }, (_, index) => [fileName(index), page]));
+}
+
+test('Nuxt page checks read the project config, plugins and shells once per scan', (context) => {
+  const page = vuePage(
+    "const items = ref([]); onMounted(async () => { items.value = await $fetch('/api/items'); });",
+    '<p>{{ items }}</p>',
+  );
+  const project = (count: number) => ({
+    'nuxt.config.ts': 'export default defineNuxtConfig({ app: { head: { meta: [] } } });',
+    'plugins/analytics.ts': 'export default 1;',
+    'layouts/default.vue': vuePage("const shell = 'shell';", '<slot />'),
+    ...numberedPages(count, (index) => `pages/page${index}.vue`, page),
+  });
+  const shared = (file: string) => /\/(?:nuxt\.config\.|plugins$|app\.vue$|layouts\/default\.vue$)/.test(file);
+  const few = fileSystemTouches(context, project(2), nuxtPackage, shared);
+  assert.ok(few > 0);
+  assert.equal(fileSystemTouches(context, project(6), nuxtPackage, shared), few);
+});
+
+test('SvelteKit page checks read each shared layout directory once per scan', (context) => {
+  const page = sveltePage(
+    "import { onMount } from 'svelte';\nlet items = [];\nonMount(async () => { items = await (await fetch('/api/items')).json(); });",
+    '<p>{items}</p>',
+  );
+  const project = (count: number) => ({
+    'src/routes/+layout.svelte': '<slot />',
+    'src/routes/+layout.ts': 'export const prerender = false;',
+    ...numberedPages(count, (index) => `src/routes/page${index}/+page.svelte`, page),
+  });
+  const rootLayout = (file: string) => /\/src\/routes(?:\/\+layout[^/]*)?$/.test(file);
+  const few = fileSystemTouches(context, project(2), kitPackage, rootLayout);
+  assert.ok(few > 0);
+  assert.equal(fileSystemTouches(context, project(6), kitPackage, rootLayout), few);
+});

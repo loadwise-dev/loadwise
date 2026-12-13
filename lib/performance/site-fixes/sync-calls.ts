@@ -127,6 +127,7 @@ const bcryptMethods = new Map([
   ['genSaltSync', 'genSalt'],
 ]);
 const bcryptModules = new Set(['bcrypt', 'bcryptjs']);
+const hashArgumentsWithSalt = 2;
 const childProcessMethods = new Map([
   ['execSync', 'exec'],
   ['execFileSync', 'execFile'],
@@ -441,6 +442,8 @@ function fixBcrypt({ node, sourceFile }: SiteFixInput): FixResult | undefined {
   const promiseName = callee && bcryptMethods.get(callee.method);
   if (!callee || !promiseName || !bcryptModules.has(callee.binding.moduleName)) return;
   if (call.arguments.some(ts.isSpreadElement)) return;
+  // Async hash() has no default salt: without rounds or a salt it rejects instead of hashing.
+  if (promiseName === 'hash' && call.arguments.length < hashArgumentsWithSalt) return;
   const mapEdits = awaitable(call) ? [] : asyncMapEdits(call);
   if (!mapEdits) return;
   const mapNote = mapEdits.length
@@ -458,15 +461,36 @@ function fixBcrypt({ node, sourceFile }: SiteFixInput): FixResult | undefined {
         call.getStart(sourceFile) < callee.binding.statement.end)
     )
       return;
-    const importEdit = importLinesEdit(
-      sourceFile,
-      callee.binding.statement,
-      new Map([[callee.binding.moduleName, new Set([promiseName])]]),
-    );
+    const importEdit =
+      addedToBindingList(callee.binding.statement, promiseName) ??
+      importLinesEdit(
+        sourceFile,
+        callee.binding.statement,
+        new Map([[callee.binding.moduleName, new Set([promiseName])]]),
+      );
     if (!importEdit) return;
     edits.push(importEdit);
   }
   return result(edits, mapNote);
+}
+
+// Adds `name` to the named import or destructured require that binds the sync callee, so the module
+// is still imported once.
+function addedToBindingList(statement: ModuleBindingStatement, name: string): TextEdit | undefined {
+  const elements = bindingListOf(statement);
+  const last = elements?.[elements.length - 1];
+  if (!last || (ts.isBindingElement(last) && last.dotDotDotToken)) return;
+  return { start: last.end, end: last.end, text: `, ${name}` };
+}
+
+function bindingListOf(statement: ModuleBindingStatement): readonly Node[] | undefined {
+  if (ts.isImportDeclaration(statement)) {
+    const bindings = statement.importClause?.namedBindings;
+    return bindings && ts.isNamedImports(bindings) ? bindings.elements : undefined;
+  }
+  if (!ts.isVariableStatement(statement)) return;
+  const [declaration] = statement.declarationList.declarations;
+  return ts.isObjectBindingPattern(declaration.name) ? declaration.name.elements : undefined;
 }
 
 // A sync call directly inside a sync `.map(...)` callback that an async function runs.
@@ -538,16 +562,16 @@ const concurrentMapMarker = 'await Promise.all(';
 const rewriteKinds: readonly RewriteCall[] = [fsRewrite, compressionRewrite, cryptoRewrite, childProcessRewrite];
 
 export default {
-  'node-sync-fs-in-async': requireReview(
-    'File operations in a map callback now run concurrently, so their order and error timing change.',
-    fixWithImports(fsRewrite),
-    (fix: FixResult) => fix.edits?.some(({ text }) => text.includes(concurrentMapMarker)) ?? false,
-  ),
+  'node-sync-fs-in-async': fixWithImports(fsRewrite),
   'node-sync-compression-in-async': fixWithImports(compressionRewrite),
   'node-sync-crypto-in-async': fixWithImports(cryptoRewrite),
   'node-sync-process-in-async': requireReview(
     'The child process no longer shares the parent stdio and its failure surfaces as a rejection.',
     fixWithImports(childProcessRewrite),
   ),
-  'password-hash-sync-in-async': fixBcrypt,
+  'password-hash-sync-in-async': requireReview(
+    'The hashes in the map callback now run concurrently, so their order and error timing change.',
+    fixBcrypt,
+    (fix: FixResult) => fix.edits?.some(({ text }) => text.includes(concurrentMapMarker)) ?? false,
+  ),
 };

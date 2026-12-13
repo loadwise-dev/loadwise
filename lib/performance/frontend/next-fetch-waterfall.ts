@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
   isUnshadowedGlobal,
@@ -328,7 +328,8 @@ function asyncArrowBody(expression: Expression | undefined): Block | undefined {
   if (ts.getCombinedModifierFlags(arrow) & ts.ModifierFlags.Async) return arrow.body;
 }
 
-// A default export names the page through an exported function, an inline arrow or a top-level const arrow.
+// A default export names the page through an exported function, an inline arrow, a top-level const arrow or a
+// top-level async function declaration.
 function defaultAsyncPageBody(sourceFile: SourceFile): Block | undefined {
   // Read per call: the native engine swaps `ts` after modules load.
   const defaultAsync = ts.ModifierFlags.Default | ts.ModifierFlags.Async;
@@ -341,7 +342,17 @@ function defaultAsyncPageBody(sourceFile: SourceFile): Block | undefined {
     if (!ts.isExportAssignment(statement) || statement.isExportEquals) continue;
     const exported = unwrapExpression(statement.expression);
     if (!ts.isIdentifier(exported)) return asyncArrowBody(exported);
-    return asyncArrowBody(topLevelConstInitializer(sourceFile, exported.text));
+    return (
+      asyncArrowBody(topLevelConstInitializer(sourceFile, exported.text)) ??
+      topLevelAsyncFunctionBody(sourceFile, exported.text)
+    );
+  }
+}
+
+function topLevelAsyncFunctionBody(sourceFile: SourceFile, name: string): Block | undefined {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isFunctionDeclaration(statement) || statement.name?.text !== name || !statement.body) continue;
+    return ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Async ? statement.body : undefined;
   }
 }
 
@@ -403,6 +414,16 @@ function serverBodies(sourceFile: SourceFile): { label: string; body: Block }[] 
   return Array.from(pagesDataFunctionBodies(sourceFile), ({ name, body }) => ({ label: `\`${name}\``, body }));
 }
 
+// An App Router page or layout without `'use client'` is a Server Component, so its imports never reach the browser.
+function isNextServerComponentRoute(sourceFile: SourceFile): boolean {
+  return (
+    ROUTE_FILE_NAME.test(normalizeSlashes(sourceFile.fileName)) &&
+    !hasUseClientDirective(sourceFile) &&
+    APP_ROUTER_FILE.test(packagePath(sourceFile.fileName)) &&
+    packageUsesNext(sourceFile.fileName)
+  );
+}
+
 function checkNextPageFetches(sourceFile: SourceFile, context: PerformanceRuleContext): void {
   if (!ROUTE_FILE_NAME.test(normalizeSlashes(sourceFile.fileName)) || hasUseClientDirective(sourceFile)) return;
   const bodies = serverBodies(sourceFile);
@@ -436,4 +457,4 @@ function checkSequentialFetches(
   }
 }
 
-export { checkNextPageFetches, checkSequentialFetches };
+export { checkNextPageFetches, checkSequentialFetches, isNextServerComponentRoute };

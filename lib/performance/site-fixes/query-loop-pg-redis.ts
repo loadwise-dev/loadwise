@@ -98,7 +98,8 @@ export function pgQueryInLoop({ node, sourceFile }: SiteFixInput): FixResult | u
       insertLinesBefore(site.loop, [
         `const { rows: ${rows} } = await ${textOf(call.expression)}(${batched}, [${keys}]);`,
         `const ${byKey} = new Map();`,
-        `for (const row of ${rows}) ${byKey}.set(${groupKey}, [...(${byKey}.get(${groupKey}) ?? []), row]);`,
+        // Pushing onto the group, not copying it per row, keeps grouping linear on a shared key.
+        `for (const row of ${rows}) { const group = ${byKey}.get(${groupKey}); if (group) group.push(row); else ${byKey}.set(${groupKey}, [row]); }`,
       ]),
       replaceNode(use.target, use.text(`${byKey}.get(String(${textOf(key)})) ?? []`)),
     ],
@@ -113,6 +114,8 @@ function redisBatchMethod(message: string): 'mGet' | 'mget' | undefined {
 
 const redisWriteNote =
   'Values are now read once before the loop, so a value the loop itself writes is not seen by a later item that reads the same key.';
+const redisClusterNote =
+  'On Redis Cluster every key must hash to the same slot (use a {hash tag}), or keep one command per slot.';
 
 function redisGetInLoop(call: MethodCall, batch: string, sourceFile: SourceFile): FixResult | undefined {
   const client = call.expression.expression;
@@ -143,7 +146,8 @@ function redisGetInLoop(call: MethodCall, batch: string, sourceFile: SourceFile)
       ]),
       replaceNode(site.awaited, inSlot(site.awaited, `${byKey}.get(${textOf(key)}) ?? null`)),
     ],
-    ...(workNotes.length ? { note: redisWriteNote } : {}),
+    // MGET over keys in different slots fails on a cluster just as a multi-key DEL does.
+    note: workNotes.length ? `${redisWriteNote} ${redisClusterNote}` : redisClusterNote,
   };
 }
 
@@ -197,7 +201,7 @@ function redisDelAll(call: MethodCall, sourceFile: SourceFile): FixResult | unde
         `const ${keys} = ${list};\n${indentationOf(awaited.parent)}if (${keys}.length) await ${mapped.client}.del(...${keys});`,
       ),
     ],
-    note: 'On Redis Cluster every key must hash to the same slot (use a {hash tag}), or keep one DEL per slot.',
+    note: redisClusterNote,
   };
 }
 
@@ -225,6 +229,5 @@ export function redisCommandInLoop({ node, finding, sourceFile }: SiteFixInput):
   const batch = redisBatchMethod(finding.message);
   if (command === 'get' && batch) return redisGetInLoop(call, batch, sourceFile);
   if (command === 'del' && finding.message?.includes('.del(...keys)')) return redisDelAll(call, sourceFile);
-  if (command === 'set' && finding.message?.includes('.pipeline()') && finding.message.includes('.mset('))
-    return redisSetPipeline(call);
+  if (command === 'set' && finding.message?.includes('.pipeline()')) return redisSetPipeline(call);
 }

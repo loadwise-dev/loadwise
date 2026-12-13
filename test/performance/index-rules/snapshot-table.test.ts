@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { asSnapshot } from '../../types/partial-snapshot.js';
+import { buildMysqlModel } from '../../../lib/performance/db/checks.js';
+import { snapshotTables } from '../../../lib/performance/db/snapshot.js';
+import { useSnapshot } from '../../../lib/performance/schema/context.js';
+import { createTable } from '../../../lib/performance/schema/model.js';
+import { describe } from '../../../lib/performance/index-rules/index-rules-table.js';
+import type { SnapshotTables } from '../../../lib/performance/types/db-snapshot.js';
+
+function rowsWith(dialect: string, tables: SnapshotTables, table = 'orders'): number | undefined {
+  try {
+    useSnapshot(asSnapshot({ version: 1, dialect, tables }));
+    return describe(createTable({ name: table, dialect })).rows;
+  } finally {
+    useSnapshot(undefined);
+  }
+}
+
+test('a MySQL snapshot keyed by database name matches the table', () => {
+  const model = buildMysqlModel({
+    tables: [{ schema_name: 'shop', table_name: 'orders', row_estimate: 2_400_000, size_bytes: 1024 }],
+  });
+  assert.equal(rowsWith('mysql', snapshotTables(model)), 2_400_000);
+});
+
+test('a MongoDB snapshot keyed by database name matches the collection', () => {
+  assert.equal(rowsWith('mongo', { 'shop.orders': { rowEstimate: 900, indexes: [], foreignKeys: [] } }), 900);
+});
+
+test('a PostgreSQL table outside public matches when no other schema has the name', () => {
+  const entry = (rowEstimate: number) => ({ rowEstimate, indexes: [], foreignKeys: [] });
+  assert.equal(rowsWith('postgres', { 'sales.orders': entry(50_000) }), 50_000);
+  assert.equal(rowsWith('postgres', { 'sales.orders': entry(50_000), 'public.orders': entry(7) }), 7);
+  assert.equal(
+    rowsWith('postgres', { 'sales.orders': entry(50_000), 'audit.orders': entry(7) }),
+    undefined,
+    'two schemas with the same table name are ambiguous',
+  );
+  assert.equal(rowsWith('postgres', { 'sales.customer_orders': entry(50_000) }), undefined);
+});

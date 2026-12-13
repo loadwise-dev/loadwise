@@ -1,6 +1,6 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { testRelativePath } from './node-fs-context.js';
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { CallExpression, Expression, MemberName, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';

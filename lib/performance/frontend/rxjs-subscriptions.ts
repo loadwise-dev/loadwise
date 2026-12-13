@@ -1,6 +1,6 @@
 // RxJS subscription lifetimes: whether a `.subscribe()` source ends on its own (HttpClient, `take`,
 // `takeUntil`) or keeps emitting until unsubscribed, for angular-subscribe-without-cleanup.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { thisField, type AngularTeardown } from './angular-teardown.js';
 import { declaredInPackage, packageOf } from '../schema/ts-helpers.js';
 import { importedName, walkSkippingFunctions } from './frontend-helpers.js';

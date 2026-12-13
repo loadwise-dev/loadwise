@@ -2,7 +2,7 @@
 // position makes Angular reuse each row's view for whatever item now sits there, so form input, bound values and leave
 // animations stay with the position. Reported only when the rows hold such state and the list is not fixed.
 import { openingTagEnd } from '../../accessibility/template-file.js';
-import { HTML_COMMENT, metadataProperty, stringValueOf } from './frontend-render-perf.js';
+import { CONTROL_CHARACTERS, HTML_COMMENT, metadataProperty, stringValueOf } from './frontend-render-perf.js';
 import type { ExternalTemplate } from './frontend-render-perf.js';
 import { closingBracket, isFixedList, isFormControl, isUnusedAlias, splitTopLevel } from './list-identity.js';
 import type { ObjectLiteralExpression, PropertyAssignment } from 'typescript';
@@ -17,7 +17,6 @@ const TRACK_CLAUSE = /^track\s+([$A-Z_a-z][$\w]*)$/;
 const LET_ALIAS = /^([$A-Z_a-z][$\w]*)\s*=\s*\$index$/;
 const STATEFUL_ATTRIBUTE =
   /^(?:\[\(ngModel\)\]|formControlName|\[formControl(?:Name)?\]|@[a-z][\w$-]*|\[@[a-z][\w$-]*\])$/i;
-const CONTROL_CHARACTERS = /\p{Cc}/gu;
 
 function hasStatefulAttribute(text: string, start: number, end: number): boolean {
   ATTRIBUTE.lastIndex = start;

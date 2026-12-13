@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { Expression } from 'typescript';
 import type { SymbolAdapter, TypeAdapter } from '../../shared/types.js';
 

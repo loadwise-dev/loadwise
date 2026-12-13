@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { drizzleTable, drizzleColumn } from './drizzle-schema.js';
 import { declaredInPackage, resolvedSymbol, calleeName } from './ts-helpers.js';
 import type { CallExpression, ConditionalExpression, Expression, Node } from 'typescript';

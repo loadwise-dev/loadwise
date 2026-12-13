@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { bindingNames } from '../../shared/analysis/binding-names.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { enclosingLoop, valueSymbol } from './phase5-ast.js';

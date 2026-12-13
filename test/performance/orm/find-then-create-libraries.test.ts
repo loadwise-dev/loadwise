@@ -144,6 +144,29 @@ test('MikroORM: findOne then create and flush is reported, unique properties and
   assert.deepEqual(findings(claim('tenant, slug'), mikroStub), []);
 });
 
+test('MikroORM: unique keys declared with the v7 decorators package are read', () => {
+  const [core, decorators] = mikroStub['node_modules/@mikro-orm/core/index.d.ts'].split(
+    '\nexport declare function Entity',
+  );
+  const split = {
+    'node_modules/@mikro-orm/core/index.d.ts': core,
+    'node_modules/@mikro-orm/decorators/legacy/index.d.ts': `export declare function Entity${decorators}`,
+  };
+  const source = `${mikroHeader.replace(
+    "import { EntityManager, Entity, Property, PrimaryKey, Unique } from '@mikro-orm/core';",
+    "import { EntityManager } from '@mikro-orm/core';\nimport { Entity, Property, PrimaryKey, Unique } from '@mikro-orm/decorators/legacy';",
+  )}export async function claim(email: string, handle: string) {
+  const byEmail = await em.findOne(Member, { email });
+  if (!byEmail) em.create(Member, { email });
+  const byHandle = await em.findOne(Member, { handle });
+  if (!byHandle) em.create(Member, { handle });
+  await em.flush();
+}`;
+  const found = findings(source, split);
+  assert.equal(found.length, 1, 'only the lookup by the non-unique handle races');
+  assert.match(found[0].message, /`handle`/);
+});
+
 test('MikroORM: a detached create with persist: false is quiet', () => {
   assert.deepEqual(
     findings(

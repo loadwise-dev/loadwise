@@ -69,7 +69,7 @@ test('resolves CommonJS constants and rejects shadowed require or mutable bindin
   const source = [
     "const disk = require('fs');",
     "const { readFileSync: load } = require('node:fs');",
-    "let changeable = require('fs');",
+    "let changeable = require('fs'); changeable = { statSync() {} };",
     'async function run() {',
     "  require('node:fs').statSync('now');",
     "  disk.readFileSync('now');",
@@ -110,6 +110,24 @@ test('identifies blocking compression, password derivation, key generation and c
       ['node-sync-compression-in-async', 9],
     ],
   );
+});
+
+test('a sync crypto hash in a plain request handler is reported once', () => {
+  const findings = lint(
+    [
+      "import crypto from 'node:crypto';",
+      'declare const app: { post(path: string, handler: (req: { body: { password: string } }, res: { json(body: unknown): void }) => void): void };',
+      "app.post('/login', (req, res) => {",
+      "  const hash = crypto.pbkdf2Sync(req.body.password, 'salt', 100000, 64, 'sha512');",
+      '  res.json({ ok: hash.length > 0 });',
+      '});',
+    ].join('\n'),
+  ).filter(({ ruleId }) => ['node-sync-crypto-in-async', 'password-hash-sync-in-async'].includes(ruleId));
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [['node-sync-crypto-in-async', 4]],
+  );
+  assert.match(findings[0].message, /on every request to this handler\. Make the handler async\./);
 });
 
 test('skips startup, asynchronous equivalents, deferred calls and lookalikes across built-ins', () => {
@@ -330,6 +348,29 @@ test(
     ].join('\n');
     const [finding] = pathFsFindings('packages/release-notes-generator/src/process.ts', source);
     assert.ok(finding.contextualReason);
+  },
+);
+
+test(
+  'a route handler in a file named like a one-off task stays at default level',
+  { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' },
+  () => {
+    const controller = [
+      "import { readFileSync } from 'node:fs';",
+      "import { Controller, Get } from '@nestjs/common';",
+      "@Controller('export')",
+      'export class ExportController {',
+      '  @Get()',
+      "  download() { return readFileSync('template.html', 'utf8'); }",
+      '}',
+    ].join('\n');
+    const [routed] = pathFsFindings('src/export/export.controller.ts', controller);
+    assert.equal(routed.contextualReason, undefined);
+    const task = [
+      "import { readFileSync } from 'node:fs';",
+      "export async function run() { return readFileSync('template.html', 'utf8'); }",
+    ].join('\n');
+    assert.ok(pathFsFindings('src/export/export.controller.ts', task)[0].contextualReason);
   },
 );
 

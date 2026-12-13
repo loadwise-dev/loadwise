@@ -1,6 +1,6 @@
 // Drizzle list reads with no projection, `db.select().from(table)` and `db.query.<table>.findMany()`
 // without `columns`, against a table whose definition has large columns.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isDrizzleRelationalList } from '../orm/drizzle.js';
 import { builderChain } from '../schema/drizzle-schema.js';
 import {

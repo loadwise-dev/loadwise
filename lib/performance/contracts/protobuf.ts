@@ -3,7 +3,7 @@ import { createPositionIndex } from '../sql/locations.js';
 import type { ContractFinding, ContractSide } from '../types/contract-findings.js';
 
 type Token = { value: string; offset: number };
-type Field = { type: string; offset: number };
+type Field = { type: string; offset: number; entry?: { key: string; value: string } };
 type Message = { name: string; fields: Map<number, Field> };
 type Rpc = { name: string; offset: number };
 type ProtoImport = { filename: string; required: boolean };
@@ -57,6 +57,11 @@ const rpcType = String.raw`(?:stream )?(?:\. )?[a-zA-Z_]\w*(?: \. [a-zA-Z_]\w*)*
 const rpcPattern = new RegExp(String.raw`^rpc [a-zA-Z_]\w* \( ${rpcType} \) returns \( ${rpcType} \)$`);
 const tokens = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[a-z_][a-z0-9_]*|\d+|[^\s]/gi;
 const fieldPattern = /^(\.?[a-z_]\w*(?:\.[a-z_]\w*)*) ([a-z_]\w*) = (\d+)$/i;
+const mapFieldPattern =
+  /^map < (\.?[a-z_]\w*(?:\.[a-z_]\w*)*) , (\.?[a-z_]\w*(?:\.[a-z_]\w*)*) > ([a-z_]\w*) = (\d+)$/i;
+// Repeated fields carry each element with the element's own wire type, so the label does not change
+// what is compared.
+const fieldLabels = new Set(['optional', 'required', 'repeated']);
 const scalarWireType = new Map([
   ['double', '64-bit'],
   ['fixed64', '64-bit'],
@@ -85,15 +90,23 @@ function serviceMember(statement: readonly Token[], prefix: string, operations: 
 function messageField(statement: readonly Token[], message: Message): void {
   const keyword = statement[0]?.value;
   const options = statement.findIndex(({ value }) => value === '[');
-  const start = keyword === 'optional' || keyword === 'required' ? 1 : 0;
+  const start = fieldLabels.has(keyword ?? '') ? 1 : 0;
   const parts = statement.slice(start, options < 0 ? undefined : options);
-  const field = fieldPattern.exec(
-    parts
-      .map(({ value }) => value)
-      .join(' ')
-      .replaceAll(/ ?\. ?/g, '.'),
-  );
-  if (field) message.fields.set(Number(field[3]), { type: field[1], offset: statement[0].offset });
+  const text = parts
+    .map(({ value }) => value)
+    .join(' ')
+    .replaceAll(/ ?\. ?/g, '.');
+  const offset = statement[0].offset;
+  const field = fieldPattern.exec(text);
+  if (field) {
+    message.fields.set(Number(field[3]), { type: field[1], offset });
+    return;
+  }
+  const mapField = mapFieldPattern.exec(text);
+  if (mapField) {
+    const [, key, value, , number] = mapField;
+    message.fields.set(Number(number), { type: `map<${key}, ${value}>`, offset, entry: { key, value } });
+  }
 }
 
 function protobufModule(text: string): Module {
@@ -248,6 +261,16 @@ function wireType(snapshot: Snapshot, scope: string, type: string): string | und
   }
 }
 
+// A map is a repeated entry message, so against another map its key and value types are compared and
+// against anything else it is a length-delimited message.
+function fieldWireType(snapshot: Snapshot, scope: string, field: Field, compareEntries: boolean) {
+  if (!field.entry) return wireType(snapshot, scope, field.type);
+  if (!compareEntries) return 'length-delimited';
+  const key = wireType(snapshot, scope, field.entry.key);
+  const value = wireType(snapshot, scope, field.entry.value);
+  return key && value ? `map<${key}, ${value}>` : undefined;
+}
+
 export function protobufRpcNames(text: string): string[] {
   return protobufModule(text).operations.map(({ name }) => name);
 }
@@ -282,8 +305,9 @@ export function compareProtobuf(
     for (const [number, field] of fields) {
       const replacement = next.fields.get(number);
       if (!replacement) continue;
-      const oldType = wireType(before, name, field.type);
-      const newType = wireType(after, name, replacement.type);
+      const compareEntries = field.entry !== undefined && replacement.entry !== undefined;
+      const oldType = fieldWireType(before, name, field, compareEntries);
+      const newType = fieldWireType(after, name, replacement, compareEntries);
       if (!oldType || !newType) {
         hasUnresolvedTypeChange ||= field.type !== replacement.type;
         continue;

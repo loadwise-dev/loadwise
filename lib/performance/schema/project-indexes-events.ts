@@ -102,7 +102,8 @@ function namedIndex(identifier: string | undefined): NamedIndex {
 
 const createIndexPattern =
   /CREATE\s+(UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:([`"\w.]+)\s+)?ON\s+(?:ONLY\s+)?([`"\w.]+)\s*(?:USING\s+(\w+)\s*)?\(/gi;
-const alterTablePattern = /ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([`"\w.]+)\s+([^;]*)/gi;
+// Only the statement's head: `alterTableStatements` finds where its clauses end.
+const alterTablePattern = /ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([`"\w.]+)\s+/gi;
 const addColumnPattern = /^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(\S[\s\S]*)$/i;
 // An `ADD` that adds a key rather than a column; those are read by the constraint patterns.
 const keyDefinition = /^(?:UNIQUE|PRIMARY|INDEX|KEY|FULLTEXT|SPATIAL|EXCLUDE)\b/i;
@@ -221,6 +222,48 @@ function withoutComments(text: string, filename: string): string {
   return result;
 }
 
+// Every string literal of a code migration (comments already blanked), in text order.
+function codeStringLiterals(text: string): TextRange[] {
+  const literals: TextRange[] = [];
+  for (let position = 0; position < text.length; position++) {
+    const character = text[position];
+    if (character !== "'" && character !== '"' && character !== '`') continue;
+    const end = stringLiteralEnd(text, position, character === '`');
+    literals.push({ start: position, end });
+    position = end - 1;
+  }
+  return literals;
+}
+
+interface AlterTableStatement {
+  at: number;
+  table: string;
+  clauses: string[];
+}
+
+// `ALTER TABLE t <clauses>`: the clauses run to the next semicolon, and in a code migration also stop
+// at the end of the string literal holding the statement, so code written without semicolons does not
+// make the first statement swallow every later one.
+function alterTableStatements(text: string, filename: string): AlterTableStatement[] {
+  const literals = filename.endsWith('.sql') ? [] : codeStringLiterals(text);
+  let literalIndex = 0;
+  const statements: AlterTableStatement[] = [];
+  for (const match of text.matchAll(alterTablePattern)) {
+    const bodyStart = match.index + match[0].length;
+    let bodyLimit = text.length;
+    while (literalIndex < literals.length && literals[literalIndex].end <= match.index) literalIndex++;
+    const literal = literals[literalIndex];
+    if (literal && literal.start < match.index) {
+      const closed = literal.end - 1 > literal.start && text[literal.end - 1] === text[literal.start];
+      bodyLimit = Math.max(bodyStart, closed ? literal.end - 1 : literal.end);
+    }
+    const semicolon = text.indexOf(';', bodyStart);
+    const body = text.slice(bodyStart, semicolon >= 0 && semicolon < bodyLimit ? semicolon : bodyLimit);
+    statements.push({ at: match.index, table: match[1], clauses: splitTopLevel(body) });
+  }
+  return statements;
+}
+
 function createEvents(text: string): MigrationEvent[] {
   const events: MigrationEvent[] = [];
   for (const match of text.matchAll(createIndexPattern)) {
@@ -304,14 +347,14 @@ function createTableEvents(text: string): MigrationEvent[] {
 
 // `ALTER TABLE t ADD COLUMN c text UNIQUE`: the column's own constraint is a unique index, like in
 // CREATE TABLE.
-function alterColumnEvents(text: string): MigrationEvent[] {
+function alterColumnEvents(statements: readonly AlterTableStatement[]): MigrationEvent[] {
   const events: MigrationEvent[] = [];
-  for (const match of text.matchAll(alterTablePattern)) {
-    for (const clause of splitTopLevel(match[2])) {
+  for (const { at, table, clauses } of statements) {
+    for (const clause of clauses) {
       const definition = addColumnPattern.exec(clause)?.[1];
       if (!definition || keyDefinition.test(definition)) continue;
       const constraint = columnConstraint(definition);
-      if (constraint) events.push({ at: match.index, create: { table: match[1], ...constraint, unique: true } });
+      if (constraint) events.push({ at, create: { table, ...constraint, unique: true } });
     }
   }
   return events;
@@ -378,14 +421,14 @@ function tableEvents(text: string): MigrationEvent[] {
 }
 
 // A dropped column takes every index that includes it, so none can be named by a later finding.
-function dropColumnEvents(text: string): MigrationEvent[] {
+function dropColumnEvents(text: string, statements: readonly AlterTableStatement[]): MigrationEvent[] {
   const events: MigrationEvent[] = [];
-  for (const match of text.matchAll(alterTablePattern)) {
-    const columns = splitTopLevel(match[2])
+  for (const { at, table, clauses } of statements) {
+    const columns = clauses
       .map((clause) => dropColumnClausePattern.exec(clause)?.[1])
       .filter((column): column is string => column !== undefined)
-      .map((column) => unquote(column).toLowerCase());
-    if (columns.length) events.push({ at: match.index, dropColumns: { table: tableKey(match[1]), columns } });
+      .map((column) => unquote(withoutTemplateEnd(column)).toLowerCase());
+    if (columns.length) events.push({ at, dropColumns: { table: tableKey(withoutTemplateEnd(table)), columns } });
   }
   for (const match of text.matchAll(builderTablePattern)) {
     const open = match.index + match[0].indexOf('(');
@@ -520,14 +563,15 @@ export function migrationEvents(source: string, filename: string): MigrationEven
   const text = withoutComments(source, filename);
   const rollback = rollbackRange(text, filename);
   const inRollback = (event: MigrationEvent) => rollback && event.at >= rollback.start && event.at < rollback.end;
+  const alterTables = alterTableStatements(text, filename);
   return [
     ...createEvents(text),
     ...createTableEvents(text),
-    ...alterColumnEvents(text),
+    ...alterColumnEvents(alterTables),
     ...builderTables(text).map(({ at, table }) => ({ at, opaque: table })),
     ...dropEvents(text),
     ...tableEvents(text),
-    ...dropColumnEvents(text),
+    ...dropColumnEvents(text, alterTables),
     ...addIndexEvents(text),
     ...removeIndexEvents(text),
     ...createTableChainEvents(text),

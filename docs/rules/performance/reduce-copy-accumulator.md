@@ -13,6 +13,21 @@ related: [loop-copy-accumulator, filter-for-existence]
 
 The reducer builds a new array or object by copying the previous result on each iteration. For example, `groups.reduce((all, group) => [...all, ...group.rows], [])` copies rows from earlier groups each time. For equally sized nonempty groups, doubling the number of groups roughly quadruples the copying work.
 
+Flagged:
+
+```typescript
+const rows = groups.reduce<string[]>((all, group) => [...all, ...group.rows], []);
+```
+
+Not flagged:
+
+```typescript
+const rows = groups.reduce<string[]>((all, group) => {
+  all.push(...group.rows);
+  return all;
+}, []);
+```
+
 Both `reduce` and `reduceRight` can copy a growing accumulator. The rule checks each return path and reports once per call. A copy inside `if (index === 0)` can run only once when `index` is the unchanged third callback parameter. A condition on the item itself can match repeatedly, even if its type has only two possible values.
 
 Use `--include-contextual` to see lower-confidence copies in UI components and lookups over a finite set of configuration keys. Flattening variable-length arrays from a variable-length list of groups can still appear by default in UI code. Check the input before any display limit or pagination is applied.

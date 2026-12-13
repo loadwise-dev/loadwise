@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { packageSchemaDelegates } from '../schema/prisma-owners.js';
 import { declaredTypeNode, unchangedConstant, writtenBindings } from '../collections/collection-bindings.js';
 import { outerExpression } from '../collections/repeated.js';

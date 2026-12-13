@@ -1,7 +1,7 @@
 // `mysql-session-on-pool`: session-scoped MySQL statements sent through a mysql2 or mysql pool. Each `pool.query()`
 // borrows any idle connection and returns it at once, so a transaction, a named lock or a table lock started that way
 // lives on a connection the next caller gets, and the statement that should end it may run somewhere else.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression } from 'typescript';
 import type { RuleContext } from '../../shared/types.js';

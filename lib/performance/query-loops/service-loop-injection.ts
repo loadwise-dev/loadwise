@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { writtenBindings } from '../collections/collection-bindings.js';
 import { elementBinding, outerExpression } from '../collections/repeated.js';
 import { resolvedSymbol } from '../schema/ts-helpers.js';

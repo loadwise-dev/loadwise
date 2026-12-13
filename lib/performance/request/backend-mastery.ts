@@ -4,7 +4,7 @@
 // - check-then-update-race
 // - payment-missing-idempotency-key
 // - webhook-missing-idempotency-check
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { isTestSource } from '../analysis/review-context.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { checkSequentialHttp } from './sequential-http.js';

@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { createIndex, createTable } from '../schema/model.js';
 import { mongooseTableOf } from '../schema/mongoose-schema.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
@@ -13,6 +13,9 @@ import {
   stringValue,
 } from '../schema/ts-helpers.js';
 import { normalized, objectFields, optionProperty, plainValue, whereFields } from './find-then-create-fields.js';
+import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
+import { cacheWithin } from './scoped-caches.js';
+import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import type { CallExpression, ClassDeclaration, Expression, Node } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { MethodCall } from '../types/method-call.js';
@@ -27,20 +30,6 @@ interface ModelTarget {
   args: Expression[];
 }
 
-const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
-const mikroOrmPackages = [
-  '@mikro-orm/core',
-  '@mikro-orm/knex',
-  '@mikro-orm/sql',
-  '@mikro-orm/postgresql',
-  '@mikro-orm/mysql',
-  '@mikro-orm/mariadb',
-  '@mikro-orm/sqlite',
-  '@mikro-orm/better-sqlite',
-  '@mikro-orm/libsql',
-  '@mikro-orm/mssql',
-  '@mikro-orm/mongodb',
-];
 // Query modifiers a Mongoose lookup may chain before it is awaited.
 const mongooseChain = new Set(['lean', 'exec', 'select', 'session']);
 const lookupMethods: Record<string, ReadonlySet<string>> = {
@@ -55,12 +44,12 @@ const createMethods: Record<string, ReadonlySet<string>> = {
   mongodb: new Set(['insertOne']),
   'mikro-orm': new Set(['create', 'insert']),
 };
-const mikroTables = new WeakMap<ClassDeclaration, SchemaTable | undefined>();
+const mikroTablesByChecker = new WeakMap<CheckerAdapter, WeakMap<ClassDeclaration, SchemaTable | undefined>>();
 
 function mikroDecorator(node: Node, checker: CheckerAdapter, name: string) {
   return decoratorsOf(node)
     .map(decoratorCall)
-    .find((decorator) => decorator?.name === name && declaredInPackage(decorator.callee, checker, mikroOrmPackages));
+    .find((decorator) => decorator?.name === name && declaredInPackage(decorator.callee, checker, MIKRO_ORM_PACKAGES));
 }
 
 // `@Unique({ properties: ['a', 'b'] })` on the class; undefined when the key is an expression or
@@ -101,7 +90,7 @@ function buildMikroTable(declaration: ClassDeclaration, checker: CheckerAdapter)
   const table = createTable({ name: declaration.name.text, file: where.file, line: where.line, column: where.column });
   table.complete = !declaration.heritageClauses?.length;
   for (const decorator of decoratorsOf(declaration).map(decoratorCall)) {
-    if (decorator?.name !== 'Unique' || !declaredInPackage(decorator.callee, checker, mikroOrmPackages)) continue;
+    if (decorator?.name !== 'Unique' || !declaredInPackage(decorator.callee, checker, MIKRO_ORM_PACKAGES)) continue;
     const keys = classUniqueKeys(decorator.args[0]);
     if (keys) table.indexes.push(createIndex({ keys: keys.map((column) => ({ column })), unique: true }));
     else table.complete = false;
@@ -118,6 +107,8 @@ function buildMikroTable(declaration: ClassDeclaration, checker: CheckerAdapter)
 function mikroTableOf(entity: Expression, checker: CheckerAdapter): SchemaTable | undefined {
   const declaration = resolvedSymbol(entity, checker)?.declarations?.find(ts.isClassDeclaration);
   if (!declaration) return;
+  // The decorators resolve through imports, which can change while this class's file does not.
+  const mikroTables = cacheWithin(mikroTablesByChecker, checker);
   if (!mikroTables.has(declaration)) mikroTables.set(declaration, buildMikroTable(declaration, checker));
   return mikroTables.get(declaration);
 }
@@ -139,7 +130,7 @@ function modelTarget(call: MethodCall, checker: CheckerAdapter): ModelTarget | u
   const access = call.expression;
   const receiver = access.expression;
   const args = [...call.arguments];
-  if (declaredInPackage(access, checker, sequelizePackages)) {
+  if (declaredInPackage(access, checker, SEQUELIZE_PACKAGES)) {
     const table = sequelizeTableOf(receiver, checker);
     return { library: 'sequelize', model: table?.name ?? normalized(receiver), table, args };
   }
@@ -149,7 +140,7 @@ function modelTarget(call: MethodCall, checker: CheckerAdapter): ModelTarget | u
   }
   if (declaredInPackage(access, checker, ['mongodb']))
     return { library: 'mongodb', model: normalized(receiver), table: undefined, args };
-  if (declaredInPackage(access, checker, mikroOrmPackages)) return mikroTarget(call, checker);
+  if (declaredInPackage(access, checker, MIKRO_ORM_PACKAGES)) return mikroTarget(call, checker);
 }
 
 const isMethodCall = (call: CallExpression): call is MethodCall => ts.isPropertyAccessExpression(call.expression);

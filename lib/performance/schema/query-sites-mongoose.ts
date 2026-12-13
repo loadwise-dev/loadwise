@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { mongooseTableOf } from './mongoose-schema.js';
 import { declaredInPackage, stringValue, propertyName } from './ts-helpers.js';
 import type { CallExpression, Expression, Node } from 'typescript';

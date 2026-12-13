@@ -1,17 +1,16 @@
 // list-query-overfetch for Sequelize: `findAll` / `findAndCountAll` without `attributes` on a model
 // with JSON, BLOB or TEXT columns.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { sequelizeTableOf } from '../schema/sequelize-schema.js';
 import { declaredInPackage, objectProperty, propertyName } from '../schema/ts-helpers.js';
+import { SEQUELIZE_PACKAGES } from '../orm/sequelize-packages.js';
+import { SMALL_PAGE_ROWS } from './list-overfetch-shared.js';
 import type { CallExpression, Expression, PropertyAccessExpression } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 
 const RULE_ID = 'list-query-overfetch';
-// A small page of wide rows is cheap enough that the projection advice is not worth the noise.
-const SMALL_PAGE_ROWS = 100;
 const LIST_METHODS = new Set(['findAll', 'findAndCountAll']);
-const SEQUELIZE_PACKAGES = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
 const WIDE_TYPES = new Set(['json', 'jsonb', 'blob', 'text']);
 
 // `attributes: { exclude: ['body'] }` -> the excluded names, or undefined for any other shape, which

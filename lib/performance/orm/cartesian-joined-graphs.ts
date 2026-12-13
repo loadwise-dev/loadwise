@@ -4,7 +4,7 @@
 // collection nested under another one repeats the parent columns but does not multiply. Relation
 // cardinality comes from the entity metadata: MikroORM relation decorators and Objection
 // `relationMappings`.
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage, decoratorsOf, initializerOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { outerParentheses } from '../analysis/call-syntax.js';
 import { bindingUses } from '../request/http-options-writes.js';

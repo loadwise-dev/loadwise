@@ -1,7 +1,7 @@
 // Per-item operations of the ORMs and drivers whose loop calls orm-query-in-loop learned after its
 // TypeORM, Knex and read paths: Sequelize, Mongoose and MikroORM writes, Kysely write builders,
 // Objection query builders, mysql2, the MongoDB driver and postgres.js tagged templates.
-import { ts, isDefaultLibrary } from '../engine/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { iteratedCollection } from '../query-loops/service-loop-collections.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';

@@ -1,4 +1,4 @@
-import { ts } from '../engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import {
   effectiveProperty,
@@ -22,6 +22,21 @@ import type { CheckerAdapter } from '../../shared/types.js';
 
 const MAPPING_METHODS = new Set(['map', 'flatMap']);
 const OUTPUT_METHODS = new Set(['push', 'write']);
+// `redis.set(key, line)`, `queue.add(name, line)` or `storage.setItem(key, line)`: a store or queue keeps
+// each item's own string.
+const STORE_METHODS = new Set([
+  'set',
+  'setItem',
+  'hset',
+  'add',
+  'publish',
+  'send',
+  'emit',
+  'lpush',
+  'rpush',
+  'xadd',
+  'put',
+]);
 // What a project `write()` or `push()` helper may hand its line to: a stream, array, file or response.
 const HELPER_OUTPUT_CALLS = new Set([
   ...OUTPUT_METHODS,
@@ -76,10 +91,11 @@ function receivingCall(value: Node, allowWrappedCallee: boolean): { call: CallEx
   return { call, callee: allowWrappedCallee ? unwrapExpression(call.expression) : call.expression };
 }
 
-// `stream.write(line)`, `chunks.push(line)` or `console.log(line)`.
+// `stream.write(line)`, `chunks.push(line)`, `redis.set(key, line)` or `console.log(line)`.
 function isMethodOutput(call: CallExpression, callee: Node, checker: CheckerAdapter): boolean {
   return (
-    ts.isPropertyAccessExpression(callee) && (OUTPUT_METHODS.has(callee.name.text) || isConsoleOutput(call, checker))
+    ts.isPropertyAccessExpression(callee) &&
+    (OUTPUT_METHODS.has(callee.name.text) || STORE_METHODS.has(callee.name.text) || isConsoleOutput(call, checker))
   );
 }
 
