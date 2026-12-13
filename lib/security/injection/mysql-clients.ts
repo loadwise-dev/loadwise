@@ -1,5 +1,6 @@
 // The `mysql` and `mysql2` drivers: their modules, the pools and connections their factories create,
 // and the escaping helpers they document.
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { calledExport, createdBy, methodName } from './shared.js';
@@ -29,7 +30,7 @@ const scalarTypeFlags =
 
 function scalarType(type: TypeAdapter): boolean {
   if (type.isUnion()) return (type.types ?? []).every(scalarType);
-  return !!(type.flags & scalarTypeFlags);
+  return hasBitFlag(type.flags, scalarTypeFlags);
 }
 
 // `escape()` expands an object into `key` = 'value' pairs, so a request body `{ "password": 1 }`
