@@ -52,11 +52,13 @@ function nodeLoader(source: ts.SourceFile) {
     if (ts.isParameter(declaration) && receivesNodeModule(declaration)) return 'module';
     if (ts.isVariableDeclaration(declaration) && declaration.initializer) return binding(declaration.initializer);
     if (ts.isBindingElement(declaration)) {
+      const key = declaration.propertyName ?? declaration.name;
+      const computed = ts.isComputedPropertyName(key);
+      const literal = computed ? ts.skipOuterExpressions(key.expression) : key;
+      if (!ts.isStringLiteralLike(literal) && (computed || !ts.isIdentifier(literal))) return undefined;
       const owner = declaration.parent.parent;
-      if (ts.isParameter(owner) && receivesNodeModule(owner))
-        return member('module', (declaration.propertyName ?? declaration.name).getText(source));
-      if (ts.isVariableDeclaration(owner) && owner.initializer)
-        return member(binding(owner.initializer), (declaration.propertyName ?? declaration.name).getText(source));
+      if (ts.isParameter(owner) && receivesNodeModule(owner)) return member('module', literal.text);
+      if (ts.isVariableDeclaration(owner) && owner.initializer) return member(binding(owner.initializer), literal.text);
     }
     if (ts.isImportSpecifier(declaration) || ts.isNamespaceImport(declaration) || ts.isImportClause(declaration)) {
       const statement = ts.findAncestor(declaration, ts.isImportDeclaration);
@@ -250,6 +252,19 @@ test('layer checks follow Node import assignments and direct import callbacks', 
     'other',
     'module',
   ]);
+});
+
+test('layer checks distinguish literal destructuring keys from dynamic keys', () => {
+  const source = ts.createSourceFile(
+    'example.cts',
+    [
+      "const {'require': load} = module; load('./quoted');",
+      "import('node:module').then(({['createRequire']: make}) => make(__filename)('./computed'));",
+      "const {[require]: dynamic} = module; dynamic('./ignored');",
+    ].join('\n'),
+    ts.ScriptTarget.Latest,
+  );
+  assert.deepEqual(moduleNames(source), ['./quoted', 'node:module', './computed']);
 });
 
 test('layer checks distinguish Node loaders from shadowed functions and unrelated factories', () => {
