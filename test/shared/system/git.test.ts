@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { errorCode } from '../../../lib/shared/system/error-code.js';
 import { gitExecutable, gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
+import { isExpectedCliError } from '../../../lib/shared/system/sentry.js';
 
 const gitNotARepositoryStatus = 128;
 // Nine digits, padded, so one marker is never the prefix of another.
@@ -425,6 +426,53 @@ function linkedWorktree(t: test.TestContext, repository: string): string {
   fixtureGit(repository, 'worktree', 'add', '-q', '-b', 'linked', linked);
   return linked;
 }
+
+test('missing worktree config keeps shared filters disabled in main and linked checkouts', (context) => {
+  const repository = temporaryRepository(context);
+  const linked = linkedWorktree(context, repository);
+  fixtureGit(repository, 'config', 'extensions.worktreeConfig', 'true');
+  fixtureGit(repository, 'config', 'filter.shared.clean', 'program');
+  const recorded = recordedGitArguments(context);
+  for (const checkout of [repository, linked]) {
+    const nested = path.join(checkout, 'nested');
+    fs.mkdirSync(nested);
+    const result = runGit(nested, ['ls-files']);
+    assert.ok(result.ok, result.error?.message);
+    assert.ok(recorded.at(-1)?.includes('filter.shared.clean='));
+  }
+});
+
+test('a failed listing of an existing worktree config is an actionable refusal', (context) => {
+  const repository = temporaryRepository(context);
+  fixtureGit(repository, 'config', 'extensions.worktreeConfig', 'true');
+  fixtureGit(repository, 'config', '--worktree', 'filter.shared.clean', 'program');
+  const originalSpawn = childProcess.spawnSync;
+  const spawnMock = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
+    const [, args] = call;
+    if (Array.isArray(args) && args.includes('--worktree')) {
+      return { status: gitNotARepositoryStatus, stderr: 'cannot read config.worktree' };
+    }
+    return originalSpawn(...call);
+  });
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawnMock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const result = runGit(repository, ['ls-files']);
+  assert.equal(result.ok, false);
+  assert.match(result.error?.message ?? '', /Check Git configuration and permissions: cannot read config.worktree/);
+  assert.ok(isExpectedCliError(result.error));
+});
+
+test('a malformed worktree config still fails the Git operation', (context) => {
+  const repository = temporaryRepository(context);
+  fixtureGit(repository, 'config', 'extensions.worktreeConfig', 'true');
+  fs.writeFileSync(path.join(repository, '.git', 'config.worktree'), '[invalid\n');
+  const result = runGit(repository, ['ls-files']);
+  assert.equal(result.ok, false);
+  assert.match(result.error?.message ?? result.stderr, /config\.worktree/);
+});
 
 test('a filter in a linked worktree config is switched off when worktree config is on', (t) => {
   const repository = temporaryDirectory(t);
