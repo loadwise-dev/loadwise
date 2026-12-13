@@ -123,8 +123,42 @@ function windowsGitExecutable(directory: string): string | undefined {
   return executable;
 }
 
+// npm prepends local package binaries to PATH, including those in ancestor workspaces.
+// Check both spellings so a symlink outside the project cannot point back to a project executable.
+function posixGitExecutable(directory: string): string | undefined {
+  const projectFolders = new Set([process.cwd(), path.resolve(directory)]);
+  for (const folder of projectFolders) {
+    try {
+      projectFolders.add(fs.realpathSync.native(folder));
+    } catch {
+      // Git reports missing working directories itself.
+    }
+  }
+  projectFolders.delete(path.sep);
+  function untrusted(candidate: string): boolean {
+    return (
+      hasPackageFolderSegment(candidate) || [...projectFolders].some((folder) => isPathInsideOrEqual(folder, candidate))
+    );
+  }
+  const searchPath = process.env.PATH ?? '/usr/bin:/bin';
+  for (const entry of searchPath.split(path.delimiter)) {
+    if (!path.isAbsolute(entry)) continue;
+    const candidate = path.join(entry, 'git');
+    if (untrusted(candidate)) continue;
+    try {
+      const resolved = fs.realpathSync.native(candidate);
+      if (untrusted(resolved) || !fs.statSync(resolved).isFile()) continue;
+      fs.accessSync(resolved, fs.constants.X_OK);
+      return resolved;
+    } catch {
+      // Missing or inaccessible candidates do not end a PATH search.
+    }
+  }
+  return undefined;
+}
+
 function gitExecutable(directory: string): string | undefined {
-  return process.platform === 'win32' ? windowsGitExecutable(directory) : 'git';
+  return process.platform === 'win32' ? windowsGitExecutable(directory) : posixGitExecutable(directory);
 }
 
 function spawnOptions(directory: string, { timeoutMs, maxBuffer, useCwd = false }: GitRunOptions) {

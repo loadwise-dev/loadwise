@@ -235,7 +235,7 @@ function invocationsFor(
     invocations: [
       {
         executionSuccessful: !incomplete && !skippedFiles?.length,
-        toolExecutionNotifications: [...failures, ...skipNotifications, ...batchNotifications],
+        toolExecutionNotifications: [...skipNotifications, ...batchNotifications, ...failures],
       },
     ],
   };

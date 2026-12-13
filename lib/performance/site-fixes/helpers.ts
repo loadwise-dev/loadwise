@@ -240,7 +240,9 @@ function hasCommentBetween(text: string, from: number, to: number): boolean {
   // brace that resumes a template from one that closes a block.
   const substitutionBraces: number[] = [];
   let previous: SyntaxKind | undefined;
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+  while (true) {
+    let token = scanner.scan();
+    if (token === ts.SyntaxKind.EndOfFileToken) return false;
     if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) return true;
     if (token === ts.SyntaxKind.CloseBraceToken && substitutionBraces.at(-1) === 0)
       token = scanner.reScanTemplateToken(false);
@@ -249,7 +251,6 @@ function hasCommentBetween(text: string, from: number, to: number): boolean {
     trackSubstitution(token, substitutionBraces);
     if (!isTrivia(token)) previous = token;
   }
-  return false;
 }
 
 function trackSubstitution(token: SyntaxKind, substitutionBraces: number[]): void {
