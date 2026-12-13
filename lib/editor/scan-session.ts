@@ -386,7 +386,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     };
     const { findings, coverageNote } = await readFindings(script, task.args, root, scanSignal, env);
     if (scanSignal.aborted || disposed.signal.aborted) return;
-    if (coverageNote) logError(task.id, coverageNote);
+    if (coverageNote) logFailure(task.id, coverageNote);
     show(
       task.id,
       task.source,

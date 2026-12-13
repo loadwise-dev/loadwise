@@ -1546,6 +1546,13 @@ test('incomplete standalone polyglot scans retry after TypeScript-only edits', a
   );
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
+  const notices = client.serverRequests.filter(
+    ({ method, params }) =>
+      method === 'window/showMessageRequest' && /could not finish scanning/.test(String(record(params).message)),
+  );
+  assert.equal(notices.length, 1, 'partial coverage warns even when the checker returned usable findings');
+  assert.ok(client.logs().some((line) => line.includes('The checker reported incomplete coverage.')));
+
   fs.unlinkSync(partial);
   writeReport(workspace, 'perf-polyglot.json', []);
   const beforeEdit = finishes();
