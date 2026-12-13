@@ -187,6 +187,7 @@ function startServer(connection: Connection): void {
     const workspaceEdit = capabilities.workspace?.workspaceEdit;
     const supportsDocumentChanges = workspaceEdit?.documentChanges === true;
     return {
+      rootFor: (filename) => folderFor(filename)?.root,
       documentFor,
       snapshotText,
       uriFor,

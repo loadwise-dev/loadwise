@@ -10,6 +10,7 @@ import {
   sourceSnapshotMatches,
   staleSourceSnapshot,
 } from '../shared/fix/fix-source-snapshot.js';
+import { isRealPathInside } from './workspace-paths.js';
 import { errorMessage } from '../shared/system/error-code.js';
 import { combineNamedImportAdditions, isChangeApplied, locateChange } from './apply-fix.js';
 import type { CreateFile, Range, TextDocumentEdit, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
@@ -18,6 +19,8 @@ import type { PublishedFinding, WorkspaceFix } from './diagnostics.js';
 
 /** How the server reads files and names them for the editor. */
 export interface FixWorkspace {
+  /** The current workspace folder owning this path, if still open. */
+  rootFor(filename: string): string | undefined;
   /** The open buffer or the saved file; undefined when the file does not exist. */
   documentFor(filename: string): EditorDocument | undefined;
   snapshotText?(filename: string, maximumBytes: number): string | undefined;
@@ -236,10 +239,16 @@ function workspaceEdit(operations: readonly FixOperation[], workspace: FixWorksp
 }
 
 // The editor may supply a decoded buffer even if the original bytes cannot be saved as UTF-8.
-function fixTargetError(fixes: readonly WorkspaceFix[]): string | undefined {
+function fixTargetError(fixes: readonly WorkspaceFix[], workspace: FixWorkspace): string | undefined {
   const targets = new Set(fixes.flatMap((fix) => fix.changes.map((change) => change.filename)));
   try {
-    for (const file of targets) currentText(file);
+    // A report can outlive a folder or a symlink target. Check each distinct path again before reading it.
+    for (const file of targets) {
+      const root = workspace.rootFor(file);
+      if (!root || !isRealPathInside(root, file))
+        return 'The fix target is outside the workspace. Rescan before applying the fix.';
+      currentText(file);
+    }
   } catch (error) {
     return errorMessage(error);
   }
@@ -247,7 +256,7 @@ function fixTargetError(fixes: readonly WorkspaceFix[]): string | undefined {
 
 /** The edit applying one fix, or why it cannot apply. */
 function fixEdit(fix: WorkspaceFix, workspace: FixWorkspace): FixEditResult {
-  const error = fixTargetError([fix]);
+  const error = fixTargetError([fix], workspace);
   if (error) return { error };
   const plan = planFix(fix, workspace);
   if (plan.operations === undefined) return plan;
@@ -306,7 +315,7 @@ function fixAllEdit(
   fixes: readonly WorkspaceFix[],
   workspace: FixWorkspace,
 ): FixEdit & { applied: number; skipped: number; error?: string } {
-  const error = fixTargetError(fixes);
+  const error = fixTargetError(fixes, workspace);
   if (error) return { ...workspaceEdit([], workspace), applied: 0, skipped: fixes.length, error };
   const claimed = new Map<string, ClaimedFile>();
   const operations: FixOperation[] = [];
