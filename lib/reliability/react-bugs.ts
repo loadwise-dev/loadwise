@@ -142,7 +142,8 @@ function shiftsState(value: Expression, stateSymbol: object | undefined, checker
     ts.isIdentifier(operand) && checker.getSymbolAtLocation(operand) === stateSymbol;
   const left = unwrapExpression(value.left);
   const right = unwrapExpression(value.right);
-  const step = isState(left) ? right : isState(right) ? left : undefined;
+  // A reflected value (constant - state) may already be at the midpoint.
+  const step = isState(left) ? right : kind === ts.SyntaxKind.PlusToken && isState(right) ? left : undefined;
   if (!step) return false;
   if (ts.isStringLiteralLike(step)) return kind === ts.SyntaxKind.PlusToken && step.text.length > 0;
   const magnitude =

@@ -172,12 +172,15 @@ test('solid-effect-writes-read-signal follows each const alias in a write once, 
   const terms = 80;
   // Each alias repeats the one before it, so following every occurrence again multiplies the work at every level.
   const sum = (name: string, count: number) => Array.from({ length: count }, () => name).join(' + ');
-  const source = (count: number) => `${solidImport}const [count, setCount] = createSignal(0);
-    const base = 1;
-    const first = ${sum('base', count)};
-    const second = ${sum('first', count)};
-    const third = ${sum('second', count)};
-    createEffect(() => { console.log(count()); setCount(third + 1); });`;
+  const source = (count: number, base = '1') => `${solidImport}const [count, setCount] = createSignal(0);
+    createEffect(() => {
+      console.log(count());
+      const first = ${sum(base, count)};
+      const second = ${sum('first', count)};
+      const third = ${sum('second', count)};
+      setCount(third + 1);
+    });`;
+  assert.deepEqual(ruleIds(source(terms, 'count()')), ['solid-effect-writes-read-signal']);
   const inputs = new Map([1, 1 / 4].map((scale) => [scale, source(terms * scale)]));
   assert.deepEqual(ruleIds(source(terms)), []);
   assertLinearTime((scale) => ruleIds(inputs.get(scale) ?? ''), 'solid alias walk');
