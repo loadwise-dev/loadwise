@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { checkBoundaryAccess } from '../../lib/reliability/boundary-access.js';
 import { analyzeFile } from '../../lib/reliability/analyze.js';
 import { withProgram } from '../performance/helpers.js';
 
@@ -96,6 +97,53 @@ test('unchecked-json-cast distinguishes named Node built-ins from validators and
   assert.deepEqual(
     casts(source).map(({ line }) => line),
     [5, 6, 7],
+  );
+});
+
+test('unchecked-json-cast ignores global number predicates and destructured Node helpers', () => {
+  const source = `
+    const { parse, isAbsolute, parse: parsePath } = require('node:path');
+    interface Order { id: string; amount: number }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return parse(order.id); }
+    export function absolute(text: string) { const order = JSON.parse(text) as Order; return isAbsolute(order.id); }
+    export function aliased(text: string) { const order = JSON.parse(text) as Order; return parsePath(order.id); }
+    export function nan(text: string) { const order = JSON.parse(text) as Order; return globalThis.isNaN(order.amount); }
+    export function finite(text: string) { const order = JSON.parse(text) as Order; return globalThis.isFinite(order.amount); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [4, 5, 6, 7, 8],
+  );
+});
+
+test('unchecked-json-cast follows stable aliases of built-in receivers but respects shadowing', () => {
+  const source = `
+    import path from 'node:path';
+    interface Order { id: string; amount: number }
+    const N = Number, D = Date, files = path;
+    export function number(text: string) { const order = JSON.parse(text) as Order; return N.isFinite(order.amount); }
+    export function date(text: string) { const order = JSON.parse(text) as Order; return D.parse(order.id); }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return files.parse(order.id); }
+    export function schema(text: string, Date: {parse(input: unknown): Order}) { const local = Date; return local.parse(JSON.parse(text) as Order); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [5, 6, 7],
+  );
+});
+
+test('a destructured Node path receiver cannot validate a request body', () => {
+  const source = `
+    declare function require(name: 'node:path'): { posix: { parse(input: string): unknown } };
+    const { posix } = require('node:path');
+    export function read(req: {body: any}) { posix.parse(req.body); return req.body.user.email; }
+  `;
+  const findings = withProgram(source, {}, (program, file) =>
+    checkBoundaryAccess(file, 'main.ts', program.getTypeChecker()),
+  );
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [4],
   );
 });
 
