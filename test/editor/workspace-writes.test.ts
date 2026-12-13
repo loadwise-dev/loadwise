@@ -8,7 +8,7 @@ import { codeActions, fixAllKind } from '../../lib/editor/actions.js';
 import { buildDiagnostics, hoverFor } from '../../lib/editor/diagnostics.js';
 import { createDismissals, dismissalsPath } from '../../lib/editor/dismissals.js';
 import { createEditorDocument, readDiskDocument } from '../../lib/editor/editor-document.js';
-import { fixAllEdit, fixEdit, missingFolders } from '../../lib/editor/fix-edits.js';
+import { fixAllEdit, fixEdit, missingFolders, targetError } from '../../lib/editor/fix-edits.js';
 import { classifyChange, watchedGlobs, watchPatternsFor } from '../../lib/editor/workspace-files.js';
 import { samePathSpelling } from '../../lib/editor/workspace-paths.js';
 import type { FixWorkspace } from '../../lib/editor/fix-edits.js';
@@ -22,7 +22,7 @@ function linkFolder(target: string, link: string): void {
 function diskWorkspace(root: string): FixWorkspace {
   return {
     rootFor: () => root,
-    documentFor: readDiskDocument,
+    documentFor: (file, diskFile = file) => readDiskDocument(diskFile),
     uriFor: (filename) => 'file:///' + filename,
     keyOf: (filename) => filename,
     supportsDocumentChanges: true,
@@ -404,11 +404,20 @@ test('direct and bulk edits recheck cached targets after a directory link change
   const workspace = diskWorkspace(root);
   const [initial, created, safe] = publish();
   assert.ok(initial.anchor.fix && created.anchor.fix && safe.anchor.fix);
-  assert.ok(fixEdit(initial.anchor.fix, workspace).edit);
+  const prepared = fixEdit(initial.anchor.fix, workspace);
+  assert.ok(prepared.edit);
+  assert.equal(targetError(prepared, workspace), undefined);
+  const linked = path.join(link, 'orders.ts');
+  const open = createEditorDocument(linked, 'one();\n', { version: 7 });
+  const buffered = fixEdit(initial.anchor.fix, { ...workspace, documentFor: () => open });
+  const change = buffered.edit?.documentChanges?.[0];
+  assert.ok(change && 'textDocument' in change);
+  assert.deepEqual(change.textDocument, { uri: workspace.uriFor(linked), version: 7 });
   assert.equal(fixAllEdit([initial.anchor.fix, created.anchor.fix], workspace).applied, 2);
 
   fs.unlinkSync(link);
   linkFolder(outside, link);
+  assert.match(String(targetError(prepared, workspace)), /target changed/);
   const [cached] = publish();
   assert.equal(cached.anchor.fix, initial.anchor.fix);
   const actions = codeActions(
@@ -432,6 +441,41 @@ test('direct and bulk edits recheck cached targets after a directory link change
   const bulk = fixAllEdit([safe.anchor.fix, initial.anchor.fix], workspace);
   assert.equal(bulk.applied, 0);
   assert.deepEqual(bulk.edit.documentChanges, []);
+});
+
+test('direct and bulk edits discard a plan if its directory link changes during planning', (context) => {
+  const base = tempDirectory(context, 'loadwise-fix-target-');
+  const root = path.join(base, 'project');
+  const source = path.join(root, 'src');
+  const link = path.join(root, 'linked');
+  const filename = path.join(link, 'orders.ts');
+  const fix: WorkspaceFix = {
+    changes: [{ file: 'linked/orders.ts', filename, line: 1, before: 'one();', after: 'ONE();' }],
+    note: undefined,
+    requiresReview: false,
+  };
+  fs.mkdirSync(source, { recursive: true });
+  fs.writeFileSync(path.join(source, 'orders.ts'), 'one();\n');
+  const workspace = diskWorkspace(root);
+  for (const destination of [path.join(base, 'other'), path.join(root, 'alternate')]) {
+    fs.mkdirSync(destination);
+    fs.writeFileSync(path.join(destination, 'orders.ts'), 'one();\n');
+    workspace.documentFor = (file, diskFile) => {
+      assert.equal(file, filename);
+      assert.equal(diskFile, fs.realpathSync.native(filename));
+      fs.unlinkSync(link);
+      linkFolder(destination, link);
+      return readDiskDocument(diskFile);
+    };
+    linkFolder(source, link);
+    assert.match(String(fixEdit(fix, workspace).error), /target changed/);
+    fs.unlinkSync(link);
+    linkFolder(source, link);
+    const bulk = fixAllEdit([fix], workspace);
+    assert.equal(bulk.applied, 0);
+    assert.deepEqual(bulk.edit.documentChanges, []);
+    fs.unlinkSync(link);
+  }
 });
 
 test('a fix whose own changes touch the same lines is refused', (context) => {

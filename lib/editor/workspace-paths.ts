@@ -9,27 +9,37 @@ import { fileKey } from '../shared/system/file-key.js';
 import { isPathInside, isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { realTarget } from '../shared/system/real-target.js';
 
+function pathResolver(root: string): (filename: string) => string | undefined {
+  let realRoot: string | undefined;
+  return (filename) => {
+    if (!isPathInsideOrEqual(root, filename)) return;
+    try {
+      realRoot ??= realTarget(root);
+      const target = realTarget(filename);
+      if (isPathInsideOrEqual(realRoot, target)) return target;
+    } catch {
+      // A link loop or an unreadable folder cannot be shown to stay inside.
+      return;
+    }
+  };
+}
+
+/** Return the path verified by the containment check, including missing destinations. */
+function resolvedPathInside(root: string, filename: string): string | undefined {
+  return pathResolver(root)(filename);
+}
+
 /**
  * `isRealPathInside` for many files of one folder at one moment: the folder and each file are
  * resolved once, which matters when a report carries thousands of fixes.
  */
 function realPathChecker(root: string): (filename: string) => boolean {
-  let realRoot: string | undefined;
+  const resolve = pathResolver(root);
   const checked = new Map<string, boolean>();
-  function check(filename: string): boolean {
-    if (!isPathInsideOrEqual(root, filename)) return false;
-    try {
-      realRoot ??= realTarget(root);
-      return isPathInsideOrEqual(realRoot, realTarget(filename));
-    } catch {
-      // A link loop or an unreadable folder: the target cannot be shown to stay inside.
-      return false;
-    }
-  }
   return (filename) => {
     let inside = checked.get(filename);
     if (inside === undefined) {
-      inside = check(filename);
+      inside = resolve(filename) !== undefined;
       checked.set(filename, inside);
     }
     return inside;
@@ -38,7 +48,7 @@ function realPathChecker(root: string): (filename: string) => boolean {
 
 /** Whether `filename`, with every link on its path resolved, is inside the real folder `root`. */
 function isRealPathInside(root: string, filename: string): boolean {
-  return realPathChecker(root)(filename);
+  return resolvedPathInside(root, filename) !== undefined;
 }
 
 function hasSeparatelyListedComponent(left: string, right: string): boolean {
@@ -102,4 +112,13 @@ function filenameOf(uri: string): string | undefined {
   }
 }
 
-export { fileKey, filenameOf, insideRoot, isRealPathInside, readEditorSnapshotText, realPathChecker, samePathSpelling };
+export {
+  fileKey,
+  filenameOf,
+  insideRoot,
+  isRealPathInside,
+  readEditorSnapshotText,
+  realPathChecker,
+  resolvedPathInside,
+  samePathSpelling,
+};
