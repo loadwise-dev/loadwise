@@ -435,6 +435,41 @@ test('a home folder named after a product does not hide stable VS Code', () => {
     );
 });
 
+test('generic terminal executables and askpass scripts ignore product names in parent folders', () => {
+  assert.equal(
+    editorFromTerminal({
+      VSCODE_GIT_ASKPASS_NODE: '/Users/Cursor/Applications/Visual Studio Code.app/Contents/MacOS/Electron',
+    }),
+    'code',
+  );
+  assert.equal(
+    editorFromTerminal({
+      VSCODE_GIT_ASKPASS_MAIN:
+        'C:\\Users\\grok-build\\Programs\\Microsoft VS Code\\fd90a6deb0\\resources\\app\\extensions\\git\\dist\\askpass-main.js',
+    }),
+    'code',
+  );
+  assert.equal(
+    editorFromTerminal({
+      VSCODE_GIT_ASKPASS_NODE: '/Users/Cursor/bin/node',
+      __CFBundleIdentifier: 'com.microsoft.VSCodeInsiders',
+    }),
+    'code-insiders',
+  );
+  assert.equal(editorFromTerminal({ TERM_PROGRAM: '/Users/Windsurf/bin/node' }), undefined);
+  assert.equal(editorFromTerminal({ VSCODE_GIT_ASKPASS_NODE: '/usr/share/codium/codium' }), 'codium');
+  assert.equal(
+    editorFromTerminal({
+      VSCODE_GIT_ASKPASS_MAIN: 'C:\\Programs\\Devin\\resources\\app\\extensions\\git\\dist\\askpass-main.js',
+    }),
+    'windsurf',
+  );
+  assert.equal(
+    editorFromTerminal({ VSCODE_GIT_ASKPASS_MAIN: '/opt/Cursor/resources/app/extensions/git/dist/askpass-main.js' }),
+    'cursor',
+  );
+});
+
 for (const command of ['studio64', 'webstorm64', 'rustrover64', 'studio']) {
   test(`a lone ${command} launcher selects the JetBrains integration`, async (context) => {
     const root = tempDirectory(context, 'loadwise-jetbrains-discovery-');

@@ -31,7 +31,7 @@ const products = {
     exes: ['Devin.exe', 'Windsurf.exe'],
     commands: ['devin-desktop', 'windsurf'],
     // Match Devin's product files, not a bare "devin" that could be a user name.
-    terminal: /windsurf|devin-desktop|devin\.(?:exe|app)|programs[/\\]devin[/\\]|^devin$/im,
+    terminal: /windsurf|devin-desktop|devin\.(?:exe|app)|\/devin\/resources\/|^devin$/i,
   },
   trae: {
     folders: ['Trae'],
@@ -73,7 +73,7 @@ const products = {
     apps: ['VSCodium.app'],
     exes: ['VSCodium.exe'],
     commands: ['codium'],
-    terminal: /vscodium|com\.vscodium\.codium|[/\\]codium[/\\]/i,
+    terminal: /vscodium|com\.vscodium\.codium|[/\\]codium[/\\]|^codium$/i,
   },
   code: {
     folders: ['Microsoft VS Code'],
@@ -178,21 +178,34 @@ function locate(product: Product): EditorLauncher | undefined {
   }
 }
 
+// Electron and askpass scripts often have generic names. Keep the enclosing app or
+// resources directory as evidence, but never search unrelated ancestors such as the user's home.
+function terminalPathEvidence(value: string): string {
+  const normalized = value.replaceAll('\\', '/');
+  const bundle = /(?:^|\/)([^/]+\.app)\/Contents\//i.exec(normalized);
+  if (bundle) return bundle[1];
+  const resources = /(?:^|\/)([^/]+)\/(?:[\da-f]+\/)?resources\/app\//i.exec(normalized);
+  if (resources) return '/' + resources[1] + '/resources/';
+  return path.posix.basename(normalized);
+}
+
 function terminalProduct(env: NodeJS.ProcessEnv = process.env): Product | undefined {
   // A known executable is stronger evidence than a product name in a parent directory.
   const executable = path.win32.basename(env.VSCODE_GIT_ASKPASS_NODE ?? '').toLowerCase();
   const host = productNames().find((product) => products[product].exes.some((exe) => exe.toLowerCase() === executable));
   if (host) return host;
-  const evidence = [
+  // Every VS Code host sets TERM_PROGRAM=vscode, so that value alone names no product.
+  for (const value of [
     env.VSCODE_GIT_ASKPASS_NODE,
     env.VSCODE_GIT_ASKPASS_MAIN,
     env.__CFBundleIdentifier,
     env.TERM_PROGRAM,
-  ]
-    .filter(Boolean)
-    .join('\n');
-  // Every VS Code host sets TERM_PROGRAM=vscode, so that value alone names no product.
-  return productNames().find((product) => products[product].terminal.test(evidence));
+  ]) {
+    if (!value) continue;
+    const evidence = terminalPathEvidence(value);
+    const product = productNames().find((name) => products[name].terminal.test(evidence));
+    if (product) return product;
+  }
 }
 
 export function isProduct(value: string): value is Product {
