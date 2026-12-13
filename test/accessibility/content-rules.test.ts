@@ -321,6 +321,20 @@ test('heading-level-skipped flags a jump of more than one level within one root'
   ]);
 });
 
+test('optional headings can bridge a gap only in a reachable sequence', () => {
+  assertJsx(
+    'a11y-heading-level-skipped',
+    [
+      '<main><h1>A</h1>{show && <h3>B</h3>}<h4>C</h4></main>',
+      '<main><h1>A</h1>{deep && <h3>B</h3>}{show && <h2>C</h2>}<h4>D</h4></main>',
+    ],
+    [
+      '<main><h1>A</h1>{show && <h2>B</h2>}{deep && <h3>C</h3>}<h4>D</h4></main>',
+      '<main><h2>A</h2>{show ? <h2>B</h2> : <h3>C</h3>}<h4>D</h4></main>',
+    ],
+  );
+});
+
 test('heading-level-skipped reads Angular control-flow branches and Svelte else branches from the element model', () => {
   for (const condition of ['title === "("', 'ready /* ) */', 'ready // (\n']) {
     const source = `<div>@if (${condition}) { <h2>A</h2> } @else { <h4>B</h4> }</div>`;

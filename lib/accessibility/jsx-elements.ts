@@ -335,7 +335,7 @@ function clickFlags(
   checker: CheckerAdapter | undefined,
 ): Pick<MarkupAttribute, 'preventsDefault'> {
   const effect = (call: Expression, event: string) => expressionEffect(call, event, checker);
-  return cancelsDefaultFirst(inlineHandler(attribute), effect) ? { preventsDefault: true } : {};
+  return cancelsDefaultFirst(inlineHandler(attribute), checker, effect) ? { preventsDefault: true } : {};
 }
 
 function isOmittedJsxAttribute(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {

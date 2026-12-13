@@ -134,11 +134,27 @@ test('button-missing-type flags a typeless button with a click handler inside a 
   ]);
 });
 
+test('button-missing-type treats only global console logging as safe before cancellation', () => {
+  const button =
+    '<form><button onClick={event => { console.log("save"); event.preventDefault(); }}>Save</button></form>';
+  assert.deepEqual(checkTypedJsx([`export const view = ${button};`]), []);
+  for (const setup of [
+    'const console = { log() { throw new Error("offline"); } };',
+    'console.log = () => { throw new Error("offline"); };',
+  ]) {
+    const findings = checkTypedJsx([setup, `export const view = ${button};`]);
+    assert.deepEqual(
+      findings.map(({ ruleId }) => ruleId),
+      ['a11y-button-missing-type'],
+      setup,
+    );
+  }
+});
+
 test('button-missing-type stays silent when the click handler always prevents the default action', () => {
   assertSilent([
     '<form><button onClick={(event) => { event.preventDefault(); save(); }}>Save</button></form>',
     '<form><button onClick={event => event.preventDefault()}>Save</button></form>',
-    '<form><button onClick={event => { console.log(); event.preventDefault(); }}>Save</button></form>',
     '<form><button onClick={event => { event.stopPropagation(); event.preventDefault(); }}>Save</button></form>',
     '<form><button onClick={(event) => { const id = 42; event.preventDefault(); remove(id); }}>Remove</button></form>',
     '<form><button onClick={(event) => { const later = async () => { await load(); }; event.preventDefault(); later(); }}>Load</button></form>',

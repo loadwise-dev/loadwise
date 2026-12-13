@@ -1,5 +1,7 @@
+import { identifiersByName, isUnshadowedGlobal, staticMemberName } from '../shared/analysis/ast-semantics.js';
+import type { CheckerAdapter } from '../shared/types.js';
 import { ts } from '../shared/analysis/compiler.js';
-import type { ArrowFunction, Expression, FunctionExpression, VariableDeclaration } from 'typescript';
+import type { ArrowFunction, Expression, FunctionExpression, SourceFile, VariableDeclaration } from 'typescript';
 
 function safeDeclaration(declaration: VariableDeclaration, event: string): boolean {
   if (!ts.isIdentifier(declaration.name) || declaration.name.text === event) return false;
@@ -15,14 +17,34 @@ function safeDeclaration(declaration: VariableDeclaration, event: string): boole
   );
 }
 
-function simpleLog(expression: Expression): boolean {
+const consoleWrites = new WeakMap<SourceFile, boolean>();
+
+function replacesGlobalLog(file: SourceFile, checker: CheckerAdapter): boolean {
+  const cached = consoleWrites.get(file);
+  if (cached !== undefined) return cached;
+  const references = identifiersByName(file).get('console') ?? [];
+  const replaced = references.some((reference) => {
+    const access = reference.parent;
+    const writesLog =
+      (ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) &&
+      access.expression === reference &&
+      staticMemberName(access) === 'log' &&
+      (ts.isAssignmentTarget(access) || ts.isDeleteExpression(access.parent));
+    return (writesLog || ts.isAssignmentTarget(reference)) && isUnshadowedGlobal(reference, 'console', checker);
+  });
+  consoleWrites.set(file, replaced);
+  return replaced;
+}
+
+function simpleLog(expression: Expression, checker: CheckerAdapter | undefined): boolean {
   if (!ts.isCallExpression(expression) || !ts.isPropertyAccessExpression(expression.expression)) return false;
   const method = expression.expression;
   return (
-    ts.isIdentifier(method.expression) &&
-    method.expression.text === 'console' &&
+    checker !== undefined &&
     method.name.text === 'log' &&
-    expression.arguments.every(ts.isLiteralExpression)
+    isUnshadowedGlobal(method.expression, 'console', checker) &&
+    expression.arguments.every(ts.isLiteralExpression) &&
+    !replacesGlobalLog(expression.getSourceFile(), checker)
   );
 }
 
@@ -32,6 +54,7 @@ function simpleLog(expression: Expression): boolean {
  */
 function cancelsDefaultFirst(
   handler: ArrowFunction | FunctionExpression | undefined,
+  checker: CheckerAdapter | undefined,
   effect: (expression: Expression, event: string) => 'activates' | 'cancels' | 'inert',
 ): boolean {
   const first = handler?.parameters[0];
@@ -48,7 +71,7 @@ function cancelsDefaultFirst(
     if (!ts.isExpressionStatement(statement)) return false;
     const result = effect(statement.expression, event);
     if (result === 'cancels') return true;
-    if (result === 'activates' && !simpleLog(statement.expression)) return false;
+    if (result === 'activates' && !simpleLog(statement.expression, checker)) return false;
   }
   return false;
 }
