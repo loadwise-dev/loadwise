@@ -26,12 +26,18 @@ export function createFailureNotice(connection: NoticeConnection, canShowOutput:
     const actions = withAction ? [showOutput] : [];
     void connection.window
       .showWarningMessage(message, ...actions)
-      .then((picked) => {
-        if (withAction && picked?.title === showOutput.title)
-          return connection.sendNotification(showOutputNotification);
-      })
+      .then(
+        (picked) => {
+          if (withAction && picked?.title === showOutput.title)
+            return connection.sendNotification(showOutputNotification);
+        },
+        () => {
+          // Retry on the next scan failure only if the warning itself was not delivered.
+          notified.delete(key);
+        },
+      )
       .catch(() => {
-        // The scan failure is already logged. A disconnected client cannot receive another notice.
+        // The warning already reached the user. Failure to reveal the log should not repeat it.
       });
   };
 }
