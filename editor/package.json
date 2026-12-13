@@ -114,7 +114,7 @@
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "description": "Use the checker selection from this folder's loadwise.config.json, including inherited settings. Leave off to run all applicable editor checks."
+          "description": "Use the checker selection from loadwise.config.json or, if absent, loadwise.config.jsonc, including inherited settings. Leave off to run all applicable editor checks."
         }
       }
     },

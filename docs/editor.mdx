@@ -70,7 +70,7 @@ Hover over the flagged code to see why it was reported, what to change, and a be
 
 Use the command palette's **Loadwise: Rescan Workspace** to scan on demand or **Loadwise: Manage Dismissed Findings** to restore a dismissal.
 
-To use the `checkers` list from each workspace folder's policy, enable `loadwise.useProjectCheckers`. Leave it off to run all applicable editor checks. LSP clients outside the desktop extension can send `{ "loadwise": { "useProjectCheckers": true } }` in their initialization options.
+To use the `checkers` list from each workspace folder's policy, enable `loadwise.useProjectCheckers`. The editor reads `loadwise.config.json` first and uses `loadwise.config.jsonc` only when the JSON file is absent. Leave the setting off to run all applicable editor checks. LSP clients outside the desktop extension can send `{ "loadwise": { "useProjectCheckers": true } }` in their initialization options.
 
 With [shared configuration](/configuration#shared-configuration), the editor also watches inherited policies within the opened folder or its enclosing Git repository. It limits each inherited policy to 256 KiB. When project checker selection is enabled, the same size limit applies to the workspace's own policy. `loadwise editor doctor` reports the effective checker list for the directory it inspects.
 
@@ -234,6 +234,6 @@ The following defaults apply to the desktop extension. Prefix each key with `loa
 | `severity`              | `"default"` | `error`, `warning`, `information` or `hint` shows every finding at that level |
 | `codeLens`              | `true`      | Show applicable fix and dismissal actions above findings                      |
 | `tabAutofix`            | `true`      | Allow Tab to apply a single fix or open its review prompt                     |
-| `useProjectCheckers`    | `false`     | Use the checker selection from the workspace folder’s `loadwise.config.json`  |
+| `useProjectCheckers`    | `false`     | Read checkers from `loadwise.config.json` or `loadwise.config.jsonc`          |
 | `inlineRecommendations` | `true`      | Show recommendations as inlay hints or, in VS Code, boxes; off hides both     |
 | `recommendationBoxes`   | `true`      | Show recommendations as a box under the flagged line in VS Code               |
