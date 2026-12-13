@@ -315,6 +315,33 @@ test('a repository without a promisor remote runs git without the lazy-fetch opt
   assert.ok(recorded.every((args) => !args.includes('--no-lazy-fetch')));
 });
 
+test('explicitly disabled promisor remotes do not require support for --no-lazy-fetch', (t) => {
+  const repository = temporaryDirectory(t);
+  fixtureGit(repository, 'init', '-q');
+  for (const value of ['false', 'NO', 'Off', '0']) {
+    fixtureGit(repository, 'config', '--add', 'remote.origin.promisor', value);
+  }
+  const recorded = recordedGitArguments(t);
+  assert.ok(runGit(repository, ['ls-files']).ok);
+  assert.ok(recorded.every((args) => !args.includes('--no-lazy-fetch')));
+});
+
+for (const [key, value] of [
+  ['remote.origin.promisor', 'true'],
+  ['remote.origin.partialCloneFilter', 'blob:none'],
+  ['extensions.partialClone', 'origin'],
+]) {
+  test(`a later disabled promisor flag cannot undo ${key}`, (t) => {
+    const repository = temporaryDirectory(t);
+    fixtureGit(repository, 'init', '-q');
+    fixtureGit(repository, 'config', key, value);
+    fixtureGit(repository, 'config', '--add', 'remote.origin.promisor', 'false');
+    const recorded = recordedGitArguments(t);
+    assert.ok(runGit(repository, ['ls-files']).ok);
+    assert.ok(recorded.at(-1)?.includes('--no-lazy-fetch'));
+  });
+}
+
 test('a git too old for --no-lazy-fetch refuses an unsafe partial clone with a clear message', (t) => {
   const repository = temporaryDirectory(t);
   fixtureGit(repository, 'init', '-q');

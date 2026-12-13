@@ -238,6 +238,19 @@ test('async effect stale-response guards use only dependencies tracked on their 
   );
 });
 
+test('async effects track optional chain receivers but cannot rely on skipped keys or arguments', () => {
+  const effect = (before: string) => `${vueImport}const userId = ref(1);
+    watchEffect(async () => {
+      ${before};
+      await fetch('/users');
+      console.log(userId.value);
+    });`;
+  for (const expression of ['maybe?.[userId.value]', 'maybe?.read(userId.value)', 'callback?.(userId.value)']) {
+    assert.deepEqual(ruleIds(effect(expression)), ['vue-async-effect-callback'], expression);
+  }
+  assert.deepEqual(ruleIds(effect('userId.value?.toString()')), []);
+});
+
 test('async effect rules ignore a read in a branch that did not await', () => {
   const source = `${vueImport}const query = ref('');
     watchEffect(async () => {

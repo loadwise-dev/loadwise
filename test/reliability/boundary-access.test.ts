@@ -176,6 +176,30 @@ test('local validate methods and computed replacements cannot vouch for a bounda
   assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11]);
 });
 
+test('only completed schema checks on the original input protect its nested reads', (context) => {
+  const body = [
+    'interface Schema { parse(value: unknown): unknown; parseAsync(value: unknown): Promise<unknown>; transform(fn: Function): Schema; }',
+    'declare const schema: Schema;',
+    'function transformed(req: Req) { const converted = schema.transform(() => ({user:{email:"hi"}})); converted.parse(req.body); return req.body.user.email; }',
+    'async function direct(req: Req) { await schema.transform(String).parseAsync(req.body); return req.body.user.email; }',
+    'async function floating(req: Req) { schema.parseAsync(req.body); return req.body.user.email; }',
+    'async function checked(req: Req) { await schema.parseAsync(req.body); return req.body.user.email; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [9, 10, 11]);
+});
+
+test('Object.assign invalidates only the validated receivers it can replace', (context) => {
+  const body = [
+    'declare const schema: {parse(value: unknown): unknown};',
+    'function mutate(req: Req) { schema.parse(req.body); Object.assign(req.body, {user:undefined}); return req.body.user.email; }',
+    'function opaque(req: Req) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }',
+    'function sibling(req: Req) { schema.parse(req.body); Object.assign(req.body, {other:undefined}); return req.body.user.email; }',
+    'function source(req: Req) { schema.parse(req.body); Object.assign({}, req.body); return req.body.user.email; }',
+    'function shadow(req: Req, Object: any) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9]);
+});
+
 test('indexing repeated schema checks does not rescan the whole scope per call', (context) => {
   const scans = new Map(
     [1, 1 / 4].map((scale) => {

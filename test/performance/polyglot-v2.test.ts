@@ -675,6 +675,26 @@ use std::sync::Arc;`,
   );
 });
 
+test('rust-clone-in-loop distinguishes shadowing patterns from captured values', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'patterns.rs': `fn tasks(pool: std::sync::Arc<Pool>) {
+    for index in 0..4 {
+        let matched = pool.clone();
+        run(move || match Some(index) { Some(matched) => consume(matched), _ => {} });
+        let bound = pool.clone();
+        run(move || { if let Some(bound) = Some(index) { consume(bound); } });
+        let captured = pool.clone();
+        run(move || { if let Some(value) = Some(captured) { consume(value); } });
+    }
+}`,
+  });
+  const result = await checkPolyglot([directory]);
+  assert.deepEqual(
+    result.findings.filter(({ ruleId }) => ruleId === 'rust-clone-in-loop').map(({ line }) => line),
+    [3, 5],
+  );
+});
+
 test(
   'rust-clone-in-loop distinguishes library handles from unrelated types of the same name',
   nativeOnly,
@@ -692,6 +712,9 @@ test(
       'channel.rs': 'use std::sync::mpsc::Sender;\n' + task('Sender'),
       'sync.rs': 'use std::sync::mpsc::SyncSender;\n' + task('SyncSender'),
       'tokio.rs': 'use tokio::sync::mpsc::Sender;\n' + task('Sender'),
+      'aliased.rs': 'use std::sync::Arc as Shared;\n' + task('Shared'),
+      'wrong-alias.rs': 'use custom::Arc as Shared;\n' + task('Shared'),
+      'different.rs': 'use std::sync::Arc as Shared;\n' + task('Other'),
       'local.rs': 'struct Arc<T>(Vec<T>);\n' + task('Arc'),
       'other.rs': 'use custom::Rc;\n' + task('Rc'),
       'custom.rs': task('custom::Sender'),
@@ -703,7 +726,7 @@ test(
         .filter(({ ruleId }) => ruleId === 'rust-clone-in-loop')
         .map(({ file }) => path.basename(file))
         .sort(),
-      ['custom.rs', 'local.rs', 'nested.rs', 'other.rs'],
+      ['custom.rs', 'different.rs', 'local.rs', 'nested.rs', 'other.rs', 'wrong-alias.rs'],
     );
   },
 );
