@@ -73,9 +73,8 @@ function nodeLoader(source: ts.SourceFile) {
   function isModuleName(node: ts.Node | undefined): boolean {
     return !!node && ts.isStringLiteralLike(node) && (node.text === 'module' || node.text === 'node:module');
   }
-  function binding(expression: ts.Expression): Binding | undefined {
-    if (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isNonNullExpression(expression))
-      return binding(expression.expression);
+  function binding(value: ts.Expression): Binding | undefined {
+    const expression = ts.skipOuterExpressions(value);
     if (ts.isAwaitExpression(expression)) {
       const awaited = ts.skipOuterExpressions(expression.expression);
       if (importsNodeModule(awaited)) return 'module';
@@ -206,14 +205,15 @@ test('layer checks include deferred CommonJS aliases and resolved dynamic import
       "function later() { indirect('./deferred'); }",
       "const {createRequire: makeLoader} = require('node:module');",
       'const load = makeLoader(__filename);',
-      'const indirect = load;',
+      'const indirect = load satisfies NodeRequire;',
+      "(<NodeRequire>require)('../security/check');",
       "const alias = require; alias('./alias');",
       "async function lazy() { await import(import.meta.resolve('./dynamic')); }",
       "import.meta.resolve('./unused');",
     ].join('\n'),
     ts.ScriptTarget.Latest,
   );
-  assert.deepEqual(moduleNames(source), ['./deferred', 'node:module', './alias', './dynamic']);
+  assert.deepEqual(moduleNames(source), ['./deferred', 'node:module', '../security/check', './alias', './dynamic']);
 });
 
 test('layer checks recognize loaders from an awaited Node module import', () => {
