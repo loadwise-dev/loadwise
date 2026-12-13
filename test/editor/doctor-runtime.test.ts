@@ -78,6 +78,10 @@ test('npm detection follows the platform-specific lookup used by server setup', 
     fs.chmodSync(candidate, 0o755);
   }
   assert.equal(doctorRuntime().npm.status, 'available');
+  if (!windows) {
+    process.env.PATH = path.relative(process.cwd(), home);
+    assert.equal(doctorRuntime().npm.status, 'missing');
+  }
 });
 
 test('per-user server health distinguishes incomplete files and mismatched versions without printing private data', (context) => {

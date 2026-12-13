@@ -37,7 +37,11 @@ function taskStatus(directory: string) {
       return { status: 'duplicate', reason: 'Keep only one Loadwise: watch task in .vscode/tasks.json.' };
     const cli = configuredTaskCli(directory, config.version, tasks[0]);
     if (!cli)
-      return { status: 'unverified', reason: `The watch task is customized or its CLI is unavailable. ${taskRepair}` };
+      return {
+        status: 'unverified',
+        watchTask: true,
+        reason: `The watch task is customized or its CLI is unavailable. ${taskRepair}`,
+      };
     const version = editorServerVersion(cli);
     if (version && semver.lt(version, packageManifest.version))
       return { status: 'outdated', version, reason: `The task uses an older per-user server. ${taskRepair}` };
@@ -67,9 +71,10 @@ function listenerStatus(directory: string, configured: boolean) {
 export function doctorWorkspace(directory: string, extensionInstalled: boolean) {
   const task = taskStatus(directory);
   const configured = task.status === 'configured' || task.status === 'outdated';
+  const watchTask = configured || task.status === 'duplicate' || task.watchTask;
   const conflict =
-    configured && extensionInstalled
-      ? 'Both a watch task and an extension are installed. If diagnostics repeat, stop the watch task or disable the extension for this workspace.'
+    watchTask && extensionInstalled
+      ? 'A Loadwise: watch task may run alongside the extension. If diagnostics repeat, stop the watch task or disable the extension for this workspace.'
       : undefined;
   return { task, listener: listenerStatus(directory, configured), conflict };
 }

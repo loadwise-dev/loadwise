@@ -21,6 +21,13 @@ test('doctor detects workspace conflicts and inspects registrations without trig
   assert.match(idle.conflict ?? '', /stop the watch task/);
   assert.equal(idle.listener.status, 'inactive');
   assert.match(idle.listener.reason, /Run Task/);
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.tasks[0].presentation.panel = 'shared';
+  fs.writeFileSync(file, JSON.stringify(config));
+  const customized = doctorWorkspace(directory, true);
+  assert.equal(customized.task.status, 'unverified');
+  assert.match(customized.conflict ?? '', /stop the watch task/);
   const folder = signalDirectory(directory);
   removeEditorSignalFolder(context, directory);
   fs.mkdirSync(folder, { mode: 0o700 });

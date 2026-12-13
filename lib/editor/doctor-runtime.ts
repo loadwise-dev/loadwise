@@ -110,17 +110,17 @@ function serverStatus() {
 
 export function doctorRuntime(directory = process.cwd()) {
   const entries = process.env.PATH?.split(path.delimiter) ?? [];
-  // The watch task starts in the workspace. npm runs from the CLI's own working directory.
+  // The watch task starts in the workspace. npm runs in a fresh staging directory, so only
+  // absolute PATH entries can reliably identify its installation before setup.
   const taskPaths = entries
     .filter((entry) => entry || process.platform !== 'win32')
     .map((entry) => path.resolve(directory, entry));
-  const npmPaths =
-    process.platform === 'win32' ? entries.filter(path.isAbsolute) : entries.map((entry) => path.resolve(entry));
+  const npmPaths = entries.filter(path.isAbsolute);
   return {
     nodePath: nodeStatus(taskPaths),
     npm: hasNpm(npmPaths)
       ? { status: 'available' }
-      : { status: 'missing', reason: 'Install npm alongside Node.js before provisioning a per-user language server.' },
+      : { status: 'missing', reason: 'Install npm alongside Node.js and add its absolute bin directory to PATH.' },
     server: serverStatus(),
   };
 }
