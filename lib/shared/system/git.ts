@@ -66,7 +66,8 @@ const notARepositoryStatus = 128;
 const listingStatuses = new Set([0, 1]);
 // Git's own name for the partial-clone remote, written in lower case as `config --list` prints keys.
 const partialCloneKey = 'extensions.partialclone';
-const promisorRemoteKeyPattern = /^remote\.(.*)\.(?:promisor|partialclonefilter)$/s;
+const partialCloneFilterKeyPattern = /^remote\..*\.partialclonefilter$/s;
+const promisorRemoteKeyPattern = /^remote\..*\.promisor$/s;
 const noLazyFetchOption = '--no-lazy-fetch';
 const gitUsageStatus = 129;
 const unsupportedLazyFetchRefusal =
@@ -195,7 +196,13 @@ function filterNames(entries: readonly ConfigEntry[]): string[] {
 
 // A scan must not contact a repository-configured remote, even when Git trusts its transport.
 function lazyFetchArguments(entries: readonly ConfigEntry[]): string[] {
-  const partial = entries.some(({ key }) => key === partialCloneKey || promisorRemoteKeyPattern.test(key));
+  // Git ignores a false promisor entry but does not undo an earlier true entry or a partial-clone filter.
+  const partial = entries.some(
+    ({ key, value }) =>
+      key === partialCloneKey ||
+      partialCloneFilterKeyPattern.test(key) ||
+      (promisorRemoteKeyPattern.test(key) && !falseBooleanPattern.test(value)),
+  );
   return partial ? [noLazyFetchOption] : [];
 }
 
