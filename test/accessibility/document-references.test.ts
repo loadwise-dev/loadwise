@@ -87,6 +87,17 @@ test('static HTML can prove an ordinary missing or duplicate reference and an un
   assert.match(findings[1].message, /no matching ID/);
 });
 
+test('duplicate labelledby targets remain a possible SVG name source', () => {
+  const labels = '<span id="name">Name</span><span id="name">Other</span>';
+  for (const role of ['img', 'image']) {
+    const findings = referenceFindings(`${labels}<svg role="${role}" aria-labelledby="name"></svg>`);
+    assert.deepEqual(
+      findings.map(({ ruleId }) => ruleId),
+      [idReferenceRule],
+    );
+  }
+});
+
 test('ambiguous references retain two precise target locations when many elements share the ID', () => {
   const count = 160;
   const targets = [
@@ -278,6 +289,12 @@ test('SVG naming stays uncertain when Vue can supply markup containing a title',
     checkTemplateFile('Orders.vue', `<template>${markup}</template>`).filter(({ ruleId }) => ruleId === svgNameRule);
   assert.deepEqual(vueFindings('<svg role="img" v-html="icon"></svg>'), []);
   assert.equal(vueFindings('<svg role="img"></svg>').length, 1);
+});
+
+test('the ARIA image role is read as img by the SVG name check', () => {
+  assert.equal(referenceFindings('<svg role="image"></svg>').length, 1);
+  assert.equal(jsxNameFindings('<svg role="image" />').length, 1);
+  assert.deepEqual(referenceFindings('<svg role="image" aria-label="Order status"></svg>'), []);
 });
 
 test('SVG display suppression applies to the image and its SVG ancestors', () => {

@@ -12,6 +12,20 @@ fixable: inline
 
 The html element has no lang attribute, so screen readers guess the pronunciation.
 
+A plain `.html` file under a test directory or a fixture path is reported as contextual, because it may never be served to users.
+
+Flagged:
+
+```html
+<html>
+```
+
+Not flagged:
+
+```html
+<html lang="en">
+```
+
 ## How to review or fix
 
 Review which language the page is written in and set `lang` to it.

@@ -24,12 +24,19 @@ function describeHeading(element: MarkupElement): string {
   return headingTag.test(element.tagName) ? `<${element.tagName}>` : `<${element.tagName} role="heading">`;
 }
 
-function skippedLevelFinding(document: MarkupDocument, element: MarkupElement, previousLevel: number): Finding {
+function skippedLevelFinding(
+  document: MarkupDocument,
+  element: MarkupElement,
+  previousLevel: number,
+  conditional: boolean,
+): Finding {
   return finding(
     document,
     element,
     'a11y-heading-level-skipped',
-    `${describeHeading(element)} follows a level ${previousLevel} heading and skips a level, so the outline screen reader users navigate by has a gap. Use level ${previousLevel + 1} and style it as needed.`,
+    conditional
+      ? `The outline from the level ${previousLevel} heading to ${describeHeading(element)} skips a level regardless of which conditional headings render.`
+      : `${describeHeading(element)} follows a level ${previousLevel} heading and skips a level, so the outline screen reader users navigate by has a gap. Use level ${previousLevel + 1} and style it as needed.`,
   );
 }
 
@@ -37,24 +44,35 @@ interface HeadingWalk {
   document: MarkupDocument;
   findings: Finding[];
   previousLevel: number | undefined;
+  highestReachableLevel?: number;
 }
 
-// A heading that may not render, or that sits beside its exclusive alternative, cannot be compared with its neighbours,
-// so tracking starts over at it.
+// Only report a gap that no combination of optional headings can bridge.
+// Each optional heading can extend the reachable outline by at most one level, in source order.
 function trackHeading(
   walk: HeadingWalk,
   element: MarkupElement,
   level: number | 'unknown',
   isUncertain: boolean,
 ): void {
-  if (level === 'unknown' || isUncertain) {
+  if (level === 'unknown') {
     walk.previousLevel = undefined;
     return;
   }
-  if (walk.previousLevel !== undefined && level > walk.previousLevel + 1) {
-    walk.findings.push(skippedLevelFinding(walk.document, element, walk.previousLevel));
+  if (isUncertain) {
+    if (walk.previousLevel !== undefined) {
+      const reachable = walk.highestReachableLevel ?? walk.previousLevel;
+      walk.highestReachableLevel = level === reachable + 1 ? level : reachable;
+    }
+    return;
+  }
+  if (walk.previousLevel !== undefined && level > (walk.highestReachableLevel ?? walk.previousLevel) + 1) {
+    walk.findings.push(
+      skippedLevelFinding(walk.document, element, walk.previousLevel, walk.highestReachableLevel !== undefined),
+    );
   }
   walk.previousLevel = level;
+  walk.highestReachableLevel = undefined;
 }
 
 // A certainly hidden element and everything in it are outside the outline, so they are skipped altogether.

@@ -12,6 +12,8 @@ fixable: inline
 
 An input for personal data has no autocomplete, so browsers cannot fill it in for people who find typing hard.
 
+An input that already holds data, such as a field in a settings or admin form, is not reported. A literal `value`, a `defaultValue`, or a computed `value` without a change handler counts as existing data. A computed `value` paired with an `onChange` or `onInput` handler, a Vue `v-model` or a Svelte `bind:value` is form state that starts empty, so the input is still checked.
+
 ## How to review or fix
 
 For a single static HTML or JSX email input whose type, name and explicit label agree, Loadwise can preview an email token. Verify that the field collects the current user's own address before applying the fix by ID. In the editor, choose **Review fix** to see the ownership check and confirm the edit. Bulk runs keep this edit pending review. Existing tokens and input values are preserved.

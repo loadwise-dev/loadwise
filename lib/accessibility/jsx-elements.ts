@@ -1,5 +1,5 @@
 // Translates the JSX of a TypeScript or JavaScript source file into the element model.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {
   Expression,
@@ -19,10 +19,15 @@ import type { MarkupAttribute, MarkupAttributeValue, MarkupDocument, MarkupEleme
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 import { identifiersByName, importedMember, isUnshadowedGlobal, symbolOf } from '../shared/analysis/ast-semantics.js';
 import { decodeCharacterReferences } from './template-binding-scope.js';
+import { cancelsDefaultFirst } from './jsx-prevent-default.js';
+import { staticStyleText } from './jsx-style-text.js';
 
 const htmlNameByJsxProp: Readonly<Record<string, string>> = { htmlFor: 'for', className: 'class' };
 // Buttons, and the icon elements whose emptiness decides a button's name.
 const textTrackedTags: ReadonlySet<string> = new Set(['button', 'i', 'span']);
+
+/** Component names mapped to the native element each renders, from the "accessibility" config section. */
+type ComponentElements = Readonly<Record<string, string>>;
 
 type JsxElementNode = JsxElement | JsxSelfClosingElement;
 
@@ -67,6 +72,8 @@ function attributeValue(attribute: JsxAttribute, name: string): MarkupAttributeV
     return { kind: 'static', text };
   }
   if (!ts.isJsxExpression(initializer) || !initializer.expression) return { kind: 'dynamic' };
+  const styleText = name === 'style' && staticStyleText(unwrapExpression(initializer.expression), staticExpressionText);
+  if (typeof styleText === 'string') return { kind: 'static', text: styleText };
   // Native boolean false is omitted below; ARIA booleans are serialized as explicit tokens.
   if (unwrapExpression(initializer.expression).kind === ts.SyntaxKind.TrueKeyword) {
     return { kind: 'static', text: 'true' };
@@ -322,6 +329,15 @@ function handlerEffect(attribute: JsxAttribute, checker: CheckerAdapter | undefi
   return effect;
 }
 
+// Reached only for a click handler that activates, so only whether it also always prevents the default is open.
+function clickFlags(
+  attribute: JsxAttribute,
+  checker: CheckerAdapter | undefined,
+): Pick<MarkupAttribute, 'preventsDefault'> {
+  const effect = (call: Expression, event: string) => expressionEffect(call, event, checker);
+  return cancelsDefaultFirst(inlineHandler(attribute), checker, effect) ? { preventsDefault: true } : {};
+}
+
 function isOmittedJsxAttribute(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {
   const initializer = attribute.initializer;
   if (!initializer) return true;
@@ -383,8 +399,10 @@ function translateAttributes(
       if (effect !== 'activates') continue;
     }
     if (name === 'autoplay' && isFalsyAutoplay(attribute)) continue;
-    if ((name === 'alt' || name === 'title') && isOmittedJsxAttribute(attribute, checker)) continue;
-    attributes.push({ name, value: attributeValue(attribute, name), ...position(sourceFile, attribute.name) });
+    if (['alt', 'title', 'onchange', 'oninput'].includes(name) && isOmittedJsxAttribute(attribute, checker)) continue;
+    const flags = name === 'onclick' ? clickFlags(attribute, checker) : {};
+    const located = position(sourceFile, attribute.name);
+    attributes.push({ name, value: attributeValue(attribute, name), ...flags, ...located });
   }
   return { attributes, hasSpreadAttributes };
 }
@@ -491,18 +509,20 @@ function passesChildrenThrough(opening: JsxElement['openingElement'], checker: C
 }
 
 function translateElement(
-  sourceFile: SourceFile,
+  { sourceFile, checker, componentElements }: ElementSink,
   node: JsxElementNode,
   isConditional: boolean,
   isTemplate: boolean,
-  checker: CheckerAdapter | undefined,
 ): MarkupElement {
   const opening = ts.isJsxElement(node) ? node.openingElement : node;
   const children = ts.isJsxElement(node) ? node.children : [];
-  const tagName = opening.tagName.getText(sourceFile);
+  const writtenName = opening.tagName.getText(sourceFile);
+  // The one place a component becomes its native element, so every rule reads the mapped tag and its props.
+  const tagName =
+    componentElements && Object.hasOwn(componentElements, writtenName) ? componentElements[writtenName] : writtenName;
   const { attributes, hasSpreadAttributes } = translateAttributes(sourceFile, opening.attributes.properties, checker);
   const nested: MarkupElement[] = [];
-  const nestedSink: ElementSink = { sourceFile, into: nested, checker };
+  const nestedSink: ElementSink = { sourceFile, into: nested, checker, componentElements };
   // A JSX element passed as a prop is rendered only if its recipient uses the prop.
   for (const attribute of opening.attributes.properties) collectElements(nestedSink, attribute, true, true);
   const firstChildIndex = nested.length;
@@ -542,6 +562,7 @@ interface ElementSink {
   sourceFile: SourceFile;
   into: MarkupElement[];
   checker: CheckerAdapter | undefined;
+  componentElements: ComponentElements | undefined;
 }
 
 // The branches of `a ? <X /> : <Y />` and the right side of `a && <X />` may not render, and the two branches never
@@ -625,9 +646,9 @@ function isListMappingCallback(node: Node): boolean {
 
 // Fragments and expression wrappers are transparent: the elements inside them belong to the nearest enclosing element.
 function collectElements(sink: ElementSink, node: Node, isConditional: boolean, isTemplate: boolean): void {
-  const { sourceFile, into, checker } = sink;
+  const { sourceFile, into } = sink;
   if (isElementNode(node)) {
-    into.push(translateElement(sourceFile, node, isConditional, isTemplate, checker));
+    into.push(translateElement(sink, node, isConditional, isTemplate));
     return;
   }
   if (collectConditionalElements(sink, node, isConditional, isTemplate)) return;
@@ -641,9 +662,14 @@ function collectElements(sink: ElementSink, node: Node, isConditional: boolean, 
   ts.forEachChild(node, (child) => collectElements(sink, child, childIsConditional, childIsTemplate));
 }
 
-function jsxDocument(sourceFile: SourceFile, file: string, checker?: CheckerAdapter): MarkupDocument {
+function jsxDocument(
+  sourceFile: SourceFile,
+  file: string,
+  checker?: CheckerAdapter,
+  componentElements?: ComponentElements,
+): MarkupDocument {
   const roots: MarkupElement[] = [];
-  collectElements({ sourceFile, into: roots, checker }, sourceFile, false, false);
+  collectElements({ sourceFile, into: roots, checker, componentElements }, sourceFile, false, false);
   return { file, roots, text: sourceFile.text };
 }
 

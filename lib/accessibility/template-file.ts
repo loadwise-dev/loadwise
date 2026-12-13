@@ -1,9 +1,12 @@
 // The accessibility findings of one markup file outside the TypeScript program: .html, .vue or .svelte.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { reviewMarkers } from '../performance/analysis/review-context.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
+import { readBoundedSource } from '../shared/system/component-source.js';
 import type { Finding } from '../shared/types.js';
+import { collectTemplateUrls } from './angular-styles.js';
 import { astroDocument } from './astro-template.js';
 import { competingAutofocusFindings } from './autofocus.js';
 import { jinjaHtmlFile, maskJinja } from './jinja-template.js';
@@ -15,7 +18,7 @@ import {
   templateDocument,
   vueBlockDocument,
 } from './template-elements.js';
-import type { RawHtmlBinding, TemplateDialect, TemplateObservers } from './template-elements.js';
+import type { RawHtmlBinding, TemplateObservers } from './template-elements.js';
 
 // A line this long is a bundler's output, not hand-written markup.
 const minifiedLineLength = 5000;
@@ -28,7 +31,6 @@ const generatedCommentPattern =
 const generatorMetaPattern = /<meta\s+name\s*=\s*["']generator["']/i;
 const minifiedMarkupPattern = /[.-]min\.html?(?:\.(?:jinja|jinja2|j2))?$/i;
 const angularComponentTemplatePattern = /\.component\.html?$/i;
-const templateUrlPattern = /templateUrl\s*:\s*['"`]([^'"`]+)['"`]/g;
 const openingTagStartPattern = /^<([A-Za-z][\w-]*)/;
 const reviewCommentPattern = /<!--\s*loadwise-reviewed\s+([a-z][a-z0-9-]*)\s+--\s+(\S.*?)(?<!\s)\s*-->/;
 
@@ -49,40 +51,51 @@ function isSkippedMarkup(file: string, text: string): boolean {
   return generatedCommentPattern.test(header) || generatorMetaPattern.test(header);
 }
 
-// Sibling scripts are read once per folder: a folder of many pages would otherwise read every script for every page.
-const templateUrlsByDirectory = new Map<string, ReadonlySet<string>>();
-
-function templateUrlBaseNames(scriptText: string): string[] {
-  if (!scriptText.includes('templateUrl')) return [];
-  return Array.from(scriptText.matchAll(templateUrlPattern), (match) => match[1].split(/[\\/]/).pop() ?? '');
+interface SiblingTemplates {
+  stylesByTemplate: ReadonlyMap<string, boolean>;
+  incomplete: boolean;
 }
 
-function siblingTemplateUrls(directory: string): ReadonlySet<string> {
-  const known = templateUrlsByDirectory.get(directory);
+// Sibling scripts are read once per folder: a folder of many pages would otherwise read every script for every page.
+const templateUrlsByDirectory = new AsyncLocalStorage<Map<string, SiblingTemplates>>();
+
+export function withTemplateUrlCache<Result>(scan: () => Result): Result {
+  return templateUrlsByDirectory.run(new Map(), scan);
+}
+
+function siblingTemplateUrls(directory: string): SiblingTemplates {
+  const cache = templateUrlsByDirectory.getStore();
+  const known = cache?.get(directory);
   if (known) return known;
-  const baseNames = new Set<string>();
+  const stylesByTemplate = new Map<string, boolean>();
+  let scripts: string[];
   try {
-    const scripts = fs
-      .readdirSync(directory)
-      .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
-      .slice(0, maxSiblingScriptCount);
-    for (const name of scripts) {
-      for (const baseName of templateUrlBaseNames(fs.readFileSync(path.join(directory, name), 'utf8'))) {
-        baseNames.add(baseName);
-      }
-    }
+    scripts = fs.readdirSync(directory).filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'));
   } catch {
-    // An unreadable folder has no known component templates.
+    const metadata = { stylesByTemplate, incomplete: true };
+    cache?.set(directory, metadata);
+    return metadata;
   }
-  templateUrlsByDirectory.set(directory, baseNames);
-  return baseNames;
+  let incomplete = scripts.length > maxSiblingScriptCount;
+  for (const name of scripts.slice(0, maxSiblingScriptCount)) {
+    try {
+      const source = readBoundedSource(path.join(directory, name), 'Angular component');
+      collectTemplateUrls(name, source, stylesByTemplate);
+    } catch {
+      // A missing or oversized script must not prevent discovery in the remaining siblings.
+      incomplete = true;
+    }
+  }
+  const metadata = { stylesByTemplate, incomplete };
+  cache?.set(directory, metadata);
+  return metadata;
 }
 
 /** True for a template an Angular component loads: named `*.component.html` or named by a sibling script's templateUrl. */
 function isAngularTemplate(file: string): boolean {
   if (angularComponentTemplatePattern.test(file)) return true;
   const resolved = path.resolve(file);
-  return siblingTemplateUrls(path.dirname(resolved)).has(path.basename(resolved));
+  return siblingTemplateUrls(path.dirname(resolved)).stylesByTemplate.has(path.basename(resolved));
 }
 
 /** Offset just after the `>` ending the tag opened at `tagStart`, skipping quoted attribute values; -1 if unterminated. */
@@ -169,10 +182,6 @@ function vueTemplateStart(text: string, reportMalformed = false): number | undef
   return undefined;
 }
 
-function htmlDialect(file: string): TemplateDialect {
-  return isAngularTemplate(file) ? 'angular' : 'html';
-}
-
 function readVueTemplate(
   file: string,
   text: string,
@@ -188,7 +197,15 @@ export function markupDocument(file: string, text: string, observers?: TemplateO
   const extension = path.extname(file).toLowerCase();
   if (extension === '.svelte') return templateDocument(file, text, 'svelte', { observers });
   if (extension === '.vue') return readVueTemplate(file, text, observers);
-  if (extension === '.html' || extension === '.htm') return templateDocument(file, text, htmlDialect(file));
+  if (extension === '.html' || extension === '.htm') {
+    const { stylesByTemplate, incomplete } = siblingTemplateUrls(path.dirname(path.resolve(file)));
+    const styles = stylesByTemplate.get(path.basename(file));
+    const angular = styles !== undefined || angularComponentTemplatePattern.test(file);
+    const document = templateDocument(file, text, angular ? 'angular' : 'html');
+    // An uninspected component may also use this template and override normal inline hiding.
+    if (angular) document.componentStyles = incomplete || styles;
+    return document;
+  }
   return undefined;
 }
 

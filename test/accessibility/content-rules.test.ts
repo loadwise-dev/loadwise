@@ -196,6 +196,38 @@ test('input-missing-autocomplete flags personal-data inputs without autocomplete
   );
 });
 
+test('input-missing-autocomplete treats a controlled value as an empty field and other computed values as data', () => {
+  const ruleId = 'a11y-input-missing-autocomplete';
+  assertJsx(
+    ruleId,
+    [
+      '<label>Email <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>',
+      '<input type="email" value={email} onInput={update} aria-label="Email" />',
+    ],
+    [
+      '<input type="email" value={email} aria-label="Email" />',
+      '<input type="email" defaultValue={saved} aria-label="Email" />',
+      '<input type="email" value={email} onChange={null} aria-label="Email" />',
+      '<input type="email" defaultValue={saved} onChange={update} aria-label="Email" />',
+      '<input type="email" value="a@b.c" onChange={update} aria-label="Email" />',
+    ],
+  );
+  const vue = (input: string) => `<template><label>Email ${input}</label></template>`;
+  assertTemplate(
+    'Form.vue',
+    ruleId,
+    [vue('<input type="email" v-model="email">'), vue('<input type="email" :value="email" @input="update">')],
+    [vue('<input type="email" :value="email">'), vue('<input type="email" :defaultValue="saved" @input="update">')],
+  );
+  const svelte = (input: string) => `<label>Email ${input}</label>`;
+  assertTemplate(
+    'Form.svelte',
+    ruleId,
+    [svelte('<input type="email" bind:value={email}>'), svelte('<input type="email" value={email} on:input={update}>')],
+    [svelte('<input type="email" value={email}>')],
+  );
+});
+
 test('media-autoplay uses React truthiness for literal autoplay props', () => {
   for (const sample of ['<video autoPlay="false" />', '<video autoPlay={"0"} />', '<video autoPlay={1} />']) {
     assert.deepEqual(
@@ -287,6 +319,55 @@ test('heading-level-skipped flags a jump of more than one level within one root'
   assert.deepEqual(templateRuleIds('Page.vue', '<template><div><h2>A</h2><h5>B</h5></div></template>'), [
     'a11y-heading-level-skipped',
   ]);
+});
+
+test('optional headings can bridge a gap only in a reachable sequence', () => {
+  assertJsx(
+    'a11y-heading-level-skipped',
+    [
+      '<main><h1>A</h1>{show && <h3>B</h3>}<h4>C</h4></main>',
+      '<main><h1>A</h1>{deep && <h3>B</h3>}{show && <h2>C</h2>}<h4>D</h4></main>',
+    ],
+    [
+      '<main><h1>A</h1>{show && <h2>B</h2>}{deep && <h3>C</h3>}<h4>D</h4></main>',
+      '<main><h2>A</h2>{show ? <h2>B</h2> : <h3>C</h3>}<h4>D</h4></main>',
+    ],
+  );
+});
+
+test('heading-level-skipped reads Angular control-flow branches and Svelte else branches from the element model', () => {
+  for (const condition of ['title === "("', 'ready /* ) */', 'ready // (\n']) {
+    const source = `<div>@if (${condition}) { <h2>A</h2> } @else { <h4>B</h4> }</div>`;
+    assert.deepEqual(templateRuleIds('a.component.html', source), [], condition);
+  }
+  for (const prose of ["(it's fine)", '(https://example.com)']) {
+    const source = `<div>@if (start) { <p>Intro</p> } <p>${prose}</p> @if (show()) { <h1>A</h1> } @else if (other) { <h3>B</h3> }</div>`;
+    assert.deepEqual(templateRuleIds('a.component.html', source), [], prose);
+  }
+  for (const literal of ['&#125;', "{{ '}' }}"]) {
+    const source = `<div><h1>A</h1>@if (show) { ${literal} <h3>B</h3> }</div>`;
+    assert.deepEqual(templateRuleIds('a.component.html', source), [], literal);
+  }
+  const conditional = '<div><h1>A</h1>@if (show) { <h2>B</h2> }<h4>C</h4></div>';
+  assert.deepEqual(templateRuleIds('a.component.html', conditional), ['a11y-heading-level-skipped']);
+  assert.deepEqual(templateRuleIds('a.component.html', conditional.replaceAll('h4', 'h3')), []);
+  const angularSwitch = [
+    '<div>@switch (level) {',
+    '  @case (1) { <h1 i18n>Title</h1> }',
+    '  @case (3) { <h3 i18n>Title</h3> }',
+    '  @default { <h5 i18n>Title</h5> }',
+    '}</div>',
+  ].join('\n');
+  assert.deepEqual(templateRuleIds('level.component.html', angularSwitch), []);
+  assert.deepEqual(
+    templateRuleIds('a.component.html', '<div>@if (a) { <h2>A</h2> } @else { <h4>B</h4> }<h1>C</h1><h3>D</h3></div>'),
+    ['a11y-heading-level-skipped'],
+  );
+  assert.deepEqual(templateRuleIds('a.component.html', '<div><h1>Mail me@if.dev</h1><h3>D</h3></div>'), [
+    'a11y-heading-level-skipped',
+  ]);
+  const svelte = '<main>{#if user}<p>Hi</p>{:else}<p>Guest</p>{/if}\n<h1>Title</h1><h4>Skipped</h4></main>';
+  assert.deepEqual(templateRuleIds('headings.svelte', svelte), ['a11y-heading-level-skipped']);
 });
 
 test('document markup distinguishes blank autocomplete and zoom restrictions from explicit policies', () => {

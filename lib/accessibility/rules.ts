@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { testPathKind, workspaceScopedPath } from '../shared/analysis/execution-context.js';
 import type { Finding } from '../shared/types.js';
-import { closestAttributeName, closestRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
+import { closestAttributeName, suggestedRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { jinjaHtmlFile } from './jinja-template.js';
 import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
@@ -13,7 +13,13 @@ import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js
 import { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId } from './form-context.js';
 import type { FormContext } from './form-context.js';
 import { buttonMissingName, nestedInteractive } from './native-interactive.js';
-import { hasInlineEventHandlers, hasPageScriptingOrStyles, mediaAutoplay, videoCaptionsReview } from './media-rules.js';
+import {
+  hasDocumentStylesheet,
+  hasInlineEventHandlers,
+  hasPageScriptingOrStyles,
+  mediaAutoplay,
+  videoCaptionsReview,
+} from './media-rules.js';
 import {
   clickableNonInteractive,
   hasNonnegativeTabindex,
@@ -51,6 +57,8 @@ interface RuleContext extends FormContext, DocumentReferenceContext {
   staticMediaDocument: boolean;
   mediaDocumentIds: DocumentReferenceContext['documentIds'];
   isStaticHtml: boolean;
+  /** A `<style>` element or stylesheet link in the document can override an inline declaration with `!important`. */
+  hasStylesheet: boolean;
   hiddenLinkAncestors: WeakMap<MarkupElement, boolean>;
   svgLinkScopes: WeakMap<MarkupElement, boolean>;
 }
@@ -94,14 +102,13 @@ const personalDataNames: ReadonlySet<string> = new Set([
 const creditCardName = /^cc-/;
 const personalDataInputTypes: ReadonlySet<string> = new Set(['email', 'tel']);
 const textLikeInputTypes: ReadonlySet<string> = new Set(['', 'text', 'email', 'tel']);
+// JSX `onChange`, Vue `@input`, Svelte `on:input` and Angular `(change)` all normalize to these names.
+const valueChangeHandlers = ['onchange', 'oninput'];
 // A link needs a destination to be a link; an `<a id>` or `<a name>` is an anchor target, not something users browse.
 const linkDestinationAttributes: readonly string[] = ['href', 'routerlink', 'to'];
 // Text after the last word that does not change what the link says: "Read more?" and "click here!" are generic too.
 const linkTextTrailingPunctuation = /[\s.,;:!?>→»…-]/;
 const htmlScript = /<script(?=[\s/>])/i;
-// A branch of a Svelte `{#if}` / `{#await}` or an Angular `@if` renders instead of its sibling branch, which the element
-// model does not show, so headings in such a file are not compared.
-const exclusiveBranchMarker = /\{:(?:else|then|catch)\b|\}\s*@else\b/;
 
 const tabbableControls = new Set(['button', 'select', 'textarea', 'input']);
 
@@ -134,6 +141,17 @@ function ariaHiddenFocus(element: MarkupElement, { document, ancestors }: RuleCo
   ];
 }
 
+// An element's own `hidden`, or its own or an ancestor's inline display:none, takes it out of the accessibility tree in
+// every dialect. Only a stylesheet in the same document can override them: any rule beats `hidden`, and only an
+// `!important` one beats an inline declaration.
+function isHiddenByOwnMarkup(element: MarkupElement, { ancestors, hasStylesheet }: RuleContext): boolean {
+  return (
+    (!hasStylesheet && isVisuallyHiddenInStaticHtml(element)) ||
+    hasHiddenInlineStyle(element, hasStylesheet) ||
+    ancestors.some((ancestor) => hasHiddenInlineStyle(ancestor, hasStylesheet, 'descendants'))
+  );
+}
+
 function hasAccessibleNameAttribute(element: MarkupElement): boolean {
   return hasAttribute(element, 'aria-label') || hasAttribute(element, 'aria-labelledby');
 }
@@ -147,14 +165,28 @@ function isImageWithoutAlt(element: MarkupElement): boolean {
   return (element.tagName === 'img' || isLinkedArea) && !hasAttribute(element, 'alt');
 }
 
+function hiddenControl(element: MarkupElement, context: RuleContext): boolean {
+  const hidden = attributeNamed(element, 'hidden');
+  return !!hidden && (!context.hasStylesheet || hidden.value.kind === 'dynamic');
+}
+
 const imgMissingAlt: ElementRule = (element, context) => {
   const { document, ancestors, mediaDocumentIds } = context;
   if (!element.isIntrinsic || element.hasSpreadAttributes || !isImageWithoutAlt(element)) return [];
-  if (isHiddenFromAssistiveTechnology(element)) return [];
+  if (isHiddenFromAssistiveTechnology(element) || isHiddenByOwnMarkup(element, context)) return [];
   if (maySupplyName(element, 'aria-label') || labelledByMaySupplyName(element, mediaDocumentIds)) return [];
   if (element.tagName === 'img' && maySupplyName(element, 'title')) return [];
   if (element.tagName === 'input') {
-    if (hasAttribute(element, 'hidden') || ancestors.some(isPossiblyHidden)) return [];
+    if (
+      hiddenControl(element, context) ||
+      ancestors.some(
+        (ancestor) =>
+          hiddenControl(ancestor, context) ||
+          hasAttribute(ancestor, 'v-show') ||
+          isHiddenFromAssistiveTechnology(ancestor),
+      )
+    )
+      return [];
     const id = attributeNamed(element, 'id');
     if (
       maySupplyName(element, 'title') ||
@@ -181,10 +213,11 @@ const imgMissingAlt: ElementRule = (element, context) => {
 
 // Only a button with its own click handler that the source shows inside a form (or tied to one by its form attribute)
 // is reported: outside a form the default submit type does nothing, and a typeless button without a handler is usually
-// the form's submit button on purpose.
+// the form's submit button on purpose. A handler that always cancels the default action keeps the form from submitting.
 const buttonMissingType: ElementRule = (element, { document, ancestors }) => {
   if (element.tagName !== 'button' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
-  if (hasAttribute(element, 'type') || !hasAttribute(element, 'onclick')) return [];
+  const click = attributeNamed(element, 'onclick');
+  if (hasAttribute(element, 'type') || !click || click.preventsDefault) return [];
   // A computed `disabled` may be false, so only a written one means the button cannot be clicked.
   if (staticAttributeText(element, 'disabled') !== undefined) return [];
   const isInForm = hasAttribute(element, 'form') || ancestors.some((ancestor) => ancestor.tagName === 'form');
@@ -211,7 +244,7 @@ function invalidAttributeFinding(document: MarkupDocument, attribute: MarkupAttr
 }
 
 function invalidRoleFinding(document: MarkupDocument, attribute: MarkupAttribute, role: string): Finding {
-  const suggestion = closestRoleName(role.toLowerCase());
+  const suggestion = suggestedRoleName(role.toLowerCase());
   const hint = suggestion ? ` Did you mean "${suggestion}"?` : '';
   return finding(
     document,
@@ -278,17 +311,17 @@ function hasLabelFromContext(element: MarkupElement, context: RuleContext): bool
 const missingFormLabel: ElementRule = (element, context) => {
   if (!needsFormLabel(element) || element.hasSpreadAttributes || context.hasDynamicLabelFor) return [];
   // A control the user and assistive technology never reach needs no label: a honeypot, a file input behind a button.
-  if (hasAttribute(element, 'hidden') || isHiddenFromAssistiveTechnology(element) || isPresentationalRole(element))
+  if (
+    hiddenControl(element, context) ||
+    isHiddenFromAssistiveTechnology(element) ||
+    isPresentationalRole(element) ||
+    isHiddenByOwnMarkup(element, context)
+  )
     return [];
   // An aria-hidden ancestor alone does not take an otherwise tabbable control out of keyboard navigation.
   if (context.staticMediaDocument) {
     const hidesControl = isKnownTabStop(element) ? isVisuallyHiddenInStaticHtml : isHiddenInStaticHtml;
-    if (
-      context.ancestors.some(
-        (ancestor) => hidesControl(ancestor) || hasHiddenInlineStyle(ancestor, false, 'descendants'),
-      )
-    )
-      return [];
+    if (context.ancestors.some(hidesControl)) return [];
   }
   if (context.includesOtherTemplates) return [];
   // A blank aria-label or title, or an aria-labelledby that names nothing, leaves the control unlabelled.
@@ -298,12 +331,16 @@ const missingFormLabel: ElementRule = (element, context) => {
   )
     return [];
   if (hasLabelFromContext(element, context)) return [];
+  // Browsers expose a placeholder as the name, so the problem is that the hint vanishes, not that nothing is announced.
+  const problem = maySupplyName(element, 'placeholder')
+    ? 'relies on its placeholder as its only label, which disappears while typing and is not a reliable name'
+    : 'has no label, so screen readers announce it without saying what to enter';
   return [
     finding(
       context.document,
       element,
       'a11y-missing-form-label',
-      `<${element.tagName}> has no label, so screen readers announce it without saying what to enter. Wrap it in a <label>, point a <label for> at its id, or add aria-label.`,
+      `<${element.tagName}> ${problem}. Wrap it in a <label>, point a <label for> at its id, or add aria-label.`,
     ),
   ];
 };
@@ -322,14 +359,8 @@ const htmlMissingLang: ElementRule = (element, { document }) => {
         ? workspaceScopedPath(document.file)
         : normalizeSlashes(document.file);
       const kind = testPathKind(scopedPath);
-      if (kind === 'fixture' && /(?:^|\/)(?:tests?|__tests__|specs?)\//i.test(scopedPath))
+      if (kind === 'fixture' || kind === 'test-directory')
         result.contextualReason = 'HTML fixture for tests; verify whether this document is served to users.';
-      else if (
-        kind === 'test-directory' &&
-        /<td\s[^>]*\bdata-t=/i.test(document.text) &&
-        /<title>SheetJS Table Export<\/title>/i.test(document.text)
-      )
-        result.contextualReason = 'Spreadsheet data exported as an HTML table for a test.';
     }
     return [result];
   }
@@ -361,6 +392,12 @@ function isHiddenInStaticHtml(element: MarkupElement): boolean {
   return hasStaticAriaHidden(element) || isVisuallyHiddenInStaticHtml(element);
 }
 
+function styleMayOverrideHidden(element: MarkupElement): boolean {
+  if (!hasAttribute(element, 'style')) return false;
+  const style = staticAttributeText(element, 'style');
+  return style === undefined || /[&\\]|\/\*|(?:^|;)\s*(?:display|all)\s*:/i.test(style);
+}
+
 function isVisuallyHiddenInStaticHtml(element: MarkupElement): boolean {
   const hidden = staticAttributeText(element, 'hidden');
   // Hidden Until Found can be revealed without script. An entity in the raw attribute can encode that keyword.
@@ -368,15 +405,14 @@ function isVisuallyHiddenInStaticHtml(element: MarkupElement): boolean {
     hidden !== undefined &&
     !hidden.includes('&') &&
     hidden.trim().toLowerCase() !== 'until-found' &&
-    !hasAttribute(element, 'style')
+    !styleMayOverrideHidden(element)
   );
 }
 
-const iframeMissingTitle: ElementRule = (
-  element,
-  { document, ancestors, documentIds, mediaDocumentIds, staticMediaDocument },
-) => {
+const iframeMissingTitle: ElementRule = (element, context) => {
+  const { document, ancestors, documentIds, mediaDocumentIds, staticMediaDocument } = context;
   if (element.tagName !== 'iframe' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
+  // A stylesheet's !important rules can override normal inline declarations, except in hidden <noscript> trackers.
   const hiddenInNoscript =
     ancestors.some((ancestor) => ancestor.tagName === 'noscript') && hasHiddenInlineStyle(element, false);
   if (
@@ -385,8 +421,7 @@ const iframeMissingTitle: ElementRule = (
     labelledByMaySupplyName(element, mediaDocumentIds) ||
     isHiddenFromAssistiveTechnology(element) ||
     (staticMediaDocument && documentIds && (isHiddenInStaticHtml(element) || ancestors.some(isHiddenInStaticHtml))) ||
-    // A stylesheet's !important rules can override normal inline declarations, except in hidden <noscript> trackers.
-    hasHiddenInlineStyle(element, !staticMediaDocument) ||
+    isHiddenByOwnMarkup(element, context) ||
     hiddenInNoscript
   ) {
     return [];
@@ -488,11 +523,19 @@ function hasPersonalDataName(element: MarkupElement): boolean {
   );
 }
 
-// A blank value is an empty field to fill in; a computed value may hold existing data.
+// A computed value that the field writes back as the user types (`value={email} onChange={…}`, `v-model`,
+// `bind:value`) is form state that usually starts empty, not existing data.
+function isControlledValue(element: MarkupElement, value: MarkupAttribute): boolean {
+  return value.twoWayBinding === true || valueChangeHandlers.some((name) => hasAttribute(element, name));
+}
+
+// A blank value is an empty field to fill in; another computed value may hold existing data.
 function hasExistingValue(element: MarkupElement): boolean {
   return ['value', 'defaultvalue'].some((name) => {
     const attribute = attributeNamed(element, name);
-    return attribute !== undefined && (attribute.value.kind === 'dynamic' || attribute.value.text.trim() !== '');
+    if (attribute === undefined) return false;
+    if (attribute.value.kind === 'static') return attribute.value.text.trim() !== '';
+    return name === 'defaultvalue' || !isControlledValue(element, attribute);
   });
 }
 
@@ -564,9 +607,12 @@ function checkElement(element: MarkupElement, context: RuleContext, stack: Marku
   stack.pop();
 }
 
+// An Angular template's `{{ }}` is an interpolation the element model already reads, not a server include.
 function includesOtherTemplates(document: MarkupDocument): boolean {
   return (
-    (plainHtmlFile.test(document.file) || jinjaHtmlFile.test(document.file)) && serverTemplateMarker.test(document.text)
+    document.standaloneHtml === true &&
+    (plainHtmlFile.test(document.file) || jinjaHtmlFile.test(document.file)) &&
+    serverTemplateMarker.test(document.text)
   );
 }
 
@@ -586,6 +632,7 @@ function checkMarkup(document: MarkupDocument): Finding[] {
     documentIds,
     mediaDocumentIds: documentIds && !hasInlineEventHandlers(document) ? documentIds : undefined,
     isStaticHtml: plainHtmlFile.test(document.file) && !htmlScript.test(document.text),
+    hasStylesheet: hasDocumentStylesheet(document),
     staticMediaDocument:
       document.standaloneHtml === true &&
       plainHtmlFile.test(document.file) &&
@@ -596,7 +643,9 @@ function checkMarkup(document: MarkupDocument): Finding[] {
   };
   const findings: Finding[] = [];
   for (const root of document.roots) checkElement(root, context, stack, findings);
-  if (!context.includesOtherTemplates && !exclusiveBranchMarker.test(document.text)) {
+  // Markup in a Svelte `{#if}` / `{#await}` or an Angular `@if` / `@switch` branch is conditional, so the heading walk
+  // starts over at it instead of comparing exclusive branches.
+  if (!context.includesOtherTemplates) {
     for (const root of document.roots) findings.push(...skippedHeadingFindings(document, root));
   }
   return findings;

@@ -68,15 +68,81 @@ test('unmatched braces and interpolation openers parse in linear time', () => {
   assertLinearTime((scale) => templateDocument('many.html', '<p>' + '{{ x '.repeat(100_000 * scale) + '</p>', 'html'));
 });
 
-test('sibling templateUrl lookups are read once per folder', (context) => {
+test('unclosed Angular block conditions parse in linear time', () => {
+  const unclosedBlocks = (scale: number) => '<img src="a.png">' + '@if(\n'.repeat(8_000 * scale);
+  const parse = (scale: number) => templateDocument('many.component.html', unclosedBlocks(scale), 'angular');
+  assert.deepEqual(
+    parse(1).roots.map((element) => element.tagName),
+    ['img'],
+  );
+  assertLinearTime(parse);
+});
+
+test('sibling templateUrl metadata is read once per scan and refreshed between scans', (context) => {
   const directory = createDirectory(context);
   const scriptPath = path.join(directory, 'card.ts');
-  fs.writeFileSync(scriptPath, "@Component({ templateUrl: './card.html' }) class Card {}");
-  const templatePath = path.join(directory, 'card.html');
-  const markup = '<img [alt]="label" src="a.png">';
-  assert.deepEqual(missingAltLines(templatePath, markup), []);
-  fs.writeFileSync(scriptPath, 'export {};');
-  assert.deepEqual(missingAltLines(templatePath, markup), [], 'the folder listing was cached');
+  const files = ['card.html', 'panel.html'].map((name) => path.join(directory, name));
+  for (const file of files) fs.writeFileSync(file, '<img style="display:none" src="a.png">');
+  const component = (styles: string) => `@Component({ templateUrl: './card.html', ${styles} }) class Card {}
+    @Component({ templateUrl: './panel.html', styles: [] }) class Panel {}`;
+  fs.writeFileSync(scriptPath, component('styles: []'));
+  const open = context.mock.method(fs, 'openSync');
+  const scan = () => scanMarkupFiles({ roots: [], explicitFiles: files });
+  assert.deepEqual(scan().findings, []);
+  assert.equal(open.mock.calls.filter(({ arguments: args }) => args[0] === fs.realpathSync(scriptPath)).length, 1);
+  fs.writeFileSync(scriptPath, component("styleUrl: './card.css'"));
+  assert.deepEqual(
+    scan().findings.map(({ ruleId }) => ruleId),
+    [missingAltRuleId],
+  );
+  fs.writeFileSync(scriptPath, component('...metadata'));
+  assert.deepEqual(
+    scan().findings.map(({ ruleId }) => ruleId),
+    [missingAltRuleId],
+  );
+  fs.writeFileSync(
+    scriptPath,
+    component("...{ selector: 'card' }") +
+      "@Component({templateUrl: './nested/card.html', styles: ['img { display:block }']}) class Nested {}",
+  );
+  assert.deepEqual(scan().findings, []);
+  fs.writeFileSync(scriptPath, component("styles: ['  ']"));
+  assert.deepEqual(scan().findings, []);
+});
+
+test('a bounded sibling scan keeps uncertain Angular style overrides local to component templates', (context) => {
+  const directory = createDirectory(context);
+  const component = path.join(directory, 'card.component.html');
+  const ordinary = path.join(directory, 'page.html');
+  const markup = '<img style="display:none" src="a.png">\n<img style="display:none !important" src="b.png">';
+  for (const file of [component, ordinary]) fs.writeFileSync(file, markup);
+  const limit = 50;
+  for (let index = 0; index < limit; index++) fs.writeFileSync(path.join(directory, `helper${index}.ts`), '');
+  const scan = () => scanMarkupFiles({ roots: [], explicitFiles: [component, ordinary] });
+  assert.deepEqual(scan().findings, []);
+  fs.writeFileSync(path.join(directory, 'extra.ts'), '');
+  const open = context.mock.method(fs, 'openSync');
+  const result = scan();
+  assert.equal(open.mock.calls.filter(({ arguments: args }) => String(args[0]).endsWith('.ts')).length, limit);
+  assert.deepEqual(
+    result.findings.map(({ file, ruleId, line }) => [path.basename(file ?? ''), ruleId, line]),
+    [['card.component.html', missingAltRuleId, 1]],
+  );
+});
+
+test('oversized siblings cannot supply metadata or prevent discovery of later components', (context) => {
+  const directory = createDirectory(context);
+  const oversized = path.join(directory, 'a.ts');
+  fs.writeFileSync(oversized, "@Component({ templateUrl: './page.html', styleUrl: './other.css' }) class Other {}");
+  fs.truncateSync(oversized, (1 << 20) + 1);
+  fs.writeFileSync(
+    path.join(directory, 'b.ts'),
+    "@Component({ templateUrl: './panel.html', styleUrl: './panel.css' }) class Panel {}",
+  );
+  const markup = '<img style="display:none" src="a.png">';
+  assert.deepEqual(missingAltLines(path.join(directory, 'page.html'), markup), []);
+  assert.deepEqual(missingAltLines(path.join(directory, 'card.component.html'), markup), [1]);
+  assert.deepEqual(missingAltLines(path.join(directory, 'panel.html'), markup), [1]);
 });
 
 test('generated and report folders are excluded at any depth', (context) => {

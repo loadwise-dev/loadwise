@@ -1,15 +1,14 @@
 // The markup files outside the TypeScript program: .html, .htm, .vue, .svelte and .astro. They are listed under the scanned
 // folders with the same exclusions the source pass uses (ignored and build folders, minified and vendored files, the
 // config's "ignore" paths, --staged and --changed-since), then read one by one.
-import fs from 'node:fs';
 import path from 'node:path';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
-import { readComponentSource } from '../shared/system/component-source.js';
+import { readBoundedSource, readComponentSource } from '../shared/system/component-source.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { isMarkupFile, listFrontendCandidateFiles } from './frontend-detect.js';
 import { jinjaHtmlFile } from './jinja-template.js';
-import { analyzeTemplateFile } from './template-file.js';
+import { analyzeTemplateFile, withTemplateUrlCache } from './template-file.js';
 import { relativePosix } from '../shared/system/posix-path.js';
 
 interface MarkupScanInput {
@@ -66,7 +65,7 @@ function findingsOfFile(
             : jinjaHtmlFile.test(absolute)
               ? 'Jinja'
               : undefined;
-    const source = framework ? readComponentSource(absolute, framework) : fs.readFileSync(absolute, 'utf8');
+    const source = framework ? readComponentSource(absolute, framework) : readBoundedSource(absolute, 'HTML');
     const result = analyze(absolute, source);
     if (result.skipReason) {
       recordSkippedFile(
@@ -96,8 +95,10 @@ function scanMarkupFiles(input: MarkupScanInput): ScanResult {
     ...input.roots.flatMap((root) => listedMarkupFiles(root, input, inventorySkips)),
   ]);
   const fileSkips: SkippedFile[] = [];
-  const findings = [...files].flatMap((file) =>
-    findingsOfFile(file, fileSkips, input.analyze ?? analyzeTemplateFile, input.checker ?? 'accessibility'),
+  const findings = withTemplateUrlCache(() =>
+    [...files].flatMap((file) =>
+      findingsOfFile(file, fileSkips, input.analyze ?? analyzeTemplateFile, input.checker ?? 'accessibility'),
+    ),
   );
   const skippedFiles = [...inventorySkips, ...fileSkips];
   return { scannedFiles: files.size - fileSkips.length, findings, ...(skippedFiles.length && { skippedFiles }) };

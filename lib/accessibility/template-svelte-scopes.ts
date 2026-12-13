@@ -31,6 +31,7 @@ class SvelteScopeTracker {
   private readonly rootNames = new Set<string>();
   private ambientSnapshot: ReadonlySet<string> | undefined | null = undefined;
   private conditionalDepth = 0;
+  private snippetDepth = 0;
   // Blocks opened past the nesting limit close in order without a tracked scope frame. Their names still shadow, so
   // they are collected until the outermost one closes. That over-approximates names from nested blocks that closed
   // earlier, which can only add contextual URL findings, never hide one.
@@ -41,6 +42,11 @@ class SvelteScopeTracker {
   /** True while markup sits inside `{#if}`, `{#each}`, `{#await}` or a `{#snippet}` declaration. */
   get conditionalBlockOpen(): boolean {
     return this.conditionalDepth > 0;
+  }
+
+  /** True while markup sits inside a `{#snippet}` declaration, which the component it is passed to renders. */
+  get snippetBlockOpen(): boolean {
+    return this.snippetDepth > 0;
   }
 
   /** Marks the cached ambient scope stale after a frame that binds names opens or closes. */
@@ -64,8 +70,15 @@ class SvelteScopeTracker {
   // conditional.
   trackConditional(content: string): void {
     const block = conditionalOpeners.exec(content);
-    if (block?.[1] === '#') this.conditionalDepth++;
-    else if (block && this.conditionalDepth > 0) this.conditionalDepth--;
+    if (!block) return;
+    const snippetChange = block[2] === 'snippet' ? 1 : 0;
+    if (block[1] === '#') {
+      this.conditionalDepth++;
+      this.snippetDepth += snippetChange;
+    } else if (this.conditionalDepth > 0) {
+      this.conditionalDepth--;
+      this.snippetDepth = Math.max(0, this.snippetDepth - snippetChange);
+    }
   }
 
   /** The names every open scope contributes to an element at this point, cached until a scope changes. */

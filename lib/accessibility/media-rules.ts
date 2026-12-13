@@ -1,7 +1,8 @@
 import type { Finding } from '../shared/types.js';
-import { staticAttributeText, walkElements } from './markup.js';
+import { attributeNamed, staticAttributeText, walkElements } from './markup.js';
 import type { MarkupDocument, MarkupElement } from './markup.js';
 import { finding, hasAttribute, isCertainlyHidden, isPossiblyHidden, mayPreventTabFocus } from './rule-utilities.js';
+import { decodeCharacterReferences } from './template-binding-scope.js';
 import type { ElementRule, RuleContext } from './rules.js';
 
 const stylesheetToken = /(?:^|[\t\n\f\r ])stylesheet(?=$|[\t\n\f\r ])/i;
@@ -19,17 +20,29 @@ function hasInlineEventHandlers(document: MarkupDocument): boolean {
   return false;
 }
 
+function isStylesheetSource(element: MarkupElement): boolean {
+  if (element.tagName === 'style') return true;
+  if (element.tagName !== 'link') return false;
+  const relation = attributeNamed(element, 'rel')?.value;
+  if (!relation) return false;
+  // Attribute values retain character references, which could encode the stylesheet token.
+  return relation.kind === 'dynamic' || stylesheetToken.test(decodeCharacterReferences(relation.text));
+}
+
+/** The document holds a `<style>` element or a stylesheet link, whose `!important` rules can beat an inline style. */
+function hasDocumentStylesheet(document: MarkupDocument): boolean {
+  if (document.componentStyles) return true;
+  if (!/<(?:style|link)(?=[\s/>])/i.test(document.text)) return false;
+  for (const element of walkElements(document.roots)) if (isStylesheetSource(element)) return true;
+  return false;
+}
+
 function hasPageScriptingOrStyles(document: MarkupDocument): boolean {
   if (!/<(?:script|style|link)(?=[\s/>])|\bon[a-z][\w-]*\s*=/i.test(document.text)) return false;
   for (const element of walkElements(document.roots)) {
-    if (element.tagName === 'link') {
-      const relation = staticAttributeText(element, 'rel');
-      // Attribute values retain character references, which could encode the stylesheet token.
-      if (relation && (relation.includes('&') || stylesheetToken.test(relation))) return true;
-    }
     if (
       element.tagName === 'script' ||
-      element.tagName === 'style' ||
+      isStylesheetSource(element) ||
       element.attributes.some(
         ({ name, value }) => name.startsWith('on') && (value.kind === 'dynamic' || value.text.trim()),
       )
@@ -127,6 +140,7 @@ const videoCaptionsReview: ElementRule = (element, context) => {
 };
 
 export {
+  hasDocumentStylesheet,
   hasInlineEventHandlers,
   hasPageScriptingOrStyles,
   isControlledAutoplayReview,

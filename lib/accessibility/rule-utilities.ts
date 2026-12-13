@@ -26,7 +26,7 @@ function isHiddenFromAssistiveTechnology(element: MarkupElement): boolean {
 }
 
 function isPossiblyHidden(element: MarkupElement): boolean {
-  return hasAttribute(element, 'hidden') || isHiddenFromAssistiveTechnology(element);
+  return hasAttribute(element, 'hidden') || hasAttribute(element, 'v-show') || isHiddenFromAssistiveTechnology(element);
 }
 
 function maySupplyName(element: MarkupElement, name: string): boolean {

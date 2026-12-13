@@ -6,7 +6,7 @@ import { serverTemplateMarker, staticAttributeText, walkElements } from '../mark
 import { templateDocument } from '../template-elements.js';
 import { isAngularTemplate } from '../template-file.js';
 import type { LoadedFile, SiteFixBuilder } from '../../shared/types.js';
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { Node } from 'typescript';
 
 const ambiguousPurpose =
