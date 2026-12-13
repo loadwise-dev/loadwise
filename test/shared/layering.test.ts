@@ -183,65 +183,53 @@ function crossings(fileNames: readonly string[], options: ts.CompilerOptions): s
   return dependencies.sort();
 }
 
+function layerFixture(file: string, lines: string[]): ts.SourceFile {
+  return ts.createSourceFile(file, lines.join('\n'), ts.ScriptTarget.Latest);
+}
+
 test('layer checks recognize static module loads without counting comments', () => {
-  const source = ts.createSourceFile(
-    'example.ts',
-    [
-      "import { createRequire as factory } from 'node:module';",
-      'const load = factory(import.meta.url);',
-      "load('#internal'); require('./other'); import(`./lazy`);",
-      "// require('./comment')",
-      "type Name = import('./types').Name;",
-    ].join('\n'),
-    ts.ScriptTarget.Latest,
-  );
+  const source = layerFixture('example.ts', [
+    "import { createRequire as factory } from 'node:module';",
+    'const load = factory(import.meta.url);',
+    "load('#internal'); require('./other'); import(`./lazy`);",
+    "// require('./comment')",
+    "type Name = import('./types').Name;",
+  ]);
   assert.deepEqual(moduleNames(source), ['node:module', '#internal', './other', './lazy', './types']);
 });
 
 test('layer checks include deferred CommonJS aliases and resolved dynamic imports', () => {
-  const source = ts.createSourceFile(
-    'example.cts',
-    [
-      "function later() { indirect('./deferred'); }",
-      "const {createRequire: makeLoader} = require('node:module');",
-      'const load = makeLoader(__filename);',
-      'const indirect = load satisfies NodeRequire;',
-      "(<NodeRequire>require)('../security/check');",
-      "const alias = require; alias('./alias');",
-      "async function lazy() { await import(import.meta.resolve('./dynamic')); }",
-      "import.meta.resolve('./unused');",
-    ].join('\n'),
-    ts.ScriptTarget.Latest,
-  );
+  const source = layerFixture('example.cts', [
+    "function later() { indirect('./deferred'); }",
+    "const {createRequire: makeLoader} = require('node:module');",
+    'const load = makeLoader(__filename);',
+    'const indirect = load satisfies NodeRequire;',
+    "(<NodeRequire>require)('../security/check');",
+    "const alias = require; alias('./alias');",
+    "async function lazy() { await import(import.meta.resolve('./dynamic')); }",
+    "import.meta.resolve('./unused');",
+  ]);
   assert.deepEqual(moduleNames(source), ['./deferred', 'node:module', '../security/check', './alias', './dynamic']);
 });
 
 test('layer checks recognize loaders from an awaited Node module import', () => {
-  const source = ts.createSourceFile(
-    'example.ts',
-    [
-      "const { createRequire } = await import('node:module');",
-      'const load = createRequire(import.meta.url);',
-      "load('./deferred');",
-    ].join('\n'),
-    ts.ScriptTarget.Latest,
-  );
+  const source = layerFixture('example.ts', [
+    "const { createRequire } = await import('node:module');",
+    'const load = createRequire(import.meta.url);',
+    "load('./deferred');",
+  ]);
   assert.deepEqual(moduleNames(source), ['node:module', './deferred']);
 });
 
 test('layer checks follow Node import assignments and direct import callbacks', () => {
-  const source = ts.createSourceFile(
-    'example.cts',
-    [
-      "import Module = require('node:module');",
-      "Module.createRequire(__filename)('../security/check');",
-      "import('module').then(({createRequire: factory}) => factory(__filename)('../performance/check'));",
-      "import('node:module').then(mod => mod.createRequire(__filename)('../shared/check'));",
-      "import('other').then(({createRequire}) => createRequire()('./ignored'));",
-      "import('module').then(done, ({createRequire}) => createRequire()('./ignored'));",
-    ].join('\n'),
-    ts.ScriptTarget.Latest,
-  );
+  const source = layerFixture('example.cts', [
+    "import Module = require('node:module');",
+    "Module.createRequire(__filename)('../security/check');",
+    "import('module').then(({createRequire: factory}) => factory(__filename)('../performance/check'));",
+    "import('node:module').then(mod => mod.createRequire(__filename)('../shared/check'));",
+    "import('other').then(({createRequire}) => createRequire()('./ignored'));",
+    "import('module').then(done, ({createRequire}) => createRequire()('./ignored'));",
+  ]);
   assert.deepEqual(moduleNames(source), [
     'node:module',
     '../security/check',
@@ -255,29 +243,21 @@ test('layer checks follow Node import assignments and direct import callbacks', 
 });
 
 test('layer checks distinguish literal destructuring keys from dynamic keys', () => {
-  const source = ts.createSourceFile(
-    'example.cts',
-    [
-      "const {'require': load} = module; load('./quoted');",
-      "import('node:module').then(({['createRequire']: make}) => make(__filename)('./computed'));",
-      "const {[require]: dynamic} = module; dynamic('./ignored');",
-    ].join('\n'),
-    ts.ScriptTarget.Latest,
-  );
+  const source = layerFixture('example.cts', [
+    "const {'require': load} = module; load('./quoted');",
+    "import('node:module').then(({['createRequire']: make}) => make(__filename)('./computed'));",
+    "const {[require]: dynamic} = module; dynamic('./ignored');",
+  ]);
   assert.deepEqual(moduleNames(source), ['./quoted', 'node:module', './computed']);
 });
 
 test('layer checks distinguish Node loaders from shadowed functions and unrelated factories', () => {
-  const source = ts.createSourceFile(
-    'example.cts',
-    [
-      "module.require(('./common')); require.resolve('./resolved');",
-      "import(('./lazy'));",
-      "function shadow(require, module) { require('./ignored'); module.require('./ignored'); }",
-      "const {createRequire} = fake; createRequire()('./ignored'); fake.createRequire()('./ignored');",
-    ].join('\n'),
-    ts.ScriptTarget.Latest,
-  );
+  const source = layerFixture('example.cts', [
+    "module.require(('./common')); require.resolve('./resolved');",
+    "import(('./lazy'));",
+    "function shadow(require, module) { require('./ignored'); module.require('./ignored'); }",
+    "const {createRequire} = fake; createRequire()('./ignored'); fake.createRequire()('./ignored');",
+  ]);
   assert.deepEqual(moduleNames(source), ['./common', './resolved', './lazy']);
 });
 
