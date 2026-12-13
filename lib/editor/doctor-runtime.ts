@@ -108,11 +108,17 @@ function serverStatus() {
   return { status: 'available', version };
 }
 
-export function doctorRuntime() {
-  const directories = (process.env.PATH ?? '').split(path.delimiter).filter(path.isAbsolute);
+export function doctorRuntime(directory = process.cwd()) {
+  const entries = process.env.PATH?.split(path.delimiter) ?? [];
+  // The watch task starts in the workspace. npm runs from the CLI's own working directory.
+  const taskPaths = entries
+    .filter((entry) => entry || process.platform !== 'win32')
+    .map((entry) => path.resolve(directory, entry));
+  const npmPaths =
+    process.platform === 'win32' ? entries.filter(path.isAbsolute) : entries.map((entry) => path.resolve(entry));
   return {
-    nodePath: nodeStatus(directories),
-    npm: hasNpm(directories)
+    nodePath: nodeStatus(taskPaths),
+    npm: hasNpm(npmPaths)
       ? { status: 'available' }
       : { status: 'missing', reason: 'Install npm alongside Node.js before provisioning a per-user language server.' },
     server: serverStatus(),

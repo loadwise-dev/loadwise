@@ -47,6 +47,18 @@ test('runtime checks find setup prerequisites without executing tools or changin
   assert.doesNotMatch(JSON.stringify(report), /loadwise-doctor-runtime-/);
 });
 
+test('relative Node entries resolve from the selected task workspace in PATH order', (context) => {
+  const home = isolatedHome(context);
+  const tools = path.join(home, 'workspace-tools');
+  fs.mkdirSync(tools);
+  fs.writeFileSync(path.join(tools, process.platform === 'win32' ? 'node.exe' : 'node'), 'untrusted', { mode: 0o755 });
+  process.env.PATH = 'workspace-tools';
+  assert.equal(doctorRuntime(home).nodePath.status, 'unverified');
+  process.env.PATH += path.delimiter + path.dirname(process.execPath);
+  assert.equal(doctorRuntime(home).nodePath.status, 'unverified');
+  assert.equal(doctorRuntime(tools).nodePath.version, process.versions.node);
+});
+
 test('npm detection follows the platform-specific lookup used by server setup', (context) => {
   const home = isolatedHome(context);
   process.env.PATH = home;

@@ -245,7 +245,7 @@ export function runDoctor(args: readonly string[]): number {
   const resolvePath = projectPathWithin(directory);
   const project = displayPath(directory, projectConfig(directory, resolvePath));
   const workspaces = workspaceStatus(directory, values.workspace, resolvePath);
-  const runtime = doctorRuntime();
+  const runtime = doctorRuntime(directory);
   const editor = editorStatus(values.editor, directory, runtime.server.status === 'available');
   const host = 'host' in editor ? editor.host : undefined;
   const extensionInstalled = ['legacy', 'matching', 'mismatch'].includes(editor.status);
