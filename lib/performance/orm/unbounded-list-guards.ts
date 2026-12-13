@@ -1,6 +1,7 @@
 // What a handler or service method does to keep a list query bounded: a guard on the length of the
 // id list, or a paging parameter it is assumed to apply.
 import { ts } from '../../shared/analysis/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import type {
   BinaryExpression,
@@ -17,8 +18,6 @@ import type { FunctionWithBody } from '../../shared/types/function-summaries.js'
 /** Which lists a length comparison is true for: the ones above the cap or the ones within it. */
 type LengthSide = 'above' | 'within';
 
-// A cap of 0 or 1 is an emptiness check (`ids.length < 1`), not a limit on how many ids arrive.
-const SMALLEST_CAP = 2;
 const PAGING_WORDS = new Set([
   'page',
   'pages',
@@ -50,9 +49,13 @@ function numericValue(expression: Expression, checker: CheckerAdapter): number |
   if (ts.isNumericLiteral(value)) return Number(value.text);
   if (!ts.isIdentifier(value)) return;
   let symbol = checker.getSymbolAtLocation(value);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  if (symbol && hasBitFlag(symbol.flags, ts.SymbolFlags.Alias)) symbol = checker.getAliasedSymbol(symbol);
   const declaration = symbol?.declarations?.[0];
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  )
     return;
   const initializer = unwrap(declaration.initializer);
   return initializer && ts.isNumericLiteral(initializer) ? Number(initializer.text) : undefined;
@@ -70,11 +73,16 @@ function lengthSide(
   if (!greater && !less) return;
   const lengthOnLeft = isLengthOf(comparison.left, names);
   if (!lengthOnLeft && !isLengthOf(comparison.right, names)) return;
-  // A cap that does not resolve to a number (`config.maxIds`) is still a limit; only a proven
-  // emptiness check is not.
+  const within = greater !== lengthOnLeft;
   const cap = numericValue(lengthOnLeft ? comparison.right : comparison.left, checker);
-  if (cap !== undefined && cap < SMALLEST_CAP) return;
-  return greater === lengthOnLeft ? 'above' : 'within';
+  if (cap !== undefined) {
+    // The bounded side of > 1 (or <= 1) admits one id. For >= 1 (or < 1) it admits only an empty list.
+    const inclusive =
+      operator === ts.SyntaxKind.GreaterThanEqualsToken || operator === ts.SyntaxKind.LessThanEqualsToken;
+    const includesCap = within === inclusive;
+    if (includesCap ? cap < 1 : cap <= 1) return;
+  }
+  return within ? 'within' : 'above';
 }
 
 // A true AND needs both operands, so either can prove a cap. A true OR needs only one,

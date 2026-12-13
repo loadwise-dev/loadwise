@@ -5,7 +5,6 @@ import type {
   ClassElement,
   Expression,
   Node,
-  ObjectLiteralElementLike,
   PropertyAccessExpression,
   Statement,
   SyntaxKind,
@@ -38,7 +37,6 @@ function compoundKindOf(kind: SyntaxKind): UpdateStepKind | undefined {
   if (kind === ts.SyntaxKind.MinusEqualsToken) return 'decrement';
 }
 const maxWhereLength = 40;
-const unquotedColumnName = /^[a-z][a-z\d_]*$/;
 
 function mentions(root: Node, name: string): number {
   let count = 0;
@@ -237,37 +235,7 @@ function listOf(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
-function isNameOption(property: ObjectLiteralElementLike): boolean {
-  if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return true;
-  return !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) || property.name.text === 'name';
-}
-
-// `@Column({ name: 'hits' })`, or options that cannot be read, may store the property under another column.
-function mayRenameColumn(access: PropertyAccessExpression, checker: CheckerAdapter): boolean {
-  const declaration = checker.getSymbolAtLocation(access.name)?.valueDeclaration;
-  if (!declaration || !ts.isPropertyDeclaration(declaration)) return true;
-  return (declaration.modifiers ?? []).some((modifier) => {
-    if (!ts.isDecorator(modifier) || !ts.isCallExpression(modifier.expression)) return false;
-    return modifier.expression.arguments.some(
-      (argument) =>
-        !ts.isStringLiteral(argument) &&
-        (!ts.isObjectLiteralExpression(argument) || argument.properties.some(isNameOption)),
-    );
-  });
-}
-
-// `n: () => 'n + 1'` for a counter step changed by a literal amount, so one update() keeps it atomic.
-// The raw SQL names the column unquoted, which only matches a lowercase or snake_case column name
-// (PostgreSQL folds `tokenVersion` to `tokenversion`) that the property does not rename.
-function counterExpression(step: UpdateStep, checker: CheckerAdapter): string | undefined {
-  const amount = step.value ? ts.skipOuterExpressions(step.value) : undefined;
-  if (amount && !ts.isNumericLiteral(amount)) return;
-  if (!unquotedColumnName.test(step.field) || mayRenameColumn(step.access, checker)) return;
-  const operator = step.kind === 'increment' ? '+' : '-';
-  return `${step.field}: () => '${step.field} ${operator} ${amount?.text ?? '1'}'`;
-}
-
-function replacementOf(shape: LoadThenSaveShape, whereText: string, checker: CheckerAdapter): string {
+function replacementOf(shape: LoadThenSaveShape, whereText: string): string {
   const sets = [...new Set(shape.steps.filter((step) => step.kind === 'set').map((step) => step.field))];
   const counters = shape.steps.filter((step) => step.kind !== 'set');
   const update = (parts: readonly string[]) =>
@@ -277,14 +245,8 @@ function replacementOf(shape: LoadThenSaveShape, whereText: string, checker: Che
     const [counter] = counters;
     return `\`${shape.repositoryText}.${counter.kind}(${whereText}, '${counter.field}', ...)\` is one atomic UPDATE`;
   }
-  // Several changes need one statement that writes them all; one increment() would drop the rest.
-  // Object keys cannot represent consecutive writes to the same counter.
-  const fields = new Set([...sets, ...counters.map((counter) => counter.field)]);
-  if (fields.size === sets.length + counters.length) {
-    const expressions = counters.map((counter) => counterExpression(counter, checker));
-    if (expressions.every((expression): expression is string => expression !== undefined))
-      return `${update([...sets, ...expressions])} is one atomic UPDATE`;
-  }
+  // Multiple changes need one update, but the naming strategy and identifier quoting depend
+  // on the database driver. Even a lowercase property like `order` may need quoting.
   return `one \`${shape.repositoryText}.update(${whereText}, { ... })\` that sets every changed column, with SQL expressions for the counters, is one atomic UPDATE`;
 }
 
@@ -306,7 +268,7 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   context.report(
     callee.name,
     'typeorm-load-then-save',
-    `\`save(${shape.name})\` after loading it only to change ${listOf(fields)} costs a SELECT, an UPDATE and a transaction; ${replacementOf(shape, printable ? whereText.replaceAll(/\s+/g, ' ') : 'where', checker)}. Entity listeners and subscribers for update will not run, and @UpdateDateColumn is still set by update().${raceNote}`,
+    `\`save(${shape.name})\` after loading it only to change ${listOf(fields)} costs a SELECT, an UPDATE and a transaction; ${replacementOf(shape, printable ? whereText.replaceAll(/\s+/g, ' ') : 'where')}. Entity listeners and subscribers for update will not run, and @UpdateDateColumn is still set by update().${raceNote}`,
   );
 }
 
