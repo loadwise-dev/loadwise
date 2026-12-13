@@ -1,4 +1,4 @@
-import path from 'node:path';
+import { expressDependency } from './express-dependency.js';
 import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
@@ -8,7 +8,6 @@ import {
   symbolOf,
 } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { isTempRoot } from '../../shared/project-root.js';
 import { walkNodes } from '../../reliability/walk.js';
 import { guardedRead, returnsStatus } from '../../reliability/callback-status.js';
 import type {
@@ -31,20 +30,8 @@ import type {
   TypeAdapter,
 } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
-import { parseJsonFile } from '../../shared/system/read-json.js';
 
 type CallbackFunction = ArrowFunction | FunctionExpression;
-
-interface DependencyVersions {
-  express?: unknown;
-}
-
-interface PackageManifest {
-  dependencies?: DependencyVersions;
-  devDependencies?: DependencyVersions;
-  peerDependencies?: DependencyVersions;
-  version?: unknown;
-}
 
 const ROUTE_RULE = 'async-route-unhandled-rejection';
 const CALLBACK_RULE = 'async-callback-unhandled-rejection';
@@ -69,7 +56,6 @@ const EXPRESS_MODULE = 'express';
 // Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
 const EXPRESS_TYPE_PACKAGES = [EXPRESS_MODULE, '@types/express', '@types/express-serve-static-core'];
 const WORKER_THREADS_MODULE = /['"](?:node:)?worker_threads['"]/;
-const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'] as const;
 
 function isAsyncFunctionArgument(node: Node): node is CallbackFunction {
   return (
@@ -506,70 +492,6 @@ function programPatchesAsyncErrors(program: ProgramAdapter, sourceFile: SourceFi
   );
   asyncErrorPackagePrograms.set(program, patched);
   return patched;
-}
-
-function readManifest(directory: string): PackageManifest | undefined {
-  try {
-    return parseJsonFile(path.join(directory, 'package.json'));
-  } catch {
-    return undefined;
-  }
-}
-
-function expressRange(manifest: PackageManifest | undefined): string | undefined {
-  for (const field of DEPENDENCY_FIELDS) {
-    const range = manifest?.[field]?.express;
-    if (typeof range === 'string') return range;
-  }
-}
-
-// Major version from a plain range such as `4.18.2`, `^4.18.2`, `~4` or `4.x`; anything else is
-// unknown.
-function majorOf(range: string): number | undefined {
-  const match = /^[\^~=v]*\s*(\d+)(?:\.[\dxX*]+)*$/.exec(range.trim());
-  return match ? Number(match[1]) : undefined;
-}
-
-// A range such as `>=4 <6`, `workspace:*`, `catalog:` or `latest` names no major, but the installed
-// package does.
-function installedExpressMajor(fromDirectory: string): number | undefined {
-  for (let directory = fromDirectory; ; directory = path.dirname(directory)) {
-    const installed = readManifest(path.join(directory, 'node_modules', 'express'));
-    if (typeof installed?.version === 'string') return majorOf(installed.version);
-    if (path.dirname(directory) === directory || isTempRoot(directory)) return undefined;
-  }
-}
-
-interface ExpressDependency {
-  declared: boolean;
-  major?: number;
-}
-
-const expressDependenciesByProgram = new WeakMap<object, Map<string, ExpressDependency>>();
-
-// Whether the nearest package.json that lists express declares it, and the Express major that
-// resolves to, cached per program and folder.
-function expressDependency(program: ProgramAdapter, fileName: string): ExpressDependency {
-  const cacheKey = program ?? expressDependenciesByProgram;
-  let dependencies = expressDependenciesByProgram.get(cacheKey);
-  if (!dependencies) {
-    dependencies = new Map();
-    expressDependenciesByProgram.set(cacheKey, dependencies);
-  }
-  const start = path.dirname(fileName);
-  const known = dependencies.get(start);
-  if (known) return known;
-  let dependency: ExpressDependency = { declared: false };
-  for (let directory = start; ; directory = path.dirname(directory)) {
-    const range = expressRange(readManifest(directory));
-    if (range !== undefined) {
-      dependency = { declared: true, major: majorOf(range) ?? installedExpressMajor(directory) };
-      break;
-    }
-    if (path.dirname(directory) === directory || isTempRoot(directory)) break;
-  }
-  dependencies.set(start, dependency);
-  return dependency;
 }
 
 function expressMajor(program: ProgramAdapter, fileName: string): number | undefined {
