@@ -3,12 +3,14 @@ import path from 'node:path';
 import semver from 'semver';
 import * as ts from 'typescript';
 import { registeredSignals, signalDirectory } from '../shared/agent/notify-editor.js';
+import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
 import { packageManifest } from '../shared/package-root.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { editorServerVersion } from './setup-server.js';
-import { hasWorkspaceTask, workspaceTaskServer } from './workspace-task.js';
+import { configuredTaskCli } from './workspace-task.js';
 
 const taskRepair = 'Review .vscode/tasks.json, then run loadwise editor setup --no-extension from the workspace root.';
+const maxTaskBytes = 1024 * 1024;
 
 function taskStatus(directory: string) {
   const folder = path.join(directory, '.vscode');
@@ -20,17 +22,23 @@ function taskStatus(directory: string) {
     if (!stat) return { status: 'absent' };
     if (!stat.isFile() || stat.nlink !== 1)
       return { status: 'unverified', reason: 'Use a regular, unlinked .vscode/tasks.json for automatic setup.' };
-    const { config, error } = ts.parseConfigFileTextToJson('tasks.json', fs.readFileSync(file, 'utf8'));
+    const source = readBoundedFixText(file, maxTaskBytes);
+    if (source === undefined)
+      return {
+        status: 'unverified',
+        reason: 'Check .vscode/tasks.json manually. Doctor reads UTF-8 files up to 1 MiB.',
+      };
+    const { config, error } = ts.parseConfigFileTextToJson('tasks.json', source);
     if (error || !isRecord(config) || (config.tasks !== undefined && !Array.isArray(config.tasks)))
       return { status: 'invalid', reason: 'Fix the JSONC object and tasks array in .vscode/tasks.json.' };
     const tasks = config.tasks?.filter((entry: unknown) => isRecord(entry) && entry.label === 'Loadwise: watch');
     if (!tasks?.length) return { status: 'absent' };
     if (tasks.length > 1)
       return { status: 'duplicate', reason: 'Keep only one Loadwise: watch task in .vscode/tasks.json.' };
-    if (!hasWorkspaceTask(directory))
+    const cli = configuredTaskCli(directory, config.version, tasks[0]);
+    if (!cli)
       return { status: 'unverified', reason: `The watch task is customized or its CLI is unavailable. ${taskRepair}` };
-    const server = workspaceTaskServer(directory);
-    const version = server && editorServerVersion(server);
+    const version = editorServerVersion(cli);
     if (version && semver.lt(version, packageManifest.version))
       return { status: 'outdated', version, reason: `The task uses an older per-user server. ${taskRepair}` };
     return { status: 'configured' };

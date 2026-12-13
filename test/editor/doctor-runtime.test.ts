@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import semver from 'semver';
 import { doctorRuntime } from '../../lib/editor/doctor-runtime.js';
 import { editorServerCli } from '../../lib/editor/setup-server.js';
 import { packageManifest } from '../../lib/shared/package-root.js';
@@ -31,10 +32,17 @@ test('runtime checks find setup prerequisites without executing tools or changin
   assert.deepEqual(fs.readdirSync(home), []);
   fs.writeFileSync(node, '', { mode: 0o755 });
   fs.writeFileSync(npm, 'throw new Error("must not run npm");');
-  process.env.PATH = home;
+  process.env.PATH = [home, path.dirname(process.execPath)].join(path.delimiter);
   process.env.npm_execpath = npm;
+  assert.equal(doctorRuntime().nodePath.status, 'invalid');
+  fs.writeFileSync(node, 'untrusted executable');
+  assert.equal(doctorRuntime().nodePath.status, 'unverified');
+  fs.unlinkSync(node);
   const report = doctorRuntime();
-  assert.equal(report.nodePath.status, 'available');
+  // CI also runs on cached Node releases below the supported minimum.
+  const supported = semver.satisfies(process.versions.node, packageManifest.engines.node);
+  assert.equal(report.nodePath.status, supported ? 'available' : 'incompatible');
+  assert.equal(report.nodePath.version, process.versions.node);
   assert.equal(report.npm.status, 'available');
   assert.doesNotMatch(JSON.stringify(report), /loadwise-doctor-runtime-/);
 });
@@ -52,7 +60,7 @@ test('npm detection follows the platform-specific lookup used by server setup', 
   );
   assert.equal(doctorRuntime().npm.status, 'missing');
   fs.mkdirSync(path.dirname(candidate), { recursive: true });
-  fs.writeFileSync(candidate, '', { mode: 0o644 });
+  fs.writeFileSync(candidate, 'throw new Error("must not run npm");', { mode: 0o644 });
   if (!windows) {
     assert.equal(doctorRuntime().npm.status, 'missing');
     fs.chmodSync(candidate, 0o755);
@@ -72,7 +80,7 @@ test('per-user server health distinguishes incomplete files and mismatched versi
   fs.writeFileSync(manifest, JSON.stringify(packageManifest));
   assert.equal(doctorRuntime().server.status, 'incomplete');
   fs.mkdirSync(path.dirname(module), { recursive: true });
-  fs.writeFileSync(module, '');
+  fs.writeFileSync(module, 'export {};');
   assert.deepEqual(doctorRuntime().server, { status: 'available', version: packageManifest.version });
   fs.writeFileSync(manifest, JSON.stringify({ name: packageManifest.name, version: '0.0.1' }));
   assert.equal(doctorRuntime().server.status, 'mismatch');

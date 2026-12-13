@@ -350,6 +350,11 @@ function nativeTerminal(env: NodeJS.ProcessEnv = process.env): string | undefine
   if (env.TERMINAL_EMULATOR === 'JetBrains-JediTerm') return 'jetbrains';
 }
 
+/** A generic TERM_PROGRAM=vscode is shared by forks and cannot identify the host. */
+export function identifiedTerminal(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return nativeTerminal(env) ?? terminalProduct(env);
+}
+
 export function editorFromTerminal(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return nativeTerminal(env) ?? terminalProduct(env) ?? (env.TERM_PROGRAM === 'vscode' ? 'code' : undefined);
+  return identifiedTerminal(env) ?? (env.TERM_PROGRAM === 'vscode' ? 'code' : undefined);
 }

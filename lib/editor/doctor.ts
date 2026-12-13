@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import semver from 'semver';
 import { executable } from '../performance/engine/native-runtime.js';
 import { loadEditorConfigFile, projectConfigFile } from '../shared/config.js';
 import { packageManifest } from '../shared/package-root.js';
@@ -17,9 +18,9 @@ import {
 import {
   canonicalEditor,
   editorEnvironment,
-  editorFromTerminal,
   editorLauncher,
   extensionId,
+  identifiedTerminal,
   isProduct,
   legacyExtensionId,
 } from './editor-launcher.js';
@@ -112,7 +113,7 @@ export function nativeStatus(
 function installedVersion(lines: readonly string[], id: string): string | undefined {
   const prefix = id.toLowerCase() + '@';
   const version = lines.find((entry) => entry.toLowerCase().startsWith(prefix))?.slice(prefix.length);
-  return version && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version) ? version : undefined;
+  return semver.valid(version) ?? undefined;
 }
 
 export function extensionStatus(output: string, expected: string) {
@@ -137,13 +138,14 @@ export function extensionStatus(output: string, expected: string) {
         'Loadwise was not found in this profile. For extension diagnostics, run loadwise editor setup --editor <name>.',
     };
   }
-  return version === expected
+  return semver.eq(version, expected)
     ? { status: 'matching', version }
     : {
         status: 'mismatch',
         version,
-        reason:
-          'The installed extension and this CLI have different versions. Update the older installation and reload the editor.',
+        reason: semver.gt(version, expected)
+          ? 'The extension is newer. Update the Loadwise CLI used by this project.'
+          : 'The extension is older. Rerun loadwise editor setup and reload the editor.',
       };
 }
 
@@ -203,11 +205,7 @@ function editorStatus(requestedEditor: string | undefined, directory: string, se
 
 function selectionAdvice(requested: string | undefined) {
   if (!requested) return;
-  // A generic TERM_PROGRAM=vscode does not identify which fork opened the terminal.
-  const terminal = editorFromTerminal({
-    ...process.env,
-    TERM_PROGRAM: process.env.TERM_PROGRAM === 'vscode' ? undefined : process.env.TERM_PROGRAM,
-  });
+  const terminal = identifiedTerminal();
   if (terminal && terminal !== canonicalEditor(requested))
     return `This terminal suggests ${terminal}. To inspect that editor, rerun with --editor ${terminal}.`;
 }

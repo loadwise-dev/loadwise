@@ -1,13 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import semver from 'semver';
+import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
 import { packageManifest } from '../shared/package-root.js';
+import { fileKey } from '../shared/system/file-key.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { absoluteSetting, editorServerCli } from './setup-server.js';
 
 function accessibleFile(file: string, executable = false): boolean {
   try {
-    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile() || (!executable && stat.size === 0)) return false;
     fs.accessSync(file, executable && process.platform !== 'win32' ? fs.constants.X_OK : fs.constants.R_OK);
     return true;
   } catch {
@@ -16,18 +19,39 @@ function accessibleFile(file: string, executable = false): boolean {
   }
 }
 
+const maxManifestBytes = 1024 * 1024;
+
 function nodeStatus(directories: string[]) {
   const required = packageManifest.engines.node;
-  if (!semver.satisfies(process.versions.node, required)) {
-    return { status: 'incompatible', reason: `Install Node.js ${required} and restart the editor.` };
-  }
   const binary = process.platform === 'win32' ? 'node.exe' : 'node';
-  if (directories.some((directory) => accessibleFile(path.join(directory, binary), true))) {
-    return { status: 'available' };
+  const candidate = directories
+    .map((directory) => path.join(directory, binary))
+    .find((file) => accessibleFile(file, true));
+  if (!candidate) {
+    return {
+      status: 'missing',
+      reason: 'Workspace tasks need node on PATH. Add the Node.js bin directory to PATH and restart the editor.',
+    };
+  }
+  // A different PATH entry may be a project-supplied command. Never launch it to probe its version.
+  try {
+    if (fs.statSync(candidate).size === 0)
+      return { status: 'invalid', reason: 'The first node on PATH is empty. Repair the Node.js installation.' };
+    if (fileKey(fs.realpathSync.native(candidate)) === fileKey(fs.realpathSync.native(process.execPath))) {
+      return semver.satisfies(process.versions.node, required)
+        ? { status: 'available', version: process.versions.node }
+        : {
+            status: 'incompatible',
+            version: process.versions.node,
+            reason: `Install Node.js ${required} and restart the editor.`,
+          };
+    }
+  } catch {
+    // A disappearing launcher cannot be verified either.
   }
   return {
-    status: 'missing',
-    reason: 'Workspace tasks need node on PATH. Add the Node.js bin directory to PATH and restart the editor.',
+    status: 'unverified',
+    reason: `Check the first node on PATH in your editor. Tasks require Node.js ${required}.`,
   };
 }
 
@@ -45,7 +69,9 @@ function hasNpm(directories: string[]): boolean {
 function serverVersion(manifest: string): string | null {
   try {
     if (!accessibleFile(manifest)) return null;
-    const metadata: unknown = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const source = readBoundedFixText(manifest, maxManifestBytes);
+    if (!source) return null;
+    const metadata: unknown = JSON.parse(source);
     if (!isRecord(metadata) || metadata.name !== packageManifest.name || typeof metadata.version !== 'string')
       return null;
     return semver.valid(metadata.version);

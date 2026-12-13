@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import semver from 'semver';
+import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { canonicalEditor, type EditorLauncher } from './editor-launcher.js';
@@ -80,9 +81,9 @@ export function doctorHost(editor: string, launcher: EditorLauncher, directory: 
           'Skipped a project or dependency launcher. Put an editor installed outside the workspace first on PATH.',
       };
     }
-    const stat = fs.statSync(filename);
-    if (!stat.isFile() || stat.size > maxProductBytes) return unknown;
-    const product: unknown = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    const source = readBoundedFixText(filename, maxProductBytes);
+    if (!source) return unknown;
+    const product: unknown = JSON.parse(source);
     if (!isRecord(product) || typeof product.applicationName !== 'string') return unknown;
     if (productId(product.applicationName) !== editor) {
       return {

@@ -36,6 +36,7 @@ test('doctor distinguishes customized, duplicate and malformed workspace tasks w
   const file = setupWorkspaceTask(directory);
   const task = '{"label":"Loadwise: watch","command":"private-path"}';
   for (const [source, expected] of [
+    [' '.repeat(1024 * 1024) + '{}', 'unverified'],
     ['{', 'invalid'],
     ['{"tasks":{}}', 'invalid'],
     ['{"tasks":[]}', 'absent'],
