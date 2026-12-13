@@ -68,13 +68,16 @@ function listenerStatus(directory: string, configured: boolean) {
   }
 }
 
-export function doctorWorkspace(directory: string, extensionInstalled: boolean) {
+export function doctorWorkspace(directory: string, extensionInstalled: boolean | undefined) {
   const task = taskStatus(directory);
   const configured = task.status === 'configured' || task.status === 'outdated';
   const watchTask = configured || task.status === 'duplicate' || task.watchTask;
-  const conflict =
-    watchTask && extensionInstalled
-      ? 'A Loadwise: watch task may run alongside the extension. If diagnostics repeat, stop the watch task or disable the extension for this workspace.'
-      : undefined;
+  let conflict: string | undefined;
+  if (watchTask && extensionInstalled === undefined)
+    conflict =
+      'Extension status unknown. Check the Extensions view or run loadwise editor doctor --editor <name> to check for duplicate diagnostics.';
+  if (watchTask && extensionInstalled)
+    conflict =
+      'A Loadwise: watch task may run alongside the extension. If diagnostics repeat, stop the watch task or disable the extension for this workspace.';
   return { task, listener: listenerStatus(directory, configured), conflict };
 }

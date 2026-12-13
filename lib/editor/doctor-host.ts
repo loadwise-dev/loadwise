@@ -57,7 +57,8 @@ function hostVersions(editor: string, product: Record<string, unknown>) {
   };
 }
 
-function productId(name: string): string {
+function productId(applicationName: string): string {
+  const name = applicationName.toLowerCase();
   if (name === 'devin-desktop') return 'windsurf';
   if (name === 'qoder-ide') return 'qoder';
   return canonicalEditor(name);

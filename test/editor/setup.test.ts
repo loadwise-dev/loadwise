@@ -128,6 +128,11 @@ test('moving a global task to the project and installing the extension preserves
   const globalCli = path.join(root, 'global/node_modules/loadwise/dist/bin/loadwise.js');
   const tasksFile = setupWorkspaceTask(project, globalCli);
   const initial = fs.readFileSync(tasksFile, 'utf8');
+  const buildTask = { label: 'Build' };
+  assert.deepEqual(
+    JSON.parse(initial).tasks.find((task: { label: string }) => task.label === 'Build'),
+    buildTask,
+  );
   assert.ok(initial.includes(JSON.stringify(globalCli)));
   const localCli = './node_modules/loadwise/dist/bin/loadwise.js';
   fs.renameSync(path.join(root, 'install'), path.join(project, 'node_modules'));
@@ -144,6 +149,10 @@ test('moving a global task to the project and installing the extension preserves
   const migrated = setup('--no-extension');
   assert.equal(migrated.status, 0, migrated.stderr);
   const local = fs.readFileSync(tasksFile, 'utf8');
+  assert.deepEqual(
+    JSON.parse(local).tasks.find((task: { label: string }) => task.label === 'Build'),
+    buildTask,
+  );
   assert.equal(local, initial.replace(JSON.stringify(globalCli), JSON.stringify(localCli)));
   const vsix = path.join(root, 'loadwise.vsix');
   const installed = setup('--vsix', vsix);

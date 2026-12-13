@@ -16,6 +16,7 @@ test('doctor detects workspace conflicts and inspects registrations without trig
   const directory = tempDirectory(context, 'loadwise-doctor-workspace-');
   assert.equal(doctorWorkspace(directory, true).task.status, 'absent');
   setupWorkspaceTask(directory);
+  assert.match(doctorWorkspace(directory, undefined).conflict ?? '', /--editor/);
   const idle = doctorWorkspace(directory, true);
   assert.equal(idle.task.status, 'configured');
   assert.match(idle.conflict ?? '', /stop the watch task/);
@@ -33,7 +34,9 @@ test('doctor detects workspace conflicts and inspects registrations without trig
   fs.mkdirSync(folder, { mode: 0o700 });
   const registration = path.join(folder, 'watch-' + 'a'.repeat(32));
   fs.writeFileSync(registration, '');
+  const unlink = context.mock.method(fs, 'unlinkSync');
   const registered = doctorWorkspace(directory, false);
+  assert.equal(unlink.mock.callCount(), 0);
   assert.equal(registered.listener.status, 'registered');
   assert.equal(registered.conflict, undefined);
   assert.ok(fs.existsSync(registration));

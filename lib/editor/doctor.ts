@@ -248,7 +248,9 @@ export function runDoctor(args: readonly string[]): number {
   const runtime = doctorRuntime(directory);
   const editor = editorStatus(values.editor, directory, runtime.server.status === 'available');
   const host = 'host' in editor ? editor.host : undefined;
-  const extensionInstalled = ['legacy', 'matching', 'mismatch'].includes(editor.status);
+  const extensionInstalled = ['not-requested', 'unavailable'].includes(editor.status)
+    ? undefined
+    : ['legacy', 'matching', 'mismatch'].includes(editor.status);
   const report = {
     loadwise: packageManifest.version,
     node: process.versions.node,

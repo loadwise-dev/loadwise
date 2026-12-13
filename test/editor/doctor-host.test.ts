@@ -30,6 +30,7 @@ test('doctor distinguishes the editor release from the VS Code API for desktop d
   const extension = JSON.parse(fs.readFileSync(packagePath('editor/package.json'), 'utf8'));
   for (const [editor, applicationName, metadata, version, api] of [
     ['code', 'code', { version: '1.101.0' }, '1.101.0', '1.101.0'],
+    ['code', 'Code', { version: '1.149.0' }, '1.149.0', '1.149.0'],
     ['code-insiders', 'code-insiders', { version: '1.151.0-insider' }, '1.151.0-insider', '1.151.0-insider'],
     ['qoder', 'qoder', { version: '1.106.3', productVersion: '1.44.1' }, '1.44.1', '1.106.3'],
     ['cursor', 'cursor', { version: '3.34.14', vscodeVersion: '1.147.0' }, '3.34.14', '1.147.0'],
