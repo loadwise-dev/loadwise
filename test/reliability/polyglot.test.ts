@@ -1163,6 +1163,7 @@ func run() {
 test('Go triple returns only exempt known singleflight shared flags', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'group.go': `package demo
+import "golang.org/x/sync/singleflight"
 func run(group *singleflight.Group, custom *Custom) {
   value, err, _ := group.Do(key, load)
   value, err, _ = group.Do(key, load)
@@ -1177,7 +1178,7 @@ func run(group *singleflight.Group, custom *Custom) {
   });
   assert.deepEqual(
     await reliabilityIds(directory),
-    [5, 6, 8, 10].map((line) => `group.go:${line}:go-error-discarded`),
+    [6, 7, 9, 11].map((line) => `group.go:${line}:go-error-discarded`),
   );
 });
 
@@ -1187,7 +1188,7 @@ test(
   async (context) => {
     const directory = fixture(context, {
       'main.go': `package demo
-
+import ("golang.org/x/sync/singleflight"; "go.uber.org/zap")
 func run(data []byte, group *singleflight.Group, logger *zap.Logger, catalog *Catalog, text string) {
 	block, _ := pem.Decode(data)
 	value, err, _ := group.Do(key, load)
@@ -1219,6 +1220,51 @@ func nested(logger *zap.Logger, file *os.File) {
       'main.go:12:go-error-discarded',
       'main.go:16:go-error-discarded',
       'main.go:20:go-error-discarded',
+    ]);
+  },
+);
+
+test(
+  'Go shared flag and logger exceptions require the library import and a visible parameter',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'custom.go': `package demo
+import ("example.com/singleflight"; "example.com/zap")
+func run(group *singleflight.Group, logger *zap.Logger) {
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+}
+`,
+      'real.go': `package demo
+import ("golang.org/x/sync/singleflight"; "go.uber.org/zap")
+var group, logger = custom, custom
+func run(group *singleflight.Group, logger *zap.Logger, custom *Custom) {
+  var nested = func() {
+    var group = custom
+    var logger = custom
+    value, err, _ := group.Do(key, load)
+    _ = logger.Sync()
+  }
+  value, err, _ := group.Do(key, load)
+  _ = logger.Sync()
+  {
+    value, err, _ = group.Do(key, load)
+    _ = logger.Sync()
+    group := custom
+    var (logger = custom;)
+    value, err, _ = group.Do(key, load)
+    _ = logger.Sync()
+  }
+  value, err, _ = group.Do(key, load)
+  _ = logger.Sync()
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'custom.go:4:go-error-discarded',
+      'custom.go:5:go-error-discarded',
+      ...[8, 9, 18, 19].map((line) => `real.go:${line}:go-error-discarded`),
     ]);
   },
 );

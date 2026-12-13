@@ -15,20 +15,27 @@ utils:
         - has:
             field: result
             has: { kind: parameter_declaration, has: { kind: identifier, pattern: $OWNER } }
-  selector-local-shadow:
-    inside:
-      kind: block
+  selector-var-spec:
+    kind: var_spec
+    has: { kind: identifier, pattern: $OWNER }
+  selector-after-declaration:
+    follows:
       stopBy: end
-      has:
-        kind: statement_list
-        has:
-          any:
-            - all:
-                - kind: short_var_declaration
-                - has: { field: left, has: { kind: identifier, pattern: $OWNER } }
-            - all:
-                - kind: var_declaration
-                - has: { kind: var_spec, stopBy: end, has: { kind: identifier, pattern: $OWNER } }
+      any:
+        - kind: short_var_declaration
+          has: { field: left, has: { kind: identifier, pattern: $OWNER } }
+        - kind: var_declaration
+          inside: { kind: statement_list }
+          has:
+            any:
+              - matches: selector-var-spec
+              - kind: var_spec_list
+                has: { matches: selector-var-spec }
+  # Only earlier siblings of the call or an enclosing statement can shadow the receiver.
+  selector-local-shadow:
+    any:
+      - matches: selector-after-declaration
+      - inside: { stopBy: end, matches: selector-after-declaration }
 rule:
   any:
     # value, _ := call(...): reported only for an allow-list of calls known to return (T, error): selected stdlib packages,
@@ -66,6 +73,15 @@ rule:
               - any:
                   - pattern: $VALUE, $ERROR, _ := $OWNER.Do($$$ARGS)
                   - pattern: $VALUE, $ERROR, _ = $OWNER.Do($$$ARGS)
+              - inside:
+                  kind: source_file
+                  stopBy: end
+                  has:
+                    {
+                      kind: import_spec,
+                      stopBy: end,
+                      regex: '^(singleflight\s+)?["`]golang\.org/x/sync/singleflight["`]$',
+                    }
               # The second result is the error. Dropping it as well must still be reported.
               - not: { has: { field: left, has: { nthChild: 2, kind: identifier, regex: '^_$' } } }
               - not: { matches: selector-local-shadow }
@@ -110,6 +126,10 @@ rule:
         - not:
             all:
               - pattern: _ = $OWNER.Sync()
+              - inside:
+                  kind: source_file
+                  stopBy: end
+                  has: { kind: import_spec, stopBy: end, regex: '^(zap\s+)?["`]go\.uber\.org/zap["`]$' }
               - not: { matches: selector-local-shadow }
               - not: { matches: selector-extra-signature-shadow }
               # A nested function can reuse a logger's name for a file or other receiver.
