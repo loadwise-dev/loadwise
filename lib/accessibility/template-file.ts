@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { reviewMarkers } from '../performance/analysis/review-context.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
+import { readBoundedSource } from '../shared/system/component-source.js';
 import type { Finding } from '../shared/types.js';
 import { collectTemplateUrls } from './angular-styles.js';
 import { astroDocument } from './astro-template.js';
@@ -50,38 +51,51 @@ function isSkippedMarkup(file: string, text: string): boolean {
   return generatedCommentPattern.test(header) || generatorMetaPattern.test(header);
 }
 
+interface SiblingTemplates {
+  stylesByTemplate: ReadonlyMap<string, boolean>;
+  incomplete: boolean;
+}
+
 // Sibling scripts are read once per folder: a folder of many pages would otherwise read every script for every page.
-const templateUrlsByDirectory = new AsyncLocalStorage<Map<string, ReadonlyMap<string, boolean>>>();
+const templateUrlsByDirectory = new AsyncLocalStorage<Map<string, SiblingTemplates>>();
 
 export function withTemplateUrlCache<Result>(scan: () => Result): Result {
   return templateUrlsByDirectory.run(new Map(), scan);
 }
 
-function siblingTemplateUrls(directory: string): ReadonlyMap<string, boolean> {
+function siblingTemplateUrls(directory: string): SiblingTemplates {
   const cache = templateUrlsByDirectory.getStore();
   const known = cache?.get(directory);
   if (known) return known;
-  const baseNames = new Map<string, boolean>();
+  const stylesByTemplate = new Map<string, boolean>();
+  let scripts: string[];
   try {
-    const scripts = fs
-      .readdirSync(directory)
-      .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
-      .slice(0, maxSiblingScriptCount);
-    for (const name of scripts) {
-      collectTemplateUrls(name, fs.readFileSync(path.join(directory, name), 'utf8'), baseNames);
-    }
+    scripts = fs.readdirSync(directory).filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'));
   } catch {
-    // An unreadable folder has no known component templates.
+    const metadata = { stylesByTemplate, incomplete: true };
+    cache?.set(directory, metadata);
+    return metadata;
   }
-  cache?.set(directory, baseNames);
-  return baseNames;
+  let incomplete = scripts.length > maxSiblingScriptCount;
+  for (const name of scripts.slice(0, maxSiblingScriptCount)) {
+    try {
+      const source = readBoundedSource(path.join(directory, name), 'Angular component');
+      collectTemplateUrls(name, source, stylesByTemplate);
+    } catch {
+      // A missing or oversized script must not prevent discovery in the remaining siblings.
+      incomplete = true;
+    }
+  }
+  const metadata = { stylesByTemplate, incomplete };
+  cache?.set(directory, metadata);
+  return metadata;
 }
 
 /** True for a template an Angular component loads: named `*.component.html` or named by a sibling script's templateUrl. */
 function isAngularTemplate(file: string): boolean {
   if (angularComponentTemplatePattern.test(file)) return true;
   const resolved = path.resolve(file);
-  return siblingTemplateUrls(path.dirname(resolved)).has(path.basename(resolved));
+  return siblingTemplateUrls(path.dirname(resolved)).stylesByTemplate.has(path.basename(resolved));
 }
 
 /** Offset just after the `>` ending the tag opened at `tagStart`, skipping quoted attribute values; -1 if unterminated. */
@@ -184,10 +198,12 @@ export function markupDocument(file: string, text: string, observers?: TemplateO
   if (extension === '.svelte') return templateDocument(file, text, 'svelte', { observers });
   if (extension === '.vue') return readVueTemplate(file, text, observers);
   if (extension === '.html' || extension === '.htm') {
-    const styles = siblingTemplateUrls(path.dirname(path.resolve(file))).get(path.basename(file));
+    const { stylesByTemplate, incomplete } = siblingTemplateUrls(path.dirname(path.resolve(file)));
+    const styles = stylesByTemplate.get(path.basename(file));
     const angular = styles !== undefined || angularComponentTemplatePattern.test(file);
     const document = templateDocument(file, text, angular ? 'angular' : 'html');
-    if (angular) document.componentStyles = styles;
+    // An uninspected component may also use this template and override normal inline hiding.
+    if (angular) document.componentStyles = incomplete || styles;
     return document;
   }
   return undefined;
