@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { isFindingsList } from './checker-run.js';
 import type { Finding } from '../shared/types.js';
 import { editorWatchSecurityVariable } from '../shared/system/environment.js';
 
@@ -26,6 +27,46 @@ export interface PerfWatchHandle {
   stop(): void;
 }
 
+interface LineSplitter {
+  /** Characters held back until their line ends. */
+  bufferedLength(): number;
+  push(chunk: string): void;
+  /** Hands over a last line that has no line end. */
+  flush(): void;
+  reset(): void;
+}
+
+// Searches only each new chunk for line ends, so a large report costs time linear in its size.
+function createLineSplitter(onLine: (line: string) => void): LineSplitter {
+  let partial: string[] = [];
+  let partialLength = 0;
+  function takeLine(end: string): void {
+    const line = (partial.join('') + end).trim();
+    partial = [];
+    partialLength = 0;
+    if (line) onLine(line);
+  }
+  return {
+    bufferedLength: () => partialLength,
+    push(chunk) {
+      let start = 0;
+      let newline: number;
+      while ((newline = chunk.indexOf('\n', start)) !== -1) {
+        takeLine(chunk.slice(start, newline));
+        start = newline + 1;
+      }
+      if (start === chunk.length) return;
+      partial.push(chunk.slice(start));
+      partialLength += chunk.length - start;
+    },
+    flush: () => takeLine(''),
+    reset() {
+      partial = [];
+      partialLength = 0;
+    },
+  };
+}
+
 // Runs `loadwise perf -p <config> --watch --json`. The TypeScript watch compiler re-analyzes only
 // what changed, including edits from git, other editors or code generators, and prints one compact
 // JSON report per line.
@@ -46,7 +87,6 @@ function startPerfWatch({
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const maxPendingBytes = 64 * 1024 * 1024;
-  let pending = '';
   let stopped = false;
   function readReport(line: string): void {
     let report: PerfWatchReport | null;
@@ -61,33 +101,35 @@ function startPerfWatch({
       );
       return;
     }
-    const securityFindings = security ? report?.security?.findings : undefined;
+    const securityFindings =
+      security && report?.security !== undefined ? (report.security?.findings ?? null) : undefined;
     if (typeof report?.watchError === 'string') onError(new Error(report.watchError), true);
-    else if (!Array.isArray(report?.findings) || (securityFindings !== undefined && !Array.isArray(securityFindings)))
+    else if (!isFindingsList(report?.findings) || (securityFindings !== undefined && !isFindingsList(securityFindings)))
       onError(new Error('Watch mode returned an invalid findings report.'), true);
     else onFindings(report.findings, securityFindings);
   }
+  const reports = createLineSplitter(readReport);
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
     if (child.killed) return;
-    if (pending.length + chunk.length > maxPendingBytes) {
-      pending = '';
+    if (reports.bufferedLength() + chunk.length > maxPendingBytes) {
+      reports.reset();
       onError(new Error('Watch mode output exceeded maximum buffer size.'), true);
       child.kill('SIGKILL');
       return;
     }
-    pending += chunk;
-    let newline: number;
-    while ((newline = pending.indexOf('\n')) !== -1) {
-      const line = pending.slice(0, newline).trim();
-      pending = pending.slice(newline + 1);
-      if (line) readReport(line);
-    }
+    reports.push(chunk);
   });
+  // Warnings and coverage notes arrive in arbitrary chunks; each complete line is one message.
+  const warnings = createLineSplitter((line) => onError(new Error(line), false));
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (text: string) => {
     if (child.killed) return;
-    if (text.trim()) onError(new Error(text.trim()), false);
+    if (warnings.bufferedLength() + text.length > maxPendingBytes) warnings.reset();
+    warnings.push(text);
+  });
+  child.stderr.on('end', () => {
+    if (!child.killed) warnings.flush();
   });
   function finish(error: Error): void {
     if (stopped) return;

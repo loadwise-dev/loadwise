@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
+import { codeActions, fixAllKind } from '../../lib/editor/actions.js';
 import { buildDiagnostics, hoverFor } from '../../lib/editor/diagnostics.js';
 import { createDismissals, dismissalsPath } from '../../lib/editor/dismissals.js';
 import { createEditorDocument, readDiskDocument } from '../../lib/editor/editor-document.js';
-import { fixAllEdit, fixEdit, missingFolders } from '../../lib/editor/fix-edits.js';
-import { classifyChange, watchedGlobs } from '../../lib/editor/workspace-files.js';
+import { fixAllEdit, fixEdit, missingFolders, targetError } from '../../lib/editor/fix-edits.js';
+import { classifyChange, watchedGlobs, watchPatternsFor } from '../../lib/editor/workspace-files.js';
 import { samePathSpelling } from '../../lib/editor/workspace-paths.js';
 import type { FixWorkspace } from '../../lib/editor/fix-edits.js';
 import type { WorkspaceFix } from '../../lib/editor/diagnostics.js';
@@ -18,9 +19,10 @@ function linkFolder(target: string, link: string): void {
   fs.symlinkSync(target, link, 'junction');
 }
 
-function diskWorkspace(): FixWorkspace {
+function diskWorkspace(root: string): FixWorkspace {
   return {
-    documentFor: readDiskDocument,
+    rootFor: () => root,
+    documentFor: (file, diskFile = file) => readDiskDocument(diskFile),
     uriFor: (filename) => 'file:///' + filename,
     keyOf: (filename) => filename,
     supportsDocumentChanges: true,
@@ -377,14 +379,113 @@ test('a fix that writes through a link out of the workspace folder is dropped', 
   assert.equal(created.anchor.fix, undefined);
 });
 
+test('direct and bulk edits recheck cached targets after a directory link changes', (context) => {
+  const base = tempDirectory(context, 'loadwise-relinked-fix-');
+  const root = path.join(base, 'shop');
+  const inside = path.join(root, 'src');
+  const outside = path.join(base, 'other');
+  const link = path.join(root, 'linked');
+  fs.mkdirSync(inside, { recursive: true });
+  fs.mkdirSync(outside);
+  for (const directory of [root, inside, outside]) fs.writeFileSync(path.join(directory, 'orders.ts'), 'one();\n');
+  linkFolder(inside, link);
+  const finding = (file: string, create = false) => ({
+    file: 'orders.ts',
+    line: 1,
+    column: 1,
+    ruleId: 'array-repeated-membership',
+    message: 'Slow.',
+    fix: {
+      changes: [{ file, line: 1, before: create ? '' : 'one();', after: 'ONE();', ...(create && { create: true }) }],
+    },
+  });
+  const report = [finding('linked/orders.ts'), finding('linked/new/created.ts', true), finding('orders.ts')];
+  const publish = () => buildDiagnostics(root, 'loadwise perf', report, { documentFor: readDiskDocument });
+  const workspace = diskWorkspace(root);
+  const [initial, created, safe] = publish();
+  assert.ok(initial.anchor.fix && created.anchor.fix && safe.anchor.fix);
+  const prepared = fixEdit(initial.anchor.fix, workspace);
+  assert.ok(prepared.edit);
+  assert.equal(targetError(prepared, workspace), undefined);
+  const linked = path.join(link, 'orders.ts');
+  const open = createEditorDocument(linked, 'one();\n', { version: 7 });
+  const buffered = fixEdit(initial.anchor.fix, { ...workspace, documentFor: () => open });
+  const change = buffered.edit?.documentChanges?.[0];
+  assert.ok(change && 'textDocument' in change);
+  assert.deepEqual(change.textDocument, { uri: workspace.uriFor(linked), version: 7 });
+  assert.equal(fixAllEdit([initial.anchor.fix, created.anchor.fix], workspace).applied, 2);
+
+  fs.unlinkSync(link);
+  linkFolder(outside, link);
+  assert.match(String(targetError(prepared, workspace)), /target changed/);
+  const [cached] = publish();
+  assert.equal(cached.anchor.fix, initial.anchor.fix);
+  const actions = codeActions(
+    [cached],
+    {
+      textDocument: { uri: cached.uri },
+      range: cached.diagnostic.range,
+      context: { diagnostics: [cached.diagnostic], only: ['quickfix', fixAllKind] },
+    },
+    workspace,
+    root,
+  );
+  const apply = actions.find((action) => action.title.startsWith('Apply fix:'));
+  assert.ok(apply);
+  assert.match(String(apply.disabled?.reason), /outside the workspace/);
+  assert.equal(
+    actions.some((action) => action.edit || action.kind === fixAllKind),
+    false,
+  );
+  assert.match(String(fixEdit(created.anchor.fix, workspace).error), /outside the workspace/);
+  const bulk = fixAllEdit([safe.anchor.fix, initial.anchor.fix], workspace);
+  assert.equal(bulk.applied, 0);
+  assert.deepEqual(bulk.edit.documentChanges, []);
+});
+
+test('direct and bulk edits discard a plan if its directory link changes during planning', (context) => {
+  const base = tempDirectory(context, 'loadwise-fix-target-');
+  const root = path.join(base, 'project');
+  const source = path.join(root, 'src');
+  const link = path.join(root, 'linked');
+  const filename = path.join(link, 'orders.ts');
+  const fix: WorkspaceFix = {
+    changes: [{ file: 'linked/orders.ts', filename, line: 1, before: 'one();', after: 'ONE();' }],
+    note: undefined,
+    requiresReview: false,
+  };
+  fs.mkdirSync(source, { recursive: true });
+  fs.writeFileSync(path.join(source, 'orders.ts'), 'one();\n');
+  const workspace = diskWorkspace(root);
+  for (const destination of [path.join(base, 'other'), path.join(root, 'alternate')]) {
+    fs.mkdirSync(destination);
+    fs.writeFileSync(path.join(destination, 'orders.ts'), 'one();\n');
+    workspace.documentFor = (file, diskFile) => {
+      assert.equal(file, filename);
+      assert.equal(diskFile, fs.realpathSync.native(filename));
+      fs.unlinkSync(link);
+      linkFolder(destination, link);
+      return readDiskDocument(diskFile);
+    };
+    linkFolder(source, link);
+    assert.match(String(fixEdit(fix, workspace).error), /target changed/);
+    fs.unlinkSync(link);
+    linkFolder(source, link);
+    const bulk = fixAllEdit([fix], workspace);
+    assert.equal(bulk.applied, 0);
+    assert.deepEqual(bulk.edit.documentChanges, []);
+    fs.unlinkSync(link);
+  }
+});
+
 test('a fix whose own changes touch the same lines is refused', (context) => {
   const root = tempDirectory(context, 'loadwise-writes-');
   const filename = path.join(root, 'orders.ts');
   fs.writeFileSync(filename, 'one();\ntwo();\n');
   const change = (after: string) => ({ file: 'orders.ts', filename, line: 1, before: 'one();', after });
   const fix: WorkspaceFix = { changes: [change('ONE();'), change('UNO();')], note: undefined, requiresReview: false };
-  assert.match(String(fixEdit(fix, diskWorkspace()).error), /same lines twice/);
-  assert.equal(fixAllEdit([fix], diskWorkspace()).applied, 0);
+  assert.match(String(fixEdit(fix, diskWorkspace(root)).error), /same lines twice/);
+  assert.equal(fixAllEdit([fix], diskWorkspace(root)).applied, 0);
 });
 
 test('fix all combines only compatible import additions and keeps each statement fix atomic', (context) => {
@@ -403,7 +504,7 @@ test('fix all combines only compatible import additions and keeps each statement
   });
   const first = fix(names('x, a'), 2, 'one();', 'a();');
   const second = fix(names('x, b'), 3, 'two();', 'b();');
-  const combined = fixAllEdit([first, second], diskWorkspace());
+  const combined = fixAllEdit([first, second], diskWorkspace(root));
   assert.equal(combined.applied, 2);
   const changes = combined.edit.documentChanges ?? [];
   assert.equal(changes.length, 1);
@@ -418,13 +519,13 @@ test('fix all combines only compatible import additions and keeps each statement
     fix("import { x, b } from './other';", 3, 'two();', 'other();'),
     fix(names('x, b'), 2, 'one();', 'other();'),
   ]) {
-    const result = fixAllEdit([first, conflict], diskWorkspace());
+    const result = fixAllEdit([first, conflict], diskWorkspace(root));
     assert.equal(result.applied, 1);
     assert.equal(result.skipped, 1);
-    assert.deepEqual(result.edit, fixEdit(first, diskWorkspace()).edit);
+    assert.deepEqual(result.edit, fixEdit(first, diskWorkspace(root)).edit);
   }
   fs.writeFileSync(filename, [names('renamed'), 'one();', 'two();'].join('\n'));
-  assert.equal(fixAllEdit([first, second], diskWorkspace()).applied, 0);
+  assert.equal(fixAllEdit([first, second], diskWorkspace(root)).applied, 0);
 });
 
 test('new files come before the edits of existing ones, and their missing folders are listed', (context) => {
@@ -440,7 +541,7 @@ test('new files come before the edits of existing ones, and their missing folder
     note: undefined,
     requiresReview: false,
   };
-  const result = fixEdit(fix, diskWorkspace());
+  const result = fixEdit(fix, diskWorkspace(root));
   assert.ok(result.edit, result.error);
   assert.deepEqual(result.createdFiles, [created]);
   assert.deepEqual(
@@ -457,6 +558,41 @@ test('templates, and a project setting with any file name, are inputs that resca
   assert.equal(classifyChange(root, path.join(root, 'config', 'editor.json')), 'ignored');
   assert.equal(classifyChange(root, path.join(root, 'config', 'editor.json'), 'config/editor.json'), 'config');
   assert.match(watchedGlobs[0], /svelte/);
+});
+
+test('Eglot can register the full watcher list and match root and nested inputs', () => {
+  assert.equal(watchPatternsFor('Visual Studio Code'), watchedGlobs);
+  const globs = watchPatternsFor('Eglot');
+  for (const glob of globs) {
+    for (const [, alternatives] of glob.matchAll(/\{([^{}]+)\}/g)) {
+      assert.ok(!alternatives.includes('[') && !alternatives.includes('*'), glob);
+    }
+  }
+  // Eglot treats a single star as one or more characters.
+  const patterns = globs.map((glob) => glob.replaceAll(/(?<!\*)\*(?!\*)/g, '?*'));
+  for (const name of [
+    'orders.ts',
+    'Jenkinsfile',
+    'JENKINSFILE.build',
+    'ci.Jenkinsfile',
+    '.htaccess',
+    'Nginx.conf',
+    'httpd.dev.conf.template',
+    'conf.d/nested/app.CONF',
+    'sites-enabled/web.conf.template',
+    'tsconfig.json',
+    'jsconfig.json',
+    '.env',
+    'Dockerfile',
+    'api.Dockerfile',
+    'Dockerfile.prod',
+  ]) {
+    for (const file of [name, 'packages/app/' + name])
+      assert.ok(
+        patterns.some((pattern) => path.posix.matchesGlob(file, pattern)),
+        file,
+      );
+  }
 });
 
 test('watch globs and source classification agree on template and infrastructure inputs', () => {
@@ -491,6 +627,19 @@ test('the files the security checker reads without a config are inputs that resc
   assert.ok(watchedGlobs.includes('**/.env*'));
 });
 
+test('both Loadwise config spellings are watched config inputs', () => {
+  const root = path.resolve('workspace');
+  for (const file of ['loadwise.config.json', 'loadwise.config.jsonc', 'packages/api/loadwise.config.jsonc']) {
+    assert.ok(
+      watchedGlobs.some((glob) => path.posix.matchesGlob(file, glob)),
+      file,
+    );
+    for (const deleted of [false, true]) {
+      assert.equal(classifyChange(root, path.join(root, file), '', deleted), 'config', file);
+    }
+  }
+});
+
 test('single and bulk workspace edits preserve invalid disk bytes, including create targets', (context) => {
   const root = tempDirectory(context, 'loadwise-encoded-edit-');
   const safe = path.join(root, 'safe.ts');
@@ -503,10 +652,10 @@ test('single and bulk workspace edits preserve invalid disk bytes, including cre
     changes: [{ file: path.basename(filename), filename, line: 1, before: 'one();', after: 'two();' }],
   });
   const invalid = fix(legacy);
-  assert.match(String(fixEdit(invalid, diskWorkspace()).error), /Invalid UTF-8.*legacy\.ts/);
+  assert.match(String(fixEdit(invalid, diskWorkspace(root)).error), /Invalid UTF-8.*legacy\.ts/);
   const create = { ...invalid, changes: invalid.changes.map((change) => ({ ...change, create: true as const })) };
-  assert.match(String(fixEdit(create, diskWorkspace()).error), /Invalid UTF-8.*legacy\.ts/);
-  const bulk = fixAllEdit([fix(safe), invalid], diskWorkspace());
+  assert.match(String(fixEdit(create, diskWorkspace(root)).error), /Invalid UTF-8.*legacy\.ts/);
+  const bulk = fixAllEdit([fix(safe), invalid], diskWorkspace(root));
   assert.equal(bulk.applied, 0);
   assert.match(String(bulk.error), /Invalid UTF-8.*legacy\.ts/);
   assert.deepEqual(fs.readFileSync(legacy), Buffer.from([0x2f, 0x2f, 0xe9, 0x0a]));
@@ -601,6 +750,58 @@ test('a replacement duplicate group cannot inherit a stale occurrence dismissal'
   }
 });
 
+test('a repeated finding keeps its dismissal identity while its buffer has unsaved edits', async (context) => {
+  const root = tempDirectory(context, 'loadwise-dismiss-dirty-');
+  const filename = path.join(root, 'save.ts');
+  const saved = [
+    'async function first(items) {',
+    '  for (const item of items) {',
+    '    await save(item);',
+    '  }',
+    '}',
+    'async function second(items) {',
+    '  for (const item of items) {',
+    '    await save(item);',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(filename, saved);
+  const store = createDismissals(root, options);
+  function scan(text: string, isDirty: boolean) {
+    const open = createEditorDocument(filename, text, { version: isDirty ? 2 : 1, isDirty });
+    const findings = [3, 8].map((line) => ({
+      file: 'save.ts',
+      line,
+      column: 5,
+      ruleId: 'await-in-loop',
+      message: 'm',
+    }));
+    return buildDiagnostics(root, 'loadwise perf', findings, {
+      documentFor: () => open,
+      savedDocumentFor: (file) => readDiskDocument(file),
+      isDismissed: store.has,
+    });
+  }
+  const occurrences = (entries: ReturnType<typeof scan>) => entries.map(({ anchor }) => anchor.dismissal.occurrence);
+  const clean = scan(saved, false);
+  assert.deepEqual(occurrences(scan(saved + '// note\n', true)), occurrences(clean));
+
+  await store.add(clean[0].anchor.dismissal);
+  assert.deepEqual(
+    scan(saved + '// note\n', true).map(({ anchor }) => anchor.line),
+    [8],
+  );
+  await store.remove(store.entries());
+
+  const [dismissedWhileDirty] = scan(saved + '// note\n', true);
+  await store.add(dismissedWhileDirty.anchor.dismissal);
+  assert.deepEqual(
+    scan(saved, false).map(({ anchor }) => anchor.line),
+    [8],
+  );
+});
+
 test('Python dismissals distinguish replacement functions with identical neighboring statements', async (context) => {
   const root = tempDirectory(context, 'loadwise-dismiss-python-');
   const file = 'labels.py';
@@ -678,6 +879,7 @@ test('editor quick fix and fix-all reject dirty buffers where the flagged line c
     ],
   };
   const workspace = {
+    rootFor: () => root,
     documentFor: () => dirty,
     snapshotText: () => saved,
     uriFor: (file: string) => file,

@@ -5,7 +5,8 @@ import { locateChange } from './apply-fix.js';
 import { samePosition } from './editor-document.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders } from './fix-edits.js';
 import type { FixWorkspace } from './fix-edits.js';
-import { mayHaveMovedToLine, type PublishedFinding, type WorkspaceFix } from './diagnostics.js';
+import { currentIssueRange, mayHaveMovedToLine, type PublishedFinding, type WorkspaceFix } from './diagnostics.js';
+import type { EditorDocument } from './editor-document.js';
 import type { DismissalEntry } from './types/dismissal.js';
 
 const commands = {
@@ -20,9 +21,11 @@ const commands = {
 const fixAllKind = CodeActionKind.SourceFixAll + '.loadwise';
 const applyAllTitle = 'Apply all Loadwise fixes in this file';
 
-// `only` asks for a kind and everything below it: source.fixAll covers source.fixAll.loadwise.
+// `only` asks for a kind and everything below it, except that Loadwise fix-all answers only when it is
+// named: a generic source.fixAll on save, often set up for a linter, must not apply Loadwise rewrites.
 function kindRequested(only: readonly string[] | undefined, kind: string): boolean {
-  if (!only) return kind !== fixAllKind;
+  if (kind === fixAllKind) return only?.includes(fixAllKind) === true;
+  if (!only) return true;
   return only.some((requested) => kind === requested || kind.startsWith(requested + '.'));
 }
 
@@ -125,13 +128,32 @@ function fixAllActions(entries: readonly PublishedFinding[], uri: string, worksp
   return [{ title: applyAllTitle, kind: fixAllKind, edit }];
 }
 
+// Without diagnostics from the editor, a finding that unsaved edits moved is offered on its current
+// line. One whose line changed stays on its published line, where its fix explains why it is disabled.
+function entriesOnLines(
+  entries: readonly PublishedFinding[],
+  range: Range,
+  workspace: FixWorkspace,
+  root: string,
+): PublishedFinding[] {
+  const document = entries.length ? workspace.documentFor(entries[0].filename) : undefined;
+  return entries.flatMap((entry) => {
+    const current = (document && currentIssueRange(document, entry, root)) ?? entry.diagnostic.range;
+    if (!onLines(current, range)) return [];
+    return current === entry.diagnostic.range
+      ? [entry]
+      : [{ ...entry, diagnostic: { ...entry.diagnostic, range: current } }];
+  });
+}
+
 function findingsForAction(
   entries: readonly PublishedFinding[],
   range: Range,
   diagnostics: readonly Diagnostic[],
   workspace: FixWorkspace,
+  root: string,
 ): PublishedFinding[] {
-  if (!diagnostics.length) return entries.filter((entry) => onLines(entry.diagnostic.range, range));
+  if (!diagnostics.length) return entriesOnLines(entries, range, workspace, root);
   const selected = new Map<PublishedFinding, PublishedFinding>();
   for (const diagnostic of diagnostics) {
     if (!onLines(diagnostic.range, range)) continue;
@@ -166,33 +188,49 @@ function codeActions(
   entries: readonly PublishedFinding[],
   { range, context: { only, diagnostics }, textDocument: { uri } }: CodeActionParams,
   workspace: FixWorkspace,
+  root: string,
 ): CodeAction[] {
   const actions: CodeAction[] = [];
-  if (kindRequested(only, CodeActionKind.QuickFix))
-    actions.push(...quickFixes(entries, findingsForAction(entries, range, diagnostics, workspace), uri, workspace));
+  if (kindRequested(only, CodeActionKind.QuickFix)) {
+    const selected = findingsForAction(entries, range, diagnostics, workspace, root);
+    actions.push(...quickFixes(entries, selected, uri, workspace));
+  }
   // Building the fix-all edit reads files, so it runs only when the editor asks for that kind.
-  if (only && kindRequested(only, fixAllKind)) actions.push(...fixAllActions(entries, uri, workspace));
+  if (kindRequested(only, fixAllKind)) actions.push(...fixAllActions(entries, uri, workspace));
   return actions;
 }
 
 // Buttons above each fixable line provide the same individual fix commands as the code action menu.
-function codeLenses(entries: readonly PublishedFinding[], uri: string): CodeLens[] {
-  const fixable = entries.filter((entry) => entry.anchor.fix);
+// In an unsaved buffer they follow the flagged line, and disappear while its text differs.
+function codeLenses(
+  entries: readonly PublishedFinding[],
+  uri: string,
+  document: EditorDocument,
+  root: string,
+): CodeLens[] {
   const lenses: CodeLens[] = [];
-  const bulkCount = bulkFixesFor(fixable).eligible.length;
-  const top = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
-  if (bulkCount > 1) {
-    const title = 'Apply all ' + bulkCount + ' Loadwise fixes in this file';
-    lenses.push({ range: top, command: command(title, commands.applyAllFixes, uri) });
-  }
-  for (const { anchor, diagnostic } of fixable) {
+  let hasStaleFix = false;
+  for (const entry of entries) {
+    const { anchor } = entry;
     if (!anchor.fix) continue;
-    const line = diagnostic.range.start.line;
+    const current = currentIssueRange(document, entry, root);
+    if (!current) {
+      hasStaleFix = true;
+      continue;
+    }
+    const line = current.start.line;
     const range = { start: { line, character: 0 }, end: { line, character: 0 } };
     lenses.push(
       { range, command: command(individualFixTitle(anchor.ruleId, anchor.fix), commands.applyFix, anchor.fix) },
       { range, command: command('Dismiss', commands.dismiss, anchor.dismissal) },
     );
+  }
+  // The command takes a URI, so it cannot be restricted to just the still-visible fixes.
+  const bulkCount = hasStaleFix ? 0 : bulkFixesFor(entries).eligible.length;
+  if (bulkCount > 1) {
+    const title = 'Apply all ' + bulkCount + ' Loadwise fixes in this file';
+    const top = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+    lenses.unshift({ range: top, command: command(title, commands.applyAllFixes, uri) });
   }
   return lenses;
 }

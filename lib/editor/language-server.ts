@@ -27,24 +27,27 @@ import type {
   WorkspaceFolder,
 } from 'vscode-languageserver/node';
 import { codeActions, codeLenses, commands, fixAllKind } from './actions.js';
-import { hoverFor, inlayHints } from './diagnostics.js';
+import { hoverFor } from './diagnostics.js';
+import { inlayHints, recommendationRows } from './line-recommendations.js';
 import { inlineFix, suggestFix } from './inline-fix.js';
 import { createDismissals } from './dismissals.js';
 import { createEditorDocument, readDiskDocument } from './editor-document.js';
 import { createScanSession, explicitProject } from './scan-session.js';
 import { createProjectWatches } from './project-watches.js';
-import { classifyChange, watchedGlobs } from './workspace-files.js';
+import { classifyChange, watchPatternsFor } from './workspace-files.js';
 import { yamlFile } from '../security/files/index.js';
 import { runCommand } from './server-commands.js';
 import { fileKey, filenameOf, isRealPathInside, readEditorSnapshotText } from './workspace-paths.js';
 import { createWorkspaceDiagnostics } from './workspace-diagnostics.js';
+import { defaultSettings, scanSettingsKey, settingsFrom } from './server-settings.js';
+import { createFailureNotice } from './failure-notice.js';
 import type { PublishedFinding } from './diagnostics.js';
 import type { EditorDocument } from './editor-document.js';
 import type { FixWorkspace } from './fix-edits.js';
 import type { LoadwiseSettings, ScanSession } from './scan-session.js';
 import type { Dismissals } from './types/dismissal.js';
-import { isRecord } from '../shared/system/is-record.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
+import { isRecord } from '../shared/system/is-record.js';
 
 /** One workspace folder: its scans, dismissals and the diagnostics last built from them. */
 export interface FolderState {
@@ -71,39 +74,7 @@ export interface ServerContext {
 }
 
 const usage = 'Usage: loadwise lsp [--stdio]';
-const severities = new Set(['default', 'error', 'warning', 'information', 'hint']);
-const defaultSettings: LoadwiseSettings = {
-  enabled: true,
-  project: '',
-  cli: '',
-  severity: 'default',
-  codeLens: true,
-  inlineRecommendations: true,
-  useProjectCheckers: false,
-};
-// Only these change what the checkers report; severity and code lenses only change how it is shown.
-const scanSettingNames = ['enabled', 'project', 'cli', 'useProjectCheckers'] as const;
-
-function settingsFrom(value: unknown): Partial<LoadwiseSettings> {
-  const section = isRecord(value) && isRecord(value.loadwise) ? value.loadwise : value;
-  if (!isRecord(section)) return {};
-  const settings: Partial<LoadwiseSettings> = {};
-  if (typeof section.enabled === 'boolean') settings.enabled = section.enabled;
-  if (typeof section.project === 'string') settings.project = section.project;
-  if (typeof section.cli === 'string') settings.cli = section.cli;
-  if (typeof section.severity === 'string' && severities.has(section.severity)) settings.severity = section.severity;
-  if (typeof section.codeLens === 'boolean') settings.codeLens = section.codeLens;
-  if (typeof section.tabAutofix === 'boolean') settings.tabAutofix = section.tabAutofix;
-  if (typeof section.inlineRecommendations === 'boolean')
-    settings.inlineRecommendations = section.inlineRecommendations;
-  if (typeof section.useProjectCheckers === 'boolean') settings.useProjectCheckers = section.useProjectCheckers;
-  return settings;
-}
-
-function scanSettingsKey(settings: LoadwiseSettings): string {
-  return JSON.stringify(scanSettingNames.map((name) => settings[name]));
-}
-
+const recommendationsRequest = 'loadwise/recommendations';
 function parseArguments(args: readonly string[]): void {
   // Editors pass the transport flag; the parent process id is read by the protocol library itself.
   const unknown = args.filter((arg) => arg !== '--stdio' && !arg.startsWith('--clientProcessId'));
@@ -146,6 +117,8 @@ function startServer(connection: Connection): void {
     logError: (message) => connection.console.error(message),
   });
   let capabilities: ClientCapabilities = {};
+  let clientShowsOutput = false;
+  const notifyScanFailure = createFailureNotice(connection, () => clientShowsOutput);
   let initialSettings: Partial<LoadwiseSettings> = {};
   let pushedSettings: Partial<LoadwiseSettings> = {};
   let progress: WorkDoneProgressServerReporter | undefined;
@@ -155,11 +128,11 @@ function startServer(connection: Connection): void {
   function settingsFor(folder: FolderState): LoadwiseSettings {
     return { ...defaultSettings, ...initialSettings, ...pushedSettings, ...folder.folderSettings };
   }
-  function documentFor(filename: string): EditorDocument | undefined {
+  function documentFor(filename: string, diskFile = filename): EditorDocument | undefined {
     const key = fileKey(filename);
     const uri = openUris.get(key)?.at(-1);
     const open = uri === undefined ? undefined : documents.get(uri);
-    if (!open) return readDiskDocument(filename);
+    if (!open) return readDiskDocument(diskFile);
     const previous = openSnapshots.get(open);
     const dirty = savedVersions.get(open.uri) !== open.version;
     if (previous?.version === open.version && previous.isDirty === dirty) return previous;
@@ -169,7 +142,7 @@ function startServer(connection: Connection): void {
       pendingDiskChecks.delete(open.uri);
       if (initialVersion === open.version) {
         const owner = folderFor(filename);
-        const saved = owner && isRealPathInside(owner.root, filename) ? readDiskDocument(filename) : undefined;
+        const saved = owner && isRealPathInside(owner.root, filename) ? readDiskDocument(diskFile) : undefined;
         if (saved?.getText() === text) savedVersions.set(open.uri, initialVersion);
       }
     }
@@ -201,18 +174,20 @@ function startServer(connection: Connection): void {
     settingsFor,
     documentFor,
     uriFor,
+    openFileKeys: () => openUris.keys(),
   });
 
-  function snapshotText(filename: string, maximumBytes: number): string | undefined {
+  function snapshotText(filename: string, maximumBytes: number, diskFile = filename): string | undefined {
     const uri = openUris.get(fileKey(filename))?.at(-1);
     const open = uri === undefined ? undefined : documents.get(uri);
-    return readEditorSnapshotText(open?.getText(), filename, maximumBytes);
+    return readEditorSnapshotText(open?.getText(), diskFile, maximumBytes);
   }
 
   function fixWorkspace(): FixWorkspace {
     const workspaceEdit = capabilities.workspace?.workspaceEdit;
     const supportsDocumentChanges = workspaceEdit?.documentChanges === true;
     return {
+      rootFor: (filename) => folderFor(filename)?.root,
       documentFor,
       snapshotText,
       uriFor,
@@ -343,6 +318,7 @@ function startServer(connection: Connection): void {
         settings: () => settingsFor(folder),
         log: (text) => connection.console.info(text),
         logError: (text) => connection.console.error(text),
+        onFailure: () => notifyScanFailure(folder),
         onPolicyFiles: (filenames) => updateInheritedPolicyWatches(folder, filenames),
         onReports: () => {
           openSnapshots = new WeakMap();
@@ -395,6 +371,8 @@ function startServer(connection: Connection): void {
       {
         restart: boolean;
         filesAddedOrRemoved: boolean;
+        /** Every added or removed file, as long as none was removed. */
+        createdFiles?: string[];
         savedSource?: string;
         sourceEditsOnly: boolean;
         yamlChanged: boolean;
@@ -420,12 +398,15 @@ function startServer(connection: Connection): void {
         const flags = touched.get(folder) ?? {
           restart: false,
           filesAddedOrRemoved: false,
+          createdFiles: [],
           sourceEditsOnly: true,
           yamlChanged: false,
         };
         touched.set(folder, flags);
         flags.restart ||= kind === 'config';
         flags.filesAddedOrRemoved ||= type !== FileChangeType.Changed;
+        if (type === FileChangeType.Created) flags.createdFiles?.push(filename);
+        if (type === FileChangeType.Deleted) flags.createdFiles = undefined;
         flags.yamlChanged ||= yamlFile.test(filename);
         if (saved && kind === 'source') flags.savedSource = filename;
         flags.sourceEditsOnly &&=
@@ -486,6 +467,7 @@ function startServer(connection: Connection): void {
   connection.onInitialize((params: InitializeParams): InitializeResult => {
     capabilities = params.capabilities;
     initialSettings = settingsFrom(params.initializationOptions);
+    clientShowsOutput = isRecord(params.initializationOptions) && params.initializationOptions.showOutput === true;
     const legacyRoot = params.rootPath && path.isAbsolute(params.rootPath) ? params.rootPath : undefined;
     const rootUri = params.rootUri ?? (legacyRoot && pathToFileURL(legacyRoot).href);
     const rootFilename = rootUri ? filenameOf(rootUri) : undefined;
@@ -496,7 +478,7 @@ function startServer(connection: Connection): void {
       if (capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration) {
         void connection.client
           .register(DidChangeWatchedFilesNotification.type, {
-            watchers: watchedGlobs.map((globPattern) => ({ globPattern })),
+            watchers: watchPatternsFor(params.clientInfo?.name).map((globPattern) => ({ globPattern })),
           })
           .catch((error: unknown) => connection.console.error('Could not watch files: ' + String(error)));
       }
@@ -569,7 +551,11 @@ function startServer(connection: Connection): void {
     const hover = hoverFor(document, findings, position, folder.root);
     return hover ? { contents: { kind: 'markdown', value: hover.markdown }, range: hover.range } : null;
   });
-  connection.onCodeAction((params) => codeActions(entriesFor(params.textDocument.uri), params, fixWorkspace()));
+  connection.onCodeAction((params) => {
+    const findings = entriesFor(params.textDocument.uri);
+    const folder = findings.length ? folderFor(findings[0].filename) : undefined;
+    return folder ? codeActions(findings, params, fixWorkspace(), folder.root) : [];
+  });
   connection.languages.inlayHint.on(({ textDocument, range }) => {
     const findings = entriesFor(textDocument.uri);
     if (!findings.length) return [];
@@ -579,6 +565,17 @@ function startServer(connection: Connection): void {
     if (!document) return [];
     const tabAutofix = !document.isDirty && settingsFor(folder).tabAutofix === true;
     return inlayHints(document, findings, range, folder.root, tabAutofix);
+  });
+  // The boxes have their own client-side setting, but turning off inline recommendations turns off the boxes too.
+  connection.onRequest(recommendationsRequest, (params: unknown) => {
+    if (!isRecord(params) || !isRecord(params.textDocument) || typeof params.textDocument.uri !== 'string') return [];
+    const findings = entriesFor(params.textDocument.uri);
+    if (!findings.length) return [];
+    const folder = folderFor(findings[0].filename);
+    const document = folder && documentFor(findings[0].filename);
+    if (!folder || !document || settingsFor(folder).inlineRecommendations === false) return [];
+    const tabAutofix = !document.isDirty && settingsFor(folder).tabAutofix === true;
+    return recommendationRows(document, findings, folder.root, tabAutofix);
   });
   function completionFix({ textDocument, position }: TextDocumentPositionParams) {
     const open = documents.get(textDocument.uri);
@@ -602,8 +599,10 @@ function startServer(connection: Connection): void {
   connection.onCodeLens(({ textDocument }) => {
     const filename = filenameOf(textDocument.uri);
     const folder = filename === undefined ? undefined : folderFor(filename);
-    if (!folder || !settingsFor(folder).codeLens) return [];
-    return codeLenses(entriesFor(textDocument.uri), textDocument.uri);
+    if (filename === undefined || !folder || !settingsFor(folder).codeLens) return [];
+    const findings = entriesFor(textDocument.uri);
+    const document = findings.length ? documentFor(filename) : undefined;
+    return document ? codeLenses(findings, textDocument.uri, document, folder.root) : [];
   });
   connection.onExecuteCommand(({ command, arguments: commandArguments }) =>
     runCommand(context, command, commandArguments ?? []),

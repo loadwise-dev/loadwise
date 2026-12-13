@@ -149,6 +149,15 @@ test('a second opted-in scan waits for the cancelled file request and reads fres
   assert.equal(requests, 2);
 });
 
+test('editor project policy reads loadwise.config.jsonc unless a loadwise.config.json takes precedence', async (context) => {
+  const root = tempProject(context, { 'loadwise.config.jsonc': '{ "checkers": ["sec"] } // security only' });
+  const reader = createProjectCheckerReader(root);
+  const read = () => reader(new AbortController().signal);
+  assert.deepEqual(await read(), ['sec']);
+  await fs.writeFile(path.join(root, 'loadwise.config.json'), '{"checkers":["perf"]}');
+  assert.deepEqual(await read(), ['perf']);
+});
+
 test('editor project policy validates custom rule IDs against the declared pack', async (context) => {
   const settings = { checkers: ['maint'], rulePacks: [packPath], rules: { [ruleId]: 'off' } };
   const root = tempProject(context, { 'loadwise.config.json': JSON.stringify(settings), [packPath]: pack });

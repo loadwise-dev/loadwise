@@ -2,22 +2,28 @@
 // an anchor with what the code actions, code lenses and hovers need: the reported site, the
 // scanner's fix and the dismissal entry.
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import * as ts from 'typescript';
 import { pathToFileURL } from 'node:url';
 import { DiagnosticSeverity } from 'vscode-languageserver';
-import type { Diagnostic, DiagnosticRelatedInformation, InlayHint, Position, Range } from 'vscode-languageserver';
+import type { Diagnostic, DiagnosticRelatedInformation, Position, Range } from 'vscode-languageserver';
 import { exampleFor as reliabilityExample } from './reliability-examples.js';
 import { exampleFor as maintainabilityExample } from './maintainability-examples.js';
 import { exampleFor as securityExample } from './security-examples.js';
 import { exampleFor as accessibilityExample } from './accessibility-examples.js';
 import { getFindingComparison } from './finding-comparison.js';
-import { isLocatedSite, rangeContains, samePosition, validateRange, wordRangeAt } from './editor-document.js';
-import { insideRoot, isRealPathInside } from './workspace-paths.js';
+import { applyChangesToText } from './apply-fix.js';
+import {
+  isLocatedSite,
+  rangeContains,
+  readDiskDocument,
+  samePosition,
+  validateRange,
+  wordRangeAt,
+} from './editor-document.js';
+import { insideRoot, isRealPathInside, realPathChecker } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
 import { ruleDocUrl } from '../shared/reporting/rule-docs.js';
 import { hoverMarkdown, readable } from './hover-markdown.js';
-import { recommendationLabel, recommendationText } from './inline-recommendation.js';
 import type { EditorDocument, LocatedSite } from './editor-document.js';
 import type { Finding, FindingFix } from '../shared/types.js';
 import type { Comparison, CodeComparison } from './types/comparison.js';
@@ -241,14 +247,8 @@ function findingFixIsApplied(entry: PublishedFinding, document: EditorDocument |
   const after = change.after.split(/\r?\n/);
   if (original.lineCount - before.length + after.length !== document.lineCount) return false;
   if (!after.every((line, index) => document.lineAt(row + index).text === line)) return false;
-  const saved = original.getText().split(/\r?\n/);
-  if (!before.every((line, index) => saved[row + index] === line)) return false;
-  return (
-    saved
-      .slice(0, row)
-      .concat(after, saved.slice(row + before.length))
-      .join(document.eol) === document.getText()
-  );
+  // Use the editor's replacement semantics, including mixed line endings and an unterminated EOF.
+  return applyChangesToText(original.getText(), [change], { exactLocation: true }).text === document.getText();
 }
 
 function mayHaveMovedToLine(
@@ -264,9 +264,8 @@ function mayHaveMovedToLine(
 }
 
 function location(
-  rootPath: string,
+  { rootPath, options, isInsideFolder }: ReportContext,
   site: unknown,
-  options: PublishOptions,
   reported?: object,
 ): FileLocation | undefined {
   if (!isLocatedSite(site)) return;
@@ -276,7 +275,7 @@ function location(
   const document = options.documentFor(filename);
   const identity = reported ?? site;
   let original = reportedSources.get(identity);
-  if (!original && document && document.version !== null && isRealPathInside(rootPath, filename)) {
+  if (!original && document && document.version !== null && isInsideFolder(filename)) {
     const saved = document.isDirty ? options.savedDocumentFor?.(filename) : document;
     if (saved) {
       original = { root: rootPath, document: saved };
@@ -290,7 +289,11 @@ function location(
 
 // Resolves each change of a site fix inside the workspace folder; a path outside it, also through a
 // symbolic link, drops the whole fix.
-function workspaceFix(rootPath: string, fix: FindingFix | undefined): WorkspaceFix | undefined {
+function resolveWorkspaceFix(
+  rootPath: string,
+  fix: FindingFix | undefined,
+  isInsideFolder: (filename: string) => boolean,
+): WorkspaceFix | undefined {
   if (!fix || !Array.isArray(fix.changes) || !fix.changes.length) return;
   const changes: WorkspaceChange[] = [];
   for (const change of fix.changes) {
@@ -303,7 +306,7 @@ function workspaceFix(rootPath: string, fix: FindingFix | undefined): WorkspaceF
       return;
     if (!Number.isSafeInteger(change.line) || change.line < 1) return;
     const filename = insideRoot(rootPath, change.file);
-    if (filename === undefined || !isRealPathInside(rootPath, filename)) return;
+    if (filename === undefined || !isInsideFolder(filename)) return;
     changes.push({ ...change, filename });
   }
   const sourceSnapshot = resolveSourceSnapshot(
@@ -321,6 +324,22 @@ function workspaceFix(rootPath: string, fix: FindingFix | undefined): WorkspaceF
   };
 }
 
+// A published report is rebuilt on every refresh of its folder, and resolving links costs a system
+// call per path. Reports are never mutated, and applying a fix checks its paths again.
+const resolvedFixes = new WeakMap<object, { root: string; fix: WorkspaceFix | undefined }>();
+
+function workspaceFix(
+  rootPath: string,
+  reported: Finding,
+  isInsideFolder: (filename: string) => boolean,
+): WorkspaceFix | undefined {
+  const cached = resolvedFixes.get(reported);
+  if (cached?.root === rootPath) return cached.fix;
+  const fix = resolveWorkspaceFix(rootPath, reported.fix, isInsideFolder);
+  resolvedFixes.set(reported, { root: rootPath, fix });
+  return fix;
+}
+
 // Every finding is an optional suggestion: a warning by default, an error for a declared contract,
 // unless the loadwise.severity setting picks one level for all of them.
 function severityFor(finding: Finding, setting: string | undefined): DiagnosticSeverity {
@@ -329,29 +348,27 @@ function severityFor(finding: Finding, setting: string | undefined): DiagnosticS
   return chosen ?? (isError ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning);
 }
 
-function readSavedLines(filename: string): string[] {
-  try {
-    if (!fs.statSync(filename).isFile()) return [];
-    return fs.readFileSync(filename, 'utf8').split(/\r?\n/);
-  } catch {
-    // A file deleted since the scan has no line text; its findings disappear on the next scan.
-    return [];
+/** The text each file had when the report was made, read at most once per report. */
+type SavedSnapshots = Map<string, EditorDocument | undefined>;
+
+// The snapshot kept for the reported sites when there is one, otherwise the clean buffer or file.
+// An edited buffer no longer matches the scan, so the saved file stands in for it.
+function savedSnapshot(
+  filename: string,
+  options: PublishOptions,
+  snapshots: SavedSnapshots,
+): EditorDocument | undefined {
+  if (!snapshots.has(filename)) {
+    const document = options.documentFor(filename);
+    snapshots.set(filename, document && !document.isDirty ? document : readDiskDocument(filename));
   }
+  return snapshots.get(filename);
 }
 
-// The trimmed text of the reported line identifies a dismissed finding. An edited buffer no longer
-// matches the scan, so its line is read from the saved file.
-function flaggedLineText(
-  filename: string,
-  line: number,
-  options: PublishOptions,
-  savedLines: Map<string, string[]>,
-): string {
-  if (line < 1) return '';
-  const document = options.documentFor(filename);
-  if (document && !document.isDirty) return line <= document.lineCount ? document.lineAt(line - 1).text.trim() : '';
-  if (!savedLines.has(filename)) savedLines.set(filename, readSavedLines(filename));
-  return ((savedLines.get(filename) ?? [])[line - 1] ?? '').trim();
+// The trimmed text of the reported line identifies a dismissed finding.
+function flaggedLineText(filename: string, line: number, options: PublishOptions, snapshots: SavedSnapshots): string {
+  const snapshot = savedSnapshot(filename, options, snapshots);
+  return snapshot && line >= 1 && line <= snapshot.lineCount ? snapshot.lineAt(line - 1).text.trim() : '';
 }
 
 // A live-database finding names a table, not a file. It is shown on the first line of the project's
@@ -362,15 +379,11 @@ function databaseFinding(finding: Finding): Finding {
   return { ...finding, file: 'package.json', line: 1, column: 1, message: finding.target + ': ' + finding.message };
 }
 
-function relatedInformation(
-  rootPath: string,
-  finding: Finding,
-  options: PublishOptions,
-): DiagnosticRelatedInformation[] | undefined {
+function relatedInformation(report: ReportContext, finding: Finding): DiagnosticRelatedInformation[] | undefined {
   if (!Array.isArray(finding.related)) return;
   const label = finding.ruleId === 'dependency-cycle' ? 'Import in this cycle' : 'Matching implementation';
   return finding.related.flatMap((item: unknown) => {
-    const link = location(rootPath, item, options);
+    const link = location(report, item);
     return link ? [{ location: { uri: link.uri, range: link.range }, message: label }] : [];
   });
 }
@@ -400,21 +413,26 @@ function buildDiagnostic(
   return diagnostic;
 }
 
-function publishedFinding(
-  rootPath: string,
-  source: string,
-  reported: Finding,
-  options: PublishOptions,
-  savedLines: Map<string, string[]>,
-): PublishedFinding | undefined {
+/** What the findings of one checker report share while they are published. */
+interface ReportContext {
+  rootPath: string;
+  source: string;
+  options: PublishOptions;
+  snapshots: SavedSnapshots;
+  isInsideFolder: (filename: string) => boolean;
+}
+
+function publishedFinding(reported: Finding, report: ReportContext): PublishedFinding | undefined {
+  const { rootPath, source, options, snapshots, isInsideFolder } = report;
   const finding = databaseFinding(reported);
   if (!isLocatedSite(finding) || typeof finding.message !== 'string' || typeof finding.ruleId !== 'string') return;
-  const site = location(rootPath, finding, options, reported);
+  const site = location(report, finding, reported);
   if (!site) return;
+  // Line text, neighbours and scopes of repeated findings all come from the same saved text.
+  if (site.original) snapshots.set(site.filename, site.original.document);
   const lineText =
     finding === reported
-      ? (site.original?.document.lineAt(finding.line - 1).text.trim() ??
-        flaggedLineText(site.filename, finding.line, options, savedLines))
+      ? flaggedLineText(site.filename, finding.line, options, snapshots)
       : typeof finding.target === 'string'
         ? finding.target
         : undefined;
@@ -429,11 +447,11 @@ function publishedFinding(
     ),
     suggestion: finding.suggestion,
     comparison: finding.comparison,
-    fix: workspaceFix(rootPath, finding.fix),
+    fix: workspaceFix(rootPath, reported, isInsideFolder),
     dismissal,
   };
   const diagnostic = buildDiagnostic(site, finding, anchor, options);
-  const related = relatedInformation(rootPath, finding, options);
+  const related = relatedInformation(report, finding);
   if (related) diagnostic.relatedInformation = related;
   const entry = { filename: site.filename, uri: site.uri, diagnostic, anchor };
   if (site.original) publishedSources.set(entry, site.original);
@@ -467,20 +485,36 @@ function indexPythonScopes(text: string): ScopeAt {
 // source order, so lookups never rescan all sibling declarations for each diagnostic.
 function indexScopes(file: string, text: string): ScopeAt {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false);
-  const boundaries: { offset: number; names: readonly string[] }[] = [];
-  function visit(node: ts.Node, parents: readonly string[]): void {
+  type Boundary = { offset: number; names: readonly string[] };
+  const boundaries: Boundary[] = [];
+  // Long binary expressions can exceed the JS call stack. Queue each scope's exit after its children.
+  const pending: (ts.Node | Boundary)[] = [source];
+  const children: ts.Node[] = [];
+  let names: readonly string[] = [];
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    if ('offset' in item) {
+      boundaries.push(item);
+      names = item.names;
+      continue;
+    }
+    const node = item;
     const named =
       ts.isFunctionLike(node) ||
       ts.isClassLike(node) ||
       ts.isModuleDeclaration(node) ||
       ts.isVariableDeclaration(node) ||
       ts.isPropertyAssignment(node);
-    const names = named && node.name ? [...parents, node.name.getText(source)] : parents;
-    if (names !== parents) boundaries.push({ offset: node.getStart(source), names });
-    ts.forEachChild(node, (child) => visit(child, names));
-    if (names !== parents) boundaries.push({ offset: node.end, names: parents });
+    if (named && node.name) {
+      pending.push({ offset: node.end, names });
+      names = [...names, node.name.getText(source)];
+      boundaries.push({ offset: node.getStart(source), names });
+    }
+    children.length = 0;
+    ts.forEachChild(node, (child) => {
+      children.push(child);
+    });
+    for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
   }
-  visit(source, []);
   const starts = source.getLineStarts();
   return (line, column) => {
     const start = starts[line - 1];
@@ -500,7 +534,7 @@ function indexScopes(file: string, text: string): ScopeAt {
 function identifyOccurrences(
   matches: DiagnosticAnchor[],
   options: PublishOptions,
-  savedLines: Map<string, string[]>,
+  snapshots: SavedSnapshots,
   scopesByFile: Map<string, ScopeAt>,
 ): void {
   if (matches.length === 1) {
@@ -509,29 +543,27 @@ function identifyOccurrences(
   }
   matches.sort((left, right) => left.line - right.line || left.column - right.column);
   const file = matches[0].dismissal.file;
+  const snapshot = savedSnapshot(file, options, snapshots);
   if (!scopesByFile.has(file) && /\.(?:[cm]?[jt]sx?|py)$/i.test(file)) {
-    const document = options.documentFor(file);
-    const text = document && !document.isDirty ? document.getText() : (savedLines.get(file) ?? []).join('\n');
+    const text = snapshot?.getText() ?? '';
     scopesByFile.set(file, /\.py$/i.test(file) ? indexPythonScopes(text) : indexScopes(file, text));
   }
   const scopesAt = scopesByFile.get(file);
   const contexts = matches.map(({ line, column }) =>
     JSON.stringify([
       scopesAt?.(line, column),
-      flaggedLineText(file, line - 1, options, savedLines),
+      flaggedLineText(file, line - 1, options, snapshots),
       column,
-      flaggedLineText(file, line + 1, options, savedLines),
+      flaggedLineText(file, line + 1, options, snapshots),
     ]),
   );
   const groupHash = createHash('sha256').update(JSON.stringify(contexts));
   if (new Set(contexts).size < matches.length) {
     // The intervening source distinguishes otherwise identical sites in separate scopes, without
     // binding the dismissal to unrelated lines above or below the matching group.
-    const document = options.documentFor(file);
-    const lineCount = document && !document.isDirty ? document.lineCount : (savedLines.get(file)?.length ?? 0);
-    const lastLine = Math.min(matches[matches.length - 1].line, lineCount);
+    const lastLine = Math.min(matches[matches.length - 1].line, snapshot?.lineCount ?? 0);
     for (let line = matches[0].line; line <= lastLine; line++) {
-      groupHash.update('\n').update(flaggedLineText(file, line, options, savedLines));
+      groupHash.update('\n').update(flaggedLineText(file, line, options, snapshots));
     }
   }
   const group = groupHash.digest('hex');
@@ -547,8 +579,9 @@ function buildDiagnostics(
   findings: readonly Finding[],
   options: PublishOptions,
 ): PublishedFinding[] {
-  const savedLines = new Map<string, string[]>();
-  const entries = findings.flatMap((finding) => publishedFinding(rootPath, source, finding, options, savedLines) ?? []);
+  const snapshots: SavedSnapshots = new Map();
+  const report: ReportContext = { rootPath, source, options, snapshots, isInsideFolder: realPathChecker(rootPath) };
+  const entries = findings.flatMap((finding) => publishedFinding(finding, report) ?? []);
   const matchingLines = new Map<string, DiagnosticAnchor[]>();
   for (const { anchor } of entries) {
     const { file, ruleId, lineText } = anchor.dismissal;
@@ -558,7 +591,7 @@ function buildDiagnostics(
     else matchingLines.set(key, [anchor]);
   }
   const scopesByFile = new Map<string, ScopeAt>();
-  for (const matches of matchingLines.values()) identifyOccurrences(matches, options, savedLines, scopesByFile);
+  for (const matches of matchingLines.values()) identifyOccurrences(matches, options, snapshots, scopesByFile);
   return entries.filter(({ anchor }) => !options.isDismissed?.(anchor.dismissal));
 }
 
@@ -594,49 +627,6 @@ function fixLabel(fixes: readonly PublishedFinding[], tabAutofix: boolean): stri
   return entry.anchor.fix?.requiresReview ? 'Review fix' : 'Quick Fix';
 }
 
-function inlayHints(
-  document: EditorDocument,
-  entries: readonly PublishedFinding[],
-  visible: Range,
-  root: string,
-  tabAutofix = false,
-): InlayHint[] {
-  const byLine = new Map<
-    number,
-    { position: Position; text: string; sections: Set<string>; fixes: PublishedFinding[] }
-  >();
-  for (const entry of entries) {
-    const issue = currentIssueRange(document, entry, root);
-    if (!issue || issue.start.line >= document.lineCount) continue;
-    const line = issue.start.line;
-    const position = { line, character: document.lineAt(line).text.length };
-    const existing = byLine.get(line);
-    if (!existing && !rangeContains(visible, position)) continue;
-    const details = examplesFor(document, issue, entry.anchor);
-    const text = recommendationText(
-      entry.anchor,
-      details.comparison,
-      details.example,
-      document.isDirty ? undefined : document.lineAt(line).text,
-    );
-    const markdown = hoverMarkdown(document.languageId, entry.anchor, entry.diagnostic.codeDescription?.href, details);
-    if (!text || !markdown) continue;
-    const row = existing ?? { position, text, sections: new Set<string>(), fixes: [] };
-    row.sections.add(markdown);
-    if (entry.anchor.fix) row.fixes.push(entry);
-    if (!existing) byLine.set(line, row);
-  }
-  return [...byLine.values()]
-    .sort((left, right) => left.position.line - right.position.line)
-    .map(({ position, text, sections, fixes }) => ({
-      position,
-      label: recommendationLabel(fixLabel(fixes, tabAutofix), text, sections.size - 1),
-      paddingLeft: true,
-      paddingRight: true,
-      tooltip: { kind: 'markdown', value: [...sections].join('\n\n---\n\n') },
-    }));
-}
-
 /** The hover for a position includes each distinct explanation at that site. */
 function hoverFor(
   document: EditorDocument,
@@ -666,4 +656,12 @@ function hoverFor(
   return { markdown: [...sections].join('\n\n---\n\n'), range: hoverRange };
 }
 
-export { buildDiagnostics, findingFixIsApplied, hoverFor, inlayHints, mayHaveMovedToLine };
+export {
+  buildDiagnostics,
+  currentIssueRange,
+  examplesFor,
+  findingFixIsApplied,
+  fixLabel,
+  hoverFor,
+  mayHaveMovedToLine,
+};

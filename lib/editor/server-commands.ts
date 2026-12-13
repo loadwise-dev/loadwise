@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { commands } from './actions.js';
-import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders } from './fix-edits.js';
+import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders, targetError } from './fix-edits.js';
 import { isRealPathInside } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
@@ -109,23 +109,28 @@ function mayBePartlyApplied(context: ServerContext, edit: WorkspaceEdit, failedC
   return failureHandling !== 'textOnlyTransactional' || createsFiles;
 }
 
-async function applyEdit(context: ServerContext, { edit, createdFiles }: FixEdit, failure: string): Promise<boolean> {
+async function applyEdit(context: ServerContext, plan: FixEdit, failure: string): Promise<boolean> {
   const { window } = context.connection;
   let made: string[];
   try {
-    made = makeFolders(missingFolders(createdFiles));
+    made = makeFolders(missingFolders(plan.createdFiles));
   } catch (error) {
     window.showWarningMessage(failure + ' ' + errorMessage(error));
     return false;
   }
   let result: { applied: boolean; failedChange?: number } = { applied: false };
   try {
-    result = await context.connection.workspace.applyEdit({ label: 'Loadwise', edit });
+    const error = targetError(plan, context.fixWorkspace());
+    if (error) {
+      window.showWarningMessage(error);
+      return false;
+    }
+    result = await context.connection.workspace.applyEdit({ label: 'Loadwise', edit: plan.edit });
   } finally {
     if (!result.applied) removeEmptyFolders(made);
   }
   if (result.applied) return true;
-  const partial = mayBePartlyApplied(context, edit, result.failedChange)
+  const partial = mayBePartlyApplied(context, plan.edit, result.failedChange)
     ? ' The editor may have kept changes made before the failure; undo them or check the files the fix names.'
     : '';
   window.showWarningMessage(failure + partial);
@@ -216,10 +221,13 @@ async function showDismissed(context: ServerContext): Promise<void> {
   const dismissed = allDismissed(context);
   if (!dismissed.length) return window.showInformationMessage('No Loadwise findings are dismissed.');
   const restoreAll = { title: 'Restore all (' + dismissed.length + ')' };
-  const message = ['Dismissed Loadwise findings:', ...dismissed.map((item, index) => describe(item, index))].join('\n');
   let offset = 0;
   for (;;) {
     const page = dismissed.slice(offset, offset + maxRestoreButtons);
+    // Editors truncate long notifications, so each page lists only the entries its buttons restore.
+    const message = ['Dismissed Loadwise findings:', ...page.map((item, index) => describe(item, offset + index))].join(
+      '\n',
+    );
     const restoreOne = page.map((_item, index) => ({ title: 'Restore ' + (offset + index + 1) }));
     const navButtons = [
       ...(offset > 0 ? [{ title: 'Previous' }] : []),

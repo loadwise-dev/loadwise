@@ -1,8 +1,12 @@
 import { findingReview } from './finding-comparison.js';
+import { sentenceLines } from './hover-markdown.js';
 import type { Comparison } from './types/comparison.js';
 import type { FixExample } from './types/fix-example.js';
 
 const replacementSourceLimit = 1_024;
+const firstCircledNumber = 0x2460;
+const circledNumberCount = 20;
+const stepSeparator = '  ';
 
 function singleLineReplacement(comparison: Comparison | undefined): string | undefined {
   if (
@@ -18,15 +22,44 @@ function singleLineReplacement(comparison: Comparison | undefined): string | und
   if (lines.length === 1 && replacement?.trim()) return replacement.trim();
 }
 
-function recommendationText(
+function stepMarker(step: number): string {
+  return step <= circledNumberCount ? String.fromCodePoint(firstCircledNumber + step - 1) : '(' + step + ')';
+}
+
+// An inlay hint is one line of plain text, so advice of several sentences reads as a single block. The first sentence
+// says why the line was flagged; numbering the rest shows where each step starts.
+function numberedSteps(advice: string): string {
+  const { reason, steps } = adviceSentences(advice);
+  return [reason, ...steps.map((step, index) => stepMarker(index + 1) + ' ' + step)].join(stepSeparator);
+}
+
+/** Either the code that replaces the line, or prose advice that is not yet split into sentences. */
+type Recommendation = { replacement: string } | { advice: string };
+
+function recommendationOf(
   anchor: { suggestion: unknown; message: string },
   comparison: Comparison | undefined,
   example: FixExample | undefined,
   currentLine: string | undefined,
-): string {
+): Recommendation {
   const replacement = comparison?.before.trim() === currentLine?.trim() ? singleLineReplacement(comparison) : undefined;
-  if (replacement && replacement !== currentLine?.trim()) return replacement;
-  return findingReview(anchor.suggestion, example) || comparison?.inline || example?.inline || anchor.message;
+  if (replacement && replacement !== currentLine?.trim()) return { replacement };
+  return {
+    advice: findingReview(anchor.suggestion, example) || comparison?.inline || example?.inline || anchor.message,
+  };
+}
+
+function recommendationText(recommendation: Recommendation): string {
+  return 'replacement' in recommendation ? recommendation.replacement : numberedSteps(recommendation.advice);
+}
+
+/** The first sentence says why the line was flagged; the remaining sentences are the steps, as plain text. */
+function adviceSentences(advice: string): { reason: string; steps: string[] } {
+  const [reason = '', ...steps] = advice
+    .split('\n')
+    .flatMap(sentenceLines)
+    .map((sentence) => findingReview(sentence, undefined));
+  return { reason, steps: steps.filter(Boolean) };
 }
 
 function recommendationLabel(status: string, text: string, additional: number): string {
@@ -35,4 +68,5 @@ function recommendationLabel(status: string, text: string, additional: number): 
   return status + ' · ' + findingReview(text, undefined) + suffix;
 }
 
-export { recommendationText, recommendationLabel };
+export { recommendationOf, recommendationText, recommendationLabel, adviceSentences };
+export type { Recommendation };
