@@ -50,7 +50,7 @@ After building, run `npm run selfscan` for a read-only project check. It runs `n
 
 The repository includes a built-in **Loadwise: watch** task. After `npm run build`, it opens **Problems** and watches source files when automatic tasks are allowed. It uses the self-scan configuration below and needs only the locally built CLI. If your editor starts in manual mode, use **Terminal → Run Task → Loadwise: watch**.
 
-Baseline fingerprints come from the text of each finding's line, so a refactor that rewrites a baselined line moves its fingerprint. After verifying a moved fingerprint or confirming that a finding is gone, run `npm run selfscan:baseline` to rewrite `scripts/self-scan/loadwise-baseline.json`. Never use it to hide a new finding; fix the code instead. [scripts/self-scan/README.md](https://github.com/loadwise-dev/loadwise/blob/main/scripts/self-scan/README.md) records the current baseline audit.
+Baseline fingerprints come from the text of each finding's line, so a refactor that rewrites a baselined line moves its fingerprint. After verifying a moved fingerprint or confirming that a finding is gone, run `npm run selfscan:baseline` to rewrite `scripts/self-scan/loadwise-baseline.json`. Run one refresh at a time per baseline file. Concurrent refreshes can overwrite each other’s changes. Fix new findings in the code before refreshing. [scripts/self-scan/README.md](https://github.com/loadwise-dev/loadwise/blob/main/scripts/self-scan/README.md) records the current baseline audit.
 
 Follow the [rule and fix walkthrough](#walkthrough-from-a-rule-to-a-verified-fix) below or use the [rule request form](https://github.com/loadwise-dev/loadwise/issues/new?template=rule-request.yml) to propose a rule or edit.
 
