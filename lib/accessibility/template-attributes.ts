@@ -53,16 +53,8 @@ const propagationOnlyHandler =
 // `@click="() => {}"` does nothing, so it is no more a way to activate the element than a propagation-only handler. A
 // Svelte `on:click={…}` value keeps its closing brace, hence the optional second one.
 const emptyHandler = /^\s*(?:(?:\([\w$]*\)|[\w$]+)\s*=>\s*)?\{\s*\}\s*$/;
-// `$event.preventDefault()` as a statement of its own in an Angular or Vue inline handler runs on every click.
-function inlinePreventsDefault(source: string): boolean {
-  // Only cross simple standalone calls. Strings, guards, assignments and callbacks can hide a textual match.
-  for (const part of source.split(';')) {
-    const statement = part.trim();
-    if (statement === '$event.preventDefault()') return true;
-    if (statement && !/^(?:[$\w]+\.)*[$\w]+\(\)$/.test(statement)) return false;
-  }
-  return false;
-}
+// A preceding call can throw before the event is cancelled.
+const cancelsFirst = /^[;\s]*\$event\.preventDefault\(\)\s*(?:;|$)/;
 
 function eventAttribute(
   event: string,
@@ -77,7 +69,7 @@ function eventAttribute(
     (isBare && isBareAllowed) ||
     (rawValue !== undefined && (propagationOnlyHandler.test(rawValue) || emptyHandler.test(rawValue)));
   const preventsDefault =
-    hasPreventModifier || (alwaysListens && rawValue !== undefined && inlinePreventsDefault(rawValue));
+    hasPreventModifier || (alwaysListens && rawValue !== undefined && cancelsFirst.test(rawValue));
   if (nonActivating)
     return preventsDefault
       ? { kind: 'attribute', name, value: { kind: 'dynamic' }, nonActivating: true, preventsDefault: true }

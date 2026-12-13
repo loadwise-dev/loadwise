@@ -472,6 +472,17 @@ test('Angular component styles can override inline hiding in both template forms
     );
 });
 
+test('empty inline Angular stylesheet metadata cannot override hidden markup', () => {
+  for (const styles of ['styles: []', "styles: ['  ']", "styleUrl: ''", 'styleUrls: []']) {
+    const findings = withProgram(
+      `import { Component } from '@angular/core'; @Component({ template: '<div style="display:none"><input></div>', ${styles} }) class Card {}`,
+      {},
+      analyzeFile,
+    );
+    assert.deepEqual(findings, [], styles);
+  }
+});
+
 test('an html file named by a sibling templateUrl is read as Angular', (context) => {
   const directory = tempDirectory(context, 'loadwise-a11y-');
   fs.writeFileSync(path.join(directory, 'card.ts'), "@Component({ templateUrl: './card.html' }) class Card {}");

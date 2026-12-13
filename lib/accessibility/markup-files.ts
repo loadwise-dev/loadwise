@@ -8,7 +8,7 @@ import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { isMarkupFile, listFrontendCandidateFiles } from './frontend-detect.js';
 import { jinjaHtmlFile } from './jinja-template.js';
-import { analyzeTemplateFile } from './template-file.js';
+import { analyzeTemplateFile, withTemplateUrlCache } from './template-file.js';
 import { relativePosix } from '../shared/system/posix-path.js';
 
 interface MarkupScanInput {
@@ -95,8 +95,10 @@ function scanMarkupFiles(input: MarkupScanInput): ScanResult {
     ...input.roots.flatMap((root) => listedMarkupFiles(root, input, inventorySkips)),
   ]);
   const fileSkips: SkippedFile[] = [];
-  const findings = [...files].flatMap((file) =>
-    findingsOfFile(file, fileSkips, input.analyze ?? analyzeTemplateFile, input.checker ?? 'accessibility'),
+  const findings = withTemplateUrlCache(() =>
+    [...files].flatMap((file) =>
+      findingsOfFile(file, fileSkips, input.analyze ?? analyzeTemplateFile, input.checker ?? 'accessibility'),
+    ),
   );
   const skippedFiles = [...inventorySkips, ...fileSkips];
   return { scannedFiles: files.size - fileSkips.length, findings, ...(skippedFiles.length && { skippedFiles }) };

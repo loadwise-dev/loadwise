@@ -3,6 +3,7 @@ import type { Node, SourceFile, StringLiteralLike } from 'typescript';
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
 import type { MarkupDocument } from './markup.js';
+import { hasComponentStyles } from './angular-styles.js';
 import { angularLiteralDocument } from './angular-literal.js';
 
 import { ANGULAR_MODULES, importedName } from '../performance/frontend/frontend-helpers.js';
@@ -36,12 +37,7 @@ function inlineAngularTemplates(sourceFile: SourceFile, file: string, checker: C
     if (!literal) return;
     const document = angularLiteralDocument(file, sourceFile, literal);
     if (!document || !options || !ts.isObjectLiteralExpression(options)) return;
-    document.componentStyles = options.properties.some(
-      ({ name }) =>
-        name &&
-        (ts.isIdentifier(name) || ts.isStringLiteral(name)) &&
-        ['styles', 'styleUrl', 'styleUrls'].includes(name.text),
-    );
+    document.componentStyles = hasComponentStyles(options, ts);
     documents.push(document);
   });
   return documents;

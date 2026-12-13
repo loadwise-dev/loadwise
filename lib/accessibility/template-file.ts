@@ -1,9 +1,11 @@
 // The accessibility findings of one markup file outside the TypeScript program: .html, .vue or .svelte.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { reviewMarkers } from '../performance/analysis/review-context.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import type { Finding } from '../shared/types.js';
+import { collectTemplateUrls } from './angular-styles.js';
 import { astroDocument } from './astro-template.js';
 import { competingAutofocusFindings } from './autofocus.js';
 import { jinjaHtmlFile, maskJinja } from './jinja-template.js';
@@ -15,7 +17,7 @@ import {
   templateDocument,
   vueBlockDocument,
 } from './template-elements.js';
-import type { RawHtmlBinding, TemplateDialect, TemplateObservers } from './template-elements.js';
+import type { RawHtmlBinding, TemplateObservers } from './template-elements.js';
 
 // A line this long is a bundler's output, not hand-written markup.
 const minifiedLineLength = 5000;
@@ -28,7 +30,6 @@ const generatedCommentPattern =
 const generatorMetaPattern = /<meta\s+name\s*=\s*["']generator["']/i;
 const minifiedMarkupPattern = /[.-]min\.html?(?:\.(?:jinja|jinja2|j2))?$/i;
 const angularComponentTemplatePattern = /\.component\.html?$/i;
-const templateUrlPattern = /templateUrl\s*:\s*['"`]([^'"`]+)['"`]/g;
 const openingTagStartPattern = /^<([A-Za-z][\w-]*)/;
 const reviewCommentPattern = /<!--\s*loadwise-reviewed\s+([a-z][a-z0-9-]*)\s+--\s+(\S.*?)(?<!\s)\s*-->/;
 
@@ -50,15 +51,15 @@ function isSkippedMarkup(file: string, text: string): boolean {
 }
 
 // Sibling scripts are read once per folder: a folder of many pages would otherwise read every script for every page.
-const templateUrlsByDirectory = new Map<string, ReadonlyMap<string, boolean>>();
+const templateUrlsByDirectory = new AsyncLocalStorage<Map<string, ReadonlyMap<string, boolean>>>();
 
-function templateUrlBaseNames(scriptText: string): string[] {
-  if (!scriptText.includes('templateUrl')) return [];
-  return Array.from(scriptText.matchAll(templateUrlPattern), (match) => match[1].split(/[\\/]/).pop() ?? '');
+export function withTemplateUrlCache<Result>(scan: () => Result): Result {
+  return templateUrlsByDirectory.run(new Map(), scan);
 }
 
 function siblingTemplateUrls(directory: string): ReadonlyMap<string, boolean> {
-  const known = templateUrlsByDirectory.get(directory);
+  const cache = templateUrlsByDirectory.getStore();
+  const known = cache?.get(directory);
   if (known) return known;
   const baseNames = new Map<string, boolean>();
   try {
@@ -67,16 +68,12 @@ function siblingTemplateUrls(directory: string): ReadonlyMap<string, boolean> {
       .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
       .slice(0, maxSiblingScriptCount);
     for (const name of scripts) {
-      const script = fs.readFileSync(path.join(directory, name), 'utf8');
-      const hasStyles = /\b(?:styles|styleUrls?)['"]?\s*:/.test(script);
-      for (const baseName of templateUrlBaseNames(script)) {
-        baseNames.set(baseName, hasStyles || baseNames.get(baseName) === true);
-      }
+      collectTemplateUrls(name, fs.readFileSync(path.join(directory, name), 'utf8'), baseNames);
     }
   } catch {
     // An unreadable folder has no known component templates.
   }
-  templateUrlsByDirectory.set(directory, baseNames);
+  cache?.set(directory, baseNames);
   return baseNames;
 }
 
@@ -171,10 +168,6 @@ function vueTemplateStart(text: string, reportMalformed = false): number | undef
   return undefined;
 }
 
-function htmlDialect(file: string): TemplateDialect {
-  return isAngularTemplate(file) ? 'angular' : 'html';
-}
-
 function readVueTemplate(
   file: string,
   text: string,
@@ -191,10 +184,10 @@ export function markupDocument(file: string, text: string, observers?: TemplateO
   if (extension === '.svelte') return templateDocument(file, text, 'svelte', { observers });
   if (extension === '.vue') return readVueTemplate(file, text, observers);
   if (extension === '.html' || extension === '.htm') {
-    const dialect = htmlDialect(file);
-    const document = templateDocument(file, text, dialect);
-    if (dialect === 'angular')
-      document.componentStyles = siblingTemplateUrls(path.dirname(path.resolve(file))).get(path.basename(file));
+    const styles = siblingTemplateUrls(path.dirname(path.resolve(file))).get(path.basename(file));
+    const angular = styles !== undefined || angularComponentTemplatePattern.test(file);
+    const document = templateDocument(file, text, angular ? 'angular' : 'html');
+    if (angular) document.componentStyles = styles;
     return document;
   }
   return undefined;
