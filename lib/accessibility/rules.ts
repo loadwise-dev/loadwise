@@ -165,6 +165,11 @@ function isImageWithoutAlt(element: MarkupElement): boolean {
   return (element.tagName === 'img' || isLinkedArea) && !hasAttribute(element, 'alt');
 }
 
+function hiddenControl(element: MarkupElement, context: RuleContext): boolean {
+  const hidden = attributeNamed(element, 'hidden');
+  return !!hidden && (!context.hasStylesheet || hidden.value.kind === 'dynamic');
+}
+
 const imgMissingAlt: ElementRule = (element, context) => {
   const { document, ancestors, mediaDocumentIds } = context;
   if (!element.isIntrinsic || element.hasSpreadAttributes || !isImageWithoutAlt(element)) return [];
@@ -172,7 +177,16 @@ const imgMissingAlt: ElementRule = (element, context) => {
   if (maySupplyName(element, 'aria-label') || labelledByMaySupplyName(element, mediaDocumentIds)) return [];
   if (element.tagName === 'img' && maySupplyName(element, 'title')) return [];
   if (element.tagName === 'input') {
-    if (hasAttribute(element, 'hidden') || ancestors.some(isPossiblyHidden)) return [];
+    if (
+      hiddenControl(element, context) ||
+      ancestors.some(
+        (ancestor) =>
+          hiddenControl(ancestor, context) ||
+          hasAttribute(ancestor, 'v-show') ||
+          isHiddenFromAssistiveTechnology(ancestor),
+      )
+    )
+      return [];
     const id = attributeNamed(element, 'id');
     if (
       maySupplyName(element, 'title') ||
@@ -298,7 +312,7 @@ const missingFormLabel: ElementRule = (element, context) => {
   if (!needsFormLabel(element) || element.hasSpreadAttributes || context.hasDynamicLabelFor) return [];
   // A control the user and assistive technology never reach needs no label: a honeypot, a file input behind a button.
   if (
-    hasAttribute(element, 'hidden') ||
+    hiddenControl(element, context) ||
     isHiddenFromAssistiveTechnology(element) ||
     isPresentationalRole(element) ||
     isHiddenByOwnMarkup(element, context)
