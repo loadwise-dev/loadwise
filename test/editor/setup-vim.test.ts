@@ -18,6 +18,7 @@ test('Vim registers the durable server as literal arguments alongside other vim-
   const serialized = /json_decode\('(.*)'\)/.exec(original)?.[1];
   assert.ok(serialized);
   assert.deepEqual(JSON.parse(serialized.replaceAll("''", "'")), [server.command, ...server.args]);
+  assert.ok(original.includes("'loadwise.config.json', 'loadwise.config.jsonc'"));
   assert.match(original, /autocmd User lsp_setup/);
   assert.match(original, /lsp#get_server_names\(\)/);
   assert.equal(writeVimPlugin(directory, server), filename);

@@ -32,7 +32,7 @@ export function writeVimPlugin(directory: string, server: EditorServerCommand): 
   const command = JSON.stringify([server.command, ...server.args]).replaceAll("'", "''");
   const contents = [
     'function! s:project_root(server_info) abort',
-    "  let root = lsp#utils#find_nearest_parent_file_directory(lsp#utils#get_buffer_path(), ['loadwise.config.json', 'tsconfig.json', 'jsconfig.json', 'package.json', '.git/'])",
+    "  let root = lsp#utils#find_nearest_parent_file_directory(lsp#utils#get_buffer_path(), ['loadwise.config.json', 'loadwise.config.jsonc', 'tsconfig.json', 'jsconfig.json', 'package.json', '.git/'])",
     "  return lsp#utils#path_to_uri(empty(root) ? expand('%:p:h') : root)",
     'endfunction',
     '',

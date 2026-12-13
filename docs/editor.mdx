@@ -103,7 +103,7 @@ Add a `languageserver` entry to `coc-settings.json` (run `:CocConfig`). Make sur
       "command": "node",
       "args": ["/absolute/path/to/loadwise.js", "lsp", "--stdio"],
       "filetypes": ["javascript", "javascriptreact", "typescript", "typescriptreact", "python", "go", "rust"],
-      "rootPatterns": ["loadwise.config.json", "tsconfig.json", "package.json", ".git"]
+      "rootPatterns": ["loadwise.config.json", "loadwise.config.jsonc", "tsconfig.json", "package.json", ".git"]
     }
   }
 }
@@ -124,7 +124,7 @@ vim.lsp.config('loadwise', {
   root_dir = function(bufnr, on_dir)
     local file = vim.api.nvim_buf_get_name(bufnr)
     if file == '' then return end
-    local root = vim.fs.root(bufnr, { 'loadwise.config.json', 'tsconfig.json', 'jsconfig.json', 'package.json', 'Gemfile', '.git' })
+    local root = vim.fs.root(bufnr, { 'loadwise.config.json', 'loadwise.config.jsonc', 'tsconfig.json', 'jsconfig.json', 'package.json', 'Gemfile', '.git' })
     on_dir(root or vim.fs.dirname(file))
   end,
   init_options = { loadwise = { severity = 'default' } },
