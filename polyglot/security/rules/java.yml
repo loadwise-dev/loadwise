@@ -10,10 +10,20 @@ id: java-sql-string-concat
 language: Java
 severity: warning
 message: Building SQL queries with string concatenation risks SQL injection. Use PreparedStatement with bound parameters instead.
-# A chain of string literals and one `static final` constant with a literal value declared in the enclosing class
+# A chain of string literals and one `static final` constant initialized from literals in the enclosing class
 # (possibly repeated) carries no input, so a fixed query split across lines or a constant table name is not
 # reported. `$CONSTANT` binds once per match, so a chain mixing two different constants is still reported.
 utils:
+  # Never follow identifiers in a field initializer. It must be made entirely of literals.
+  literal-sql-text:
+    any:
+      - kind: string_literal
+      - kind: parenthesized_expression
+        has: { matches: literal-sql-text }
+      - all:
+          - pattern: $_ + $_
+          - has: { field: left, matches: literal-sql-text }
+          - has: { field: right, matches: literal-sql-text }
   constant-sql-text:
     any:
       - kind: string_literal
@@ -56,7 +66,7 @@ utils:
                       field: declarator
                       all:
                         - has: { field: name, pattern: $CONSTANT }
-                        - has: { field: value, kind: string_literal }
+                        - has: { field: value, matches: literal-sql-text }
       - all:
           - kind: binary_expression
           - has: { field: left, matches: constant-sql-text }
