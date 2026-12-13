@@ -92,6 +92,37 @@ test('the type gate checks package imports without paths or baseUrl', (context) 
   assert.match(refusals.get(file) ?? '', /TS(2305|2724)/);
 });
 
+test('the type gate checks a package self-reference through NodeNext exports', (context) => {
+  const reader = 'export const value = 1; export const other = 2;';
+  const root = tempProject(context, {
+    'tsconfig.json': '{"compilerOptions":{"module":"NodeNext","types":[],"noLib":true}}',
+    'package.json': '{"name":"@scope/pkg","exports":"./reader.js"}',
+    'reader.ts': reader,
+    'route.ts': "import { value } from '@scope/pkg'; export const result = value;",
+  });
+  const file = path.join(root, 'reader.ts');
+  const refusals = introducedTypeErrors(root, new Map([[file, reader]]), new Map([[file, 'export const other = 2;']]));
+  assert.match(refusals.get(file) ?? '', /TS(2305|2724)/);
+});
+
+test('only an export loss warns about unchecked consumers of a referenced project', (context) => {
+  const reader = 'export const value = 1; export const other = 2;';
+  const root = tempProject(context, {
+    'tsconfig.json': '{"files":["route.ts"],"references":[{"path":"./lib"}]}',
+    'lib/tsconfig.json': '{"compilerOptions":{"composite":true,"types":[],"noLib":true}}',
+    'lib/reader.ts': reader,
+    'route.ts': "import { value } from './lib/reader'; export const result = value;",
+  });
+  const file = path.join(root, 'lib/reader.ts');
+  const unchecked = new Map<string, string>();
+  const trial = (after: string) =>
+    introducedTypeErrors(root, new Map([[file, reader]]), new Map([[file, after]]), undefined, { unchecked });
+  trial(reader.replace('1', '3'));
+  assert.equal(unchecked.size, 0);
+  trial('export const other = 2;');
+  assert.match(unchecked.get(file) ?? '', /referencing projects/);
+});
+
 test('the type gate reports why a file could not be checked', (context) => {
   const root = tempProject(context, { 'a.ts': 'export const a = 1;\n' });
   const file = path.join(root, 'a.ts');
