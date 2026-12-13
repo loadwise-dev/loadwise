@@ -4,12 +4,18 @@ import type { FSWatcher } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { signalDirectory, isPrivateDirectory } from './notify-editor.js';
 
+// macOS can coalesce the removal of a registration and its directory. Check the registration
+// itself well within the CLI's one-second acknowledgement window.
+const registrationPollMilliseconds = 250;
+
 function listenForEditorRefresh(root: string, onRequest: () => void): { close(): void } {
+  let poll: NodeJS.Timeout | undefined;
   let watcher: FSWatcher | undefined;
   let directory: string | undefined;
   let registration: string | undefined;
   const name = 'watch-' + randomUUID().replaceAll('-', '');
   function close() {
+    clearInterval(poll);
     watcher?.close();
     watcher = undefined;
     if (!registration || directory === undefined) return;
@@ -34,12 +40,18 @@ function listenForEditorRefresh(root: string, onRequest: () => void): { close():
   function arm(signalFolder: string, file: string): boolean {
     fs.mkdirSync(signalFolder, { recursive: true, mode: 0o700 });
     if (!isPrivateDirectory(signalFolder)) return false;
-    watcher?.close();
-    watcher = fs.watch(signalFolder, { persistent: false }, (_event, changed) => {
-      if (!registration || (changed && changed !== name)) return;
-      if (rearm(signalFolder, file)) onRequest();
-    });
-    watcher.on('error', close);
+    function checkRegistration() {
+      if (registration && rearm(signalFolder, file)) onRequest();
+    }
+    if (process.platform === 'darwin') {
+      poll ??= setInterval(checkRegistration, registrationPollMilliseconds).unref();
+    } else {
+      watcher?.close();
+      watcher = fs.watch(signalFolder, { persistent: false }, (_event, changed) => {
+        if (!changed || changed === name) checkRegistration();
+      });
+      watcher.on('error', close);
+    }
     fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
     registration = file;
     return true;

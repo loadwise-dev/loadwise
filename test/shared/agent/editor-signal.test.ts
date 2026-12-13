@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { listenForEditorRefresh } from '../../../lib/shared/agent/editor-signal.js';
-import { signalDirectory } from '../../../lib/shared/agent/notify-editor.js';
+import { refreshListeningEditor, signalDirectory } from '../../../lib/shared/agent/notify-editor.js';
 import { eventDeadlineMilliseconds } from '../event-deadline.js';
 import { tempDirectory } from '../temp-project.js';
 
@@ -56,3 +56,29 @@ test(
     await second;
   },
 );
+
+test('macOS listeners acknowledge repeated refreshes without directory events', async (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-signal-');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(platform);
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+  context.after(() => {
+    Object.defineProperty(process, 'platform', platform);
+  });
+  const watch = context.mock.method(fs, 'watch', () => {
+    throw new Error('Directory events unavailable');
+  });
+  let requests = 0;
+  const listener = listenForEditorRefresh(root, () => {
+    requests++;
+  });
+  try {
+    assert.equal(await refreshListeningEditor(root), true);
+    assert.equal(await refreshListeningEditor(root), true);
+    assert.equal(requests, 2);
+    assert.equal(watch.mock.callCount(), 0);
+  } finally {
+    listener.close();
+  }
+  assert.equal(fs.existsSync(signalDirectory(root)), false);
+});
