@@ -179,7 +179,7 @@ By default, declared contract violations are errors and other findings are warni
 
 An individual dismissal follows its occurrence across unrelated line shifts. When the matching group or its surrounding code changes, the editor shows the occurrences for review again. Older line-only dismissals apply only when one finding matches.
 
-**Inline recommendations.** Loadwise sends the full recommendation at the end of the flagged line as an LSP inlay hint. It shows a single-line replacement when available and guidance for changes that span multiple lines or need manual review. The hint leaves the source untouched. If several findings share a line, the hint shows the first recommendation and a count of the others. Hover to see their details and the formatted before-and-after code.
+**Inline recommendations.** Loadwise sends the full recommendation at the end of the flagged line as an LSP inlay hint. It shows a single-line replacement when available and guidance for changes that span multiple lines or need manual review. When the guidance has several sentences, the ones after the first are numbered (`①`, `②`, …). The hint leaves the source untouched. If several findings share a line, the hint prioritizes a finding with a fix and shows a count of the others. Hover to see their details and the formatted before-and-after code.
 
 The IDE controls where inlay hints wrap. In VS Code and VSCodium, use these workspace settings to wrap long hints below the flagged line and disable the editor's hint length limit. Word wrap also applies to source lines in that workspace. Clients that clip or omit inlay hints can still display Loadwise's recommendation in the finding hover when they support LSP hover.
 
@@ -187,11 +187,18 @@ The IDE controls where inlay hints wrap. In VS Code and VSCodium, use these work
 {
   "editor.inlayHints.enabled": "on",
   "editor.inlayHints.maximumLength": 0,
-  "editor.wordWrap": "on"
+  "editor.wordWrap": "on",
+  "editor.wrappingIndent": "deepIndent"
 }
 ```
 
 Other LSP clients may need their inlay hints enabled. In [Zed](https://zed.dev/docs/reference/all-settings#inlay-hints), enable `inlay_hints.enabled` and `inlay_hints.show_other_hints`. In [Helix](https://docs.helix-editor.com/editor.html#editorlsp-section), enable `editor.lsp.display-inlay-hints` and leave `inlay-hints-length-limit` unset to avoid a client-side cap. [Neovim](https://neovim.io/doc/user/lsp/#lsp-inlay_hint) exposes `vim.lsp.inlay_hint.enable(true)`, and [Sublime LSP](https://lsp.sublimetext.io/features/#inlay-hints) uses `show_inlay_hints`. Each client decides how to display the full label.
+
+**Recommendation boxes.** In VS Code and VSCodium, Loadwise shows a box below the flagged line by default. A box shows either a single-line replacement as code or the reason for the finding followed by a list of steps. Boxes refresh while you type. If a request fails, that document falls back to inlay hints until the next successful refresh.
+
+Set `loadwise.recommendationBoxes` to `false` to use inlay hints instead. Set `loadwise.inlineRecommendations` to `false` to hide both. Other LSP clients keep the inlay hint.
+
+The extension sets the default of `comments.openView` to `never` so the Comments panel does not open by itself. This also applies to other extensions that show comments. To have the panel open automatically, set `"comments.openView": "firstFile"` in your settings.
 
 **Accept a fix with Tab.** In the Loadwise desktop extension for VS Code and VSCodium, place the cursor on a flagged line and press **Tab** when the line says **Tab to fix**. **Tab to review** runs the same confirmation that the Quick Fix already requires. When several fixes share a line or Tab is off, use **Quick Fix** to choose an action. **Review fix** flags an edit for individual review. **Manual** means Loadwise has guidance and no automatic edit. When the open buffer matches the exact fix, the warning and inline hint clear immediately. Undo restores them. Other edits are confirmed on the next scan. Tab keeps its usual behavior in completion widgets, snippets, and other lines. The `loadwise.tabAutofix` setting controls the shortcut. Generic LSP clients may offer the fix as an inline completion or a suggestion item.
 
@@ -228,4 +235,5 @@ The following defaults apply to the desktop extension. Prefix each key with `loa
 | `codeLens`              | `true`      | Show applicable fix and dismissal actions above findings                      |
 | `tabAutofix`            | `true`      | Allow Tab to apply a single fix or open its review prompt                     |
 | `useProjectCheckers`    | `false`     | Use the checker selection from the workspace folder’s `loadwise.config.json`  |
-| `inlineRecommendations` | `true`      | Show recommendations as inlay hints beside flagged lines                      |
+| `inlineRecommendations` | `true`      | Show recommendations as inlay hints or, in VS Code, boxes; off hides both     |
+| `recommendationBoxes`   | `true`      | Show recommendations as a box under the flagged line in VS Code               |

@@ -1,0 +1,177 @@
+const controllerId = 'loadwise.recommendations';
+const authorName = 'Loadwise';
+const refreshDelayMilliseconds = 400;
+const statusSeparator = ' · ';
+const markdownSpecials = /[\\<>*_[\]#|~]/gu;
+const markdownSpecialsAndBacktick = /[\\<>*_[\]#|~`]/gu;
+const minimumFenceLength = 3;
+
+// Text inside backticks is already code; everything else must not turn into formatting by accident.
+function escapeProse(text) {
+  // An unbalanced backtick would open a code span that swallows the rest, so none of them may stay live.
+  if (text.split('`').length % 2 === 0) return text.replaceAll(markdownSpecialsAndBacktick, '\\$&');
+  return text
+    .split('`')
+    .map((segment, index) => (index % 2 === 1 ? segment : segment.replaceAll(markdownSpecials, '\\$&')))
+    .join('`');
+}
+
+function otherFindingsNote(count) {
+  const noun = count === 1 ? 'finding' : 'findings';
+  return '_' + count + ' more ' + noun + ' on this line. Hover the code for details._';
+}
+
+function fenceFor(code) {
+  const longestRun = Math.max(0, ...(code.match(/`+/gu) ?? []).map((run) => run.length));
+  return '`'.repeat(Math.max(minimumFenceLength, longestRun + 1));
+}
+
+export function recommendationMarkdown(row, languageId) {
+  const fence = fenceFor(row.replacement ?? '');
+  const lines = row.replacement
+    ? ['Replace the line with:', '', fence + languageId, row.replacement, fence]
+    : [escapeProse(row.reason), '', ...row.steps.map((step) => '- ' + escapeProse(step))];
+  if (row.otherFindings > 0) lines.push('', otherFindingsNote(row.otherFindings));
+  return lines.join('\n');
+}
+
+function boxFor(row, languageId) {
+  return {
+    line: row.line,
+    label: row.ruleIds.join(', ') + statusSeparator + row.status,
+    body: recommendationMarkdown(row, languageId),
+  };
+}
+
+export function registerCommentBox(
+  vscode,
+  subscriptions,
+  { enabled = () => true, recommendationsFor, onFallbackChange = () => {} },
+) {
+  const controller = vscode.comments.createCommentController(controllerId, authorName);
+  const shownByDocument = new Map();
+  const failedKeys = new Set();
+  // Each timer also identifies its pending response. Scheduling a new edit invalidates the old answer immediately.
+  const scheduled = new Map();
+
+  function clear(key) {
+    for (const thread of shownByDocument.get(key)?.values() ?? []) thread.dispose();
+    shownByDocument.delete(key);
+  }
+
+  function createThread(document, { line, label, body }) {
+    const comment = {
+      author: { name: authorName },
+      body: new vscode.MarkdownString(body),
+      mode: vscode.CommentMode.Preview,
+    };
+    const thread = controller.createCommentThread(document.uri, new vscode.Range(line, 0, line, 0), [comment]);
+    thread.label = label;
+    thread.canReply = false;
+    thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+    return thread;
+  }
+
+  // Threads are keyed by their content, so a changed row replaces only its own thread instead of every one.
+  function show(document, boxes) {
+    const key = document.uri.toString();
+    const wanted = new Map(boxes.map((box) => [JSON.stringify(box), box]));
+    const threads = shownByDocument.get(key) ?? new Map();
+    shownByDocument.set(key, threads);
+    for (const [boxKey, thread] of threads) {
+      if (wanted.has(boxKey)) continue;
+      thread.dispose();
+      threads.delete(boxKey);
+    }
+    for (const [boxKey, box] of wanted) if (!threads.has(boxKey)) threads.set(boxKey, createThread(document, box));
+  }
+
+  function visibleDocuments() {
+    const visible = new Map();
+    for (const { document } of vscode.window.visibleTextEditors) {
+      if (document.uri.scheme === 'file' && enabled(document)) visible.set(document.uri.toString(), document);
+    }
+    return visible;
+  }
+
+  // The editor already holds the hints it was last given, so it must ask again whenever a document switches
+  // between boxes and the inlay-hint fallback.
+  function markFailed(key, document, failed) {
+    if (failedKeys.has(key) === failed) return;
+    if (failed) failedKeys.add(key);
+    else failedKeys.delete(key);
+    onFallbackChange(document);
+  }
+
+  async function refresh(key, document, request) {
+    try {
+      const rows = await recommendationsFor(document);
+      if (scheduled.get(key)?.timer !== request) return;
+      show(
+        document,
+        rows.map((row) => boxFor(row, document.languageId)),
+      );
+    } catch {
+      if (scheduled.get(key)?.timer !== request) return;
+      // Rendering can fail partway through a document. Never show its boxes alongside the fallback.
+      clear(key);
+      markFailed(key, document, true);
+      return;
+    }
+    markFailed(key, document, false);
+  }
+
+  function schedule(key, document) {
+    clearTimeout(scheduled.get(key)?.timer);
+    const timer = setTimeout(() => refresh(key, document, timer).catch(() => {}), refreshDelayMilliseconds);
+    scheduled.set(key, { document, timer });
+  }
+
+  function scheduleVisible() {
+    const visible = visibleDocuments();
+    for (const [key, { timer }] of scheduled) {
+      if (visible.has(key)) continue;
+      clearTimeout(timer);
+      scheduled.delete(key);
+      failedKeys.delete(key);
+      clear(key);
+    }
+    for (const [key, document] of visible) schedule(key, document);
+  }
+
+  function configurationChanged() {
+    // A single notification refreshes all editors served by the file provider.
+    const changed = vscode.window.visibleTextEditors.find(
+      ({ document }) => document.uri.scheme === 'file' && enabled(document) !== scheduled.has(document.uri.toString()),
+    );
+    scheduleVisible();
+    if (changed) onFallbackChange(changed.document);
+  }
+
+  function scheduleChanges(uris) {
+    for (const uri of uris) {
+      const key = uri.toString();
+      const document = scheduled.get(key)?.document;
+      if (document) schedule(key, document);
+    }
+  }
+
+  subscriptions.push(
+    controller,
+    vscode.window.onDidChangeVisibleTextEditors(scheduleVisible),
+    vscode.workspace.onDidSaveTextDocument(({ uri }) => scheduleChanges([uri])),
+    // The server's answer depends on whether the document is dirty, which the first keystroke changes.
+    vscode.workspace.onDidChangeTextDocument(({ document }) => scheduleChanges([document.uri])),
+    vscode.workspace.onDidChangeConfiguration(configurationChanged),
+    vscode.languages.onDidChangeDiagnostics(({ uris }) => scheduleChanges(uris)),
+    {
+      dispose: () => {
+        for (const { timer } of scheduled.values()) clearTimeout(timer);
+        scheduled.clear();
+        for (const key of shownByDocument.keys()) clear(key);
+      },
+    },
+  );
+  scheduleVisible();
+  return { failedToLoad: (document) => failedKeys.has(document.uri.toString()) };
+}

@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { projectCli } from '../project-cli.js';
+import { pathToFileURL } from 'node:url';
+import { projectCli, readVersion } from '../project-cli.js';
 
 const { version: releaseVersion } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 
@@ -50,13 +51,55 @@ test('selects the nearest compatible project installation, including hoisted dep
     { version: '0.9.0-beta.1' },
     { version: '0.9.1-rc.1' },
     { version: '0.11.0-rc.1' },
-    { version: '0.12.0' },
+    { version: '99.0.0' },
     { engines: { node: '>999' } },
     { bin: { loadwise: 'missing.js' } },
   ]) {
     await installFixture(nested, overrides);
     assert.equal(await projectCli(nested), undefined);
   }
+});
+
+test('follows the bundled server version and explains each rejected installation', async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'loadwise-range-'));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, '.git'));
+  const messages = [];
+  const log = (message) => messages.push(message);
+  const select = (bundledVersion) => projectCli(root, undefined, { log, bundledVersion });
+
+  const next = await installFixture(root, { version: '0.12.3' });
+  assert.equal(await select('broken'), undefined);
+  assert.match(messages.pop(), /bundled server version could not be read/);
+  assert.equal(await select('0.12.0'), next);
+  assert.equal(await select('0.11.4'), undefined);
+  assert.match(messages.pop(), /0\.12\.3 is newer than the bundled server 0\.11\.4/);
+
+  await installFixture(root, { version: '0.5.1' });
+  assert.equal(await select('0.11.0'), undefined);
+  assert.match(messages.pop(), /older than 0\.6\.0/);
+
+  await installFixture(root, { version: '0.9.0-beta.1' });
+  assert.equal(await select('0.11.0'), undefined);
+  assert.match(messages.pop(), /0\.9\.0-beta\.1 is older than 0\.6\.0 or a prerelease/);
+
+  await installFixture(root, { engines: { node: '>999' } });
+  assert.equal(await select('0.11.0'), undefined);
+  assert.match(messages.pop(), /needs Node >999/);
+
+  // The bundled server runs on this editor's Node whatever its engines field says, so the same floor is no worse.
+  const sameFloor = await installFixture(root, { engines: { node: '>999' } });
+  const withFloor = (bundledNodeRange) =>
+    projectCli(root, undefined, { log, bundledVersion: '0.11.0', bundledNodeRange });
+  assert.equal(await withFloor('>999'), sameFloor);
+  assert.equal(await withFloor('>=1000.0.0'), sameFloor);
+  assert.equal(await withFloor('>=22.0.0'), undefined);
+  assert.match(messages.pop(), /needs Node >999/);
+
+  await installFixture(root, { bin: { loadwise: '../../outside.js' } });
+  await writeFile(path.join(root, 'outside.js'), '');
+  assert.equal(await select('0.11.0'), undefined);
+  assert.match(messages.pop(), /outside the package/);
 });
 
 test('stops at the opened repository, including a worktree with a .git file', async (context) => {
@@ -98,4 +141,16 @@ test('resolves linked package installations and selects only relative entries in
     await installFixture(store, { bin: { loadwise: entry } });
     assert.equal(await projectCli(root), undefined);
   }
+});
+
+test('a missing or unparsable manifest has no version instead of throwing', async (context) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'loadwise-version-'));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const broken = path.join(directory, 'broken.json');
+  const valid = path.join(directory, 'valid.json');
+  await writeFile(broken, '{ "version": ');
+  await writeFile(valid, '{ "version": "1.2.3" }');
+  assert.equal(await readVersion(pathToFileURL(valid).href), '1.2.3');
+  assert.equal(await readVersion(pathToFileURL(broken).href), undefined);
+  assert.equal(await readVersion(pathToFileURL(path.join(directory, 'absent.json')).href), undefined);
 });

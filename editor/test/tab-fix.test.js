@@ -26,7 +26,10 @@ function fixture() {
     Selection: class {},
     languages: {
       getDiagnostics: () => [problem],
-      onDidChangeDiagnostics: () => disposable,
+      onDidChangeDiagnostics: (callback) => {
+        handlers.set('diagnostics', callback);
+        return disposable;
+      },
     },
     window: {
       activeTextEditor: editor,
@@ -66,7 +69,7 @@ function fixture() {
     reviewChoice: undefined,
   };
   registerTabFix(vscode, disposables);
-  return { vscode, editor, requests, handlers, context, ready, action, edit };
+  return { vscode, editor, requests, handlers, context, ready, action, edit, disposables };
 }
 
 test('one Tab applies the preferred Loadwise edit and preserves normal Tab when stale', async () => {
@@ -116,6 +119,44 @@ test('competing fixes leave Tab alone', async () => {
   ];
   vscode.actions = [action, { ...action, title: 'Apply fix: another', edit: {} }];
   await handlers.get('selection')();
-  assert.equal(context.get(ready), false);
+  // An unset context key is false in the editor; the key is only sent when it changes.
+  assert.ok(!context.get(ready));
   assert.deepEqual(requests.at(-1)[2], editor.document.lineAt(4).range);
+});
+
+test('a burst of cursor moves asks the code action providers once and sets the context once', async () => {
+  const { vscode, handlers, context, ready, requests } = fixture();
+  let contextChanges = 0;
+  const executeCommand = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = (name, ...args) => {
+    if (name === 'setContext') contextChanges++;
+    return executeCommand(name, ...args);
+  };
+  const moves = Array.from({ length: 10 }, () => handlers.get('selection')());
+  await Promise.all(moves);
+  assert.equal(context.get(ready), true);
+  assert.equal(requests.filter(([name]) => name === 'vscode.executeCodeActionProvider').length, 1);
+  assert.equal(contextChanges, 1);
+});
+
+test('Tab cannot apply a withdrawn diagnostic during the refresh delay', async () => {
+  const { vscode, handlers, requests, context, ready } = fixture();
+  await handlers.get('selection')();
+  assert.equal(context.get(ready), true);
+  vscode.languages.getDiagnostics = () => [];
+  const updated = handlers.get('diagnostics')();
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(requests.at(-1), ['tab']);
+  await updated;
+  assert.equal(context.get(ready), false);
+});
+
+test('disposing a queued refresh releases the burst without asking providers', async () => {
+  const { handlers, requests, disposables } = fixture();
+  const first = handlers.get('selection')();
+  const last = handlers.get('selection')();
+  assert.equal(first, last);
+  for (const disposable of disposables) disposable.dispose();
+  await Promise.all([first, last]);
+  assert.deepEqual(requests, []);
 });

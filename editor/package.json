@@ -102,7 +102,13 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "Show Loadwise recommendations as inlay hints beside flagged lines."
+          "description": "Show recommendations on flagged lines as boxes or inlay hints. Turn off to hide both."
+        },
+        "loadwise.recommendationBoxes": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show Loadwise recommendations as a box under the flagged line. When off, they appear as inlay hints. Both need loadwise.inlineRecommendations to be on."
         },
         "loadwise.useProjectCheckers": {
           "type": "boolean",
@@ -111,6 +117,9 @@
           "description": "Use the checker selection from this folder's loadwise.config.json, including inherited settings. Leave off to run all applicable editor checks."
         }
       }
+    },
+    "configurationDefaults": {
+      "comments.openView": "never"
     }
   },
   "scripts": {

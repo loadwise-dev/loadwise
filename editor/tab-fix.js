@@ -1,3 +1,7 @@
+// Typing and cursor moves arrive in bursts. Checking the line asks every code action provider in the
+// editor, so the check waits until the burst settles.
+const refreshDelayMs = 100;
+
 function isLoadwiseDiagnostic(diagnostic, line) {
   return diagnostic.source?.startsWith('loadwise ') && diagnostic.range.start.line === line;
 }
@@ -19,10 +23,18 @@ function lineFix(actions, diagnostics) {
 
 export function registerTabFix(vscode, subscriptions, options = {}) {
   const { command = 'loadwise.acceptTabAutofix', enabled = () => true } = options;
-  const available = command + '.available';
-  const setAvailable = (value) => vscode.commands.executeCommand('setContext', available, value);
+  const availableKey = command + '.available';
+  // The context key lives in the editor process, so it is only sent when its value changes.
+  let available = false;
+  async function setAvailable(value) {
+    if (value === available) return;
+    available = value;
+    await vscode.commands.executeCommand('setContext', availableKey, value);
+  }
   let revision = 0;
   let pendingFix;
+  let refreshTimer;
+  let pendingRefresh;
 
   function currentSite() {
     const editor = vscode.window.activeTextEditor;
@@ -67,10 +79,7 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
     return lineFix(actions, diagnostics);
   }
 
-  async function refresh() {
-    const request = ++revision;
-    pendingFix = undefined;
-    await setAvailable(false);
+  async function refresh(request) {
     const site = currentSite();
     if (!site || request !== revision) return;
     const action = await actionAt(site);
@@ -94,17 +103,38 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
     }
   }
 
-  const update = () => refresh().catch(() => {});
+  // Invalidate the old action immediately. Only the provider lookup should wait for the burst to settle.
+  function update() {
+    const request = ++revision;
+    pendingFix = undefined;
+    void setAvailable(false);
+    clearTimeout(refreshTimer);
+    pendingRefresh ??= Promise.withResolvers();
+    refreshTimer = setTimeout(() => {
+      const { resolve } = pendingRefresh;
+      pendingRefresh = undefined;
+      refresh(request)
+        .catch(() => {})
+        .finally(resolve);
+    }, refreshDelayMs);
+    return pendingRefresh.promise;
+  }
   subscriptions.push(
     vscode.commands.registerCommand(command, accept),
     vscode.window.onDidChangeActiveTextEditor(update),
     vscode.window.onDidChangeTextEditorSelection(update),
-    vscode.workspace.onDidChangeTextDocument(update),
+    // Output channels and background documents change too; only the active editor's text matters.
+    vscode.workspace.onDidChangeTextDocument(({ document }) => {
+      if (document === vscode.window.activeTextEditor?.document) void update();
+    }),
     vscode.workspace.onDidSaveTextDocument(update),
     vscode.workspace.onDidChangeConfiguration(update),
     vscode.languages.onDidChangeDiagnostics(update),
     {
       dispose: () => {
+        clearTimeout(refreshTimer);
+        pendingRefresh?.resolve();
+        pendingRefresh = undefined;
         ++revision;
         pendingFix = undefined;
         void setAvailable(false);

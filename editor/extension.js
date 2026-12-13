@@ -1,40 +1,22 @@
 import * as vscode from 'vscode';
 import languageClient from 'vscode-languageclient/node';
+import { registerCommentBox } from './comment-box.js';
 import { projectCli } from './project-cli.js';
 import { registerTabFix } from './tab-fix.js';
+import { ignoredInputGlob, inputGlob } from './startup-inputs.js';
 
 let client;
 let starting;
 let startingCandidate;
 let deactivated = false;
 let stopDiscovering;
+let commentBoxes;
 
-// These inputs mirror the source, markup, and named infrastructure inputs of the server.
-const sourceSuffixes =
-  'js jsx ts tsx mjs mts cjs cts py go java cs rs rb php kt kts c h cc cpp cxx hpp hh hxx html htm vue svelte astro sql';
-const startupInputs = [
-  ...sourceSuffixes.split(' ').map((suffix) => '*.' + suffix),
-  ...['html', 'htm'].flatMap((suffix) => ['jinja', 'jinja2', 'j2'].map((dialect) => '*.' + suffix + '.' + dialect)),
-  'tsconfig*.json',
-  'jsconfig*.json',
-  'schema.prisma',
-  '.env',
-  '.env.*',
-  'Dockerfile',
-  'Dockerfile.*',
-  '*.Dockerfile',
-  '*.Dockerfile.*',
-  // The server reads every YAML file as a Compose file by name or a Kubernetes manifest by content
-  // (`yamlFile` and `isKubernetesCandidate` in lib/security/files), so any YAML file is a startup input.
-  '*.yml',
-  '*.yaml',
-];
-const inputGlob =
-  '**/{' +
-  startupInputs.join(',').replaceAll(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`) +
-  '}';
-const ignoredInputGlob =
-  '**/{.git,node_modules,dist,build,coverage,.next,.nuxt,.venv,venv,__pycache__,target,vendor}/**';
+const inlayHintMethod = 'textDocument/inlayHint';
+
+function logLine(message) {
+  (client ?? startingCandidate)?.outputChannel.appendLine(message);
+}
 
 async function configuration(params, token, next) {
   const settings = await next(params, token);
@@ -44,15 +26,47 @@ async function configuration(params, token, next) {
       if (item.section !== 'loadwise' || !item.scopeUri || current?.cli) return current;
       const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.parse(item.scopeUri));
       if (folder?.uri.scheme !== 'file') return current;
-      const cli = await projectCli(folder.uri.fsPath);
+      const cli = await projectCli(folder.uri.fsPath, undefined, { log: logLine });
+      logLine(
+        cli
+          ? `Using the project CLI ${cli} for ${folder.uri.fsPath}.`
+          : `Using the bundled checkers for ${folder.uri.fsPath}.`,
+      );
       return cli ? { ...current, cli } : current;
     }),
   );
 }
 
+function recommendationBoxesEnabled(document) {
+  const settings = vscode.workspace.getConfiguration('loadwise', document.uri);
+  return settings.get('recommendationBoxes', true) !== false && settings.get('inlineRecommendations', true) !== false;
+}
+
+// A document that shows boxes must not also show the same recommendation as an inlay hint.
+// A document whose boxes could not be loaded keeps its hints so the recommendation is not lost.
+function provideInlayHints(document, range, token, next) {
+  const showsBoxes = recommendationBoxesEnabled(document) && !commentBoxes?.failedToLoad(document);
+  return showsBoxes ? [] : next(document, range, token);
+}
+
+// Makes the editor request this document's inlay hints again through the language client's own provider.
+function refreshInlayHints(document) {
+  client?.getFeature(inlayHintMethod).getProvider(document)?.onDidChangeInlayHints.fire();
+}
+
+async function recommendationsFor(document) {
+  if (!client) return [];
+  return client.sendRequest('loadwise/recommendations', { textDocument: { uri: document.uri.toString() } });
+}
+
 export function activate(context) {
   deactivated = false;
   registerTabFix(vscode, context.subscriptions);
+  commentBoxes = registerCommentBox(vscode, context.subscriptions, {
+    enabled: recommendationBoxesEnabled,
+    recommendationsFor,
+    onFallbackChange: refreshInlayHints,
+  });
   const discovery = new vscode.CancellationTokenSource();
   const token = discovery.token;
   const creationWatcher = vscode.workspace.createFileSystemWatcher(inputGlob, false, true, true);
@@ -66,6 +80,7 @@ export function activate(context) {
   let checking;
   let checkAgain = false;
   let warnedSearchFailure = false;
+  let startFailed = false;
   function start() {
     if (
       deactivated ||
@@ -85,7 +100,9 @@ export function activate(context) {
       },
       {
         documentSelector: [{ scheme: 'file' }],
-        middleware: { workspace: { configuration } },
+        // The server then offers "Show Output" with its notice about a failed scan.
+        initializationOptions: { showOutput: true },
+        middleware: { workspace: { configuration }, provideInlayHints },
       },
     );
     const promise = Promise.resolve(candidate.start())
@@ -96,11 +113,13 @@ export function activate(context) {
             await candidate.stop().catch(() => {});
           } else {
             client = candidate;
+            candidate.onNotification('loadwise/showOutput', () => candidate.outputChannel.show(true));
             stopDiscovery();
           }
         },
         async (error) => {
           client = undefined;
+          startFailed = true;
           // Stopping disables the default error handler's restart so a failed attempt cannot leave an unowned client running.
           await candidate.stop().catch(() => {});
           throw error;
@@ -175,6 +194,16 @@ export function activate(context) {
   const retryStart = () => {
     startWhenReady()?.catch(() => {});
   };
+  // Each failed start can bring the language client's own error popup. Opening or creating another
+  // file cannot fix it, so after a failure only trust, folder and setting changes or the Rescan
+  // command try again.
+  const retryOnInput = () => {
+    if (!startFailed) retryStart();
+  };
+  const retryAfterChange = () => {
+    startFailed = false;
+    retryStart();
+  };
   const runServerCommand = (command) => async () => {
     try {
       await start();
@@ -190,12 +219,12 @@ export function activate(context) {
   };
   context.subscriptions.push(
     { dispose: stopDiscovery },
-    creationWatcher.onDidCreate(retryStart),
+    creationWatcher.onDidCreate(retryOnInput),
     vscode.workspace.onDidOpenTextDocument(({ uri }) => {
-      if (uri.scheme === 'file' && vscode.workspace.getWorkspaceFolder(uri)) retryStart();
+      if (uri.scheme === 'file' && vscode.workspace.getWorkspaceFolder(uri)) retryOnInput();
     }),
-    vscode.workspace.onDidChangeWorkspaceFolders(retryStart),
-    vscode.workspace.onDidGrantWorkspaceTrust(retryStart),
+    vscode.workspace.onDidChangeWorkspaceFolders(retryAfterChange),
+    vscode.workspace.onDidGrantWorkspaceTrust(retryAfterChange),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (
         !token.isCancellationRequested &&
@@ -203,13 +232,14 @@ export function activate(context) {
           (folder) => folder.uri.scheme === 'file' && event.affectsConfiguration('loadwise.project', folder.uri),
         )
       ) {
-        retryStart();
+        retryAfterChange();
       }
     }),
     vscode.commands.registerCommand('loadwise.rescanWorkspace', runServerCommand('loadwise.scan')),
     vscode.commands.registerCommand('loadwise.manageDismissed', runServerCommand('loadwise.showDismissed')),
   );
   // Swallow the initial rejection so the host records a successful activation and still calls deactivate().
+  // The language client has already told the user about the failure.
   return startWhenReady()?.catch((error) => {
     console.error('Loadwise language client failed to start', error);
   });
