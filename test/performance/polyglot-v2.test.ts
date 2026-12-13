@@ -675,6 +675,40 @@ use std::sync::Arc;`,
   );
 });
 
+test(
+  'rust-clone-in-loop checks destructured bindings before cloning and before moving',
+  nativeOnly,
+  async (context) => {
+    const task = (body: string) => `fn tasks(sender: std::sync::Arc<Pool>) { ${body} }`;
+    const clone = 'let handle = sender.clone();';
+    const capture = 'run(move || consume(handle));';
+    const fanOut = `for _ in 0..4 { ${clone} ${capture} }`;
+    const directory = fixture(context, {
+      'tuple.rs': task(`let (sender, _) = pair; ${fanOut}`),
+      'struct.rs': task(`let Item { sender, .. } = item; ${fanOut}`),
+      'loop.rs': task(`for (sender, _) in pairs { ${clone} ${capture} }`),
+      'if.rs': task(`if let Some(sender) = item { ${fanOut} }`),
+      'while.rs': task(`while let Some(sender) = items.next() { ${clone} ${capture} }`),
+      'arm.rs': task(`match item { Some(sender) => { ${fanOut} }, _ => {} }`),
+      'closure.rs': task(`run(|(sender, _)| { ${fanOut} });`),
+      'rebound.rs': task(`for _ in 0..4 { ${clone} let (handle, _) = pair; ${capture} }`),
+      'nested.rs': task(`for _ in 0..4 { ${clone} if let Some(handle) = item { ${capture} } }`),
+      'intervening.rs': task(`for _ in 0..4 { ${clone} let (name, _) = pair; ${capture} }`),
+      'later.rs': task(`for _ in 0..4 { ${clone} ${capture} let (handle, _) = pair; }`),
+      'other.rs': task(`let Item { sender: other } = item; ${fanOut}`),
+      'else.rs': task(`if let Some(sender) = item { consume(sender); } else { ${fanOut} }`),
+    });
+    const result = await checkPolyglot([directory]);
+    assert.deepEqual(
+      result.findings
+        .filter(({ ruleId }) => ruleId === 'rust-clone-in-loop')
+        .map(({ file }) => path.basename(file))
+        .sort(),
+      ['arm.rs', 'closure.rs', 'if.rs', 'loop.rs', 'nested.rs', 'rebound.rs', 'struct.rs', 'tuple.rs', 'while.rs'],
+    );
+  },
+);
+
 test('rust-clone-in-loop distinguishes shadowing patterns from captured values', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'patterns.rs': `fn tasks(pool: std::sync::Arc<Pool>) {
