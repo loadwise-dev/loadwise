@@ -34,7 +34,11 @@ function projectBoundary(root: string): string {
 
 // A package or config may be a symlink, including one under a linked parent folder.
 export function withinProject(boundary: string, file: string): boolean {
-  return isPathInsideOrEqual(boundary, file) && isPathInsideOrEqual(realpathSync(boundary), realpathSync(file));
+  const physicalBoundary = realpathSync.native(boundary);
+  return (
+    (isPathInsideOrEqual(boundary, file) || isPathInsideOrEqual(physicalBoundary, file)) &&
+    isPathInsideOrEqual(physicalBoundary, realpathSync.native(file))
+  );
 }
 
 // Prettier executes a JavaScript config, both when it formats and when it only inspects a file, so one

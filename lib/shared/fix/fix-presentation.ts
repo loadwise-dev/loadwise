@@ -1,7 +1,7 @@
 // How an applied fix reads in the project: a one-line comment above the fixed statement says why it changed, and the
 // project's own Prettier reformats only the changed lines. Prettier's API is asynchronous while the fix paths are
 // not, so formatting runs once per fix run in a child process started from this file.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as ts from 'typescript';
@@ -60,7 +60,9 @@ const loadProjectModule = createRequire(import.meta.url);
 // boundary. A global install, such as one on NODE_PATH, or a copy in a parent of the project is not the
 // project's formatter, and loading it would run code from outside the project.
 function projectPrettier(folder: string, root: string): PrettierApi | undefined {
-  const boundary = projectBoundary(root);
+  // Staged edits use real paths, even when the project was reached through an alias like /var on macOS.
+  const project = projectBoundary(root);
+  const boundary = isPathInsideOrEqual(project, folder) ? project : realpathSync.native(project);
   if (!isPathInsideOrEqual(boundary, folder)) return undefined;
   for (let directory = folder; ; directory = path.dirname(directory)) {
     const candidate = path.join(directory, 'node_modules', 'prettier');
