@@ -15,13 +15,24 @@ const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
 const npmInstall = /^\s*npm\s+(?:--prefix(?:=|\s+)\S+\s+)?(?:ci|clean-install|install|i)(?=\s|$)/;
-const runLines = (steps) => steps?.flatMap((step) => step.run?.split('\n') ?? []) ?? [];
+// The workflows use simple commands and shell lists. Inspect each install with its own flags.
+function installCommands(steps = []) {
+  return steps
+    .flatMap(({ run }) => (run ?? '').split(/[\n;&|]+/))
+    .map((command) => command.trim())
+    .filter((command) => npmInstall.test(command));
+}
+
+test('a chained install cannot borrow the flags of another command', () => {
+  const run = 'echo setup && npm ci || npm install --ignore-scripts; npm --prefix tools i | cat';
+  assert.deepEqual(installCommands([{ run }]), ['npm ci', 'npm install --ignore-scripts', 'npm --prefix tools i']);
+});
 
 test('CI installs skip lifecycle scripts and retain optional binaries for native checks', () => {
   for (const definition of [check, workflow('coverage'), release, workflow('stress')]) {
     let installs = 0;
     for (const [name, job] of Object.entries(definition.jobs)) {
-      const commands = runLines(job.steps).filter((line) => npmInstall.test(line));
+      const commands = installCommands(job.steps);
       installs += commands.length;
       for (const command of commands) {
         assert.match(command, /\s--ignore-scripts(?:\s|$)/, `${definition.name} / ${name}`);
@@ -34,7 +45,7 @@ test('CI installs skip lifecycle scripts and retain optional binaries for native
 
 test('the published Action installs its runtime without lifecycle scripts', () => {
   const action = parse(fs.readFileSync(new URL('../../action.yml', import.meta.url), 'utf8'));
-  const commands = runLines(action.runs.steps).filter((line) => npmInstall.test(line));
+  const commands = installCommands(action.runs.steps);
   assert.ok(commands.length > 0);
   for (const command of commands) assert.match(command, /\s--ignore-scripts(?:\s|$)/);
 });
