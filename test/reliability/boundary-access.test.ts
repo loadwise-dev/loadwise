@@ -146,6 +146,22 @@ test('validation follows the same binding and ends when the checked value is rep
   assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11, 12, 13, 16]);
 });
 
+test('a validated receiver must survive until the read and a local parser cannot vouch for it by name', (context) => {
+  const body = [
+    'declare const schema: {parse(value: unknown): unknown; validate(value: unknown): {error?: Error}};',
+    'function replace(req: Req) { schema.parse(req.body); req.body.user = undefined; return req.body.user.email; }',
+    'function remove(req: Req) { schema.parse(req.body); delete req.body["user"]; return req.body.user.email; }',
+    'function identity(req: Req) { const schema = {parse(value: unknown) {return value;}}; schema.parse(req.body); return req.body.user.email; }',
+    'function arrow(req: Req) { const schema = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }',
+    'function unknown(req: Req) { const schema: any = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }',
+    'function partial(req: Req, stop: boolean) { const {error} = schema.validate(req.body); if (error) { if (stop) return; } return req.body.user.email; }',
+    'function later(req: Req) { schema.parse(req.body); const email = req.body.user.email; req.body = {}; return email; }',
+    'function sibling(req: Req) { schema.parse(req.body); req.body.other = undefined; return req.body.user.email; }',
+    'function validated(req: Req) { req.body.user = req.query; schema.parse(req.body); return req.body.user.email; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11, 12, 13]);
+});
+
 test('indexing repeated schema checks does not rescan the whole scope per call', (context) => {
   const scans = new Map(
     [1, 1 / 4].map((scale) => {
