@@ -635,7 +635,8 @@ fn tasks(pool: Arc<Pool>, names: Vec<String>) {
         let copy = names.clone();
         tokio::spawn(async move { consume(copy).await });
     }
-}`,
+}
+use std::sync::Arc;`,
   });
   const result = await checkPolyglot([directory]);
   assert.deepEqual(
@@ -643,3 +644,36 @@ fn tasks(pool: Arc<Pool>, names: Vec<String>) {
     [5, 7, 10, 14, 21, 35, 37, 39, 41],
   );
 });
+
+test(
+  'rust-clone-in-loop distinguishes library handles from unrelated types of the same name',
+  nativeOnly,
+  async (context) => {
+    const task = (type: string) => `fn tasks(pool: ${type}<Pool>) {
+    for _ in 0..4 {
+        let handle = pool.clone();
+        tokio::spawn(async move { use_handle(handle).await });
+    }
+}`;
+    const directory = fixture(context, {
+      'qualified.rs': task('std::sync::Arc'),
+      'grouped.rs': 'use std::sync::{Mutex, Arc};\n' + task('Arc'),
+      'imported.rs': 'use std::rc::Rc;\n' + task('Rc'),
+      'channel.rs': 'use std::sync::mpsc::Sender;\n' + task('Sender'),
+      'sync.rs': 'use std::sync::mpsc::SyncSender;\n' + task('SyncSender'),
+      'tokio.rs': 'use tokio::sync::mpsc::Sender;\n' + task('Sender'),
+      'local.rs': 'struct Arc<T>(Vec<T>);\n' + task('Arc'),
+      'other.rs': 'use custom::Rc;\n' + task('Rc'),
+      'custom.rs': task('custom::Sender'),
+      'nested.rs': 'use std::sync::Arc;\nmod inner { struct Arc<T>(Vec<T>);\n' + task('Arc') + '\n}',
+    });
+    const result = await checkPolyglot([directory]);
+    assert.deepEqual(
+      result.findings
+        .filter(({ ruleId }) => ruleId === 'rust-clone-in-loop')
+        .map(({ file }) => path.basename(file))
+        .sort(),
+      ['custom.rs', 'local.rs', 'nested.rs', 'other.rs'],
+    );
+  },
+);
