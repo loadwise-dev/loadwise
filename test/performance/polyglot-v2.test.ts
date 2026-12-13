@@ -186,7 +186,7 @@ test(
   nativeOnly,
   async (context) => {
     const directory = fixture(context, {
-      'workers.rs': `fn start(pool: Arc<Pool>, sender: Sender<u32>, names: Vec<String>) {
+      'workers.rs': `fn start(pool: std::sync::Arc<Pool>, sender: std::sync::mpsc::Sender<u32>, names: Vec<String>) {
     for index in 0..4 {
         let sender = sender.clone();
         let shared = pool.clone();
