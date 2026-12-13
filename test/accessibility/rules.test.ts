@@ -511,6 +511,12 @@ test('Vue styles outside the template can override an inline hiding declaration'
     checkTemplateFile('Field.vue', text).filter(({ ruleId }) => ruleId === 'a11y-missing-form-label');
   assert.deepEqual(reports(template), []);
   assert.equal(reports(template + style).length, 1);
+  assert.equal(reports(style + template).length, 1);
+  assert.equal(reports(template + '<style src="./field.css"/>').length, 1);
+  assert.deepEqual(reports(`<!-- ${style} -->${template}<!-- ${style} -->`), []);
+  assert.deepEqual(reports(template.replace('<input>', `<!-- ${style} --><input>`)), []);
+  assert.deepEqual(reports(`${template}<script setup>const example = '${style}'</script>`), []);
+  assert.deepEqual(reports(`<docs>${style}</docs>${template}`), []);
 });
 
 test('a hidden ancestor does not depend on field IDs or unrelated labels', () => {
