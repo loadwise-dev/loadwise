@@ -14,18 +14,21 @@ const editor = workflow('editor-package');
 const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
-const npmInstall = /^\s*npm (?:--prefix \S+ )?ci\b/;
+const npmInstall = /^\s*npm\s+(?:--prefix(?:=|\s+)\S+\s+)?(?:ci|clean-install|install|i)(?=\s|$)/;
 const runLines = (steps) => steps?.flatMap((step) => step.run?.split('\n') ?? []) ?? [];
 
 test('CI installs skip lifecycle scripts and retain optional binaries for native checks', () => {
   for (const definition of [check, workflow('coverage'), release, workflow('stress')]) {
+    let installs = 0;
     for (const [name, job] of Object.entries(definition.jobs)) {
       const commands = runLines(job.steps).filter((line) => npmInstall.test(line));
+      installs += commands.length;
       for (const command of commands) {
         assert.match(command, /\s--ignore-scripts(?:\s|$)/, `${definition.name} / ${name}`);
         if (job.env?.LOADWISE_REQUIRE_AST_GREP === '1') assert.doesNotMatch(command, /--omit=optional/);
       }
     }
+    assert.ok(installs > 0, `No npm install commands found in ${definition.name}`);
   }
 });
 
