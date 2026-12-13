@@ -163,6 +163,7 @@ class AttributeScanner {
     if (normalized.kind === 'spread') parsed.hasSpreadAttributes = true;
     else if (normalized.kind === 'conditional') {
       parsed.isConditional = true;
+      if (normalized.externalThen) parsed.externalThen = true;
       if (normalized.visibilityDirective) {
         const position = this.source.lineAndColumn(nameOffset);
         parsed.attributes.push({ name: normalized.visibilityDirective, value: { kind: 'dynamic' }, ...position });
@@ -175,6 +176,8 @@ class AttributeScanner {
               name: normalized.name,
               value: normalized.value,
               ...(normalized.nonActivating && { nonActivating: true }),
+              ...(normalized.preventsDefault && { preventsDefault: true }),
+              ...(normalized.twoWayBinding && { twoWayBinding: true }),
               line,
               column,
             }

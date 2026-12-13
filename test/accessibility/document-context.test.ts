@@ -6,18 +6,17 @@ import { analyzeFile } from '../../lib/accessibility/analyze.js';
 import { checkTemplateFile } from './check-template-file.js';
 import { withProgram } from '../performance/helpers.js';
 
-test('HTML language notes recognize fixture evidence independently of a tooling-like folder', () => {
+test('HTML language notes recognize test and fixture paths independently of a tooling-like folder', () => {
   const page = '<html><head><title>Sample</title></head><body>Text</body></html>';
-  const sheet =
-    '<html><head><title>SheetJS Table Export</title></head><body><table><tr><td data-t="n">1</td></tr></table></body></html>';
-  for (const [name, text, contextual] of [
-    ['test/utils/fixtures/admin-build/index.html', page, true],
-    ['nodes/SpreadsheetFile/test/spreadsheet.html', sheet, true],
-    ['tools/site/index.html', page, false],
-    ['tests/browser/site.html', page, false],
-    ['public/spreadsheet.html', sheet, false],
+  for (const [name, contextual] of [
+    ['test/utils/fixtures/admin-build/index.html', true],
+    ['nodes/SpreadsheetFile/test/spreadsheet.html', true],
+    ['tests/browser/site.html', true],
+    ['src/fixtures/page.html', true],
+    ['tools/site/index.html', false],
+    ['public/spreadsheet.html', false],
   ] as const) {
-    const [finding] = checkTemplateFile(name, text);
+    const [finding] = checkTemplateFile(name, page);
     assert.equal(finding.ruleId, 'a11y-html-missing-lang');
     assert.deepEqual([finding.line, finding.column], [1, 1]);
     assert.equal(!!finding.contextualReason, contextual, name);

@@ -23,6 +23,13 @@ export interface MarkupAttribute {
   value: MarkupAttributeValue;
   /** A handler can receive the click without providing an activation action. */
   nonActivating?: true;
+  /**
+   * The handler always cancels the default action as well (`event.preventDefault()` as a top-level statement, Vue
+   * `.prevent`, Svelte `|preventDefault`), so a click does not submit the button's form.
+   */
+  preventsDefault?: true;
+  /** A two-way binding (Vue `v-model`, Svelte `bind:value`) writes what the user types back into the value. */
+  twoWayBinding?: true;
   /** 1-based position of the attribute name, for findings and fixes. */
   line: number;
   column: number;
@@ -58,9 +65,9 @@ export interface MarkupElement {
    */
   isConditional?: boolean;
   /**
-   * JSX only: a conditional element whose condition is a branch or a list callback such as `items.map(...)`, so
-   * whenever it renders, it renders as the source shows. Not set for an element passed as a prop, a render slot or a
-   * function child, which the receiving component may fill in.
+   * A conditional element that, whenever it renders, renders as the source shows: a JSX branch or list callback such
+   * as `items.map(...)`, or any conditional template markup. Not set for a JSX element passed as a prop, a render slot
+   * or a function child, which the receiving component may fill in.
    */
   rendersAsWritten?: true;
   /** An enclosing Vue element or this element has v-pre, so Vue does not compile its directives. */
@@ -85,6 +92,7 @@ export interface MarkupDocument {
   file: string;
   /** The template parser identified standalone HTML markup. */
   standaloneHtml?: boolean;
+  componentStyles?: boolean;
   /** The top-level elements; each element carries its children. */
   roots: readonly MarkupElement[];
   /** Text for content checks. Escaped Angular literals are decoded here, while positions refer to the original source file. */

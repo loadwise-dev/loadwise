@@ -21,6 +21,26 @@ function jsxFindings(source: string, rule: string) {
   );
 }
 
+test('naming distinguishes uncertain visibility from rendered branches', () => {
+  for (const [condition, count] of [
+    ['false', 0],
+    ['visible', 0],
+    ['true', 1],
+  ] as const) {
+    const source = `<template><div v-show="${condition}"><button></button></div></template>`;
+    assert.equal(templateFindings('Page.vue', source, missingName).length, count, source);
+  }
+  for (const [condition, count] of [
+    ['ready; then other', 0],
+    ['ready; else other', 1],
+    ['ready', 1],
+  ] as const) {
+    const source = `<button *ngIf="${condition}"></button>`;
+    assert.equal(templateFindings('page.component.html', source, missingName).length, count, source);
+  }
+  assert.deepEqual(jsxFindings('<button style={{ display: "var(--display)" }} />', missingName), []);
+});
+
 test('native buttons without text or visible children need an accessible name', () => {
   const hiddenIcon = '<svg aria-hidden="true"><path d="M 0 1"></path></svg>';
   const unlabelled = `<button type="button">${hiddenIcon}</button>`;
@@ -48,11 +68,25 @@ test('native buttons without text or visible children need an accessible name', 
     '<template><button><slot /></button></template>',
     '<template><button><template v-if="show">Search</template></button></template>',
     '<template><button v-bind="attrs"></button></template>',
-    '<template><button v-if="show"></button></template>',
-    '<template><template v-if="show"><button></button></template></template>',
     '<template><Panel><button /></Panel></template>',
   ])
     assert.deepEqual(templateFindings('Page.vue', source, missingName), [], source);
+
+  // A template branch or loop body renders as written whenever it renders, like a JSX branch or list item.
+  for (const [file, source] of [
+    ['Page.vue', '<template><button v-if="show"></button></template>'],
+    ['Page.vue', '<template><template v-if="show"><button></button></template></template>'],
+    [
+      'Page.vue',
+      '<template><div v-if="open"><button @click="close"><i class="fa fa-times"></i></button></div></template>',
+    ],
+    [
+      'List.svelte',
+      '{#each items as item}<button on:click={() => remove(item)}><i class="fa fa-trash"></i></button>{/each}',
+    ],
+    ['Open.svelte', '{#if open}<button on:click={close}><i class="fa fa-times"></i></button>{/if}'],
+  ])
+    assert.equal(templateFindings(file, source, missingName).length, 1, source);
 
   const jsx = `const view = <main>
     <button type="button"><svg aria-hidden={true} /></button>
@@ -66,6 +100,11 @@ test('native buttons without text or visible children need an accessible name', 
     [2],
   );
   assert.deepEqual(templateFindings('page.astro', '<button>{label}</button>', missingName), []);
+  assert.equal(templateFindings('page.astro', '<button><i class="fa fa-trash"></i></button>', missingName).length, 1);
+  assert.deepEqual(
+    templateFindings('page.astro', '<button><i class="fa fa-trash"></i> Delete</button>', missingName),
+    [],
+  );
 });
 
 test('directives and library attributes that may render the button text leave the name open', () => {

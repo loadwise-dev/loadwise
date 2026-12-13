@@ -87,6 +87,7 @@ const ariaRoleNames: readonly string[] = [
   'gridcell',
   'group',
   'heading',
+  'image',
   'img',
   'insertion',
   'link',
@@ -191,6 +192,16 @@ const ariaRoleNames: readonly string[] = [
 ];
 
 const maxSuggestionDistance = 2;
+// Two edits turn most short words into some other short role (`text` into `term`), so short values allow only one.
+const shortRoleLength = 6;
+const shortRoleSuggestionDistance = 1;
+// HTML element names typed as roles, mapped to the landmark role the element itself has.
+const elementNameRoles: ReadonlyMap<string, string> = new Map([
+  ['nav', 'navigation'],
+  ['header', 'banner'],
+  ['footer', 'contentinfo'],
+  ['aside', 'complementary'],
+]);
 
 const validAttributeNames: ReadonlySet<string> = new Set(ariaAttributeNames);
 const validRoleNames: ReadonlySet<string> = new Set(ariaRoleNames);
@@ -236,7 +247,14 @@ function closestAttributeName(misspelled: string): string | undefined {
 }
 
 function closestRoleName(misspelled: string, maximumDistance = maxSuggestionDistance): string | undefined {
-  return closestName(ariaRoleNames, misspelled, maximumDistance);
+  const distance =
+    misspelled.length < shortRoleLength ? Math.min(maximumDistance, shortRoleSuggestionDistance) : maximumDistance;
+  return closestName(ariaRoleNames, misspelled, distance);
 }
 
-export { validAttributeNames, validRoleNames, closestAttributeName, closestRoleName };
+/** The role to suggest for an invalid role value: the role of an element name typed as a role, else the closest role. */
+function suggestedRoleName(invalidRole: string): string | undefined {
+  return elementNameRoles.get(invalidRole) ?? closestRoleName(invalidRole);
+}
+
+export { validAttributeNames, validRoleNames, closestAttributeName, closestRoleName, suggestedRoleName };

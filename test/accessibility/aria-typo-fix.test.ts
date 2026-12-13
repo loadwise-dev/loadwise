@@ -4,7 +4,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { jsxDocument } from '../../lib/accessibility/jsx-elements.js';
 import { checkMarkup } from '../../lib/accessibility/rules.js';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { attachSiteFixes, loadBuilders } from '../../lib/performance/site-fix.js';
 import { tempProject } from '../shared/temp-project.js';
 

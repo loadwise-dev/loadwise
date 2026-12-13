@@ -9,13 +9,20 @@ export type TemplateDialect = 'html' | 'vue' | 'svelte' | 'angular';
 
 /** What one written attribute means to the rules. */
 type NormalizedAttribute =
-  | { kind: 'attribute'; name: string; value: MarkupAttributeValue; nonActivating?: true }
+  | {
+      kind: 'attribute';
+      name: string;
+      value: MarkupAttributeValue;
+      nonActivating?: true;
+      preventsDefault?: true;
+      twoWayBinding?: true;
+    }
   /** An apparent global undefined must be checked for shadowing after reading the component. */
   | { kind: 'svelte-undefined-click' }
   /** The attribute may supply attributes the source does not show (`v-bind="obj"`, `{...props}`). */
   | { kind: 'spread' }
   /** `v-if`, `*ngIf` and the like: the element may not render. */
-  | { kind: 'conditional'; visibilityDirective?: 'v-show' }
+  | { kind: 'conditional'; visibilityDirective?: 'v-show'; externalThen?: true }
   /** Directives such as `v-if` or `*ngIf` that are not HTML attributes at all. */
   | { kind: 'ignored' };
 
@@ -46,17 +53,48 @@ const propagationOnlyHandler =
 // `@click="() => {}"` does nothing, so it is no more a way to activate the element than a propagation-only handler. A
 // Svelte `on:click={…}` value keeps its closing brace, hence the optional second one.
 const emptyHandler = /^\s*(?:(?:\([\w$]*\)|[\w$]+)\s*=>\s*)?\{\s*\}\s*$/;
+// `$event.preventDefault()` as a statement of its own in an Angular or Vue inline handler runs on every click.
+function inlinePreventsDefault(source: string): boolean {
+  // Only cross simple standalone calls. Strings, guards, assignments and callbacks can hide a textual match.
+  for (const part of source.split(';')) {
+    const statement = part.trim();
+    if (statement === '$event.preventDefault()') return true;
+    if (statement && !/^(?:[$\w]+\.)*[$\w]+\(\)$/.test(statement)) return false;
+  }
+  return false;
+}
 
-function eventAttribute(event: string, rawValue: string | undefined, isBareAllowed: boolean): NormalizedAttribute {
+function eventAttribute(
+  event: string,
+  rawValue: string | undefined,
+  isBareAllowed: boolean,
+  hasPreventModifier = false,
+  alwaysListens = true,
+): NormalizedAttribute {
   const isBare = rawValue === undefined || rawValue.trim() === '';
-  if (isBare && isBareAllowed) return ignored;
-  if (rawValue !== undefined && (propagationOnlyHandler.test(rawValue) || emptyHandler.test(rawValue))) return ignored;
-  return dynamicAttribute(`on${event}`);
+  const name = `on${event}`;
+  const nonActivating =
+    (isBare && isBareAllowed) ||
+    (rawValue !== undefined && (propagationOnlyHandler.test(rawValue) || emptyHandler.test(rawValue)));
+  const preventsDefault =
+    hasPreventModifier || (alwaysListens && rawValue !== undefined && inlinePreventsDefault(rawValue));
+  if (nonActivating)
+    return preventsDefault
+      ? { kind: 'attribute', name, value: { kind: 'dynamic' }, nonActivating: true, preventsDefault: true }
+      : ignored;
+  return { kind: 'attribute', name, value: { kind: 'dynamic' }, ...(preventsDefault && { preventsDefault: true }) };
 }
 
 function dynamicAttribute(name: string): NormalizedAttribute {
   return { kind: 'attribute', name, value: { kind: 'dynamic' } };
 }
+
+const twoWayBoundValue: NormalizedAttribute = {
+  kind: 'attribute',
+  name: 'value',
+  value: { kind: 'dynamic' },
+  twoWayBinding: true,
+};
 
 function withoutModifiers(argument: string): string {
   return argument.split('.')[0] ?? argument;
@@ -89,6 +127,20 @@ function keptDirective(name: string, rawValue: string | undefined): NormalizedAt
     : undefined;
 }
 
+// Vue applies modifiers in the order written, and a guard (`.self`, `.ctrl`, `.exact`, `.left`, a key name) returns
+// before the rest run, so `@click.ctrl.prevent` lets a plain click through. These modifiers never skip the handler.
+const vueNonGuardModifiers = new Set(['stop', 'capture', 'native']);
+const vuePreventModifier = 'prevent';
+
+/** True when `.prevent` runs on every event: no guard modifier is written before it. */
+function vuePreventsFirst(modifiers: readonly string[]): boolean {
+  if (modifiers.includes('once') || modifiers.includes('passive')) return false;
+  const preventIndex = modifiers.indexOf(vuePreventModifier);
+  return (
+    preventIndex !== -1 && modifiers.slice(0, preventIndex).every((modifier) => vueNonGuardModifiers.has(modifier))
+  );
+}
+
 function vueAttribute(
   name: string,
   rawValue: string | undefined,
@@ -102,11 +154,19 @@ function vueAttribute(
   }
   const eventName = name.startsWith('@') ? name.slice(1) : name.startsWith('v-on:') ? name.slice(5) : undefined;
   if (eventName !== undefined) {
-    const event = withoutModifiers(eventName);
+    const [event, ...modifiers] = eventName.split('.');
     // A modifier-only `@click.stop` registers no handler of its own.
-    return event.startsWith('[') ? ignored : eventAttribute(event, rawValue, true);
+    return event.startsWith('[')
+      ? ignored
+      : eventAttribute(
+          event,
+          rawValue,
+          true,
+          vuePreventsFirst(modifiers),
+          modifiers.every((modifier) => vueNonGuardModifiers.has(modifier)),
+        );
   }
-  if (name === 'v-model' || name.startsWith('v-model.')) return dynamicAttribute('value');
+  if (name === 'v-model' || name.startsWith('v-model.')) return twoWayBoundValue;
   if (name.startsWith('v-model:')) return dynamicAttribute(withoutModifiers(name.slice(8)));
   if (name.startsWith('v-') || name.startsWith('#')) return keptDirective(name, rawValue) ?? ignored;
   return plain();
@@ -127,6 +187,8 @@ function angularAttribute(
   rawValue: string | undefined,
   plain: () => NormalizedAttribute,
 ): NormalizedAttribute {
+  if (name === '*ngif' && rawValue && /(?:[;,]|\s)then(?:\s|:)/.test(rawValue))
+    return { kind: 'conditional', externalThen: true };
   if (name.startsWith('[(')) return ignored;
   if (name.startsWith('[') && name.endsWith(']')) {
     const inner = name.slice(1, -1);
@@ -164,13 +226,18 @@ function svelteAttribute(
   plain: () => NormalizedAttribute,
 ): NormalizedAttribute {
   // A bare `on:click` forwards the event to the component's parent, which makes the element clickable all the same.
-  if (name.startsWith('on:')) return eventAttribute(name.slice(3).split('|')[0], rawValue, false);
+  if (name.startsWith('on:')) {
+    const [event, ...modifiers] = name.slice(3).split('|');
+    const alwaysListens = !modifiers.includes('once') && !modifiers.includes('passive');
+    return eventAttribute(event, rawValue, false, alwaysListens && modifiers.includes('preventdefault'), alwaysListens);
+  }
   if (name === 'onclick' && isBraced) return svelteClick(rawValue);
   const value = rawValue?.trim();
   if (name === 'tabindex' && isBraced && value && /^[+-]?(?:0|[1-9]\d*)$/.test(value))
     return { kind: 'attribute', name, value: { kind: 'static', text: value } };
   if (name.startsWith('bind:')) {
     const bound = name.slice(5);
+    if (bound === 'value') return twoWayBoundValue;
     return bound === 'this' ? ignored : dynamicAttribute(bound);
   }
   // An action (`use:tooltip`) runs on the element and can set its text or attributes.
@@ -190,7 +257,15 @@ function htmlAttribute(
     return angularAttribute(name, rawValue, plain);
   if (name.startsWith(':') || name.startsWith('@') || name.startsWith('v-')) return vueAttribute(name, rawValue, plain);
   if (name.startsWith('x-')) return vueAttribute(`v-${name.slice(2)}`, rawValue, plain);
+  if (name === 'onclick') return nativeClickAttribute(rawValue, plain());
   return plain();
+}
+
+// A native handler stays in the model, because other rules read any inline handler as page scripting, but a blank or
+// empty one, or one that only stops propagation, does not make the element activatable, as in the framework dialects.
+function nativeClickAttribute(rawValue: string | undefined, kept: NormalizedAttribute): NormalizedAttribute {
+  const handler = eventAttribute('click', rawValue, true);
+  return handler.kind === 'ignored' && kept.kind === 'attribute' ? { ...kept, nonActivating: true } : kept;
 }
 
 /**

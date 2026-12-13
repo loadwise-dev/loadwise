@@ -65,11 +65,15 @@ test('reports structurally malformed static language tags', () => {
     '<html lang="en-u" />',
     '<html lang="en-u-ca-gregory-U-co-phonebk" />',
     '<html lang="sl-rozaj-ROZAJ" />',
+    '<html lang="english" />',
+    '<html lang="chinese-CN" />',
   ]);
   assertFlags('a11y-html-missing-lang', ['<html lang="" />', '<html />']);
   assertSilent([
     '<html lang="en-US" />',
+    '<html lang="en" />',
     '<html lang="zh-Hant" />',
+    '<html lang="zh-Hant-TW" />',
     '<html lang="zh-cmn-Hans-CN" />',
     '<html lang="qaa" />',
     '<html lang="x-private-1" />',
@@ -128,6 +132,53 @@ test('button-missing-type flags a typeless button with a click handler inside a 
     '<form><button disabled="" onClick={save}>Save</button></form>',
     '<form><Button>Save</Button></form>',
   ]);
+});
+
+test('button-missing-type stays silent when the click handler always prevents the default action', () => {
+  assertSilent([
+    '<form><button onClick={(event) => { event.preventDefault(); save(); }}>Save</button></form>',
+    '<form><button onClick={event => event.preventDefault()}>Save</button></form>',
+    '<form><button onClick={event => { console.log(); event.preventDefault(); }}>Save</button></form>',
+    '<form><button onClick={event => { event.stopPropagation(); event.preventDefault(); }}>Save</button></form>',
+    '<form><button onClick={(event) => { const id = 42; event.preventDefault(); remove(id); }}>Remove</button></form>',
+    '<form><button onClick={(event) => { const later = async () => { await load(); }; event.preventDefault(); later(); }}>Load</button></form>',
+  ]);
+  assertFlags('a11y-button-missing-type', [
+    '<form><button onClick={event => { const id = row.id; event.preventDefault(); remove(id); }}>Remove</button></form>',
+    '<form><button onClick={event => { const id = read(); event.preventDefault(); remove(id); }}>Remove</button></form>',
+    '<form><button onClick={event => { event = other; event.preventDefault(); }}>Save</button></form>',
+    '<form><button onClick={event => { event.preventDefault = noop; event.preventDefault(); }}>Save</button></form>',
+    '<form><button onClick={(event) => { if (busy) event.preventDefault(); save(); }}>Save</button></form>',
+    '<form><button onClick={async (event) => { await save(); event.preventDefault(); }}>Save</button></form>',
+    '<form><button onClick={async (event) => { const items = (await load()).items; event.preventDefault(); }}>Load</button></form>',
+    '<form><button onClick={async (event) => { save(await load()); event.preventDefault(); }}>Save</button></form>',
+    '<form><button onClick={(event) => { save(); other.preventDefault(); }}>Save</button></form>',
+  ]);
+  const templateTypes = (file: string, source: string) =>
+    checkTemplateFile(file, source).filter(({ ruleId }) => ruleId === 'a11y-button-missing-type');
+  for (const [file, source] of [
+    ['Rows.vue', '<template><form><button @click.prevent>Save</button></form></template>'],
+    ['Rows.vue', '<template><form><button @click.prevent="">Save</button></form></template>'],
+    ['Rows.svelte', '<form><button on:click|preventDefault>Save</button></form>'],
+    ['Rows.vue', '<template><form><button @click.prevent="addRow">Add row</button></form></template>'],
+    ['Rows.vue', '<template><form><button @click.stop.prevent="addRow">Add row</button></form></template>'],
+    ['Rows.vue', '<template><form><button @click.prevent.ctrl="addRow">Add row</button></form></template>'],
+    ['Rows.svelte', '<form><button on:click|preventDefault={save}>Save</button></form>'],
+    ['rows.component.html', '<form><button (click)="save(); $event.preventDefault()">Save</button></form>'],
+  ])
+    assert.deepEqual(templateTypes(file, source), [], source);
+  assert.equal(
+    templateTypes('Rows.vue', '<template><form><button @click="addRow">Add</button></form></template>').length,
+    1,
+  );
+  for (const handler of ["log('; $event.preventDefault();')", 'if (ok) { save(); $event.preventDefault(); }']) {
+    const source = `<form><button (click)="${handler}">Save</button></form>`;
+    assert.equal(templateTypes('rows.component.html', source).length, 1, source);
+  }
+  for (const guard of ['once', 'passive', 'ctrl', 'shift', 'alt', 'meta', 'exact', 'self', 'left', 'enter']) {
+    const source = `<template><form><button @click.${guard}.prevent="addRow">Add</button></form></template>`;
+    assert.equal(templateTypes('Rows.vue', source).length, 1, source);
+  }
 });
 
 test('clickable-non-interactive flags a click handler with no role and no key handler', () => {
@@ -316,6 +367,14 @@ test('invalid-aria flags a role with no valid token and suggests the nearest rol
   assertFlags('a11y-invalid-aria', ['<div role="widget" />', '<div role="foo bar" />']);
 });
 
+test('invalid-aria accepts the ARIA 1.3 image role and suggests landmark roles for element names', () => {
+  assertSilent(['<span role="image" />']);
+  const hintFor = (role: string) => /Did you mean "([^"]+)"/.exec(check(`<span role="${role}" />`)[0].message)?.[1];
+  assert.equal(hintFor('text'), undefined);
+  assert.equal(hintFor('nav'), 'navigation');
+  assert.equal(hintFor('footer'), 'contentinfo');
+});
+
 test('invalid-aria accepts valid names, role fallbacks, DPUB and graphics roles, dynamic values and components', () => {
   assertSilent([
     '<div aria-label="x" aria-hidden="true" aria-labelledby="a" aria-describedby="b" aria-description="c" />',
@@ -342,6 +401,13 @@ test('missing-form-label flags unlabelled controls', () => {
     '<textarea />',
     '<div><label htmlFor="other">Other</label><input id="name" /></div>',
   ]);
+});
+
+test('missing-form-label says a placeholder is the only label instead of claiming nothing is announced', () => {
+  const [placeholderOnly] = check('<input type="text" placeholder="Search" />');
+  assert.match(placeholderOnly.message, /relies on its placeholder as its only label/);
+  assert.doesNotMatch(placeholderOnly.message, /without saying what to enter/);
+  assert.match(check('<input placeholder="" />')[0].message, /without saying what to enter/);
 });
 
 test('missing-form-label accepts names, wrapping labels, label for ids and uncertain cases', () => {
@@ -414,6 +480,15 @@ test('a complete static HTML page can prove a control with an ID has no label', 
   assert.deepEqual(labelFindings(page('<script src="field-labels.js"></script><input id="client-field">')), []);
 });
 
+test('Vue styles outside the template can override an inline hiding declaration', () => {
+  const template = '<template><div style="display:none"><input></div></template>';
+  const style = '<style scoped>div { display:block !important }</style>';
+  const reports = (text: string) =>
+    checkTemplateFile('Field.vue', text).filter(({ ruleId }) => ruleId === 'a11y-missing-form-label');
+  assert.deepEqual(reports(template), []);
+  assert.equal(reports(template + style).length, 1);
+});
+
 test('a hidden ancestor does not depend on field IDs or unrelated labels', () => {
   const reports = (body: string) =>
     checkTemplateFile('settings.html', `<!doctype html><html lang="en"><body>${body}</body></html>`).filter(
@@ -429,11 +504,14 @@ test('a hidden ancestor does not depend on field IDs or unrelated labels', () =>
   assert.equal(reports('<div hidden="until-found"><input></div>'), 1);
   assert.equal(reports('<p id="a&amp;b"></p><div hidden><input></div>'), 0);
   assert.equal(reports('<p id="a&amp;b"></p><div><input></div>'), 1);
+  assert.equal(reports('<div hidden style="color:red"><input></div>'), 0);
   assert.equal(reports('<div hidden style="display:block"><input></div>'), 1);
   assert.equal(reports('<div style="display:none"><input></div>'), 0);
   assert.equal(reports('<div style="display:none !important;display:block"><input id="email"></div>'), 0);
   assert.equal(reports('<div style="display:none;display:block"><input></div>'), 1);
   assert.equal(reports('<div style="visibility:hidden"><input style="visibility:visible"></div>'), 1);
+  assert.equal(reports('<link rel="icon&amp;other"><div style="display:none"><input></div>'), 0);
+  assert.equal(reports('<link rel="style&#115;heet"><div style="display:none"><input></div>'), 1);
   assert.equal(reports('<style>div {display:block !important}</style><div style="display:none"><input></div>'), 1);
   assert.equal(reports('<script src="toggle.js"></script><div hidden><input></div>'), 1);
 });
@@ -499,6 +577,27 @@ test('iframe-missing-title flags an iframe without a name', () => {
     '<iframe aria-hidden="true" />',
     '<iframe {...props} />',
   ]);
+});
+
+test('controls, images and frames hidden by their own markup need no name in components', () => {
+  assertSilent([
+    '<input ref={input} type="file" style={{ display: \'none\' }} onChange={pick} />',
+    '<input type="text" name="website" style={{ display: \'none\' }} tabIndex={-1} />',
+    '<div style={{ display: \'none\' }}><input type="text" /></div>',
+    '<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-X" height="0" width="0" style={{ display: \'none\', visibility: \'hidden\' }} /></noscript>',
+    '<iframe src="/silent-renew" hidden />',
+    '<img src="/pixel.gif" style={{ display: \'none\' }} />',
+  ]);
+  assertFlags('a11y-iframe-missing-title', ['<iframe src="/x" style={{ display: \'block\' }} />']);
+  assertFlags('a11y-missing-form-label', [
+    '<input type="file" className="sr-only" />',
+    "<input type=\"text\" style={{ display: shown ? 'block' : 'none' }} />",
+  ]);
+  for (const source of [
+    '<template><input ref="file" type="file" style="display: none"></template>',
+    '<template><iframe src="/silent" style="display:none"></iframe></template>',
+  ])
+    assert.deepEqual(checkTemplateFile('Upload.vue', source), [], source);
 });
 
 test('iframe-missing-title skips frames hidden by literal inline CSS', () => {
@@ -852,6 +951,25 @@ test('the JSX analyzer skips test files while still flagging production componen
         analyzeFile(program, prodFile).map(({ ruleId }) => ruleId),
         ['a11y-missing-form-label'],
       );
+    },
+    { jsx: ts.JsxEmit.Preserve },
+  );
+});
+
+test('the JSX analyzer reads JSX kept in JavaScript files', () => {
+  const component = 'export function App() { return <div><img src="/a.png" /></div>; }';
+  withProgram(
+    '',
+    { 'src/App.js': component, 'src/App.mjs': component, 'src/plain.js': 'export const tag = "<img>";' },
+    (program) => {
+      const findingsIn = (name: string): string[] => {
+        const sourceFile = program.getSourceFiles?.().find((file) => file.fileName.endsWith(name));
+        assert.ok(sourceFile, name);
+        return analyzeFile(program, sourceFile).map(({ ruleId }) => ruleId);
+      };
+      assert.deepEqual(findingsIn('src/App.js'), ['a11y-img-missing-alt']);
+      assert.deepEqual(findingsIn('src/App.mjs'), ['a11y-img-missing-alt']);
+      assert.deepEqual(findingsIn('src/plain.js'), []);
     },
     { jsx: ts.JsxEmit.Preserve },
   );

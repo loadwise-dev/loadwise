@@ -68,6 +68,11 @@ test('unmatched braces and interpolation openers parse in linear time', () => {
   assertLinearTime((scale) => templateDocument('many.html', '<p>' + '{{ x '.repeat(100_000 * scale) + '</p>', 'html'));
 });
 
+test('unclosed Angular block conditions parse in linear time', () => {
+  const unclosedBlocks = (scale: number) => '<img src="a.png">' + '@if(\n'.repeat(8_000 * scale);
+  assertLinearTime((scale) => templateDocument('many.component.html', unclosedBlocks(scale), 'angular'));
+});
+
 test('sibling templateUrl lookups are read once per folder', (context) => {
   const directory = createDirectory(context);
   const scriptPath = path.join(directory, 'card.ts');

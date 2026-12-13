@@ -63,6 +63,20 @@ function accessibilityFindingsOf(report: SourceReport): Finding[] {
   return report.findings;
 }
 
+type FindingSite = [ruleId: string, file: string, line: number | undefined];
+
+/** Each finding as rule, file and line, so a test pins exactly what the fixture reports. */
+function findingSites(report: SourceReport): FindingSite[] {
+  return accessibilityFindingsOf(report).map(({ ruleId, file, line }) => [ruleId, path.basename(file ?? ''), line]);
+}
+
+const markupFindingSites: FindingSite[] = [
+  ['a11y-img-missing-alt', 'index.html', 1],
+  ['a11y-html-missing-lang', 'index.html', 1],
+];
+// The image without alt text in Logo.tsx and the two markup problems in index.html.
+const frontendFindingSites: FindingSite[] = [['a11y-img-missing-alt', 'Logo.tsx', 1], ...markupFindingSites];
+
 test('a11y --help lists its own flags', () => {
   const help = run(process.cwd(), ['a11y', '--help']);
   assert.equal(help.status, 0);
@@ -94,6 +108,17 @@ test('check --only a11y skips a backend-only project with a note and a null repo
   });
 });
 
+test('a11y forwards component mappings from the project configuration', (context) => {
+  const directory = createProject(context, {
+    'tsconfig.json': tsconfig,
+    'Logo.tsx': 'export const Logo = () => <Image src="logo.png" />;',
+    'loadwise.config.json': JSON.stringify({ accessibility: { components: { Image: 'img' } } }),
+  });
+  const result = run(directory, ['a11y', '-p', '.', '--json']);
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(findingSites(JSON.parse(result.stdout)), [['a11y-img-missing-alt', 'Logo.tsx', 1]]);
+});
+
 test('a11y on a backend-only project reports no findings', (context) => {
   const directory = backendProject(context);
   const result = run(directory, ['a11y', '-p', '.', '--json']);
@@ -115,43 +140,42 @@ test('a11y reads a Jinja child template without failing the run', (context) => {
 test('check --only a11y reads the tsx and html files of a frontend project', (context) => {
   const directory = frontendProject(context);
   const result = run(directory, ['check', '.', '--only', 'a11y', '--json']);
-  assert.ok([0, 1].includes(result.status ?? -1), result.stderr);
+  assert.equal(result.status, 1, result.stderr);
   const report: CheckReport = JSON.parse(result.stdout);
   assert.ok(report.accessibility);
   assert.ok(report.accessibility.scannedFiles >= 2, 'the tsx and the html file are both scanned');
-  const findings = accessibilityFindingsOf(report.accessibility);
-  const files = new Set(findings.map((finding) => path.basename(finding.file ?? '')));
-  if (findings.length) assert.ok(files.has('index.html'), 'findings include the markup file');
+  assert.deepEqual(findingSites(report.accessibility), frontendFindingSites);
 });
 
 test('a11y checks a markup file named on the command line', (context) => {
   const directory = frontendProject(context);
   const result = run(directory, ['a11y', 'index.html', '--json']);
-  assert.ok([0, 1].includes(result.status ?? -1), result.stderr);
+  assert.equal(result.status, 1, result.stderr);
   const report: SourceReport = JSON.parse(result.stdout);
   assert.equal(report.scannedFiles, 1);
   for (const finding of accessibilityFindingsOf(report)) assert.equal(finding.file, 'index.html');
+  assert.deepEqual(findingSites(report), markupFindingSites);
 });
 
 test('check --only perf,a11y shares one pass and prints both reports', (context) => {
   const directory = frontendProject(context);
   const result = run(directory, ['check', '.', '--only', 'perf,a11y', '--json']);
-  assert.ok([0, 1].includes(result.status ?? -1), result.stderr);
+  assert.equal(result.status, 1, result.stderr);
   const report: CheckReport = JSON.parse(result.stdout);
   assert.deepEqual(Object.keys(report).sort(), ['accessibility', 'performance']);
   assert.ok(report.accessibility);
-  accessibilityFindingsOf(report.accessibility);
+  assert.deepEqual(findingSites(report.accessibility), frontendFindingSites);
 });
 
 test('check --only sec,a11y shares one pass and prints both reports', (context) => {
   const directory = frontendProject(context);
   const result = run(directory, ['check', '.', '--only', 'sec,a11y', '--json']);
-  assert.ok([0, 1].includes(result.status ?? -1), result.stderr);
+  assert.equal(result.status, 1, result.stderr);
   const report: CheckReport = JSON.parse(result.stdout);
   assert.deepEqual(Object.keys(report).sort(), ['accessibility', 'security']);
   assert.ok(report.accessibility);
   assert.ok(report.accessibility.scannedFiles >= 2);
-  accessibilityFindingsOf(report.accessibility);
+  assert.deepEqual(findingSites(report.accessibility), frontendFindingSites);
 });
 
 test('check --workspace on a backend-only package skips the accessibility checker', (context) => {
@@ -176,10 +200,16 @@ test('check --workspace on a backend-only package skips the accessibility checke
 
 test('--ignore accepts an accessibility rule and rejects unknown ones', (context) => {
   const directory = frontendProject(context);
+  const unfiltered = run(directory, ['a11y', '-p', '.', '--json']);
+  assert.equal(unfiltered.status, 1, unfiltered.stderr);
+  assert.deepEqual(findingSites(JSON.parse(unfiltered.stdout)), frontendFindingSites);
   const accepted = run(directory, ['a11y', '-p', '.', '--ignore', 'a11y-img-missing-alt', '--json']);
-  assert.ok([0, 1].includes(accepted.status ?? -1), accepted.stderr);
+  assert.equal(accepted.status, 1, accepted.stderr);
   const report: SourceReport = JSON.parse(accepted.stdout);
-  assert.ok(!report.findings.some((finding) => finding.ruleId === 'a11y-img-missing-alt'));
+  assert.deepEqual(
+    findingSites(report),
+    frontendFindingSites.filter(([ruleId]) => ruleId !== 'a11y-img-missing-alt'),
+  );
   const rejected = run(directory, ['a11y', '-p', '.', '--ignore', 'a11y-not-a-rule']);
   assert.equal(rejected.status, 2);
   assert.match(rejected.stderr, /Unknown source rule: a11y-not-a-rule/);
@@ -193,9 +223,12 @@ test('the baseline file records an accessibility section', (context) => {
     fs.readFileSync(path.join(directory, 'loadwise-baseline.json'), 'utf8'),
   );
   assert.deepEqual(Object.keys(document.pillars), ['accessibility']);
+  assert.equal(document.pillars.accessibility.findings.length, frontendFindingSites.length);
   const compared = run(directory, ['a11y', '-p', '.', '--baseline', '--json']);
   assert.equal(compared.status, 0, compared.stderr);
-  assert.deepEqual(accessibilityFindingsOf(JSON.parse(compared.stdout)), []);
+  const report: SourceReport = JSON.parse(compared.stdout);
+  assert.deepEqual(accessibilityFindingsOf(report), []);
+  assert.equal(report.baselineHidden, frontendFindingSites.length);
 });
 
 test('SARIF output has an accessibility run', (context) => {

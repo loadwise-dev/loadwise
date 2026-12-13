@@ -104,7 +104,7 @@ const iconClassToken = /^(?:fa[bdlrst]?|fa-.+|bi|bi-.+|mdi|mdi-.+|glyphicon.*|(?
 // An icon font draws its glyph with CSS, which gives a button no text: `<i class="fa fa-trash">` or an empty
 // `<span class="icon">`. Any other empty span stays open, since CSS generated content can supply a name.
 function isEmptyIconElement(element: MarkupElement, documentIds: RuleContext['documentIds']): boolean {
-  if (isUncertainInteractiveMarkup(element) || !element.hasOnlyElementChildren || element.children.length) return false;
+  if (isUncertainNamingMarkup(element) || !element.hasOnlyElementChildren || element.children.length) return false;
   if (maySupplyOwnName(element, documentIds)) return false;
   if (element.tagName === 'i') return true;
   const classes = staticAttributeText(element, 'class');
@@ -115,7 +115,7 @@ function isEmptyIconElement(element: MarkupElement, documentIds: RuleContext['do
 function isDecorativeImage(element: MarkupElement, documentIds: RuleContext['documentIds']): boolean {
   return (
     element.tagName === 'img' &&
-    !isUncertainInteractiveMarkup(element) &&
+    !isUncertainNamingMarkup(element) &&
     staticAttributeText(element, 'alt')?.trim() === '' &&
     !maySupplyOwnName(element, documentIds)
   );
@@ -145,8 +145,9 @@ const buttonMissingName: ElementRule = (element, context) => {
   if (maySupplyOwnName(element, context.documentIds)) return [];
   const id = attributeNamed(element, 'id');
   if (id && labelMayTargetId(id, context)) return [];
+  // Markup inside a Svelte block is conditional down to every descendant, yet renders as written with its button.
   const isSilentChild = (child: MarkupElement) =>
-    (!isUncertainInteractiveMarkup(child) && isCertainlyHidden(child)) ||
+    (!isUncertainNamingMarkup(child) && isCertainlyHidden(child)) ||
     isEmptyIconElement(child, context.documentIds) ||
     isDecorativeImage(child, context.documentIds);
   if (!element.children.every(isSilentChild)) return [];

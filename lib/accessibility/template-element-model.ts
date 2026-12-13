@@ -24,6 +24,8 @@ interface OpenElement {
   attributes: MarkupAttribute[];
   hasSpreadAttributes: boolean;
   isConditional: boolean;
+  /** Inside a Svelte snippet or an Angular ng-template, which a component may render, so not known as written. */
+  isTemplateContent?: boolean;
   vuePre?: boolean;
   vueLiteral: boolean;
   vueLoop?: true;
@@ -49,6 +51,7 @@ interface OpenElementInit {
 }
 
 interface ParsedAttributes {
+  externalThen?: true;
   attributes: MarkupAttribute[];
   hasSpreadAttributes: boolean;
   isConditional: boolean;

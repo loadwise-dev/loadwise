@@ -3,6 +3,7 @@ import type { parse as parseAstro } from '@astrojs/compiler/sync';
 import type { AttributeNode, ElementNode, Node, Point } from '@astrojs/compiler/types';
 import { intrinsicTagPattern } from './markup.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
+import { textTrackedTags } from './template-element-model.js';
 
 const require = createRequire(import.meta.url);
 const maximumMarkupDepth = 500;
@@ -109,12 +110,20 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
       !directive && node.name === 'a' && node.children.every((child) => child.type === 'text')
         ? node.children.map((child) => (child.type === 'text' ? child.value : '')).join('')
         : undefined;
+    // Only element children are evidence of an icon-only button; an expression child stays an opaque element, which
+    // keeps a button it may name unreported, and an Astro button with no children at all stays open.
+    const hasOnlyElementChildren =
+      !directive &&
+      textTrackedTags.has(node.name) &&
+      (node.name !== 'button' || node.children.some((child) => child.type === 'element')) &&
+      !node.children.some((child) => child.type === 'text' && child.value.trim());
     return {
       tagName: node.name,
       isIntrinsic: true,
       attributes,
       hasSpreadAttributes,
       ...(staticText === undefined ? {} : { staticText }),
+      ...(hasOnlyElementChildren && { hasOnlyElementChildren: true }),
       children: staticChildren(node, depth, directive),
       ...elementLocation,
     };

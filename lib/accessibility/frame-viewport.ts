@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Expression, Node, SourceFile } from 'typescript';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { importedFrom } from '../security/bindings.js';
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { walkNodes } from '../reliability/walk.js';

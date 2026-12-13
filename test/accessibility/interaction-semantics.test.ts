@@ -34,6 +34,16 @@ function jsxFindings(source: string, rule: string) {
   );
 }
 
+test('native onclick handlers that are empty or only stop propagation do not make an element clickable', () => {
+  const clickable = 'a11y-clickable-non-interactive';
+  for (const source of [
+    '<div class="modal" onclick="event.stopPropagation()">Panel</div>',
+    '<div class="tap" onclick="">Tap</div>',
+  ])
+    assert.deepEqual(htmlFindings(source, clickable), [], source);
+  assert.equal(htmlFindings('<div class="card" onclick="open()">Card</div>', clickable).length, 1);
+});
+
 test('explicit checkbox and switch roles need a checked state on custom widgets', () => {
   for (const role of ['checkbox', 'switch']) {
     const [finding] = htmlFindings(`<div role="${role}" tabindex="0" aria-label="Select"></div>`, missingChecked);
@@ -175,7 +185,6 @@ test('Angular and Svelte idioms that supply names, states or destinations keep t
     [buttonName, '<button mat-icon-button [attr.aria-label]="closeLabel"><mat-icon>close</mat-icon></button>'],
     [buttonName, '<button [ariaLabel]="closeLabel"></button>'],
     [buttonName, '<button [innerHTML]="label"></button>'],
-    [buttonName, '<button *ngIf="show"></button>'],
     [placeholderLink, '<a routerLink="/orders" (click)="track()">Orders</a>'],
     [placeholderLink, '<a [href]="url" (click)="track()">Orders</a>'],
     [placeholderLink, '<a (click)="$event.stopPropagation()">Orders</a>'],
@@ -191,6 +200,8 @@ test('Angular and Svelte idioms that supply names, states or destinations keep t
   }
   for (const [rule, source] of [
     [buttonName, '<button></button>'],
+    // A conditional button that renders has no name either.
+    [buttonName, '<button *ngIf="show"></button>'],
     [placeholderLink, '<a (click)="open()">Open</a>'],
     [missingChecked, '<div role="checkbox"></div>'],
     [svgName, '<svg role="img"></svg>'],

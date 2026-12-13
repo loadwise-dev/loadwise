@@ -14,6 +14,7 @@ import type {
   TemplateObservers,
 } from './template-element-model.js';
 import { isWhitespace, TemplateSource } from './template-source.js';
+import { AngularBlockTracker } from './template-angular-blocks.js';
 import { SvelteScopeTracker } from './template-svelte-scopes.js';
 import type { SvelteBraceContext } from './template-svelte-scopes.js';
 import {
@@ -94,6 +95,7 @@ class TemplateParser {
   private truncatedVueScopes = false;
   private svelteUndefinedClicks?: Set<MarkupAttribute>;
   private svelteMayShadowUndefined = false;
+  private readonly angularBlocks?: AngularBlockTracker;
 
   constructor(
     text: string,
@@ -106,6 +108,7 @@ class TemplateParser {
     this.position = start;
     this.braceWorkLeft = (end - start) * maxBracePasses;
     this.source = new TemplateSource(text, end, sourcePosition);
+    if (dialect === 'angular') this.angularBlocks = new AngularBlockTracker(this.source);
     this.stack = [
       this.openElement({
         tagName: '',
@@ -180,8 +183,21 @@ class TemplateParser {
   private readConstruct(at: number, sfcWrapper: boolean): number {
     const character = this.source.text[at];
     if (character === '<') return this.readMarkup(at, sfcWrapper);
+    if (this.angularBlocks) return this.readAngularConstruct(at, character, this.angularBlocks);
     if (character === '{') return this.readBrace(at);
     return -1;
+  }
+
+  private readAngularConstruct(at: number, character: string, blocks: AngularBlockTracker): number {
+    if (character === '@') return blocks.openBlock(at);
+    if (character === '}') {
+      blocks.closeBrace();
+      return at + 1;
+    }
+    if (character !== '{') return -1;
+    const end = this.readBrace(at);
+    if (end === -1) blocks.openBrace();
+    return end;
   }
 
   private readMarkup(at: number, sfcWrapper: boolean): number {
@@ -314,7 +330,11 @@ class TemplateParser {
       hasSpreadAttributes: frame.hasSpreadAttributes,
       ...(frame.staticText === undefined ? {} : { staticText: frame.staticText }),
       ...(textTrackedTags.has(frame.tagName) && !frame.hasPossibleDirectText && { hasOnlyElementChildren: true }),
-      ...(frame.isConditional ? { isConditional: true } : {}),
+      // A template branch or loop body renders as the source shows whenever it renders, like a JSX branch; snippet and
+      // ng-template content is left to the component that renders it, like a JSX render slot.
+      ...(frame.isConditional
+        ? { isConditional: true, ...(!frame.isTemplateContent && { rendersAsWritten: true }) }
+        : {}),
       ...(frame.vuePre ? { vuePre: true } : {}),
       ...(frame.templateScopes?.size ? { scopedNames: frame.templateScopes } : {}),
       children: frame.children,
@@ -386,6 +406,20 @@ class TemplateParser {
     }
   }
 
+  /** Markup inside a Svelte `{#if}` / `{#each}` / `{#await}` / `{#snippet}` or an Angular control-flow block. */
+  private isInConditionalBlock(): boolean {
+    return this.scopes.conditionalBlockOpen || this.angularBlocks?.conditionalBlockOpen === true;
+  }
+
+  /** Markup a component may render with its own arguments: a Svelte snippet or an Angular ng-template. */
+  private isTemplateContent(tagName: string, parent: OpenElement): boolean {
+    return (
+      this.scopes.snippetBlockOpen ||
+      tagName === 'ng-template' ||
+      (parent.isTransparent && parent.isTemplateContent === true)
+    );
+  }
+
   private readStartTag(at: number, sfcWrapper: boolean): number {
     const text = this.source.text;
     let nameEnd = at + 1;
@@ -405,7 +439,7 @@ class TemplateParser {
       isConditional:
         parsed.isConditional ||
         tagName === 'ng-template' ||
-        this.scopes.conditionalBlockOpen ||
+        this.isInConditionalBlock() ||
         (parent.isTransparent && parent.isConditional),
       isTransparent: isTransparentTag(tagName, this.dialect),
       vueLiteral: this.top().vueLiteral || parsed.vuePre,
@@ -414,6 +448,7 @@ class TemplateParser {
     // Rendered template wrappers disappear from the output, so carry v-pre into their children.
     // The SFC block itself is outside the compiled content.
     if (this.top().vuePre || (!sfcWrapper && parsed.vuePre)) frame.vuePre = true;
+    frame.isTemplateContent = parsed.externalThen || this.isTemplateContent(tagName, parent);
     const inheritedScopes = this.scopes.elementScopes(frame, this.stack);
     const deepNames = this.currentDeepNames();
     const scopes = deepNames ? new Set([...(inheritedScopes ?? []), ...deepNames]) : inheritedScopes;
@@ -526,7 +561,12 @@ function templateDocument(
 
 /** Parse the selected SFC block until its matching end tag, using the markup parser's normal token boundaries. */
 function vueBlockDocument(file: string, text: string, start: number, observers?: TemplateObservers): MarkupDocument {
-  return { file, text, roots: new TemplateParser(text, 'vue', start, text.length, undefined, observers).parse(true) };
+  return {
+    file,
+    text,
+    componentStyles: /<style(?=[\s/>])/i.test(text),
+    roots: new TemplateParser(text, 'vue', start, text.length, undefined, observers).parse(true),
+  };
 }
 
 function mappedAngularDocument(file: string, text: string, sourcePosition: PositionAt): MarkupDocument {

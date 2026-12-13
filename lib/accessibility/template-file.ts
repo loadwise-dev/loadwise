@@ -50,25 +50,27 @@ function isSkippedMarkup(file: string, text: string): boolean {
 }
 
 // Sibling scripts are read once per folder: a folder of many pages would otherwise read every script for every page.
-const templateUrlsByDirectory = new Map<string, ReadonlySet<string>>();
+const templateUrlsByDirectory = new Map<string, ReadonlyMap<string, boolean>>();
 
 function templateUrlBaseNames(scriptText: string): string[] {
   if (!scriptText.includes('templateUrl')) return [];
   return Array.from(scriptText.matchAll(templateUrlPattern), (match) => match[1].split(/[\\/]/).pop() ?? '');
 }
 
-function siblingTemplateUrls(directory: string): ReadonlySet<string> {
+function siblingTemplateUrls(directory: string): ReadonlyMap<string, boolean> {
   const known = templateUrlsByDirectory.get(directory);
   if (known) return known;
-  const baseNames = new Set<string>();
+  const baseNames = new Map<string, boolean>();
   try {
     const scripts = fs
       .readdirSync(directory)
       .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
       .slice(0, maxSiblingScriptCount);
     for (const name of scripts) {
-      for (const baseName of templateUrlBaseNames(fs.readFileSync(path.join(directory, name), 'utf8'))) {
-        baseNames.add(baseName);
+      const script = fs.readFileSync(path.join(directory, name), 'utf8');
+      const hasStyles = /\b(?:styles|styleUrls?)['"]?\s*:/.test(script);
+      for (const baseName of templateUrlBaseNames(script)) {
+        baseNames.set(baseName, hasStyles || baseNames.get(baseName) === true);
       }
     }
   } catch {
@@ -188,7 +190,13 @@ export function markupDocument(file: string, text: string, observers?: TemplateO
   const extension = path.extname(file).toLowerCase();
   if (extension === '.svelte') return templateDocument(file, text, 'svelte', { observers });
   if (extension === '.vue') return readVueTemplate(file, text, observers);
-  if (extension === '.html' || extension === '.htm') return templateDocument(file, text, htmlDialect(file));
+  if (extension === '.html' || extension === '.htm') {
+    const dialect = htmlDialect(file);
+    const document = templateDocument(file, text, dialect);
+    if (dialect === 'angular')
+      document.componentStyles = siblingTemplateUrls(path.dirname(path.resolve(file))).get(path.basename(file));
+    return document;
+  }
   return undefined;
 }
 

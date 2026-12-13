@@ -12,6 +12,19 @@ fixable: inline
 
 A positive tabindex reorders keyboard focus away from the visual order.
 
+Flagged:
+
+```html
+<input name="name" tabindex="3">
+```
+
+Not flagged:
+
+```html
+<input name="name">
+<div role="button" tabindex="0">Open</div>
+```
+
 ## How to review or fix
 
 Review whether the focus order can come from the markup order. Use `tabIndex={0}` when the element must stay keyboard-focusable and is not focusable on its own, such as a `div`. Remove the attribute when the element is naturally focusable, such as a `button`, or should leave the Tab order. Use -1 only for an element that script focuses and Tab should skip.

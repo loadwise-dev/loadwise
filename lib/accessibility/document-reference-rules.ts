@@ -32,6 +32,8 @@ const possibleCharacterReference = /&(?:#(?:x[\da-f]|\d)|[a-z])/i;
 const inlineDisplayNone = /(?:^|;)\s*display\s*:\s*none\s*(?:!\s*important\s*)?(?:;|$)/i;
 const inlineVisibility = /(?:^|;)\s*visibility\s*:([^;]+)/gi;
 const visibleValue = /^\s*visible\s*(?:!\s*important\s*)?$/i;
+// ARIA 1.3 adds `image` as a synonym of `img`, so either names an SVG that must have an accessible name.
+const imageRoles = ['img', 'image'];
 
 function styleMayHide(element: MarkupElement): boolean {
   const style = attributeNamed(element, 'style')?.value;
@@ -77,20 +79,20 @@ function svgImageMissingName(
   element: MarkupElement,
   { document, ancestors, documentIds, svgVisibility }: DocumentReferenceContext,
 ): Finding[] {
-  if (element.tagName !== 'svg' || isUncertainMarkup(element) || !isStaticValue(element, 'role', 'img')) return [];
+  if (
+    element.tagName !== 'svg' ||
+    isUncertainMarkup(element) ||
+    !imageRoles.some((role) => isStaticValue(element, 'role', role))
+  )
+    return [];
   const visibility = elementVisibility(element, svgVisibility);
   if (visibility.mayHide || visibility.hasDisplayNone || svgAncestorMayHide(ancestors, svgVisibility)) return [];
   // A title attribute is a name source for an SVG image in axe-core and in browsers that read it as a tooltip.
   if (maySupplyName(element, 'aria-label') || maySupplyName(element, 'title')) return [];
   if (hasAttribute(element, 'v-html') || attributeNamed(element, 'dangerouslysetinnerhtml')?.value.kind === 'dynamic')
     return [];
-  const reference = attributeNamed(element, 'aria-labelledby');
   if (
-    reference?.value.kind === 'dynamic' ||
-    (reference &&
-      idRefTokens(reference.value.text).some(
-        (token) => !documentIds || possibleCharacterReference.test(token) || documentIds.get(token)?.length === 1,
-      )) ||
+    labelledByMaySupplyName(element, documentIds) ||
     element.children.some(
       (child) => child.tagName === 'title' && (child.staticText === undefined || !!child.staticText.trim()),
     )

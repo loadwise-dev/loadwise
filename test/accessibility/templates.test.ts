@@ -377,13 +377,14 @@ test('inline Angular templates point into the .ts file', () => {
 });
 
 test('checkTemplateFile reads markup files and skips others', () => {
-  const rulesAreLive = checkMarkup(templateDocument('probe.html', '<img src="a.png">', 'html')).length > 0;
   const findings = checkTemplateFile('page.html', '<html>\n<body>\n<img src="a.png">\n</body></html>');
-  assert.ok(Array.isArray(findings));
-  if (rulesAreLive) {
-    const missing = findings.find((finding) => finding.ruleId === 'a11y-img-missing-alt');
-    assert.equal(missing?.line, 3);
-  }
+  assert.deepEqual(
+    findings.map(({ ruleId, line }) => [ruleId, line]),
+    [
+      ['a11y-html-missing-lang', 1],
+      ['a11y-img-missing-alt', 3],
+    ],
+  );
   assert.deepEqual(checkTemplateFile('notes.txt', '<img src="a.png">'), []);
   assert.deepEqual(checkTemplateFile('vendor/page.html', '<img src="a.png">'), []);
   assert.deepEqual(checkTemplateFile('page.min.html', '<img src="a.png">'), []);
@@ -391,7 +392,7 @@ test('checkTemplateFile reads markup files and skips others', () => {
   assert.deepEqual(checkTemplateFile('Page.vue', '<template lang="pug">\nimg(src="a")\n</template>'), []);
 });
 
-test('scanMarkupFiles records oversized Astro source as skipped coverage', async (context) => {
+test('scanMarkupFiles records oversized Astro and plain HTML source as skipped coverage', async (context) => {
   const { scanMarkupFiles } = await import('../../lib/accessibility/markup-files.js');
   const directory = tempDirectory(context, 'loadwise-a11y-astro-size-');
   const ordinary = path.join(directory, 'Ordinary.astro');
@@ -401,14 +402,16 @@ test('scanMarkupFiles records oversized Astro source as skipped coverage', async
   for (const file of [oversized, html]) fs.truncateSync(file, (1 << 20) + 1);
 
   const result = scanMarkupFiles({ roots: [], explicitFiles: [ordinary, oversized, html] });
-  assert.equal(result.scannedFiles, 2);
+  assert.equal(result.scannedFiles, 1);
   assert.deepEqual(
     result.findings.map(({ ruleId }) => ruleId),
     ['a11y-img-missing-alt'],
   );
-  assert.equal(result.skippedFiles?.length, 1);
+  assert.equal(result.skippedFiles?.length, 2);
   assert.match(result.skippedFiles?.[0].file ?? '', /Oversized\.ASTRO$/);
   assert.match(result.skippedFiles?.[0].reason ?? '', /Astro source exceeds the 1 MiB size limit/);
+  assert.match(result.skippedFiles?.[1].file ?? '', /Large\.html$/);
+  assert.match(result.skippedFiles?.[1].reason ?? '', /HTML source exceeds the 1 MiB size limit/);
 });
 
 test('scanMarkupFiles reports unsupported Vue template preprocessors as skipped coverage while keeping script-only SFCs', async (context) => {
@@ -447,6 +450,26 @@ ${'p '.repeat(3000)}
   assert.equal(htmlScan.scannedFiles, 1);
   assert.equal(htmlScan.skippedFiles, undefined);
   assert.ok(htmlScan.findings.some((f) => f.ruleId === 'a11y-img-missing-alt'));
+});
+
+test('Angular component styles can override inline hiding in both template forms', (context) => {
+  const directory = tempDirectory(context, 'loadwise-a11y-');
+  const markup = '<div style="display:none"><input></div>';
+  fs.writeFileSync(
+    path.join(directory, 'card.ts'),
+    "@Component({ templateUrl: './card.html', styleUrl: './card.css' }) class Card {}",
+  );
+  const external = checkTemplateFile(path.join(directory, 'card.html'), markup);
+  const inline = withProgram(
+    `import { Component } from '@angular/core'; @Component({ template: '${markup}', styleUrls: ['./card.css'] }) class Card {}`,
+    {},
+    analyzeFile,
+  );
+  for (const findings of [external, inline])
+    assert.deepEqual(
+      findings.map(({ ruleId }) => ruleId),
+      ['a11y-missing-form-label'],
+    );
 });
 
 test('an html file named by a sibling templateUrl is read as Angular', (context) => {
@@ -577,6 +600,29 @@ test('analyzer resolves Angular decorator imports and ignores shadowed and unrel
       ['a11y-img-missing-alt', 5, 27],
     ],
   );
+});
+
+test('an Angular template file with an interpolation is checked like the same inline template', () => {
+  const markup = [
+    '<form>',
+    '  <p>Hello {{ name }}</p>',
+    '  <input type="text" name="nickname">',
+    '  <button (click)="remove()"><i class="fa fa-trash"></i></button>',
+    '  <a href="/x"><button type="button">Go</button></a>',
+    '</form>',
+  ].join('\n');
+  const inline = [
+    "import { Component } from '@angular/core';",
+    `@Component({ template: \`${markup}\` }) class UserComponent {}`,
+  ].join('\n');
+  const ruleIdsOf = (findings: readonly { ruleId: string }[]) => findings.map(({ ruleId }) => ruleId).sort();
+  const fromFile = ruleIdsOf(checkTemplateFile('user.component.html', markup));
+  assert.deepEqual(fromFile, ruleIdsOf(withProgram(inline, {}, analyzeFile)));
+  assert.ok(
+    fromFile.includes('a11y-missing-form-label') && fromFile.includes('a11y-button-missing-name'),
+    `${fromFile}`,
+  );
+  assert.ok(fromFile.includes('a11y-nested-interactive'), `${fromFile}`);
 });
 
 test('HTML image-map areas and HTML/Vue custom buttons use native control semantics', () => {

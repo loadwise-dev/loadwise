@@ -3,17 +3,21 @@ title: "Accessibility checker"
 description: "loadwise a11y: markup that screen reader, keyboard or zoom users cannot use."
 ---
 
-`loadwise a11y` finds markup that people using screen readers, keyboards or zoom cannot use. It reads JSX and inline Angular templates from the TypeScript program, and `.html`, `.htm`, `.vue`, `.svelte`, `.astro`, and Jinja HTML files from the project folders, leaving out ignored folders, build output, minified and vendored files and the config's `ignore` paths. It shares the source check of `loadwise perf`. JSX and inline Angular templates in test files, such as `*.test.tsx` or files under `__tests__/`, are skipped. A project with no frontend sources and no frontend package in any `package.json` is skipped by `loadwise check` with a note. `loadwise a11y` on it reports 0 findings.
+`loadwise a11y` finds markup that people using screen readers, keyboards or zoom cannot use. It reads JSX (in `.jsx`, `.tsx`, `.js`, `.mjs` and `.cjs` files) and inline Angular templates from the TypeScript program, and `.html`, `.htm`, `.vue`, `.svelte`, `.astro`, and Jinja HTML files from the project folders, leaving out ignored folders, build output, minified and vendored files and the config's `ignore` paths. It shares the source check of `loadwise perf`. JSX and inline Angular templates in test files, such as `*.test.tsx` or files under `__tests__/`, are skipped. A project with no frontend sources and no frontend package in any `package.json` is skipped by `loadwise check` with a note. `loadwise a11y` on it reports 0 findings.
 
 Jinja coverage uses the default delimiters in files ending in `.html.jinja`, `.html.jinja2`, or `.html.j2` and their `.htm` equivalents. Loadwise checks literal markup without rendering the template. It skips template comments, raw blocks, and dynamic branches and names. Unclosed or unsupported directives are reported as skipped coverage, and Jinja findings require manual edits.
 
-The Astro check reads static markup. Files larger than 1 MiB are reported as skipped coverage before they reach the synchronous Astro parser. Parse time still depends on the structure of the template.
+The Astro check reads static markup. Astro, Vue, Svelte, Jinja and plain HTML files larger than 1 MiB are reported as skipped coverage before they reach a parser. Parse time still depends on the structure of the template.
 
 ```sh
 npx loadwise a11y -p tsconfig.json    # JSX, Angular templates and the project's markup files
 npx loadwise a11y src/index.html      # explicit markup files
 npx loadwise a11y --fix --only <id>   # apply one generated fix
 ```
+
+Design-system components such as `<Image>` or `<UI.Button>` are checked like the native element they render once [`accessibility.components`](/configuration#accessibility-components) maps them.
+
+`loadwise explain <rule-id>` shows the WCAG 2.2 success criteria for an accessibility rule when it has any, and SARIF rule `properties.tags` carry them as `wcag-<criterion>`.
 
 ## Rules
 

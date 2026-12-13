@@ -1,6 +1,6 @@
 // Finds the inline `template:` strings of Angular @Component decorators in a source file.
 import type { Node, SourceFile, StringLiteralLike } from 'typescript';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
 import type { MarkupDocument } from './markup.js';
 import { angularLiteralDocument } from './angular-literal.js';
@@ -35,7 +35,14 @@ function inlineAngularTemplates(sourceFile: SourceFile, file: string, checker: C
     const literal = options && templateLiteral(options);
     if (!literal) return;
     const document = angularLiteralDocument(file, sourceFile, literal);
-    if (document) documents.push(document);
+    if (!document || !options || !ts.isObjectLiteralExpression(options)) return;
+    document.componentStyles = options.properties.some(
+      ({ name }) =>
+        name &&
+        (ts.isIdentifier(name) || ts.isStringLiteral(name)) &&
+        ['styles', 'styleUrl', 'styleUrls'].includes(name.text),
+    );
+    documents.push(document);
   });
   return documents;
 }

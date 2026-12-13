@@ -1,4 +1,4 @@
-import { ts } from '../../performance/engine/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import type { FixResult, SiteFixBuilder } from '../../shared/types.js';
 import type { SourceFile, StringLiteral } from 'typescript';
 import { closestAttributeName, closestRoleName, validAttributeNames, validRoleNames } from '../aria-tables.js';

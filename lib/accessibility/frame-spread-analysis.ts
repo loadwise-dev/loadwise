@@ -1,5 +1,5 @@
 import type { Expression, Identifier, JsxOpeningLikeElement, Node, SourceFile } from 'typescript';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { location } from '../performance/schema/ts-helpers.js';
 import { walkNodes } from '../reliability/walk.js';
 import { staticFalsy } from '../shared/analysis/ast-semantics.js';
