@@ -42,6 +42,20 @@ test('polyglot selection changes when Git excludes or the project policy change'
   assert.ok(changed && changed !== loadwise);
 });
 
+test('polyglot selection changes when a loadwise.config.jsonc policy changes', async (context) => {
+  const root = tempProject(context, { 'queue.py': 'print("ready")\n' });
+  const read = createPolyglotSelectionReader(root, stampTimeoutMilliseconds);
+  const stamp = async () => (await read(new AbortController().signal))?.content;
+  const original = await stamp();
+  assert.ok(original);
+  fs.writeFileSync(path.join(root, 'loadwise.config.jsonc'), '{ "ignore": ["queue.py"] } // skip the queue');
+  const created = await stamp();
+  assert.ok(created && created !== original);
+  fs.writeFileSync(path.join(root, 'loadwise.config.jsonc'), '{ "ignore": [] }');
+  const edited = await stamp();
+  assert.ok(edited && edited !== created);
+});
+
 test('polyglot selection bounds the total bytes read across files', async (context) => {
   const root = tempProject(context, {});
   const source = Buffer.alloc(1024 * 1024);

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+import { createDismissals } from '../../lib/editor/dismissals.js';
+import { readDiskDocument } from '../../lib/editor/editor-document.js';
+import { createWorkspaceDiagnostics } from '../../lib/editor/workspace-diagnostics.js';
+import { fileKey } from '../../lib/editor/workspace-paths.js';
+import type { FolderState } from '../../lib/editor/language-server.js';
+import type { CheckerReport, LoadwiseSettings } from '../../lib/editor/scan-session.js';
+import { tempProject } from '../shared/temp-project.js';
+
+const settings: LoadwiseSettings = {
+  enabled: true,
+  project: '',
+  cli: '',
+  severity: 'default',
+  codeLens: true,
+  useProjectCheckers: false,
+};
+
+function report(source: string, file: string, line = 1): CheckerReport {
+  return { source, findings: [{ ruleId: 'await-in-loop', message: 'Sequential await.', file, line, column: 1 }] };
+}
+
+function workspaceFixture(root: string) {
+  const reports = new Map<string, CheckerReport>();
+  const folder: FolderState = {
+    root,
+    uri: pathToFileURL(root).href,
+    name: 'fixture',
+    entries: [],
+    folderSettings: {},
+    dismissals: createDismissals(root, { onProblem: assert.fail }),
+    session: {
+      schedule() {},
+      scanNow: async () => true,
+      reports: () => reports.values(),
+      isScanning: () => false,
+      watcherPid: () => undefined,
+      dispose() {},
+    },
+  };
+  const reads: string[] = [];
+  const openFiles = new Set<string>();
+  const workspace = createWorkspaceDiagnostics({
+    connection: {
+      sendDiagnostics: async () => {},
+      sendRequest: () => Promise.reject(new Error('The fixture client has no refresh support.')),
+      languages: { inlayHint: { refresh: async () => {} } },
+    },
+    folders: new Map([[root, folder]]),
+    capabilities: () => ({}),
+    settingsFor: () => settings,
+    documentFor(filename) {
+      reads.push(path.basename(filename));
+      return readDiskDocument(filename);
+    },
+    uriFor: (filename) => pathToFileURL(filename).href,
+    openFileKeys: () => openFiles,
+  });
+  return { folder, reports, reads, openFiles, workspace };
+}
+
+test('repeated diagnostics survive a deeply nested operator chain in the same source', (context) => {
+  const terms = 8_000;
+  const source = 'const total = ' + 'value + '.repeat(terms) + '1;\nrun();\nrun();';
+  const root = tempProject(context, { 'deep.ts': source });
+  const { folder, reports, workspace } = workspaceFixture(root);
+  reports.set('first', {
+    source: 'loadwise perf',
+    findings: [...report('', 'deep.ts', 2).findings, ...report('', 'deep.ts', 3).findings],
+  });
+  workspace.republish(folder);
+  assert.equal(folder.entries.length, 2);
+  assert.notEqual(folder.entries[0].anchor.dismissal.occurrence, folder.entries[1].anchor.dismissal.occurrence);
+});
+
+test('a new report from one checker rebuilds only that report', (context) => {
+  const root = tempProject(context, { 'a.ts': 'one();\n', 'b.ts': 'two();\n' });
+  const { folder, reports, reads, workspace } = workspaceFixture(root);
+  reports.set('first', report('loadwise perf', 'a.ts'));
+  reports.set('second', report('loadwise maint', 'b.ts'));
+  workspace.republish(folder);
+  assert.deepEqual(reads.sort(), ['a.ts', 'b.ts']);
+
+  reads.length = 0;
+  const cached = reports.get('first');
+  assert.ok(cached);
+  const original = cached.findings;
+  Object.defineProperty(cached, 'findings', {
+    configurable: true,
+    get: () => assert.fail('no open buffers changed, so the cached report should not be traversed'),
+  });
+  reports.set('second', report('loadwise maint', 'b.ts'));
+  workspace.republish(folder);
+  Object.defineProperty(cached, 'findings', { value: original });
+  assert.deepEqual(reads, ['b.ts']);
+  assert.deepEqual(
+    folder.entries.map(({ filename }) => path.basename(filename)),
+    ['a.ts', 'b.ts'],
+  );
+
+  reports.delete('first');
+  workspace.republish(folder);
+  assert.deepEqual(
+    folder.entries.map(({ filename }) => path.basename(filename)),
+    ['b.ts'],
+  );
+
+  reads.length = 0;
+  workspace.republishAll();
+  assert.deepEqual(reads, ['b.ts']);
+});
+
+test('a new report also rebuilds the other reports in open files, whose buffers may have changed', (context) => {
+  const root = tempProject(context, { 'a.ts': 'one();\n', 'b.ts': 'two();\n', 'c.ts': 'three();\n' });
+  const { folder, reports, reads, openFiles, workspace } = workspaceFixture(root);
+  reports.set('first', {
+    source: 'loadwise perf',
+    findings: [...report('', 'a.ts').findings, ...report('', 'c.ts').findings],
+  });
+  reports.set('second', report('loadwise maint', 'b.ts'));
+  workspace.republish(folder);
+  openFiles.add(fileKey(path.join(root, 'a.ts')));
+  reads.length = 0;
+  reports.set('second', report('loadwise maint', 'b.ts'));
+  workspace.republish(folder);
+  assert.deepEqual(reads.toSorted(), ['a.ts', 'b.ts']);
+  assert.equal(folder.entries.length, 3);
+});
+
+test('requests read only the diagnostics of their own file', (context) => {
+  const root = tempProject(context, { 'a.ts': 'one();\n', 'b.ts': 'two();\n' });
+  const { folder, reports, workspace } = workspaceFixture(root);
+  reports.set('first', report('loadwise perf', 'a.ts'));
+  reports.set('second', report('loadwise maint', 'b.ts'));
+  workspace.republish(folder);
+  Object.defineProperty(folder.entries, 'filter', { value: () => assert.fail('a request scanned every entry') });
+  const found = workspace.entriesFor(pathToFileURL(path.join(root, 'a.ts')).href);
+  assert.deepEqual(
+    found.map(({ diagnostic }) => diagnostic.source),
+    ['loadwise perf'],
+  );
+
+  fs.writeFileSync(path.join(root, 'a.ts'), 'changed();\n');
+  workspace.republishDocument(path.join(root, 'a.ts'));
+  assert.deepEqual(
+    workspace.entriesFor(pathToFileURL(path.join(root, 'b.ts')).href).map(({ diagnostic }) => diagnostic.source),
+    ['loadwise maint'],
+  );
+});

@@ -174,7 +174,7 @@ Each diagnostic shows a source such as `loadwise perf`, `loadwise maint` or `loa
 By default, declared contract violations are errors and other findings are warnings. Rule levels in `loadwise.config.json` can change that severity. Set `loadwise.severity` to override the display level for the entire folder.
 
 - **Apply fix** applies a single available edit. **Review fix** asks for confirmation when a fix requires explicit selection. Review the hover preview and the proposed changes first.
-- **Apply all Loadwise fixes in this file** and `source.fixAll.loadwise` skip fixes that require individual review. If a fix creates a file, the editor checks that the destination is free. It checks proposed edits against the current text, including unsaved changes.
+- **Apply all Loadwise fixes in this file** and `source.fixAll.loadwise` skip fixes that require individual review. Only `source.fixAll.loadwise` applies Loadwise fixes; a generic `source.fixAll`, often set up for a linter, does not. If a fix creates a file, the editor checks that the destination is free. It checks proposed edits against the current text, including unsaved changes.
 - **Dismiss this finding** hides one occurrence. **Dismiss a rule in this file** hides every occurrence of that rule in the file. Dismissals are stored in `.loadwise/dismissed.json` at the workspace folder root. Commit that file to share them.
 
 An individual dismissal follows its occurrence across unrelated line shifts. When the matching group or its surrounding code changes, the editor shows the occurrences for review again. Older line-only dismissals apply only when one finding matches.

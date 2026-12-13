@@ -3,10 +3,10 @@ import { addAbortListener } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { gitOutputAsync } from '../shared/system/git.js';
 import type { BigIntStats } from 'node:fs';
 import { errorCode } from '../shared/system/error-code.js';
-import { configFileName } from '../shared/config.js';
+import { gitOutputAsync } from '../shared/system/git.js';
+import { loadwiseConfigFileNames } from './project-policy.js';
 
 const ignoreNames = ['.gitignore', '.ignore'];
 const polyglotFiles = /\.(?:py|go|java|cs|rs|rb|php|kt|kts)$/i;
@@ -101,7 +101,7 @@ async function selectionFile(
 }
 
 async function parentSelectionFiles(root: string, signal: AbortSignal): Promise<Set<string>> {
-  const files = new Set([path.join(root, configFileName)]);
+  const files = new Set(loadwiseConfigFileNames.map((name) => path.join(root, name)));
   let repository: string | undefined;
   for (let directory = root; ; directory = path.dirname(directory)) {
     signal.throwIfAborted();

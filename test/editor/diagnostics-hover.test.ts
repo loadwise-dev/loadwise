@@ -3,10 +3,67 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { buildDiagnostics, hoverFor, inlayHints } from '../../lib/editor/diagnostics.js';
+import { buildDiagnostics, findingFixIsApplied, hoverFor } from '../../lib/editor/diagnostics.js';
+import { inlayHints, recommendationRows } from '../../lib/editor/line-recommendations.js';
+import { codeLenses } from '../../lib/editor/actions.js';
 import { createEditorDocument } from '../../lib/editor/editor-document.js';
 import { fixEdit } from '../../lib/editor/fix-edits.js';
-import { tempDirectory } from '../shared/temp-project.js';
+import { tempDirectory, tempProject } from '../shared/temp-project.js';
+
+test('a manual finding on the same line cannot replace the advertised Tab fix', (context) => {
+  const file = 'orders.ts';
+  const before = 'lookup();';
+  const after = 'batch();';
+  const root = tempProject(context, { [file]: before });
+  const document = createEditorDocument(path.join(root, file), before, { version: 1 });
+  const location = { file, line: 1, column: 1 };
+  const entries = buildDiagnostics(
+    root,
+    'loadwise perf',
+    [
+      { ...location, ruleId: 'manual', message: 'Inspect the query.' },
+      {
+        ...location,
+        ruleId: 'batch',
+        message: 'Batch the lookup.',
+        fix: { changes: [{ file, line: 1, before, after }] },
+      },
+    ],
+    { documentFor: () => document },
+  );
+  const [row] = recommendationRows(document, entries, root, true);
+  assert.equal(row.replacement, after);
+  assert.equal(row.otherFindings, 1);
+  const visible = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+  const [hint] = inlayHints(document, entries, visible, root, true);
+  assert.equal(hint.label, 'Tab to fix · batch(); +1');
+});
+
+test('a mixed-ending buffer hides only the exact edit and drops the stale bulk lens', (context) => {
+  const file = 'orders.ts';
+  const source = 'first();\r\nsecond();\nthird();';
+  const root = tempProject(context, { [file]: source });
+  const filename = path.join(root, file);
+  const saved = createEditorDocument(filename, source, { version: 1 });
+  const findings = ['first();', 'second();'].map((before, index) => ({
+    file,
+    line: index + 1,
+    column: 1,
+    ruleId: 'batch',
+    message: 'Batch this call.',
+    fix: { changes: [{ file, line: index + 1, before, after: before.toUpperCase() }] },
+  }));
+  const entries = buildDiagnostics(root, 'loadwise perf', findings, { documentFor: () => saved });
+  const edited = source.replace('first', 'FIRST');
+  const dirty = (text: string) => createEditorDocument(filename, text, { version: 2, isDirty: true });
+  assert.ok(findingFixIsApplied(entries[0], dirty(edited)));
+  assert.equal(findingFixIsApplied(entries[0], dirty(edited.replace('third', 'other'))), false);
+  const lenses = codeLenses(entries, entries[0].uri, dirty(edited), root);
+  assert.deepEqual(
+    lenses.map(({ command }) => command?.title),
+    ['Apply fix: batch', 'Dismiss'],
+  );
+});
 
 test('a wrapped hover shows every replacement line and preserves the exact edit', (context) => {
   const root = tempDirectory(context, 'loadwise-hover-');

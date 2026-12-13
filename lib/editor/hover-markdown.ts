@@ -3,10 +3,11 @@ import type { Comparison } from './types/comparison.js';
 import type { FixExample } from './types/fix-example.js';
 
 const sentenceEnds = '.!?';
+const abbreviationEnd = /(?:^|[^\p{L}])(?:e\.g|i\.e)\.$/iu;
 
 // Findings are written as short paragraphs; one sentence per line is easier to read in a tooltip.
 // Code spans are kept whole, and a break needs a capital, backtick or parenthesis after the space,
-// so "e.g. x" stays together.
+// and never follows "e.g." or "i.e.", so "e.g. `x`" stays together.
 function sentenceLines(text: string): string[] {
   const lines: string[] = [];
   let start = 0;
@@ -17,6 +18,7 @@ function sentenceLines(text: string): string[] {
     else if (
       !inCode &&
       sentenceEnds.includes(character) &&
+      !abbreviationEnd.test(text.slice(Math.max(0, index - 4), index + 1)) &&
       text[index + 1] === ' ' &&
       /[A-Z`(]/.test(text[index + 2] ?? '')
     ) {
@@ -117,4 +119,4 @@ function hoverMarkdown(
   return parts.join('\n\n');
 }
 
-export { hoverMarkdown, readable };
+export { hoverMarkdown, readable, sentenceLines };

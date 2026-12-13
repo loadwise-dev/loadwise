@@ -5,12 +5,10 @@
 // one scan of the newest state, and a change during a scan aborts the stale child.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import type { ExecFileOptionsWithStringEncoding } from 'node:child_process';
-import { promisify } from 'node:util';
 import { startPerfWatch } from './perf-watch.js';
-import { probeWorkspaceFiles, sourceSuffixes, type FolderInputs } from './workspace-files.js';
+import { readFindings } from './checker-run.js';
+import { probeWorkspaceFiles, recordInputFile, sourceSuffixes, type FolderInputs } from './workspace-files.js';
 import { isMarkupFile, isPerfMarkupFile } from '../accessibility/frontend-detect.js';
 import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
 import { hasInfrastructureFiles } from '../security/files/index.js';
@@ -20,7 +18,6 @@ import { configlessSources, coveringConfig, hasWorkspaceSources } from '../share
 import { conventionalProjects } from '../shared/conventional-projects.js';
 import { pillarOfRule } from '../shared/rule-registry.js';
 import type { PerfWatchHandle } from './perf-watch.js';
-import { isRecord } from '../shared/system/is-record.js';
 import { errorMessage } from '../shared/system/error-code.js';
 import { childEnvironment } from '../shared/system/child-environment.js';
 import {
@@ -45,7 +42,7 @@ export interface LoadwiseSettings {
 }
 
 /** The last findings of one checker run. */
-interface CheckerReport {
+export interface CheckerReport {
   source: string;
   findings: Finding[];
 }
@@ -57,6 +54,8 @@ interface ScanSessionOptions {
   settings(): LoadwiseSettings;
   log(text: string): void;
   logError(text: string): void;
+  /** A scan or one of its checkers failed, after the reason was logged. */
+  onFailure?(): void;
   onPolicyFiles?(files: readonly string[]): void;
   /** The reports changed: republish the folder's diagnostics. */
   onReports(): void;
@@ -68,6 +67,8 @@ export interface ScanSession {
   schedule(options?: {
     restart?: boolean;
     filesAddedOrRemoved?: boolean;
+    /** Set when every added or removed file was created: the files that were. */
+    createdFiles?: readonly string[];
     yamlChanged?: boolean;
     savedSource?: string;
     sourceEditsOnly?: boolean;
@@ -123,18 +124,8 @@ interface ConfiglessInputs {
   hasInfrastructure: boolean;
 }
 
-/** A failed child process: `execFile` rejects with an Error that also carries the exit code and output. */
-interface ExecFailure {
-  message: string;
-  code: unknown;
-  stdout: string | undefined;
-  stderr: string | undefined;
-}
-
-const run = promisify(execFile);
 const debounceMs = 650;
 const maxOutstandingWorkspaceProbes = 2;
-const maxReportBytes = 64 * 1024 * 1024;
 const perf = 'loadwise perf';
 const accessibility = perf + '-accessibility';
 const performanceMarkup = perf + '-markup';
@@ -143,16 +134,6 @@ const sec = 'loadwise sec';
 const securityWatch = sec + '-watch';
 // The server's own scans must not ask the running editors to refresh again.
 const scanEnv = childEnvironment({ [editorScanVariable]: '1' });
-
-function execFailureOf(error: unknown): ExecFailure {
-  if (!(error instanceof Error)) throw error;
-  return {
-    message: error.message,
-    code: 'code' in error ? error.code : undefined,
-    stdout: 'stdout' in error && typeof error.stdout === 'string' ? error.stdout : undefined,
-    stderr: 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : undefined,
-  };
-}
 
 function exists(file: string): Promise<boolean> {
   return fs.access(file).then(
@@ -163,56 +144,6 @@ function exists(file: string): Promise<boolean> {
 
 async function firstExisting(root: string, names: readonly string[]): Promise<string | undefined> {
   for (const name of names) if (await exists(path.join(root, name))) return name;
-}
-
-function parseFindings(stdout: string): Finding[] {
-  const report: { findings?: unknown } | null = JSON.parse(stdout);
-  if (
-    !Array.isArray(report?.findings) ||
-    !report.findings.every(
-      (item: unknown) => isRecord(item) && typeof item.ruleId === 'string' && typeof item.message === 'string',
-    )
-  )
-    throw new Error('Checker returned an invalid findings report.');
-  return report.findings;
-}
-
-async function readFindings(
-  script: string,
-  args: readonly string[],
-  cwd: string,
-  signal: AbortSignal,
-  env: NodeJS.ProcessEnv,
-): Promise<{ findings: Finding[]; coverageNote?: string }> {
-  const options: ExecFileOptionsWithStringEncoding = {
-    cwd,
-    signal,
-    windowsHide: true,
-    maxBuffer: maxReportBytes,
-    encoding: 'utf8',
-    env,
-  };
-  let stdout: string;
-  try {
-    ({ stdout } = await run(process.execPath, [script, ...args, '--json'], options));
-  } catch (error) {
-    const failure = execFailureOf(error);
-    if (failure.code === 2) {
-      // Exit 2 can mean partial coverage or a failed invocation. Only a valid report is usable.
-      try {
-        return {
-          findings: parseFindings(failure.stdout ?? ''),
-          coverageNote: failure.stderr?.trim() || 'The checker reported incomplete coverage.',
-        };
-      } catch (parseError) {
-        throw new Error(failure.stderr?.trim() || errorMessage(parseError), { cause: error });
-      }
-    }
-    // Exit 1 means findings met the exit threshold; the report is complete.
-    if (failure.code !== 1) throw new Error(failure.stderr?.trim() || failure.message, { cause: error });
-    stdout = failure.stdout ?? '';
-  }
-  return { findings: parseFindings(stdout) };
 }
 
 // A project setting is used only when it stays inside the folder and cannot be read as a flag.
@@ -340,6 +271,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function logError(id: string, text: string): void {
     options.logError(name + ' / ' + id + ' — ' + text);
   }
+  function logFailure(id: string, text: string): void {
+    logError(id, text);
+    options.onFailure?.();
+  }
   function show(id: string, source: string, findings: Finding[], sharedMarkup = false): void {
     if (id === accessibility) {
       // Older project CLIs always append performance findings to the accessibility report.
@@ -392,10 +327,13 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       },
       onError(error: Error, reportUnavailable: boolean) {
         if (perfWatch !== current) return;
-        if (reportUnavailable) clear(perf);
-        if (reportUnavailable) clear(securityWatch);
-        current.pending = false;
-        logError(perf, error.message);
+        // A warning on stderr is not a report: keep showing the scan until the first one arrives.
+        if (reportUnavailable) {
+          current.pending = false;
+          clear(perf);
+          clear(securityWatch);
+        }
+        (reportUnavailable ? logFailure : logError)(perf, error.message);
         options.onStatus();
       },
       onExit(error: Error) {
@@ -420,7 +358,6 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   }
   async function runTask(task: ScanTask, script: string, restart: boolean, scanSignal: AbortSignal) {
     if (!task.args) return clear(task.id);
-    if (!path.isAbsolute(script)) throw new Error('The loadwise.cli setting must be an absolute path.');
     if (task.watchProject !== undefined)
       return ensureWatch(script, task.watchProject, Boolean(task.watchSecurity), restart);
     const polyglot = task.args[1] === 'polyglot';
@@ -448,6 +385,17 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function invalidateInputs(): void {
     inputs?.controller.abort();
     inputs = undefined;
+  }
+  // A created file can only add an input kind, so a finished probe takes it in without walking the
+  // tree again. A deleted file may have been the last of its kind, which only a new probe can tell.
+  function recordCreatedFiles(created: readonly string[]): boolean {
+    const probe = inputs;
+    if (!probe?.result || !('files' in probe.result)) return false;
+    const files = { ...probe.result.files };
+    for (const filename of created)
+      recordInputFile(files, path.dirname(filename), path.basename(filename), probe.includeKotlin);
+    probe.result = { files };
+    return true;
   }
 
   async function workspaceInputs(includeKotlin: boolean, scanSignal: AbortSignal): Promise<FolderInputs> {
@@ -496,6 +444,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     scanSignal: AbortSignal,
   ): Promise<void> {
     let checkedSelection = false;
+    let scriptExists: boolean | undefined;
     let before: Awaited<ReturnType<typeof readPolyglotSelection>>;
     const refreshed: string[] = [];
     for (const task of tasks) {
@@ -514,11 +463,17 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         }
       }
       try {
+        if (task.args) {
+          if (!path.isAbsolute(script)) throw new Error('The loadwise.cli setting must be an absolute path.');
+          scriptExists ??= await exists(script);
+          if (scanSignal.aborted || disposed.signal.aborted) return;
+          if (!scriptExists) throw new Error('The loadwise.cli setting names a file that does not exist: ' + script);
+        }
         if (await runTask(task, script, restart, scanSignal)) refreshed.push(task.id);
       } catch (error) {
         if (scanSignal.aborted || disposed.signal.aborted) return;
         clear(task.id);
-        logError(task.id, errorMessage(error));
+        logFailure(task.id, errorMessage(error));
       }
     }
     if (!before || !refreshed.length || scanSignal.aborted) return;
@@ -578,7 +533,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     try {
       await scan(version, activeScan.signal);
     } catch (error) {
-      if (!disposed.signal.aborted && version === revision) options.logError(name + ' — ' + errorMessage(error));
+      if (disposed.signal.aborted || version !== revision) return;
+      options.logError(name + ' — ' + errorMessage(error));
+      options.onFailure?.();
     } finally {
       activeScan = undefined;
       scanning = false;
@@ -615,10 +572,11 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function schedule({
     restart = false,
     filesAddedOrRemoved = false,
+    createdFiles,
     yamlChanged = false,
     savedSource = '',
     sourceEditsOnly = false,
-  } = {}): void {
+  }: Parameters<ScanSession['schedule']>[0] = {}): void {
     if (disposed.signal.aborted) return;
     if (restart || filesAddedOrRemoved || !sourceEditsOnly) completedPolyglot.clear();
     restartRequested ||= restart;
@@ -626,7 +584,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     // Editing existing YAML can introduce or remove the folder's first Kubernetes workload.
     if (yamlChanged && !configless?.hasSources) configless = undefined;
     if (restart || filesAddedOrRemoved || firstSaveOfKind(savedSource)) {
-      invalidateInputs();
+      const recorded =
+        !restart && filesAddedOrRemoved && createdFiles !== undefined && recordCreatedFiles(createdFiles);
+      if (!recorded) invalidateInputs();
       configless = undefined;
     }
     revision++;

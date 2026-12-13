@@ -15,6 +15,7 @@ import { startLspClient, until } from './lsp-client.js';
 import type { LspClient } from './lsp-client.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { probeWorkspaceFiles } from '../../lib/editor/workspace-files.js';
+import { removeEditorSignalFolder } from '../shared/editor-signal-cleanup.js';
 
 interface Workspace {
   /** The temporary folder holding the workspace and the fake checker. */
@@ -73,8 +74,12 @@ function removeDirectory(directory: string): void {
   }
 }
 
+// Each server folder creates an editor refresh folder in the OS temp folder; the cleanup removes them.
+const workspaceRoots = new Map<string, string[]>();
+
 function createWorkspace(base: string, name: string, files: Record<string, string>): Workspace {
   const root = path.join(base, name);
+  workspaceRoots.set(base, [...(workspaceRoots.get(base) ?? []), root]);
   const reports = path.join(base, 'cli', name);
   fs.mkdirSync(reports, { recursive: true });
   for (const [file, text] of Object.entries(files)) {
@@ -144,6 +149,10 @@ async function startServer(
         client.child.kill();
         await client.exited;
       }
+    }
+    const removeNow = { after: (cleanup: () => void) => cleanup() };
+    for (const root of workspaceRoots.get(workspace.base) ?? []) {
+      if (fs.existsSync(root)) removeEditorSignalFolder(removeNow, root);
     }
     removeDirectory(workspace.base);
   });
@@ -686,7 +695,12 @@ test('hover, code actions, fix-all, code lenses and the apply command edit only 
   assert.deepEqual(create, { kind: 'create', uri: migrationUri, options: { overwrite: false, ignoreIfExists: false } });
   assert.equal(record(insert.textDocument).uri, migrationUri);
 
-  const [fixAll] = await codeActions(client, uri, 0, ['source.fixAll']);
+  assert.deepEqual(
+    await codeActions(client, uri, 0, ['source.fixAll']),
+    [],
+    'a generic fix-all on save, often set up for a linter, applies no Loadwise rewrite',
+  );
+  const [fixAll] = await codeActions(client, uri, 0, ['source.fixAll.loadwise']);
   const fixAllChanges = list(record(record(fixAll).edit).documentChanges).map(record);
   assert.equal(record(fixAll).kind, 'source.fixAll.loadwise');
   assert.equal(fixAllChanges[0].kind, 'create', 'new files first, so a failed create leaves existing files alone');
@@ -726,6 +740,42 @@ test('hover, code actions, fix-all, code lenses and the apply command edit only 
   });
   const [stale] = await codeActions(client, uri, 0);
   assert.match(String(record(record(stale).disabled).reason), /changed since the last scan/);
+});
+
+test('code lenses and code actions follow findings that unsaved lines moved', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'shop', {
+    'tsconfig.json': '{}',
+    'orders.ts': ordersText,
+    'migrations/000_init.sql': '',
+  });
+  seedOrders(workspace);
+  const client = await startServer(context, workspace);
+  const uri = fileUri(workspace, 'orders.ts');
+  await until(() => client.diagnostics.get(uri)?.length === 4, 'diagnostics');
+  client.notify('textDocument/didOpen', {
+    textDocument: { uri, languageId: 'typescript', version: 1, text: ordersText },
+  });
+  client.notify('textDocument/didChange', {
+    textDocument: { uri, version: 2 },
+    contentChanges: [
+      { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, text: '// a\n// b\n' },
+    ],
+  });
+  const lenses = list(await client.request('textDocument/codeLens', { textDocument: { uri } }));
+  assert.deepEqual(
+    lenses.map((lens) => [startLine(lens), record(record(lens).command).title]),
+    [
+      [0, 'Apply all 3 Loadwise fixes in this file'],
+      [2, 'Apply fix: array-repeated-membership'],
+      [2, 'Dismiss'],
+      [3, 'Apply fix: pg-transaction-on-pool'],
+      [3, 'Dismiss'],
+      [4, 'Apply fix: array-repeated-membership'],
+      [4, 'Dismiss'],
+    ],
+  );
+  assert.deepEqual(titles(await codeActions(client, uri, 0)), []);
+  assert.ok(titles(await codeActions(client, uri, 2)).includes('Apply fix: array-repeated-membership'));
 });
 
 test('hover shows rule explanation and docs link when finding has no fix, suggestion, or example', async (context) => {
@@ -874,9 +924,11 @@ test('showDismissed pages beyond ten entries so any individual dismissal can be 
 
   let page = 0;
   const seenActions: unknown[][] = [];
+  const seenMessages: string[] = [];
   client.onRequest('window/showMessageRequest', (params) => {
     const actions = list(record(params).actions);
     seenActions.push(titles(actions));
+    seenMessages.push(String(record(params).message));
     page += 1;
     if (page === 1) return actions.find((a) => record(a).title === 'Next');
     return actions.find((a) => record(a).title === 'Restore 11');
@@ -897,12 +949,44 @@ test('showDismissed pages beyond ten entries so any individual dismissal can be 
     'Next',
   ]);
   assert.deepEqual(seenActions[1], ['Restore all (11)', 'Restore 11', 'Previous']);
+  assert.match(seenMessages[0], /10\. rule-10 — orders\.ts — line-10$/);
+  assert.doesNotMatch(seenMessages[0], /rule-11/);
+  assert.equal(seenMessages[1], 'Dismissed Loadwise findings:\n11. rule-11 — orders.ts — line-11');
   const remaining: Array<{ ruleId: string }> = JSON.parse(fs.readFileSync(stored, 'utf8'));
   assert.equal(remaining.length, 10);
   assert.deepEqual(
     remaining.map((entry) => entry.ruleId),
     eleven.slice(0, 10).map((entry) => entry.ruleId),
   );
+});
+
+test('the first failed scan of a folder notifies once with a way to the output', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
+  const missing = path.join(workspace.base, 'moved', 'loadwise.js');
+  const client = await startServer(context, workspace, {
+    initializationOptions: { showOutput: true, loadwise: { cli: missing } },
+  });
+  client.onRequest('window/showMessageRequest', (params) => list(record(params).actions)[0]);
+  const notices = () =>
+    client.serverRequests.filter(
+      ({ method, params }) =>
+        method === 'window/showMessageRequest' && /could not finish scanning/.test(String(record(params).message)),
+    );
+  await until(() => notices().length === 1, 'the scan failure notice');
+  const [notice] = notices();
+  assert.equal(
+    record(notice.params).message,
+    'Loadwise could not finish scanning shop. The Loadwise output shows why.',
+  );
+  assert.deepEqual(titles(record(notice.params).actions), ['Show Output']);
+  await until(
+    () => client.notifications.some(({ method }) => method === 'loadwise/showOutput'),
+    'the show output request',
+  );
+  assert.ok(client.logs().some((line) => /loadwise\.cli setting names a file that does not exist/.test(line)));
+
+  await client.request('workspace/executeCommand', { command: 'loadwise.scan', arguments: [] });
+  assert.equal(notices().length, 1, 'later failures in the same session stay in the log');
 });
 
 test('the severity and codeLens settings apply from initialization options and configuration changes', async (context) => {
@@ -1751,7 +1835,11 @@ test('inline recommendations show exact and manual guidance at the end of each v
   assert.equal(first.label, 'Tab to fix · ONE();');
   assert.equal(first.textEdits, undefined);
   assert.deepEqual(second.position, { line: 1, character: 6 });
-  assert.equal(second.label, 'Manual · ' + longAdvice + ' +1');
+  const numberedAdvice = longAdvice
+    .split(/(?<=\.) /)
+    .map((sentence, index) => (index === 0 ? sentence : String.fromCodePoint(0x2460 + index - 1) + ' ' + sentence))
+    .join('  ');
+  assert.equal(second.label, 'Manual · ' + numberedAdvice + ' +1');
   const details = String(record(second.tooltip).value);
   assert.match(details, /Confirm the lookup contract afterwards/);
   assert.match(details, /Use the primary connection/);
@@ -1768,6 +1856,26 @@ test('inline recommendations show exact and manual guidance at the end of each v
 
   const [reviewLine] = list(await hints(3, 4)).map(record);
   assert.equal(reviewLine.label, 'Tab to fix · ' + replacement);
+  for (const params of [{}, { textDocument: null }, { textDocument: { uri: 42 } }]) {
+    assert.deepEqual(await client.request('loadwise/recommendations', params), []);
+  }
+  const rows = list(await client.request('loadwise/recommendations', { textDocument: { uri } })).map(record);
+  const [firstSentence, ...laterSentences] = longAdvice.split(/(?<=\.) /);
+  assert.deepEqual(
+    rows.map(({ line }) => line),
+    [0, 1, 2, 3],
+  );
+  assert.deepEqual(
+    { status: rows[0].status, replacement: rows[0].replacement, reason: rows[0].reason, steps: rows[0].steps },
+    { status: 'Tab to fix', replacement: 'ONE();', reason: '', steps: [] },
+  );
+  assert.equal(rows[1].status, 'Manual');
+  assert.equal(rows[1].reason, firstSentence);
+  assert.deepEqual(rows[1].steps, laterSentences);
+  assert.equal(rows[1].replacement, '');
+  assert.equal(rows[1].otherFindings, 1);
+  assert.equal(rows[0].otherFindings, 0);
+  assert.equal(rows[3].replacement, replacement);
   const beforeTabToggle = refreshes;
   client.notify('workspace/didChangeConfiguration', { settings: { loadwise: { tabAutofix: false } } });
   await until(() => refreshes > beforeTabToggle, 'disabled direct Tab refresh');
@@ -1778,6 +1886,7 @@ test('inline recommendations show exact and manual guidance at the end of each v
   client.notify('workspace/didChangeConfiguration', { settings: { loadwise: { inlineRecommendations: false } } });
   await until(() => refreshes > beforeToggle, 'disabled inlay hint refresh');
   assert.deepEqual(await hints(0, 2), []);
+  assert.deepEqual(await client.request('loadwise/recommendations', { textDocument: { uri } }), []);
   assert.equal(client.diagnostics.get(uri)?.length, 5);
 });
 
@@ -2057,7 +2166,7 @@ test('editor actions show the ownership note before applying an email autocomple
   assert.equal(review.edit, undefined);
   const [lens] = list(await client.request('textDocument/codeLens', { textDocument: { uri } }));
   assert.equal(record(record(lens).command).title, review.title);
-  assert.deepEqual(await codeActions(client, uri, 0, ['source.fixAll']), []);
+  assert.deepEqual(await codeActions(client, uri, 0, ['source.fixAll.loadwise']), []);
 
   const execute = (action: unknown) => client.request('workspace/executeCommand', record(record(action).command));
   await execute(review);

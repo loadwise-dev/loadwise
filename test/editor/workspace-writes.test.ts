@@ -491,6 +491,19 @@ test('the files the security checker reads without a config are inputs that resc
   assert.ok(watchedGlobs.includes('**/.env*'));
 });
 
+test('both Loadwise config spellings are watched config inputs', () => {
+  const root = path.resolve('workspace');
+  for (const file of ['loadwise.config.json', 'loadwise.config.jsonc', 'packages/api/loadwise.config.jsonc']) {
+    assert.ok(
+      watchedGlobs.some((glob) => path.posix.matchesGlob(file, glob)),
+      file,
+    );
+    for (const deleted of [false, true]) {
+      assert.equal(classifyChange(root, path.join(root, file), '', deleted), 'config', file);
+    }
+  }
+});
+
 test('single and bulk workspace edits preserve invalid disk bytes, including create targets', (context) => {
   const root = tempDirectory(context, 'loadwise-encoded-edit-');
   const safe = path.join(root, 'safe.ts');
@@ -599,6 +612,58 @@ test('a replacement duplicate group cannot inherit a stale occurrence dismissal'
     assert.equal(scan(['C', 'B']).length, 2);
     await store.remove(store.entries());
   }
+});
+
+test('a repeated finding keeps its dismissal identity while its buffer has unsaved edits', async (context) => {
+  const root = tempDirectory(context, 'loadwise-dismiss-dirty-');
+  const filename = path.join(root, 'save.ts');
+  const saved = [
+    'async function first(items) {',
+    '  for (const item of items) {',
+    '    await save(item);',
+    '  }',
+    '}',
+    'async function second(items) {',
+    '  for (const item of items) {',
+    '    await save(item);',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(filename, saved);
+  const store = createDismissals(root, options);
+  function scan(text: string, isDirty: boolean) {
+    const open = createEditorDocument(filename, text, { version: isDirty ? 2 : 1, isDirty });
+    const findings = [3, 8].map((line) => ({
+      file: 'save.ts',
+      line,
+      column: 5,
+      ruleId: 'await-in-loop',
+      message: 'm',
+    }));
+    return buildDiagnostics(root, 'loadwise perf', findings, {
+      documentFor: () => open,
+      savedDocumentFor: (file) => readDiskDocument(file),
+      isDismissed: store.has,
+    });
+  }
+  const occurrences = (entries: ReturnType<typeof scan>) => entries.map(({ anchor }) => anchor.dismissal.occurrence);
+  const clean = scan(saved, false);
+  assert.deepEqual(occurrences(scan(saved + '// note\n', true)), occurrences(clean));
+
+  await store.add(clean[0].anchor.dismissal);
+  assert.deepEqual(
+    scan(saved + '// note\n', true).map(({ anchor }) => anchor.line),
+    [8],
+  );
+  await store.remove(store.entries());
+
+  const [dismissedWhileDirty] = scan(saved + '// note\n', true);
+  await store.add(dismissedWhileDirty.anchor.dismissal);
+  assert.deepEqual(
+    scan(saved, false).map(({ anchor }) => anchor.line),
+    [8],
+  );
 });
 
 test('Python dismissals distinguish replacement functions with identical neighboring statements', async (context) => {

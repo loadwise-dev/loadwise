@@ -10,6 +10,7 @@ import {
 } from '../shared/analysis/polyglot-extensions.js';
 import { dismissalsPath } from './dismissals.js';
 import { samePathSpelling } from './workspace-paths.js';
+import { loadwiseConfigFileNames } from './project-policy.js';
 import { isNamedConfigFile, yamlFile } from '../security/files/index.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
 
@@ -30,11 +31,19 @@ const configPatterns = [
   /^package\.json$/,
   /^tsconfig.*\.json$/,
   /^jsconfig.*\.json$/,
-  /^loadwise\.config\.json$/,
   /\.loadwise-rules\.json$/i,
   /^\.(?:gitignore|ignore)$/,
   /\.sql$/,
 ];
+
+// Security also scans these files in projects without a tsconfig. Match the case-insensitive
+// filenames accepted by isNamedConfigFile and the extension's startup search.
+const infrastructureGlobs = [
+  '**/*.tf',
+  '**/{Jenkinsfile,Jenkinsfile.*,*.jenkinsfile,.htaccess}',
+  '**/{nginx,httpd,apache,apache2}.{conf,conf.template,*.conf,*.conf.template}',
+  '**/{nginx,httpd,apache,apache2,conf.d,sites-available,sites-enabled}/**/*.{conf,conf.template}',
+].map((glob) => glob.replaceAll(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`));
 
 /** The globs the server asks the editor to watch. */
 const watchedGlobs = [
@@ -46,13 +55,15 @@ const watchedGlobs = [
   '**/package.json',
   '**/tsconfig*.json',
   '**/jsconfig*.json',
-  '**/loadwise.config.json',
+  '**/{' + loadwiseConfigFileNames.join(',') + '}',
   '**/*.loadwise-rules.json',
   '**/{.gitignore,.ignore}',
   // A Kubernetes workload is recognized by content, regardless of its YAML filename.
   '**/.env*',
   '**/*{Dockerfile,dockerfile}*',
   '**/*.{yml,yaml}',
+  '**/{vercel.json,netlify.toml,_headers,_redirects}',
+  ...infrastructureGlobs,
   '**/' + toPosixPath(dismissalsPath),
 ];
 
@@ -86,7 +97,7 @@ function matchesPathName(parent: string, name: string, matches: (name: string) =
 }
 
 function configName(name: string): boolean {
-  return configPatterns.some((pattern) => pattern.test(name));
+  return loadwiseConfigFileNames.includes(name) || configPatterns.some((pattern) => pattern.test(name));
 }
 
 // `project` is the folder's loadwise.project setting, which can name a config of any file name.
@@ -137,6 +148,21 @@ interface FolderInputs {
   hasPerformanceMarkup: boolean;
 }
 
+/** Turns on the source groups that one input file belongs to. */
+function recordInputFile(inputs: FolderInputs, directory: string, name: string, includeKotlin: boolean): void {
+  const suffix = suffixOf(name);
+  inputs.hasSource ||= sourceSuffixes.has(suffix);
+  const extension = '.' + suffix;
+  inputs.hasSecurityPolyglot ||= sharedExtensions.has(extension);
+  inputs.hasPerformancePolyglot ||= performanceExtensions.has(extension);
+  inputs.hasReliabilityPolyglot ||=
+    inputs.hasSecurityPolyglot || (includeKotlin && reliabilityExtensions.has(extension));
+  if (!inputs.hasPerformanceMarkup && isMarkupFile(name)) {
+    inputs.hasMarkup = true;
+    inputs.hasPerformanceMarkup = isPerfMarkupFile(path.join(directory, name));
+  }
+}
+
 // Breadth first, so we can stop when each source group has a match.
 async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal: AbortSignal): Promise<FolderInputs> {
   const inputs: FolderInputs = {
@@ -160,17 +186,7 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
     for (const entry of entries) {
       if (entry.isDirectory() && !ignoredFolders.has(entry.name)) pending.push(path.join(pending[index], entry.name));
       if (!entry.isFile()) continue;
-      const suffix = suffixOf(entry.name);
-      inputs.hasSource ||= sourceSuffixes.has(suffix);
-      const extension = '.' + suffix;
-      inputs.hasSecurityPolyglot ||= sharedExtensions.has(extension);
-      inputs.hasPerformancePolyglot ||= performanceExtensions.has(extension);
-      inputs.hasReliabilityPolyglot ||=
-        inputs.hasSecurityPolyglot || (includeKotlin && reliabilityExtensions.has(extension));
-      if (!inputs.hasPerformanceMarkup && isMarkupFile(entry.name)) {
-        inputs.hasMarkup = true;
-        inputs.hasPerformanceMarkup = isPerfMarkupFile(path.join(pending[index], entry.name));
-      }
+      recordInputFile(inputs, pending[index], entry.name, includeKotlin);
       // Every security language supports all three scans, and performance markup is a subset
       // of accessibility markup.
       if (inputs.hasSecurityPolyglot && inputs.hasPerformanceMarkup) return inputs;
@@ -180,5 +196,5 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
   return inputs;
 }
 
-export { classifyChange, probeWorkspaceFiles, sourceSuffixes, watchedGlobs };
+export { classifyChange, ignoredFolders, probeWorkspaceFiles, recordInputFile, sourceSuffixes, watchedGlobs };
 export type { FolderInputs };

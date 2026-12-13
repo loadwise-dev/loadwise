@@ -1,10 +1,12 @@
 import { addAbortListener } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { configFileName, parseEditorConfigFile } from '../shared/config.js';
+import { configFileName, jsoncConfigFileName, parseEditorConfigFile } from '../shared/config.js';
 import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { errorCode } from '../shared/system/error-code.js';
 
+// The CLI loads loadwise.config.jsonc when the folder has no loadwise.config.json. The order is the CLI's precedence.
+export const loadwiseConfigFileNames = [configFileName, jsoncConfigFileName];
 const maxPolicyKiB = 256;
 const maxPolicyBytes = maxPolicyKiB * 1024;
 
@@ -85,10 +87,21 @@ async function readCheckerPolicy(
   signal: AbortSignal,
   dependencies: Set<string>,
 ): Promise<string[] | undefined> {
-  const filename = path.join(root, configFileName);
-  const source = await readPolicy(filename, signal);
-  signal.throwIfAborted();
-  if (source === undefined) return;
+  for (const name of loadwiseConfigFileNames) {
+    const filename = path.join(root, name);
+    const source = await readPolicy(filename, signal);
+    signal.throwIfAborted();
+    if (source !== undefined) return readConfigCheckers(root, filename, source, signal, dependencies);
+  }
+}
+
+async function readConfigCheckers(
+  root: string,
+  filename: string,
+  source: string,
+  signal: AbortSignal,
+  dependencies: Set<string>,
+): Promise<string[] | undefined> {
   let boundary: string | undefined;
   const config = await parseEditorConfigFile(filename, source, signal, async (requested) => {
     boundary ??= await inheritanceBoundary(root, signal);

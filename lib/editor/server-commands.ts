@@ -216,10 +216,13 @@ async function showDismissed(context: ServerContext): Promise<void> {
   const dismissed = allDismissed(context);
   if (!dismissed.length) return window.showInformationMessage('No Loadwise findings are dismissed.');
   const restoreAll = { title: 'Restore all (' + dismissed.length + ')' };
-  const message = ['Dismissed Loadwise findings:', ...dismissed.map((item, index) => describe(item, index))].join('\n');
   let offset = 0;
   for (;;) {
     const page = dismissed.slice(offset, offset + maxRestoreButtons);
+    // Editors truncate long notifications, so each page lists only the entries its buttons restore.
+    const message = ['Dismissed Loadwise findings:', ...page.map((item, index) => describe(item, offset + index))].join(
+      '\n',
+    );
     const restoreOne = page.map((_item, index) => ({ title: 'Restore ' + (offset + index + 1) }));
     const navButtons = [
       ...(offset > 0 ? [{ title: 'Previous' }] : []),

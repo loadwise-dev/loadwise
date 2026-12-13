@@ -7,16 +7,23 @@ import type { Finding } from '../shared/types.js';
 import { buildDiagnostics, findingFixIsApplied, type PublishedFinding } from './diagnostics.js';
 import { readDiskDocument, type EditorDocument } from './editor-document.js';
 import type { FolderState } from './language-server.js';
-import type { LoadwiseSettings } from './scan-session.js';
+import type { CheckerReport, LoadwiseSettings } from './scan-session.js';
 import { fileKey, filenameOf } from './workspace-paths.js';
 
+/** The parts of the protocol connection that publishing uses. */
+type DiagnosticConnection = Pick<Connection, 'sendDiagnostics' | 'sendRequest'> & {
+  languages: { inlayHint: Pick<Connection['languages']['inlayHint'], 'refresh'> };
+};
+
 interface DiagnosticWorkspace {
-  connection: Connection;
+  connection: DiagnosticConnection;
   folders: ReadonlyMap<string, FolderState>;
   capabilities(): ClientCapabilities;
   settingsFor(folder: FolderState): LoadwiseSettings;
   documentFor(filename: string): EditorDocument | undefined;
   uriFor(filename: string): string;
+  /** The file keys of the buffers open in the editor. */
+  openFileKeys(): Iterable<string>;
 }
 
 // A parent folder and a folder nested in it both report the nested files. One diagnostic is shown
@@ -34,6 +41,27 @@ function uniqueFindings(entries: Iterable<PublishedFinding>): PublishedFinding[]
   return [...unique.values()];
 }
 
+function sourceKey(root: string, finding: Finding): string {
+  return fileKey(path.resolve(root, typeof finding.file === 'string' ? finding.file : 'package.json'));
+}
+
+// The files whose diagnostics depend on the changed files: those files and the ones whose related
+// diagnostic ranges point into their open buffers.
+function filesAffectedBy(root: string, reports: readonly CheckerReport[], changedKeys: Set<string>): Set<string> {
+  const affected = new Set(changedKeys);
+  if (!affected.size) return affected;
+  const refersToChange = (finding: Finding) =>
+    Array.isArray(finding.related) &&
+    finding.related.some(
+      (item: unknown) =>
+        isRecord(item) && typeof item.file === 'string' && changedKeys.has(fileKey(path.resolve(root, item.file))),
+    );
+  for (const { findings } of reports) {
+    for (const finding of findings) if (refersToChange(finding)) affected.add(sourceKey(root, finding));
+  }
+  return affected;
+}
+
 /** Own publication state for one server, including open buffers shared by nested folders. */
 export function createWorkspaceDiagnostics({
   connection,
@@ -42,6 +70,7 @@ export function createWorkspaceDiagnostics({
   settingsFor,
   documentFor,
   uriFor,
+  openFileKeys,
 }: DiagnosticWorkspace) {
   const published = new Map<string, string>();
   function deepestFirst(): FolderState[] {
@@ -72,9 +101,7 @@ export function createWorkspaceDiagnostics({
     const filename = filenameOf(uri);
     if (filename === undefined) return [];
     const key = fileKey(filename);
-    return visibleFindings(
-      deepestFirst().flatMap((folder) => folder.entries.filter((entry) => fileKey(entry.filename) === key)),
-    );
+    return visibleFindings(deepestFirst().flatMap((folder) => fileEntries(folder, key)));
   }
   // Folders finish their checkers at different times, so refreshes asked for while any folder is
   // still scanning wait and go out once, after the last one finishes, for the final combined view.
@@ -115,35 +142,13 @@ export function createWorkspaceDiagnostics({
     refreshEditorPresentation();
   }
   const maxDirtySnapshotBytes = 4 * 1024 * 1024;
-  function rebuildEntries(folder: FolderState, changedFile?: string): boolean {
-    const sourceKey = (finding: Finding) =>
-      fileKey(path.resolve(folder.root, typeof finding.file === 'string' ? finding.file : 'package.json'));
-    let reports = [...folder.session.reports()];
-    let retained: PublishedFinding[] = [];
-    if (changedFile !== undefined) {
-      const changedKey = fileKey(changedFile);
-      const affected = new Set([changedKey]);
-      // Related diagnostic ranges also depend on the open buffer of the changed file.
-      const refersToChange = (finding: Finding) =>
-        Array.isArray(finding.related) &&
-        finding.related.some(
-          (item: unknown) =>
-            isRecord(item) &&
-            typeof item.file === 'string' &&
-            fileKey(path.resolve(folder.root, item.file)) === changedKey,
-        );
-      for (const { findings } of reports) {
-        for (const finding of findings.filter(refersToChange)) affected.add(sourceKey(finding));
-      }
-      reports = reports.map((report) => ({
-        ...report,
-        findings: report.findings.filter((finding) => affected.has(sourceKey(finding))),
-      }));
-      retained = folder.entries.filter((entry) => !affected.has(fileKey(entry.filename)));
-      if (retained.length === folder.entries.length && reports.every((report) => !report.findings.length)) return false;
-    }
+  // Each report's diagnostics stay valid until the report, a document, a setting or a dismissal
+  // changes, so a new report from one checker leaves the others' diagnostics as they are.
+  const builtReports = new WeakMap<FolderState, Map<CheckerReport, PublishedFinding[]>>();
+  const entriesByFile = new WeakMap<FolderState, Map<string, PublishedFinding[]>>();
+  function reportBuilder(folder: FolderState) {
     const settings = settingsFor(folder);
-    // One read per file for the whole report, however many findings it has.
+    // One read per file for the whole rebuild, however many findings it has.
     const read = new Map<string, EditorDocument | undefined>();
     const cachedDocumentFor = (filename: string) => {
       const key = fileKey(filename);
@@ -156,8 +161,8 @@ export function createWorkspaceDiagnostics({
       if (!saved.has(key)) saved.set(key, readDiskDocument(filename, maxDirtySnapshotBytes));
       return saved.get(key);
     };
-    const rebuilt = reports.flatMap(({ source, findings }) =>
-      buildDiagnostics(folder.root, source, findings, {
+    return (source: string, findings: readonly Finding[]): PublishedFinding[] => {
+      const rebuilt = buildDiagnostics(folder.root, source, findings, {
         // A nested folder's own dismissal file decides for its files.
         isDismissed: (entry) => (folderFor(entry.file) ?? folder).dismissals.has(entry),
         severity: settings.severity,
@@ -165,16 +170,61 @@ export function createWorkspaceDiagnostics({
         documentFor: cachedDocumentFor,
         savedDocumentFor,
         uriFor,
-      }),
-    );
-    for (const entry of rebuilt) {
-      if (entry.anchor.fix && findingFixIsApplied(entry, cachedDocumentFor(entry.filename))) appliedInBuffer.add(entry);
-    }
-    folder.entries = retained.concat(rebuilt);
-    return true;
+      });
+      for (const entry of rebuilt) {
+        if (entry.anchor.fix && findingFixIsApplied(entry, cachedDocumentFor(entry.filename)))
+          appliedInBuffer.add(entry);
+      }
+      return rebuilt;
+    };
   }
+  /**
+   * Rebuilds every report, only the files a document change affects, or the reports that are new.
+   * Diagnostics follow open buffers only when rebuilt, so with new reports the open files' findings
+   * of the other reports are rebuilt too.
+   */
+  function rebuildEntries(
+    folder: FolderState,
+    scope: { changedFile?: string; newReportsOnly?: boolean } = {},
+  ): boolean {
+    const previous = builtReports.get(folder);
+    const reports = [...folder.session.reports()];
+    let changedKeys: Set<string> | undefined;
+    if (scope.changedFile !== undefined) changedKeys = new Set([fileKey(scope.changedFile)]);
+    else if (scope.newReportsOnly) changedKeys = new Set(openFileKeys());
+    const affected = changedKeys && filesAffectedBy(folder.root, reports, changedKeys);
+    let build: ReturnType<typeof reportBuilder> | undefined;
+    let changed = !affected || (previous?.size ?? 0) !== reports.length;
+    const next = new Map<CheckerReport, PublishedFinding[]>();
+    for (const report of reports) {
+      const cached = previous?.get(report);
+      let entries = cached;
+      if (!cached || !affected) {
+        build ??= reportBuilder(folder);
+        entries = build(report.source, report.findings);
+        changed = true;
+      } else if (affected.size) {
+        const findings = report.findings.filter((finding) => affected.has(sourceKey(folder.root, finding)));
+        const retained = cached.filter((entry) => !affected.has(fileKey(entry.filename)));
+        if (findings.length || retained.length !== cached.length) {
+          build ??= reportBuilder(folder);
+          entries = retained.concat(build(report.source, findings));
+          changed = true;
+        }
+      }
+      next.set(report, entries ?? []);
+    }
+    builtReports.set(folder, next);
+    folder.entries = [...next.values()].flat();
+    entriesByFile.set(
+      folder,
+      Map.groupBy(folder.entries, (entry) => fileKey(entry.filename)),
+    );
+    return changed;
+  }
+  /** After a checker reported: rebuild only its report. */
   function republish(folder: FolderState): void {
-    rebuildEntries(folder);
+    rebuildEntries(folder, { newReportsOnly: true });
     sendDiagnostics();
   }
   function republishAll(): void {
@@ -184,15 +234,18 @@ export function createWorkspaceDiagnostics({
   function republishDocument(filename: string): void {
     let changed = false;
     for (const folder of foldersFor(filename)) {
-      if (rebuildEntries(folder, filename)) changed = true;
+      if (rebuildEntries(folder, { changedFile: filename })) changed = true;
     }
     if (changed) sendDiagnostics();
+  }
+  function fileEntries(folder: FolderState, key: string): readonly PublishedFinding[] {
+    return entriesByFile.get(folder)?.get(key) ?? [];
   }
 
   function refreshAppliedFixes(filename: string): void {
     const key = fileKey(filename);
     const candidates = foldersFor(filename).flatMap((folder) =>
-      folder.entries.filter((entry) => entry.anchor.fix && fileKey(entry.filename) === key),
+      fileEntries(folder, key).filter((entry) => entry.anchor.fix),
     );
     if (!candidates.length) return;
     const snapshot = documentFor(filename);

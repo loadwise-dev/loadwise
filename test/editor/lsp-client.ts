@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { isRecord } from '../../lib/shared/system/is-record.js';
+import { eventDeadlineMilliseconds } from '../shared/event-deadline.js';
 
 /** A request the server sends to the editor; the handler returns the result. */
 type ServerRequestHandler = (params: unknown) => unknown;
@@ -116,7 +117,11 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
   };
 }
 
-async function until<Value>(probe: () => Value | undefined | false, what: string, timeoutMs = 20_000): Promise<Value> {
+async function until<Value>(
+  probe: () => Value | undefined | false,
+  what: string,
+  timeoutMs = eventDeadlineMilliseconds(),
+): Promise<Value> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = probe();
