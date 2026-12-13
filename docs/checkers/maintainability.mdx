@@ -3,7 +3,7 @@ title: "Maintainability checker"
 description: "loadwise maint: design advisories and the architecture rules a team declares."
 ---
 
-`loadwise maint` finds code that would benefit from a design review and enforces the architectural decisions a team has already made. Run it on a project folder with `npx loadwise maint .`, or `npx loadwise maint . --json`. The default `--fail-on contract` exits 1 only for a declared folder, data-access or query contract violation; design advisories stay visible and exit 0 on their own. A non-JavaScript file a native parser cannot read and missing required parser binaries exit 2. Contextual findings include documented independent test oracles, before/after source snapshots with a live counterpart, marked generated code, certain flat data mappings and literal message lists, and a Nest module cycle whose internal eager edges are all explicit `forwardRef` callbacks (not available for graph input).
+`loadwise maint` finds code that would benefit from a design review and enforces the architectural decisions a team has already made. Run it on a project folder with `npx loadwise maint .`, or `npx loadwise maint . --json`. The default `--fail-on contract` exits 1 only for a declared folder, data-access or query contract violation; design advisories stay visible and exit 0 on their own. With `--staged` or `--changed-since`, the default is `--fail-on all`, so any displayed finding on the changed lines exits 1. A non-JavaScript file a native parser cannot read and missing required parser binaries exit 2. Contextual findings include documented independent test oracles, before/after source snapshots with a live counterpart, marked generated code, certain flat data mappings and literal message lists, and a Nest module cycle whose internal eager edges are all explicit `forwardRef` callbacks (not available for graph input).
 
 ## What gets checked
 
@@ -20,10 +20,10 @@ description: "loadwise maint: design advisories and the architecture rules a tea
 - [`file-placement`](/rules/maintainability/file-placement) (low): A file with a configured suffix sits outside its allowed folders.
 - [`focused-test-committed`](/rules/maintainability/focused-test-committed) (medium): A committed .only, only: true, fit or fdescribe can make the test runner skip other tests.
 - [`folder-boundary`](/rules/maintainability/folder-boundary) (medium): An import crosses a folder boundary the team declared.
-- [`high-branch-complexity`](/rules/maintainability/high-branch-complexity) (medium): A function reaches a branch complexity score of 15.
-- [`large-class`](/rules/maintainability/large-class) (low): A class has more than 30 methods, accessors, constructors or function-valued fields.
-- [`large-module`](/rules/maintainability/large-module) (low): A file has more than 600 lines of code.
-- [`long-parameter-list`](/rules/maintainability/long-parameter-list) (low): A function takes more than 5 positional parameters.
+- [`high-branch-complexity`](/rules/maintainability/high-branch-complexity) (medium): A function scores at least 15 by default or exceeds the configured maxComplexity limit.
+- [`large-class`](/rules/maintainability/large-class) (low): A class has more methods, accessors, constructors or function-valued fields than the configured limit.
+- [`large-module`](/rules/maintainability/large-module) (low): A file has more lines of code than the configured limit.
+- [`long-parameter-list`](/rules/maintainability/long-parameter-list) (low): A function takes more positional parameters than the configured limit.
 - [`node-callback-api`](/rules/maintainability/node-callback-api) (low): A Node.js fs, dns, crypto or zlib API is called with a callback instead of its promise form.
 - [`python-interactive-debugger`](/rules/maintainability/python-interactive-debugger) (medium): A Python call enters an interactive debugger in production source.
 - [`query-mutates-state`](/rules/maintainability/query-mutates-state) (medium): A method marked @maintainabilityQuery writes through this.
@@ -44,6 +44,16 @@ description: "loadwise maint: design advisories and the architecture rules a tea
 {/* loadwise:rules:end */}
 
 With `--staged` or `--changed-since`, the source scan skips duplicate implementations, unreferenced files, unused exports and any unused-dependency checks that need the whole project. Cycles that pass through unchanged files can also go undetected. Check `skippedRules` and `partialRules` in the JSON report, or run `npx loadwise maint .` for a full scan.
+
+Files matched by literal `import.meta.glob(...)` or `require.context(...)` calls count as referenced, including their exports. A glob follows matching tsconfig paths first. For example, `@/**` with `@/*` mapped to `src/*` leaves files outside `src` unaffected. Otherwise an alias such as `@/` or `~/` can match its trailing path at any depth. Uncertain exclusions do not subtract those approximate matches.
+
+When a literal pattern cannot be followed, affected findings stay visible with a contextual reason. A glob with a `base` option, a bare directory or an unmapped alias without a usable tail can affect the whole project. A relative `require.context` pattern over the backtracking budget affects its named folder. A non-literal argument is treated like a non-literal dynamic import.
+
+The scanner strips bundler queries before resolving imports, so `./missing.ts?worker` can still add an unresolved-import reason. Recognized assets, Nuxt virtual modules and existing project files outside the scan do not add that reason. For missing relative and aliased imports, the reason names the specifier and a matching tsconfig path limits the affected folders.
+
+When the package depends on the framework, Nuxt auto-loaded folders (including `utils/`, `server/routes/` and `server/plugins/`), SvelteKit `src/hooks.*` files and Astro `src/middleware.*` and `src/middleware/index.*` files are entry points.
+
+The text report labels a rule's generic example "Example (generic, adapt it to this code):" rather than as a proposed edit.
 
 JS and TS use the TypeScript parser; the optional ast-grep executable supplies parsers for Python, Go, Java, C#, Rust, PHP, Ruby, Kotlin, C and C++ (a `.h` file uses the C grammar). Direct import extraction is provided for JS/TS: it resolves project-local modules and TypeScript paths and ignores type-only imports. Discovery uses tracked and nonignored untracked Git files where available and a directory walk elsewhere, skipping dependency directories and minified files; `build`, `dist`, `coverage`, `target` and `vendor` are skipped only at the scanned root or beside a project manifest such as `package.json`.
 

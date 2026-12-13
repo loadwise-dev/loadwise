@@ -50,6 +50,44 @@ const deepControlFlow = [
   '}',
 ].join('\n');
 
+function stringChain(count: number) {
+  return Array.from({ length: count }, (_, index) => `'p${index}'`).join(' + ');
+}
+
+test('deeply chained expressions inside function bodies scan without exhausting the call stack', (context) => {
+  const directory = workspace(context, {
+    'helper.ts': 'export function helper(value: string) {\n  return value;\n}\n',
+    'wide.ts': [
+      "import { helper } from './helper';",
+      'export function build() {',
+      `  const text = ${stringChain(3000)};`,
+      '  return helper(text);',
+      '}',
+    ].join('\n'),
+    'server.ts': [
+      "import http from 'node:http';",
+      'export function render() {',
+      `  const text = ${stringChain(3000)};`,
+      '  console.log(text);',
+      '}',
+      'http.createServer(() => render()).listen(3000);',
+    ].join('\n'),
+    'load.ts': [
+      'export async function load(fetcher: () => Promise<string>) {',
+      `  return fetcher().then((value) => value + ${stringChain(8000)});`,
+      '}',
+    ].join('\n'),
+  });
+  const result = spawnSync(process.execPath, [cli, 'maint', directory, '--json'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const report = parseReport(result.stdout);
+  assert.equal(report.scannedFiles, 4);
+  assert.deepEqual(
+    report.findings.filter(({ ruleId }) => ruleId === 'stray-console').map(({ file, line }) => ({ file, line })),
+    [{ file: 'server.ts', line: 4 }],
+  );
+});
+
 test('deeply chained expressions scan without exhausting the call stack', (context) => {
   const directory = workspace(context, {
     'helper.ts': 'export function helper(value) { return value; }\n',

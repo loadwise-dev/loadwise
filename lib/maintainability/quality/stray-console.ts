@@ -1,7 +1,8 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import ts from 'typescript';
 import { strayConsoleMethods } from '../../shared/reporting/stray-console-methods.js';
-import { walkNodes } from '../analysis/walk.js';
+import { searchNodes, walkNodes } from '../analysis/walk.js';
+import type { WalkStep } from '../types/walk.js';
 import { hasModifier } from './modifiers.js';
 import { toolingConsoleContext } from './console-tooling.js';
 import { isCliOnlyReachableHelper } from './cli-caller-reachability.js';
@@ -69,28 +70,33 @@ function statementDeclaresName(statement: ts.Statement, target: string): boolean
   return false;
 }
 
-// `var` is hoisted to the enclosing function or file, even from a nested block.
-function declaresHoistedVar(scope: Node, target: string): boolean {
-  const visit = (node: Node): boolean => {
-    if (ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node)) return false;
-    if (
+// The answer depends only on the scope's own subtree, so it holds for every console call inside it.
+const hoistedConsoleByScope = new WeakMap<Node, boolean>();
+
+// `var` is hoisted to the enclosing function or file, even from a nested block. The walk keeps an
+// explicit stack, since a function body can hold an operator chain thousands deep.
+function declaresHoistedConsole(scope: Node): boolean {
+  const cached = hoistedConsoleByScope.get(scope);
+  if (cached !== undefined) return cached;
+  const declares = searchNodes(scope, (node): WalkStep => {
+    if (node === scope) return undefined;
+    if (ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node)) return 'skip-children';
+    const hoistsConsole =
       ts.isVariableDeclaration(node) &&
       ts.isVariableDeclarationList(node.parent) &&
       !hasBitFlag(node.parent.flags, ts.NodeFlags.BlockScoped) &&
-      bindingHasName(node.name, target)
-    ) {
-      return true;
-    }
-    return ts.forEachChild(node, visit) ?? false;
-  };
-  return ts.forEachChild(scope, visit) ?? false;
+      bindingHasName(node.name, 'console');
+    return hoistsConsole ? 'stop' : undefined;
+  });
+  hoistedConsoleByScope.set(scope, declares);
+  return declares;
 }
 
 function hasLocalConsoleBinding(node: Node): boolean {
   for (let current: Node | undefined = node.parent; current; current = current.parent) {
     if (
       (ts.isFunctionLike(current) || ts.isClassStaticBlockDeclaration(current) || ts.isSourceFile(current)) &&
-      declaresHoistedVar(current, 'console')
+      declaresHoistedConsole(current)
     ) {
       return true;
     }
@@ -445,12 +451,12 @@ function oxlintConsoleExceptions(sourceFile: SourceFile): Set<number> {
   return lines;
 }
 
-function isReportable(node: Node, sourceFile: SourceFile): boolean {
+function isReportable(node: Node, sourceFile: SourceFile, method: string): boolean {
   return (
     !isInDevGuard(node, sourceFile) &&
     !isInsideLoggerImplementationOrBoundary(node) &&
-    !(consoleMethodOf(node) === 'error' && isLastResortReport(node, sourceFile)) &&
-    !isFailFastReport(node, consoleMethodOf(node) ?? '')
+    !(method === 'error' && isLastResortReport(node, sourceFile)) &&
+    !isFailFastReport(node, method)
   );
 }
 
@@ -481,7 +487,7 @@ function checkStrayConsole(
   const findings: Finding[] = [];
   walkNodes(sourceFile, (node) => {
     const method = consoleMethodOf(node);
-    if (!method || allowedMethods.includes(method) || !isReportable(node, sourceFile)) return;
+    if (!method || allowedMethods.includes(method) || !isReportable(node, sourceFile, method)) return;
     const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
     if (isDisabled(position.line + 1) || oxlintExceptions.has(position.line + 1) || isTooling(node)) return;
     findings.push({
@@ -492,7 +498,7 @@ function checkStrayConsole(
       message: messageFor(method),
     });
   });
-  if (findings.length > 0 && isCliOnlyReachableHelper(sourceFile, scanResolver)) return [];
+  if (findings.length > 0 && isCliOnlyReachableHelper(sourceFile, file, scanResolver)) return [];
   return findings;
 }
 

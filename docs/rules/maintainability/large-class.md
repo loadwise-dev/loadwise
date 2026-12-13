@@ -1,7 +1,7 @@
 ---
 id: large-class
 title: large-class
-description: "A class has more than 30 methods, accessors, constructors or function-valued fields."
+description: "A class has more methods, accessors, constructors or function-valued fields than the configured limit."
 checker: maintainability
 group: "What gets checked"
 impact: low
@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A class has more than 30 methods, accessors, constructors or function-valued fields. Plain data properties (entities, DTOs) are not counted.
+A class has more methods, accessors, constructors or function-valued fields than the configured limit (30 by default). Plain data properties (entities, DTOs) are not counted.
 
 ## How to review or fix
 

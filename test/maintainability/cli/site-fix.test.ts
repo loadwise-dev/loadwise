@@ -463,6 +463,42 @@ test('duplicate-implementation offers no fix when the copies read this', (contex
   assert.equal(finding.fix, undefined);
 });
 
+test('duplicate-implementation offers no fix that imports another workspace package by relative path', (context) => {
+  const slug = [
+    'function toSlug(input) {',
+    '  const parts = [];',
+    "  for (const word of input.split(' ')) {",
+    '    if (word.length === 0) continue;',
+    '    const lower = word.toLowerCase();',
+    "    if (lower === 'the') continue;",
+    "    parts.push(lower.replace(/[^a-z0-9]/g, ''));",
+    '  }',
+    "  const joined = parts.join('-');",
+    '  if (joined.length > 80) return joined.slice(0, 80);',
+    '  return joined;',
+    '}',
+  ].join('\n');
+  const packages = {
+    'package.json': JSON.stringify({ private: true, workspaces: ['packages/*'] }),
+    'packages/a/package.json': JSON.stringify({ name: 'a', main: 'src/slug.mjs' }),
+    'packages/a/src/slug.mjs': `export ${slug}\n`,
+    'packages/b/package.json': JSON.stringify({ name: 'b', main: 'src/index.mjs' }),
+    'packages/b/src/index.mjs': `${slug}\nexport const title = (input) => toSlug(input).toUpperCase();\n`,
+  };
+  const crossPackage = project(context, packages);
+  const [crossFinding] = findingsOf(crossPackage).filter((item) => item.ruleId === 'duplicate-implementation');
+  assert.ok(crossFinding, 'expected the duplicate to be reported');
+  assert.equal(crossFinding.fix, undefined);
+
+  const samePackage = project(context, {
+    'package.json': '{}',
+    'src/slug.mjs': `export ${slug}\n`,
+    'src/index.mjs': `${slug}\nexport const title = (input) => toSlug(input).toUpperCase();\n`,
+  });
+  const [sameFinding] = findingsOf(samePackage).filter((item) => item.ruleId === 'duplicate-implementation');
+  assert.ok(sameFinding?.fix, 'expected a fix within one package');
+});
+
 test('dependency-cycle fix turns a type-only import into import type', (context) => {
   const directory = project(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }),

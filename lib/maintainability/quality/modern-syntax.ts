@@ -1,5 +1,6 @@
 import ts from 'typescript';
-import { walkNodes } from '../analysis/walk.js';
+import { searchNodes, walkNodes } from '../analysis/walk.js';
+import type { WalkStep } from '../types/walk.js';
 import { hasModifier } from './modifiers.js';
 import { isExcludedSource } from './unowned-source.js';
 import { declaresName } from './deprecated-apis.js';
@@ -83,13 +84,13 @@ function isAsyncFunction(node: Node | undefined): boolean {
   return node !== undefined && hasModifier(node, ts.SyntaxKind.AsyncKeyword);
 }
 
-function containsAwait(node: Node): boolean {
-  return Boolean(
-    ts.forEachChild(
-      node,
-      (child) => ts.isAwaitExpression(child) || (!ts.isFunctionLike(child) && containsAwait(child)),
-    ),
-  );
+// An explicit stack, since a callback can return an operator chain thousands deep.
+function containsAwait(root: Node): boolean {
+  return searchNodes(root, (node): WalkStep => {
+    if (node === root) return undefined;
+    if (ts.isAwaitExpression(node)) return 'stop';
+    return ts.isFunctionLike(node) ? 'skip-children' : undefined;
+  });
 }
 
 // A reference (`.then(parse)`) or a callback that returns or throws one expression: `(res) => res.json()`,

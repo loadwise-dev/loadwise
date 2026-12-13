@@ -13,6 +13,7 @@ import { operatorReferences } from '../unused/operator-references.js';
 import { runtimeDirectories, isInside } from './runtime-directories.js';
 import { walkNodes } from '../analysis/walk.js';
 import { workflowNodeEntries } from './workflow-entry-points.js';
+import { conventionFrameworks, isFrameworkConventionFile } from './framework-entry-points.js';
 import { maxConsumerBytes, placeholderMaxBytes } from '../analysis/source-facts.js';
 import { collectModuleUsage } from '../unused/module-usage.js';
 import type { Expression, Node, SourceFile } from 'typescript';
@@ -357,6 +358,7 @@ function createEntryPoints(
   const explicit = new Set<string>();
   const runtimeEntries = new Set<string>();
   const packageDirectories = new Map<string, boolean>();
+  const packageFrameworks = new Map<string, ReadonlySet<string>>();
   const privateApplications = new Set<string>();
   const workspacePackages = new Map<string, string>();
 
@@ -405,6 +407,7 @@ function createEntryPoints(
       directory,
       Object.keys(dependencies).some((dependency) => routeFrameworks.test(dependency)),
     );
+    packageFrameworks.set(directory, conventionFrameworks(Object.keys(dependencies)));
     for (const entry of packageEntryPaths(manifest)) addEntry(directory, entry);
     addDockerScriptEntries(directory, Object.values(manifest.scripts ?? {}));
     // Mocha and Jest also read their options from package.json instead of a config file.
@@ -624,7 +627,9 @@ function createEntryPoints(
       packageRootEntry.test(packageRelative(file))
     )
       return true;
-    return /(?:^|\/)app\//.test(file) && packageDirectories.get(nearestPackage(file)) === true;
+    const packageDirectory = nearestPackage(file);
+    if (/(?:^|\/)app\//.test(file) && packageDirectories.get(packageDirectory) === true) return true;
+    return isFrameworkConventionFile(packageFrameworks.get(packageDirectory), packageRelative(file));
   }
   return {
     isEntryPoint: (file) => runtimeEntries.has(file) || staticAssetFolder.test(file) || isExecutableEntryPoint(file),

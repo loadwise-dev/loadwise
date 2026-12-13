@@ -33,6 +33,15 @@ test('keeps documented independent comparison copies contextual only if one ordi
   assert.equal(finding?.contextualReason, undefined);
 });
 
+test('duplicate keys distinguish lone surrogates in string literals', () => {
+  const index = createDuplicateIndex();
+  add(index, 'first.ts', implementation('one').replace('"-"', '"\ud800"'));
+  add(index, 'second.ts', implementation('two').replace('"-"', '"\ud801"'));
+  assert.deepEqual(index.findings(), []);
+  add(index, 'third.ts', implementation('three').replace('"-"', '"\ud800"'));
+  assert.equal(index.findings().length, 1);
+});
+
 test('groups exact function bodies across files and methods, ignoring trivia', () => {
   const index = createDuplicateIndex();
   add(index, 'third.ts', 'class Model {\n  format(input: string, fallback: string) ' + body + '\n}');
@@ -97,4 +106,28 @@ test('handles named nested copies once and does not treat separate fragments as 
   const findings = index.findings();
   assert.equal(findings.length, 1);
   assert.equal(findings[0].line, 2);
+});
+
+test('compares functions whose body holds an anonymous block-bodied callback', () => {
+  const index = createDuplicateIndex();
+  const callbackCopy = (name: string) => `export function ${name}(input: string): string {
+  const parts: string[] = [];
+  input.split(' ').forEach((word) => {
+    if (word.length === 0) return;
+    const lower = word.toLowerCase();
+    if (lower === 'the') return;
+    parts.push(lower.replace(/[^a-z0-9]/g, ''));
+  });
+  const joined = parts.join('-');
+  return joined.length > 80 ? joined.slice(0, 80) : joined;
+}`;
+  add(index, 'packages/a/slug.ts', callbackCopy('toSlug'));
+  add(index, 'packages/b/slug.ts', callbackCopy('toSlug'));
+  add(index, 'packages/c/slug.ts', callbackCopy('toSlug').replace("'the'", "'a'"));
+  const findings = index.findings();
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [['packages/a/slug.ts', 1]],
+  );
+  assert.deepEqual(relatedOf(findings[0]), [{ file: 'packages/b/slug.ts', line: 1, column: 17 }]);
 });

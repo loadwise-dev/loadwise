@@ -544,6 +544,16 @@ test('review a function edit when TypeScript may elide an import after removal',
   assert.equal(fixed(source, 'unused-local-function', 'sample.js')[0]?.requiresReview, false);
 });
 
+test('review a variable edit when TypeScript may elide an import after removal', () => {
+  const source =
+    "import { register } from './polyfills';\nexport function run() {\n  const unused = register;\n  return 1;\n}\n";
+  assert.equal(fixed(source, 'unused-local-variable')[0]?.requiresReview, true);
+  assert.equal(fixed(source, 'unused-local-variable', 'sample.js')[0]?.requiresReview, false);
+  const literal =
+    "import { register } from './polyfills';\nregister();\nexport function run() {\n  const unused = 1;\n  return 1;\n}\n";
+  assert.equal(fixed(literal, 'unused-local-variable')[0]?.requiresReview, false);
+});
+
 test('keeps emitted directive boundaries when TypeScript erases intervening declarations', () => {
   const source = [
     'export function run(value = 1) {',

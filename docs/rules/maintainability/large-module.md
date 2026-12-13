@@ -1,7 +1,7 @@
 ---
 id: large-module
 title: large-module
-description: "A file has more than 600 lines of code."
+description: "A file has more lines of code than the configured limit."
 checker: maintainability
 group: "What gets checked"
 impact: low
@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A JS/TS file has more than 600 lines of code, not counting comments and blank lines. Generated and test files are skipped.
+A JS/TS file has more lines of code than the configured limit (600 by default), not counting comments and blank lines. Generated and test files are skipped.
 
 ## How to review or fix
 

@@ -2,7 +2,7 @@
 // where those lines still exist; an edit made since the scan moves or removes them and the fix then
 // refuses instead of guessing.
 
-import { isChangeApplied, locateChange } from '../../editor/apply-fix.js';
+import { buildReplacement, isChangeApplied, locateChange, splitLinesWithEndings } from '../../editor/apply-fix.js';
 import { sourceSnapshotMatches, staleSourceSnapshot } from '../../shared/fix/fix-source-snapshot.js';
 import type { ApplyResult, TextResult } from '../../editor/apply-fix.js';
 import type { FindingFix, FixChange } from '../../shared/types.js';
@@ -51,15 +51,16 @@ function isAlreadyInFile(
 
 // Returns the new text, or { error } when the code no longer matches the scan. Unlike the editor's
 // applyChangesToText, every change must apply: one already in the file refuses the whole file, and
-// all lines are rejoined with the file's dominant line break.
+// every line keeps its own line break, so a mixed-ending file is not rewritten as a whole.
 function applyAllChangesToText(
   text: string,
   changes: readonly FixChange[],
   capture?: CaptureChange,
   writtenByFile: WrittenByFile = new Map(),
 ): TextResult {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  const lines = splitLines(text);
+  const fallbackEol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lineEntries = splitLinesWithEndings(text);
+  const lines = lineEntries.map((entry) => entry.content);
   const located: { row: number; removed: number; added: string[] }[] = [];
   for (const change of changes) {
     const row = locateChange(lines, change);
@@ -78,10 +79,11 @@ function applyAllChangesToText(
     if (located[index].row + located[index].removed > located[index - 1].row) return { error: 'overlapping changes' };
   }
   for (const { row, removed, added } of located) {
-    const original = lines.splice(row, removed, ...added);
+    const replacement = buildReplacement(lineEntries, row, removed, added, fallbackEol);
+    const original = lineEntries.splice(row, removed, ...replacement).map((entry) => entry.content);
     capture?.({ file: changes[0].file, line: row + 1, before: original.join('\n'), after: added.join('\n') });
   }
-  return { text: lines.join(newline) };
+  return { text: lineEntries.map((entry) => entry.content + entry.eol).join('') };
 }
 
 // Groups a fix's changes by file and applies them through the given file accessors.

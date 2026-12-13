@@ -165,7 +165,6 @@ function isTypeThunk(argument: Expression): boolean {
   return ts.isArrowFunction(argument) || ts.isFunctionExpression(argument);
 }
 
-//  and  both name their type lazily.
 // A relation decorator callback and Nest's forwardRef callback both name their type lazily.
 function hasLazyTypeDecorator(node: HasDecorators): boolean {
   return (ts.getDecorators(node) || []).some(

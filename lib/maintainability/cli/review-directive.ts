@@ -25,6 +25,8 @@ const scriptKinds: Record<string, ScriptKind> = {
 interface ReviewedSource {
   text: string;
   lines: string[];
+  // The offset of each entry of `lines`.
+  lineStarts: number[];
   scriptKind: ScriptKind;
   sourceFile?: SourceFile;
 }
@@ -56,6 +58,17 @@ function isLineComment(sourceFile: SourceFile, offset: number): boolean {
   return found;
 }
 
+function reviewedSource(text: string, scriptKind: ScriptKind): ReviewedSource {
+  const lines = text.split('\n');
+  const lineStarts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    lineStarts.push(offset);
+    offset += line.length + 1;
+  }
+  return { text, lines, lineStarts, scriptKind };
+}
+
 function createSourceLoader(root: string) {
   const files = new Map<string, ReviewedSource | undefined>();
   return function load(file: string): ReviewedSource | undefined {
@@ -65,7 +78,7 @@ function createSourceLoader(root: string) {
     try {
       if (scriptKind !== undefined) {
         const text = fs.readFileSync(path.resolve(root, file), 'utf8').replace(/^\uFEFF/, '');
-        if (text.includes('-reviewed')) entry = { text, lines: text.split('\n'), scriptKind };
+        if (text.includes('-reviewed')) entry = reviewedSource(text, scriptKind);
       }
     } catch (error) {
       if (!(error instanceof Error)) throw error;
@@ -94,8 +107,7 @@ function applyReviewDirectives(findings: Finding[], root: string): void {
     if (!entry.sourceFile) {
       entry.sourceFile = ts.createSourceFile(file, entry.text, ts.ScriptTarget.Latest, true, entry.scriptKind);
     }
-    const lineStart = entry.lines.slice(0, directiveIndex).reduce((total, text) => total + text.length + 1, 0);
-    if (isLineComment(entry.sourceFile, lineStart + previous.indexOf('//')))
+    if (isLineComment(entry.sourceFile, entry.lineStarts[directiveIndex] + previous.indexOf('//')))
       finding.contextualReason = 'Reviewed in source: ' + match[2];
   }
 }

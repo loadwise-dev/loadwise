@@ -1,4 +1,5 @@
 import type { FixChange } from '../../shared/types.js';
+import type { FileMatch } from '../unused/module-usage-file-match.js';
 
 // What the unused-module rules know about one source file's imports and exports.
 
@@ -10,10 +11,12 @@ export interface ModuleImport {
   names: ImportedNames;
 }
 
-/** A bare specifier that did not resolve, which may still name a workspace package. */
+/** A specifier that did not resolve, which may still name a workspace package. */
 export interface UnresolvedImport {
   specifier: string;
   names: ImportedNames;
+  /** Project-relative paths a tsconfig `paths` alias maps the specifier to. */
+  aliasTargets?: string[];
 }
 
 interface ReexportPair {
@@ -38,6 +41,10 @@ export interface DynamicLoadSite {
   column: number;
   directory?: string;
   absolute?: boolean;
+  /** Set for a bundler pattern call, which loads every project file matching a literal pattern. */
+  fileMatch?: FileMatch;
+  /** Set when a literal pattern call could not be followed; `directory` then bounds the files it may load. */
+  unresolvedPattern?: string;
 }
 
 export interface UncertainTypeImport {

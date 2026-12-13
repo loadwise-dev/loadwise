@@ -128,6 +128,29 @@ test('reviews direct internal function calls and primitive constants, leaving ru
   }
 });
 
+test('withholds export removal when built output with declarations is loaded by path', async () => {
+  const source = [
+    'export function clamp(value: number) { return Math.min(value, 10); }',
+    'export function run(value: number): number { return clamp(value); }',
+  ].join('\n');
+  const unloaded = await scanProject({ ...privateApp, 'src/helpers.ts': source });
+  assert.ok(unloaded.some((item) => item.fix));
+  const runtime = await scanProject({
+    ...privateApp,
+    'src/helpers.ts': source,
+    'job.cjs': "require('./dist/helpers.js');",
+    'dist/helpers.d.ts': 'export declare function clamp(value: number): number;',
+  });
+  assert.ok(!runtime.some((item) => item.fix));
+  const types = await scanProject({
+    ...privateApp,
+    'job.ts': "import type { Payload } from './dist/helpers';\nexport type Seen = Payload;",
+    'dist/helpers.d.ts': 'export interface Payload { id: string }',
+  });
+  const fixedNames = types.filter((item) => item.fix).map((item) => item.exportName);
+  assert.deepEqual(fixedNames, ['Options']);
+});
+
 test('reviews locally used literal products and ignores prose when checking for module reflection', async () => {
   const source = [
     '// This module and its callers require millisecond precision.',

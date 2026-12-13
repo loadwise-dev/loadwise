@@ -1,5 +1,6 @@
 import ts from 'typescript';
-import { walkNodes } from '../analysis/walk.js';
+import { searchNodes, walkNodes } from '../analysis/walk.js';
+import type { WalkStep } from '../types/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
 import { generatedSource } from '../quality/duplicates.js';
 import { bindingNames } from './module-usage-dynamic.js';
@@ -152,14 +153,15 @@ function hoistedVarNames(body: Node): Set<string> {
   const cached = hoistedVarsByBody.get(body);
   if (cached) return cached;
   const names = new Set<string>();
-  (function visit(node: Node): void {
-    if (ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node)) return;
+  // An explicit stack, since a body can hold an operator chain thousands deep.
+  searchNodes(body, (node): WalkStep => {
+    if (ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node)) return 'skip-children';
     if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped)) {
       for (const declaration of node.declarations)
         for (const binding of bindingNames(declaration.name)) names.add(binding.text);
     }
-    ts.forEachChild(node, visit);
-  })(body);
+    return undefined;
+  });
   hoistedVarsByBody.set(body, names);
   return names;
 }

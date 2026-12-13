@@ -2,6 +2,8 @@
 import path from 'node:path';
 import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
 import { applyFix } from './apply-fix.js';
+import { relocatedChanges, relocationNote } from '../../editor/apply-fix.js';
+import type { RelocatedChange } from '../../editor/apply-fix.js';
 import { combineApprovedExports, isExplicitExportRemoval } from '../unused/module-usage-named-exports.js';
 import type { WrittenByFile } from './apply-fix.js';
 import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
@@ -63,13 +65,35 @@ interface ApplyContext {
   readonly written: WrittenByFile;
 }
 
+interface FixOutcome {
+  error?: string;
+  // Edits that landed away from the reported line.
+  relocated?: RelocatedChange[];
+}
+
+function printRelocations(relocated: readonly RelocatedChange[] | undefined): void {
+  for (const change of relocated ?? []) printTerminalLine(relocationNote(change));
+}
+
 // Applies the finding's fix where earlier fixes of this run have moved its lines.
-function applyFinding(finding: Finding, findingFix: FindingFix, context: ApplyContext): { error?: string } {
+function applyFinding(finding: Finding, findingFix: FindingFix, context: ApplyContext): FixOutcome {
   const { root, files, tracker, capture, written } = context;
   const fix = tracker.rebase(findingFix, (file) => path.resolve(root, file));
   try {
-    if (!fix.changes.some((change: FixChange) => change.create))
-      return applyFixSafely(applyFix, fix, files, capture, written);
+    if (!fix.changes.some((change: FixChange) => change.create)) {
+      const appliedChanges: FixChange[] = [];
+      const result = applyFixSafely(
+        applyFix,
+        fix,
+        files,
+        (change: FixChange) => {
+          appliedChanges.push(change);
+          capture(change);
+        },
+        written,
+      );
+      return { ...result, relocated: relocatedChanges(fix.changes, appliedChanges, findingFix.changes) };
+    }
     // An extraction must publish the new module and rewrite its consumers together.
     for (const change of fix.changes) files.assertCanFix(change.file);
     const { refused } = applyBulkFixes([{ ...finding, fix }], root, {
@@ -86,10 +110,10 @@ function applyFinding(finding: Finding, findingFix: FindingFix, context: ApplyCo
 }
 
 // Why a chosen id could not be applied, or undefined once its fix went in.
-function chosenFixError(finding: Finding | undefined, context: ApplyContext): string | undefined {
-  if (!finding) return 'unknown id';
-  if (!finding.fix) return 'no automatic fix; this finding needs a manual change';
-  return applyFinding(finding, finding.fix, context).error;
+function chosenFixOutcome(finding: Finding | undefined, context: ApplyContext): FixOutcome {
+  if (!finding) return { error: 'unknown id' };
+  if (!finding.fix) return { error: 'no automatic fix; this finding needs a manual change' };
+  return applyFinding(finding, finding.fix, context);
 }
 
 function printChosenOutcome(id: string, error: string | undefined): void {
@@ -196,7 +220,8 @@ function applyChosenFixes(
       continue;
     }
     const capture = captureFor(tracker, root, history);
-    const error = chosenFixError(finding, { root, files, tracker, capture, written });
+    const { error, relocated } = chosenFixOutcome(finding, { root, files, tracker, capture, written });
+    if (!json && !error) printRelocations(relocated);
     if (finding && !error) {
       applied.push(id);
       capture.commit();
@@ -235,7 +260,7 @@ interface FixTally {
 // history.
 function recordOutcome(
   finding: FixableFinding,
-  result: { error?: string },
+  result: FixOutcome,
   tally: FixTally,
   settle: { capture: ChangeCapture; history: CheckerHistory | undefined },
 ): void {
@@ -247,6 +272,7 @@ function recordOutcome(
     printTerminalLine('  Skipped: ' + result.error + '.');
   } else {
     tally.applied++;
+    printRelocations(result.relocated);
     settle.capture.commit();
     settle.history?.accept(finding);
     console.log('  Applied.');

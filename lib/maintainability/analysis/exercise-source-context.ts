@@ -2,6 +2,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { parse } from 'yaml';
 import { introducesBinding } from '../architecture/architecture.js';
+import { fileMatchImports } from '../unused/module-usage-file-match.js';
 import { resolvedPath } from '../unused/module-usage-dynamic.js';
 import { createWorkspaceResolver } from '../unused/unused-modules.js';
 import { compilerRoots, readInside } from './exercise-compiler-context.js';
@@ -313,6 +314,8 @@ function alignedExplanations(text: string): string {
 function consumedSources({ sourceFiles, usages, declarations, entryPoints }: ExerciseEvidence) {
   const consumed = new Set(entryPoints.operatorScripts.commands);
   const workspace = createWorkspaceResolver(new Set(sourceFiles), entryPoints.workspacePackages);
+  const directories = [...entryPoints.workspacePackages.values()];
+  for (const { to } of fileMatchImports(sourceFiles, usages, directories)) consumed.add(to);
   for (const { to } of entryPoints.siblingUsages) consumed.add(to);
   for (const { imports, reexports, unresolved } of [...usages, ...declarations]) {
     for (const { to } of imports) consumed.add(to);
@@ -382,7 +385,7 @@ function isGlobalPackageLoad(root: string, file: string, site: DynamicLoadSite):
 
 function projectDynamicLoads({ usages, sourceFiles, root }: ExerciseEvidence): DynamicLoadSite[] {
   return usages.flatMap(({ dynamicUnresolved }, index) =>
-    dynamicUnresolved.filter((site) => !isGlobalPackageLoad(root, sourceFiles[index], site)),
+    dynamicUnresolved.filter((site) => !site.fileMatch && !isGlobalPackageLoad(root, sourceFiles[index], site)),
   );
 }
 

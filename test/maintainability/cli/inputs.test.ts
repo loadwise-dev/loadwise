@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { listFiles, createResolver } from '../../../lib/maintainability/cli/inputs.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../../types/project-files.js';
+import type { UnscannedLocation } from '../../../lib/maintainability/types/module-resolver.js';
 import { tempProject, temporaryRoot } from '../../shared/temp-project.js';
 
 function fixture(context: TestContext, files: FileMap) {
@@ -143,6 +144,24 @@ test('repeated external imports share a physical lookup but still notify every c
   assert.equal(lookup(files[1]), undefined);
   assert.equal(physical.mock.callCount(), initial);
   assert.equal(outside.mock.callCount(), 2);
+});
+
+test('an unscanned import target is reported as an installed package or as an unscanned project file', (context) => {
+  const root = fixture(context, {
+    'src/a.ts': '',
+    'dist/util.d.ts': 'export declare const util: number;',
+    'node_modules/library/package.json': '{"main":"index.js"}',
+    'node_modules/library/index.js': '',
+  });
+  const resolve = createResolver(root, ['src/a.ts']);
+  const locationOf = (specifier: string) => {
+    const locations: UnscannedLocation[] = [];
+    resolve(specifier, path.join(root, 'src/a.ts'), undefined, (location) => locations.push(location));
+    return locations;
+  };
+  assert.deepEqual(locationOf('library'), ['package']);
+  assert.deepEqual(locationOf('../dist/util.js'), ['project']);
+  assert.deepEqual(locationOf('./missing'), []);
 });
 
 test('a base config from an uninstalled package keeps local settings while a missing relative base fails', (context) => {

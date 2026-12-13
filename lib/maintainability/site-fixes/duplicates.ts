@@ -33,6 +33,8 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 // earlier. A new, independent module is an alternative for identical private helpers whose only
 // consumers call them.
 const maximumSharedHelperLines = 30;
+// Each of these files starts a package or a TypeScript project of its own.
+const PROJECT_MARKERS = ['package.json', 'tsconfig.json'];
 
 function shareSiblingHelper(
   sites: readonly DuplicateSite[],
@@ -94,6 +96,28 @@ function shareSiblingHelper(
   };
 }
 
+// The nearest folder at or above the site, inside the scanned project, that holds `marker`.
+function ownerFolder(site: DuplicateSite, marker: string): string {
+  const projectRoot = path.resolve(site.sourceFile.fileName, ...site.file.split('/').map(() => '..'));
+  let folder = path.posix.dirname(normalizeSlashes(site.file));
+  while (folder !== '.') {
+    if (fs.statSync(path.join(projectRoot, folder, marker), { throwIfNoEntry: false })) break;
+    folder = path.posix.dirname(folder);
+  }
+  return folder;
+}
+
+// A copy in another workspace package or TypeScript project would have to import that package's
+// source by relative path, which its own build and published output cannot follow.
+function shareOneProject(sites: readonly DuplicateSite[]): boolean {
+  try {
+    return PROJECT_MARKERS.every((marker) => new Set(sites.map((site) => ownerFolder(site, marker))).size === 1);
+  } catch {
+    // When a marker cannot be checked we cannot establish a safe extraction boundary.
+    return false;
+  }
+}
+
 function buildDuplicate({ finding, load }: ProjectSiteFixInput): FixResult | undefined {
   const related: readonly Finding[] = Array.isArray(finding.related) ? finding.related : [];
   const sites: DuplicateSite[] = [];
@@ -102,6 +126,7 @@ function buildDuplicate({ finding, load }: ProjectSiteFixInput): FixResult | und
     if (!site) return;
     sites.push(site);
   }
+  if (!shareOneProject(sites)) return;
   if (sites.every(isArrowSite)) return shareExportedArrows(sites) ?? shareConfigCallbacks(sites, load);
   if (sites.every(isMethodSite)) return shareClassMethods(sites, checkerFor(sites), load.createdModules);
   const candidates = sites.filter(canonicalCandidate);
