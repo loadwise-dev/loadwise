@@ -3,7 +3,12 @@
 // in a client component. Hooks are recognised by their import from react, never by name alone.
 import { ts } from '../shared/analysis/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
-import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import {
+  isUnshadowedGlobal,
+  literalKey,
+  staticMemberName,
+  unwrapExpression,
+} from '../shared/analysis/ast-semantics.js';
 import { nextPublishedEnvKeys } from '../shared/analysis/next-env-config.js';
 import { reactEffectCall, stableEffectCallback } from './react-effect-bindings.js';
 import { checkStateMutations } from './react-state.js';
@@ -153,8 +158,13 @@ function settlesOnNonfinite(initial: Expression | undefined, operator: number, c
   return isUnshadowedGlobal(value, 'NaN', checker) || isUnshadowedGlobal(value, 'Infinity', checker);
 }
 
-function literalNumber(expression: Expression): number | undefined {
+function literalNumber(expression: Expression): number | bigint | undefined {
   const value = unwrapExpression(expression);
+  const operand = ts.isPrefixUnaryExpression(value) ? unwrapExpression(value.operand) : value;
+  if (ts.isBigIntLiteral(operand)) {
+    const digits = literalKey(value);
+    return digits === undefined ? undefined : BigInt(digits);
+  }
   if (ts.isNumericLiteral(value)) return Number(value.text);
   if (!ts.isPrefixUnaryExpression(value) || !ts.isNumericLiteral(value.operand)) return;
   if (value.operator === ts.SyntaxKind.MinusToken) return -Number(value.operand.text);
@@ -187,9 +197,15 @@ function shiftsState(
   const step = stateFirst ? right : left;
   if (ts.isStringLiteralLike(step)) return kind === ts.SyntaxKind.PlusToken && step.text.length > 0;
   const amount = literalNumber(step);
-  if (amount === undefined || !Number.isFinite(amount) || settlesOnNonfinite(initialValue, kind, checker)) return false;
+  if (amount === undefined) return false;
   const initial = initialValue && literalNumber(initialValue);
-  if (!stateFirst && kind === ts.SyntaxKind.MinusToken) return alternates(initial, amount);
+  const reflected = !stateFirst && kind === ts.SyntaxKind.MinusToken;
+  // BigInt arithmetic is exact. Mixing a number with a bigint throws instead of scheduling another render.
+  if (typeof amount === 'bigint')
+    return typeof initial === 'bigint' && (reflected ? amount - initial !== initial : amount !== 0n);
+  if (typeof initial === 'bigint' || !Number.isFinite(amount) || settlesOnNonfinite(initialValue, kind, checker))
+    return false;
+  if (reflected) return alternates(initial, amount);
   if (initial === undefined) return amount !== 0;
   const next = kind === ts.SyntaxKind.PlusToken ? initial + amount : initial - amount;
   return amount !== 0 && Number.isFinite(next) && !Object.is(initial, next);

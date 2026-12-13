@@ -181,6 +181,20 @@ test('react-effect-sets-state-every-render reports the current state shifted by 
   );
 });
 
+test('react-effect-sets-state-every-render keeps BigInt steps and reflected values exact', () => {
+  const update = (initial: string, expression: string) =>
+    ruleIds(stateView(`useEffect(() => setCount(${expression}));`).replace('useState(0)', `useState(${initial})`));
+  assert.deepEqual(update('0n', 'count + 1n'), loopRule);
+  assert.deepEqual(update('-1n', 'previous => previous - 1n'), loopRule);
+  assert.deepEqual(update('1n', '-0x2n + count'), loopRule);
+  assert.deepEqual(update('1n', 'count + 0n'), []);
+  assert.deepEqual(update('1n', 'previous => previous - (-0n)'), []);
+  assert.deepEqual(update('9007199254740992n', '18014398509481984n - count'), []);
+  assert.deepEqual(update('9007199254740992n', '18014398509481985n - count'), loopRule);
+  assert.deepEqual(update('0n', 'count + 1'), []);
+  assert.deepEqual(update('0', 'count + 1n'), []);
+});
+
 test('react-effect-sets-state-every-render respects nonfinite arithmetic and string coercion', () => {
   const update = (initial: string, expression: string) =>
     ruleIds(stateView(`useEffect(() => setCount(${expression}));`).replace('useState(0)', `useState(${initial})`));
