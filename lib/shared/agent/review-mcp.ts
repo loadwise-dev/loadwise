@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { pendingReviews, readPendingReview } from './pending-review.js';
 import { errorMessage } from '../system/error-code.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import { isRecord } from '../system/is-record.js';
 import { runChecker } from '../reporting/pillars.js';
 import { packageManifest } from '../package-root.js';
@@ -315,7 +316,9 @@ async function handleMethod(
       if (error instanceof InboxReadError) return toolText(inboxFailureMessage, true);
       // Unexpected errors can include local paths and project text. Keep the details in the host log.
       process.stderr.write(
-        `Loadwise MCP tool failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+        terminalSafe(
+          `Loadwise MCP tool failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+        ),
       );
       return toolText('Loadwise tool failed. See the server log for details.', true);
     }

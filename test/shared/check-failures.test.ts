@@ -428,7 +428,9 @@ test('sarif and github formats keep findings and list skipped files', (context) 
   const [performanceRun] = JSON.parse(sarifRun.stdout).runs;
   assert.ok(performanceRun.results.length >= 1);
   assert.equal(performanceRun.invocations[0].executionSuccessful, false);
-  assert.match(performanceRun.invocations[0].toolExecutionNotifications[0].message.text, /broken\.ts/);
+  const notifications = performanceRun.invocations[0].toolExecutionNotifications;
+  assert.match(notifications[0].message.text, /broken\.ts/);
+  assert.equal(notifications.at(-1).message.text, 'Incomplete checker run (exit 2).');
   const github = loadwise(root, ['check', '--only', 'perf', '--format', 'github']);
   assert.equal(github.code, 2);
   assert.match(github.stdout, /::(warning|error|notice) file=flag\.ts/);

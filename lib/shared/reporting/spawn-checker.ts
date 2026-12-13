@@ -47,7 +47,7 @@ function stopChild(child: ChildProcess): void {
       // The group may have exited between the signal and this cleanup.
     }
   }
-  child.kill('SIGKILL');
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
 }
 
 /**

@@ -17,6 +17,7 @@ const delayHelpers = `
   const defaulted = (ms: number = loadDelay()) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   function destructured(ms: number, { signal }: { signal?: AbortSignal }) { return new Promise<void>((resolve) => setTimeout(resolve, ms)); }
   const unsafe = (ms: number) => new Promise<void>((resolve, reject, extra = loadDelay()) => setTimeout(resolve, ms));
+  const emptyTimer = () => new Promise<void>((resolve) => setTimeout());
   declare const raw: number;
 `;
 
@@ -29,6 +30,7 @@ test('awaiting a project helper that only sleeps only loses an unexpected synchr
     "await delay(Number(raw)); reject(new Error('timed out'));",
     "await defaulted(); reject(new Error('timed out'));",
     "await destructured(10, undefined); reject(new Error('timed out'));",
+    "await emptyTimer(); reject(new Error('timed out'));",
     "await unsafe(10); reject(new Error('timed out'));",
   ];
   const source = `${delayHelpers}\n${executors
@@ -50,6 +52,7 @@ test('awaiting a project helper that only sleeps only loses an unexpected synchr
       [5, false],
       [6, false],
       [7, false],
+      [8, false],
     ],
   );
 });

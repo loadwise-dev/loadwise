@@ -171,6 +171,9 @@ test('react-effect-sets-state-every-render reports the current state shifted by 
   assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + NaN); });')), []);
   assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(previous => previous - previous); });')), []);
   assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count - 1); });')), loopRule);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(1 + count); });')), loopRule);
+  const midpoint = stateView('useEffect(() => { setCount(2 - count); });').replace('useState(0)', 'useState(1)');
+  assert.deepEqual(ruleIds(midpoint), []);
   assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + 1); }, [count]);')), []);
   assert.deepEqual(
     ruleIds(stateView('const [total, setTotal] = useState(0); useEffect(() => { setTotal(count + 1); });')),

@@ -1,3 +1,4 @@
+import { isolatedCliEnvironment } from './test-environment.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -208,6 +209,7 @@ test('the checker schema declares every property real findings carry', (context)
   );
   const run = spawnSync(process.execPath, [cli, 'perf', '--json'], {
     cwd: directory,
+    env: isolatedCliEnvironment(directory),
     encoding: 'utf8',
     windowsHide: true,
   });
