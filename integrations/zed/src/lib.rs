@@ -6,9 +6,40 @@ const DEPENDENCY_FIELDS: [&str; 3] = ["dependencies", "devDependencies", "option
 const LOCAL_CLI: &str = "node_modules/loadwise/dist/bin/loadwise.js";
 const REGISTERED_SERVER_FILE: &str = "server.json";
 // Zed cannot see whether an unindexed `node_modules` holds the CLI, so Node checks at launch and
-// starts the setup-recorded server instead when the declared dependency is not installed.
-// Arguments: local CLI, server argument count, server arguments, fallback command and arguments.
-const LOCAL_OR_REGISTERED_LAUNCHER: &str = "const fs=require('fs'),{spawn}=require('child_process'),{pathToFileURL}=require('url');const [cli,count,...rest]=process.argv.slice(1);const serverArgs=rest.slice(0,Number(count));const [command,...args]=rest.slice(Number(count));if(fs.existsSync(cli)){process.argv=[process.argv[0],cli,...serverArgs];import(pathToFileURL(cli).href)}else{spawn(command,args,{stdio:'inherit',windowsHide:true}).on('exit',(code)=>process.exit(code??1))}";
+// falls back to the installed server when the declared dependency is not installed.
+const LOCAL_OR_INSTALLED_LAUNCHER: &str = r#"
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
+const [cli, hint, count, ...rest] = process.argv.slice(1);
+const serverArgs = rest.slice(0, Number(count));
+const [command, ...args] = rest.slice(Number(count));
+function runCli(file, options) {
+    process.argv = [process.execPath, file, ...options];
+    import(pathToFileURL(file).href);
+}
+function missing() {
+    console.error(hint);
+    process.exitCode = 1;
+}
+if (fs.existsSync(cli)) {
+    runCli(cli, serverArgs);
+} else if (!command) {
+    missing();
+} else if (process.platform === 'win32' && /^loadwise\.(cmd|ps1)$/i.test(path.basename(command))) {
+    // Node cannot spawn npm's Windows shims directly. Keep server arguments out of a shell.
+    const folder = path.dirname(command);
+    const modules = path.basename(folder) === '.bin' ? path.dirname(folder) : path.join(folder, 'node_modules');
+    const installed = path.join(modules, 'loadwise/dist/bin/loadwise.js');
+    if (fs.existsSync(installed)) runCli(installed, args);
+    else missing();
+} else {
+    spawn(command, args, { stdio: 'inherit', windowsHide: true })
+        .on('error', missing)
+        .on('exit', code => process.exit(code ?? 1));
+}
+"#;
 const SETUP_HINT: &str = "Loadwise language server not found. Run `npx loadwise editor setup --editor zed`, add loadwise to the project's devDependencies or set lsp.loadwise.binary.path in Zed settings.";
 
 struct Loadwise;
@@ -36,12 +67,13 @@ fn declares_loadwise(worktree: &zed::Worktree) -> bool {
 }
 
 /// Runs the project's own Loadwise CLI through Node so the same launch works on every
-/// platform, including Windows where `node_modules/.bin/loadwise` is a shell shim. With a
-/// registered server, the launch falls back to it when the local CLI is missing.
+/// platform, including Windows where `node_modules/.bin/loadwise` is a shell shim. The launch
+/// falls back to an installed server when the local CLI is missing, for example before
+/// `npm install`, and otherwise prints the setup hint instead of Node's "Cannot find module".
 fn project_local_command(
     worktree: &zed::Worktree,
     server_args: Vec<String>,
-    registered: Option<(String, Vec<String>)>,
+    installed: Option<(String, Vec<String>)>,
 ) -> Option<(String, Vec<String>)> {
     if !declares_loadwise(worktree) {
         return None;
@@ -54,18 +86,18 @@ fn project_local_command(
         worktree.root_path().trim_end_matches(['/', '\\']),
         LOCAL_CLI
     );
-    let Some((fallback_command, fallback_args)) = registered else {
-        return Some((node, std::iter::once(cli).chain(server_args).collect()));
-    };
     let mut args = vec![
         "-e".to_owned(),
-        LOCAL_OR_REGISTERED_LAUNCHER.to_owned(),
+        LOCAL_OR_INSTALLED_LAUNCHER.to_owned(),
         cli,
+        SETUP_HINT.to_owned(),
         server_args.len().to_string(),
     ];
     args.extend(server_args);
-    args.push(fallback_command);
-    args.extend(fallback_args);
+    if let Some((command, fallback_args)) = installed {
+        args.push(command);
+        args.extend(fallback_args);
+    }
     Some((node, args))
 }
 
@@ -111,10 +143,13 @@ impl zed::Extension for Loadwise {
         let (command, args) = match configured_path {
             Some(path) => (path, server_args),
             None => {
-                let registered = registered_command();
-                project_local_command(worktree, server_args.clone(), registered.clone())
-                    .or(registered)
-                    .or_else(|| worktree.which(SERVER_ID).map(|path| (path, server_args)))
+                let installed = registered_command().or_else(|| {
+                    worktree
+                        .which(SERVER_ID)
+                        .map(|path| (path, server_args.clone()))
+                });
+                project_local_command(worktree, server_args, installed.clone())
+                    .or(installed)
                     .ok_or_else(|| SETUP_HINT.to_owned())?
             }
         };
@@ -123,3 +158,51 @@ impl zed::Extension for Loadwise {
 }
 
 zed::register_extension!(Loadwise);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn launcher() -> Command {
+        let mut node = Command::new("node");
+        node.args([
+            "-e",
+            LOCAL_OR_INSTALLED_LAUNCHER,
+            "missing-project-cli.js",
+            SETUP_HINT,
+            "2",
+            "lsp",
+            "--stdio",
+        ]);
+        node
+    }
+
+    #[test]
+    fn missing_install_explains_setup_on_stderr() {
+        let output = launcher().output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), SETUP_HINT);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn npm_shim_fallback_runs_the_node_entry_without_shell_expansion() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("zed loadwise {}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let cli = root.join(LOCAL_CLI);
+        fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        fs::write(&cli, "console.log(process.argv[2])").unwrap();
+        let argument = "space & %PATH%";
+        let output = launcher()
+            .arg(root.join("loadwise.cmd"))
+            .arg(argument)
+            .output()
+            .unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert!(output.status.success(), "{:?}", output.stderr);
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), argument);
+    }
+}
