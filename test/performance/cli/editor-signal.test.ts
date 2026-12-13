@@ -35,10 +35,7 @@ test('a successful terminal source scan refreshes all listeners, re-arms, and le
   const first = listenForEditorRefresh(root, () => events.emit('first'));
   const second = listenForEditorRefresh(root, () => events.emit('second'));
   const controller = new AbortController();
-  // Production has the source watcher as a live handle. Keep this isolated sender test alive while
-  // events arrive.
-  // Shared CI runners run eight test files at once, so the terminal scan can take several times longer there.
-  const deadline = setTimeout(() => controller.abort(), process.env.CI ? 60000 : 10000);
+  let deadline: NodeJS.Timeout | undefined;
   try {
     assert.equal(fs.readdirSync(directory).length, 2);
     const silent = spawnSync(process.execPath, [cli, 'perf', 'sample.ts', '--json'], {
@@ -56,6 +53,8 @@ test('a successful terminal source scan refreshes all listeners, re-arms, and le
     const repeated = ordinary();
     assert.equal(repeated.status, baseline.status);
     assert.equal(repeated.stdout, baseline.stdout);
+    // The synchronous CLI runs block event delivery. Time only the wait for the refresh signals.
+    deadline = setTimeout(() => controller.abort(), process.env.CI ? 60000 : 10000);
     await active;
     assert.equal(fs.readdirSync(directory).length, 2);
     first.close();
