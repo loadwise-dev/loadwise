@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import type { Node } from 'typescript';
 
 // Visits every node in source order with the selected compiler, so the native engine's trees walk the same way. An

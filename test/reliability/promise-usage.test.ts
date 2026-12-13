@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Node } from 'typescript';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { analyzeFile } from '../../lib/reliability/analyze.js';
 import { checkPromiseUsage } from '../../lib/reliability/promise-usage.js';
 import { withProgram } from '../performance/helpers.js';
@@ -710,4 +710,14 @@ test('async executors only forward failures through a finally and reject call th
       [27, true],
     ],
   );
+});
+
+test('async-array-predicate skips vendored and generated sources', () => {
+  const source = 'export function visible(rows: number[]) { return rows.filter(async (row) => row > 0); }';
+  const ruleIdsIn = (file: string) =>
+    withProgram(source, {}, (program, sourceFile) =>
+      checkPromiseUsage(sourceFile, file, program.getTypeChecker(), true).map(({ ruleId }) => ruleId),
+    );
+  assert.deepEqual(ruleIdsIn('vendor/rows.ts'), []);
+  assert.deepEqual(ruleIdsIn('src/rows.ts'), ['async-array-predicate']);
 });

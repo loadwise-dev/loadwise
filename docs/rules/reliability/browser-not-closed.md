@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A Playwright or Puppeteer browser is launched without a `close()` (or `disconnect()` for `puppeteer.connect`) in `finally`, so a failed run leaves the browser process running. Playwright test files, whose fixtures close the browser, are skipped.
+A Playwright or Puppeteer browser is launched without a `close()` (or `disconnect()` for `puppeteer.connect`) in `finally`, so a failed run leaves the browser process running. Playwright test files, whose fixtures close the browser, are skipped. A browser closed only in a `catch` block gets its own message, because the success path never closes it.
 
 ## Configuration
 

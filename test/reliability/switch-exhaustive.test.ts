@@ -3,7 +3,7 @@ import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import type { SourceFile } from 'typescript';
-import { withSyntax } from '../../lib/performance/engine/compiler.js';
+import { withSyntax } from '../../lib/shared/analysis/compiler.js';
 import { adaptProgram } from '../../lib/performance/engine/native-checker.js';
 import { requireNative } from '../../lib/performance/engine/native-runtime.js';
 import nativeSyntax from '../../lib/performance/engine/native-syntax.js';
@@ -167,10 +167,12 @@ test('switch-not-exhaustive reports a missing enum member and an unset variable'
     '  return value!;',
     '}',
   );
+  const findings = scan(source);
   assert.deepEqual(
-    scan(source).map(({ ruleId }) => ruleId),
+    findings.map(({ ruleId }) => ruleId),
     ['switch-not-exhaustive'],
   );
+  assert.match(findings[0].message, /no case for Color\.Blue and no default/);
 });
 
 test('switch-not-exhaustive stays quiet when the switch is complete or the gap is harmless', () => {

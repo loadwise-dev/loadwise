@@ -413,6 +413,41 @@ test('loop-index-past-length accepts a sentinel pass that tests the read value f
   for (const source of sources) assert.deepEqual(ruleIds(source), [], source);
 });
 
+const csvSentinelLoop =
+  "for (let i = 0; i <= text.length; i++) {\n  const ch = text[i] || ',';\n  if (ch === ',') { out.push(current); current = ''; } else current += ch;\n}\n";
+
+test('loop-index-past-length accepts a sentinel pass that falls back with ||, && or case undefined', () => {
+  const sources = [
+    csvSentinelLoop,
+    'for (let i = 0; i <= tokens.length; i++) { if (tokens[i] && tokens[i].ok) use(tokens[i]); else flush(); }',
+    'for (let i = 0; i <= tokens.length; i++) { switch (tokens[i]) { case undefined: flush(); break; default: use(tokens[i]); } }',
+  ];
+  for (const source of sources) assert.deepEqual(ruleIds(source), [], source);
+});
+
+test('loop-index-past-length still reports || with the element on the right and a switch without case undefined', () => {
+  const sources = [
+    'for (let i = 0; i <= tokens.length; i++) { use(fallback || tokens[i]); }',
+    'for (let i = 0; i <= tokens.length; i++) { switch (tokens[i]) { case 1: use(); } }',
+    'for (let i = 0; i <= tokens.length; i++) { const t = tokens[i]; switch (t) { case null: flush(); break; default: use(t); } }',
+  ];
+  for (const source of sources) assert.deepEqual(ruleIds(source), ['loop-index-past-length'], source);
+});
+
+test('loop-index-past-length fix declines a sentinel loop that flushes on the undefined read', (context) => {
+  const directory = tempDirectory(context, 'loadwise-suspicious-');
+  const file = path.join(directory, 'fixture.js');
+  fs.writeFileSync(file, csvSentinelLoop);
+  const finding: Finding = {
+    file,
+    line: 1,
+    column: 17,
+    ruleId: 'loop-index-past-length',
+    message: 'This loop runs while i <= text.length.',
+  };
+  assert.equal(buildFix(finding, createFileCache(), { comments: false }), undefined);
+});
+
 test('loop-index-past-length fix changes <= to <', (context) => {
   const { fix } = fixFixture(context, 'for (let i = 0; i <= items.length; i++) {\n  use(items[i]);\n}\n');
   assert.ok(fix);
@@ -428,6 +463,8 @@ test('test files, vendored folders and generated sources are skipped', () => {
   assert.deepEqual(ruleIds(source, 'src/example.test.js'), []);
   assert.deepEqual(ruleIds(source, 'test/helpers.js'), []);
   assert.deepEqual(ruleIds(source, 'public/vendor/lib.js'), []);
+  assert.deepEqual(ruleIds(source, 'src/compiled/lib.js'), []);
+  assert.deepEqual(ruleIds(source, 'src/vendored/lib.js'), []);
   assert.deepEqual(ruleIds(`/* eslint-disable */\n// @generated\n${source}`, 'src/types.js'), []);
   assert.deepEqual(ruleIds(source, 'src/example.js'), ['assignment-in-condition']);
 });

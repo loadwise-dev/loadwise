@@ -1,8 +1,9 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import { createVerifiedManifestAccess } from './manifest-boundary.js';
 import { walkNodes } from './walk.js';
 import { isKeyTestCallee } from './key-test-callee.js';
+import { createValidatedRootLookup, normalized } from './boundary-validation.js';
 import {
   constInitializer,
   constInitializerOf,
@@ -29,6 +30,8 @@ type BoundarySource = 'request input' | 'parsed JSON' | 'response data';
 // How far below the untyped value the first read that can throw sits: `req.body.user` is fine,
 // `req.body.user.email` is the second level.
 const FIRST_RISKY_DEPTH = 2;
+// Source text quoted in a message is cut at this many characters.
+const MAX_DISPLAY_LENGTH = 60;
 const requestMembers = new Set(['body', 'query', 'params']);
 const contextMembers = new Set(['query', 'params']);
 const requestParameterDecorators = new Set(['Body', 'Query', 'Param']);
@@ -234,10 +237,6 @@ function lookupSubject(access: AccessExpression, checker: CheckerAdapter): Expre
   if (!ts.isIdentifier(receiver)) return;
   const initializer = constInitializer(receiver, checker);
   return initializer && lookupCall(initializer, checker) && receiver;
-}
-
-function normalized(text: string): string {
-  return text.replaceAll(/\s+/g, '').replaceAll('?.', '.');
 }
 
 // What a guard has to look at: the subject's own text, and for a lookup call such as `map.get(key)` also the
@@ -526,6 +525,7 @@ function isUntypedReceiver(access: AccessExpression, checker: CheckerAdapter): b
 
 interface RiskyAccess {
   subject: Expression;
+  root?: Expression;
   message: string;
 }
 
@@ -626,15 +626,36 @@ function riskyAccess(
   if (boundary?.depth === FIRST_RISKY_DEPTH && isUntypedReceiver(access, checker)) {
     return {
       subject: access.expression,
-      message: `\`${access.getText()}\` reads two levels into ${boundary.source} that has no declared type, so the compiler cannot warn when \`${access.expression.getText()}\` is missing.${boundaryAdvice}`,
+      root: chainRoot(access),
+      message: `\`${displayText(access)}\` reads two levels into ${boundary.source} that has no declared type, so the compiler cannot warn when \`${displayText(access.expression)}\` is missing.${boundaryAdvice}`,
     };
   }
   const subject = lookupSubject(access, checker);
   if (!subject) return;
   return {
     subject,
-    message: `\`${subject.getText()}\` can be missing (find, Map#get and DOM lookups return nothing when there is no match), and this file is not checked with strictNullChecks, so the compiler does not warn.${boundaryAdvice}`,
+    message: `\`${displayText(subject)}\` can be missing (find, Map#get and DOM lookups return nothing when there is no match), and this file is not checked with strictNullChecks, so the compiler does not warn.${boundaryAdvice}`,
   };
+}
+
+// Source text for a one-line message: whitespace runs joined (and dropped before a `.`), long text cut short.
+function displayText(node: Node): string {
+  const text = node
+    .getText()
+    .replaceAll(/\s+/g, ' ')
+    .replaceAll(/ (?=\??\.)/g, '');
+  return text.length > MAX_DISPLAY_LENGTH ? `${text.slice(0, MAX_DISPLAY_LENGTH)}…` : text;
+}
+
+// The untyped value a read chain starts from: `req.body` in `req.body.user.email`, or an alias such as `body`.
+function chainRoot(access: AccessExpression): Expression {
+  let innermostRoot: Expression | undefined;
+  let current: Expression = access;
+  while (isAccess(current)) {
+    if (isSyntacticRoot(current)) innermostRoot = current;
+    current = ts.skipOuterExpressions(current.expression);
+  }
+  return innermostRoot ?? current;
 }
 
 function reportPosition(access: AccessExpression): number {
@@ -649,6 +670,7 @@ function checkBoundaryAccess(sourceFile: SourceFile, file: string, checker: Chec
     : undefined;
   // One finding per missing value is enough: the same value read again two lines later is the same mistake.
   const reported = new Set<string>();
+  const isValidatedInScope = createValidatedRootLookup(sourceFile, exitsEarly);
   walkNodes(sourceFile, (node: Node) => {
     if (!isAccess(node)) return;
     const risky = riskyAccess(node, checker, sourceFile);
@@ -656,6 +678,7 @@ function checkBoundaryAccess(sourceFile: SourceFile, file: string, checker: Chec
     const scope = ts.findAncestor(node, ts.isFunctionLike) ?? sourceFile;
     const key = `${scope.pos}:${scope.end}:${normalized(risky.subject.getText(sourceFile))}`;
     if (reported.has(key)) return;
+    if (risky.root && isValidatedInScope(risky.root, node)) return;
     reported.add(key);
     const position = sourceFile.getLineAndCharacterOfPosition(reportPosition(node));
     findings.push({

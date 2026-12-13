@@ -1,5 +1,5 @@
 // Which calls are `useState` setters, and which bindings a file writes again.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { REACT_MODULES, importedName } from '../performance/frontend/frontend-helpers.js';
 import { immediateInvocation, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import {

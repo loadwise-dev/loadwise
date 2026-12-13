@@ -164,6 +164,20 @@ test('react-effect-sets-state-every-render covers expression bodies, returns, un
   );
 });
 
+test('react-effect-sets-state-every-render reports the current state shifted by a computed number', () => {
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + 1); });')), loopRule);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + 0); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count - count); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + NaN); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(previous => previous - previous); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count - 1); });')), loopRule);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + 1); }, [count]);')), []);
+  assert.deepEqual(
+    ruleIds(stateView('const [total, setTotal] = useState(0); useEffect(() => { setTotal(count + 1); });')),
+    [],
+  );
+});
+
 test('react-effect-sets-state-every-render ignores a shadowed updater parameter', () => {
   const effect = 'useEffect(() => { setReady((previous) => { { const previous = true; return !previous; } }); });';
   assert.deepEqual(ruleIds(stateView(effect)), []);

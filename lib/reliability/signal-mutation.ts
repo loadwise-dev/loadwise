@@ -1,7 +1,7 @@
 // Signal and reactive-property values mutated in place: Solid `items().push(x)`, Angular `this.items().push(x)` and
 // Lit `this.items.push(x)` on a `@state`/`@property` field. Each framework compares the old and new value by
 // reference, so the change is never rendered unless a fresh value is written or an update is requested.
-import { ts, isDefaultLibrary } from '../performance/engine/compiler.js';
+import { ts, isDefaultLibrary } from '../shared/analysis/compiler.js';
 import { modulePathOf } from '../performance/analysis/call-syntax.js';
 import { importedFrom } from '../security/bindings.js';
 import { isReassigned } from '../security/taint/guards.js';
@@ -638,7 +638,9 @@ function updaterMutations(
   return found;
 }
 
-const frameworkMarkers = /solid-js|@angular\/core|lit/;
+// A Lit field counts only through a decorator imported from a Lit module, so a bare `lit` (`split`, `literal`) is not
+// a marker; the import specifier is.
+const frameworkMarkers = /solid-js|@angular\/core|['"](?:lit|lit-element|@lit\/[\w-]+)(?:\/[\w./-]*)?['"]/;
 
 function checkSignalMutations(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   if (!frameworkMarkers.test(sourceFile.text)) return [];

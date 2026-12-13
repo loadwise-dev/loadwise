@@ -1,7 +1,8 @@
 // A child process whose spawn fails (missing binary, no permission, out of memory) emits 'error' on the next tick.
 // With no listener the parent process crashes, so every spawned process needs one or must be handed to code that
 // has one.
-import { ts } from '../performance/engine/compiler.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource } from './source-helpers.js';
 import { outermostWrapper, referencesTo } from './resource-leaks.js';
@@ -218,11 +219,20 @@ function spawnedMember(
       ? { member: 'spawn', replacement: replacementKey(origin.module, origin.exported) }
       : undefined;
   if (origin.module !== 'child_process') return;
-  const member = childProcessMember(call, origin.exported);
+  const member = childProcessMember(call, origin.exported, checker);
   return member === undefined ? undefined : { member, replacement: replacementKey(origin.module, member) };
 }
 
-function childProcessMember(call: CallExpression, member: string): string | undefined {
+// A value whose type can be called, or whose type is unknown, may be the callback; an argument array or options
+// object cannot.
+function mayBeCallback(value: Expression, checker: CheckerAdapter): boolean {
+  const type = checker.getTypeAtLocation(value);
+  if (hasBitFlag(type.flags, ts.TypeFlags.Any) || hasBitFlag(type.flags, ts.TypeFlags.Unknown)) return true;
+  const members = type.isUnion() ? (type.types ?? []) : [type];
+  return members.length > 0 && members.every((member) => member.getCallSignatures().length > 0);
+}
+
+function childProcessMember(call: CallExpression, member: string, checker: CheckerAdapter): string | undefined {
   if (alwaysEmitting.has(member)) return member;
   // The first argument is the command or file, never the callback; a later identifier or member (`handlers.done`) may be the callback.
   const hasCallback = call.arguments.some((argument, index) => {
@@ -230,7 +240,8 @@ function childProcessMember(call: CallExpression, member: string): string | unde
     return (
       ts.isFunctionLike(value) ||
       (index > 0 &&
-        (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)))
+        (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) &&
+        mayBeCallback(value, checker))
     );
   });
   return callbackAccepting.has(member) && !hasCallback ? member : undefined;

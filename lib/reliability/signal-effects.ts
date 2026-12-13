@@ -1,6 +1,7 @@
 // Signal effects that silently stop reacting or never settle: an async effect whose reactive reads come after its
 // first `await` (Solid, Angular, Vue, Svelte 5), and a Solid effect that writes a signal it also reads.
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { staticMemberName } from '../shared/analysis/ast-semantics.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import {
   ANGULAR_MODULES,
   importedName,
@@ -21,7 +22,7 @@ import {
   solidSignalBinding,
 } from './signal-sources.js';
 import type { SignalFramework } from './signal-sources.js';
-import { findingAt } from './source-helpers.js';
+import { MAX_ALIAS_DEPTH, findingAt } from './source-helpers.js';
 import type {
   ArrowFunction,
   BreakOrContinueStatement,
@@ -31,6 +32,7 @@ import type {
   FunctionExpression,
   Node,
   SourceFile,
+  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
@@ -217,13 +219,50 @@ function afterSuspension(node: Node, suspensions: readonly Suspension[]): boolea
   return suspensions.some(({ scope, end }) => node.pos >= end && node.end <= scope.end);
 }
 
+// What a reactive read depends on: the getter, ref, rune or class field, plus the property of a Vue reactive object.
+function readSource(node: Node, framework: SignalFramework, checker: CheckerAdapter): [Node | undefined, string] {
+  const callee = getterCallee(node);
+  if (callee) return [declarationOf(callee, checker), ''];
+  if (ts.isPropertyAccessExpression(node)) {
+    if (framework === 'svelte') return [declarationOf(node.name, checker), ''];
+    return [declarationOf(node.expression, checker), node.name.text];
+  }
+  if (ts.isElementAccessExpression(node)) {
+    const member = staticMemberName(node) ?? '[' + node.argumentExpression.getText() + ']';
+    return [declarationOf(node.expression, checker), member];
+  }
+  return [declarationOf(node, checker), ''];
+}
+
+// The sources read on every run before the first pause. The effect tracks those, so reading one again after the pause
+// is the usual stale-response guard (`if (userId() === id) …`) rather than an untracked dependency.
+function sourcesReadBeforePause(effect: Effect, pauseEnd: number, checker: CheckerAdapter): Map<Node, Set<string>> {
+  const sources = new Map<Node, Set<string>>();
+  const body = effect.callback.body;
+  walkSkippingFunctions(body, (node) => {
+    if (node.end > pauseEnd || !runsUnconditionally(node, body)) return;
+    if (!isReactiveRead(node, effect.framework, checker)) return;
+    const [declaration, member] = readSource(node, effect.framework, checker);
+    if (!declaration) return;
+    const members = sources.get(declaration) ?? new Set<string>();
+    members.add(member);
+    sources.set(declaration, members);
+  });
+  return sources;
+}
+
 function untrackedRead(effect: Effect, checker: CheckerAdapter): Node | undefined {
   const suspensions = firstSuspension(effect.callback.body);
   if (suspensions.length === 0) return;
+  const trackedSources = sourcesReadBeforePause(effect, suspensions[0].end, checker);
+  const isTracked = (node: Node) => {
+    const [declaration, member] = readSource(node, effect.framework, checker);
+    return declaration !== undefined && (trackedSources.get(declaration)?.has(member) ?? false);
+  };
   let read: Node | undefined;
   walkSkippingFunctions(effect.callback.body, (node) => {
     if (read || !afterSuspension(node, suspensions)) return;
-    if (isReactiveRead(node, effect.framework, checker)) read = node;
+    if (isReactiveRead(node, effect.framework, checker) && !isTracked(node)) read = node;
   });
   return read;
 }
@@ -291,18 +330,88 @@ function asUpdater(argument: Expression): ArrowFunction | FunctionExpression | u
   return ts.isArrowFunction(value) || ts.isFunctionExpression(value) ? value : undefined;
 }
 
-// A value that differs on every run: a new array, object, RegExp or instance, string interpolation or arithmetic.
-// Anything else, such as a literal, the getter itself or a call like `Math.min(count() + 1, 5)`, may settle, and the
-// signal's equality check then stops the loop. An updater function counts by what it returns.
-function isFreshValue(argument: Expression, checker: CheckerAdapter): boolean {
+// A value that differs on every run: a new array, object, RegExp or instance, or string interpolation or arithmetic
+// over the signal being written. Numbers and strings compare by value, so arithmetic over other signals settles after
+// one run. Anything else, such as a literal, the getter itself or a call like `Math.min(count() + 1, 5)`, may settle,
+// and the signal's equality check then stops the loop. An updater function counts by what it returns, where its
+// parameter stands for the written value.
+function isFreshValue(
+  argument: Expression,
+  getter: Node,
+  checker: CheckerAdapter,
+  effectBody: Node,
+  previous?: Node,
+): boolean {
   const value = ts.skipOuterExpressions(argument);
   const updater = asUpdater(value);
   if (updater) {
     const values = returnedValues(updater, checker);
-    return Boolean(values?.length && values.every((returned) => isFreshValue(returned, checker)));
+    const parameter = updater.parameters[0];
+    return Boolean(
+      values?.length && values.every((returned) => isFreshValue(returned, getter, checker, effectBody, parameter)),
+    );
   }
-  if (ts.isBinaryExpression(value)) return isArithmetic(value.operatorToken.kind);
-  return ts.isTemplateExpression(value) || isNewReference(value);
+  const computed =
+    ts.isTemplateExpression(value) || (ts.isBinaryExpression(value) && isArithmetic(value.operatorToken.kind));
+  if (computed) return readsWrittenValue(value, getter, checker, previous, { effectBody });
+  return isNewReference(value);
+}
+
+interface AliasFollowing {
+  effectBody: Node;
+  aliasDepth?: number;
+  followedAliases?: Map<Node, number>;
+}
+
+// Whether `value` reads the written getter (directly, through a memo input or through a `const` holding a read, as in
+// `const current = count()`) or the updater's previous value.
+function readsWrittenValue(
+  value: Expression,
+  getter: Node,
+  checker: CheckerAdapter,
+  previous: Node | undefined,
+  { effectBody, aliasDepth = 0, followedAliases = new Map<Node, number>() }: AliasFollowing,
+): boolean {
+  const getters = new Set<Node>();
+  collectGetters(value, checker, getters);
+  if (getters.has(getter)) return true;
+  let reads = false;
+  walkSkippingFunctions(value, (node) => {
+    if (reads || !ts.isIdentifier(node)) return;
+    const declaration = declarationOf(node, checker);
+    if (previous !== undefined && declaration === previous) reads = true;
+    else if (
+      aliasDepth < MAX_ALIAS_DEPTH &&
+      isConstAlias(declaration) &&
+      declaration.pos >= effectBody.pos &&
+      declaration.end <= effectBody.end &&
+      isFirstFollow(declaration, aliasDepth + 1, followedAliases)
+    )
+      reads = readsWrittenValue(declaration.initializer, getter, checker, previous, {
+        effectBody,
+        aliasDepth: aliasDepth + 1,
+        followedAliases,
+      });
+  });
+  return reads;
+}
+
+// An alias already followed at the same or a shallower depth found no read then and would find none again. Skipping it
+// keeps a chain of aliases that each repeat the one before, `const b = a + a + a`, linear instead of multiplying.
+function isFirstFollow(declaration: Node, depth: number, followedAliases: Map<Node, number>): boolean {
+  const followedDepth = followedAliases.get(declaration);
+  if (followedDepth !== undefined && followedDepth <= depth) return false;
+  followedAliases.set(declaration, depth);
+  return true;
+}
+
+function isConstAlias(declaration: Node | undefined): declaration is VariableDeclaration & { initializer: Expression } {
+  return (
+    declaration !== undefined &&
+    ts.isVariableDeclaration(declaration) &&
+    isConstDeclaration(declaration) &&
+    declaration.initializer !== undefined
+  );
 }
 
 function isNewReference(value: Expression): boolean {
@@ -477,7 +586,11 @@ function selfTriggeringWrite(effect: Effect, checker: CheckerAdapter): CallExpre
     if (!keepsDefaultEquality(setter.call, 'equals', checker)) return false;
     const getter = setter.pattern.elements[0];
     if (!getters.has(getter)) return false;
-    if (!isFreshValue(call.arguments[0], checker) && !isToggle(call.arguments[0], getter, checker)) return false;
+    if (
+      !isFreshValue(call.arguments[0], getter, checker, effect.callback.body) &&
+      !isToggle(call.arguments[0], getter, checker)
+    )
+      return false;
     return !mayExitBefore(effect.callback, call);
   })?.call;
 }

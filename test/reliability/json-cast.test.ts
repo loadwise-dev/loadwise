@@ -58,6 +58,30 @@ test('unchecked-json-cast leaves validated values and unclaimed targets alone', 
   assert.deepEqual(casts(source), []);
 });
 
+test('unchecked-json-cast does not count built-in number checks, parsers or comparisons as validation', () => {
+  const source = `
+    import path from 'node:path';
+    interface Order { amount: number; id: string }
+    export function nan(text: string) { const order = JSON.parse(text) as Order; if (isNaN(order.amount)) return 0; return order.amount; }
+    export function finite(text: string) { const order = JSON.parse(text) as Order; return Number.isFinite(order.amount); }
+    export function date(text: string) { const order = JSON.parse(text) as Order; return Date.parse(order.id); }
+    export function same(text: string) { const order = JSON.parse(text) as Order; return Object.is(order, null); }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return path.parse(order.id); }
+    export function globalDate(text: string) { const order = JSON.parse(text) as Order; return globalThis.Date.parse(order.id); }
+    export function globalObject(text: string) { const order = JSON.parse(text) as Order; return globalThis.Object.is(order, null); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [4, 5, 6, 7, 8, 9, 10],
+  );
+  const shadowed = `
+    interface Order { amount: number; id: string }
+    function isNaN(value: unknown): value is Order { return value !== null; }
+    export function own(text: string) { const order = JSON.parse(text) as Order; return isNaN(order); }
+  `;
+  assert.deepEqual(casts(shadowed), []);
+});
+
 test('unchecked-json-cast accepts route middleware or a route schema that validates the body', () => {
   const source = `
     interface Order { id: string }

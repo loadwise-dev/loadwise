@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A `useEffect` or `useLayoutEffect` with no dependency array sets state to a new object, array or computed value on every run, so the component re-renders without end. Setting a constant such as `true` is not reported, because React bails out when the value is unchanged.
+A `useEffect` or `useLayoutEffect` with no dependency array sets state to a new object, array or computed value on every run, so the component re-renders without end. A setter given its own state shifted by a number, such as `setCount(count + 1)`, is reported too. Setting a constant such as `true` is not reported, because React bails out when the value is unchanged.
 
 ## Configuration
 

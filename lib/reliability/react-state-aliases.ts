@@ -1,5 +1,5 @@
 // Which names share a state value on the running path, and which operations change that value in place.
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import {
   constInitializer,
   effectiveProperty,

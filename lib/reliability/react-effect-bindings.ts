@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { REACT_EFFECTS, REACT_MODULES } from '../performance/frontend/frontend-helpers.js';
 import { resolveImportedBinding, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { isAccess, isAssignmentOperator } from './source-helpers.js';

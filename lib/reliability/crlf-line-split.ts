@@ -1,7 +1,7 @@
 // File text split on a literal '\n' keeps the '\r' of every CRLF line ending, which can change the result of an exact comparison
 // (`=== '## [Unreleased]'`, `endsWith`, a `$`-anchored regex, `lines.indexOf(...)`) in a file checked out
 // with CRLF endings. LF-only files behave as intended.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { hasAbruptFinallyOverride, identifierBinding, references, runtimeParameters } from './crlf-references.js';
 import type { LocalFunction, Scan } from './crlf-references.js';

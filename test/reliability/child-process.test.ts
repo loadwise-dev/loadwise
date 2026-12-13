@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import type { SourceFile } from 'typescript';
-import { withSyntax } from '../../lib/performance/engine/compiler.js';
+import { withSyntax } from '../../lib/shared/analysis/compiler.js';
 import { adaptProgram } from '../../lib/performance/engine/native-checker.js';
 import { requireNative } from '../../lib/performance/engine/native-runtime.js';
 import nativeSyntax from '../../lib/performance/engine/native-syntax.js';
@@ -236,6 +236,26 @@ test('child-process-without-error-listener reads wrapped and bracket exec callba
     ["exec('ls', ((error) => {}));", "exec('ls', handlers['done']);", "exec('ls', (callback));"].map(
       (source) => execImport + source,
     ),
+  );
+});
+
+test('child-process-without-error-listener reads an argument array or options variable as no callback', () => {
+  const execImport = "import { exec, execFile } from 'node:child_process';\n";
+  assertFlagged(
+    [
+      "declare const file: string;\nconst args: string[] = ['status'];\nexecFile(file, args);",
+      "const options = { cwd: '/' };\nexec('ls', options);",
+      "declare const settings: { options: { cwd: string } };\nexec('ls', settings.options);",
+      "declare const done: ((error: Error | null) => void) | undefined;\nexec('ls', done);",
+    ].map((source) => execImport + source),
+  );
+  assertQuiet(
+    [
+      "const args: string[] = [];\nconst done = (error: Error | null) => {};\nexecFile('git', args, done);",
+      "declare const done: (error: Error | null) => void;\nexec('ls', done);",
+      "declare const done: unknown;\nexec('ls', done);",
+      "declare const done: any;\nexec('ls', done);",
+    ].map((source) => execImport + source),
   );
 });
 

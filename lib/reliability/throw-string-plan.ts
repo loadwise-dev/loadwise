@@ -1,4 +1,4 @@
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, staticMemberName, symbolOf } from '../shared/analysis/ast-semantics.js';
 import { outermostWrapper } from './resource-leaks.js';
 import { walkNodes } from './walk.js';

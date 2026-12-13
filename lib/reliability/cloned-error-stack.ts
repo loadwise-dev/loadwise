@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import {
   isUnshadowedGlobal,

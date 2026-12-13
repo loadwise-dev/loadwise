@@ -1,5 +1,6 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { importedMember, isUnshadowedGlobal, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import { awaitsProjectDelayHelper } from './async-executor-delay-helper.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type { AwaitExpression, Expression, Node } from 'typescript';
 
@@ -77,6 +78,7 @@ function harmlessDelayOptions(expression: Expression, checker: CheckerAdapter): 
 function awaitsPlainDelay(node: AwaitExpression, checker: CheckerAdapter): boolean {
   const call = unwrapExpression(node.expression);
   if (!ts.isCallExpression(call) || call.arguments.length > 3 || call.arguments.some(ts.isSpreadElement)) return false;
+  if (awaitsProjectDelayHelper(call, checker, (delay) => safeTimerDelay(delay, checker))) return true;
   const imported = importedMember(call.expression, checker);
   if (imported?.exported !== 'setTimeout' || !promiseTimerModules.has(imported.module)) return false;
   const [delay, result, options] = call.arguments;

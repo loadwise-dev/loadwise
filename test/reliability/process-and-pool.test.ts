@@ -72,6 +72,33 @@ test('uncaught-exception-continues stays quiet when the handler ends the process
   for (const source of quiet) assert.deepEqual(scanHandler(source), [], source);
 });
 
+test('uncaught-exception-continues reads shutdown calls by whole words, not substrings', () => {
+  const reported = [
+    "declare function reportCrash(error: unknown): void;\nprocess.on('uncaughtException', (error) => { console.error(error); reportCrash(error); });",
+    "declare const stats: { recordStopwatch(): void };\nprocess.on('uncaughtException', (error) => { console.error(error); stats.recordStopwatch(); });",
+    "declare const element: { closest(selector: string): void };\nprocess.on('uncaughtException', () => { element.closest('main'); });",
+    "declare function die(): void;\nprocess.on('uncaughtException', () => { die(); });",
+  ];
+  for (const source of reported)
+    assert.deepEqual(
+      scanHandler(source).map(({ ruleId }) => ruleId),
+      ['uncaught-exception-continues'],
+      source,
+    );
+  const quiet = [
+    "declare function gracefulShutdown(): void;\nprocess.on('uncaughtException', () => { gracefulShutdown(); });",
+    "declare function gracefulHTTPShutdown(): void;\nprocess.on('uncaughtException', () => { gracefulHTTPShutdown(); });",
+    "declare function crash(): never;\nprocess.on('uncaughtException', () => { crash(); });",
+    "declare const server: { close(): void };\nprocess.on('uncaughtException', () => { server.close(); });",
+    "declare function EXIT_NOW(): void;\nprocess.on('uncaughtException', () => { EXIT_NOW(); });",
+    "import { exit as quit } from 'node:process';\nprocess.on('uncaughtException', () => { quit(1); });",
+    "declare const server: { shutDown(): void };\nprocess.on('uncaughtException', (error) => { console.error(error); server.shutDown(); });",
+    "declare function gracefulShutDown(): void;\nprocess.on('uncaughtException', () => { gracefulShutDown(); });",
+    "declare function SHUT_DOWN(): void;\nprocess.on('uncaughtException', () => { SHUT_DOWN(); });",
+  ];
+  for (const source of quiet) assert.deepEqual(scanHandler(source), [], source);
+});
+
 test('pool-without-connection-timeout follows import aliases and reads quoted, disabled, overridden and URL options', () => {
   const reported = [
     "import { Pool as PgPool } from 'pg';\nexport const pool = new PgPool({ max: 1 });",

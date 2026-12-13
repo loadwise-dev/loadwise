@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import {
   isAssignmentOperator,
@@ -18,6 +18,8 @@ import type {
   SourceFile,
   Statement,
   StringLiteralLike,
+  SwitchStatement,
+  SyntaxKind,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
@@ -338,20 +340,35 @@ function isNullishLiteral(expression: Expression): boolean {
   return value.kind === ts.SyntaxKind.NullKeyword || isNamed(value, 'undefined');
 }
 
+function switchHasUndefinedCase(node: SwitchStatement): boolean {
+  return node.caseBlock.clauses.some(
+    (clause) => ts.isCaseClause(clause) && isNamed(withoutParentheses(clause.expression), 'undefined'),
+  );
+}
+
+// Operators that test their left operand for a value: `t ?? fallback`, `t || fallback`, `t && use(t)`.
+const absenceTestingOperators = new Set<SyntaxKind>([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+]);
+
 // What a loop body does with the element it just read when it expects the read to come back empty: `!t`,
-// `t === undefined`, `t == null`, `typeof t === 'undefined'`, `if (t)` or `t?.x`. A loop written as a
-// sentinel pass (`<=` so the last pass sees undefined and flushes) is intended.
+// `t === undefined`, `t == null`, `typeof t === 'undefined'`, `if (t)`, `t?.x`, `t || fallback` or
+// `case undefined:`. A loop written as a sentinel pass (`<=` so the last pass sees undefined and flushes) is
+// intended.
 function testsForAbsence(node: Node, isElement: (expression: Expression) => boolean): boolean {
   const tracked = (expression: Expression) => isElement(withoutParentheses(expression));
   if (ts.isPrefixUnaryExpression(node))
     return node.operator === ts.SyntaxKind.ExclamationToken && tracked(node.operand);
   if (ts.isIfStatement(node) || ts.isWhileStatement(node)) return tracked(node.expression);
+  if (ts.isSwitchStatement(node)) return tracked(node.expression) && switchHasUndefinedCase(node);
   if (ts.isConditionalExpression(node)) return tracked(node.condition);
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
     return node.questionDotToken !== undefined && tracked(node.expression);
   if (!ts.isBinaryExpression(node)) return false;
   const kind = node.operatorToken.kind;
-  if (kind === ts.SyntaxKind.QuestionQuestionToken) return tracked(node.left);
+  if (absenceTestingOperators.has(kind)) return tracked(node.left);
   if (!isEqualityOperator(kind)) return false;
   const typeofName = (side: Expression) => {
     const value = withoutParentheses(side);
@@ -471,4 +488,11 @@ function checkSuspiciousLogic(
   return findings;
 }
 
-export { checkSuspiciousLogic, closestTypeofName, containerStatements, nanComparedOperand, unreachableRun };
+export {
+  checkSuspiciousLogic,
+  closestTypeofName,
+  containerStatements,
+  loopIndexPastLength,
+  nanComparedOperand,
+  unreachableRun,
+};

@@ -1,7 +1,7 @@
 // React and Next.js bugs that break an app at runtime without a build error: an effect that re-renders forever, an
 // async effect callback, state mutated in place, list items without a key, and server-only environment variables read
 // in a client component. Hooks are recognised by their import from react, never by name alone.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
 import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { nextPublishedEnvKeys } from '../shared/analysis/next-env-config.js';
@@ -119,16 +119,6 @@ function alwaysExits(statement: Node): boolean {
   );
 }
 
-function isZeroLiteral(expression: Expression): boolean {
-  const value = withoutParentheses(expression);
-  return ts.isNumericLiteral(value) && Number(value.text) === 0;
-}
-
-function isEmptyStringLiteral(expression: Expression): boolean {
-  const value = withoutParentheses(expression);
-  return ts.isStringLiteralLike(value) && value.text === '';
-}
-
 // `prev => prev`, `prev || true`, `prev + 0`, and `prev + ''` settle on a value React bails out on; `prev + 1`, `!prev`, and `[...prev, x]` never do.
 function changesValue(result: Expression, previousParameter: ParameterDeclaration, checker: CheckerAdapter): boolean {
   if (ts.isArrayLiteralExpression(result) || ts.isObjectLiteralExpression(result)) return true;
@@ -140,15 +130,24 @@ function changesValue(result: Expression, previousParameter: ParameterDeclaratio
       checker.getSymbolAtLocation(operand)?.declarations?.includes(previousParameter) === true
     );
   }
-  if (!ts.isBinaryExpression(result)) return false;
-  const kind = result.operatorToken.kind;
-  const isArithmetic = kind === ts.SyntaxKind.PlusToken || kind === ts.SyntaxKind.MinusToken;
-  return (
-    isArithmetic &&
-    !isZeroLiteral(result.left) &&
-    !isZeroLiteral(result.right) &&
-    (kind !== ts.SyntaxKind.PlusToken || (!isEmptyStringLiteral(result.left) && !isEmptyStringLiteral(result.right)))
-  );
+  return shiftsState(result, checker.getSymbolAtLocation(previousParameter.name), checker);
+}
+
+// A nonzero literal changes the value. A second state read or an unknown step may settle, as in count - count.
+function shiftsState(value: Expression, stateSymbol: object | undefined, checker: CheckerAdapter): boolean {
+  if (!stateSymbol || !ts.isBinaryExpression(value)) return false;
+  const kind = value.operatorToken.kind;
+  if (kind !== ts.SyntaxKind.PlusToken && kind !== ts.SyntaxKind.MinusToken) return false;
+  const isState = (operand: Expression) =>
+    ts.isIdentifier(operand) && checker.getSymbolAtLocation(operand) === stateSymbol;
+  const left = unwrapExpression(value.left);
+  const right = unwrapExpression(value.right);
+  const step = isState(left) ? right : isState(right) ? left : undefined;
+  if (!step) return false;
+  if (ts.isStringLiteralLike(step)) return kind === ts.SyntaxKind.PlusToken && step.text.length > 0;
+  const magnitude =
+    ts.isPrefixUnaryExpression(step) && step.operator === ts.SyntaxKind.MinusToken ? step.operand : step;
+  return ts.isNumericLiteral(magnitude) && Number.isFinite(Number(magnitude.text)) && Number(magnitude.text) !== 0;
 }
 
 function returnsOrThrows(statement: Node): boolean {
@@ -161,10 +160,11 @@ function returnsOrThrows(statement: Node): boolean {
 
 // A setter given the value it already holds bails out of the re-render, so only arguments that are a new object,
 // array or computed number each time keep the loop going.
-function isFreshValue(argument: Expression, checker: CheckerAdapter): boolean {
+function isFreshValue(argument: Expression, stateSymbol: object | undefined, checker: CheckerAdapter): boolean {
   const value = unwrapExpression(argument);
   if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isNewExpression(value))
     return true;
+  if (shiftsState(value, stateSymbol, checker)) return true;
   if (ts.isCallExpression(value)) {
     // `Date.now()` can repeat within one millisecond, so the clock is not a guaranteed change.
     const callee = withoutParentheses(value.expression);
@@ -183,8 +183,10 @@ function isFreshValue(argument: Expression, checker: CheckerAdapter): boolean {
 
 function freshSetterCall(expression: Expression, checker: CheckerAdapter): CallExpression | undefined {
   const call = withoutParentheses(expression);
-  if (!ts.isCallExpression(call) || !stateSetterCalledBy(call, checker)) return;
-  return call.arguments[0] && isFreshValue(call.arguments[0], checker) ? call : undefined;
+  if (!ts.isCallExpression(call)) return;
+  const setter = stateSetterCalledBy(call, checker);
+  if (!setter) return;
+  return call.arguments[0] && isFreshValue(call.arguments[0], setter.stateSymbol, checker) ? call : undefined;
 }
 
 function unconditionalSetterCall(body: Node, checker: CheckerAdapter): CallExpression | undefined {

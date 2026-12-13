@@ -55,3 +55,13 @@ test('header readers, string-aware patterns, unrelated captures and predicates a
   ])
     assert.deepEqual(findings(source), []);
 });
+
+test('vendored and generated sources are skipped', () => {
+  const source = parser(simplePattern, 1);
+  const vendored = 'vendor/import.ts';
+  assert.deepEqual(
+    checkInsertTerminators(ts.createSourceFile(vendored, source, ts.ScriptTarget.Latest, true), vendored),
+    [],
+  );
+  assert.equal(findings(source).length, 1);
+});

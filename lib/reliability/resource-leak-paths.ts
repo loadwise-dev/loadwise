@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { hasPromiseType } from '../performance/async/awaits.js';
 import { isGlobalMethodCall } from '../performance/request/phase5-ast.js';
 import { enclosingFunction, hasBitMask } from '../shared/analysis/ast-helpers.js';

@@ -1,6 +1,6 @@
 // Rules about what a catch block or a throw does with an error: a replacement error that drops the original, a thrown
 // value that is not an Error, and a log line that keeps the message but loses the stack.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { isProcess } from './error-process-binding.js';
 import { findingAt, isIgnoredSource } from './source-helpers.js';

@@ -1,7 +1,7 @@
 // Libraries that build a `pg` pool from their own options for `pool-without-connection-timeout`: a TypeORM postgres
 // data source and Drizzle's node-postgres driver given a connection string. Both pass no `connectionTimeoutMillis`
 // unless the caller sets one, so the pool keeps pg's default of 0 and waits for a connection forever.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { findingAt } from './source-helpers.js';
 import { declaredIn } from './resource-leak-sessions.js';

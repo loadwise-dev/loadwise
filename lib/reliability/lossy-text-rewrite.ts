@@ -1,5 +1,5 @@
 import { directoryChangeSites, stableDirectoryBetween } from './working-directory.js';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { constInitializer, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { exportOf, isFunctionNode, isPublic, maxDepth, stableParameter } from './parse-failure-paths.js';
 import { findingAt, isAccess, isIgnoredSource } from './source-helpers.js';

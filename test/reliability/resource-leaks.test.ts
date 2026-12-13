@@ -84,6 +84,23 @@ test('file-handle-not-closed reports a handle that is never closed or closed out
   assert.match(outside.message, /not in a finally block/);
 });
 
+test('file-handle-not-closed reports a handle closed only in catch, used or not', () => {
+  const header = "import { open } from 'node:fs/promises';\n";
+  const sources = [
+    'export async function f(path: string, work: () => Promise<void>) { const handle = await open(path); try { await work(); } catch { await handle.close(); } }',
+    'export async function f(path: string) { const handle = await open(path); try { await handle.stat(); } catch { await handle.close(); } }',
+  ];
+  for (const source of sources) {
+    const findings = scan(header + source);
+    assert.deepEqual(
+      findings.map(({ ruleId }) => ruleId),
+      ['file-handle-not-closed'],
+      source,
+    );
+    assert.match(findings[0].message, /runs only when an error is caught, so the success path leaves it unreleased/);
+  }
+});
+
 test('file-handle-not-closed follows fs.promises, aliases and require', () => {
   const sources = [
     "import fs from 'node:fs';\nasync function f() { const h = await fs.promises.open('a'); await h.stat(); }",

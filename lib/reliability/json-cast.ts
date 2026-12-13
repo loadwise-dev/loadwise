@@ -1,4 +1,6 @@
-import { ts } from '../performance/engine/compiler.js';
+import { isBuiltin } from 'node:module';
+import { memberAccess } from '../shared/analysis/ast-semantics.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource } from './source-helpers.js';
 import type {
@@ -47,6 +49,9 @@ const VALIDATING_FUNCTION_NAME = /^(?:is|assert|validate|parse|ensure)[A-Z]/;
 // celebrate and express-validator middleware passed next to a route handler.
 const ROUTE_VALIDATORS = new Set(['celebrate', 'checkSchema', 'body']);
 const NUMBER_PARSERS = new Set(['parseInt', 'parseFloat']);
+// Global functions whose names look like guards but only test a number.
+const BUILTIN_GLOBAL_PREDICATES = new Set(['isNaN', 'isFinite']);
+const BUILTIN_GLOBAL_RECEIVERS = new Set(['JSON', 'Number', 'Date', 'Object', 'Array', 'Reflect', 'Math', 'String']);
 const NARROWING_CHECK = /\btypeof\b|\binstanceof\b|\bisArray\(|\bisBuffer\(/;
 // Targets that claim nothing beyond what the parser already guarantees.
 const UNCLAIMED_TARGETS = new Set([
@@ -176,13 +181,56 @@ function isTypeParameterTarget(target: TypeNode, at: Node): boolean {
   return false;
 }
 
+// The innermost declaration `identifier` refers to in its file; undefined for a global.
+function bindingOf(identifier: Identifier): Node | undefined {
+  for (let scope: Node | undefined = identifier.parent; scope; scope = scope.parent) {
+    const declaration = bindingInScope(scope, identifier.text);
+    if (declaration) return declaration;
+  }
+  return undefined;
+}
+
+// `const path = require('node:path')`.
+function requiredSpecifier(declaration: Node): string | undefined {
+  if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return undefined;
+  const call = ts.skipOuterExpressions(declaration.initializer);
+  const isRequire = ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === 'require';
+  const specifier = isRequire ? call.arguments[0] : undefined;
+  return specifier && ts.isStringLiteralLike(specifier) ? specifier.text : undefined;
+}
+
+// A JavaScript global such as `Date` or `Object`, or a Node built-in module such as `path`: `Date.parse`, `Object.is`
+// and `path.parse` read or compare a value without checking its shape.
+function isBuiltinReceiver(receiver: Expression): boolean {
+  const member = memberAccess(receiver);
+  if (member) {
+    const owner = ts.skipOuterExpressions(member.receiver);
+    return (
+      ts.isIdentifier(owner) &&
+      owner.text === 'globalThis' &&
+      BUILTIN_GLOBAL_RECEIVERS.has(member.name) &&
+      !bindingOf(owner)
+    );
+  }
+  if (!ts.isIdentifier(receiver)) return false;
+  const declaration = bindingOf(receiver);
+  if (!declaration) return BUILTIN_GLOBAL_RECEIVERS.has(receiver.text);
+  const specifier = ts.isImportDeclaration(declaration) ? declaration.moduleSpecifier : undefined;
+  const moduleName = specifier && ts.isStringLiteral(specifier) ? specifier.text : requiredSpecifier(declaration);
+  return moduleName !== undefined && isBuiltin(moduleName);
+}
+
 function isValidatingCall(call: CallExpression): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
   if (ts.isPropertyAccessExpression(callee)) {
-    if (ts.isIdentifier(callee.expression) && callee.expression.text === 'JSON') return false;
-    return VALIDATING_METHODS.has(callee.name.text);
+    const receiver = ts.skipOuterExpressions(callee.expression);
+    if (ts.isIdentifier(receiver) && receiver.text === 'JSON') return false;
+    // The name test comes first: resolving the receiver walks the enclosing function, too slow for every call.
+    if (!VALIDATING_METHODS.has(callee.name.text)) return false;
+    return !isBuiltinReceiver(receiver);
   }
   if (!ts.isIdentifier(callee) || NUMBER_PARSERS.has(callee.text)) return false;
+  if (BUILTIN_GLOBAL_PREDICATES.has(callee.text) && !bindingOf(callee)) return false;
   return VALIDATING_FUNCTIONS.has(callee.text) || VALIDATING_FUNCTION_NAME.test(callee.text);
 }
 
@@ -400,4 +448,4 @@ function checkJsonCasts(sourceFile: SourceFile, file: string): Finding[] {
   return findings;
 }
 
-export { checkJsonCasts };
+export { checkJsonCasts, isValidatingCall };

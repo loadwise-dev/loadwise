@@ -1,5 +1,11 @@
 import { ts, ancestor, hasCommentBetween, lineStart, replaceNode } from '../../performance/site-fixes/helpers.js';
-import { closestTypeofName, containerStatements, nanComparedOperand, unreachableRun } from '../suspicious-logic.js';
+import {
+  closestTypeofName,
+  containerStatements,
+  loopIndexPastLength,
+  nanComparedOperand,
+  unreachableRun,
+} from '../suspicious-logic.js';
 import { isEqualityOperator, isNegatedEquality } from '../source-helpers.js';
 import type { BinaryExpression, Node, Statement } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
@@ -103,7 +109,9 @@ function loopBoundFix({ node }: SiteFixInput): FixResult | undefined {
     node,
     (kind) => kind === ts.SyntaxKind.LessThanEqualsToken || kind === ts.SyntaxKind.GreaterThanEqualsToken,
   );
-  if (!condition) return;
+  // Rechecks the loop so a sentinel pass that flushes on the undefined read never loses its last pass.
+  const loop = condition && ancestor(condition, ts.isForStatement);
+  if (!condition || !loop || loopIndexPastLength(loop)?.at !== condition) return;
   const strictOperator = condition.operatorToken.kind === ts.SyntaxKind.GreaterThanEqualsToken ? '>' : '<';
   return {
     edits: [replaceOperator(condition, strictOperator)],

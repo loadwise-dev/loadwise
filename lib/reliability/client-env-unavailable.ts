@@ -3,7 +3,7 @@
 // variables plus its built-ins, in client and SSR code alike; Expo's Babel preset inlines only
 // `process.env.EXPO_PUBLIC_*` and its own `EXPO_*` built-ins into the app.
 import path from 'node:path';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../security/exposure/package-manifest.js';
 import { isImportMetaEnv, isProcessEnv } from '../security/exposure/client-env.js';
 import { readViteEnvConfig } from './vite-env-config.js';
+import { createScanCache } from './manifest-snapshot.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isAssignmentOperator, isIgnoredSource } from './source-helpers.js';
 import type { Expression, Node, SourceFile } from 'typescript';
@@ -90,6 +91,9 @@ const babelConfigNames = [
   '.babelrc.cts',
 ];
 const babelEnvPlugin = /environment-variables|dotenv/;
+// Every source file of a project reads the same configs, so each is read and parsed once per scan.
+const viteConfigCache = createScanCache<ReturnType<typeof readViteEnvConfig>>();
+const babelConfigCache = createScanCache<boolean>();
 
 function nearestProject(fileName: string): Project | undefined {
   let project: Project | undefined;
@@ -178,8 +182,9 @@ function checkViteReads(sourceFile: SourceFile, file: string): Finding[] {
   const project = nearestProject(sourceFile.fileName);
   if (!project || declaredRange(project.manifest, 'vite') === undefined) return [];
   if (declaresAny(project.manifest, viteEnvFrameworks) || declaresEnvPlugin(project.manifest)) return [];
-  const config = readConfig(project.directory, viteConfigNames) ?? '';
-  const viteConfig = readViteEnvConfig(config);
+  const viteConfig = viteConfigCache(project.directory, () =>
+    readViteEnvConfig(readConfig(project.directory, viteConfigNames) ?? ''),
+  );
   if (!viteConfig) return [];
   const { prefixes, definedNames } = viteConfig;
   const prefixList = prefixes.map((prefix) => `\`${prefix}\``).join(', ');
@@ -225,7 +230,7 @@ function checkExpoReads(sourceFile: SourceFile, file: string, checker: CheckerAd
   const project = nearestProject(sourceFile.fileName);
   if (!project || declaredRange(project.manifest, 'expo') === undefined) return [];
   if (declaredRange(project.manifest, 'next') !== undefined || declaresEnvPlugin(project.manifest)) return [];
-  if (babelEnvPlugin.test(babelConfigText(project))) return [];
+  if (babelConfigCache(project.directory, () => babelEnvPlugin.test(babelConfigText(project)))) return [];
   return candidates.map(({ name, at }) =>
     findingAt(sourceFile, file, at, 'expo-env-missing-prefix', expoMessage(name)),
   );

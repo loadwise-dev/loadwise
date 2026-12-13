@@ -8,11 +8,12 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Node } from 'typescript';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { analyzeProgram, reliabilityAnalyzer } from '../../lib/performance/projects.js';
 import { checkBoundaryAccess } from '../../lib/reliability/boundary-access.js';
 import fixBuilders from '../../lib/reliability/site-fixes/boundary-access.js';
 import type { Finding } from '../../lib/shared/types.js';
+import { assertLinearTime } from '../shared/linear-time.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const ruleId = 'unguarded-boundary-access';
@@ -53,8 +54,9 @@ function analyze(
   });
   const sourceFile = program.getSourceFile(file);
   assert.ok(sourceFile);
-  const findings = checkBoundaryAccess(sourceFile, reportedFile, program.getTypeChecker());
-  return { findings, sourceFile, text };
+  const checker = program.getTypeChecker();
+  const findings = checkBoundaryAccess(sourceFile, reportedFile, checker);
+  return { findings, sourceFile, text, checker };
 }
 
 function lineCount(findings: Finding[]): number[] {
@@ -94,6 +96,66 @@ test('flags the first nested read below request input, parsed JSON and axios dat
   const { findings } = analyze(context, body, true);
   assert.deepEqual(lineCount(findings), [7, 8, 10, 11, 12, 13]);
   assert.ok(findings.every((finding) => finding.ruleId === ruleId));
+});
+
+test('accepts a read after the same root was schema-validated in the function', (context) => {
+  const body = [
+    'declare const schema: { validate(value: unknown): { error?: Error } };',
+    'export function a(req: Req) {',
+    '  const { error } = schema.validate(req.body);',
+    '  if (error) return respond(400);',
+    '  return req.body.user.email;',
+    '}',
+    'export function b(req: Req) {',
+    '  const { error } = schema.validate(req.query);',
+    '  if (error) return respond(400);',
+    '  return req.body.user.email;',
+    '}',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [16]);
+});
+
+test('requires an earlier unconditional check in the same function before trusting a boundary', (context) => {
+  const body = [
+    'declare const schema: { validate(input: unknown): { error?: Error }; parse(input: unknown): unknown };',
+    'export function late(req: Req) { const email = req.body.user.email; schema.parse(req.body); return email; }',
+    'export function ignored(req: Req) { schema.validate(req.body); return req.body.user.email; }',
+    'export function nested(req: Req) { function check() { schema.parse(req.body); } return req.body.user.email; }',
+    'export function branch(req: Req, run: boolean) { if (run) { schema.parse(req.body); } return req.body.user.email; }',
+    'export function parsed(req: Req) { schema.parse(req.body); return req.body.user.email; }',
+    'export function rejected(req: Req) { const { error: failure } = schema.validate(req.body); if (failure) throw failure; return req.body.user.email; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11]);
+});
+
+test('checks a function with many reads for validation in time linear in its size', (context) => {
+  const reads = 200;
+  // The reads share one statement, so only the validation lookup grows with them, and each sits in a method call.
+  const handler = (count: number) =>
+    [
+      'declare const schema: { validate(value: unknown): { error?: Error } };',
+      'declare const log: { info(value: unknown): void };',
+      'export function handler(req: Req) {',
+      '  schema.validate(req.query);',
+      `  return [${Array.from({ length: count }, (_unused, index) => `log.info(req.body.user${index}.email)`).join(', ')}];`,
+      '}',
+    ].join('\n');
+  const scans = new Map(
+    [1, 1 / 4].map((scale) => {
+      const { sourceFile, checker } = analyze(context, handler(reads * scale), true);
+      return [scale, () => checkBoundaryAccess(sourceFile, 'src/handler.ts', checker)];
+    }),
+  );
+  assert.equal(scans.get(1)?.().length, reads);
+  assertLinearTime((scale) => scans.get(scale)?.(), 'boundary access validation lookup');
+});
+
+test('quotes a read split across lines on one line', (context) => {
+  const body = 'export function a(req: Req) {\n  return req.body\n    .user\n    .email;\n}';
+  const [finding] = analyze(context, body, true).findings;
+  assert.ok(finding);
+  assert.match(finding.message, /^`req\.body\.user\.email` reads two levels into request input/);
+  assert.doesNotMatch(finding.message, /\n/);
 });
 
 test('flags a Nest body parameter typed any', (context) => {

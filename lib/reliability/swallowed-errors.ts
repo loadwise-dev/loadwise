@@ -1,7 +1,8 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
+import { vendoredFolder } from './source-helpers.js';
 import type {
   Block,
   CallExpression,
@@ -19,8 +20,6 @@ import type { Finding } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
 
-// Static assets and bundled third-party code are copied as they are, not maintained here.
-const vendoredFolder = /(?:^|\/)(?:vendors?|vendored|third[-_]party|assets|compiled)\//i;
 const javaScriptFile = /\.[cm]?jsx?$/i;
 const bundleVersion = /^\/\*+!?\s*(?:\*\s*)?(?:@license\s+)?[\w@][\w@./-]*[ \t]+v?\d+\.\d+\.\d+\b/i;
 // The whole comment webpack's minifier writes when it extracts licenses; the same words in prose are authored.

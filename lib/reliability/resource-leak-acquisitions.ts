@@ -1,7 +1,7 @@
 // Resources that must be given back on every path: file handles, TypeORM query runners, and browsers.
 // Each rule only fires for a resource held in a local, so a
 // resource that is returned, stored or passed on is never reported: its new owner decides when it ends.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { calleeName } from '../performance/analysis/call-syntax.js';
 import { walkNodes } from './walk.js';
 import { findingAt } from './source-helpers.js';
@@ -35,7 +35,7 @@ import type { CheckerAdapter, Finding } from '../shared/types.js';
 type AcquisitionRule =
   'file-handle-not-closed' | 'query-runner-not-released' | 'browser-not-closed' | 'db-pool-client-not-released';
 type ReferenceKind = 'release-in-finally' | 'release-in-catch' | 'release-elsewhere' | 'use' | 'handoff';
-type LeakState = 'never-released' | 'released-outside-finally';
+type LeakState = 'never-released' | 'released-only-on-error' | 'released-outside-finally';
 
 const typeormPackage = /[\\/]node_modules[\\/]typeorm[\\/]/;
 
@@ -533,7 +533,7 @@ function leakState(acquisition: Acquisition, checker: CheckerAdapter): LeakState
   const releasedInCatch = kinds.includes('release-in-catch');
   // Closed on the success path and in a catch: every path gives it back.
   if (releasedInCatch && kinds.includes('release-elsewhere')) return;
-  if (!releasedInCatch && !kinds.includes('release-elsewhere')) return 'never-released';
+  if (!kinds.includes('release-elsewhere')) return releasedInCatch ? 'released-only-on-error' : 'never-released';
   if (databasePool) {
     const release = references[kinds.indexOf('release-elsewhere')];
     if (release && exitsBeforeRelease(statement, release, container, releaseStatements(references, kinds, checker)))
@@ -556,6 +556,8 @@ function acquisitionMessage(acquisition: Acquisition, state: LeakState): string 
   const [release] = releaseMethods;
   if (state === 'never-released')
     return `\`${name}\` is ${what} and \`${name}.${release}()\` is never called, so ${consequence}. ${remedy}`;
+  if (state === 'released-only-on-error')
+    return `\`${name}\` is ${what} and \`${name}.${release}()\` runs only when an error is caught, so the success path leaves it unreleased and ${consequence}. ${remedy}`;
   if (acquisition.ruleId === 'db-pool-client-not-released')
     return `A path can bypass \`${name}.${release}()\`, so ${consequence}. ${acquisition.bypassRemedy ?? 'Release the checkout on every path through a finally block.'}`;
   return `\`${name}.${release}()\` is not in a finally block, so an error before it leaves ${what} unreleased and ${consequence}. ${remedy}`;

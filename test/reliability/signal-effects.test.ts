@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ruleIds } from './signal-fixtures.js';
+import { assertLinearTime } from '../shared/linear-time.js';
 
 const solidImport = "import { createEffect, createMemo, createSignal, untrack } from 'solid-js';\n";
 const angularImport = "import { computed, effect, signal } from '@angular/core';\n";
@@ -145,6 +146,70 @@ test('solid-effect-writes-read-signal ignores guarded, settling, untracked and o
     createEffect(() => { setTotal(count() * 2); });
     createEffect(() => { if (total() > 5) return; setTotal(total() + count()); });`;
   assert.deepEqual(ruleIds(source), []);
+});
+
+test('solid-effect-writes-read-signal ignores arithmetic and templates over other signals, which settle', () => {
+  const source = `${solidImport}const [price] = createSignal(1);
+    const [quantity] = createSignal(1);
+    const [name] = createSignal('');
+    const [total, setTotal] = createSignal(0);
+    const [label, setLabel] = createSignal('');
+    createEffect(() => { setTotal(price() * quantity()); console.log(total()); });
+    createEffect(() => { setLabel(\`Hello \${name()}\`); document.title = label(); });`;
+  assert.deepEqual(ruleIds(source), []);
+  const selfReading = `${solidImport}const [label, setLabel] = createSignal('');
+    const [count, setCount] = createSignal(0);
+    createEffect(() => { setLabel(\`\${label()}!\`); });
+    createEffect(() => { const current = count(); setCount(current + 1); });`;
+  assert.deepEqual(ruleIds(selfReading), ['solid-effect-writes-read-signal', 'solid-effect-writes-read-signal']);
+  const captured = `${solidImport}const [count, setCount] = createSignal(0);
+    const snapshot = count();
+    createEffect(() => { console.log(count()); setCount(snapshot + 1); });`;
+  assert.deepEqual(ruleIds(captured), []);
+});
+
+test('solid-effect-writes-read-signal follows each const alias in a write once, in time linear in the aliases', () => {
+  const terms = 80;
+  // Each alias repeats the one before it, so following every occurrence again multiplies the work at every level.
+  const sum = (name: string, count: number) => Array.from({ length: count }, () => name).join(' + ');
+  const source = (count: number) => `${solidImport}const [count, setCount] = createSignal(0);
+    const base = 1;
+    const first = ${sum('base', count)};
+    const second = ${sum('first', count)};
+    const third = ${sum('second', count)};
+    createEffect(() => { console.log(count()); setCount(third + 1); });`;
+  const inputs = new Map([1, 1 / 4].map((scale) => [scale, source(terms * scale)]));
+  assert.deepEqual(ruleIds(source(terms)), []);
+  assertLinearTime((scale) => ruleIds(inputs.get(scale) ?? ''), 'solid alias walk');
+});
+
+test('async effect rules accept a stale-response guard that reads the same source before and after the await', () => {
+  const solid = `${solidImport}const [userId] = createSignal(1);
+    const [, setUser] = createSignal<unknown>(undefined);
+    createEffect(async () => {
+      const id = userId();
+      const data = await fetch('/users/' + id);
+      if (userId() === id) setUser(data);
+    });`;
+  assert.deepEqual(ruleIds(solid), []);
+  const vue = `${vueImport}const userId = ref(1);
+    const user = ref<unknown>(undefined);
+    watchEffect(async () => {
+      const id = userId.value;
+      const data = await fetch('/users/' + id);
+      if (userId.value === id) user.value = data;
+    });`;
+  assert.deepEqual(ruleIds(vue, 'use-user.ts'), []);
+  const otherSource = `${vueImport}const userId = ref(1);
+    const filters = reactive({ page: 1, size: 10 });
+    watchEffect(async () => {
+      const page = filters.page;
+      await fetch('/users/' + userId.value + '?page=' + page);
+      console.log(filters.size);
+    });`;
+  assert.deepEqual(ruleIds(otherSource, 'use-user.ts'), ['vue-async-effect-callback']);
+  assert.deepEqual(ruleIds(otherSource.replace('filters.size', "filters['page']"), 'use-user.ts'), []);
+  assert.deepEqual(ruleIds(otherSource.replace('filters.page', "filters['size']"), 'use-user.ts'), []);
 });
 
 test('async effect rules ignore a read in a branch that did not await', () => {

@@ -21,7 +21,7 @@ import { checkCrlfLineSplit } from './crlf-line-split.js';
 import { checkPromiseUsage } from './promise-usage.js';
 import { checkDefaultNumericSorts } from './default-numeric-sort.js';
 import { checkClientEnvUnavailable } from './client-env-unavailable.js';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { reviewFixesRequested } from '../shared/fix/review-fix-mode.js';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js';

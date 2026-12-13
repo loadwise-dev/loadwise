@@ -1,5 +1,5 @@
 // When a callback passed to a call, or an awaited async function, has finished running, and which members are built in.
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { REACT_MODULES, importedName } from '../performance/frontend/frontend-helpers.js';
 import {
   constInitializer,

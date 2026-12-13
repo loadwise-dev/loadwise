@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { Expression } from 'typescript';
 import type { CheckerAdapter, Finding, TextEdit } from '../shared/types.js';
