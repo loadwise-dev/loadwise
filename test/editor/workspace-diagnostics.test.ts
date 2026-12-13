@@ -144,8 +144,12 @@ test('requests read only the diagnostics of their own file', (context) => {
   reports.set('first', report('loadwise perf', 'a.ts'));
   reports.set('second', report('loadwise maint', 'b.ts'));
   workspace.republish(folder);
-  Object.defineProperty(folder.entries, 'filter', { value: () => assert.fail('a request scanned every entry') });
+  const entries = folder.entries;
+  folder.entries = new Proxy(entries, {
+    get: () => assert.fail('a file request accessed the folder-wide diagnostics'),
+  });
   const found = workspace.entriesFor(pathToFileURL(path.join(root, 'a.ts')).href);
+  folder.entries = entries;
   assert.deepEqual(
     found.map(({ diagnostic }) => diagnostic.source),
     ['loadwise perf'],
