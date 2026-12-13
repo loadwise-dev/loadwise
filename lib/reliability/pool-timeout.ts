@@ -3,7 +3,7 @@
 // whose defaults already time out (mysql2 and mysql `connectTimeout`, knex `acquireConnectionTimeout`, mongodb,
 // ioredis, mssql, Sequelize, postgres.js) are deliberately left out. The pg pools TypeORM and Drizzle build are checked in
 // pool-timeout-wrappers.ts.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { isIgnoredSource } from './source-helpers.js';
 import { checkWrappedPoolTimeouts } from './pool-timeout-wrappers.js';

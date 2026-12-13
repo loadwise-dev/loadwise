@@ -1,6 +1,8 @@
-import { ts } from '../performance/engine/compiler.js';
+import { isBuiltin } from 'node:module';
+import { memberAccess } from '../shared/analysis/ast-semantics.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { findingAt, isIgnoredSource } from './source-helpers.js';
+import { constInitializerOf, findingAt, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
 import type {
   BindingName,
   AsExpression,
@@ -13,7 +15,7 @@ import type {
   TypeAssertion,
   TypeNode,
 } from 'typescript';
-import type { Finding } from '../shared/types.js';
+import type { CheckerAdapter, Finding } from '../shared/types.js';
 
 const RULE_ID = 'unchecked-json-cast';
 const TYPESCRIPT_FILE = /\.[cm]?tsx?$/i;
@@ -47,6 +49,9 @@ const VALIDATING_FUNCTION_NAME = /^(?:is|assert|validate|parse|ensure)[A-Z]/;
 // celebrate and express-validator middleware passed next to a route handler.
 const ROUTE_VALIDATORS = new Set(['celebrate', 'checkSchema', 'body']);
 const NUMBER_PARSERS = new Set(['parseInt', 'parseFloat']);
+// Global functions whose names look like guards but only test a number.
+const BUILTIN_GLOBAL_PREDICATES = new Set(['isNaN', 'isFinite']);
+const BUILTIN_GLOBAL_RECEIVERS = new Set(['JSON', 'Number', 'Date', 'Object', 'Array', 'Reflect', 'Math', 'String']);
 const NARROWING_CHECK = /\btypeof\b|\binstanceof\b|\bisArray\(|\bisBuffer\(/;
 // Targets that claim nothing beyond what the parser already guarantees.
 const UNCLAIMED_TARGETS = new Set([
@@ -176,14 +181,73 @@ function isTypeParameterTarget(target: TypeNode, at: Node): boolean {
   return false;
 }
 
-function isValidatingCall(call: CallExpression): boolean {
+// The innermost declaration `identifier` refers to in its file; undefined for a global.
+function bindingOf(identifier: Identifier, checker?: CheckerAdapter): Node | undefined {
+  // Boundary checks have a program. Use its index instead of scanning the same lexical scopes for every parse.
+  if (checker) {
+    const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+    if (!declaration || declaration.getSourceFile() !== identifier.getSourceFile()) return;
+    return ts.findAncestor(declaration, ts.isImportDeclaration) ?? declaration;
+  }
+  for (let scope: Node | undefined = identifier.parent; scope; scope = scope.parent) {
+    const declaration = bindingInScope(scope, identifier.text);
+    if (declaration) return declaration;
+  }
+  return undefined;
+}
+
+// For `const { posix } = require('node:path')` the checker gives the binding element, while
+// the syntax-only lookup gives the variable declaration that holds the require call.
+function requiredSpecifier(binding: Node): string | undefined {
+  const declaration = ts.isBindingElement(binding) ? binding.parent.parent : binding;
+  if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return undefined;
+  const call = ts.skipOuterExpressions(declaration.initializer);
+  const isRequire = ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === 'require';
+  const specifier = isRequire ? call.arguments[0] : undefined;
+  return specifier && ts.isStringLiteralLike(specifier) ? specifier.text : undefined;
+}
+
+function isBuiltinImport(declaration: Node): boolean {
+  const specifier = ts.isImportDeclaration(declaration) ? declaration.moduleSpecifier : undefined;
+  const moduleName = specifier && ts.isStringLiteral(specifier) ? specifier.text : requiredSpecifier(declaration);
+  return moduleName !== undefined && isBuiltin(moduleName);
+}
+
+// A JavaScript global such as `Date` or `Object`, or a Node built-in module such as `path`: `Date.parse`, `Object.is`
+// and `path.parse` read or compare a value without checking its shape.
+function isBuiltinReceiver(receiver: Expression, checker?: CheckerAdapter, aliasDepth = 0): boolean {
+  const member = memberAccess(receiver);
+  if (member) {
+    const owner = ts.skipOuterExpressions(member.receiver);
+    return (
+      ts.isIdentifier(owner) &&
+      owner.text === 'globalThis' &&
+      BUILTIN_GLOBAL_RECEIVERS.has(member.name) &&
+      !bindingOf(owner, checker)
+    );
+  }
+  if (!ts.isIdentifier(receiver)) return false;
+  const declaration = bindingOf(receiver, checker);
+  if (!declaration) return BUILTIN_GLOBAL_RECEIVERS.has(receiver.text);
+  if (isBuiltinImport(declaration)) return true;
+  if (aliasDepth >= MAX_ALIAS_DEPTH) return false;
+  const initializer = constInitializerOf(declaration);
+  return initializer !== undefined && isBuiltinReceiver(ts.skipOuterExpressions(initializer), checker, aliasDepth + 1);
+}
+
+function isValidatingCall(call: CallExpression, checker?: CheckerAdapter): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
   if (ts.isPropertyAccessExpression(callee)) {
-    if (ts.isIdentifier(callee.expression) && callee.expression.text === 'JSON') return false;
-    return VALIDATING_METHODS.has(callee.name.text);
+    const receiver = ts.skipOuterExpressions(callee.expression);
+    if (ts.isIdentifier(receiver) && receiver.text === 'JSON') return false;
+    // The name test comes first: resolving the receiver walks the enclosing function, too slow for every call.
+    if (!VALIDATING_METHODS.has(callee.name.text)) return false;
+    return !isBuiltinReceiver(receiver, checker);
   }
   if (!ts.isIdentifier(callee) || NUMBER_PARSERS.has(callee.text)) return false;
-  return VALIDATING_FUNCTIONS.has(callee.text) || VALIDATING_FUNCTION_NAME.test(callee.text);
+  if (!VALIDATING_FUNCTIONS.has(callee.text) && !VALIDATING_FUNCTION_NAME.test(callee.text)) return false;
+  const declaration = bindingOf(callee, checker);
+  return declaration ? !isBuiltinImport(declaration) : !BUILTIN_GLOBAL_PREDICATES.has(callee.text);
 }
 
 const validatedScopes = new WeakMap<Node, boolean>();
@@ -400,4 +464,4 @@ function checkJsonCasts(sourceFile: SourceFile, file: string): Finding[] {
   return findings;
 }
 
-export { checkJsonCasts };
+export { checkJsonCasts, isValidatingCall };

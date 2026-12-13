@@ -18,7 +18,7 @@ A local checkout that can leave its scope without returning its connection:
 - unmanaged transactions from Knex `await knex.transaction()`, Sequelize `await sequelize.transaction()` and Kysely `await db.startTransaction().execute()`, ended with `commit()` or `rollback()`;
 - MongoDB and Mongoose `startSession()`, ended with `endSession()`.
 
-A resource passed in recognized database query options (`{ transaction: t }`, `{ session }`, `.transacting(trx)`, `.session(session)`) or queried through (`trx('orders')`, a tagged `reserved` template) is still owned by the function. Passing it to another function, returning it or storing it hands ownership on, so nothing is reported. Managed Knex and Sequelize callbacks end their own transactions. A MongoDB `session.withTransaction()` callback completes the transaction. Its caller still owns and must end the session. TypeORM query runners have their own rule, `query-runner-not-released`; Prisma and Drizzle expose no manual checkout.
+A resource passed in recognized database query options (`{ transaction: t }`, `{ session }`, `.transacting(trx)`, `.session(session)`) or queried through (`trx('orders')`, a tagged `reserved` template) is still owned by the function. Passing it to another function, returning it or storing it hands ownership on, so nothing is reported. Managed Knex and Sequelize callbacks end their own transactions. A MongoDB `session.withTransaction()` callback completes the transaction. Its caller still owns and must end the session. TypeORM query runners have their own rule, `query-runner-not-released`; Prisma and Drizzle expose no manual checkout. A checkout released only in a `catch` block gets its own message, because the success path never releases it.
 
 ## How to review or fix
 

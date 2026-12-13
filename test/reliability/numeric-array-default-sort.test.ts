@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { analyzeFile } from '../../lib/reliability/analyze.js';
+import { checkDefaultNumericSorts } from '../../lib/reliability/default-numeric-sort.js';
 import { withProgram } from '../performance/helpers.js';
 import type { Finding } from '../../lib/shared/types.js';
 
@@ -34,4 +35,15 @@ test('default numeric sort reports contextual advice only for proven arrays with
     ],
   );
   assert.ok(findings.every(({ contextualReason, fix }) => contextualReason && !fix));
+});
+
+test('default numeric sort skips vendored and generated sources', () => {
+  const source = 'export function rank(scores: number[]) { return scores.sort(); }';
+  const ruleIdsIn = (file: string) =>
+    withProgram(source, {}, (program, sourceFile) =>
+      checkDefaultNumericSorts(sourceFile, file, program.getTypeChecker()).map(({ ruleId }) => ruleId),
+    );
+  assert.deepEqual(ruleIdsIn('third_party/rank.ts'), []);
+  assert.deepEqual(ruleIdsIn('src/compiled/rank.ts'), []);
+  assert.deepEqual(ruleIdsIn('src/rank.ts'), ['numeric-array-default-sort']);
 });

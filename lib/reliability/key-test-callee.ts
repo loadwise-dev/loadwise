@@ -1,5 +1,5 @@
 // Which callees test whether a key is present, as `'user' in req.body` does.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../security/bindings.js';
 import { requiredMemberBinding } from './required-member.js';

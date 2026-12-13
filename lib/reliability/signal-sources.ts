@@ -1,7 +1,7 @@
 // Where a Solid, Angular, Vue or Svelte reactive value comes from, so the signal rules can tell a reactive read from an
 // ordinary call or property access. Each source is recognised by its import, or for Svelte runes by the rune call in a
 // rune-enabled file, never by name alone.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { ANGULAR_MODULES, importedName, isVueImport } from '../performance/frontend/frontend-helpers.js';
 import { isGlobalIdentifier } from '../shared/analysis/ast-helpers.js';
 import { isAssignmentOperator } from './source-helpers.js';

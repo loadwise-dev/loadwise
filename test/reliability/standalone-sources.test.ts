@@ -130,6 +130,19 @@ test('an unfiltered workspace sweep is bounded by its requested root', (context)
   }
 });
 
+test('standalone exclusions respect the filesystem case policy', (context) => {
+  const directory = repository(context, { 'script.js': emptyCatch });
+  const excluded = path.join(directory, 'SCRIPT.js');
+  const findings = standaloneFindings({
+    roots: [directory],
+    filesIn: () => ['script.js'],
+    isScanned: () => false,
+    skippedFiles: [],
+    excludedFiles: [excluded],
+  });
+  assert.equal(findings.length, fs.existsSync(excluded) ? 0 : 1);
+});
+
 test('a filtered standalone sweep skips oversized sources and continues at the 1 MiB boundary', (context) => {
   const limit = 1 << 20;
   const directory = repository(context, {

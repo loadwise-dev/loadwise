@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { checkBoundaryAccess } from '../../lib/reliability/boundary-access.js';
 import { analyzeFile } from '../../lib/reliability/analyze.js';
 import { withProgram } from '../performance/helpers.js';
 
@@ -56,6 +57,94 @@ test('unchecked-json-cast leaves validated values and unclaimed targets alone', 
     export function loose(event: { body: unknown }) { return event.body as { id?: unknown } | null; }
   `;
   assert.deepEqual(casts(source), []);
+});
+
+test('unchecked-json-cast does not count built-in number checks, parsers or comparisons as validation', () => {
+  const source = `
+    import path from 'node:path';
+    interface Order { amount: number; id: string }
+    export function nan(text: string) { const order = JSON.parse(text) as Order; if (isNaN(order.amount)) return 0; return order.amount; }
+    export function finite(text: string) { const order = JSON.parse(text) as Order; return Number.isFinite(order.amount); }
+    export function date(text: string) { const order = JSON.parse(text) as Order; return Date.parse(order.id); }
+    export function same(text: string) { const order = JSON.parse(text) as Order; return Object.is(order, null); }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return path.parse(order.id); }
+    export function globalDate(text: string) { const order = JSON.parse(text) as Order; return globalThis.Date.parse(order.id); }
+    export function globalObject(text: string) { const order = JSON.parse(text) as Order; return globalThis.Object.is(order, null); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [4, 5, 6, 7, 8, 9, 10],
+  );
+  const shadowed = `
+    interface Order { amount: number; id: string }
+    function isNaN(value: unknown): value is Order { return value !== null; }
+    export function own(text: string) { const order = JSON.parse(text) as Order; return isNaN(order); }
+  `;
+  assert.deepEqual(casts(shadowed), []);
+});
+
+test('unchecked-json-cast distinguishes named Node built-ins from validators and shadowing parameters', () => {
+  const source = `
+    import { parse, isAbsolute, parse as parsePath } from 'node:path';
+    import { parseOrder } from './validators';
+    interface Order { id: string }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return parse(order.id); }
+    export function absolute(text: string) { const order = JSON.parse(text) as Order; return isAbsolute(order.id); }
+    export function aliased(text: string) { const order = JSON.parse(text) as Order; return parsePath(order.id); }
+    export function validated(text: string) { const order = JSON.parse(text) as Order; return parseOrder(order); }
+    export function shadowed(text: string, parsePath: (value: unknown) => Order) { return parsePath(JSON.parse(text) as Order); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [5, 6, 7],
+  );
+});
+
+test('unchecked-json-cast ignores global number predicates and destructured Node helpers', () => {
+  const source = `
+    const { parse, isAbsolute, parse: parsePath } = require('node:path');
+    interface Order { id: string; amount: number }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return parse(order.id); }
+    export function absolute(text: string) { const order = JSON.parse(text) as Order; return isAbsolute(order.id); }
+    export function aliased(text: string) { const order = JSON.parse(text) as Order; return parsePath(order.id); }
+    export function nan(text: string) { const order = JSON.parse(text) as Order; return globalThis.isNaN(order.amount); }
+    export function finite(text: string) { const order = JSON.parse(text) as Order; return globalThis.isFinite(order.amount); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [4, 5, 6, 7, 8],
+  );
+});
+
+test('unchecked-json-cast follows stable aliases of built-in receivers but respects shadowing', () => {
+  const source = `
+    import path from 'node:path';
+    interface Order { id: string; amount: number }
+    const N = Number, D = Date, files = path;
+    export function number(text: string) { const order = JSON.parse(text) as Order; return N.isFinite(order.amount); }
+    export function date(text: string) { const order = JSON.parse(text) as Order; return D.parse(order.id); }
+    export function file(text: string) { const order = JSON.parse(text) as Order; return files.parse(order.id); }
+    export function schema(text: string, Date: {parse(input: unknown): Order}) { const local = Date; return local.parse(JSON.parse(text) as Order); }
+  `;
+  assert.deepEqual(
+    casts(source).map(({ line }) => line),
+    [5, 6, 7],
+  );
+});
+
+test('a destructured Node path receiver cannot validate a request body', () => {
+  const source = `
+    declare function require(name: 'node:path'): { posix: { parse(input: string): unknown } };
+    const { posix } = require('node:path');
+    export function read(req: {body: any}) { posix.parse(req.body); return req.body.user.email; }
+  `;
+  const findings = withProgram(source, {}, (program, file) =>
+    checkBoundaryAccess(file, 'main.ts', program.getTypeChecker()),
+  );
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [4],
+  );
 });
 
 test('unchecked-json-cast accepts route middleware or a route schema that validates the body', () => {

@@ -1,15 +1,21 @@
 // React and Next.js bugs that break an app at runtime without a build error: an effect that re-renders forever, an
 // async effect callback, state mutated in place, list items without a key, and server-only environment variables read
 // in a client component. Hooks are recognised by their import from react, never by name alone.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
-import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import {
+  isUnshadowedGlobal,
+  literalKey,
+  memberAccess,
+  staticMemberName,
+  unwrapExpression,
+} from '../shared/analysis/ast-semantics.js';
 import { nextPublishedEnvKeys } from '../shared/analysis/next-env-config.js';
 import { reactEffectCall, stableEffectCallback } from './react-effect-bindings.js';
 import { checkStateMutations } from './react-state.js';
 import { checkSignalEffects } from './signal-effects.js';
 import { checkSignalMutations } from './signal-mutation.js';
-import { stateSetterCalledBy } from './react-state-setter.js';
+import { stateSetterCalledBy, type StateSetter } from './react-state-setter.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource, withoutParentheses } from './source-helpers.js';
 import type {
@@ -119,18 +125,13 @@ function alwaysExits(statement: Node): boolean {
   );
 }
 
-function isZeroLiteral(expression: Expression): boolean {
-  const value = withoutParentheses(expression);
-  return ts.isNumericLiteral(value) && Number(value.text) === 0;
-}
-
-function isEmptyStringLiteral(expression: Expression): boolean {
-  const value = withoutParentheses(expression);
-  return ts.isStringLiteralLike(value) && value.text === '';
-}
-
 // `prev => prev`, `prev || true`, `prev + 0`, and `prev + ''` settle on a value React bails out on; `prev + 1`, `!prev`, and `[...prev, x]` never do.
-function changesValue(result: Expression, previousParameter: ParameterDeclaration, checker: CheckerAdapter): boolean {
+function changesValue(
+  result: Expression,
+  previousParameter: ParameterDeclaration,
+  initialValue: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
   if (ts.isArrayLiteralExpression(result) || ts.isObjectLiteralExpression(result)) return true;
   if (ts.isPrefixUnaryExpression(result) && result.operator === ts.SyntaxKind.ExclamationToken) {
     // Only negating the updater parameter flips the prior state on every run.
@@ -140,15 +141,85 @@ function changesValue(result: Expression, previousParameter: ParameterDeclaratio
       checker.getSymbolAtLocation(operand)?.declarations?.includes(previousParameter) === true
     );
   }
-  if (!ts.isBinaryExpression(result)) return false;
-  const kind = result.operatorToken.kind;
-  const isArithmetic = kind === ts.SyntaxKind.PlusToken || kind === ts.SyntaxKind.MinusToken;
+  return shiftsState(result, checker.getSymbolAtLocation(previousParameter.name), initialValue, checker);
+}
+
+const nonfiniteNumberConstants = new Set(['NaN', 'POSITIVE_INFINITY', 'NEGATIVE_INFINITY']);
+
+// Numeric updates to NaN and infinities settle immediately. Subtraction also coerces nonnumeric strings to NaN.
+function settlesOnNonfinite(initial: Expression | undefined, operator: number, checker: CheckerAdapter): boolean {
+  if (!initial) return true;
+  let value = unwrapExpression(initial);
+  if (ts.isStringLiteralLike(value))
+    return operator === ts.SyntaxKind.MinusToken && !Number.isFinite(Number(value.text));
+  if (
+    ts.isPrefixUnaryExpression(value) &&
+    (value.operator === ts.SyntaxKind.MinusToken || value.operator === ts.SyntaxKind.PlusToken)
+  )
+    value = unwrapExpression(value.operand);
+  if (ts.isNumericLiteral(value)) return !Number.isFinite(Number(value.text));
+  const member = memberAccess(value);
+  if (member && nonfiniteNumberConstants.has(member.name))
+    return isUnshadowedGlobal(unwrapExpression(member.receiver), 'Number', checker);
   return (
-    isArithmetic &&
-    !isZeroLiteral(result.left) &&
-    !isZeroLiteral(result.right) &&
-    (kind !== ts.SyntaxKind.PlusToken || (!isEmptyStringLiteral(result.left) && !isEmptyStringLiteral(result.right)))
+    ts.isVoidExpression(value) ||
+    isUnshadowedGlobal(value, 'undefined', checker) ||
+    isUnshadowedGlobal(value, 'NaN', checker) ||
+    isUnshadowedGlobal(value, 'Infinity', checker)
   );
+}
+
+function literalNumber(expression: Expression): number | bigint | undefined {
+  const value = unwrapExpression(expression);
+  const operand = ts.isPrefixUnaryExpression(value) ? unwrapExpression(value.operand) : value;
+  if (ts.isBigIntLiteral(operand)) {
+    const digits = literalKey(value);
+    return digits === undefined ? undefined : BigInt(digits);
+  }
+  if (ts.isNumericLiteral(value)) return Number(value.text);
+  if (!ts.isPrefixUnaryExpression(value) || !ts.isNumericLiteral(value.operand)) return;
+  if (value.operator === ts.SyntaxKind.MinusToken) return -Number(value.operand.text);
+  if (value.operator === ts.SyntaxKind.PlusToken) return Number(value.operand.text);
+}
+
+// A reflected update is a loop only if the two values actually alternate after rounding.
+function alternates(initial: number | undefined, constant: number): boolean {
+  if (initial === undefined) return false;
+  const next = constant - initial;
+  const again = constant - next;
+  return Number.isFinite(next) && !Object.is(next, again) && Object.is(constant - again, next);
+}
+
+function shiftsState(
+  value: Expression,
+  stateSymbol: object | undefined,
+  initialValue: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  if (!stateSymbol || !ts.isBinaryExpression(value)) return false;
+  const kind = value.operatorToken.kind;
+  if (kind !== ts.SyntaxKind.PlusToken && kind !== ts.SyntaxKind.MinusToken) return false;
+  const isState = (operand: Expression) =>
+    ts.isIdentifier(operand) && checker.getSymbolAtLocation(operand) === stateSymbol;
+  const left = unwrapExpression(value.left);
+  const right = unwrapExpression(value.right);
+  const stateFirst = isState(left);
+  if (!stateFirst && !isState(right)) return false;
+  const step = stateFirst ? right : left;
+  if (ts.isStringLiteralLike(step)) return kind === ts.SyntaxKind.PlusToken && step.text.length > 0;
+  const amount = literalNumber(step);
+  if (amount === undefined) return false;
+  const initial = initialValue && literalNumber(initialValue);
+  const reflected = !stateFirst && kind === ts.SyntaxKind.MinusToken;
+  // BigInt arithmetic is exact. Mixing a number with a bigint throws instead of scheduling another render.
+  if (typeof amount === 'bigint')
+    return typeof initial === 'bigint' && (reflected ? amount - initial !== initial : amount !== 0n);
+  if (typeof initial === 'bigint' || !Number.isFinite(amount) || settlesOnNonfinite(initialValue, kind, checker))
+    return false;
+  if (reflected) return alternates(initial, amount);
+  if (initial === undefined) return amount !== 0;
+  const next = kind === ts.SyntaxKind.PlusToken ? initial + amount : initial - amount;
+  return amount !== 0 && Number.isFinite(next) && !Object.is(initial, next);
 }
 
 function returnsOrThrows(statement: Node): boolean {
@@ -161,10 +232,15 @@ function returnsOrThrows(statement: Node): boolean {
 
 // A setter given the value it already holds bails out of the re-render, so only arguments that are a new object,
 // array or computed number each time keep the loop going.
-function isFreshValue(argument: Expression, checker: CheckerAdapter): boolean {
+function isFreshValue(
+  argument: Expression,
+  { stateSymbol, initialValue }: StateSetter,
+  checker: CheckerAdapter,
+): boolean {
   const value = unwrapExpression(argument);
   if (ts.isObjectLiteralExpression(value) || ts.isArrayLiteralExpression(value) || ts.isNewExpression(value))
     return true;
+  if (shiftsState(value, stateSymbol, initialValue, checker)) return true;
   if (ts.isCallExpression(value)) {
     // `Date.now()` can repeat within one millisecond, so the clock is not a guaranteed change.
     const callee = withoutParentheses(value.expression);
@@ -177,14 +253,16 @@ function isFreshValue(argument: Expression, checker: CheckerAdapter): boolean {
   const previousParameter = updater.parameters[0];
   return (
     results.length > 0 &&
-    results.every((result) => result !== undefined && changesValue(result, previousParameter, checker))
+    results.every((result) => result !== undefined && changesValue(result, previousParameter, initialValue, checker))
   );
 }
 
 function freshSetterCall(expression: Expression, checker: CheckerAdapter): CallExpression | undefined {
   const call = withoutParentheses(expression);
-  if (!ts.isCallExpression(call) || !stateSetterCalledBy(call, checker)) return;
-  return call.arguments[0] && isFreshValue(call.arguments[0], checker) ? call : undefined;
+  if (!ts.isCallExpression(call)) return;
+  const setter = stateSetterCalledBy(call, checker);
+  if (!setter) return;
+  return call.arguments[0] && isFreshValue(call.arguments[0], setter, checker) ? call : undefined;
 }
 
 function unconditionalSetterCall(body: Node, checker: CheckerAdapter): CallExpression | undefined {

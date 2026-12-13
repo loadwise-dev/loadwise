@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { changesWorkingDirectory, executedOwner, memberOf, namedFunction } from './parse-failure-paths.js';
 import { isAccess } from './source-helpers.js';

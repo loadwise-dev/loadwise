@@ -1,5 +1,5 @@
 // The paths running code can take: what each one holds, and where a jump carries it.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { isLoopStatement } from './react-state-setter.js';
 import type { CaseValue } from './switch-fallthrough.js';

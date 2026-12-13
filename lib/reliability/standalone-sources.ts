@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
-import { withSyntax } from '../performance/engine/compiler.js';
+import { withSyntax } from '../shared/analysis/compiler.js';
 import { relativeToProject, reviewedReason, reviewMarkers } from '../performance/analysis/review-context.js';
 import { listFiles } from '../shared/system/project-files.js';
 import { fileKey } from '../shared/system/file-key.js';
@@ -21,9 +21,9 @@ import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js'
 
 const implementationFile = /(?<!\.d)\.[cm]?[jt]sx?$/i;
 
-function normalizedPath(file: string): string {
-  const resolved = path.resolve(file);
-  return process.platform === 'linux' ? resolved : resolved.toLowerCase();
+function standaloneKey(file: string): string {
+  const key = fileKey(file);
+  return bundled.sys.useCaseSensitiveFileNames ? key : key.toLowerCase();
 }
 
 // Scripts and bundles can sit in folders with no tsconfig of their own, so the repository is the
@@ -150,14 +150,14 @@ function standaloneFindings({
   coverage = { checked: 0, skipped: 0, excluded: 0 },
   onlyFiles,
 }: StandaloneOptions): Finding[] {
-  const checked = new Set(excludedFiles.map(normalizedPath));
-  for (const { file } of skippedFiles) checked.add(normalizedPath(file));
+  const checked = new Set(excludedFiles.map((file) => standaloneKey(file)));
+  for (const { file } of skippedFiles) checked.add(standaloneKey(file));
   const findings: Finding[] = [];
   for (const root of roots) {
     for (const relative of filesIn(root)) {
       if (!implementationFile.test(relative)) continue;
       const absolute = path.resolve(root, relative);
-      const key = normalizedPath(absolute);
+      const key = standaloneKey(absolute);
       if (checked.has(key) || isScanned(absolute) || isVendoredMinified(absolute)) continue;
       checked.add(key);
       if (onlyFiles && !onlyFiles(absolute)) {

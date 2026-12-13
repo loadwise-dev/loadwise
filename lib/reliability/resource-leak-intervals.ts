@@ -1,5 +1,5 @@
 // The interval rule of the resource-leak checker: a `setInterval` whose handle is dropped or never cleared.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { calleeName } from '../performance/analysis/call-syntax.js';
 import { walkNodes } from './walk.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';

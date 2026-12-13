@@ -1,5 +1,5 @@
 // Which parts of a function run, in what order, and what may stop evaluation.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { immediateInvocation, neverEvaluatesRight, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { finishesAfterSingleForEachCallback, memberSymbol, outermostWrapper } from './callback-completion.js';
 import { readsGetter } from './react-state-aliases.js';

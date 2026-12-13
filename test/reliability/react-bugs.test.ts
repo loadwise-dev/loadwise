@@ -164,6 +164,69 @@ test('react-effect-sets-state-every-render covers expression bodies, returns, un
   );
 });
 
+test('react-effect-sets-state-every-render reports the current state shifted by a computed number', () => {
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + 1); });')), loopRule);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + 0); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count - count); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + NaN); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(previous => previous - previous); });')), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count - 1); });')), loopRule);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(1 + count); });')), loopRule);
+  const midpoint = stateView('useEffect(() => { setCount(2 - count); });').replace('useState(0)', 'useState(1)');
+  assert.deepEqual(ruleIds(midpoint), []);
+  assert.deepEqual(ruleIds(stateView('useEffect(() => { setCount(count + 1); }, [count]);')), []);
+  assert.deepEqual(
+    ruleIds(stateView('const [total, setTotal] = useState(0); useEffect(() => { setTotal(count + 1); });')),
+    [],
+  );
+});
+
+test('react-effect-sets-state-every-render keeps BigInt steps and reflected values exact', () => {
+  const update = (initial: string, expression: string) =>
+    ruleIds(stateView(`useEffect(() => setCount(${expression}));`).replace('useState(0)', `useState(${initial})`));
+  assert.deepEqual(update('0n', 'count + 1n'), loopRule);
+  assert.deepEqual(update('-1n', 'previous => previous - 1n'), loopRule);
+  assert.deepEqual(update('1n', '-0x2n + count'), loopRule);
+  assert.deepEqual(update('1n', 'count + 0n'), []);
+  assert.deepEqual(update('1n', 'previous => previous - (-0n)'), []);
+  assert.deepEqual(update('9007199254740992n', '18014398509481984n - count'), []);
+  assert.deepEqual(update('9007199254740992n', '18014398509481985n - count'), loopRule);
+  assert.deepEqual(update('0n', 'count + 1'), []);
+  assert.deepEqual(update('0', 'count + 1n'), []);
+});
+
+test('react-effect-sets-state-every-render respects nonfinite arithmetic and string coercion', () => {
+  const update = (initial: string, expression: string) =>
+    ruleIds(stateView(`useEffect(() => setCount(${expression}));`).replace('useState(0)', `useState(${initial})`));
+  assert.deepEqual(update('0', '2 - count'), loopRule);
+  assert.deepEqual(update('2', 'previous => 0 - previous'), loopRule);
+  assert.deepEqual(update('1', 'previous => 2 - previous'), []);
+  assert.deepEqual(update('1e30', 'count + 1'), []);
+  assert.deepEqual(update('1e30', 'previous => previous - 1'), []);
+  assert.deepEqual(update('undefined', 'count + 1'), []);
+  assert.deepEqual(update('void 0', 'previous => previous - 1'), []);
+  assert.deepEqual(update('null', 'count + 1'), loopRule);
+  const numericInput = stateView('useEffect(() => setCount(count + 1));')
+    .replace('View()', 'View(initial: number)')
+    .replace('useState(0)', 'useState(initial)');
+  assert.deepEqual(ruleIds(numericInput), loopRule);
+  assert.deepEqual(ruleIds(numericInput.replaceAll('initial', 'undefined')), loopRule);
+  assert.deepEqual(update('NaN', 'count + 1'), []);
+  assert.deepEqual(update('Infinity', 'previous => previous + 1'), []);
+  assert.deepEqual(update('-Infinity', 'count - 1'), []);
+  assert.deepEqual(update('Number.NaN', 'count + 1'), []);
+  assert.deepEqual(update('Number.POSITIVE_INFINITY', 'previous => previous + 1'), []);
+  assert.deepEqual(update("Number['NEGATIVE_INFINITY']", 'count - 1'), []);
+  assert.deepEqual(update('Number.NaN', "count + 'x'"), loopRule);
+  const shadowed = numericInput
+    .replace('initial: number', 'Number: { NaN: number }')
+    .replace('useState(initial)', 'useState(Number.NaN)');
+  assert.deepEqual(ruleIds(shadowed), loopRule);
+  assert.deepEqual(update("'text'", 'count - 1'), []);
+  assert.deepEqual(update("'12'", 'count - 1'), loopRule);
+  assert.deepEqual(update("'text'", 'count + 1'), loopRule);
+});
+
 test('react-effect-sets-state-every-render ignores a shadowed updater parameter', () => {
   const effect = 'useEffect(() => { setReady((previous) => { { const previous = true; return !previous; } }); });';
   assert.deepEqual(ruleIds(stateView(effect)), []);

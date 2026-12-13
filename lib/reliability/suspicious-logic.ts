@@ -1,6 +1,7 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import {
+  isAccess,
   isAssignmentOperator,
   isEqualityOperator,
   isIgnoredSource,
@@ -18,6 +19,8 @@ import type {
   SourceFile,
   Statement,
   StringLiteralLike,
+  SwitchStatement,
+  SyntaxKind,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
@@ -338,20 +341,41 @@ function isNullishLiteral(expression: Expression): boolean {
   return value.kind === ts.SyntaxKind.NullKeyword || isNamed(value, 'undefined');
 }
 
+function switchHasUndefinedCase(node: SwitchStatement, checker?: CheckerAdapter): boolean {
+  return node.caseBlock.clauses.some((clause) => {
+    if (!ts.isCaseClause(clause)) return false;
+    const value = withoutParentheses(clause.expression);
+    return ts.isIdentifier(value) && isGlobalNamed(value, 'undefined', checker);
+  });
+}
+
+// Operators that test their left operand for a value: `t ?? fallback`, `t || fallback`, `t && use(t)`.
+const absenceTestingOperators = new Set<SyntaxKind>([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+]);
+
 // What a loop body does with the element it just read when it expects the read to come back empty: `!t`,
-// `t === undefined`, `t == null`, `typeof t === 'undefined'`, `if (t)` or `t?.x`. A loop written as a
-// sentinel pass (`<=` so the last pass sees undefined and flushes) is intended.
-function testsForAbsence(node: Node, isElement: (expression: Expression) => boolean): boolean {
+// `t === undefined`, `t == null`, `typeof t === 'undefined'`, `if (t)`, `t?.x`, `t || fallback` or
+// `case undefined:`. A loop written as a sentinel pass (`<=` so the last pass sees undefined and flushes) is
+// intended.
+function testsForAbsence(
+  node: Node,
+  isElement: (expression: Expression) => boolean,
+  checker?: CheckerAdapter,
+): boolean {
   const tracked = (expression: Expression) => isElement(withoutParentheses(expression));
   if (ts.isPrefixUnaryExpression(node))
     return node.operator === ts.SyntaxKind.ExclamationToken && tracked(node.operand);
   if (ts.isIfStatement(node) || ts.isWhileStatement(node)) return tracked(node.expression);
+  if (ts.isSwitchStatement(node)) return tracked(node.expression) && switchHasUndefinedCase(node, checker);
   if (ts.isConditionalExpression(node)) return tracked(node.condition);
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
     return node.questionDotToken !== undefined && tracked(node.expression);
   if (!ts.isBinaryExpression(node)) return false;
   const kind = node.operatorToken.kind;
-  if (kind === ts.SyntaxKind.QuestionQuestionToken) return tracked(node.left);
+  if (absenceTestingOperators.has(kind)) return tracked(node.left);
   if (!isEqualityOperator(kind)) return false;
   const typeofName = (side: Expression) => {
     const value = withoutParentheses(side);
@@ -365,8 +389,48 @@ function testsForAbsence(node: Node, isElement: (expression: Expression) => bool
   );
 }
 
-function readsPastLength(body: Node, receiver: string, index: string): boolean {
+// A fallback on one read cannot protect a separate dereference. Only follow straight-line
+// expressions here, never the guarded right side of an operator or a conditional branch.
+function directlyDereferenced(read: ElementAccessExpression, body: Node): boolean {
+  const access = read.parent;
+  if (!isAccess(access) || access.expression !== read || access.questionDotToken) return false;
+  for (let node: Node = access; node !== body; node = node.parent) {
+    if (ts.isCallExpression(node) || isAccess(node)) {
+      if (ts.isOptionalChain(node)) return false;
+    } else if (
+      !ts.isExpressionStatement(node) &&
+      !ts.isParenthesizedExpression(node) &&
+      !ts.isVariableStatement(node) &&
+      !ts.isVariableDeclarationList(node) &&
+      !ts.isVariableDeclaration(node)
+    )
+      return false;
+  }
+  return true;
+}
+
+function canSkipOrChangeRead(node: Node, receiver: string): boolean {
+  if (ts.isContinueStatement(node) || ts.isReturnStatement(node) || ts.isThrowStatement(node)) return true;
+  // A plain break directly in a case exits the switch, not the loop.
+  if (ts.isBreakStatement(node)) return !!node.label || !ts.isCaseOrDefaultClause(node.parent);
+  if (isWriteTarget(node))
+    return node.getText() === receiver || (isAccess(node) && plainReceiverText(node.expression) === receiver);
+  return (
+    ts.isCallExpression(node) && isAccess(node.expression) && plainReceiverText(node.expression.expression) === receiver
+  );
+}
+
+function readPastLengthSite(
+  body: Node,
+  receiver: string,
+  index: string,
+  condition: BinaryExpression,
+  checker?: CheckerAdapter,
+): Node | undefined {
   let reads = false;
+  let sentinel = false;
+  let maySkipOrMutate = false;
+  let dereference: ElementAccessExpression | undefined;
   let disqualified = false;
   // Locals holding the element, as in `const t = tokens[i]`.
   const elementNames = new Set<string>();
@@ -376,11 +440,18 @@ function readsPastLength(body: Node, receiver: string, index: string): boolean {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       if (isElement(withoutParentheses(node.initializer))) elementNames.add(node.name.text);
     }
-    if (changesIndex(node, index) || comparesIndexToLength(node, index, receiver) || testsForAbsence(node, isElement))
+    if (changesIndex(node, index) || comparesIndexToLength(node, index, receiver)) {
       disqualified = true;
-    if (isElementRead(node, receiver, index)) reads = true;
+      return true;
+    }
+    if (testsForAbsence(node, isElement, checker)) sentinel = true;
+    if (canSkipOrChangeRead(node, receiver)) maySkipOrMutate = true;
+    if (!isElementRead(node, receiver, index)) return;
+    reads = true;
+    if (!maySkipOrMutate && !dereference && directlyDereferenced(node, body)) dereference = node;
   });
-  return reads && !disqualified;
+  if (!reads || disqualified) return;
+  return sentinel ? dereference : condition;
 }
 
 // The bound of `i <= bound` or `bound >= i`.
@@ -417,7 +488,7 @@ function readsOnceFromFreshArray(loop: ForStatement, receiver: string, index: st
   return isElementRead(call.arguments[0], receiver, index);
 }
 
-function loopIndexPastLength(node: Node): Hit | undefined {
+function loopIndexPastLength(node: Node, checker?: CheckerAdapter): Hit | undefined {
   if (!ts.isForStatement(node)) return;
   const index = loopIndexName(node);
   const condition = unwrapExpression(node.condition);
@@ -425,8 +496,16 @@ function loopIndexPastLength(node: Node): Hit | undefined {
   const bound = inclusiveUpperBound(condition, index);
   const lengthOf = bound && lengthReceiver(bound);
   const receiver = lengthOf && plainReceiverText(lengthOf);
-  if (!receiver || !stepsByOne(node.incrementor, index) || !readsPastLength(node.statement, receiver, index)) return;
-  if (readsOnceFromFreshArray(node, receiver, index)) return;
+  if (!receiver || !stepsByOne(node.incrementor, index)) return;
+  const site = readPastLengthSite(node.statement, receiver, index, condition, checker);
+  if (!site || readsOnceFromFreshArray(node, receiver, index)) return;
+  // Keep the intentional final pass. The bound fix only applies to a finding on the condition.
+  if (site !== condition)
+    return {
+      at: site,
+      ruleId: 'loop-index-past-length',
+      message: `This read dereferences ${receiver}[${index}] when ${index} reaches ${receiver}.length. Guard this read before accessing a property on the final pass.`,
+    };
   const isReversed = condition.operatorToken.kind === ts.SyntaxKind.GreaterThanEqualsToken;
   const boundText = isReversed ? `${receiver}.length >= ${index}` : `${index} <= ${receiver}.length`;
   const strictOperator = isReversed ? '>' : '<';
@@ -447,7 +526,10 @@ function checkSuspiciousLogic(
   checker?: CheckerAdapter,
 ): Finding[] {
   if (isIgnoredSource(sourceFile, file)) return [];
-  const detectors: ((node: Node) => Hit | undefined)[] = [assignmentInCondition, loopIndexPastLength];
+  const detectors: ((node: Node) => Hit | undefined)[] = [
+    assignmentInCondition,
+    (node) => loopIndexPastLength(node, checker),
+  ];
   // The compiler already reports these in checked files, so only unchecked JavaScript is left to us.
   if (isUncheckedJavascript(sourceFile, file, options))
     detectors.push((node) => nanComparison(node, checker), invalidTypeofComparison);
@@ -471,4 +553,11 @@ function checkSuspiciousLogic(
   return findings;
 }
 
-export { checkSuspiciousLogic, closestTypeofName, containerStatements, nanComparedOperand, unreachableRun };
+export {
+  checkSuspiciousLogic,
+  closestTypeofName,
+  containerStatements,
+  loopIndexPastLength,
+  nanComparedOperand,
+  unreachableRun,
+};

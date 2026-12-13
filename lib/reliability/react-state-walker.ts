@@ -1,5 +1,5 @@
 // Execution paths and mutation facts for the React state rule.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import {
   chainedReceiverOf,

@@ -1,7 +1,7 @@
 // A `switch` over a union of string or number literals, or over an enum, that names only some members and has no
 // `default`. The rule fires only where the gap shows: the function falls off its end after returning a value in other
 // branches, or a variable declared without a value is read after the switch. Elsewhere a missing case may be meant.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { isIgnoredSource } from './source-helpers.js';
 import { forEachExecutedNode, staticPropertyName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
@@ -35,9 +35,19 @@ interface LiteralMember {
   label: string;
 }
 
+// `Color.Blue` for an enum member, which reads better than its value (`2`).
+function enumMemberLabel(type: TypeAdapter): string | undefined {
+  const declaration = type.getSymbol()?.declarations?.[0];
+  if (!declaration || !ts.isEnumMember(declaration) || !ts.isIdentifier(declaration.name)) return;
+  return `${declaration.parent.name.text}.${declaration.name.text}`;
+}
+
 function literalMember(type: TypeAdapter): LiteralMember | undefined {
   if (!(type.flags & literalFlags) || (typeof type.value !== 'string' && typeof type.value !== 'number')) return;
-  return { key: `${typeof type.value}:${type.value}`, label: JSON.stringify(type.value) };
+  return {
+    key: `${typeof type.value}:${type.value}`,
+    label: enumMemberLabel(type) ?? JSON.stringify(type.value),
+  };
 }
 
 // The members of the switched value, or undefined when the type is not a plain union of string or number literals

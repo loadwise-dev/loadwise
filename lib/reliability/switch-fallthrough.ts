@@ -1,5 +1,5 @@
 // Which values of a `switch` can be on a path through its cases, and what each of them holds there.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { isStableBinding } from './react-state-setter.js';
 import { walkNodes } from './walk.js';

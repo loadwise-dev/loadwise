@@ -1,5 +1,5 @@
 // Resolve filesystem imports, reads, path identities and callers for the parse-failure rule.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { isAccess } from './source-helpers.js';
 import {

@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkSkippingFunctions } from '../performance/frontend/frontend-helpers.js';
 import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
 import type { Expression, Node } from 'typescript';

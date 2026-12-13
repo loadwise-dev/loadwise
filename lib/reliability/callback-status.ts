@@ -1,5 +1,5 @@
 import type { Block, Node, PropertyAccessExpression, Statement } from 'typescript';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import { walkNodes } from './walk.js';

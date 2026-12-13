@@ -1,4 +1,4 @@
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { constInitializer, staticMemberName, symbolOf, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { exportOf, maxDepth, outermost } from './parse-failure-paths.js';
 import { findingAt, isAccess, isIgnoredSource } from './source-helpers.js';

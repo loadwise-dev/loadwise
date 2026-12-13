@@ -1,5 +1,5 @@
 // Which calls are `useState` setters, and which bindings a file writes again.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { REACT_MODULES, importedName } from '../performance/frontend/frontend-helpers.js';
 import { immediateInvocation, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import {
@@ -15,11 +15,12 @@ import {
 import { assignmentStatementOf } from './react-effect-bindings.js';
 import { walkNodes } from './walk.js';
 import { isAccess, withoutParentheses } from './source-helpers.js';
-import type { CallExpression, Identifier, Node, SourceFile } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
 import { isLoopStatement } from '../shared/analysis/ast-helpers.js';
 
-interface StateSetter {
+export interface StateSetter {
+  initialValue: Expression | undefined;
   setterSymbol: object;
   stateSymbol: object | undefined;
 }
@@ -36,7 +37,7 @@ function stateSetterOf(declaration: Node, checker: CheckerAdapter): StateSetter 
   if (!setterSymbol) return;
   const stateName = stateElement && ts.isBindingElement(stateElement) ? stateElement.name : undefined;
   const stateSymbol = stateName && ts.isIdentifier(stateName) ? checker.getSymbolAtLocation(stateName) : undefined;
-  return { setterSymbol, stateSymbol };
+  return { setterSymbol, stateSymbol, initialValue: initializer.arguments[0] };
 }
 
 // Identifiers a file assigns to, by name. Kept per file so each call does not walk the whole file again; symbols are

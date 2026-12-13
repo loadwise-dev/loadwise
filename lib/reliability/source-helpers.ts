@@ -1,5 +1,5 @@
 // Small syntax helpers shared by the reliability rules that read source files.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
 import { hasBitFlag, withoutParentheses } from '../shared/analysis/ast-helpers.js';
@@ -13,14 +13,17 @@ const MAX_ALIAS_DEPTH = 3;
 type AccessExpression = PropertyAccessExpression | ElementAccessExpression;
 
 // Static assets and bundled third-party code are copied as they are, not maintained here.
-const vendoredFolder = /(?:^|\/)(?:vendors?|third[-_]party|assets)\//i;
+const vendoredFolder = /(?:^|\/)(?:vendors?|vendored|third[-_]party|assets|compiled)\//i;
+
+// Vendored and generated sources are not the project's own code to fix.
+function isVendoredOrGenerated(sourceFile: SourceFile, file: string): boolean {
+  return vendoredFolder.test(normalizeSlashes(file)) || generatedSource(sourceFile, file);
+}
 
 // Test, vendored and generated sources are not the project's own code to fix.
 function isIgnoredSource(sourceFile: SourceFile, file: string): boolean {
   return (
-    Boolean(testPathKind(file) ?? testPathKindInProject(sourceFile.fileName)) ||
-    vendoredFolder.test(normalizeSlashes(file)) ||
-    generatedSource(sourceFile, file)
+    Boolean(testPathKind(file) ?? testPathKindInProject(sourceFile.fileName)) || isVendoredOrGenerated(sourceFile, file)
   );
 }
 
@@ -73,5 +76,7 @@ export {
   isEqualityOperator,
   isIgnoredSource,
   isNegatedEquality,
+  isVendoredOrGenerated,
+  vendoredFolder,
   withoutParentheses,
 };

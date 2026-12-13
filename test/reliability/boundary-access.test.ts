@@ -8,11 +8,12 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Node } from 'typescript';
-import { ts } from '../../lib/performance/engine/compiler.js';
+import { ts } from '../../lib/shared/analysis/compiler.js';
 import { analyzeProgram, reliabilityAnalyzer } from '../../lib/performance/projects.js';
 import { checkBoundaryAccess } from '../../lib/reliability/boundary-access.js';
 import fixBuilders from '../../lib/reliability/site-fixes/boundary-access.js';
 import type { Finding } from '../../lib/shared/types.js';
+import { assertLinearTime } from '../shared/linear-time.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const ruleId = 'unguarded-boundary-access';
@@ -53,8 +54,9 @@ function analyze(
   });
   const sourceFile = program.getSourceFile(file);
   assert.ok(sourceFile);
-  const findings = checkBoundaryAccess(sourceFile, reportedFile, program.getTypeChecker());
-  return { findings, sourceFile, text };
+  const checker = program.getTypeChecker();
+  const findings = checkBoundaryAccess(sourceFile, reportedFile, checker);
+  return { findings, sourceFile, text, checker };
 }
 
 function lineCount(findings: Finding[]): number[] {
@@ -94,6 +96,193 @@ test('flags the first nested read below request input, parsed JSON and axios dat
   const { findings } = analyze(context, body, true);
   assert.deepEqual(lineCount(findings), [7, 8, 10, 11, 12, 13]);
   assert.ok(findings.every((finding) => finding.ruleId === ruleId));
+});
+
+test('accepts a read after the same root was schema-validated in the function', (context) => {
+  const body = [
+    'declare const schema: { validate(value: unknown): { error?: Error } };',
+    'export function a(req: Req) {',
+    '  const { error } = schema.validate(req.body);',
+    '  if (error) return respond(400);',
+    '  return req.body.user.email;',
+    '}',
+    'export function b(req: Req) {',
+    '  const { error } = schema.validate(req.query);',
+    '  if (error) return respond(400);',
+    '  return req.body.user.email;',
+    '}',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [16]);
+});
+
+function assertBoundaryLines(context: TestContext, source: string, expected: number[]): void {
+  const { findings } = analyze(context, source.trim(), true);
+  assert.deepEqual(lineCount(findings), expected);
+}
+
+test('requires an earlier unconditional check in the same function before trusting a boundary', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: { validate(input: unknown): { error?: Error }; parse(input: unknown): unknown };
+export function late(req: Req) { const email = req.body.user.email; schema.parse(req.body); return email; }
+export function ignored(req: Req) { schema.validate(req.body); return req.body.user.email; }
+export function nested(req: Req) { function check() { schema.parse(req.body); } return req.body.user.email; }
+export function branch(req: Req, run: boolean) { if (run) { schema.parse(req.body); } return req.body.user.email; }
+export function parsed(req: Req) { schema.parse(req.body); return req.body.user.email; }
+export function rejected(req: Req) { const { error: failure } = schema.validate(req.body); if (failure) throw failure; return req.body.user.email; }
+`,
+    [8, 9, 10, 11],
+  );
+});
+
+test('validation follows the same binding and ends when the checked value is replaced', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: { parse(value: unknown): unknown; validate(value: unknown): { error?: Error } };
+function replace(req: Req) { schema.parse(req.body); req.body = req.query; return req.body.user.email; }
+function rebind(req: Req, other: Req) { schema.parse(req.body); req = other; return req.body.user.email; }
+function shadow(req: Req, other: Req) { schema.parse(req.body); { const req = other; return req.body.user.email; } }
+function remove(req: Req) { schema.parse(req.body); delete req["body"]; return req.body.user.email; }
+function branch(req: Req, change: boolean) { schema.parse(req.body); if (change) req.body = req.query; return req.body.user.email; }
+function delayed(req: Req) { const {error} = schema.validate(req.body); req.body=req.query; if(error) return; return req.body.user.email; }
+function again(req: Req) { schema.parse(req.body); req.body = req.query; schema.parse(req.body); return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); req.query = {}; return req.body.user.email; }
+function date(req: Req) { Date.parse(req.body); return req.body.user.email; }
+function inner(req: Req) { schema.parse(req.body); function reset() {req.body = {};} return req.body.user.email; }
+function local(req: Req, other: Req) { schema.parse(req.body); { const req = other; req.body = {}; } return req.body.user.email; }
+`,
+    [8, 9, 10, 11, 12, 13, 16],
+  );
+});
+
+test('a validated receiver must survive until the read and a local parser cannot vouch for it by name', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown; validate(value: unknown): {error?: Error}};
+function replace(req: Req) { schema.parse(req.body); req.body.user = undefined; return req.body.user.email; }
+function remove(req: Req) { schema.parse(req.body); delete req.body["user"]; return req.body.user.email; }
+function identity(req: Req) { const schema = {parse(value: unknown) {return value;}}; schema.parse(req.body); return req.body.user.email; }
+function arrow(req: Req) { const schema = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }
+function unknown(req: Req) { const schema: any = {parse: (value: unknown) => value}; schema.parse(req.body); return req.body.user.email; }
+function partial(req: Req, stop: boolean) { const {error} = schema.validate(req.body); if (error) { if (stop) return; } return req.body.user.email; }
+function later(req: Req) { schema.parse(req.body); const email = req.body.user.email; req.body = {}; return email; }
+function sibling(req: Req) { schema.parse(req.body); req.body.other = undefined; return req.body.user.email; }
+function validated(req: Req) { req.body.user = req.query; schema.parse(req.body); return req.body.user.email; }
+`,
+    [8, 9, 10, 11, 12, 13],
+  );
+});
+
+test('writes through direct aliases and immediately invoked functions invalidate the original receiver', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown};
+function aliased(req: Req) { schema.parse(req.body); const body = req.body; body.user = undefined; return req.body.user.email; }
+function invoked(req: Req) { schema.parse(req.body); (() => { req.body = {}; })(); return req.body.user.email; }
+async function awaited(req: Req) { schema.parse(req.body); await (async () => { req.body = {}; })(); return req.body.user.email; }
+function stale(req: Req) { const body = req.body; req.body = {}; schema.parse(req.body); body.user = undefined; return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); const body = req.body; body.other = undefined; return req.body.user.email; }
+function leaf(req: Req) { schema.parse(req.body); req.body.user.email = undefined; return req.body.user.email; }
+function deferred(req: Req) { schema.parse(req.body); (function* () { req.body = {}; })(); return req.body.user.email; }
+function shadow(req: Req, other: Req) { schema.parse(req.body); ((req: Req) => { req.body = {}; })(other); return req.body.user.email; }
+`,
+    [8, 9, 10],
+  );
+});
+
+test('local validate methods and computed replacements cannot vouch for a boundary read', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown};
+function fake(req: Req) { const schema = {validate(input: unknown) { return {error: null}; }}; const {error} = schema.validate(req.body); if (error) return; return req.body.user.email; }
+function dynamic(req: Req, key: string) { schema.parse(req.body); req[key] = req.query; return req.body.user.email; }
+function known(req: Req) { schema.parse(req.body); const key = "body"; req[key] = req.query; return req.body.user.email; }
+function nested(req: Req, key: string) { schema.parse(req.body); delete req.body[key]; return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); const key = "query"; req[key] = {}; return req.body.user.email; }
+function later(req: Req, key: string) { schema.parse(req.body); const email = req.body.user.email; req[key] = {}; return email; }
+function other(req: Req, second: Req, key: string) { schema.parse(req.body); second[key] = {}; return req.body.user.email; }
+`,
+    [8, 9, 10, 11],
+  );
+});
+
+test('only completed schema checks on the original input protect its nested reads', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+interface Schema { parse(value: unknown): unknown; parseAsync(value: unknown): Promise<unknown>; transform(fn: Function): Schema; }
+declare const schema: Schema;
+function transformed(req: Req) { const converted = schema.transform(() => ({user:{email:"hi"}})); converted.parse(req.body); return req.body.user.email; }
+async function direct(req: Req) { await schema.transform(String).parseAsync(req.body); return req.body.user.email; }
+async function floating(req: Req) { schema.parseAsync(req.body); return req.body.user.email; }
+async function checked(req: Req) { await schema.parseAsync(req.body); return req.body.user.email; }
+`,
+    [9, 10, 11],
+  );
+});
+
+test('Object.assign invalidates only the validated receivers it can replace', (context) => {
+  assertBoundaryLines(
+    context,
+    `
+declare const schema: {parse(value: unknown): unknown};
+function mutate(req: Req) { schema.parse(req.body); Object.assign(req.body, {user:undefined}); return req.body.user.email; }
+function opaque(req: Req) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }
+function sibling(req: Req) { schema.parse(req.body); Object.assign(req.body, {other:undefined}); return req.body.user.email; }
+function source(req: Req) { schema.parse(req.body); Object.assign({}, req.body); return req.body.user.email; }
+function shadow(req: Req, Object: any) { schema.parse(req.body); Object.assign(req.body, req.query); return req.body.user.email; }
+`,
+    [8, 9],
+  );
+});
+
+test('indexing repeated schema checks does not rescan the whole scope per call', (context) => {
+  const scans = new Map(
+    [1, 1 / 4].map((scale) => {
+      const checks = 'schema.parse(req.query);\n'.repeat(800 * scale);
+      const body = `declare const schema: {parse(value: unknown): unknown};
+      function handler(req: Req) { ${checks} return req.body.user.email; }`;
+      const { sourceFile, checker, findings } = analyze(context, body, true);
+      assert.equal(findings.length, 1);
+      return [scale, () => checkBoundaryAccess(sourceFile, 'src/handler.ts', checker)];
+    }),
+  );
+  assertLinearTime((scale) => scans.get(scale)?.(), 'repeated schema checks');
+});
+
+test('checks a function with many reads for validation in time linear in its size', (context) => {
+  const reads = 200;
+  // Grow both statements and reads so indexing the block again for each read would be quadratic.
+  const handler = (count: number) =>
+    [
+      'declare const schema: { validate(value: unknown): { error?: Error } };',
+      'declare const log: { info(value: unknown): void };',
+      'export function handler(req: Req) {',
+      '  schema.validate(req.query);',
+      ...Array.from({ length: count }, (_unused, index) => `  log.info(req.body.user${index}.email);`),
+      '}',
+    ].join('\n');
+  const scans = new Map(
+    [1, 1 / 4].map((scale) => {
+      const { sourceFile, checker } = analyze(context, handler(reads * scale), true);
+      return [scale, () => checkBoundaryAccess(sourceFile, 'src/handler.ts', checker)];
+    }),
+  );
+  assert.equal(scans.get(1)?.().length, reads);
+  assertLinearTime((scale) => scans.get(scale)?.(), 'boundary access validation lookup');
+});
+
+test('quotes a read split across lines on one line', (context) => {
+  const body = 'export function a(req: Req) {\n  return req.body\n    .user\n    .email;\n}';
+  const [finding] = analyze(context, body, true).findings;
+  assert.ok(finding);
+  assert.match(finding.message, /^`req\.body\.user\.email` reads two levels into request input/);
+  assert.doesNotMatch(finding.message, /\n/);
 });
 
 test('flags a Nest body parameter typed any', (context) => {

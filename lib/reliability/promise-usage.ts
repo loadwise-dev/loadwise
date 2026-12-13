@@ -1,4 +1,4 @@
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { isStandardArrayCall } from '../performance/collections/repeated.js';
 import {
   constInitializer,
@@ -15,7 +15,7 @@ import {
   type GetSourceWrites,
   type SourceWrites,
 } from './promise-source-writes.js';
-import { findingAt } from './source-helpers.js';
+import { findingAt, isVendoredOrGenerated } from './source-helpers.js';
 import { walkNodes } from './walk.js';
 import type {
   ArrowFunction,
@@ -399,13 +399,22 @@ function timerSurvivesFailure(name: Node, statements: readonly Statement[], scan
   return true;
 }
 
-// Require the first executable statement to register the fallback. No callback or earlier code can
+// A declaration whose values cannot throw, so it cannot stop the timer from being armed.
+function isInertSetup(statement: Statement, checker: CheckerAdapter): boolean {
+  if (!ts.isVariableStatement(statement) || (statement.declarationList.flags & ts.NodeFlags.Using) !== 0) return false;
+  return statement.declarationList.declarations.every(
+    ({ name, initializer }) => ts.isIdentifier(name) && (!initializer || evaluatesSafely(initializer, checker)),
+  );
+}
+
+// Require the first executable statement after any inert setup to register the fallback. No callback or earlier code can
 // fail before it is armed, and a statement on a rejection path cannot cancel it without settling.
 function armsSettlingTimer(executor: ExecutorFunction, scan: FailureScan): boolean {
   const body = executor.body;
   if (!body || !ts.isBlock(body) || !executorParametersAreSafe(executor, scan.checker)) return false;
   const statements = body.statements.filter((statement) => !ts.isEmptyStatement(statement));
-  const [first, ...remaining] = statements;
+  const firstTimerIndex = statements.findIndex((statement) => !isInertSetup(statement, scan.checker));
+  const [first, ...remaining] = firstTimerIndex < 0 ? [] : statements.slice(firstTimerIndex);
   if (!first) return false;
   if (ts.isExpressionStatement(first)) return timerSettles(first.expression, scan);
   if (!ts.isVariableStatement(first)) return false;
@@ -486,6 +495,7 @@ function checkPromiseUsage(
   checker: CheckerAdapter,
   strictNullChecks: boolean,
 ): Finding[] {
+  if (isVendoredOrGenerated(sourceFile, file)) return [];
   const findings: Finding[] = [];
   const getSourceWrites = sourceWriteLookup(checker);
   walkNodes(sourceFile, (node) => {

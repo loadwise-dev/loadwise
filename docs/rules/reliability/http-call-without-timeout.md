@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-An outgoing HTTP call has no `signal` or `timeout`, so a hung upstream holds the request.
+An outgoing HTTP call lacks a way to stop waiting if the upstream hangs. Some clients abort the request when a timeout expires. In Node's `http` and `https` clients, the `timeout` option only emits an event. Supply an abort signal or have the timeout handler destroy the request.
 
 ## Libraries
 
@@ -19,7 +19,7 @@ An outgoing HTTP call has no `signal` or `timeout`, so a hung upstream holds the
 - got: `got(url)`, `got(options)` and `got.get|post|put|patch|delete|head(url)` with no `timeout` or `signal`. Instances from `got.extend()` are not checked.
 - undici `request(url)` with no `signal`, `headersTimeout`, `bodyTimeout` or `dispatcher`. A project that calls `setGlobalDispatcher` anywhere is not checked for undici calls.
 - superagent: an awaited `request.get|post|…(url)` chain, or one ended with `.then`, `.catch` or `.end`, with no `.timeout()`. A chain stored for later is not checked.
-- Node `http`/`https` `request` and `get` with no `timeout`, `signal` or `agent` option and no `req.setTimeout()` or `'timeout'` listener. A request passed elsewhere is not checked.
+- Node `http`/`https` `request` and `get` with no `signal` or `agent` option and no `req.setTimeout()` callback or `'timeout'` listener that destroys or aborts the request; a `timeout` option alone does not count, because it only notifies. A request passed elsewhere is not checked.
 - AWS SDK v3 clients created with no `requestHandler` option. A client given any `requestHandler` is not checked, even one without timeouts.
 
 Pass a controller's signal in the request options, for example `fetch(url, { signal: controller.signal })`. The rule checks the request's own options even when the enclosing function creates a controller or schedules a timer.

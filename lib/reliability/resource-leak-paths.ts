@@ -1,4 +1,4 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { hasPromiseType } from '../performance/async/awaits.js';
 import { isGlobalMethodCall } from '../performance/request/phase5-ast.js';
 import { enclosingFunction, hasBitMask } from '../shared/analysis/ast-helpers.js';
@@ -17,7 +17,7 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, TypeAdapter } from '../shared/types.js';
 
-interface FinallyCoverage {
+interface ReleaseCoverage {
   acquisitionEnd: number;
   releasedBranches: Set<Node>;
   releaseCalls: ReadonlySet<Node>;
@@ -177,7 +177,7 @@ function loopSkipsBody(parent: Node, child: Node, checker: CheckerAdapter): bool
 
 type CleanupResult = 'continues' | 'released' | 'interrupted';
 
-function ownedGuardValue(expression: Expression, coverage: FinallyCoverage): boolean | undefined {
+function ownedGuardValue(expression: Expression, coverage: ReleaseCoverage): boolean | undefined {
   const condition = ts.skipOuterExpressions(expression);
   if (checksOwnedCheckout(condition, coverage.references)) return true;
   if (
@@ -192,7 +192,7 @@ function ownedGuardValue(expression: Expression, coverage: FinallyCoverage): boo
 
 function branchCleanupOutcome(
   statement: IfStatement,
-  coverage: FinallyCoverage,
+  coverage: ReleaseCoverage,
   catchesRejection: boolean,
 ): CleanupResult {
   const { expression, thenStatement, elseStatement } = statement;
@@ -207,7 +207,7 @@ function branchCleanupOutcome(
   return whenTrue === 'released' && whenFalse === 'released' ? 'released' : 'continues';
 }
 
-function cleanupOutcome(statement: Statement, coverage: FinallyCoverage, catchesRejection: boolean): CleanupResult {
+function cleanupOutcome(statement: Statement, coverage: ReleaseCoverage, catchesRejection: boolean): CleanupResult {
   if (statement.end <= coverage.acquisitionEnd) return 'continues';
   if (singleRelease(statement, coverage.releaseCalls, coverage.checker)) return 'released';
   if (ts.isReturnStatement(statement)) return 'interrupted';
@@ -223,7 +223,7 @@ function cleanupOutcome(statement: Statement, coverage: FinallyCoverage, catches
 
 function precedingCleanup(
   statements: readonly Statement[],
-  coverage: FinallyCoverage,
+  coverage: ReleaseCoverage,
   catchesRejection: boolean,
   stopAt?: Node,
 ): CleanupResult {
@@ -235,7 +235,7 @@ function precedingCleanup(
   return 'continues';
 }
 
-function siblingCatchReleases(block: Block, coverage: FinallyCoverage): boolean {
+function siblingCatchReleases(block: Block, coverage: ReleaseCoverage): boolean {
   const owner = block.parent;
   if (!ts.isTryStatement(owner) || owner.tryBlock !== block || !owner.catchClause) return false;
   return singleRelease(owner.catchClause.block, coverage.catchReleaseCalls, coverage.checker);
@@ -281,7 +281,7 @@ function singleRelease(statement: Statement, releaseCalls: ReadonlySet<Node>, ch
   );
 }
 
-function completesPreviousGuard(statement: IfStatement, coverage: FinallyCoverage): boolean {
+function completesPreviousGuard(statement: IfStatement, coverage: ReleaseCoverage): boolean {
   if (statement.elseStatement || !ts.isBlock(statement.parent)) return false;
   const { statements } = statement.parent;
   const previous = statements[statements.indexOf(statement) - 1];
@@ -298,13 +298,16 @@ function completesPreviousGuard(statement: IfStatement, coverage: FinallyCoverag
   return !!earlier && !!current && earlier.declaration === current.declaration && earlier.negated !== current.negated;
 }
 
-// A finally block runs, but a release in one branch still needs a release in the other.
-function protectedFinallyScope(release: Identifier, container: Node, coverage: FinallyCoverage): Node | undefined {
+// On a normal path or in a finally block, a release in one branch still needs a release in the other.
+function protectedReleaseScope(release: Identifier, container: Node, coverage: ReleaseCoverage): Node | undefined {
   const { releasedBranches, references, checker } = coverage;
-  const boundary = cleanupScope(release, container);
+  const protection = cleanupScope(release, container);
+  const inFinally = protection !== release;
+  const boundary = inFinally ? protection : container;
   for (let child: Node = release; child !== boundary; child = child.parent) {
     const parent = child.parent;
     if (
+      inFinally &&
       ts.isBlock(parent) &&
       precedingCleanup(parent.statements, coverage, siblingCatchReleases(parent, coverage), child) === 'interrupted'
     )
@@ -327,7 +330,7 @@ function protectedFinallyScope(release: Identifier, container: Node, coverage: F
     releasedBranches.add(child);
     if (!alternate || !releasedBranches.has(alternate)) return;
   }
-  return boundary;
+  return protection;
 }
 
 function ownedPoolScope(statement: VariableStatement): Node {
@@ -338,4 +341,4 @@ function ownedPoolScope(statement: VariableStatement): Node {
   return statement.getSourceFile();
 }
 
-export { exitsBeforeRelease, insideNestedFunction, isRequiredReleaseCall, ownedPoolScope, protectedFinallyScope };
+export { exitsBeforeRelease, insideNestedFunction, isRequiredReleaseCall, ownedPoolScope, protectedReleaseScope };

@@ -1,7 +1,7 @@
 // Which function body an updater expression hands to a setter — an inline arrow, a named function, or a method the
 // class really calls — and whether that body hands the same reference back. A member a subclass can override, or
 // that the class assigns over, is not that body.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isReassigned } from '../security/taint/guards.js';
 import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 import { staticMemberName } from '../shared/analysis/ast-semantics.js';

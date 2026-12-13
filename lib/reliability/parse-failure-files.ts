@@ -1,6 +1,6 @@
 // Find writes that can replace a file, including writes through supported wrappers.
 import { constants } from 'node:fs';
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { isAccess } from './source-helpers.js';
 import {

@@ -1,6 +1,6 @@
 // What a stable local still denotes at a given source position: a `const` or a `let` that is never written again,
 // followed through its initializer up to the expression the binding was created from.
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isReassigned } from '../security/taint/guards.js';
 import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import type { Expression, Node } from 'typescript';

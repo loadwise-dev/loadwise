@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A TypeORM `createQueryRunner()` is not released in `finally`, so an early return or failed transaction keeps the pooled connection.
+A TypeORM `createQueryRunner()` is not released in `finally`, so an early return or failed transaction keeps the pooled connection. A query runner released only in a `catch` block gets its own message, because the success path never releases it.
 
 ## How to review or fix
 

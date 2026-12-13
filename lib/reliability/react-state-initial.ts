@@ -1,6 +1,6 @@
 // What `useState` state properties are known to hold at runtime. A declared type or assertion proves nothing, so this
 // reads the initial value and every use of the state and its setter, and gives up on anything else.
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { REACT_MODULES, importedName } from '../performance/frontend/frontend-helpers.js';
 import {
   effectiveProperty,

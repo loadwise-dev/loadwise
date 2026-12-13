@@ -1,5 +1,5 @@
 import type { Expression, NewExpression } from 'typescript';
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, singleUseConstValue, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter } from '../shared/types.js';
 

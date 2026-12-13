@@ -1,5 +1,6 @@
-import { ts } from '../performance/engine/compiler.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
+import { isVendoredOrGenerated } from './source-helpers.js';
 import type { SourceFile, Statement, WhileStatement } from 'typescript';
 import type { Finding } from '../shared/types.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
@@ -79,6 +80,7 @@ function consumesCapture(body: Statement, match: string, index: number): boolean
 
 function checkInsertTerminators(source: SourceFile, file: string): Finding[] {
   if (!/INSERT/i.test(source.text) || !source.text.includes('.exec')) return [];
+  if (isVendoredOrGenerated(source, file)) return [];
   const findings: Finding[] = [];
   walkNodes(source, (loop) => {
     if (!ts.isWhileStatement(loop) || (!ts.isBlock(loop.parent) && !ts.isSourceFile(loop.parent))) return;

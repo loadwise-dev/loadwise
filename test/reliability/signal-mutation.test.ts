@@ -2,10 +2,34 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ruleIds } from './signal-fixtures.js';
+import { checkSignalMutations } from '../../lib/reliability/signal-mutation.js';
+import { withProgram } from '../performance/helpers.js';
 
 const solidImport = "import { createSignal } from 'solid-js';\n";
 const angularImport = "import { signal } from '@angular/core';\n";
 const litImport = "import { LitElement } from 'lit';\nimport { property, state } from 'lit/decorators.js';\n";
+
+test('signal mutation rules skip a file whose only "lit" is part of another word', () => {
+  const source = `export function words(text: string, literal: string[]) {
+    const parts = text.split(' ');
+    parts.push('utility');
+    literal.push(parts.join(''));
+    return literal;
+  }`;
+  const symbolLookups = withProgram(source, {}, (program, sourceFile) => {
+    let lookups = 0;
+    const checker = program.getTypeChecker();
+    const counting = new Proxy(checker, {
+      get(target, property, receiver) {
+        if (property === 'getSymbolAtLocation') lookups++;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    assert.deepEqual(checkSignalMutations(sourceFile, 'main.ts', counting), []);
+    return lookups;
+  });
+  assert.equal(symbolLookups, 0);
+});
 
 test('solid-signal-mutated-in-place reports a getter value changed in an event handler', () => {
   const source = `${solidImport}export function TodoList() {

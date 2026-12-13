@@ -1,6 +1,6 @@
 // `process.on('uncaughtException', handler)` where the handler only logs. Node keeps running after such a handler, but
 // the process is in an unknown state (half-written data, leaked handles), so the handler has to end the process.
-import { isDefaultLibrary, ts } from '../performance/engine/compiler.js';
+import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { isIgnoredSource } from './source-helpers.js';
 import {
@@ -23,8 +23,11 @@ import type {
 import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 
 const listenerMethods = new Set(['on', 'once', 'addListener', 'prependListener', 'prependOnceListener']);
-// Calls that end the process or start its shutdown, however the project names them.
-const shutdownCallName = /exit|shutdown|terminate|abort|kill|crash|die|stop|close|destroy/i;
+// Words that name a call ending the process or starting its shutdown (`process.exit`, `gracefulShutdown`,
+// `server.close`). Whole words only, so `reportCrash`, `recordStopwatch` or `element.closest` do not count.
+const shutdownWords = new Set(['exit', 'shutdown', 'terminate', 'abort', 'kill', 'stop', 'close', 'destroy']);
+// Splits `gracefulShutdown`, `EXIT_NOW` or `#shutdown` into their words.
+const nameWordBoundary = /(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[_$#]+/;
 const promiseReactionName = /^(?:then|catch|finally)$/;
 const timerCallName = /^set(?:Timeout|Interval|Immediate)$/;
 // Callbacks handed to these run after the surrounding try block has finished, so an enclosing catch cannot see them.
@@ -88,6 +91,27 @@ function calleeName(call: CallExpression): string | undefined {
   if (ts.isIdentifier(callee)) return callee.text;
   // `this.#shutdown()` names its method with a private identifier.
   return ts.isPropertyAccessExpression(callee) ? callee.name.text : staticMemberName(callee);
+}
+
+// `exit(1)` after `import { exit as quit } from 'node:process'` names the process export, whatever the local name.
+function processExport(call: CallExpression, checker: CheckerAdapter): string | undefined {
+  const callee = unwrapExpression(call.expression);
+  const binding = ts.isIdentifier(callee) ? resolveImportedBinding(callee, checker) : undefined;
+  return binding?.module === 'process' ? binding.exported : undefined;
+}
+
+// The lowercased words of a name, plus each adjacent pair joined: `shutDown` and `SHUT_DOWN` split one word in two.
+function nameWords(name: string): string[] {
+  const words = name.split(nameWordBoundary).map((word) => word.toLowerCase());
+  const joinedPairs = words.slice(1).map((word, index) => words[index] + word);
+  return [...words, ...joinedPairs];
+}
+
+function isShutdownCall(call: CallExpression, checker: CheckerAdapter): boolean {
+  const name = processExport(call, checker) ?? calleeName(call);
+  return (
+    name !== undefined && (name.toLowerCase() === 'crash' || nameWords(name).some((word) => shutdownWords.has(word)))
+  );
 }
 
 // A function written inside the handler runs only when called or handed to a call (a scheduled shutdown such as
@@ -359,7 +383,7 @@ function endsOrRethrows(handler: Node, checker: CheckerAdapter): boolean | undef
     else if (isExitCodeAssignment(node, checker)) {
       visit(node.right, swallowed, true);
       if (!ends) recordExitCodeWrite(node);
-    } else if (ts.isCallExpression(node) && shutdownCallName.test(calleeName(node) ?? '')) ends = true;
+    } else if (ts.isCallExpression(node) && isShutdownCall(node, checker)) ends = true;
     else if (ts.isTryStatement(node)) {
       const cancelsThrow = finallyReturns(node);
       visit(node.tryBlock, swallowed || cancelsThrow || node.catchClause !== undefined, inExitCodeValue);
