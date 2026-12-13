@@ -27,6 +27,17 @@ test('Vim registers the durable server as literal arguments alongside other vim-
   assert.ok(fs.readFileSync(filename, 'utf8').includes('new node'));
 });
 
+test('only MSYS Vim passes its native Windows PID to the server watchdog', (context) => {
+  const directory = tempDirectory(context, 'loadwise-vim-msys-');
+  const filename = writeVimPlugin(directory, { command: process.execPath, args: ['server.js', 'lsp', '--stdio'] });
+  const plugin = fs.readFileSync(filename, 'utf8');
+  assert.ok(plugin.includes("if has('win32unix')\n    let winpid = '/proc/' . getpid() . '/winpid'"));
+  assert.ok(
+    plugin.includes("if filereadable(winpid)\n      call add(command, '--clientProcessId=' . readfile(winpid)[0])"),
+  );
+  assert.ok(plugin.includes("'cmd': command,"));
+});
+
 test('Vim setup preserves a user-owned plugin and the vimrc', (context) => {
   const directory = tempDirectory(context, 'loadwise-vim-owned-');
   const existing = 'let g:my_settings = 1\n';
