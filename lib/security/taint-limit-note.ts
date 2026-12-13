@@ -6,9 +6,11 @@ import { takeTaintLimitNote } from './taint/limits.js';
 const TAINT_LIMITS_NOTE_KEY = 'taint-limits';
 
 // Called once when a source scan ends; the counts start over so the next scan starts clean.
-function noteTaintLimits(): void {
+function noteTaintLimits() {
   const note = takeTaintLimitNote();
-  if (note) noteOnce(TAINT_LIMITS_NOTE_KEY, note);
+  if (!note) return;
+  noteOnce(TAINT_LIMITS_NOTE_KEY, note.message);
+  return note.coverage;
 }
 
 export { noteTaintLimits };

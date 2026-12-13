@@ -273,6 +273,7 @@ export interface RulePolicy {
   isRuleEnabled?: (ruleId: string, filename: string) => boolean;
   /** Rule ids named by `--ignore`, which reporting drops after the scan. */
   ignoredRules?: readonly string[];
+  minImpact?: ImpactLevel;
   projectDirectory?: string;
   [setting: string]: unknown;
 }
