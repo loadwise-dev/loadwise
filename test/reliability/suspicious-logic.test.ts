@@ -425,6 +425,15 @@ test('loop-index-past-length accepts a sentinel pass that falls back with ||, &&
   for (const source of sources) assert.deepEqual(ruleIds(source), [], source);
 });
 
+test('loop-index-past-length checks whether an undefined case uses the global sentinel', () => {
+  const loop =
+    'for (let i = 0; i <= tokens.length; i++) { switch (tokens[i]) { case undefined: break; default: use(tokens[i]); } }';
+  assert.deepEqual(checkedRuleIds(`function read(tokens: string[]) { ${loop} }`), []);
+  assert.deepEqual(checkedRuleIds(`function read(tokens: string[], undefined: string) { ${loop} }`), [
+    'loop-index-past-length',
+  ]);
+});
+
 test('loop-index-past-length still reports || with the element on the right and a switch without case undefined', () => {
   const sources = [
     'for (let i = 0; i <= tokens.length; i++) { use(fallback || tokens[i]); }',

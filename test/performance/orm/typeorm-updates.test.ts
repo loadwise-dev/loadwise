@@ -81,46 +81,27 @@ test('the suggestion keeps every counter when several change', () => {
   assert.match(single.message, /`users\.increment\(\{ id \}, 'tokenVersion', \.\.\.\)` is one atomic UPDATE/);
 });
 
-test('the concrete counter expression is printed only for an unrenamed lowercase or snake_case column', () => {
+test('multi-column counter advice leaves SQL identifiers to the database driver', () => {
   const counters = `@Entity()
 class Page {
   @Column() id!: number;
   @Column() views!: number;
   @Column() share_count!: number;
+  @Column() order!: number;
   @Column({ name: 'hit_total' }) hits!: number;
 }
 declare const pages: Repository<Page>;
 `;
-  const [plain] = reported(`${counters}async function bump(id: number) {
-    const page = await pages.findOne({ where: { id } });
-    if (!page) return;
-    page.views += 1;
-    page.share_count -= 2;
-    await pages.save(page);
-  }`);
-  assert.match(
-    plain.message,
-    /`pages\.update\(\{ id \}, \{ views: \(\) => 'views \+ 1', share_count: \(\) => 'share_count - 2' \}\)` is one atomic UPDATE/,
-  );
-  const [renamed] = reported(`${counters}async function bump(id: number) {
-    const page = await pages.findOne({ where: { id } });
-    if (!page) return;
-    page.views += 1;
-    page.hits += 1;
-    await pages.save(page);
-  }`);
-  assert.match(renamed.message, /one `pages\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column/);
-  assert.doesNotMatch(renamed.message, /hits \+ 1/);
-  for (const initial of ['page.views++', 'page.views = 1']) {
-    const [repeated] = reported(`${counters}async function bump(id: number) {
+  for (const initial of ['page.order++', 'page.hits++', 'page.share_count -= 2', 'page.views++', 'page.views = 1']) {
+    const [finding] = reported(`${counters}async function bump(id: number) {
       const page = await pages.findOne({ where: { id } });
       if (!page) return;
       ${initial};
       page.views += 2;
       await pages.save(page);
     }`);
-    assert.match(repeated.message, /one `pages\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column/);
-    assert.doesNotMatch(repeated.message, /views: /);
+    assert.match(finding.message, /one `pages\.update\(\{ id \}, \{ \.\.\. \}\)` that sets every changed column/);
+    assert.doesNotMatch(finding.message, /: \(\) =>/);
   }
 });
 

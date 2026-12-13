@@ -106,9 +106,11 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   if (upload || annotate || GITHUB_STEP_SUMMARY || strictCoverage) args.push('--format', upload ? 'sarif' : 'github');
   args.push('--', directory);
 
+  let missingReport = false;
   let reportsForUpload: ReportEntries | undefined;
   let reportsForSummary: ReportEntries | undefined;
   function actionFormats(_format: string, entries: ReportEntries): string {
+    missingReport = entries.some(({ report, coverage }) => !report && coverage?.status !== 'not-applicable');
     // Keep missing checkers in annotations and the summary without uploading empty runs to code scanning.
     if (upload) reportsForUpload = entries.filter(({ report }) => report);
     if (GITHUB_STEP_SUMMARY) {
@@ -127,8 +129,7 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
     if (!comparison.incomplete) coverage = state;
   });
   // A failed checker can still return a partial report. Its own diagnostic explains the failure.
-  const strictFailure =
-    strictCoverage && !comparison.incomplete && sourceExitCode !== incompleteScanCode && coverage === 'incomplete';
+  const strictFailure = strictCoverage && !comparison.incomplete && missingReport;
   const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : sourceExitCode;
   if (strictFailure) console.error('Loadwise: strict-coverage requires a report from every applicable checker.');
   if (reportsForSummary && GITHUB_STEP_SUMMARY) await writeSummary(GITHUB_STEP_SUMMARY, reportsForSummary);
