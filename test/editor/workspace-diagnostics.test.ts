@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { createDismissals } from '../../lib/editor/dismissals.js';
-import { readDiskDocument } from '../../lib/editor/editor-document.js';
+import { createEditorDocument, readDiskDocument, type EditorDocument } from '../../lib/editor/editor-document.js';
 import { createWorkspaceDiagnostics } from '../../lib/editor/workspace-diagnostics.js';
 import { fileKey } from '../../lib/editor/workspace-paths.js';
 import type { FolderState } from '../../lib/editor/language-server.js';
@@ -43,7 +43,7 @@ function workspaceFixture(root: string) {
     },
   };
   const reads: string[] = [];
-  const openFiles = new Set<string>();
+  const openFiles = new Map<string, EditorDocument>();
   const workspace = createWorkspaceDiagnostics({
     connection: {
       sendDiagnostics: async () => {},
@@ -55,10 +55,10 @@ function workspaceFixture(root: string) {
     settingsFor: () => settings,
     documentFor(filename) {
       reads.push(path.basename(filename));
-      return readDiskDocument(filename);
+      return openFiles.get(fileKey(filename)) ?? readDiskDocument(filename);
     },
     uriFor: (filename) => pathToFileURL(filename).href,
-    openFileKeys: () => openFiles,
+    openFileKeys: () => openFiles.keys(),
   });
   return { folder, reports, reads, openFiles, workspace };
 }
@@ -123,12 +123,19 @@ test('a new report also rebuilds the other reports in open files, whose buffers 
   });
   reports.set('second', report('loadwise maint', 'b.ts'));
   workspace.republish(folder);
-  openFiles.add(fileKey(path.join(root, 'a.ts')));
+  const filename = path.join(root, 'a.ts');
+  const uri = pathToFileURL(filename).href;
+  assert.equal(workspace.entriesFor(uri)[0].diagnostic.range.start.line, 0);
+  openFiles.set(
+    fileKey(filename),
+    createEditorDocument(filename, '// unsaved\none();\n', { version: 2, isDirty: true }),
+  );
   reads.length = 0;
   reports.set('second', report('loadwise maint', 'b.ts'));
   workspace.republish(folder);
   assert.deepEqual(reads.toSorted(), ['a.ts', 'b.ts']);
   assert.equal(folder.entries.length, 3);
+  assert.equal(workspace.entriesFor(uri)[0].diagnostic.range.start.line, 1);
 });
 
 test('requests read only the diagnostics of their own file', (context) => {

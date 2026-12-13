@@ -775,7 +775,17 @@ test('code lenses and code actions follow findings that unsaved lines moved', as
     ],
   );
   assert.deepEqual(titles(await codeActions(client, uri, 0)), []);
-  assert.ok(titles(await codeActions(client, uri, 2)).includes('Apply fix: array-repeated-membership'));
+  const moved = (await codeActions(client, uri, 2)).find(
+    (action) => record(action).title === 'Apply fix: array-repeated-membership',
+  );
+  assert.ok(moved);
+  assert.equal(record(moved).disabled, undefined);
+  assert.deepEqual(record(record(moved).edit).documentChanges, [
+    {
+      textDocument: { uri, version: 2 },
+      edits: [{ range: { start: { line: 2, character: 0 }, end: { line: 2, character: 6 } }, newText: 'ONE();' }],
+    },
+  ]);
 });
 
 test('hover shows rule explanation and docs link when finding has no fix, suggestion, or example', async (context) => {
