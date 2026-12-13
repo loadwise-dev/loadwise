@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SkippedFile } from '../types.js';
-import { recordSkippedFile } from './coverage-notes.js';
+import { isSkippedFileRecorded, recordSkippedFile } from './coverage-notes.js';
 
 // A shebang, then comments only: where the `@flow` pragma sits.
 const leadingComments = /^(?:#![^\n]*)?(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
@@ -97,7 +97,7 @@ function recordUnparsedFile(
   const { skipped, note } = describe(Math.max(ordinary, 0));
   if (ordinary !== -1) {
     recordSkippedFile(skippedFiles, skipped, note);
-  } else if (!skippedFiles.some(({ file, reason }) => file === skipped.file && reason === skipped.reason)) {
+  } else if (!isSkippedFileRecorded(skippedFiles, skipped)) {
     skippedFiles.push({ file: skipped.file, reason: skipped.reason });
     state.count += 1;
   }

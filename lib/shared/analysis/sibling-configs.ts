@@ -65,12 +65,18 @@ interface SiblingConfigEntry {
   files: SiblingFileRecord[];
 }
 
+// The rename search asks once per candidate function, so each program's list is filtered once.
+const projectSourcesCache = new WeakMap<ProgramAdapter, readonly SourceFile[]>();
+
 function projectSources(program: ProgramAdapter): readonly SourceFile[] {
-  const sources = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
-  return sources.filter(
+  const cached = projectSourcesCache.get(program);
+  if (cached) return cached;
+  const sources = (program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? []).filter(
     (source) =>
       !source.isDeclarationFile && !/[\\/]node_modules[\\/]/i.test(source.fileName) && !isTestSource(source.fileName),
   );
+  projectSourcesCache.set(program, sources);
+  return sources;
 }
 
 function hasWorkspaceMarker(dir: string): boolean {
@@ -194,8 +200,7 @@ function siblingFileRecord(fileName: string): SiblingFileRecord | null {
   let record: SiblingFileRecord | null = null;
   try {
     const text = fs.readFileSync(fileName, 'utf8');
-    const source = bundledTs.createSourceFile(fileName, text, bundledTs.ScriptTarget.Latest, false);
-    record = { fileName, text, names: callerNames(source) };
+    record = { fileName, text, names: callerNames({ fileName, text }) };
   } catch {
     // Ignore unreadable files in sibling configs.
   }

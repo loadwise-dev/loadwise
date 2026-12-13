@@ -771,6 +771,36 @@ test('syntax-refused deferred fixes do not use up the passes a valid fix needs',
   assert.equal(fs.readFileSync(path.join(root, 'route.ts'), 'utf8'), 'export const value = 2;\n');
 });
 
+test('a fix that breaks the syntax of a file refuses only itself, not the other fixes in that file', (context) => {
+  const original = 'export const first = 1;\nexport const second = 2;\nexport const third = 3;\n';
+  const root = tempProject(context, { 'values.ts': original });
+  const changeLine = (line: number, before: string, after: string): FixChange => ({
+    file: 'values.ts',
+    line,
+    before,
+    after,
+  });
+  const findings = [
+    convergenceFinding('1', [changeLine(1, 'export const first = 1;', 'export const first = 10;')]),
+    convergenceFinding('2', [changeLine(2, 'export const second = 2;', 'export const second = (2;')]),
+    convergenceFinding('3', [changeLine(3, 'export const third = 3;', 'export const third = 30;')]),
+  ];
+  const result = applyBulkFixes(findings, root, { verifyTypes: false });
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['1', '3'],
+  );
+  assert.deepEqual(
+    result.refused.map(({ finding }) => finding.id),
+    ['2'],
+  );
+  assert.match(result.refused[0].reason, /syntax error/);
+  assert.equal(
+    fs.readFileSync(path.join(root, 'values.ts'), 'utf8'),
+    'export const first = 10;\nexport const second = 2;\nexport const third = 30;\n',
+  );
+});
+
 test('binding refusals keep independent fixes and reject a touched multi-file finding as a whole', (context) => {
   const conflicted = 'export function example() {\n  first();\n  second();\n  third();\n}\n';
   const original = 'export const value = 1;\n';

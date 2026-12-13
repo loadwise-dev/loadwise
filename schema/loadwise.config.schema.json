@@ -1939,6 +1939,24 @@
       },
       "additionalProperties": false
     },
+    "accessibility": {
+      "type": "object",
+      "description": "Optional accessibility settings.",
+      "properties": {
+        "components": {
+          "type": "object",
+          "description": "Maps a JSX component name to the native HTML element it renders, so accessibility rules read it as that element.",
+          "propertyNames": {
+            "pattern": "^(?:[A-Z][A-Za-z0-9_$]*|[A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)+)$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*$"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "maintainability": {
       "type": "object",
       "description": "The content of the maintainability policy file.",

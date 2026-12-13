@@ -11,6 +11,7 @@ import { isTempRoot, realDirectory } from './project-root.js';
 import * as ts from 'typescript';
 import { listFiles } from './system/project-files.js';
 import { workspaceGitEntries } from './system/git-inventory.js';
+import { matchUnscopedName, unmatchedWorkspaceMessage } from './workspace-selector-names.js';
 import { scopedWorkspaceDirectories, workspaceBoundary, workspaceBoundaryError } from './workspace-selection.js';
 import { normalizeSlashes, relativePosix } from './system/posix-path.js';
 
@@ -420,9 +421,8 @@ function selectWorkspaces<Workspace extends WorkspaceDirectory>(
       ({ name, directory }) =>
         name === selector || candidates.has(directory) || realCandidates.has(realDirectory(directory)),
     );
-    if (!matched.length) {
-      throw new Error(`--workspace ${selector} matches no workspace package.`);
-    }
+    if (!matched.length) matched.push(...matchUnscopedName(packages, selector));
+    if (!matched.length) throw new Error(unmatchedWorkspaceMessage(selector, packages));
     for (const entry of matched) chosen.add(entry);
   }
   return packages.filter((entry) => chosen.has(entry));

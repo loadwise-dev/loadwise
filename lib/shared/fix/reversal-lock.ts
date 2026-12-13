@@ -14,6 +14,7 @@ function ownsLiveProcess(pid: number): boolean {
   }
 }
 
+// A live process can pause indefinitely. Leave ambiguous PID reuse to the operator.
 function withReversalLock<Result>(directory: string, runId: string, run: () => Result): Result {
   const prefix = runId + '.reversal-';
   const current = `${prefix}${process.pid}-${randomUUID()}.lock`;
@@ -24,9 +25,13 @@ function withReversalLock<Result>(directory: string, runId: string, run: () => R
   try {
     for (const name of fs.readdirSync(directory)) {
       if (name === current || !name.startsWith(prefix)) continue;
+      const peer = path.join(directory, name);
       const owner = claimName.exec(name.slice(prefix.length));
-      if (!owner || ownsLiveProcess(Number(owner[1]))) throw new Error('This fix run is already in progress.');
-      fs.rmSync(path.join(directory, name), { force: true });
+      if (!owner || ownsLiveProcess(Number(owner[1])))
+        throw new Error(
+          `This fix run is already in progress. If no other Loadwise run is active, delete its claim file ${peer} and retry.`,
+        );
+      fs.rmSync(peer, { force: true });
     }
     return run();
   } finally {

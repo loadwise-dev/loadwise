@@ -7,6 +7,7 @@ import { renameWithRetry, temporarySibling } from '../system/atomic-write.js';
 import type { Finding, FindingFix, FixChange } from '../types.js';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 import { findProjectRoot } from '../agent/agent-init.js';
+import { realDirectory } from '../project-root.js';
 import { realTarget } from '../system/real-target.js';
 import { pillars } from '../reporting/pillars.js';
 import { isRecord } from '../system/is-record.js';
@@ -123,10 +124,49 @@ function privateEntry(file: string, stat: fs.Stats | fs.BigIntStats): void {
   }
 }
 
-function storage(project: string, create: true, suffix?: string): HistoryStorage;
-function storage(project: string, create: boolean, suffix?: string): HistoryStorage | undefined;
-function storage(project: string, create: boolean, suffix = ''): HistoryStorage | undefined {
-  const root = fs.realpathSync.native(findProjectRoot(project));
+// The folders from the project root up to the Git top level. Outside Git, or when the walk reaches the home folder
+// (a dotfiles repository) or a folder holding the Loadwise state, only the project root: history there would sit
+// inside the checkout it describes.
+function historyCandidates(projectRoot: string): string[] {
+  const home = realDirectory(os.homedir());
+  const base = stateHome();
+  const stateFolders = [base, realDirectory(base)].map((folder) => path.join(folder, 'loadwise'));
+  const candidates: string[] = [];
+  for (let current = projectRoot; ; current = path.dirname(current)) {
+    if (current === home || stateFolders.some((folder) => within(current, folder))) return [projectRoot];
+    candidates.push(current);
+    if (fs.existsSync(path.join(current, '.git'))) return candidates;
+    if (path.dirname(current) === current) return [projectRoot];
+  }
+}
+
+// History belongs to the repository, so a fix run in a workspace package is recorded where `agent history` at the
+// root reads it. New storage goes to the outermost candidate that already has history, then the Git top level.
+// That write root comes first; the other candidates follow so reads still find history earlier releases stored
+// per workspace package.
+function historyRoots(project: string): string[] {
+  const candidates = historyCandidates(fs.realpathSync.native(findProjectRoot(project)));
+  const suffixes = ['', agentOnlySuffix, reversalOnlySuffix, pendingSuffix];
+  const hasHistory = (directory: string) => suffixes.some((suffix) => storageAt(directory, false, suffix));
+  const writeRoot = candidates.findLast(hasHistory) ?? candidates[candidates.length - 1];
+  return [writeRoot, ...candidates.filter((candidate) => candidate !== writeRoot).reverse()];
+}
+
+// Creates, or opens, the store new history goes to.
+function storage(project: string, suffix = ''): HistoryStorage {
+  return storageAt(historyRoots(project)[0], true, suffix);
+}
+
+// Every existing store of this kind, the write root's first.
+function existingStorages(project: string, suffix = ''): HistoryStorage[] {
+  return historyRoots(project)
+    .map((root) => storageAt(root, false, suffix))
+    .filter(isHistoryStorage);
+}
+
+function storageAt(root: string, create: true, suffix?: string): HistoryStorage;
+function storageAt(root: string, create: boolean, suffix?: string): HistoryStorage | undefined;
+function storageAt(root: string, create: boolean, suffix = ''): HistoryStorage | undefined {
   const parts = ['loadwise', 'review-history', createHash('sha256').update(root).digest('hex') + suffix];
   const base = stateHome();
   const destination = path.join(base, ...parts);
@@ -158,14 +198,17 @@ function storage(project: string, create: boolean, suffix = ''): HistoryStorage 
 }
 
 function enableHistory(project: string): string {
-  return storage(project, true).directory;
+  return storage(project).directory;
 }
+
+const pendingSuffix = '.pending';
 
 // An inbox shares the checkout's private storage rules but does not opt the user into fix history.
 function pendingReviewStorage(directory: string, create: true): HistoryStorage;
 function pendingReviewStorage(directory: string, create: boolean): HistoryStorage | undefined;
 function pendingReviewStorage(directory: string, create: boolean): HistoryStorage | undefined {
-  return storage(fs.realpathSync.native(directory), create, '.pending');
+  const project = fs.realpathSync.native(directory);
+  return create ? storage(project, pendingSuffix) : existingStorages(project, pendingSuffix)[0];
 }
 
 // The original directory means the user explicitly enabled recording for manual CLI fixes.
@@ -180,11 +223,11 @@ function isHistoryStorage(history: HistoryStorage | undefined): history is Histo
 
 // The storages an opt-in or an agent session created; their existence means history is on.
 function recordingHistory(project: string): HistoryStorage[] {
-  return [storage(project, false), storage(project, false, agentOnlySuffix)].filter(isHistoryStorage);
+  return [...existingStorages(project), ...existingStorages(project, agentOnlySuffix)];
 }
 
 function readableHistory(project: string): HistoryStorage[] {
-  return [...recordingHistory(project), storage(project, false, reversalOnlySuffix)].filter(isHistoryStorage);
+  return [...recordingHistory(project), ...existingStorages(project, reversalOnlySuffix)];
 }
 
 function sourceHistoryProject(directory: string, files: readonly string[]): string | null {
@@ -202,7 +245,7 @@ function sourceHistoryProject(directory: string, files: readonly string[]): stri
 function historyForFix(project: string | null): HistoryStorage | undefined {
   if (project === null) return;
   try {
-    return storage(project, false) ?? (isAgentSession() ? storage(project, true, agentOnlySuffix) : undefined);
+    return existingStorages(project)[0] ?? (isAgentSession() ? storage(project, agentOnlySuffix) : undefined);
   } catch (error) {
     console.error('Loadwise review history unavailable: ' + (error instanceof Error ? error.message : String(error)));
   }
@@ -303,7 +346,7 @@ function recordBulk(
   commit?: (runId: string) => void,
 ): string | undefined {
   const history = updates
-    ? (storage(directory, false) ?? storage(directory, true, isAgentSession() ? agentOnlySuffix : reversalOnlySuffix))
+    ? (existingStorages(directory)[0] ?? storage(directory, isAgentSession() ? agentOnlySuffix : reversalOnlySuffix))
     : historyForFix(directory);
   if (!history) return;
   const pack = (findings: Finding[]) => findings.map((finding: Finding) => receiptFinding(finding));
@@ -500,8 +543,7 @@ function sameOutcome(previous: ReviewOutcome | undefined, current: ReviewOutcome
 
 function saveReviewOutcomes(project: string, outcomes: readonly ReviewOutcome[]): number {
   const histories = readableHistory(project);
-  const history =
-    recordingHistory(project)[0] ?? (isAgentSession() ? storage(project, true, agentOnlySuffix) : undefined);
+  const history = recordingHistory(project)[0] ?? (isAgentSession() ? storage(project, agentOnlySuffix) : undefined);
   if (!history) throw new Error('Initialize local review history with loadwise agent init before saving outcomes.');
   const previous = latestReviews(histories);
   const changed: ReviewOutcome[] = [];

@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { configFileName } from '../config.js';
+import { configFileName, projectConfigFile } from '../config.js';
 import { errorCode } from '../system/error-code.js';
 import { writeFileAtomic } from '../system/atomic-write.js';
-import { isTempRoot, safeExists } from '../project-root.js';
+import { isTempRoot, realDirectory, safeExists } from '../project-root.js';
 import { realTarget } from '../system/real-target.js';
 import { replaceBlocks, withoutTrailingLineFeeds } from './managed-blocks.js';
 import type { MarkerPair } from '../types/managed-blocks.js';
@@ -119,14 +119,16 @@ function writeIfChanged(filename: string, update: (existing: string | undefined)
   return true;
 }
 
+// The nearest package.json or Git work-tree root. The repository is the outer boundary, and the home folder is never
+// a project: some users keep a package.json there for personal npm tools. Real paths, because the start folder can
+// be reached through a link or a Windows 8.3 short name.
 function findProjectRoot(start: string): string {
   const directory = path.resolve(start);
-  const home = os.homedir();
+  const home = realDirectory(os.homedir());
   let configRoot: string | undefined;
   for (let candidate = directory; ; candidate = path.dirname(candidate)) {
     if (isTempRoot(candidate)) return configRoot ?? directory;
-    // Some users have a package.json in their home directory for personal npm tools.
-    if (candidate !== directory && path.relative(home, candidate) === '') return configRoot ?? directory;
+    if (realDirectory(candidate) === home) return configRoot ?? directory;
     if (safeExists(path.join(candidate, 'package.json')) || safeExists(path.join(candidate, '.git'))) return candidate;
     if (!configRoot && ['tsconfig.json', 'jsconfig.json'].some((name) => safeExists(path.join(candidate, name))))
       configRoot = candidate;
@@ -209,6 +211,9 @@ function runStarterConfig(directory: string, write: boolean): number {
     console.log(starter);
     return 0;
   }
+  // A new loadwise.config.json would silently take precedence over an existing loadwise.config.jsonc.
+  const existing = projectConfigFile(directory);
+  if (existing) throw new Error(path.basename(existing) + ' already exists.');
   const filename = path.join(directory, configFileName);
   try {
     fs.writeFileSync(filename, starter + '\n', { flag: 'wx' });

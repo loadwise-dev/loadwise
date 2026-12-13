@@ -149,6 +149,44 @@ test('counts per key allow N copies, report stale entries, and write determinist
   assert.deepEqual([fixed.hidden, fixed.findings.length, fixed.stale], [1, 0, 2]);
 });
 
+test('baseline entries are written in code-point order whatever the locale', (context) => {
+  const files = ['ä.ts', 'api-client.ts', 'Api.ts'];
+  const root = project(context, Object.fromEntries(files.map((file) => [file, 'call()\n'])));
+  applyBaselineOptions({
+    options: { writeBaseline: {} },
+    pillar: 'performance',
+    findings: files.map((file, index) => ({ ruleId: 'rule', message: 'rule', file, line: 1, id: `id${index}` })),
+    projectRoot: root,
+    absoluteFileOf: (finding: Finding) => path.join(root, finding.file ?? ''),
+  });
+  const written = readBaseline(root).pillars.performance.findings.map(({ file }: Finding) => file);
+  assert.deepEqual(written, ['Api.ts', 'api-client.ts', 'ä.ts']);
+});
+
+test('a malformed baseline section names the baseline file when reading and when writing', (context) => {
+  const root = project(context, { 'a.ts': 'a()\n' });
+  const baselineFile = path.join(root, 'loadwise-baseline.json');
+  const finding: Finding = { ruleId: 'rule', message: 'rule', file: 'a.ts', line: 1, id: 'aaa' };
+  const malformedSections = [{ findings: {} }, { findings: [null] }, { findings: [{ ruleId: 'rule', count: 1 }] }];
+  for (const section of malformedSections) {
+    fs.writeFileSync(baselineFile, JSON.stringify({ version: 1, pillars: { performance: section } }));
+    for (const options of [{ baseline: {} }, { writeBaseline: {} }]) {
+      assert.throws(
+        () =>
+          applyBaselineOptions({
+            options,
+            pillar: 'performance',
+            findings: [finding],
+            projectRoot: root,
+            absoluteFileOf: (item: Finding) => path.join(root, item.file ?? ''),
+          }),
+        { message: `Baseline must be { "version": 1, "pillars": { ... } }: ${baselineFile}` },
+        JSON.stringify(section),
+      );
+    }
+  }
+});
+
 test('identical lines told apart by their functions still match the entry older versions wrote', (context) => {
   const call = 'return await fetch(u);';
   const source = ['function a(u) {', call, '}', 'function b(u) {', call, '}'].join('\n');

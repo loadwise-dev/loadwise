@@ -166,7 +166,7 @@ test('an empty private signal directory does not hide setup help', async (contex
   const directory = tempDirectory(context, 'loadwise-editor-empty-signal-');
   const signal = signalDirectory(directory);
   fs.mkdirSync(signal, { mode: 0o700 });
-  context.after(() => fs.rmdirSync(signal));
+  context.after(() => fs.rmSync(signal, { recursive: true, force: true }));
   assert.match((await editorSetupHint(directory, { TERM_PROGRAM: 'vscode' })) ?? '', /editor setup/);
 });
 
@@ -177,7 +177,7 @@ test('editor hints distinguish live workspace listeners from stale registrations
   fs.mkdirSync(signal, { mode: 0o700 });
   const registration = path.join(signal, 'watch-' + 'a'.repeat(32));
   fs.writeFileSync(registration, process.pid + '\n');
-  context.after(() => fs.rmdirSync(signal));
+  context.after(() => fs.rmSync(signal, { recursive: true, force: true }));
   const env = { TERM_PROGRAM: 'vscode' };
   assert.match((await editorSetupHint(directory, env)) ?? '', /editor setup/);
   assert.equal(fs.existsSync(registration), false);
@@ -210,7 +210,7 @@ test('a stale registration at the scan start time does not count as a refresh', 
     assert.match((await editorSetupHint(directory, { NVIM: 'running' }, start)) ?? '', /--editor nvim/);
   } finally {
     fs.rmSync(file, { force: true });
-    fs.rmdirSync(signal);
+    fs.rmSync(signal, { recursive: true, force: true });
   }
 });
 
@@ -228,7 +228,7 @@ test('a task plus an active listener refreshes once when the check has not notif
     assert.equal(refreshCount, 1);
   } finally {
     listener.close();
-    fs.rmdirSync(signal);
+    fs.rmSync(signal, { recursive: true, force: true });
   }
 });
 
@@ -265,7 +265,7 @@ test('setup hint waits for an editor acknowledging an in-flight refresh', { time
     elapsed = 10_000;
     await hint;
     fs.rmSync(registration, { force: true });
-    fs.rmdirSync(signal);
+    fs.rmSync(signal, { recursive: true, force: true });
   }
 });
 
@@ -281,7 +281,7 @@ test('a listener in the terminal workspace does not cover a different scan root'
   } finally {
     process.chdir(previous);
     listener.close();
-    fs.rmdirSync(signal);
+    fs.rmSync(signal, { recursive: true, force: true });
   }
 });
 
@@ -300,7 +300,7 @@ test('nested stale registrations share one acknowledgment wait', async (context)
     assert.ok(registrations.every(({ file }) => !fs.existsSync(file)));
   } finally {
     await hint;
-    for (const { signal } of registrations) fs.rmdirSync(signal);
+    for (const { signal } of registrations) fs.rmSync(signal, { recursive: true, force: true });
   }
   assert.match((await hint) ?? '', /--editor nvim/);
 });

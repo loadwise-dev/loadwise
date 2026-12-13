@@ -22,6 +22,18 @@ export interface ScanOptions {
   staged?: boolean;
   uncommitted?: boolean;
   changedSince?: string;
+  /** Hide findings below this impact level. */
+  minImpact?: ImpactLevel;
+  /** Rule ids to leave out. Each checker ignores ids it does not own. */
+  ignore?: readonly string[];
+  /** Checkers to leave out. Cannot be combined with `checkers`. */
+  skip?: readonly ScanChecker[];
+  /** Baseline file, resolved against `directory`, whose recorded findings are hidden. */
+  baseline?: string;
+  /** Look up dependency advisories online. */
+  online?: boolean;
+  /** Abort the scan. The promise then settles with status `incomplete`, exit code 2, a null report and an aborted note. */
+  signal?: AbortSignal;
 }
 
 export type ImpactLevel = 'low' | 'medium' | 'high' | 'critical';
@@ -90,12 +102,36 @@ export interface ScanReport {
   maintainability?: CheckerResult | null;
   security?: CheckerResult | null;
   accessibility?: CheckerResult | null;
-  _coverage?: Record<string, { status: 'not-applicable'; reason: string } | { status: 'incomplete'; exitCode: number }>;
+  _coverage?: Record<
+    string,
+    | { status: 'not-applicable'; reason: string }
+    | { status: 'incomplete'; exitCode: number }
+    | { status: 'incomplete'; reason: string }
+  >;
+}
+
+export interface IncompleteChecker {
+  checker: 'performance' | 'reliability' | 'maintainability' | 'security' | 'accessibility';
+  /** The `_coverage` reason, `exit-code-<n>` or `no-report` when the checker gave none. */
+  reason: string;
 }
 
 export type ScanResult =
-  | { status: 'complete'; exitCode: 0 | 1; report: ScanReport; notes: string }
-  | { status: 'incomplete'; exitCode: 0 | 1 | 2; report: ScanReport | null; notes: string }
+  | {
+      status: 'complete';
+      exitCode: 0 | 1;
+      report: ScanReport;
+      notes: string;
+      incompleteCheckers: readonly IncompleteChecker[];
+    }
+  | {
+      status: 'incomplete';
+      exitCode: 0 | 1 | 2;
+      report: ScanReport | null;
+      notes: string;
+      /** Absent when no report was produced. */
+      incompleteCheckers?: readonly IncompleteChecker[];
+    }
   | { status: 'invalid-input'; exitCode: 2; notes: string };
 
 export function scan(options?: ScanOptions): Promise<ScanResult>;

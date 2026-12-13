@@ -1,6 +1,7 @@
-// The report of a source checker (perf or sec): finding ids, contextual selection, changed-line filtering, site
-// fixes and examples, then text or JSON output and the exit code. `pillar` is { command, contractRules }: the
-// loadwise subcommand printed in fix commands and the rule ids that `--fail-on contract` enforces.
+// The report of the security checker, alone or as the security half of a shared perf and sec run: finding
+// ids, contextual selection, changed-line filtering, site fixes and examples, then text or JSON output and
+// the exit code. `pillar` is { command, contractRules }: the loadwise subcommand printed in fix commands and
+// the rule ids that `--fail-on contract` enforces.
 import path from 'node:path';
 import { filterMinImpact, sortByImpactWithinFiles } from './impact-levels.js';
 import { fixAllCommand } from '../fix/fix-command.js';

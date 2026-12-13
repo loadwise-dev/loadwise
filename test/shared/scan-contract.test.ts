@@ -80,6 +80,13 @@ test('explicit checker names and aliases require a report even when another chec
   assert.equal(scanResponse(0, noFrontend, '', ['perf', 'a11y']).status, 'complete');
 });
 
+test('a checker that could not start for lack of source configuration is incomplete with that reason', () => {
+  const [, , , , noSourceConfig] = schema('check').examples;
+  const result = scanResponse(0, JSON.stringify(noSourceConfig), '', ['perf']);
+  assert.equal(result.status, 'incomplete');
+  assert.deepEqual(result.incompleteCheckers, [{ checker: 'performance', reason: 'no-source-config' }]);
+});
+
 test('invalid Node input matches the public example and has no report', async () => {
   const result: ScanResult = await scan({ directory: packagePath('package.json') });
   assert.deepEqual(result, schema('scan').examples[2]);

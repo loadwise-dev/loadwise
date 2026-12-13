@@ -81,6 +81,46 @@ function locateChange(lines: readonly string[], change: FixChange, exactLocation
   return match;
 }
 
+/** An applied change that landed on a different line than the fix reported. */
+export interface RelocatedChange {
+  file: string;
+  reportedLine: number;
+  line: number;
+  text: string;
+}
+
+// The applied changes that did not land where the fix reported them, paired by file and original
+// text. The command line text report shows these (not `--json`, and not the scoped path) so a repeated
+// statement such as `await flush();` cannot be edited at another place without the reader seeing it.
+// `reported` holds the lines as they are in the
+// file now; `asReported`, when given, is the same changes in the same order with the lines the
+// report showed, which is what the note names.
+function relocatedChanges(
+  reported: readonly FixChange[],
+  applied: readonly FixChange[],
+  asReported: readonly FixChange[] = reported,
+): RelocatedChange[] {
+  const sameSpot = (left: FixChange, right: FixChange) =>
+    left.file === right.file && left.line === right.line && left.before === right.before;
+  const unmatchedReported = reported
+    .map((change, index) => ({ change, shownLine: asReported[index].line }))
+    .filter(({ change }) => !change.create && !applied.some((it) => sameSpot(it, change)));
+  const relocated: RelocatedChange[] = [];
+  for (const change of applied.filter((it) => !reported.some((other) => sameSpot(it, other)))) {
+    const index = unmatchedReported.findIndex(
+      (it) => it.change.file === change.file && it.change.before === change.before,
+    );
+    if (index === -1) continue;
+    const [original] = unmatchedReported.splice(index, 1);
+    relocated.push({ file: change.file, reportedLine: original.shownLine, line: change.line, text: change.before });
+  }
+  return relocated;
+}
+
+function relocationNote({ file, reportedLine, line, text }: RelocatedChange): string {
+  return `  Note: edited ${file}:${line} instead of the reported line ${reportedLine}: ${text.split('\n')[0].trim()}`;
+}
+
 // Two findings can share one change, such as the same missing index or the same batched helper. An
 // insertion keeps the original lines, so the rewritten block around them means this change is
 // already in the file.
@@ -152,7 +192,7 @@ function mergeNamedImport(lines: readonly string[], change: FixChange): MergedIm
   }
 }
 
-type LineEntry = { content: string; eol: string };
+export type LineEntry = { content: string; eol: string };
 
 // The lines that replace `removed` lines at `row`, keeping each line's own terminator where it can.
 function buildReplacement(
@@ -302,4 +342,13 @@ function applyFix(
   return { files: updates.map(([file]) => file) };
 }
 
-export { applyChangesToText, applyFix, isChangeApplied, locateChange };
+export {
+  applyChangesToText,
+  applyFix,
+  buildReplacement,
+  isChangeApplied,
+  locateChange,
+  relocatedChanges,
+  relocationNote,
+  splitLinesWithEndings,
+};

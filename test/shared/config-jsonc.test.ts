@@ -25,7 +25,8 @@ test('explicit JSONC config preserves comment-like text in strings', (context) =
     '} /* trailing comment */',
   ].join('\r\n');
   fs.writeFileSync(filename, '\uFEFF' + contents);
-  assert.equal(loadConfig({ directory }), undefined);
+  // A lone loadwise.config.jsonc is the project config.
+  assert.deepEqual(loadConfig({ directory })?.config, config);
   assert.deepEqual(loadConfig({ directory, explicit: filename })?.config, config);
 
   const strictFilename = path.join(directory, 'loadwise.config.json');

@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 
@@ -14,8 +15,8 @@ interface Generated {
   stderr: string;
 }
 
-// Generating a script spawns the CLI once per subcommand help, so each shell is generated once per
-// file and shared by every test that needs it.
+// Generating a script reads every command's help, so each shell is generated once per file and shared by every test
+// that needs it.
 function generate(shell: string, directory: string): Promise<Generated> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, 'completion', shell], {
@@ -79,6 +80,50 @@ test('shell completion emits scripts for supported shells and rejects unknown sh
   const invalid = await generate('unknown', directory);
   assert.equal(invalid.status, 2);
   assert.match(invalid.stderr, /completion.*bash.*powershell/i);
+});
+
+test('completion reads every help text in process, including wrapped usage lines', (context) => {
+  const directory = tempDirectory(context, 'loadwise-shell-in-process-');
+  // Every child-process entry point throws, so a help text read through a child CLI would fail the run.
+  const preload = path.join(directory, 'no-child-process.mjs');
+  fs.writeFileSync(
+    preload,
+    [
+      "import childProcess from 'node:child_process';",
+      "import { syncBuiltinESMExports } from 'node:module';",
+      "for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) {",
+      '  childProcess[name] = () => { throw new Error(`completion started a child process with ${name}`); };',
+      '}',
+      'syncBuiltinESMExports();',
+    ].join('\n'),
+  );
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, bin, 'completion', 'bash'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_AGENT: '0' },
+    windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const scope = (name: string) => result.stdout.split('\n').find((line) => line.trimStart().startsWith(`'${name}')`));
+  const agentInit = scope('agent init');
+  const agentInitOptions = agentInit?.split("options='")[1].split("'")[0].split(' ') ?? [];
+  for (const flag of [
+    '--edit-hooks',
+    '--no-edit-hooks',
+    '--mcp',
+    '--no-mcp',
+    '--tools',
+    '--global',
+    '--write-config',
+  ]) {
+    assert.ok(agentInitOptions.includes(flag), `missing ${flag} in ${agentInit}`);
+  }
+  const secDeps = scope('sec deps');
+  assert.match(secDeps ?? '', /paths='--baseline --write-baseline';/);
+  assert.match(secDeps ?? '', /operands='directory';/);
+  for (const command of ['perf db', 'rel migrations', 'maint agent', 'editor setup'])
+    assert.ok(scope(command), command);
 });
 
 test('Bash completion offers commands, scope options, checker names, and project paths', async (context) => {

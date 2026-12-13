@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { fileKey } from './file-key.js';
 import { runGit } from './git.js';
 import { toPosixPath } from './posix-path.js';
 import type { GitEntrySource } from '../types/git-entry-source.js';
@@ -26,9 +27,19 @@ function listWorkingTree(directory: string) {
   });
 }
 
+// The on-disk spelling of a directory, or undefined when it resolves elsewhere through a link, which keeps its own
+// per-directory listing. A Windows path typed in another case, such as a lower-case drive letter, is the same folder.
+function canonicalDirectory(directory: string): string | undefined {
+  try {
+    const canonical = fs.realpathSync.native(directory);
+    return fileKey(canonical) === fileKey(directory) ? canonical : undefined;
+  } catch {
+    // The usual directory-scoped Git call should decide how to handle this path.
+  }
+}
+
 function repositoryCandidate(directory: string): string | undefined {
   try {
-    if (fs.realpathSync.native(directory) !== directory) return;
     const device = fs.statSync(directory).dev;
     for (let folder = directory; ; folder = path.dirname(folder)) {
       if (fs.statSync(folder).dev !== device) return;
@@ -96,7 +107,8 @@ function workspaceGitEntries(workspace: string): GitEntrySource {
   const repositories = new Map<string, RepositoryInventory | undefined>();
   return (absolute) => {
     if (gitLocationOverrides.some((name) => process.env[name] !== undefined)) return;
-    const directory = path.resolve(absolute);
+    const directory = canonicalDirectory(path.resolve(absolute));
+    if (!directory) return;
     const root = repositoryCandidate(directory);
     if (!root) return;
     const relative = path.relative(root, scope);

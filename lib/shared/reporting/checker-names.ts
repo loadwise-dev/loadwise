@@ -11,6 +11,9 @@ export const reportNames = {
   a11y: 'accessibility',
 } as const satisfies Record<Pillar, PillarName>;
 
+// The checker never started because the folder has no tsconfig.json or jsconfig.json.
+export const noSourceConfigReason = 'no-source-config';
+
 export const pillarNames: readonly string[] = Object.keys(reportNames);
 export const pillarOrder: readonly PillarName[] = Object.values(reportNames);
 

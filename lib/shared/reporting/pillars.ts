@@ -220,8 +220,9 @@ const pillars: PillarDefinition[] = [
     ruleIds: () => rulesByPillar.reliability.knownRules,
     findingRoot: () => process.cwd(),
     async run(options: PillarRunOptions) {
-      const source = await runSourceChecker('rel', options);
-      return mergeContractReport(source, await runContractChecks(options), options.contractFlags);
+      // Independent child processes, so they run side by side as in the shared run.
+      const [source, contracts] = await Promise.all([runSourceChecker('rel', options), runContractChecks(options)]);
+      return mergeContractReport(source, contracts, options.contractFlags);
     },
   },
   {

@@ -34,6 +34,20 @@ function quietProject(context: TestContext) {
   return project(context, { 'a.ts': 'export const a = 1;\n', 'tsconfig.json': '{"include":["*.ts"]}' });
 }
 
+function git(root: string, ...args: string[]) {
+  const run = spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 0, run.stderr);
+}
+
+// --changed-since requires a Git repository before any checker starts.
+function committedQuietProject(context: TestContext) {
+  const root = quietProject(context);
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'initial');
+  return root;
+}
+
 function skippedFileProject(context: TestContext) {
   return project(context, {
     'flag.ts': findingSource,
@@ -126,7 +140,7 @@ function runConcurrentCheck(context: TestContext, contractStdout: string, contra
     process.execPath,
     ['--input-type=module', '-e', mockLauncher, 'check', '--only', 'perf,rel', '--changed-since', 'HEAD', '--json'],
     {
-      cwd: quietProject(context),
+      cwd: committedQuietProject(context),
       encoding: 'utf8',
       env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
     },

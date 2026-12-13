@@ -19,9 +19,11 @@ function reportSummary(entries: readonly ReportEntry[]) {
   return { rows, coverage, summary };
 }
 
-function markdownCell(text: string): string {
+// "@" and a "#" before digits are written as entities: they read the same, but a pull-request comment
+// no longer mentions people or links issues from text that came from the scanned code.
+export function markdownCell(text: string): string {
   return escapeMarkup(text.replaceAll(/[\r\n]+/g, ' ')).replaceAll(
-    /[\x60|[\]_*\\]/g,
+    /[\x60|[\]_*\\@]|#(?=\d)/g,
     (value) => `&#${value.charCodeAt(0)};`,
   );
 }

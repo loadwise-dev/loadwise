@@ -13,7 +13,7 @@ import { declaredWorkspaceDirectories } from '../workspaces.js';
 import { conventionalProjectGroups } from '../conventional-projects.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { git, gitFileListing, unmodifiedBlobIds } from './scan-cache-git.js';
-import { configFileName, loadConfig } from '../config.js';
+import { configFileName, jsoncConfigFileName, loadConfig } from '../config.js';
 import { noteOnce } from '../reporting/coverage-notes.js';
 import { parseMaintainabilityArguments } from '../../maintainability/cli/scan-arguments.js';
 import { rulePackFingerprint } from '../reporting/rule-pack-fingerprint.js';
@@ -34,7 +34,7 @@ import {
 } from './scan-cache-project-inputs.js';
 import { loadwisePackageVersions } from './scan-cache-loadwise-packages.js';
 import { inheritedSourceWatch, reportOutsideSource, type SourceWatch } from './scan-cache-sources.js';
-import { collectObservations, extraInputs, readObservedRun } from './scan-cache-observations.js';
+import { collectObservations, extraInputs, fileSystemNow, readObservedRun } from './scan-cache-observations.js';
 
 // Earlier builds can share a package version but lack engine and coverage evidence.
 const formatVersion = 6;
@@ -143,7 +143,8 @@ function isCacheable(args: readonly string[]): boolean {
   return !args.some((arg) => uncachedFlags.has(arg.split('=')[0]));
 }
 
-const loadwiseConfigNames = ['loadwise-baseline.json', 'loadwise.config.json'];
+const baselineName = 'loadwise-baseline.json';
+const loadwiseConfigNames = [baselineName, configFileName, jsoncConfigFileName];
 // The dependency checks look for a lockfile in every folder up from the project, so each name counts there too.
 const ancestorManifests = [
   'package.json',
@@ -239,7 +240,8 @@ function excludeGeneratedCacheFiles(topLevel: string, cacheDirectory: string, na
   for (const name of generated) if (!trackedNames.has(name)) names.delete(name);
 }
 
-function hashUnindexedDirectoryInputs(hash: crypto.Hash, directories: Iterable<string>): void {
+// False when a config cannot be fingerprinted, so the cache must be bypassed.
+function hashUnindexedDirectoryInputs(hash: crypto.Hash, directories: Iterable<string>): boolean {
   const unindexedConfigs = new Set<string>();
   for (const directory of directories) {
     for (const configName of loadwiseConfigNames) {
@@ -249,9 +251,10 @@ function hashUnindexedDirectoryInputs(hash: crypto.Hash, directories: Iterable<s
   }
   for (const filename of [...unindexedConfigs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const entry = configFileEntry(filename);
-    if (entry.unfingerprintable) return undefined;
+    if (entry.unfingerprintable) return false;
     if (entry.entry) hash.update(`\0config\0${entry.entry}`);
   }
+  return true;
 }
 
 function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | undefined {
@@ -296,7 +299,7 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
     // Unreadable or concurrently removed package inputs cannot identify a reusable report.
     return;
   }
-  hashUnindexedDirectoryInputs(hash, new Set([topLevel, path.resolve(cwd)]));
+  if (!hashUnindexedDirectoryInputs(hash, new Set([topLevel, path.resolve(cwd)]))) return undefined;
   return {
     topLevel,
     listed: names,
@@ -395,7 +398,8 @@ function linkHash(absolute: string): string {
 
 type ConfigEntry = { entry?: string; unfingerprintable?: true };
 
-function configFileEntry(candidate: string, loadwiseConfig = path.basename(candidate) === configFileName): ConfigEntry {
+// Every caller that relies on the default passes one of loadwiseConfigNames.
+function configFileEntry(candidate: string, loadwiseConfig = path.basename(candidate) !== baselineName): ConfigEntry {
   let stat: fs.Stats | undefined;
   try {
     stat = fs.statSync(candidate, { throwIfNoEntry: false });
@@ -424,7 +428,7 @@ function directoryConfigFingerprint(directory: string, stopAt: string): string |
   let current = path.resolve(directory);
   const boundary = path.resolve(stopAt);
   while (true) {
-    for (const configName of ['loadwise-baseline.json', 'loadwise.config.json']) {
+    for (const configName of loadwiseConfigNames) {
       const result = configFileEntry(path.join(current, configName));
       if (result.unfingerprintable) return undefined;
       if (result.entry) entries.push(result.entry);
@@ -632,8 +636,10 @@ async function cachedRun(
   if (inherited) return run(undefined, inherited);
   const cacheable = isCacheable(args);
   const directory = cacheable ? trustedCacheDirectory(cacheDirectory(), false, noteUntrustedCache(args[0])) : undefined;
+  // A listed file the child saw change after this moment may differ from the contents the key hashed.
+  const keyStartedAt = directory ? fileSystemNow() : undefined;
   const cache = directory && cacheKey(args, cwd, directory);
-  if (!directory || !cache) {
+  if (!directory || !cache || keyStartedAt === undefined) {
     stats.bypasses++;
     cacheDiagnostic('bypass', args[0], cacheable && !directory);
     return run();
@@ -672,7 +678,7 @@ async function cachedRun(
   const result = await run(receiveFingerprint, sourceWatch);
   if (cacheableExitCodes.has(result.code) && cache.packFingerprint === usedPackFingerprint && !readOutsideSource) {
     if (unkeyedInstall(cache.listed, seen)) return result;
-    const inputs = extraInputs(cache.topLevel, cache.listed, seen);
+    const inputs = extraInputs(cache.topLevel, cache.listed, seen, keyStartedAt);
     if (inputs) writeCacheEntry(directory, name, { ...result, inputs }, maxCacheEntries(), trackedCacheEntries);
   }
   return result;

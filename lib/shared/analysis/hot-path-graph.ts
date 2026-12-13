@@ -7,6 +7,7 @@ import { ts, withSyntax } from './compiler.js';
 import { isRequestHandler } from '../../performance/request/request-handlers.js';
 import { isTestSource, isSeedSource } from '../../performance/analysis/review-context.js';
 import { callerNames } from './caller-name-inventory.js';
+import { memberAliasMatcher } from './member-alias.js';
 import { fileKey } from '../system/file-key.js';
 import { escapeRegExp } from '../system/text-helpers.js';
 import { projectSources, siblingConfigs, siblingProgramFor } from './sibling-configs.js';
@@ -60,7 +61,8 @@ const BACKGROUND_REGISTRATIONS = [
 const BACKGROUND_CONSTRUCTORS = new Set(['Worker', 'CronJob']);
 
 const pathRanks = new WeakMap<SourceFile, HotPath | null>();
-const nodeRanks = new WeakMap<Node, HotPath>();
+// Keyed by program: a watch or editor build reuses an unchanged file's nodes while callers in other files change.
+const nodeRanks = new WeakMap<ProgramAdapter, WeakMap<Node, HotPath>>();
 const callSitesByFile = new WeakMap<SourceFile, Map<string, CallExpression[]>>();
 const callerIndexes = new WeakMap<ProgramAdapter, Map<string, SourceFile[]>>();
 const callersCache = new WeakMap<ProgramAdapter, WeakMap<SignatureDeclaration, CallerSearch>>();
@@ -435,8 +437,6 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
       `\\{[^}]*(?<![\\w$])['"\`]?${escaped}['"\`]?\\s*\\]?\\s*:\\s*[A-Za-z_$][\\w$]*[^}]*\\}\\s*=\\s*require\\s*\\(|` +
       // A computed key read from a variable can name any export.
       `\\{[^}]*\\[[^\\]'"\`]*\\]\\s*:[^}]*\\}\\s*=\\s*require\\s*\\(|` +
-      `(?:const|let|var)\\s+(?!${escaped}\\s*=)[A-Za-z_$][\\w$]*\\s*=[^;]*?` +
-      `(?:\\.\\s*${escaped}|\\[\\s*['"\`]${escaped}['"\`]\\s*\\])(?![\\w$]|\\s*\\()|` +
       // A direct alias, typed or after other declarators: the whole initializer is the bare name, not a
       // call or a member access. A trailing comment may follow, and a next line that starts with `(`, `.`
       // or an operator (`/` outside a comment, `in`, `instanceof`) continues the expression instead.
@@ -446,10 +446,10 @@ function mayBeRenamed(declaration: NamedFunctionDeclaration, program: ProgramAda
       `exports\\.[A-Za-z_$][\\w$]*\\s*=\\s*${escaped}(?![\\w$])|` +
       `module\\.exports\\s*=\\s*\\{[^}]*:\\s*${escaped}(?![\\w$])`,
   );
-  if (projectSources(program).some((source) => source.text.includes(name) && renamed.test(source.text))) return true;
-  return siblingConfigs(program, declaration).some((entry) =>
-    entry.files.some((file) => file.text.includes(name) && renamed.test(file.text)),
-  );
+  const aliasesMember = memberAliasMatcher(name);
+  const mayRename = (text: string) => text.includes(name) && (renamed.test(text) || aliasesMember(text));
+  if (projectSources(program).some((source) => mayRename(source.text))) return true;
+  return siblingConfigs(program, declaration).some((entry) => entry.files.some((file) => mayRename(file.text)));
 }
 
 // Every call to a named project function outside tests, or undefined when the search cannot vouch
@@ -504,11 +504,16 @@ function classify(node: Node, program: ProgramAdapter): HotPath {
   if (byPath) return byPath;
   const owner = nearestNamedFunction(node);
   if (!owner) return result('unknown', 'no request or job entry found');
-  const known = nodeRanks.get(owner);
+  let programRanks = nodeRanks.get(program);
+  if (!programRanks) {
+    programRanks = new WeakMap();
+    nodeRanks.set(program, programRanks);
+  }
+  const known = programRanks.get(owner);
   if (known) return known;
   const ranked =
     reachableRank(owner, program, 1, new Set<Node>()) ?? result('unknown', 'no request or job entry found');
-  nodeRanks.set(owner, ranked);
+  programRanks.set(owner, ranked);
   return ranked;
 }
 

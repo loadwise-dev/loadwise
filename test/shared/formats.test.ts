@@ -455,7 +455,7 @@ test('SARIF preserves ordered evidence, sourced rule metadata and exact multi-fi
   assert.equal(run.tool.driver.rules[0].properties.impact, 'high');
   assert.deepEqual(run.tool.driver.rules[0].properties.tags, ['security', 'external/cwe/cwe-079']);
   assert.equal(run.tool.driver.rules[0].properties.precision, undefined);
-  assert.equal(run.tool.driver.rules[0].properties['security-severity'], undefined);
+  assert.equal(run.tool.driver.rules[0].properties['security-severity'], '8.0');
   const [result] = run.results;
   assert.deepEqual(result.locations[0].physicalLocation.region, {
     startLine: 1,

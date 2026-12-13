@@ -2,7 +2,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gitExecutable, gitHardeningArguments } from '../system/git.js';
 import { realTarget } from '../system/real-target.js';
+import { childEnvironment } from '../system/child-environment.js';
 import type { ProjectEdit } from '../types/fix-run.js';
 
 const patchOutputLimit = 64 * 1024 * 1024;
@@ -34,7 +36,7 @@ function stageText(root: string, name: string, text: string | undefined): void {
 }
 
 function gitPatchEnvironment(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_ATTR_NOSYSTEM: '1' };
+  const env = childEnvironment({ GIT_ATTR_NOSYSTEM: '1' });
   for (const name of Object.keys(env)) {
     if (inheritedGitSettings.has(name.toUpperCase())) delete env[name];
   }
@@ -60,9 +62,12 @@ function renderFixPatch(updates: readonly ProjectEdit[], directory: string): Buf
       stageText(after, relative, update.after);
     }
     // Let Git quote names and spell newline markers from the staged bytes. Even a global diff filter must not run.
+    const executable = gitExecutable(scratch);
+    if (executable === undefined) throw new Error('Could not generate a Git patch: git must be on PATH.');
     const generated = spawnSync(
-      'git',
+      executable,
       [
+        ...gitHardeningArguments,
         '--no-pager',
         '-c',
         'core.autocrlf=false',

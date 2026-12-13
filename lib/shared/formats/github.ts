@@ -6,6 +6,8 @@ import {
   repositoryPathFor,
 } from './finding-location.js';
 import type { FindingFileLookup } from './finding-location.js';
+import { incompleteReason } from './report-rows.js';
+import { impactRankOf, unrankedImpact } from './finding-impact.js';
 import type { Finding, SkippedFile } from '../types.js';
 import type { FindingLevel, FormatPillar, ReportEntry, RepositoryPath } from '../types/report-formats.js';
 
@@ -34,32 +36,89 @@ function annotationPosition(findingFile: FindingFileLookup, finding: Finding): s
   ];
 }
 
-function annotation(pillar: FormatPillar, findingFile: FindingFileLookup, finding: Finding) {
-  const properties = [...annotationPosition(findingFile, finding), `title=${escapeProperty(finding.ruleId)}`];
-  return `::${commandNames[findingLevel(pillar, finding)]} ${properties.join(',')}::${escapeData(finding.message)}`;
+interface Annotation {
+  level: FindingLevel;
+  rank: number;
+  command: string;
 }
 
-function skippedFileAnnotation(repositoryPath: RepositoryPath, { file, reason }: SkippedFile) {
+function annotation(pillar: FormatPillar, findingFile: FindingFileLookup, finding: Finding): Annotation {
+  const properties = [...annotationPosition(findingFile, finding), `title=${escapeProperty(finding.ruleId)}`];
+  const level = findingLevel(pillar, finding);
+  return {
+    level,
+    rank: impactRankOf(finding),
+    command: `::${commandNames[level]} ${properties.join(',')}::${escapeData(finding.message)}`,
+  };
+}
+
+function skippedFileAnnotation(repositoryPath: RepositoryPath, { file, reason }: SkippedFile): Annotation {
   const location = repositoryFilePath(repositoryPath, file);
   const properties = [
     ...(location === undefined ? [] : [`file=${escapeProperty(location)}`]),
     `title=${escapeProperty('skipped-file')}`,
   ];
-  return `::warning ${properties.join(',')}::${escapeData(reason)}`;
+  return {
+    level: 'warning',
+    rank: unrankedImpact,
+    command: `::warning ${properties.join(',')}::${escapeData(reason)}`,
+  };
+}
+
+// GitHub shows at most 10 annotations of each level per step and silently drops the rest, so the
+// highest-impact ones are kept and the remainder is counted in a closing notice. That notice is itself a
+// note-level annotation, so it takes one of the note slots when notes were cut.
+const maxAnnotationsPerLevel = 10;
+
+function omittedNotice(omitted: number): string {
+  const noun = omitted === 1 ? 'annotation is' : 'annotations are';
+  return `::notice title=loadwise::${escapeData(
+    `${omitted} more ${noun} not shown (GitHub displays at most ${maxAnnotationsPerLevel} per level). See the job summary or code scanning for the full list.`,
+  )}`;
+}
+
+function keepHighestImpact(ranked: readonly Annotation[], noteLimit: number): Annotation[] {
+  const limits: Record<FindingLevel, number> = {
+    error: maxAnnotationsPerLevel,
+    warning: maxAnnotationsPerLevel,
+    note: noteLimit,
+  };
+  const shownPerLevel: Record<FindingLevel, number> = { error: 0, warning: 0, note: 0 };
+  return ranked.filter(({ level }) => shownPerLevel[level]++ < limits[level]);
+}
+
+function limitAnnotations(annotations: readonly Annotation[]): string[] {
+  const ranked = [...annotations].sort((left, right) => right.rank - left.rank);
+  let kept = keepHighestImpact(ranked, maxAnnotationsPerLevel);
+  if (kept.length === ranked.length) return kept.map(({ command }) => command);
+  if (kept.filter(({ level }) => level === 'note').length === maxAnnotationsPerLevel)
+    kept = keepHighestImpact(ranked, maxAnnotationsPerLevel - 1);
+  return [...kept.map(({ command }) => command), omittedNotice(ranked.length - kept.length)];
 }
 
 // entries: [{ pillar, root, report }] with a null report for a checker that did not run.
 function formatGithub(entries: readonly ReportEntry[]): string {
-  const lines = entries.flatMap(({ pillar, root, repositoryDirectory, report }: ReportEntry): string[] => {
-    if (!report) return [];
-    const repositoryPath = repositoryPathFor(root, repositoryDirectory);
-    const findingFile = findingFileFor(repositoryPath, repositoryDirectory ?? root);
-    return [
-      ...report.findings.map((finding: Finding) => annotation(pillar, findingFile, finding)),
-      ...(report.skippedFiles ?? []).map((skipped: SkippedFile) => skippedFileAnnotation(repositoryPath, skipped)),
-    ];
-  });
-  return lines.join('\n');
+  const annotations = entries.flatMap(
+    ({ pillar, root, repositoryDirectory, report, coverage }: ReportEntry): Annotation[] => {
+      const warnings: Annotation[] = [];
+      if (coverage?.status === 'incomplete') {
+        warnings.push({
+          level: 'warning',
+          rank: Number.POSITIVE_INFINITY,
+          command: `::warning title=loadwise::${escapeData(pillar + ': ' + incompleteReason(coverage))}`,
+        });
+      }
+      if (!report) return warnings;
+      const repositoryPath = repositoryPathFor(root, repositoryDirectory);
+      const findingFile = findingFileFor(repositoryPath, repositoryDirectory ?? root);
+      return [
+        ...warnings,
+        ...report.findings.map((finding: Finding) => annotation(pillar, findingFile, finding)),
+        ...(report.skippedFiles ?? []).map((skipped: SkippedFile) => skippedFileAnnotation(repositoryPath, skipped)),
+      ];
+    },
+  );
+  return limitAnnotations(annotations).join('\n');
 }
 
 export { formatGithub, escapeData, escapeProperty };

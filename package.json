@@ -4,6 +4,15 @@
   "type": "module",
   "main": "./dist/lib/shared/node-scan.js",
   "types": "./types/scan.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/scan.d.ts",
+      "default": "./dist/lib/shared/node-scan.js"
+    },
+    "./schema/*": "./schema/*",
+    "./examples/*": "./examples/*",
+    "./package.json": "./package.json"
+  },
   "description": "Local static analysis for TypeScript & JavaScript: catches N+1 queries, PostgreSQL pool leaks, unsafe migrations, unhandled async errors, and security/a11y bugs ESLint misses.",
   "license": "Apache-2.0",
   "author": "Ibrahim Hafez",

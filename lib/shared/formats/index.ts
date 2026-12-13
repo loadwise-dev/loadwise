@@ -20,15 +20,15 @@ const combinedFormatNames: readonly OutputFormat[] = [
   'html',
   'editor',
 ];
-const renderers: Record<RenderedFormat, () => FormatRenderer> = {
-  sarif: () => formatSarif,
-  github: () => formatGithub,
-  gitlab: () => formatGitlab,
-  junit: () => formatJunit,
-  checkstyle: () => formatCheckstyle,
-  markdown: () => formatMarkdown,
-  html: () => formatHtml,
-  editor: () => formatEditor,
+const renderers: Record<RenderedFormat, FormatRenderer> = {
+  sarif: formatSarif,
+  github: formatGithub,
+  gitlab: formatGitlab,
+  junit: formatJunit,
+  checkstyle: formatCheckstyle,
+  markdown: formatMarkdown,
+  html: formatHtml,
+  editor: formatEditor,
 };
 
 // --json is an alias of --format json.
@@ -53,7 +53,7 @@ function resolveFormat({ format, json }: { format?: string; json?: boolean }, co
 // entries: [{ pillar: 'performance' | 'maintainability', root, report }]
 function renderReports(format: string, entries: readonly ReportEntry[]): string {
   if (!isRenderedFormat(format)) throw new Error(`No renderer for the ${format} format.`);
-  return renderers[format]()(entries);
+  return renderers[format](entries);
 }
 
 export { resolveFormat, renderReports };

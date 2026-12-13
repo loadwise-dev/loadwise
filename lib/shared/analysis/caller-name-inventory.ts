@@ -15,7 +15,8 @@ export function withCallNameInventory<Result>(scan: () => Result): Result {
   }
 }
 
-export function callerNames(source: SourceFile): ReadonlySet<string> {
+// A text scan, so a sibling file can be matched without parsing it.
+export function callerNames(source: Pick<SourceFile, 'fileName' | 'text'>): ReadonlySet<string> {
   const known = callNamesByFile?.get(source.fileName);
   // Only the text matches are shared. AST and type resolution still belong to each program.
   if (known?.text === source.text) return known.names;

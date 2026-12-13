@@ -1,8 +1,10 @@
 // Validation of the rules, overrides and per-rule options sections of loadwise.config.json.
 import { strayConsoleMethods } from './reporting/stray-console-methods.js';
 import { isRecord } from './system/is-record.js';
+import { didYouMean } from './system/nearest-match.js';
 
 const overrideKeys = ['files', 'rules'];
+const ruleSettingKeys = ['level', 'options'];
 const levels = ['off', 'warn', 'error'];
 
 type RuleOptionType = 'integer' | 'number' | 'boolean' | 'string' | 'string-array';
@@ -98,7 +100,9 @@ function checkRuleOptions(ruleId: string, options: unknown, label: string, probl
   for (const [option, value] of Object.entries(options)) {
     const spec = Object.hasOwn(schema, option) ? schema[option] : undefined;
     if (!spec) {
-      problems.push(`unknown option "${option}" for rule "${ruleId}" in ${label}.`);
+      problems.push(
+        `unknown option "${option}" for rule "${ruleId}" in ${label}.${didYouMean(option, Object.keys(schema))}`,
+      );
       continue;
     }
     if (!matchesOptionType(value, spec.type)) {
@@ -124,12 +128,15 @@ function checkRuleLevels(rules: unknown, label: string, knownRules: ReadonlySet<
     return;
   }
   for (const [ruleId, setting] of Object.entries(rules)) {
-    if (!knownRules.has(ruleId)) problems.push(`unknown rule id "${ruleId}" in ${label}.`);
+    if (!knownRules.has(ruleId))
+      problems.push(`unknown rule id "${ruleId}" in ${label}.${didYouMean(ruleId, knownRules)}`);
     const level = isRecord(setting) ? setting.level : setting;
     if (!isLevel(level)) problems.push(`${label}.${ruleId} needs a level of ${levels.join(', ')}.`);
     if (!isRecord(setting)) continue;
-    for (const option of Object.keys(setting).filter((key) => key !== 'level' && key !== 'options')) {
-      problems.push(`unknown option "${option}" for rule "${ruleId}" in ${label}.`);
+    for (const option of Object.keys(setting).filter((key) => !ruleSettingKeys.includes(key))) {
+      problems.push(
+        `unknown option "${option}" for rule "${ruleId}" in ${label}.${didYouMean(option, ruleSettingKeys)}`,
+      );
     }
     if (Object.hasOwn(setting, 'options')) {
       checkRuleOptions(ruleId, setting.options, label, problems);

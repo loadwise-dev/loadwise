@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { renameWithRetry, temporarySibling, unlinkWithRetry } from '../system/atomic-write.js';
+import { renameWithRetry, unlinkWithRetry } from '../system/atomic-write.js';
 import { errorCode, errorMessage } from '../system/error-code.js';
 import { isPathInside, isPathInsideOrEqual } from '../system/path-inside.js';
 import { currentText, readBoundedFixText, readFixText } from './read-fix-text.js';
@@ -24,7 +24,6 @@ interface ProjectFileAccess {
   resolveDirectory(directory: string): string;
   readSnapshotText(file: string, maximumBytes: number): string | undefined;
   readFile(file: string): string;
-  writeFile(file: string, text: string): void;
   writeFiles(updates: readonly FileUpdate[], beforeWrite?: () => void): void;
 }
 
@@ -73,16 +72,6 @@ function projectFileAccess(roots: readonly string[], base = roots[0]): ProjectFi
       marked.add(absolute);
       return text.slice(1);
     },
-    writeFile(file, text) {
-      const { absolute, real } = resolveSafe(file);
-      currentText(real); // Recheck the target before replacing it, including files created since the plan.
-      // A fix can create a file, such as a migration, in a folder that does not exist yet.
-      fs.mkdirSync(path.dirname(real), { recursive: true });
-      const written = (marked.has(absolute) ? byteOrderMark : '') + text;
-      writeVerifiedFile(real, written, () => {
-        if (realTarget(real) !== real) throw new Error('File changed while applying fixes: ' + file);
-      });
-    },
     writeFiles(updates, beforeWrite) {
       // Standalone checker changes use project-relative names and omit the BOM from matches.
       // Stage and roll back a single finding as a unit, preserving separately accepted IDs.
@@ -100,22 +89,6 @@ function projectFileAccess(roots: readonly string[], base = roots[0]): ProjectFi
       });
     },
   };
-}
-
-// Replaces `real` through a temporary sibling. Each step takes the path again, so a folder swapped for a link after
-// the checks would carry the write out of the project: the empty temporary file must resolve inside the checked
-// folder before it receives any text, and `assertUnchanged` runs just before the rename.
-function writeVerifiedFile(real: string, text: string, assertUnchanged: () => void): void {
-  const existing = fs.lstatSync(real, { throwIfNoEntry: false });
-  if (existing?.isSymbolicLink()) throw new Error('Refusing to replace a symbolic link: ' + real);
-  if (existing && existing.nlink > 1) throw new Error('Refusing to write a hard-linked file: ' + real);
-  const temporary = temporarySibling(real);
-  try {
-    writeStagedFile(temporary, text, existing ? 0o600 : 0o666, existing ? existing.mode & 0o7777 : undefined);
-    renameWithRetry(temporary, real, assertUnchanged);
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
 }
 
 // Creates the staged file empty and checks that it resolves where it was named before it receives any text: a folder

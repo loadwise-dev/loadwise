@@ -1,17 +1,14 @@
 // `loadwise check`: runs the selected pillars in parallel, then prints their reports and merges their exit codes.
-import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 import { conventionalProjects } from './conventional-projects.js';
-import { checkOptions } from './check-options.js';
-import { configFileName, loadConfig, loadSettings } from './config.js';
+import { parseCheckArgs } from './check-args.js';
+import { configFileName, loadConfig } from './config.js';
 import { isRecord } from './system/is-record.js';
-import { runGit } from './system/git.js';
 import { realTarget } from './system/real-target.js';
-import { selectPillars, runPillars } from './reporting/pillars.js';
-import { parseMinImpact } from './reporting/impact-levels.js';
-import { extractBaselineFlags, resolveBaselineFile } from './reporting/baseline.js';
-import { resolveFormat, renderReports } from './formats/index.js';
+import { runPillars } from './reporting/pillars.js';
+import { noSourceConfigReason } from './reporting/checker-names.js';
+import { resolveBaselineFile } from './reporting/baseline.js';
+import { renderReports } from './formats/index.js';
 import type { Finding } from './types.js';
 import type { BaselineFlagOptions } from './types/baseline.js';
 import type { ChildRun, CheckerReport, PillarDefinition, PillarRunOptions } from './types/checker-run.js';
@@ -31,6 +28,7 @@ import { formatCheckText } from './reporting/check-text.js';
 import { explainFinding } from './reporting/confidence.js';
 import { hasRequiredFindingFields } from './reporting/scan-response.js';
 import { relativePosix } from './system/posix-path.js';
+import { pillarOfRule } from './rule-registry.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
@@ -58,85 +56,15 @@ interface CheckValues {
 type CheckOptions = ReturnType<typeof parseCheckArgs>;
 type CheckRun = ChildRun | undefined;
 
+// A source checker that finds no tsconfig.json or jsconfig.json to scan with is skipped and leaves no run.
+const skippedCheckerNextStep =
+  'To include the skipped checkers, run loadwise from the folder that holds the tsconfig.json or jsconfig.json, or add one to the project.';
 const invalidInputCode = 2;
 const thresholdMetCode = 1;
 const missingBaseNote =
   /^Note: (?:[^\r\n]+\(\d+,\d+\) )?File '([^'\r\n]+)' not found\. Checked with this config's own settings( and JSX enabled)? until it is installed\.\r?(?:\n|$)/gm;
 const perCheckerBulkFix =
   /^Fix all: npx loadwise (?:perf|rel|maint|sec|a11y) [^\r\n]*--fix --only [0-9a-f]{12}(?:-\d+)?(?:,[0-9a-f]{12}(?:-\d+)?)*\r?\n/gm;
-
-function parseCheckArgs(args: readonly string[]) {
-  // Each checker takes --fix, so `loadwise --fix` is a natural guess; point it to the fix command instead of a parser error.
-  if (args.includes('--fix')) {
-    throw new Error(
-      'check never changes source files. Run `loadwise fix` to preview automatic edits or `loadwise fix --apply` to apply them. Carry over the project directory, --only checker selection, --config, workspace and Git scope. Use the per-finding commands for more specialized scan filters.',
-    );
-  }
-  const { args: checkArgs, ...baselineOptions } = extractBaselineFlags(args);
-  const { values, positionals } = parseArgs({
-    args: checkArgs,
-    allowPositionals: true,
-    options: checkOptions,
-  });
-  if (positionals.length > 1) throw new Error('check accepts at most one directory.');
-  if (values['fail-on'] !== undefined && !['all', 'contract'].includes(values['fail-on'])) {
-    throw new Error('--fail-on must be all or contract.');
-  }
-  parseMinImpact(values['min-impact']);
-  if (values.uncommitted && (values.staged || values['changed-since'] !== undefined))
-    throw new Error('Choose one of --uncommitted, --staged, or --changed-since.');
-  if (values.staged && values['changed-since'] !== undefined) {
-    throw new Error('Choose either --staged or --changed-since.');
-  }
-  const defaultJson = (values.review || values.confidence) && values.format === undefined;
-  const format = resolveFormat({ format: values.format, json: values.json || defaultJson }, true);
-  if (values.confidence && format !== 'json') throw new Error('--confidence requires JSON output.');
-  if (values.review && format === 'text')
-    throw new Error('--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.');
-  if (values.watch) {
-    if (
-      values.review ||
-      values.staged ||
-      values.uncommitted ||
-      values['changed-since'] !== undefined ||
-      baselineOptions.writeBaseline
-    )
-      throw new Error('--watch cannot be combined with --review, --write-baseline, or Git change filters.');
-    if (format !== 'text' && format !== 'json' && format !== 'editor')
-      throw new Error('--watch supports text, JSON, and editor output.');
-  }
-  const directory = path.resolve(positionals[0] ?? '.');
-  if (!fs.statSync(directory, { throwIfNoEntry: false })?.isDirectory())
-    throw new Error('Expected a project directory.');
-  if (values.uncommitted) {
-    const head = runGit(directory, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { useCwd: true });
-    if (head.error) throw head.error;
-    if (head.status !== 0) throw new Error('--uncommitted requires a Git repository with an existing HEAD commit.');
-    values['changed-since'] = 'HEAD';
-  }
-  if (baselineOptions.baseline && baselineOptions.writeBaseline) {
-    throw new Error('Choose either --baseline or --write-baseline.');
-  }
-  if (baselineOptions.writeBaseline && (values.staged || values['changed-since'] !== undefined)) {
-    throw new Error(
-      '--write-baseline records every finding; it cannot be combined with --staged, --uncommitted, or --changed-since.',
-    );
-  }
-  const settings = loadSettings({ directory, explicit: values.config, ignore: values.ignore });
-  // --only and --skip beat the config's default selection.
-  const choice =
-    values.only === undefined && values.skip === undefined ? { only: settings.checkers?.join(',') } : values;
-  // Reliability rules were part of perf before it had its own checker, so a list written then lost them.
-  if (choice === values || !settings.checkers?.includes('perf') || settings.checkers.includes('rel')) {
-    return { values, format, directory, selected: selectPillars(choice), settings, baselineOptions };
-  }
-  console.error(
-    terminalSafe(
-      `Note: "checkers" in ${settings.filename} lists perf but not rel; floating promises, races, timeouts and other reliability rules now run under rel. Add "rel" to keep them.`,
-    ),
-  );
-  return { values, format, directory, selected: selectPillars(choice), settings, baselineOptions };
-}
 
 // Every checker gets the same absolute baseline file, so each fills its own section of it.
 function baselineArgs({ baseline, writeBaseline }: BaselineFlagOptions, directory: string): string[] {
@@ -192,14 +120,16 @@ function contractArgs(values: CheckValues, format: OutputFormat, settings: Loadw
 // Exit 2 means the checker could not run (invalid input, crash: no report) or ran, printed its
 // report and also skipped files it could not analyze. Only the second has a report with findings,
 // and it must be kept.
-function parsedReport(run: CheckRun, confidence = false): CheckerReport | null {
+// A clean exit with unparseable output is reported through onUnreadable, so one checker's stray
+// line cannot discard the other checkers' reports.
+function parsedReport(run: CheckRun, confidence = false, onUnreadable?: () => void): CheckerReport | null {
   if (!run || !run.stdout.trim() || ![0, thresholdMetCode, invalidInputCode].includes(run.code)) return null;
   let report: CheckerReport | null;
   try {
     report = JSON.parse(run.stdout);
-  } catch (error) {
-    if (run.code === invalidInputCode) return null;
-    throw error;
+  } catch {
+    if (run.code !== invalidInputCode) onUnreadable?.();
+    return null;
   }
   if (!Array.isArray(report?.findings)) return null;
   if (confidence) report.findings.forEach(explainFinding);
@@ -267,17 +197,23 @@ function noteMissingResults(
   selected: readonly PillarDefinition[],
   runs: readonly CheckRun[],
   reports: readonly (CheckerReport | null)[],
+  unreadable: ReadonlySet<number>,
 ): void {
   selected.forEach((pillar: PillarDefinition, index: number) => {
-    if (checkerFailed(runs[index]) && !reports[index]) {
+    if (unreadable.has(index)) {
+      process.stderr.write(`${pillar.title} checker produced unreadable output (exit ${runs[index]?.code}).\n`);
+    } else if (checkerFailed(runs[index]) && !reports[index]) {
       process.stderr.write(`${pillar.title} checker produced no result (exit code ${runs[index]?.code}).\n`);
     }
   });
 }
 
-function combinedExitCode(runs: readonly CheckRun[]): number {
+// A checker whose output could not be read (`failed`) or that exited with a code other than 0 or 1 fails the scan.
+// A checker skipped for lack of a source configuration never ran: it is reported as incomplete coverage and leaves the
+// exit code alone, even when named with --only; the GitHub Action's opt-in strict-coverage turns that into a failure.
+function combinedExitCode(runs: readonly CheckRun[], failed: boolean): number {
   const codes = runs.flatMap((run) => (run ? [run.code] : []));
-  if (codes.some((code) => code !== 0 && code !== thresholdMetCode)) return invalidInputCode;
+  if (failed || codes.some((code) => code !== 0 && code !== thresholdMetCode)) return invalidInputCode;
   return codes.includes(thresholdMetCode) ? thresholdMetCode : 0;
 }
 
@@ -366,13 +302,22 @@ function hasCompleteFixCoverage(options: CheckOptions): boolean {
   }
 }
 
+// Each rule belongs to one checker, so a rule filter without an explicit checker list skips the checkers that cannot
+// report it.
+function rulesCheckOptions(options: CheckOptions, ruleIds: ReadonlySet<string>): CheckOptions {
+  const owners = new Set([...ruleIds].map(pillarOfRule));
+  return { ...options, selected: options.selected.filter(({ jsonKey }) => owners.has(jsonKey)) };
+}
+
 async function scanForFixes(
   checkers?: readonly string[],
   scopeArgs: readonly string[] = [],
   action?: string,
   selectedIds?: ReadonlySet<string>,
+  ruleIds?: ReadonlySet<string>,
 ): Promise<Finding[]> {
-  const options = parseCheckArgs(['--json', ...scopeArgs, ...(checkers ? ['--only', checkers.join(',')] : [])]);
+  const parsed = parseCheckArgs(['--json', ...scopeArgs, ...(checkers ? ['--only', checkers.join(',')] : [])]);
+  const options = !checkers && ruleIds ? rulesCheckOptions(parsed, ruleIds) : parsed;
   if (action) printScanScope(options, action);
   if (usesReadOnlyProjects(options)) throw new Error(inferredProjectFixGuidance);
   requireFixCoverage(options);
@@ -444,13 +389,12 @@ function printCheckTextReport(options: CheckOptions, runs: readonly CheckRun[], 
   selected.forEach((pillar, index) => {
     const run = runs[index];
     if (!run) return;
-    if (run.notApplicable) {
-      process.stderr.write(terminalSafe(run.stderr));
-      return;
-    }
     if (printedSection) console.log();
-    printSection(pillar.title, run, Boolean(preview) || !complete);
     printedSection = true;
+    // A checker that does not apply gets its own heading, so its note is not read as part of the previous section.
+    if (!run.notApplicable) return printSection(pillar.title, run, Boolean(preview) || !complete);
+    console.log(styleSectionHeader(pillar.title));
+    process.stderr.write(terminalSafe(run.stderr));
   });
   if (preview) console.log(`\nPreview automatic fixes:\n${preview}`);
   else if (readOnly) console.log(`\n${inferredProjectFixGuidance}`);
@@ -464,6 +408,8 @@ function printCheckTextReport(options: CheckOptions, runs: readonly CheckRun[], 
     const scope = complete ? '.' : ' reported (scan incomplete).';
     console.log(`\nTotal: ${count} finding${count === 1 ? '' : 's'}${scope}`);
   }
+  const skippedForConfig = selected.some((_, index) => runs[index] === undefined) && !projectConfig(options.directory);
+  if (skippedForConfig) console.log(`\n${skippedCheckerNextStep}`);
 }
 
 // A checker without project inputs can be unavailable even at exit code 0.
@@ -527,8 +473,12 @@ async function runCheck(
   if (format === 'text') printScanScope(options);
   const checkStartedAt = Date.now();
   const runs = await scanCheck(options);
-  const exitCode = combinedExitCode(runs);
-  const parsedReports = format === 'text' ? [] : runs.map((run) => parsedReport(run, values.confidence));
+  const unreadable = new Set<number>();
+  const parsedReports =
+    format === 'text'
+      ? []
+      : runs.map((run, index) => parsedReport(run, values.confidence, () => unreadable.add(index)));
+  const exitCode = combinedExitCode(runs, unreadable.size > 0);
   onCoverage?.(checkCoverage(runs, exitCode, format, parsedReports));
   const reports: Record<string, ChildRun | CheckerReport | null> = {};
   const coverage: Record<string, ReportCoverage> = {};
@@ -539,19 +489,22 @@ async function runCheck(
       coverage[jsonKey] = { status: 'not-applicable', reason: run.notApplicable };
       return;
     }
+    if (!run) {
+      reports[jsonKey] = null;
+      coverage[jsonKey] = { status: 'incomplete', reason: noSourceConfigReason };
+      return;
+    }
     reports[jsonKey] =
-      format === 'text'
-        ? ((run && { code: run.code, stdout: run.stdout, stderr: run.stderr }) ?? null)
-        : parsedReports[index];
-    if (format !== 'text' && run && run.code >= invalidInputCode)
-      coverage[jsonKey] = { status: 'incomplete', exitCode: run.code };
+      format === 'text' ? { code: run.code, stdout: run.stdout, stderr: run.stderr } : parsedReports[index];
+    if (format !== 'text' && (run.code >= invalidInputCode || unreadable.has(index)))
+      coverage[jsonKey] = { status: 'incomplete', exitCode: Math.max(run.code, invalidInputCode) };
   });
   const report = Object.keys(coverage).length ? { ...reports, _coverage: coverage } : reports;
   if (format === 'text') {
     printCheckTextReport(options, runs, exitCode);
   } else {
     for (const run of runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
-    noteMissingResults(selected, runs, parsedReports);
+    noteMissingResults(selected, runs, parsedReports, unreadable);
     if (format === 'json') {
       console.log(JSON.stringify(report, null, 2));
     } else {
@@ -590,4 +543,4 @@ async function runCheck(
   return exitCode;
 }
 
-export { parseCheckArgs, runCheck, scanForFixes };
+export { parseCheckArgs, parsedReport, runCheck, scanForFixes };

@@ -33,3 +33,11 @@ test('fix rejects blank rule IDs and conflicting handoff flags', () => {
   }
   assert.throws(() => fixOptions(['--apply', '--handoff']), /--handoff is read-only/);
 });
+
+test('fix --review refuses a preview, which would save no report', () => {
+  for (const preview of [['--review'], ['--review', '--dry-run'], ['--review', '--apply', '--dry-run']]) {
+    assert.throws(() => fixOptions(preview), /--review saves an applied fix report/);
+  }
+  assert.equal(fixOptions(['--review', '--apply']).requestReview, true);
+  assert.equal(fixOptions(['--review', '--id', 'selected']).requestReview, true);
+});

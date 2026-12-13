@@ -37,23 +37,7 @@
           "$ref": "#/definitions/incomplete"
         },
         "accessibility": {
-          "oneOf": [
-            {
-              "$ref": "#/definitions/incomplete"
-            },
-            {
-              "type": "object",
-              "required": ["status", "reason"],
-              "properties": {
-                "status": {
-                  "const": "not-applicable"
-                },
-                "reason": {
-                  "const": "no-frontend-sources"
-                }
-              }
-            }
-          ]
+          "$ref": "#/definitions/coverage"
         }
       },
       "additionalProperties": false
@@ -90,7 +74,7 @@
     },
     "incomplete": {
       "type": "object",
-      "required": ["status", "exitCode"],
+      "required": ["status"],
       "properties": {
         "status": {
           "const": "incomplete"
@@ -98,8 +82,49 @@
         "exitCode": {
           "type": "integer",
           "minimum": 2
+        },
+        "reason": {
+          "enum": ["no-source-config"]
         }
-      }
+      },
+      "oneOf": [
+        {
+          "required": ["exitCode"],
+          "not": {
+            "required": ["reason"]
+          }
+        },
+        {
+          "required": ["reason"],
+          "not": {
+            "required": ["exitCode"]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "coverage": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/incomplete"
+        },
+        {
+          "$ref": "#/definitions/notApplicable"
+        }
+      ]
+    },
+    "notApplicable": {
+      "type": "object",
+      "required": ["status", "reason"],
+      "properties": {
+        "status": {
+          "const": "not-applicable"
+        },
+        "reason": {
+          "const": "no-frontend-sources"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "examples": [
@@ -149,6 +174,15 @@
         "reliability": {
           "status": "incomplete",
           "exitCode": 2
+        }
+      }
+    },
+    {
+      "performance": null,
+      "_coverage": {
+        "performance": {
+          "status": "incomplete",
+          "reason": "no-source-config"
         }
       }
     }

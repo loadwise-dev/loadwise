@@ -116,3 +116,40 @@ fs.writeFileSync = function (file, contents, options) {
   const retry = scaffold(root);
   assert.equal(retry.status, 0, retry.stderr);
 });
+
+test('scaffolding rejects hard-linked metadata before creating outputs', (context) => {
+  const root = fixture(context);
+  fs.linkSync(path.join(root, schema), path.join(root, 'linked.json'));
+  const failed = scaffold(root);
+  assert.equal(failed.status, 2, failed.stderr);
+  assert.match(failed.stderr, /Expected an ordinary repository file/);
+  for (const output of [page, regression]) assert.equal(fs.existsSync(path.join(root, output)), false);
+  assert.deepEqual(fs.readFileSync(path.join(root, registry)), fs.readFileSync(packagePath(registry)));
+});
+
+test('scaffolding rolls back its registry change and preserves concurrent edits', (context) => {
+  const root = fixture(context);
+  const preload = path.join(root, 'edit-during-write.cjs');
+  fs.writeFileSync(
+    preload,
+    `
+const fs = require('node:fs');
+const write = fs.writeFileSync;
+let created = 0;
+fs.writeFileSync = function (file, ...args) {
+  write(file, ...args);
+  if (typeof file === 'number' && ++created === 2) {
+    write(${JSON.stringify(page)}, 'changed page');
+    write(${JSON.stringify(schema)}, 'changed schema');
+  }
+};
+`,
+  );
+  const failed = scaffold(root, ruleId, ['--require', preload]);
+  assert.equal(failed.status, 2, failed.stderr);
+  assert.match(failed.stderr, /File changed during scaffolding/);
+  assert.equal(fs.readFileSync(path.join(root, page), 'utf8'), 'changed page');
+  assert.equal(fs.readFileSync(path.join(root, schema), 'utf8'), 'changed schema');
+  assert.equal(fs.existsSync(path.join(root, regression)), false);
+  assert.deepEqual(fs.readFileSync(path.join(root, registry)), fs.readFileSync(packagePath(registry)));
+});

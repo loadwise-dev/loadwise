@@ -1,11 +1,13 @@
 // Receive strings from streams with setEncoding('utf8'), which joins partial code points
 // across chunks. Keep a contiguous prefix even when another small chunk would fit later.
+export const defaultMaxOutputBytes = 64 * 1024 * 1024;
+
 export class ChildOutput {
   private used = 0;
   private text = '';
   private truncated = false;
 
-  constructor(private readonly maxBytes = 64 * 1024 * 1024) {}
+  constructor(private readonly maxBytes = defaultMaxOutputBytes) {}
 
   /** Returns true exactly once, on the first overflow. */
   append(chunk: string): boolean {

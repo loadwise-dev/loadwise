@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import test from 'node:test';
+import { nearestMatch } from '../../lib/shared/system/nearest-match.js';
+import { tempDirectory } from './temp-project.js';
+
+const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+const run = (directory: string, ...args: string[]) =>
+  spawnSync(process.execPath, [cli, ...args], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: directory,
+      USERPROFILE: directory,
+      LOCALAPPDATA: directory,
+      XDG_STATE_HOME: directory,
+      LOADWISE_NO_CACHE: '1',
+      LOADWISE_AGENT: '0',
+      LOADWISE_CRASH_REPORTS: '0',
+      LOADWISE_SENTRY_DSN: '',
+    },
+  });
+
+test('a missing directory that resembles a command keeps the directory message and suggests the command', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-typo-');
+  const mistyped = run(directory, 'chekc');
+  assert.equal(mistyped.status, 2);
+  assert.match(mistyped.stderr, /^No such project directory: chekc\. Did you mean the "check" command\?/);
+  assert.doesNotMatch(mistyped.stderr, /Unexpected Loadwise error/);
+});
+
+test('a missing project path is named in the error', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-missing-');
+  const missing = run(directory, 'no-such-folder-here');
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /^No such project directory: no-such-folder-here/);
+  const nested = run(directory, './sub/dir');
+  assert.equal(nested.status, 2);
+  assert.match(nested.stderr, /^No such project directory: \.\/sub\/dir/);
+});
+
+test('an unknown check option suggests the nearest option and points to help', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-option-');
+  const typo = run(directory, 'check', '--onyl', 'perf');
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /^Unknown option --onyl\. Did you mean --only\? Run loadwise check --help/);
+  assert.doesNotMatch(typo.stderr, /place it at the end|Unexpected Loadwise error/);
+  const distant = run(directory, 'check', '--zzzzzzzz');
+  assert.equal(distant.status, 2);
+  assert.match(distant.stderr, /^Unknown option --zzzzzzzz\. Run loadwise check --help/);
+});
+
+test('an unknown option on a checker, a checker subcommand or fix names that command help', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-checker-option-');
+  const cases = [
+    [['perf', '--watc'], /^Unknown option --watc\. Did you mean --watch\? Run loadwise perf --help/],
+    [
+      ['perf', 'traces', '--treshold'],
+      /^Unknown option --treshold\. Did you mean --threshold\? Run loadwise perf traces --help/,
+    ],
+    [['maint', '--zzzzzzzz'], /^Unknown option --zzzzzzzz\. Run loadwise maint --help/],
+    [['fix', '--aply'], /^Unknown option --aply\. Did you mean --apply\? Run loadwise fix --help/],
+  ] as const;
+  for (const [args, expected] of cases) {
+    const result = run(directory, ...args);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.match(result.stderr, expected);
+    assert.doesNotMatch(result.stderr, /place it at the end|Unexpected Loadwise error/);
+    assert.equal(result.stdout, '');
+  }
+});
+
+test('--staged and --changed-since outside a Git repository fail with one usage line', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-no-git-');
+  for (const [flags, flag] of [
+    [['--staged'], '--staged'],
+    [['--changed-since', 'main'], '--changed-since'],
+  ] as const) {
+    const result = run(directory, 'check', ...flags);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, new RegExp(`^${flag} requires a Git repository`));
+    assert.equal(result.stderr.trim().split('\n').length, 1, result.stderr);
+  }
+});
+
+test('nearestMatch counts a swapped pair of neighbouring letters as one edit', () => {
+  assert.equal(nearestMatch('chekc', ['fix', 'check']), 'check');
+  assert.equal(nearestMatch('onyl', ['skip', 'only']), 'only');
+  assert.equal(nearestMatch('qqqqqq', ['fix', 'check']), undefined);
+});

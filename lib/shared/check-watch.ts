@@ -7,6 +7,7 @@ import { watchCheckInputs } from './check-watch-inputs.js';
 import { stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';
 import { cliEntryPath } from './package-root.js';
 import { terminalSafe } from './system/terminal-safe.js';
+import { childEnvironment } from './system/child-environment.js';
 import { nextEnvAncestorDependencies } from './analysis/next-env-config.js';
 import { editorScanEnd, editorScanReady, editorScanStart } from './formats/editor.js';
 
@@ -88,11 +89,10 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'inherit'],
-        env: {
-          ...process.env,
+        env: childEnvironment({
           LOADWISE_AGENT: '0',
           ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
-        },
+        }),
       });
       worker = child;
       let settled = false;

@@ -1,0 +1,138 @@
+// Parses and validates the `loadwise check` command line before any checker runs.
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { checkOptions } from './check-options.js';
+import { loadSettings } from './config.js';
+import { runGit } from './system/git.js';
+import { selectPillars } from './reporting/pillars.js';
+import { parseMinImpact } from './reporting/impact-levels.js';
+import { extractBaselineFlags } from './reporting/baseline.js';
+import { resolveFormat } from './formats/index.js';
+import type { BaselineFlagOptions } from './types/baseline.js';
+import type { OutputFormat } from './types/report-formats.js';
+import type { LoadwiseSettings } from './types/settings.js';
+import { terminalSafe } from './system/terminal-safe.js';
+import { CliUsageError } from './system/sentry.js';
+
+// Outside a work tree, git diff falls back to comparing two paths and prints its whole usage, so check first.
+function requireWorkTree(directory: string, flag: string): void {
+  const inside = runGit(directory, ['rev-parse', '--is-inside-work-tree'], { useCwd: true });
+  if (inside.error) throw inside.error;
+  if (inside.stdout.trim() === 'true') return;
+  // Git's first line tells a missing repository apart from one Git refuses to read, such as a dubious owner.
+  const reason = inside.stderr.trim().split(/\r?\n/, 1)[0];
+  throw new CliUsageError(`${flag} requires a Git repository${reason ? ` (${reason})` : ''}.`);
+}
+
+function parseCheckValues(args: string[]) {
+  return parseArgs({ args, allowPositionals: true, options: checkOptions });
+}
+
+type ParsedCheckValues = ReturnType<typeof parseCheckValues>['values'];
+
+// Each checker takes --fix, so `loadwise --fix` is a natural guess; point it to the fix command instead of a parser error.
+function rejectFixFlag(args: readonly string[]): void {
+  if (!args.includes('--fix')) return;
+  throw new Error(
+    'check never changes source files. Run `loadwise fix` to preview automatic edits or `loadwise fix --apply` to apply them. Carry over the project directory, --only checker selection, --config, workspace and Git scope. Use the per-finding commands for more specialized scan filters.',
+  );
+}
+
+function validateFilterFlags(values: ParsedCheckValues): void {
+  if (values['fail-on'] !== undefined && !['all', 'contract'].includes(values['fail-on'])) {
+    throw new Error('--fail-on must be all or contract.');
+  }
+  parseMinImpact(values['min-impact']);
+  if (values.uncommitted && (values.staged || values['changed-since'] !== undefined))
+    throw new Error('Choose one of --uncommitted, --staged, or --changed-since.');
+  if (values.staged && values['changed-since'] !== undefined) {
+    throw new Error('Choose either --staged or --changed-since.');
+  }
+}
+
+function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
+  const defaultJson = (values.review || values.confidence) && values.format === undefined;
+  const format = resolveFormat({ format: values.format, json: values.json || defaultJson }, true);
+  if (values.confidence && format !== 'json') throw new Error('--confidence requires JSON output.');
+  if (values.review && format === 'text')
+    throw new Error('--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.');
+  return format;
+}
+
+function validateWatch(values: ParsedCheckValues, format: OutputFormat, baselineOptions: BaselineFlagOptions): void {
+  if (!values.watch) return;
+  if (
+    values.review ||
+    values.staged ||
+    values.uncommitted ||
+    values['changed-since'] !== undefined ||
+    baselineOptions.writeBaseline
+  )
+    throw new Error('--watch cannot be combined with --review, --write-baseline, or Git change filters.');
+  if (format !== 'text' && format !== 'json' && format !== 'editor')
+    throw new Error('--watch supports text, JSON, and editor output.');
+}
+
+function resolveProjectDirectory(positional: string | undefined): string {
+  const directory = path.resolve(positional ?? '.');
+  const directoryStats = fs.statSync(directory, { throwIfNoEntry: false });
+  if (!directoryStats) throw new Error(`No such project directory: ${positional ?? directory}`);
+  if (!directoryStats.isDirectory()) throw new Error('Expected a project directory.');
+  return directory;
+}
+
+// --uncommitted becomes --changed-since HEAD once HEAD is known to exist.
+function applyGitScope(directory: string, values: ParsedCheckValues): void {
+  if (values.staged || values['changed-since'] !== undefined)
+    requireWorkTree(directory, values.staged ? '--staged' : '--changed-since');
+  if (!values.uncommitted) return;
+  const head = runGit(directory, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { useCwd: true });
+  if (head.error) throw head.error;
+  if (head.status !== 0) throw new Error('--uncommitted requires a Git repository with an existing HEAD commit.');
+  values['changed-since'] = 'HEAD';
+}
+
+function validateBaselineOptions(baselineOptions: BaselineFlagOptions, values: ParsedCheckValues): void {
+  if (baselineOptions.baseline && baselineOptions.writeBaseline) {
+    throw new Error('Choose either --baseline or --write-baseline.');
+  }
+  if (baselineOptions.writeBaseline && (values.staged || values['changed-since'] !== undefined)) {
+    throw new Error(
+      '--write-baseline records every finding; it cannot be combined with --staged, --uncommitted, or --changed-since.',
+    );
+  }
+}
+
+function selectCheckers(values: ParsedCheckValues, settings: LoadwiseSettings) {
+  // --only and --skip beat the config's default selection.
+  const choice =
+    values.only === undefined && values.skip === undefined ? { only: settings.checkers?.join(',') } : values;
+  // Reliability rules were part of perf before it had its own checker, so a list written then lost them.
+  if (choice === values || !settings.checkers?.includes('perf') || settings.checkers.includes('rel')) {
+    return selectPillars(choice);
+  }
+  console.error(
+    terminalSafe(
+      `Note: "checkers" in ${settings.filename} lists perf but not rel; floating promises, races, timeouts and other reliability rules now run under rel. Add "rel" to keep them.`,
+    ),
+  );
+  return selectPillars(choice);
+}
+
+function parseCheckArgs(args: readonly string[]) {
+  rejectFixFlag(args);
+  const { args: checkArgs, ...baselineOptions } = extractBaselineFlags(args);
+  const { values, positionals } = parseCheckValues(checkArgs);
+  if (positionals.length > 1) throw new Error('check accepts at most one directory.');
+  validateFilterFlags(values);
+  const format = resolveCheckFormat(values);
+  validateWatch(values, format, baselineOptions);
+  const directory = resolveProjectDirectory(positionals[0]);
+  applyGitScope(directory, values);
+  validateBaselineOptions(baselineOptions, values);
+  const settings = loadSettings({ directory, explicit: values.config, ignore: values.ignore, configFlag: '--config' });
+  return { values, format, directory, selected: selectCheckers(values, settings), settings, baselineOptions };
+}
+
+export { parseCheckArgs };

@@ -10,7 +10,7 @@ import type {
   FunctionWithBody,
 } from '../../../lib/shared/types/function-summaries.js';
 import type { FileMap } from '../../types/project-files.js';
-import { ts, withSyntax } from '../../../lib/performance/engine/compiler.js';
+import { ts, withSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { requireNative } from '../../../lib/performance/engine/native-runtime.js';
 import { adaptProgram } from '../../../lib/performance/engine/native-checker.js';
 import nativeSyntax from '../../../lib/performance/engine/native-syntax.js';

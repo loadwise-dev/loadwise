@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import test from 'node:test';
+import { defaultMaxOutputBytes } from '../../lib/shared/reporting/child-output.js';
+import {
+  abnormalExitMessage,
+  checkerTimeoutMilliseconds,
+  overflowMessage,
+  spawnChecker,
+  stopChildGracefully,
+  timeoutMessage,
+} from '../../lib/shared/reporting/spawn-checker.js';
+import { until } from '../editor/lsp-client.js';
+import { tempProject } from './temp-project.js';
+import { childHeapFlags, recommendedHeapMegabytes } from '../../lib/shared/system/heap-limit.js';
+
+test('a child ended by a signal or an unexpected exit code is explained', () => {
+  const killed = abnormalExitMessage(['perf', '-p', '.'], null, 'SIGKILL');
+  assert.match(killed ?? '', /performance checker was stopped by SIGKILL/);
+  assert.match(killed ?? '', /run out of memory/);
+  assert.match(killed ?? '', /--only/);
+  assert.match(killed ?? '', /NODE_OPTIONS=--max-old-space-size=<megabytes>/);
+  assert.match(
+    abnormalExitMessage(['sec'], 3221225477, null) ?? '',
+    /security checker ended unexpectedly with exit code 3221225477/,
+  );
+  for (const code of [0, 1, 2]) assert.equal(abnormalExitMessage(['perf'], code, null), undefined);
+});
+
+test('the overflow message names the checker, the limit and the remedy', () => {
+  const message = overflowMessage(['maint', '.']);
+  assert.match(message, /maintainability checker/);
+  assert.ok(message.includes(String(defaultMaxOutputBytes)));
+  assert.match(message, /--workspace, --only or --min-impact/);
+});
+
+test('the checker time limit is opt in and must be a positive integer', () => {
+  assert.equal(checkerTimeoutMilliseconds({}), undefined);
+  for (const invalid of ['', '0', '-5', '1.5', 'abc', '10s']) {
+    assert.equal(checkerTimeoutMilliseconds({ LOADWISE_CHECKER_TIMEOUT_MS: invalid }), undefined, invalid);
+  }
+  assert.equal(checkerTimeoutMilliseconds({ LOADWISE_CHECKER_TIMEOUT_MS: '1500' }), 1500);
+  assert.equal(checkerTimeoutMilliseconds({ LOADWISE_CHECKER_TIMEOUT_MS: '99999999999' }), 2 ** 31 - 1);
+  assert.match(timeoutMessage(['rel'], 1500), /reliability checker did not finish within 1500 ms/);
+});
+
+test('a child past the time limit is stopped and reported with exit code 2', async () => {
+  const original = process.env.LOADWISE_CHECKER_TIMEOUT_MS;
+  process.env.LOADWISE_CHECKER_TIMEOUT_MS = '1';
+  try {
+    const run = await spawnChecker(['maint', '.'], process.cwd());
+    assert.equal(run.code, 2);
+    assert.match(run.stderr, /maintainability checker did not finish within 1 ms/);
+  } finally {
+    if (original === undefined) delete process.env.LOADWISE_CHECKER_TIMEOUT_MS;
+    else process.env.LOADWISE_CHECKER_TIMEOUT_MS = original;
+  }
+});
+
+test('the time limit is armed for a checker child, not for the check wrapper that owns the checkers', async (context) => {
+  const directory = tempProject(context, { 'package.json': '{}', 'entry.ts': 'export const value = 1;\n' });
+  const original = process.env.LOADWISE_CHECKER_TIMEOUT_MS;
+  process.env.LOADWISE_CHECKER_TIMEOUT_MS = '1';
+  try {
+    const run = await spawnChecker(['check', '--json', '--only', 'maint'], directory);
+    // The wrapper survives to print the report; only its own checker child is stopped by the limit.
+    assert.doesNotMatch(run.stderr, /The check checker did not finish/i);
+    assert.match(run.stdout, /"maintainability": ?null/);
+  } finally {
+    if (original === undefined) delete process.env.LOADWISE_CHECKER_TIMEOUT_MS;
+    else process.env.LOADWISE_CHECKER_TIMEOUT_MS = original;
+  }
+});
+
+const standInSource = (handleTermination: string) => `
+const { spawn } = require('node:child_process');
+const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+process.on('SIGTERM', () => { ${handleTermination} });
+// The parent signals as soon as it reads the pid, so the handler is in place before the pid is printed.
+console.log(grandchild.pid);
+setInterval(() => {}, 1000);
+`;
+const answersTermination = 'grandchild.kill("SIGKILL"); process.exit(0);';
+const ignoresTermination = '';
+const posixOnly = process.platform === 'win32' && 'Windows stops the whole process tree and has no SIGTERM';
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function startStandIn(source: string): Promise<{ child: ChildProcess; grandchildPid: number }> {
+  const child = spawn(process.execPath, ['-e', source], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const line = await new Promise<string>((resolve) => child.stdout?.once('data', (text) => resolve(String(text))));
+  return { child, grandchildPid: Number(line.trim()) };
+}
+
+test('stopping a child that runs a child of its own ends both', async () => {
+  const { child, grandchildPid } = await startStandIn(standInSource(answersTermination));
+  try {
+    stopChildGracefully(child);
+    await until(() => child.exitCode !== null || child.signalCode !== null, 'the child to exit');
+    await until(() => !isAlive(grandchildPid), 'the grandchild to exit');
+    assert.equal(isAlive(grandchildPid), false);
+  } finally {
+    if (isAlive(grandchildPid)) process.kill(grandchildPid, 'SIGKILL');
+    child.kill('SIGKILL');
+  }
+});
+
+test('a child that ignores SIGTERM is killed after the grace period', { skip: posixOnly || undefined }, async () => {
+  const { child, grandchildPid } = await startStandIn(standInSource(ignoresTermination));
+  try {
+    stopChildGracefully(child);
+    await until(() => child.signalCode === 'SIGKILL', 'the child to be killed after the grace period');
+  } finally {
+    if (isAlive(grandchildPid)) process.kill(grandchildPid, 'SIGKILL');
+    child.kill('SIGKILL');
+  }
+});
+
+test('aborting spawnChecker stops the child and settles once with exit code 2', async () => {
+  const controller = new AbortController();
+  let settlements = 0;
+  const running = spawnChecker(['maint', '.'], process.cwd(), undefined, undefined, controller.signal).then((run) => {
+    settlements += 1;
+    return run;
+  });
+  setTimeout(() => controller.abort(), 100);
+  const run = await running;
+  assert.equal(run.code, 2);
+  assert.match(run.stderr, /maintainability checker was stopped because the run was aborted/);
+  assert.equal(settlements, 1);
+  const alreadyAborted = await spawnChecker(['maint', '.'], process.cwd(), undefined, undefined, AbortSignal.abort());
+  assert.match(alreadyAborted.stderr, /aborted/);
+});
+
+test('every child gets the machine-derived heap, a cap rather than a share', () => {
+  const [flag] = childHeapFlags('', []);
+  assert.match(flag, /^--max-old-space-size=\d+$/);
+  assert.equal(flag, `--max-old-space-size=${recommendedHeapMegabytes()}`);
+  assert.deepEqual(childHeapFlags('--max-old-space-size=2048', []), []);
+  assert.deepEqual(childHeapFlags('', ['--max-old-space-size=3000']), ['--max-old-space-size=3000']);
+});

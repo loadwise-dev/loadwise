@@ -61,7 +61,8 @@ function hasWallClockBudget(source: string): boolean {
 
 // A fixed sleep before an assertion bets that a child process, watcher or server finishes in that time, which a busy
 // macOS or Windows runner loses, as several such waits did on main. Wait for the event itself with a polling loop or
-// the `until` helper (test/editor/lsp-client.ts). A wait inside a loop or `until` is polling, and the rule ignores it.
+// the `until` helper (test/editor/lsp-client.ts). A wait inside `until` or a loop that ends on the event or a deadline
+// is polling, and the rule ignores it; a loop that gives up after a fixed number of attempts is a hidden budget.
 // Each entry is an upper bound on the fixed waits a file keeps, so removing one never fails this test.
 const pendingConversion = 'pre-existing; convert to `until` when touched';
 const allowedFixedWaits = new Map([
@@ -133,10 +134,63 @@ function functionName(node: ts.SignatureDeclaration): string | undefined {
   return ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) ? parent.name.text : undefined;
 }
 
-/** A loop between the wait and its enclosing function, or an enclosing `until`, makes the wait part of a poll. */
-function isPolling(node: ts.Node): boolean {
+const relationalOperators = new Set([
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+]);
+
+/** The variable a `for (let attempt = 0; ...)` loop declares. */
+function loopVariable(loop: ts.ForStatement): string | undefined {
+  const { initializer } = loop;
+  if (!initializer || !ts.isVariableDeclarationList(initializer)) return undefined;
+  const [declaration] = initializer.declarations;
+  return declaration && ts.isIdentifier(declaration.name) ? declaration.name.text : undefined;
+}
+
+/** The fixed default of a parameter of the function around the loop, as in `steps = maxSteps`. */
+function parameterDefault(loop: ts.ForStatement, side: ts.Expression, constants: ReadonlyMap<string, number>) {
+  if (!ts.isIdentifier(side)) return undefined;
+  for (let current = loop.parent; current; current = current.parent) {
+    if (!ts.isFunctionLike(current)) continue;
+    const parameter = current.parameters.find(({ name }) => ts.isIdentifier(name) && name.text === side.text);
+    return literalMilliseconds(parameter?.initializer, constants);
+  }
+  return undefined;
+}
+
+/**
+ * `attempt < 20`, `attempt < maxAttempts` or `attempt < steps` with a parameter `steps = maxAttempts` in the condition:
+ * the loop gives up after a fixed count of waits. A parameter without a default is left alone, since only its callers
+ * know the count.
+ */
+function isCountedLoop(loop: ts.ForStatement, constants: ReadonlyMap<string, number>): boolean {
+  const counter = loopVariable(loop);
+  if (!counter || !loop.condition) return false;
+  const isCounter = (side: ts.Expression) => ts.isIdentifier(side) && side.text === counter;
+  const isFixed = (side: ts.Expression) =>
+    (literalMilliseconds(side, constants) ?? parameterDefault(loop, side, constants)) !== undefined;
+  let counted = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && relationalOperators.has(node.operatorToken.kind)) {
+      const { left, right } = node;
+      if ((isCounter(left) && isFixed(right)) || (isFixed(left) && isCounter(right))) counted = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(loop.condition);
+  return counted;
+}
+
+/**
+ * A loop that ends on the awaited event or a deadline makes the wait part of a poll, as does an enclosing `until`.
+ * A loop that gives up after a fixed count, or walks a collection, is a fixed budget of count times the wait.
+ */
+function isPolling(node: ts.Node, constants: ReadonlyMap<string, number>): boolean {
   for (let current = node.parent; current; current = current.parent) {
-    if (ts.isIterationStatement(current, false)) return true;
+    if (ts.isWhileStatement(current) || ts.isDoStatement(current)) return true;
+    if (ts.isForStatement(current) && !isCountedLoop(current, constants)) return true;
     if (ts.isFunctionLike(current)) return functionName(current) === 'until';
   }
   return false;
@@ -157,7 +211,7 @@ function fixedWaits(source: string): number {
   visit(file);
   return awaits.filter((node) => {
     const milliseconds = waitMilliseconds(node.expression, constants);
-    return milliseconds !== undefined && milliseconds >= shortestFlaggedWaitMs && !isPolling(node);
+    return milliseconds !== undefined && milliseconds >= shortestFlaggedWaitMs && !isPolling(node, constants);
   }).length;
 }
 
@@ -229,7 +283,33 @@ test('the fixed-wait detector finds awaited sleeps outside a poll', () => {
   );
   assert.equal(fixedWaits('await delay(Math.max(2000, Date.now() - started + 1000));'), 0);
   assert.equal(fixedWaits('await pause(milliseconds);'), 0);
-  assert.equal(fixedWaits('for (let attempt = 0; attempt < 20; attempt++) await delay(50);'), 0);
+  assert.equal(
+    fixedWaits("for (let attempt = 0; attempt < 20; attempt++) await delay(50);\nassert.fail('still running');"),
+    1,
+  );
+  assert.equal(
+    fixedWaits('const attempts = 20;\nfor (let attempt = 0; attempt < attempts; attempt++) await delay(50);'),
+    1,
+  );
+  assert.equal(fixedWaits('for (let attempt = 0; !done() && 20 > attempt; attempt++) await delay(50);'), 1);
+  assert.equal(
+    fixedWaits(
+      'const maxSteps = 100;\nconst stepMs = 50;\n' +
+        'async function waitUntil(done, steps = maxSteps) {\n' +
+        '  for (let step = 0; step < steps && !done(); step++) await delay(stepMs);\n}',
+    ),
+    1,
+  );
+  assert.equal(
+    fixedWaits(
+      'async function waitUntil(done, steps) {\n  for (let step = 0; step < steps; step++) await delay(50);\n}',
+    ),
+    0,
+  );
+  assert.equal(fixedWaits('for (const file of files) await delay(50);'), 1);
+  assert.equal(fixedWaits('for (let attempt = 0; Date.now() < deadline; attempt++) await delay(50);'), 0);
+  assert.equal(fixedWaits('for (;;) {\n  if (done()) break;\n  await delay(50);\n}'), 0);
+  assert.equal(fixedWaits('do await delay(50);\nwhile (!done());'), 0);
   assert.equal(fixedWaits('while (!done()) {\n  await new Promise((resolve) => setTimeout(resolve, 25));\n}'), 0);
   assert.equal(fixedWaits('async function until(probe) { if (!probe()) await delay(25); }'), 0);
   assert.equal(fixedWaits('const until = async () => { await sleep(25); };'), 0);

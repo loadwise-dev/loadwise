@@ -63,7 +63,7 @@ function includesReliability(directory: string, env: NodeJS.ProcessEnv): boolean
   const selection =
     LOADWISE_CHECKERS || LOADWISE_SKIP
       ? { only: LOADWISE_CHECKERS || undefined, skip: LOADWISE_SKIP || undefined }
-      : { only: loadSettings({ directory, explicit }).checkers?.join(',') };
+      : { only: loadSettings({ directory, explicit, configFlag: '--config' }).checkers?.join(',') };
   return selectPillars(selection).some(({ name }) => name === 'rel');
 }
 

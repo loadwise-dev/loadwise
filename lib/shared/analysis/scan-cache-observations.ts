@@ -2,6 +2,7 @@
 // checker consulted, including unsuccessful resolution probes and directory listings.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { realExistingPrefix } from '../project-root.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
@@ -81,12 +82,36 @@ export function collectObservations(message: unknown, seen: Map<string, string>)
   return true;
 }
 
+// The current time on the clock that stamps files. Date.now() can trail it: on Windows a file written just before
+// a call to Date.now() was stamped up to a millisecond later, which would refuse an untouched file.
+export function fileSystemNow(): number | undefined {
+  try {
+    const marker = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-clock-'));
+    try {
+      return stat(marker).mtimeMs;
+    } finally {
+      fs.rmdirSync(marker);
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+// Whether a file stamp was modified or changed after `startedAt`, a time from fileSystemNow().
+function changedAfter(observed: string, startedAt: number): boolean {
+  const [, , , , modified, changed] = observed.split(':');
+  return [modified, changed].some((time) => time !== undefined && Number(time) > startedAt);
+}
+
 // Tracked files already have content hashes. A final stat is enough to reject ordinary edits
-// during the scan. Only the remaining inputs must be fingerprinted again on each cache hit.
+// during the scan, and a stamp newer than the key rejects an edit made before the child read the
+// file, which the key never hashed. Only the remaining inputs must be fingerprinted again on each
+// cache hit.
 export function extraInputs(
   root: string,
   listed: ReadonlySet<string>,
   seen: Map<string, string>,
+  keyStartedAt: number,
 ): ExtraInputs | undefined {
   const names: string[] = [];
   try {
@@ -96,7 +121,12 @@ export function extraInputs(
         continue;
       }
       const file = path.resolve(root, name);
-      if (!isPathInsideOrEqual(root, file) || stamp(stat(file, { throwIfNoEntry: false })) !== before) return;
+      if (
+        !isPathInsideOrEqual(root, file) ||
+        changedAfter(before, keyStartedAt) ||
+        stamp(stat(file, { throwIfNoEntry: false })) !== before
+      )
+        return;
     }
   } catch {
     return;

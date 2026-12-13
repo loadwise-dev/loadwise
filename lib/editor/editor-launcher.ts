@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { childEnvironment } from '../shared/system/child-environment.js';
 import { CliUsageError } from '../shared/system/sentry.js';
 import { absoluteSetting } from './setup-server.js';
 
@@ -144,7 +145,7 @@ async function chooseEditor(available: string[]): Promise<string> {
 }
 
 export function editorEnvironment(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+  const env = childEnvironment();
   if (process.platform === 'win32') {
     env.ELECTRON_RUN_AS_NODE = '1';
     delete env.VSCODE_DEV;

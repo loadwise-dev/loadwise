@@ -2,7 +2,6 @@
 // that tool documents, from the project's installed loadwise package. Every tool runs the same hook script and the
 // same MCP command; only the file location and its JSON or TOML shape differ.
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { packagePath } from '../package-root.js';
@@ -12,6 +11,7 @@ import { hasUneditableServers, ownTomlTable, tomlBlock, tomlLines, withTomlTable
 import { isRecord } from '../system/is-record.js';
 import { parseJsonFile } from '../system/read-json.js';
 import { relativePosix } from '../system/posix-path.js';
+import { runGit } from '../system/git.js';
 
 type JsonObject = Record<string, unknown>;
 type IntegrationAction = 'on' | 'off';
@@ -525,19 +525,15 @@ function setUpScriptHook(
   recordExecutableBit(root, script.file, written);
 }
 
-function git(root: string, args: string[]) {
-  return spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true });
-}
-
 // chmod does nothing on Windows, and git would record the script as 100644. A tracked script gets its mode fixed in the
-// index; a new one gets the command to run once it is added.
+// index, and the output names that index change or its failure; a new one gets the command to run once it is added.
 function recordExecutableBit(root: string, file: string, written: string[]): void {
   if (process.platform !== 'win32') return;
-  if (git(root, ['ls-files', '--error-unmatch', '--', file]).status === 0) {
-    git(root, ['update-index', '--chmod=+x', '--', file]);
-    return;
-  }
-  written.push(`Run once the file is committed so it stays executable: git add --chmod=+x ${file}`);
+  const tracked = runGit(root, ['ls-files', '--error-unmatch', '--', file]).ok;
+  const markExecutable = ['update-index', '--chmod=+x', '--', file];
+  if (!tracked) written.push(`Run once the file is committed so it stays executable: git add --chmod=+x ${file}`);
+  else if (runGit(root, markExecutable).ok) written.push(`Changed the Git index: marked ${file} executable`);
+  else written.push(`Could not mark ${file} executable in the Git index. Run: git update-index --chmod=+x ${file}`);
 }
 
 function setUpHook(

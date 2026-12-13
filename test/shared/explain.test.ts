@@ -93,6 +93,22 @@ test('explain lists registered rules by checker and case-insensitive text', () =
   assert.doesNotMatch(invalid.stderr, /Unexpected Loadwise error/);
 });
 
+test('an unknown rule suggests the nearest rule id and the list search', () => {
+  assert.throws(
+    () => explainRule('array-repeated-membershp'),
+    /Did you mean "array-repeated-membership"\?.*explain --list --search <keyword>/,
+  );
+  assert.throws(() => explainRule('zzzzzzzzzzzz'), /Unknown rule "zzzzzzzzzzzz"\. Use the rule name.*--search/);
+});
+
+test('explain prints the rule documentation page and no empty note line', () => {
+  const output = explainRule('array-repeated-membership');
+  assert.match(output, /^Documentation: https:\/\/\S+\/array-repeated-membership$/m);
+  for (const ruleId of registeredRuleIds()) {
+    assert.doesNotMatch(explainRule(ruleId), /\n\n$/, ruleId);
+  }
+});
+
 test('explain treats arguments supplied to boolean flags as ordinary usage errors', () => {
   for (const flag of ['--list=false', '--help=value']) {
     const invalid = run('explain', flag);

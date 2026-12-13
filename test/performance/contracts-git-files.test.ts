@@ -7,6 +7,22 @@ import { test } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import { readAtBase, readManyAtBase } from '../../lib/performance/contracts/git-files.js';
 
+// Git runs by absolute path on Windows behind leading global options (`-c`/`-C` pairs and flags such as
+// `--no-optional-locks`), so match by name and skip them.
+function gitSubcommand(command: unknown, args: unknown): string[] | undefined {
+  if (typeof command !== 'string' || !Array.isArray(args)) return undefined;
+  if (
+    path
+      .basename(command)
+      .replace(/\.exe$/i, '')
+      .toLowerCase() !== 'git'
+  )
+    return undefined;
+  let start = 0;
+  while (String(args[start]).startsWith('-')) start += args[start] === '-c' || args[start] === '-C' ? 2 : 1;
+  return args.slice(start);
+}
+
 function git(root: string, ...args: string[]) {
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, stdio: 'ignore' });
 }
@@ -37,7 +53,8 @@ test('batched base reads match one git show per file, including multi-byte text 
   const originalSpawn = childProcess.spawnSync;
   const spawns = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
     const [command, args] = call;
-    if (command === 'git' && Array.isArray(args) && args[0] === 'show') shown.push(String(args[1]));
+    const [subcommand, revision] = gitSubcommand(command, args) ?? [];
+    if (subcommand === 'show') shown.push(String(revision));
     return originalSpawn(...call);
   });
   syncBuiltinESMExports();

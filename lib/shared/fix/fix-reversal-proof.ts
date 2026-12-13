@@ -105,6 +105,7 @@ function reverseTarget(directory: string, proof: unknown, recovering = false): P
     throw new Error('This receipt lacks supported reversal evidence.');
   const root = realTarget(directory);
   const visited = new Set<string>();
+  const changedFiles: string[] = [];
   const updates = proof.files.map((entry: unknown): ProjectEdit | undefined => {
     if (
       !isRecord(entry) ||
@@ -129,8 +130,11 @@ function reverseTarget(directory: string, proof: unknown, recovering = false): P
       (edit ? before !== undefined && digest(before) === edit.beforeHash : !stat && before === undefined)
     )
       return;
-    if (before === undefined || digest(before) !== entry.afterHash)
-      throw new Error('Reversal target changed since the recorded fix: ' + entry.file);
+    if (before === undefined || digest(before) !== entry.afterHash) {
+      // Keep going so the refusal names every changed file, not only the first.
+      changedFiles.push(entry.file);
+      return;
+    }
     if (!edit) return { file, before, after: undefined };
     if (edit.end > before.length) throw new Error('This receipt contains an invalid inverse edit.');
     const after = before.slice(0, edit.start) + edit.original + before.slice(edit.end);
@@ -138,6 +142,8 @@ function reverseTarget(directory: string, proof: unknown, recovering = false): P
       throw new Error('The inverse edit does not reconstruct the recorded original: ' + entry.file);
     return { file, before, after };
   });
+  if (changedFiles.length)
+    throw new Error('Reversal target changed since the recorded fix: ' + changedFiles.join(', '));
   return updates.filter((update): update is ProjectEdit => update !== undefined);
 }
 

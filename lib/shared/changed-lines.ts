@@ -1,7 +1,9 @@
 // `--staged` and `--changed-since <ref>` (which `--uncommitted` sets to HEAD) for every checker: the new-side
 // line ranges git reports as changed. This module reads git output only; it never loads TypeScript, so an
 // empty change set exits before the compiler loads.
+import fs from 'node:fs';
 import { runGit as spawnGit } from './system/git.js';
+import type { GitResult } from './system/git.js';
 import { unquoteGitPath } from './system/git-paths.js';
 import type { ChangedRanges, ChangeSelection, LineRange } from './types/changed-lines.js';
 
@@ -9,6 +11,7 @@ const hunkHeader = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 const wholeFile: readonly LineRange[] = [[1, Infinity]];
 const maximumDiffBytes = 256 * 1024 * 1024;
 const gitTimeoutMs = 60_000;
+const headRef = 'HEAD';
 
 interface ChangeReadOptions {
   /** Pathspecs that limit the diff and the untracked listing to the files a checker reads. */
@@ -17,15 +20,50 @@ interface ChangeReadOptions {
   keepUnchangedRenames: boolean;
 }
 
+const missingHistoryPattern =
+  /bad revision|unknown revision|not a valid object name|invalid object name|bad object|ambiguous argument|no merge base|shallow/i;
+const missingHistoryHint =
+  'Fetch the ref and its history first (for example `git fetch origin main`); in GitHub Actions set `fetch-depth: 0` on actions/checkout.';
+const noMergeBaseNoticedRefs = new Set<string>();
+
+function failureReason(directory: string, result: GitResult): string | undefined {
+  // With a working directory, a missing folder fails the spawn itself with the same ENOENT as a missing git.
+  if (result.notFound) return fs.existsSync(directory) ? 'git must be on PATH.' : `directory not found: ${directory}`;
+  if (result.error) return result.error.message;
+  if (result.status === 0) return undefined;
+  const reason = result.stderr.trim() || 'not a git repository?';
+  return missingHistoryPattern.test(reason) ? `${reason} ${missingHistoryHint}` : reason;
+}
+
+function readGit(directory: string, args: readonly string[]): GitResult {
+  return spawnGit(directory, args, { useCwd: true, maxBuffer: maximumDiffBytes, timeoutMs: gitTimeoutMs });
+}
+
 // Every git read here fails with the flag that asked for it, so the CLI error names the user's input.
 function runGit(directory: string, args: readonly string[], flag: string): string {
-  const result = spawnGit(directory, args, { useCwd: true, maxBuffer: maximumDiffBytes, timeoutMs: gitTimeoutMs });
-  let reason: string | undefined;
-  if (result.notFound) reason = 'git must be on PATH.';
-  else if (result.error) reason = result.error.message;
-  else if (result.status !== 0) reason = result.stderr.trim() || 'not a git repository?';
+  const result = readGit(directory, args);
+  const reason = failureReason(directory, result);
   if (reason !== undefined) throw new Error(`${flag} could not read git changes: ${reason}`);
   return result.stdout;
+}
+
+// The commit the working tree is compared with: where the branch left `ref`, so lines the ref gained since
+// then do not count as changed. Git exits 1 without output when the two share no history (a shallow clone or
+// unrelated histories); the ref itself is then the best comparison left. Any other failure is reported.
+function comparisonBase(directory: string, ref: string, flag: string): string {
+  // `--uncommitted` compares with HEAD, which is its own merge base.
+  if (ref === headRef) return headRef;
+  const result = readGit(directory, ['merge-base', '--end-of-options', ref, 'HEAD']);
+  const mergeBase = result.stdout.trim();
+  if (result.ok && mergeBase) return mergeBase;
+  if (result.status === 1 && !result.stderr.trim()) {
+    if (!noMergeBaseNoticedRefs.has(ref)) {
+      noMergeBaseNoticedRefs.add(ref);
+      process.stderr.write(`${flag}: no merge base between ${ref} and HEAD; comparing with ${ref} itself.\n`);
+    }
+    return ref;
+  }
+  throw new Error(`${flag} could not read git changes: ${failureReason(directory, result) ?? 'no merge base found.'}`);
 }
 
 // Diff headers end a file's name with a tab when it contains spaces; a quoted name holds no raw tab.
@@ -81,15 +119,15 @@ function validatedRef(since: string | undefined): string {
 }
 
 // Returns a map of file -> changed new-side line ranges, with paths relative to `directory`. `--staged`
-// reads the index; `--changed-since` compares the working tree with the ref and counts untracked files as
-// wholly changed, since `git diff` does not list them.
+// reads the index; `--changed-since` compares the working tree with the merge base of the ref and HEAD and
+// counts untracked files as wholly changed, since `git diff` does not list them.
 function readChangedRanges(
   directory: string,
   { staged = false, since }: ChangeSelection,
   { pathspecs, keepUnchangedRenames }: ChangeReadOptions,
 ): ChangedRanges {
   const flag = staged ? '--staged' : '--changed-since';
-  const target = staged ? ['--cached'] : ['--end-of-options', validatedRef(since)];
+  const target = staged ? ['--cached'] : ['--end-of-options', comparisonBase(directory, validatedRef(since), flag)];
   const diffText = runGit(
     directory,
     [

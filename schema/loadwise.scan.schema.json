@@ -8,6 +8,22 @@
     "notes": {
       "type": "string"
     },
+    "incompleteCheckers": {
+      "description": "Checkers that did not complete, each with its coverage reason. Absent when no report was produced.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["checker", "reason"],
+        "properties": {
+          "checker": {
+            "enum": ["performance", "reliability", "maintainability", "security", "accessibility"]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "exitCode": {
       "enum": [0, 1, 2]
     },
@@ -67,6 +83,7 @@
       "status": "complete",
       "exitCode": 0,
       "notes": "",
+      "incompleteCheckers": [],
       "report": {
         "accessibility": null,
         "_coverage": {
@@ -87,6 +104,26 @@
       "status": "invalid-input",
       "exitCode": 2,
       "notes": "Expected a project directory."
+    },
+    {
+      "status": "incomplete",
+      "exitCode": 2,
+      "notes": "",
+      "incompleteCheckers": [
+        {
+          "checker": "reliability",
+          "reason": "exit-code-2"
+        }
+      ],
+      "report": {
+        "reliability": null,
+        "_coverage": {
+          "reliability": {
+            "status": "incomplete",
+            "exitCode": 2
+          }
+        }
+      }
     }
   ]
 }

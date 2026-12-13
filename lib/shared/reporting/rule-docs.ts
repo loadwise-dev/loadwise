@@ -1,15 +1,7 @@
 import { pillarOfRule } from '../rule-registry.js';
-import type { PillarName } from '../types/pillar-name.js';
 
 const repositoryUrl = 'https://github.com/loadwise-dev/loadwise';
 const rulePagesUrl = 'https://loadwise.mintlify.app/rules';
-const categorizedCheckers: ReadonlySet<PillarName> = new Set([
-  'accessibility',
-  'maintainability',
-  'performance',
-  'reliability',
-  'security',
-]);
 
 // syntax-error skips the unparsable file instead of becoming a finding, so it has no page.
 const undocumentedRules: ReadonlySet<string> = new Set(['syntax-error']);
@@ -18,8 +10,7 @@ const undocumentedRules: ReadonlySet<string> = new Set(['syntax-error']);
 function ruleDocUrl(ruleId: string): string | undefined {
   const checker = pillarOfRule(ruleId);
   if (!checker || undocumentedRules.has(ruleId)) return undefined;
-  const directory = categorizedCheckers.has(checker) ? `${checker}/` : '';
-  return `${rulePagesUrl}/${directory}${ruleId}`;
+  return `${rulePagesUrl}/${checker}/${ruleId}`;
 }
 
 export { repositoryUrl, ruleDocUrl, undocumentedRules };

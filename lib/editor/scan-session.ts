@@ -22,6 +22,7 @@ import { pillarOfRule } from '../shared/rule-registry.js';
 import type { PerfWatchHandle } from './perf-watch.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { errorMessage } from '../shared/system/error-code.js';
+import { childEnvironment } from '../shared/system/child-environment.js';
 import {
   editorScanVariable,
   editorSharedMarkupVariable,
@@ -141,7 +142,7 @@ const maint = 'loadwise maint';
 const sec = 'loadwise sec';
 const securityWatch = sec + '-watch';
 // The server's own scans must not ask the running editors to refresh again.
-const scanEnv = { ...process.env, [editorScanVariable]: '1' };
+const scanEnv = childEnvironment({ [editorScanVariable]: '1' });
 
 function execFailureOf(error: unknown): ExecFailure {
   if (!(error instanceof Error)) throw error;

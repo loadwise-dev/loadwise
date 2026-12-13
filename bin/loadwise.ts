@@ -22,7 +22,7 @@ Command help
   loadwise editor setup             Set up editor diagnostics (see editor --help)
   loadwise lsp [--stdio]            Start the editor language server
   loadwise report-fp --help         Report a false positive
-  loadwise completion <shell>       Print Bash or PowerShell completion
+  loadwise completion <shell>       Print Bash, Zsh, Fish or PowerShell completion
 
 Checker help
   loadwise perf --help              Performance, databases, traces, and plans
@@ -115,6 +115,16 @@ async function main(args: readonly string[]): Promise<number> {
 // projects. One re-spawn with a larger limit keeps their output and exit code the same; a limit the
 // user set is never replaced.
 const inProcessCheckers = new Set(['perf', 'rel', 'maint', 'sec', 'a11y']);
+// A help or version request scans nothing (checkers reject --version with a usage error), so it is not worth a
+// second Node start-up.
+const informationOptions = new Set(['--help', '-h', '--version']);
+function scansProject(commandArgs: readonly string[]): boolean {
+  const endOfOptions = commandArgs.indexOf('--');
+  const options = endOfOptions === -1 ? commandArgs : commandArgs.slice(0, endOfOptions);
+  // Only perf db may use connection variables, including a custom --url-env. Keep it in the original process.
+  if (options[0] === 'perf' && options[1] === 'db') return false;
+  return inProcessCheckers.has(commandArgs[0] ?? '') && !options.some((option) => informationOptions.has(option));
+}
 async function runMain(commandArgs: readonly string[], reportCrashesFlag: boolean): Promise<void> {
   const command = commandTag(commandArgs[0]);
   const crashReportingRequested =
@@ -158,7 +168,7 @@ const args = process.argv.slice(2);
 const globalCrashFlag = args[0] === crashReportOption;
 const commandArgs = globalCrashFlag ? args.slice(1) : args;
 const reportCrashesFlag = globalCrashFlag || checkCrashFlag(commandArgs);
-if (inProcessCheckers.has(commandArgs[0] ?? '') && shouldRespawnWithLargerHeap()) {
+if (scansProject(commandArgs) && shouldRespawnWithLargerHeap()) {
   respawnWithLargerHeap(import.meta.filename, args);
 } else {
   void runMain(commandArgs, reportCrashesFlag);

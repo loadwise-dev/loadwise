@@ -1,8 +1,11 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { Node, SourceFile } from 'typescript';
 import { bottomFirst, lineHunks, splitRows } from './fix-presentation-rows.js';
 import { formatBiome, projectBiome } from './fix-presentation-biome.js';
+import { isPathInsideOrEqual } from '../system/path-inside.js';
+import { isRecord } from '../system/is-record.js';
 import type {
   FileFormatResult,
   FormatFile,
@@ -19,6 +22,101 @@ const scriptFile = /\.[cm]?[jt]sx?$/i;
 // Generous: a run formats every changed range of every touched file in one process.
 const formatTimeoutMs = 120_000;
 const formatOutputLimit = 1 << 30;
+
+// The folder the project's tools may live in: the enclosing Git repository, so a workspace member finds
+// the Prettier installed at the repository root, or the scanned folder when it is not in a repository.
+function projectBoundary(root: string): string {
+  for (let directory = path.resolve(root); ; directory = path.dirname(directory)) {
+    if (existsSync(path.join(directory, '.git'))) return directory;
+    if (path.dirname(directory) === directory) return path.resolve(root);
+  }
+}
+
+// A package or config may be a symlink, including one under a linked parent folder.
+export function withinProject(boundary: string, file: string): boolean {
+  return isPathInsideOrEqual(boundary, file) && isPathInsideOrEqual(realpathSync(boundary), realpathSync(file));
+}
+
+// Prettier executes a JavaScript config, both when it formats and when it only inspects a file, so one
+// above the project boundary would run code from outside the project; its lines are then left unformatted,
+// since Prettier's defaults would give them a style that config may not use. A config this Prettier cannot
+// locate is left out, formatting with the defaults.
+type ConfigUse = 'project' | 'defaults' | 'skip';
+
+// Prettier 3's config names, which include every name Prettier 2 reads. A manifest counts only with a `prettier` key.
+const prettierConfigNames = [
+  '.prettierrc',
+  '.prettierrc.json',
+  '.prettierrc.yml',
+  '.prettierrc.yaml',
+  '.prettierrc.json5',
+  '.prettierrc.js',
+  'prettier.config.js',
+  '.prettierrc.ts',
+  'prettier.config.ts',
+  '.prettierrc.mjs',
+  'prettier.config.mjs',
+  '.prettierrc.mts',
+  'prettier.config.mts',
+  '.prettierrc.cjs',
+  'prettier.config.cjs',
+  '.prettierrc.cts',
+  'prettier.config.cts',
+  '.prettierrc.toml',
+];
+const yamlPrettierKey = /^["']?prettier["']?\s*:/m;
+const firstLookupSafeMajor = 3;
+
+function readText(file: string): string | undefined {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+function hasPrettierKey(manifest: string): boolean {
+  const text = readText(manifest);
+  if (text === undefined) return false;
+  if (manifest.endsWith('.yaml')) return yamlPrettierKey.test(text);
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) && 'prettier' in parsed;
+  } catch {
+    return false;
+  }
+}
+
+// Every Prettier config from the file's folder up to the file system root, nearest first. Manifests are read as data.
+function prettierConfigFiles(folder: string): string[] {
+  const found: string[] = [];
+  for (let directory = folder; ; directory = path.dirname(directory)) {
+    const manifests = ['package.json', 'package.yaml'].map((name) => path.join(directory, name)).filter(hasPrettierKey);
+    const configs = prettierConfigNames.map((name) => path.join(directory, name)).filter((file) => existsSync(file));
+    found.push(...manifests, ...configs);
+    if (path.dirname(directory) === directory) return found;
+  }
+}
+
+// Prettier 2 locates a config with cosmiconfig, which loads (and so runs) each config it finds and passes over an
+// empty one, so its lookup is never called and any config above the boundary skips the file.
+function lookupLoadsConfigs(prettier: PrettierApi): boolean {
+  const version: unknown = 'version' in prettier ? prettier.version : undefined;
+  return typeof version !== 'string' || Number.parseInt(version, 10) < firstLookupSafeMajor;
+}
+
+async function projectConfigUse(prettier: PrettierApi, file: string, root: string): Promise<ConfigUse> {
+  const locate: unknown = 'resolveConfigFile' in prettier ? prettier.resolveConfigFile : undefined;
+  if (typeof locate !== 'function') return 'defaults';
+  const boundary = projectBoundary(root);
+  const configs = prettierConfigFiles(path.dirname(file));
+  const outside = configs.filter((config) => !withinProject(boundary, config));
+  if (outside.length && (configs[0] === outside[0] || lookupLoadsConfigs(prettier))) return 'skip';
+  if (lookupLoadsConfigs(prettier)) return 'project';
+  // Prettier 3 only checks that its config files exist, and may know names this list does not.
+  const configFile: unknown = await locate.call(prettier, file);
+  return typeof configFile !== 'string' || withinProject(boundary, configFile) ? 'project' : 'skip';
+}
 
 // Start each Biome invocation in this process so the Prettier worker's timeout cannot orphan it.
 function formatRanges(
@@ -184,13 +282,13 @@ async function formatInChild(
   {
     projectPrettier,
     loadTs,
-  }: { projectPrettier: (folder: string) => PrettierApi | undefined; loadTs: () => TypeScript },
+  }: { projectPrettier: (folder: string, root: string) => PrettierApi | undefined; loadTs: () => TypeScript },
 ): Promise<FormatOutput> {
   const prettierByFolder = new Map<string, PrettierApi | undefined>();
   const loadPrettier = (file: string): PrettierApi | undefined => {
     const folder = path.dirname(file);
     if (!prettierByFolder.has(folder)) {
-      prettierByFolder.set(folder, projectPrettier(folder));
+      prettierByFolder.set(folder, projectPrettier(folder, root));
     }
     return prettierByFolder.get(folder);
   };
@@ -204,9 +302,13 @@ async function formatInChild(
     if (!prettier) continue;
     loaded = true;
     try {
-      const info = await prettier.getFileInfo(file, { ignorePath: path.join(root, '.prettierignore') });
+      const configUse = await projectConfigUse(prettier, file, root);
+      if (configUse === 'skip') continue;
+      const useConfig = configUse === 'project';
+      const infoOptions = { ignorePath: path.join(root, '.prettierignore'), resolveConfig: useConfig };
+      const info = await prettier.getFileInfo(file, infoOptions);
       if (info.ignored || !info.inferredParser) continue;
-      const config = (await prettier.resolveConfig(file, { editorconfig: true })) ?? {};
+      const config = useConfig ? ((await prettier.resolveConfig(file, { editorconfig: true })) ?? {}) : {};
       let current = text;
       for (const { start, end } of bottomFirst(ranges)) {
         const range = [start, end] as const;
@@ -230,4 +332,4 @@ async function formatInChild(
   return loaded || !files.length ? { results } : { missing: true };
 }
 
-export { formatInChild, formatRanges, missingPrettierNote, scriptFile };
+export { formatInChild, formatRanges, missingPrettierNote, projectBoundary, scriptFile };

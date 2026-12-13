@@ -1,5 +1,8 @@
 import { parseArgs } from 'node:util';
 import { pillarOfRule, pillarOrder, rulesByPillar } from './rule-registry.js';
+import { ruleDocUrl } from './reporting/rule-docs.js';
+import { didYouMean } from './system/nearest-match.js';
+import { wcagCriteriaOf } from '../accessibility/wcag-criteria.js';
 import type { FixExample } from '../editor/types/fix-example.js';
 import type { PillarName } from './types/pillar-name.js';
 import { exampleFor } from '../editor/performance-examples.js';
@@ -24,14 +27,24 @@ const explainedPillars: Record<PillarName, ExplainedPillar> = {
 
 function explainRule(ruleId: string): string {
   const pillar = pillarOfRule(ruleId);
-  if (!pillar) throw new Error(`Unknown rule "${ruleId}". Use the rule name shown before the #finding-id.`);
+  if (!pillar) {
+    const allRuleIds = pillarOrder.flatMap((candidate) => Object.keys(rulesByPillar[candidate].impactByRule));
+    throw new Error(
+      `Unknown rule "${ruleId}".${didYouMean(ruleId, allRuleIds)} Use the rule name shown before the #finding-id, or run loadwise explain --list --search <keyword>.`,
+    );
+  }
   const { name, exampleFor: pillarExample } = explainedPillars[pillar];
   const { impactByRule, descriptionByRule } = rulesByPillar[pillar];
   const language =
     pillar === 'accessibility' ? 'html' : (/^(python|csharp|java|go|rust)-/.exec(ruleId)?.[1] ?? 'typescript');
   const example = pillarExample(ruleId, language, '');
   const lines: string[] = [`${ruleId} (${name}, default impact ${impactByRule[ruleId]})`, descriptionByRule[ruleId]];
-  if (example) lines.push('', 'Example change', example.code, '', example.note ?? '');
+  const wcagCriteria = pillar === 'accessibility' ? wcagCriteriaOf(ruleId) : [];
+  if (wcagCriteria.length) lines.push(`WCAG 2.2: ${wcagCriteria.join(', ')}`);
+  const documentation = ruleDocUrl(ruleId);
+  if (documentation) lines.push(`Documentation: ${documentation}`);
+  if (example) lines.push('', 'Example change', example.code);
+  if (example?.note) lines.push('', example.note);
   return lines.join('\n');
 }
 

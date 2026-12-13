@@ -4,7 +4,7 @@ import test from 'node:test';
 import type { Expression, Identifier, Node, ObjectLiteralExpression, SourceFile } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter } from '../../../lib/shared/types.js';
 import type { FileMap } from '../../types/project-files.js';
-import { ts, withSyntax } from '../../../lib/performance/engine/compiler.js';
+import { ts, withSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { requireNative } from '../../../lib/performance/engine/native-runtime.js';
 import { adaptProgram } from '../../../lib/performance/engine/native-checker.js';
 import nativeSyntax from '../../../lib/performance/engine/native-syntax.js';
@@ -18,6 +18,7 @@ import {
   forEachExecutedNode,
   isEffectivelySet,
   isUnshadowedGlobal,
+  referencesOf,
   resolveImportedBinding,
   staticFalsy,
   staticMemberName,
@@ -241,6 +242,54 @@ test('isUnshadowedGlobal rejects shadowed process, undefined, window and Number'
     isUnshadowedGlobal(lastIdentifier(sourceFile, 'process'), 'window', checker),
   );
   assert.equal(otherName, false);
+});
+
+// The walk referencesOf replaced: every identifier under the scope, in source order, with the same symbol.
+function walkedReferences(identifier: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  const references: Identifier[] = [];
+  (function visit(node: Node): void {
+    if (
+      ts.isIdentifier(node) &&
+      node !== identifier &&
+      node.text === identifier.text &&
+      (ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : checker.getSymbolAtLocation(node)) === symbol
+    )
+      references.push(node);
+    ts.forEachChild(node, visit);
+  })(scope);
+  return references;
+}
+
+test('referencesOf finds the walked references through shadowing, shorthand properties and nested scopes', () => {
+  const source = [
+    'const value = 1;',
+    'const holder = { value };',
+    'function outer(value: number) {',
+    '  const inner = () => ({ value, next: value + 1 });',
+    '  return { value, inner };',
+    '}',
+    'export const total = value + holder.value + outer(value).value;',
+  ].join('\n');
+  analyze(source, (sourceFile, checker) => {
+    const outer = nodesOf(sourceFile, ts.isFunctionDeclaration)[0];
+    const inner = nodesOf(sourceFile, ts.isArrowFunction)[0];
+    assert.ok(outer && inner);
+    const values = identifiersNamed(sourceFile, 'value');
+    const [moduleValue] = values;
+    const positions = (identifiers: Identifier[]) => identifiers.map((identifier) => identifier.pos);
+    assert.equal(referencesOf(moduleValue, sourceFile, checker).length, 3);
+    for (const scope of [sourceFile, outer, inner]) {
+      for (const identifier of values) {
+        const found = referencesOf(identifier, scope, checker);
+        const walked = walkedReferences(identifier, scope, checker);
+        assert.deepEqual(positions(found), positions(walked));
+        assert.ok(found.every((reference, index) => reference === walked[index]));
+      }
+    }
+  });
 });
 
 test('isUnshadowedGlobal tells a reused catch name from the global and a property from process', () => {

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { realTarget } from './system/real-target.js';
+import { matchUnscopedName, unmatchedWorkspaceMessage } from './workspace-selector-names.js';
 import type { WorkspaceDirectory } from './workspaces.js';
 
 const workspaceBoundaryError = 'Workspace packages must stay within the configured project.';
@@ -42,6 +43,15 @@ function scopedWorkspaceDirectories(
   const canonicalRoot = realTarget(root);
   const selected = new Map<string, WorkspaceDirectory>();
   let names: WorkspaceDirectory[] | undefined;
+  const namedWorkspaces = () =>
+    (names ??= candidates.flatMap((candidate) => {
+      try {
+        return [readWorkspace(candidate)];
+      } catch {
+        // Unreadable or malformed manifests cannot identify a workspace by name.
+        return [];
+      }
+    }));
   for (const selector of selectors) {
     const paths = [...new Set([path.resolve(caller, selector), path.resolve(root, selector)])];
     const localPaths = paths.filter(
@@ -54,19 +64,12 @@ function scopedWorkspaceDirectories(
     const requested = new Set(containedPaths.map((candidate) => realTarget(candidate)));
     const matches = candidates.filter((candidate) => requested.has(realTarget(candidate))).map(readWorkspace);
     if (!explicitPath) {
-      names ??= candidates.flatMap((candidate) => {
-        try {
-          return [readWorkspace(candidate)];
-        } catch {
-          // Unreadable or malformed manifests cannot identify a workspace by name.
-          return [];
-        }
-      });
-      matches.push(...names.filter(({ name }) => name === selector));
+      matches.push(...namedWorkspaces().filter(({ name }) => name === selector));
+      if (!matches.length) matches.push(...matchUnscopedName(namedWorkspaces(), selector));
     }
     if (!matches.length) {
       if (leavesProject) throw new Error(workspaceBoundaryError);
-      throw new Error(`--workspace ${selector} matches no workspace package.`);
+      throw new Error(unmatchedWorkspaceMessage(selector, namedWorkspaces()));
     }
     for (const workspace of matches) selected.set(workspace.directory, workspace);
   }

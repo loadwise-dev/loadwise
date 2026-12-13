@@ -271,10 +271,24 @@ test('inferred projects, loose sources and other nested configs share one reposi
   assert.deepEqual(target?.standaloneFiles, [path.join(root, 'root.ts')]);
   assert.deepEqual(target?.skippedSources, [path.join(root, 'other', 'index.ts')]);
   const listings = spawn.mock.calls.filter(
-    ({ arguments: [command, args] }) => command === 'git' && Array.isArray(args) && args.includes('ls-files'),
+    ({ arguments: [command, args] }) => gitListingDirectory(command, args) !== undefined,
   );
   assert.equal(listings.length, 1);
 });
+
+// Git is spawned by absolute path on Windows with leading `-c` options, so match by name and membership.
+function gitListingDirectory(command: unknown, args: unknown): string | undefined {
+  if (typeof command !== 'string' || !Array.isArray(args) || !args.includes('ls-files')) return undefined;
+  if (
+    path
+      .basename(command)
+      .replace(/\.exe$/i, '')
+      .toLowerCase() !== 'git'
+  )
+    return undefined;
+  const directoryIndex = args.indexOf('-C') + 1;
+  return directoryIndex > 0 ? args[directoryIndex] : undefined;
+}
 
 test('package JS fallbacks and a whole-workspace reliability sweep share one Git listing', (context) => {
   const root = monorepo(context, {
@@ -301,7 +315,7 @@ test('package JS fallbacks and a whole-workspace reliability sweep share one Git
     expected,
   );
   const listings = spawn.mock.calls.filter(
-    ({ arguments: [command, args] }) => command === 'git' && Array.isArray(args) && args.includes('ls-files'),
+    ({ arguments: [command, args] }) => gitListingDirectory(command, args) !== undefined,
   );
   assert.equal(listings.length, 1);
 });
@@ -326,9 +340,10 @@ test('configless workspace discovery lists each package once and sees new files 
 
   const discover = () => workspaceTarget({ project: root, workspace: [], fix: false }, []);
   const searchedPackages = () =>
-    spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      command === 'git' && Array.isArray(args) && args[2] === 'ls-files' ? [path.basename(args[1])] : [],
-    );
+    spawn.mock.calls.flatMap(({ arguments: [command, args] }) => {
+      const directory = gitListingDirectory(command, args);
+      return directory === undefined ? [] : [path.basename(directory)];
+    });
   assert.equal(discover()?.standaloneFiles.length, packageNames.length);
   assert.deepEqual(searchedPackages().sort(), [...packageNames].sort());
 
@@ -383,7 +398,9 @@ test('a subfolder workspace shares one Git listing scoped to the workspace', (co
   assert.deepEqual(discover()?.standaloneFiles, sources);
   assert.deepEqual(
     spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      command === 'git' && Array.isArray(args) && args[2] === 'ls-files' ? [path.resolve(args[1])] : [],
+      [gitListingDirectory(command, args)].flatMap((directory) =>
+        directory === undefined ? [] : [path.resolve(directory)],
+      ),
     ),
     [workspace, nested],
   );
@@ -436,7 +453,9 @@ test('workspace discovery reuses the repository listing without crossing package
   );
   assert.deepEqual(
     spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      command === 'git' && Array.isArray(args) && args[2] === 'ls-files' ? [path.resolve(args[1])] : [],
+      [gitListingDirectory(command, args)].flatMap((directory) =>
+        directory === undefined ? [] : [path.resolve(directory)],
+      ),
     ),
     [root, nested],
   );
@@ -449,9 +468,7 @@ test('workspace discovery reuses the repository listing without crossing package
     spawn.mock.resetCalls();
     assert.deepEqual(workspaceFileInventory(root, true)(sibling), expected[1]);
     assert.ok(
-      spawn.mock.calls.some(
-        ({ arguments: [, args] }) => Array.isArray(args) && args[1] === sibling && args[2] === 'ls-files',
-      ),
+      spawn.mock.calls.some(({ arguments: [command, args] }) => gitListingDirectory(command, args) === sibling),
     );
   } finally {
     if (index === undefined) delete process.env.GIT_INDEX_FILE;
@@ -484,6 +501,20 @@ test('workspace listing keeps tracked files after a case-only directory rename',
   fs.writeFileSync(path.join(renamed, 'new.ts'), quietSource);
   assert.deepEqual(listFiles(renamed), ['new.ts', 'package.json', 'source.ts']);
   assert.deepEqual(workspaceFileInventory(root, true)(renamed), ['new.ts', 'package.json', 'source.ts']);
+});
+
+test('workspace listing shares the repository listing for a Windows path typed in another case', (context) => {
+  if (process.platform !== 'win32') return context.skip('only Windows paths compare case-insensitively');
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*'] },
+    'packages/app/package.json': { name: 'app' },
+    'packages/app/index.ts': quietSource,
+  });
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+  // Some terminals and editors pass a lower-case drive letter.
+  const retyped = root[0].toLowerCase() + root.slice(1);
+  const gitEntries = workspaceGitEntries(retyped);
+  assert.deepEqual(gitEntries(path.join(retyped, 'PACKAGES', 'App')), ['index.ts', 'package.json']);
 });
 
 test('workspace listing falls back when Git records a canonically equivalent directory name', (context) => {
@@ -536,24 +567,7 @@ test('workspace listing uses the linked worktree index', (context) => {
   const linked = path.join(fixture, 'linked');
   assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
   assert.equal(spawnSync('git', ['add', '.'], { cwd: root }).status, 0);
-  assert.equal(
-    spawnSync(
-      'git',
-      [
-        '-c',
-        'user.name=Loadwise',
-        '-c',
-        'user.email=test@example.test',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-qm',
-        'Fixture',
-      ],
-      { cwd: root },
-    ).status,
-    0,
-  );
+  assert.equal(spawnSync('git', ['commit', '-qm', 'Fixture'], { cwd: root }).status, 0);
   assert.equal(spawnSync('git', ['worktree', 'add', '--detach', '-q', linked, 'HEAD'], { cwd: root }).status, 0);
   const app = path.join(linked, 'packages', 'app');
   fs.writeFileSync(path.join(app, 'linked.ts'), quietSource);
@@ -569,7 +583,9 @@ test('workspace listing uses the linked worktree index', (context) => {
   assert.deepEqual(inventory(path.join(root, 'packages', 'app')), ['index.ts', 'package.json']);
   assert.deepEqual(
     spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      command === 'git' && Array.isArray(args) && args[2] === 'ls-files' ? [path.resolve(args[1])] : [],
+      [gitListingDirectory(command, args)].flatMap((directory) =>
+        directory === undefined ? [] : [path.resolve(directory)],
+      ),
     ),
     [linked, root],
   );
@@ -577,7 +593,9 @@ test('workspace listing uses the linked worktree index', (context) => {
   assert.equal(workspaceTarget({ project: linked, workspace: [], fix: false }, [])?.standaloneFiles.length, 2);
   assert.deepEqual(
     spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      command === 'git' && Array.isArray(args) && args[2] === 'ls-files' ? [path.resolve(args[1])] : [],
+      [gitListingDirectory(command, args)].flatMap((directory) =>
+        directory === undefined ? [] : [path.resolve(directory)],
+      ),
     ),
     [app],
   );

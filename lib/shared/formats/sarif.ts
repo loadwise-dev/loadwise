@@ -11,13 +11,15 @@ import {
 } from './finding-location.js';
 import type { FindingFileLookup } from './finding-location.js';
 import { conflictingFixes, createFixVerification, proposeFixes } from './sarif-fixes.js';
-import type { BatchedConfig, Finding, SkippedFile } from '../types.js';
-import type { FormatPillar, RanReportEntry, ReportEntry, RepositoryPath } from '../types/report-formats.js';
+import type { BatchedConfig, Finding, ImpactLevel, SkippedFile } from '../types.js';
+import { incompleteReason } from './report-rows.js';
+import type { FormatPillar, ReportCoverage, ReportEntry, RepositoryPath } from '../types/report-formats.js';
 import type { VerifiedChange, VerifiedFix } from './sarif-fixes.js';
 import { rulesByPillar } from '../rule-registry.js';
 import { repositoryUrl, ruleDocUrl } from '../reporting/rule-docs.js';
 import { isRecord } from '../system/is-record.js';
 import { securityCwe } from './security-cwe.js';
+import { wcagCriteriaOf } from '../../accessibility/wcag-criteria.js';
 
 const sarifSchema = 'https://json.schemastore.org/sarif-2.1.0.json';
 const fingerprintKey = 'loadwise/findingId/v1';
@@ -34,8 +36,17 @@ interface SarifRule {
   shortDescription: { text: string };
   helpUri?: string;
   defaultConfiguration?: { level: string };
-  properties?: { impact: string; tags?: string[] };
+  properties?: { impact: string; tags?: string[]; 'security-severity'?: string };
 }
+
+// Scores inside GitHub's bands (critical 9.0+, high 7.0-8.9, medium 4.0-6.9, low 0.1-3.9), so code
+// scanning shows a severity badge on security alerts.
+const securitySeverityByImpact: Readonly<Record<ImpactLevel, string>> = {
+  critical: '9.5',
+  high: '8.0',
+  medium: '5.0',
+  low: '2.0',
+};
 
 function rulesFor(pillar: FormatPillar, findings: Finding[]): SarifRule[] {
   const rules = new Map<string, SarifRule>();
@@ -44,6 +55,7 @@ function rulesFor(pillar: FormatPillar, findings: Finding[]): SarifRule[] {
     const registry = rulesByPillar[pillar].impactByRule;
     const impact = Object.hasOwn(registry, ruleId) ? registry[ruleId] : undefined;
     const cwe = pillar === 'security' && Object.hasOwn(securityCwe, ruleId) ? securityCwe[ruleId] : undefined;
+    const wcagTags = pillar === 'accessibility' ? wcagCriteriaOf(ruleId).map((criterion) => `wcag-${criterion}`) : [];
     const helpUri = ruleDocUrl(ruleId);
     rules.set(ruleId, {
       id: ruleId,
@@ -51,7 +63,14 @@ function rulesFor(pillar: FormatPillar, findings: Finding[]): SarifRule[] {
       ...(helpUri && { helpUri }),
       ...(impact && {
         defaultConfiguration: { level: findingLevel(pillar, { ruleId, message }) },
-        properties: { impact, ...(cwe && { tags: ['security', ...cwe.map((id) => `external/cwe/cwe-${id}`)] }) },
+        properties: {
+          impact,
+          ...(pillar === 'security' && {
+            tags: ['security', ...(cwe ?? []).map((id) => `external/cwe/cwe-${id}`)],
+          }),
+          ...(wcagTags.length > 0 && { tags: wcagTags }),
+          ...(pillar === 'security' && { 'security-severity': securitySeverityByImpact[impact] }),
+        },
       }),
     });
   }
@@ -191,8 +210,11 @@ function invocationsFor(
   repositoryPath: RepositoryPath,
   skippedFiles: readonly SkippedFile[] | undefined,
   batchedConfigs: readonly BatchedConfig[] | undefined,
+  coverage: ReportCoverage | undefined,
 ) {
-  if (!skippedFiles?.length && !batchedConfigs?.length) return {};
+  const incomplete = coverage?.status === 'incomplete';
+  if (!skippedFiles?.length && !batchedConfigs?.length && !incomplete) return {};
+  const failures = incomplete ? [{ level: 'error', message: { text: incompleteReason(coverage) } }] : [];
   const skipNotifications = (skippedFiles ?? []).map(({ file, reason }) => {
     const location = repositoryFilePath(repositoryPath, file);
     return {
@@ -212,19 +234,19 @@ function invocationsFor(
   return {
     invocations: [
       {
-        executionSuccessful: !skippedFiles?.length,
-        toolExecutionNotifications: [...skipNotifications, ...batchNotifications],
+        executionSuccessful: !incomplete && !skippedFiles?.length,
+        toolExecutionNotifications: [...failures, ...skipNotifications, ...batchNotifications],
       },
     ],
   };
 }
 
 function runFor(
-  { pillar, root, repositoryDirectory, report }: RanReportEntry,
+  { pillar, root, repositoryDirectory, report, coverage }: ReportEntry,
   repositoryPath: RepositoryPath,
   fixes: readonly (VerifiedFix | undefined)[],
 ) {
-  const findings = report.findings;
+  const findings = report?.findings ?? [];
   const artifacts = new Map<
     string,
     { location: ReturnType<typeof artifactLocation>; encoding: string; hashes: Record<string, string> }
@@ -260,21 +282,22 @@ function runFor(
     originalUriBaseIds: { [sourceRootId]: { description: { text: 'Root of the checked repository or project.' } } },
     ...(artifacts.size && { artifacts: [...artifacts.values()] }),
     results: findings.map((finding, index) => resultFor(pillar, repositoryPath, findingFile, finding, fixes[index])),
-    ...invocationsFor(repositoryPath, report.skippedFiles, report.batchedConfigs),
+    ...invocationsFor(repositoryPath, report?.skippedFiles, report?.batchedConfigs, coverage),
   };
-}
-
-// One run per pillar that produced a report, so code scanning keeps their alerts apart.
-function hasReport(entry: ReportEntry): entry is RanReportEntry {
-  return Boolean(entry.report);
 }
 
 function formatSarif(entries: readonly ReportEntry[]): string {
   const verification = createFixVerification();
-  const prepared = entries.filter(hasReport).map((entry) => {
-    const repositoryPath = repositoryPathFor(entry.root, entry.repositoryDirectory);
-    return { entry, repositoryPath, proposals: proposeFixes(entry, repositoryPath, verification) };
-  });
+  const prepared = entries
+    .filter((entry) => entry.report || entry.coverage?.status === 'incomplete')
+    .map((entry) => {
+      const repositoryPath = repositoryPathFor(entry.root, entry.repositoryDirectory);
+      return {
+        entry,
+        repositoryPath,
+        proposals: entry.report ? proposeFixes({ ...entry, report: entry.report }, repositoryPath, verification) : [],
+      };
+    });
   // With incomplete source coverage, we cannot rule out a conflict with an unchecked proposal.
   const conflicts = verification.incomplete
     ? undefined
