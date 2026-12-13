@@ -52,7 +52,7 @@ test('the newest run of a workflow decides, so a green rerun clears an earlier f
 });
 
 test('a newer pull request run on a branch named main does not decide the release', () => {
-  const forkRun = { event: 'pull_request', created_at: '2026-12-04T11:00:00Z' };
+  const forkRun = { event: 'pull_request', head_branch: 'main', created_at: '2026-12-04T11:00:00Z' };
   const failedFork = evaluateMainCi([
     run('check', 'success'),
     run('check', 'failure', forkRun),
