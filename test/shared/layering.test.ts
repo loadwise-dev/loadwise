@@ -23,10 +23,38 @@ function nodeLoader(source: ts.SourceFile) {
     return undefined;
   }
 
+  function importsNodeModule(expression: ts.Expression): boolean {
+    const call = ts.skipOuterExpressions(expression);
+    return (
+      ts.isCallExpression(call) &&
+      call.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      isModuleName(call.arguments[0])
+    );
+  }
+
+  function receivesNodeModule(parameter: ts.ParameterDeclaration): boolean {
+    const callback = parameter.parent;
+    if ((!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) || callback.parameters[0] !== parameter)
+      return false;
+    const call = callback.parent;
+    if (!ts.isCallExpression(call) || call.arguments[0] !== callback) return false;
+    const method = call.expression;
+    return ts.isPropertyAccessExpression(method) && method.name.text === 'then' && importsNodeModule(method.expression);
+  }
+
   function declarationKind(declaration: ts.Declaration): Binding | undefined {
+    if (
+      ts.isImportEqualsDeclaration(declaration) &&
+      ts.isExternalModuleReference(declaration.moduleReference) &&
+      isModuleName(declaration.moduleReference.expression)
+    )
+      return 'module';
+    if (ts.isParameter(declaration) && receivesNodeModule(declaration)) return 'module';
     if (ts.isVariableDeclaration(declaration) && declaration.initializer) return binding(declaration.initializer);
     if (ts.isBindingElement(declaration)) {
       const owner = declaration.parent.parent;
+      if (ts.isParameter(owner) && receivesNodeModule(owner))
+        return member('module', (declaration.propertyName ?? declaration.name).getText(source));
       if (ts.isVariableDeclaration(owner) && owner.initializer)
         return member(binding(owner.initializer), (declaration.propertyName ?? declaration.name).getText(source));
     }
@@ -48,12 +76,7 @@ function nodeLoader(source: ts.SourceFile) {
       return binding(expression.expression);
     if (ts.isAwaitExpression(expression)) {
       const awaited = ts.skipOuterExpressions(expression.expression);
-      if (
-        ts.isCallExpression(awaited) &&
-        awaited.expression.kind === ts.SyntaxKind.ImportKeyword &&
-        isModuleName(awaited.arguments[0])
-      )
-        return 'module';
+      if (importsNodeModule(awaited)) return 'module';
       return binding(awaited);
     }
     if (ts.isCallExpression(expression)) {
@@ -202,6 +225,31 @@ test('layer checks recognize loaders from an awaited Node module import', () => 
     ts.ScriptTarget.Latest,
   );
   assert.deepEqual(moduleNames(source), ['node:module', './deferred']);
+});
+
+test('layer checks follow Node import assignments and direct import callbacks', () => {
+  const source = ts.createSourceFile(
+    'example.cts',
+    [
+      "import Module = require('node:module');",
+      "Module.createRequire(__filename)('../security/check');",
+      "import('module').then(({createRequire: factory}) => factory(__filename)('../performance/check'));",
+      "import('node:module').then(mod => mod.createRequire(__filename)('../shared/check'));",
+      "import('other').then(({createRequire}) => createRequire()('./ignored'));",
+      "import('module').then(done, ({createRequire}) => createRequire()('./ignored'));",
+    ].join('\n'),
+    ts.ScriptTarget.Latest,
+  );
+  assert.deepEqual(moduleNames(source), [
+    'node:module',
+    '../security/check',
+    'module',
+    '../performance/check',
+    'node:module',
+    '../shared/check',
+    'other',
+    'module',
+  ]);
 });
 
 test('layer checks distinguish Node loaders from shadowed functions and unrelated factories', () => {
