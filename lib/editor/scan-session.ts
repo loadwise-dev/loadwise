@@ -476,6 +476,14 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         logFailure(task.id, errorMessage(error));
       }
     }
+    await rememberPolyglotRuns(before, refreshed, script, scanSignal);
+  }
+  async function rememberPolyglotRuns(
+    before: Awaited<ReturnType<typeof readPolyglotSelection>>,
+    refreshed: readonly string[],
+    script: string,
+    scanSignal: AbortSignal,
+  ): Promise<void> {
     if (!before || !refreshed.length || scanSignal.aborted) return;
     const after = await readPolyglotSelection(scanSignal);
     if (scanSignal.aborted || disposed.signal.aborted) return;
