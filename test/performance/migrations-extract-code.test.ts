@@ -24,6 +24,25 @@ describe('TypeORM extraction', () => {
   });
   before(() => prepareDialect('postgres'));
 
+  test('nested helpers receive runner and SQL bindings at each call', () => {
+    const result = extract(
+      [
+        "import { QueryRunner } from 'typeorm';",
+        'export class RemoveTables {',
+        '  async up(queryRunner: QueryRunner) {',
+        '    function run(runner: QueryRunner, sql: string) { return runner.query(sql); }',
+        "    await run(queryRunner, 'DROP TABLE legacy');",
+        "    await run(queryRunner, 'DROP TABLE stale');",
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+    assert.deepEqual(result.units[0].operations.map(summary), [
+      ['drop-table', 'legacy', 5, 11],
+      ['drop-table', 'stale', 6, 11],
+    ]);
+  });
+
   test('reads queryRunner.query literals in up() only, with exact positions', () => {
     const result = extract(
       [

@@ -130,6 +130,17 @@ describe('Protobuf contracts', () => {
   const compare = (before: string, after: string) =>
     compareProtobuf(message(before), message(after), 'a.proto', () => null).findings;
 
+  test('empty statements after nested declarations do not hide later fields', () => {
+    const before = '  message Detail {}; int32 id = 1;';
+    assert.deepEqual(ruleIds(compare(before, before.replace('int32', 'string'))), ['api-type-changed']);
+  });
+
+  test('fully qualified map values resolve from the root package', () => {
+    const before = '  message Detail {} map<string, .M.Detail> labels = 5;';
+    assert.deepEqual(ruleIds(compare(before, before.replace('.M.Detail', 'int32'))), ['api-type-changed']);
+    assert.deepEqual(compare(before, before.replace('.M.Detail', 'Detail')), []);
+  });
+
   test('a repeated field whose element wire type changes is reported', () => {
     assert.deepEqual(ruleIds(compare('  repeated string tags = 4;', '  repeated int32 tags = 4;')), [
       'api-type-changed',

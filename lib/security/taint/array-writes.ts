@@ -118,9 +118,8 @@ export function appendsBefore(
   declaration: VariableDeclaration,
   use: Identifier,
   checker: CheckerAdapter,
+  initializer: ArrayLiteralExpression,
 ): readonly CallExpression[] {
-  const initializer = strip(declaration.initializer);
-  if (!initializer || !ts.isArrayLiteralExpression(initializer)) return [];
   const { appends, resets } = collectWrites(declaration, checker);
   const resetEnd = Math.max(0, ...resets.filter((reset) => reset.end <= use.pos).map((reset) => reset.end));
   const reaching = appends.filter((call) => call.pos >= resetEnd && call.end <= use.pos);

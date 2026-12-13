@@ -28,6 +28,18 @@ test('an IV filled from a random source before use is not a fixed IV', () => {
   assert.deepEqual(lines(cipherFindings(source)), [7, 8]);
 });
 
+test('checking the length of a fixed IV does not randomize it', () => {
+  const source = [
+    "import crypto from 'node:crypto';",
+    'export function seal(key: crypto.CipherKey) {',
+    '  const iv = Buffer.alloc(16);',
+    '  if (iv.length !== 16 || iv.byteLength !== 16) throw new Error();',
+    "  return crypto.createCipheriv('aes-256-cbc', key, iv);",
+    '}',
+  ].join('\n');
+  assert.deepEqual(lines(cipherFindings(source)), [5]);
+});
+
 test('a decipher reads the stored IV and gets no fixed-IV finding', () => {
   const source = [
     "import crypto from 'node:crypto';",
@@ -47,6 +59,10 @@ test('only a broken createCipheriv algorithm with a fresh IV is marked for the g
     "  crypto.createCipheriv('des-ede3-cbc', key, Buffer.alloc(8));",
     "  crypto.createDecipheriv('des-ede3-cbc', key, crypto.randomBytes(8));",
     "  crypto.createCipheriv('aes-256-gcm', key, Buffer.alloc(12));",
+    "  crypto.createCipheriv('aes-256-ecb', key, null);",
+    "  crypto.createCipheriv('aes-256-ecb', key, undefined);",
+    "  crypto.createCipheriv('aes-256-ecb', key);",
+    "  crypto.createCipheriv('aes-256-ecb', key, process.env.IV);",
     "  return crypto.createCipheriv('aes-256-cbc', key, Buffer.alloc(16));",
     '}',
   ].join('\n');
@@ -57,6 +73,10 @@ test('only a broken createCipheriv algorithm with a fresh IV is marked for the g
     [5, undefined],
     [6, undefined],
     [7, undefined],
+    [8, undefined],
+    [9, undefined],
+    [10, undefined],
+    [11, undefined],
   ]);
 });
 

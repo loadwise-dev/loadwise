@@ -11,11 +11,13 @@ import type { RequestHandlerFunction } from '../types/request-handler.js';
 
 const childProcessModule = 'child_process';
 const childProcessFactories = new Set(['spawn', 'fork', 'exec', 'execFile']);
+const childProcessStreams = new Set(['stdin', 'stdout', 'stderr']);
 
 // `new EventEmitter()` or a child process: an object no other request can hold yet.
-function isFreshEmitter(initializer: Expression, checker: CheckerAdapter): boolean {
+function isFreshEmitter(initializer: Expression, member: string | undefined, checker: CheckerAdapter): boolean {
   const value = unwrapExpression(initializer);
-  if (ts.isNewExpression(value)) return true;
+  if (ts.isNewExpression(value)) return member === undefined;
+  if (member !== undefined && !childProcessStreams.has(member)) return false;
   if (!ts.isCallExpression(value)) return false;
   const binding = importedMember(value.expression, checker);
   return binding?.module === childProcessModule && childProcessFactories.has(binding.exported ?? '');
@@ -41,9 +43,10 @@ function isRequestLocalEmitter(
   handler: RequestHandlerFunction,
   checker: CheckerAdapter,
 ): boolean {
-  // `child.stdout` belongs to the child process that owns it.
-  let receiver = unwrapExpression(callee.expression);
-  while (ts.isPropertyAccessExpression(receiver)) receiver = unwrapExpression(receiver.expression);
+  // A fresh wrapper can expose a shared emitter. Only child process streams inherit their owner's lifetime.
+  const target = unwrapExpression(callee.expression);
+  const member = ts.isPropertyAccessExpression(target) ? target.name.text : undefined;
+  const receiver = ts.isPropertyAccessExpression(target) ? unwrapExpression(target.expression) : target;
   if (!ts.isIdentifier(receiver)) return false;
   const symbol = valueSymbol(receiver, checker);
   const declaration = symbol?.valueDeclaration;
@@ -54,7 +57,7 @@ function isRequestLocalEmitter(
     !declaration.initializer ||
     !hasBitMask(declaration.parent.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const) ||
     ts.findAncestor(declaration, ts.isFunctionLike) !== handler ||
-    !isFreshEmitter(declaration.initializer, checker)
+    !isFreshEmitter(declaration.initializer, member, checker)
   )
     return false;
   const references = (identifiersByName(handler).get(receiver.text) ?? []).filter(

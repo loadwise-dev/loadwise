@@ -276,14 +276,25 @@ test('a suite list over the Windows command-line limit runs as one brace pattern
 test('the parallel group takes its concurrency from LOADWISE_TEST_CONCURRENCY', (context) => {
   const { directory, fixtures } = runnerFixture(context);
   const runner = path.join(directory, 'linked-scripts', 'run-tests.js');
+  // Without test isolation the fixture sees the actual Node options supplied by the runner.
+  fs.writeFileSync(
+    path.join(directory, fixtures[0].file),
+    `require('node:test')('concurrency', (context) => context.diagnostic(process.execArgv.filter(option => option.startsWith('--test-concurrency=')).join(' ')));`,
+  );
   const run = (concurrency: string) =>
-    spawnSync(process.execPath, [runner, '--test-reporter=tap', fixtures[0].file], {
-      cwd: directory,
-      encoding: 'utf8',
-      env: { ...runnerEnvironment(), LOADWISE_TEST_CONCURRENCY: concurrency },
-      timeout: 60_000,
-    });
-  assert.equal(run('3').status, 0);
+    spawnSync(
+      process.execPath,
+      [runner, '--test-reporter=tap', '--experimental-test-isolation=none', fixtures[0].file],
+      {
+        cwd: directory,
+        encoding: 'utf8',
+        env: { ...runnerEnvironment(), LOADWISE_TEST_CONCURRENCY: concurrency },
+        timeout: 60_000,
+      },
+    );
+  const configured = run('3');
+  assert.equal(configured.status, 0, configured.stderr);
+  assert.match(configured.stdout, /^# --test-concurrency=3$/m);
   const invalid = run('many');
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /LOADWISE_TEST_CONCURRENCY must be a positive whole number/);

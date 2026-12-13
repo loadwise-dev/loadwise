@@ -7,48 +7,72 @@ import { packageRoot } from '../../lib/shared/package-root.js';
 
 const sourceDirectory = path.join(packageRoot, 'lib');
 
-function loaderBindings(source: ts.SourceFile) {
-  const loaders = new Set(['require']);
-  const factories = new Set(['createRequire']);
-  const aliases: [string, ts.Expression][] = [];
-  function collect(node: ts.Node): void {
-    if (ts.isImportSpecifier(node) && node.propertyName?.text === 'createRequire') factories.add(node.name.text);
-    if (ts.isVariableDeclaration(node) && node.initializer) {
-      if (ts.isIdentifier(node.name)) aliases.push([node.name.text, node.initializer]);
-      else if (ts.isObjectBindingPattern(node.name)) {
-        for (const element of node.name.elements) {
-          if (
-            ts.isIdentifier(element.name) &&
-            (element.propertyName ?? element.name).getText(source) === 'createRequire'
-          )
-            factories.add(element.name.text);
-        }
-      }
+function nodeLoader(source: ts.SourceFile) {
+  // Bind only this file. Module resolution happens separately using the repository configuration.
+  const options: ts.CompilerOptions = { noLib: true, noResolve: true, types: [], target: ts.ScriptTarget.Latest };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = () => source;
+  const checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
+  type Binding = 'loader' | 'factory' | 'module' | 'resolve';
+  const resolved = new Map<ts.Symbol, Binding | undefined>();
+
+  function member(owner: Binding | undefined, name: string): Binding | undefined {
+    if (owner === 'module' && name === 'createRequire') return 'factory';
+    if (owner === 'module' && name === 'require') return 'loader';
+    if (owner === 'loader' && name === 'resolve') return 'resolve';
+    return undefined;
+  }
+
+  function declarationKind(declaration: ts.Declaration): Binding | undefined {
+    if (ts.isVariableDeclaration(declaration) && declaration.initializer) return binding(declaration.initializer);
+    if (ts.isBindingElement(declaration)) {
+      const owner = declaration.parent.parent;
+      if (ts.isVariableDeclaration(owner) && owner.initializer)
+        return member(binding(owner.initializer), (declaration.propertyName ?? declaration.name).getText(source));
     }
-    ts.forEachChild(node, collect);
-  }
-  function isFactory(expression: ts.Expression): boolean {
-    return ts.isIdentifier(expression)
-      ? factories.has(expression.text)
-      : ts.isPropertyAccessExpression(expression) && expression.name.text === 'createRequire';
-  }
-  function isLoader(expression: ts.Expression): boolean {
-    return (
-      (ts.isIdentifier(expression) && loaders.has(expression.text)) ||
-      (ts.isCallExpression(expression) && isFactory(expression.expression))
-    );
-  }
-  // Deferred function bodies can refer to loaders declared later in the file.
-  collect(source);
-  let previousCount = 0;
-  while (previousCount !== loaders.size + factories.size) {
-    previousCount = loaders.size + factories.size;
-    for (const [name, initializer] of aliases) {
-      if (isFactory(initializer)) factories.add(name);
-      if (isLoader(initializer)) loaders.add(name);
+    if (ts.isImportSpecifier(declaration) || ts.isNamespaceImport(declaration) || ts.isImportClause(declaration)) {
+      const statement = ts.findAncestor(declaration, ts.isImportDeclaration);
+      if (statement && isModuleName(statement.moduleSpecifier))
+        return ts.isImportSpecifier(declaration)
+          ? member('module', (declaration.propertyName ?? declaration.name).text)
+          : 'module';
     }
+    return undefined;
   }
-  return isLoader;
+
+  function isModuleName(node: ts.Node | undefined): boolean {
+    return !!node && ts.isStringLiteralLike(node) && (node.text === 'module' || node.text === 'node:module');
+  }
+  function binding(expression: ts.Expression): Binding | undefined {
+    if (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isNonNullExpression(expression))
+      return binding(expression.expression);
+    if (ts.isCallExpression(expression)) {
+      const callee = binding(expression.expression);
+      if (callee === 'factory') return 'loader';
+      if (callee === 'loader' && isModuleName(expression.arguments[0])) return 'module';
+    }
+    if (ts.isPropertyAccessExpression(expression)) return member(binding(expression.expression), expression.name.text);
+    if (ts.isElementAccessExpression(expression) && ts.isStringLiteralLike(expression.argumentExpression))
+      return member(binding(expression.expression), expression.argumentExpression.text);
+    if (!ts.isIdentifier(expression)) return undefined;
+    const symbol = checker.getSymbolAtLocation(expression);
+    const declaration = symbol?.declarations?.[0];
+    if (!symbol || !declaration) {
+      if (expression.text === 'require') return 'loader';
+      if (expression.text === 'module') return 'module';
+      return undefined;
+    }
+    if (!resolved.has(symbol)) {
+      resolved.set(symbol, undefined);
+      resolved.set(symbol, declarationKind(declaration));
+    }
+    return resolved.get(symbol);
+  }
+
+  return (callee: ts.Expression): boolean => {
+    const kind = binding(callee);
+    return kind === 'loader' || kind === 'resolve';
+  };
 }
 
 function importArgument(argument: ts.Expression): ts.Expression | undefined {
@@ -66,7 +90,9 @@ function importArgument(argument: ts.Expression): ts.Expression | undefined {
 
 function moduleNames(source: ts.SourceFile): string[] {
   const names: string[] = [];
-  const isLoader = loaderBindings(source);
+  const isLoader = /\b(?:require|createRequire)\b|node:module|['"]module['"]/.test(source.text)
+    ? nodeLoader(source)
+    : () => false;
   function visit(node: ts.Node): void {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) names.push(node.moduleSpecifier.text);
@@ -82,7 +108,9 @@ function moduleNames(source: ts.SourceFile): string[] {
       const [argument] = node.arguments;
       const dynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
       if (argument && (dynamicImport || isLoader(node.expression))) {
-        const specifier = dynamicImport ? importArgument(argument) : argument;
+        const direct = ts.skipOuterExpressions(argument);
+        const selected = dynamicImport ? importArgument(direct) : direct;
+        const specifier = selected && ts.skipOuterExpressions(selected);
         if (specifier && ts.isStringLiteralLike(specifier)) names.push(specifier.text);
       }
     }
@@ -151,6 +179,20 @@ test('layer checks include deferred CommonJS aliases and resolved dynamic import
     ts.ScriptTarget.Latest,
   );
   assert.deepEqual(moduleNames(source), ['./deferred', 'node:module', './alias', './dynamic']);
+});
+
+test('layer checks distinguish Node loaders from shadowed functions and unrelated factories', () => {
+  const source = ts.createSourceFile(
+    'example.cts',
+    [
+      "module.require(('./common')); require.resolve('./resolved');",
+      "import(('./lazy'));",
+      "function shadow(require, module) { require('./ignored'); module.require('./ignored'); }",
+      "const {createRequire} = fake; createRequire()('./ignored'); fake.createRequire()('./ignored');",
+    ].join('\n'),
+    ts.ScriptTarget.Latest,
+  );
+  assert.deepEqual(moduleNames(source), ['./common', './resolved', './lazy']);
 });
 
 test('imports across checker boundaries match the recorded dependencies', () => {

@@ -4,7 +4,7 @@ import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
 import {
   isAbsoluteSpecifierHead,
-  isShadowed,
+  isLoaderShadowed,
   isImportMetaUrl,
   metaUrlLoad,
   nodeWorkerModule,
@@ -13,7 +13,6 @@ import {
   specifierHead,
   startsInTemporaryDirectory,
   urlModule,
-  workerBindingScopes,
 } from './module-usage-dynamic.js';
 import type { UrlModule } from './module-usage-dynamic.js';
 import { fileMatchLoad, patternCallSite, tsconfigAliasPaths } from './module-usage-file-match.js';
@@ -656,9 +655,8 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     }
   }
   function recordWorkerUrlImports(): void {
-    const scopes = workerBindingScopes(sourceFile);
     for (const { urlConstructor, literals } of urls) {
-      if (isShadowed(urlConstructor, scopes)) continue;
+      if (isLoaderShadowed(urlConstructor)) continue;
       // A worker runs the module without reading its exports.
       for (const literal of literals) addImport(literal, []);
     }

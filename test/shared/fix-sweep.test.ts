@@ -323,8 +323,13 @@ test('fixEachChecker marks every checker incomplete when the fix run fails or ex
   assert.equal(refused[3], 'loadwise fix security exited 2');
 });
 
-test('main rejects a --repos name the manifest does not list', async () => {
+test('main rejects a --repos name the manifest does not list', async (context) => {
+  const errors = context.mock.method(console, 'error', () => {});
   assert.equal(await main(['--repos', 'no-such-repository']), 2);
+  assert.deepEqual(
+    errors.mock.calls.map((call) => call.arguments),
+    [['Unknown corpus repositories: "no-such-repository"']],
+  );
 });
 
 test('appliedChanges resolves change files inside the copy and counts the replaced lines', () => {

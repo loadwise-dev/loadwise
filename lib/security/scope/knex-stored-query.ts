@@ -92,6 +92,23 @@ function storedDeclaration(call: CallExpression) {
   if (ts.isBlock(block) || ts.isSourceFile(block)) return { name: declaration.name, statement, block };
 }
 
+function builderUses(name: Identifier, statement: Node, block: Node, checker: CheckerAdapter) {
+  const uses = [];
+  const aliases = new Set([name]);
+  for (const alias of aliases) {
+    for (const reference of referencesOf(alias, block, checker)) {
+      if (reference.pos < statement.end) continue;
+      const path = executionPath(reference, block);
+      if (path === 'unreachable') continue;
+      const use = path === 'callback' ? undefined : builderUse(reference, checker);
+      if (!use && clonedFrom(reference)) continue;
+      if (use?.alias) aliases.add(use.alias);
+      uses.push({ alias, reference, path, use });
+    }
+  }
+  return uses.sort((left, right) => left.reference.pos - right.reference.pos);
+}
+
 // Record each execution before applying subsequent mutations. Conditional narrowing is evidence
 // only for the execution attached to that chain.
 export function* storedBuilderSteps(
@@ -102,26 +119,22 @@ export function* storedBuilderSteps(
   const stored = storedDeclaration(call);
   if (!stored || !readQuery(call, checker)) return;
   const { name, statement, block } = stored;
-  const uses = [];
-  const aliases = new Set([name]);
-  for (const alias of aliases) {
-    for (const reference of referencesOf(alias, block, checker)) {
-      if (reference.pos < statement.end || clonedFrom(reference)) continue;
-      const path = executionPath(reference, block);
-      if (path === 'unreachable') continue;
-      const use = path === 'callback' ? undefined : builderUse(reference, checker);
-      if (use?.steps.some((step) => step.name === cloneStep)) continue;
-      if (use?.alias) aliases.add(use.alias);
-      uses.push({ reference, path, use });
-    }
-  }
-  const steps: Step[] = [];
-  for (const { path, use } of uses.sort((left, right) => left.reference.pos - right.reference.pos)) {
+  const builders = new Map<Identifier, Step[]>([[name, []]]);
+  for (const { alias, path, use } of builderUses(name, statement, block, checker)) {
+    const steps = builders.get(alias);
+    if (!steps) continue;
     if (!use) {
       steps.push({ name: handedOffStep, call });
       continue;
     }
     if (use.executed) yield [...steps, ...use.steps];
-    steps.push(...use.steps.filter((step) => path === 'direct' || !narrowingSteps.has(step.name)));
+    // Only mutations before the first clone affect the original. Other aliases share the same history.
+    const clone = use.steps.findIndex((step) => step.name === cloneStep);
+    if (use.alias) builders.set(use.alias, clone < 0 ? steps : [...steps, ...use.steps]);
+    const mutations = clone < 0 ? use.steps : use.steps.slice(0, clone);
+    for (const step of mutations) {
+      if (path === 'direct') steps.push(step);
+      else if (!narrowingSteps.has(step.name)) steps.push({ ...step, conditional: true });
+    }
   }
 }

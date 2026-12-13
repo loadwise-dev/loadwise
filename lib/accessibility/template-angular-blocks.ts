@@ -11,7 +11,8 @@ class AngularBlockTracker {
   // One entry per open brace: true when the brace opened a control-flow block, false for an ICU message brace.
   private readonly openBraces: boolean[] = [];
   private conditionalDepth = 0;
-  private closingParentheses?: Map<number, number>;
+  private readonly closingParentheses = new Map<number, number>();
+  private scannedUntil = 0;
 
   constructor(private readonly source: TemplateSource) {}
 
@@ -52,7 +53,7 @@ class AngularBlockTracker {
 
   /** The offset just after the `)` balancing the `(` at `open`, or -1 when the region does not close it. */
   private closingParenthesis(open: number): number {
-    this.closingParentheses ??= this.matchParentheses(open);
+    if (open >= this.scannedUntil) this.scannedUntil = this.matchParentheses(open);
     return this.closingParentheses.get(open) ?? -1;
   }
 
@@ -70,32 +71,27 @@ class AngularBlockTracker {
     return end;
   }
 
-  /**
-   * Pairs every `(` from `from` to the region end with its balancing `)` in one pass. Scanning ahead once per opener
-   * instead made each unclosed `@if (` walk to the end of the file. A pair depends only on the text after its `(`, and
-   * the parser only moves forward, so the table built at the first opener serves every later one.
-   */
-  private matchParentheses(from: number): Map<number, number> {
-    const pairs = new Map<number, number>();
+  // Stop at the end of this condition. Parentheses and apostrophes in later HTML are ordinary text.
+  // Cache nested pairs too, so malformed openers never cause another pass over the same region.
+  private matchParentheses(from: number): number {
     const unclosed: number[] = [];
     let cursor = from;
     while (cursor < this.source.end) {
       const character = this.source.text[cursor];
-      if (unclosed.length > 0) {
-        const next = this.skipLiteralOrComment(cursor);
-        if (next > cursor) {
-          cursor = next;
-          continue;
-        }
+      const next = this.skipLiteralOrComment(cursor);
+      if (next > cursor) {
+        cursor = next;
+        continue;
       }
       if (character === '(') unclosed.push(cursor);
       if (character === ')') {
         const open = unclosed.pop();
-        if (open !== undefined) pairs.set(open, cursor + 1);
+        if (open !== undefined) this.closingParentheses.set(open, cursor + 1);
+        if (open === from) return cursor + 1;
       }
       cursor++;
     }
-    return pairs;
+    return this.source.end;
   }
 }
 

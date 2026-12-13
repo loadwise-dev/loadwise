@@ -128,16 +128,48 @@ test('requires an earlier unconditional check in the same function before trusti
   assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11]);
 });
 
+test('validation follows the same binding and ends when the checked value is replaced', (context) => {
+  const body = [
+    'declare const schema: { parse(value: unknown): unknown; validate(value: unknown): { error?: Error } };',
+    'function replace(req: Req) { schema.parse(req.body); req.body = req.query; return req.body.user.email; }',
+    'function rebind(req: Req, other: Req) { schema.parse(req.body); req = other; return req.body.user.email; }',
+    'function shadow(req: Req, other: Req) { schema.parse(req.body); { const req = other; return req.body.user.email; } }',
+    'function remove(req: Req) { schema.parse(req.body); delete req["body"]; return req.body.user.email; }',
+    'function branch(req: Req, change: boolean) { schema.parse(req.body); if (change) req.body = req.query; return req.body.user.email; }',
+    'function delayed(req: Req) { const {error} = schema.validate(req.body); req.body=req.query; if(error) return; return req.body.user.email; }',
+    'function again(req: Req) { schema.parse(req.body); req.body = req.query; schema.parse(req.body); return req.body.user.email; }',
+    'function sibling(req: Req) { schema.parse(req.body); req.query = {}; return req.body.user.email; }',
+    'function date(req: Req) { Date.parse(req.body); return req.body.user.email; }',
+    'function inner(req: Req) { schema.parse(req.body); function reset() {req.body = {};} return req.body.user.email; }',
+    'function local(req: Req, other: Req) { schema.parse(req.body); { const req = other; req.body = {}; } return req.body.user.email; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, true).findings), [8, 9, 10, 11, 12, 13, 16]);
+});
+
+test('indexing repeated schema checks does not rescan the whole scope per call', (context) => {
+  const scans = new Map(
+    [1, 1 / 4].map((scale) => {
+      const checks = 'schema.parse(req.query);\n'.repeat(800 * scale);
+      const body = `declare const schema: {parse(value: unknown): unknown};
+      function handler(req: Req) { ${checks} return req.body.user.email; }`;
+      const { sourceFile, checker, findings } = analyze(context, body, true);
+      assert.equal(findings.length, 1);
+      return [scale, () => checkBoundaryAccess(sourceFile, 'src/handler.ts', checker)];
+    }),
+  );
+  assertLinearTime((scale) => scans.get(scale)?.(), 'repeated schema checks');
+});
+
 test('checks a function with many reads for validation in time linear in its size', (context) => {
   const reads = 200;
-  // The reads share one statement, so only the validation lookup grows with them, and each sits in a method call.
+  // Grow both statements and reads so indexing the block again for each read would be quadratic.
   const handler = (count: number) =>
     [
       'declare const schema: { validate(value: unknown): { error?: Error } };',
       'declare const log: { info(value: unknown): void };',
       'export function handler(req: Req) {',
       '  schema.validate(req.query);',
-      `  return [${Array.from({ length: count }, (_unused, index) => `log.info(req.body.user${index}.email)`).join(', ')}];`,
+      ...Array.from({ length: count }, (_unused, index) => `  log.info(req.body.user${index}.email);`),
       '}',
     ].join('\n');
   const scans = new Map(
