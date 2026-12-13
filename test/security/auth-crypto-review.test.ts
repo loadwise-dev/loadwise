@@ -71,8 +71,11 @@ test('a salted three-part password hash is not a Digest HA1 value', () => {
     'export function storeHa1(password: string, username: string, salt: string) {',
     "  return crypto.createHash('md5').update(`${salt}:${username}:${password}`).digest('hex');",
     '}',
+    'export function digestPassword(username: string, password: string) {',
+    "  return crypto.createHash('md5').update(username + ':' + 'salt' + ':' + password).digest('hex');",
+    '}',
   ].join('\n');
-  assert.deepEqual(lines(lint(source), 'weak-password-hash'), [3]);
+  assert.deepEqual(lines(lint(source), 'weak-password-hash'), [3, 6]);
 });
 
 test('a project service that hashes the password before its write is not a plaintext write', () => {
