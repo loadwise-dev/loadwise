@@ -104,10 +104,14 @@ function removeLegacyExtension(launcher: EditorLauncher): void {
 async function setupWithoutExtension(requestedEditor: string | undefined): Promise<void> {
   const editor = canonicalEditor(requestedEditor ?? editorFromTerminal() ?? 'code');
   if (isProduct(editor)) {
-    const { projectCli, setupWorkspaceTask } = await import('./workspace-task.js');
-    const localCli = projectCli(process.cwd());
-    const runner = localCli ? undefined : await perUserTaskCli();
-    const taskFile = terminalSafe(setupWorkspaceTask(process.cwd(), runner)).replaceAll(/[\r\n\t]/g, ' ');
+    const { projectCli, setupWorkspaceTask, workspaceTaskServer } = await import('./workspace-task.js');
+    const directory = process.cwd();
+    const localCli = projectCli(directory);
+    const previousServer = localCli ? undefined : workspaceTaskServer(directory);
+    const installed = localCli ? undefined : await perUserTaskCli();
+    const file = setupWorkspaceTask(directory, installed, previousServer);
+    const taskFile = terminalSafe(file).replaceAll(/[\r\n\t]/g, ' ');
+    const runner = localCli ? undefined : workspaceTaskServer(directory);
     console.log(`Configured ${taskFile}.`);
     console.log('Use setup from the folder open in your editor, including when a parent folder is the workspace.');
     console.log('Open the trusted workspace and allow automatic tasks.');
@@ -115,6 +119,11 @@ async function setupWithoutExtension(requestedEditor: string | undefined): Promi
     else if (runner)
       console.log(
         `The task uses the Loadwise server installed for your user at ${terminalSafe(runner)}. To use the project’s own version, run npm i -D loadwise and rerun setup.`,
+      );
+    else
+      console.warn(
+        `The task uses the CLI that ran this setup, ${terminalSafe(cliEntryPath)}, which stops working if that folder is removed. ` +
+          'Run npm i -D loadwise in the project and rerun setup.',
       );
     console.log('You can also start "Loadwise: watch" from Terminal > Run Task.');
   } else if (editor === 'nvim' || editor === 'helix' || editor === 'emacs' || editor === 'stdio') {
@@ -186,9 +195,7 @@ async function perUserTaskCli(): Promise<string | undefined> {
     return cli;
   } catch (error) {
     console.warn(
-      `Warning: could not install the Loadwise server for your user at ${terminalSafe(editorServerCli())} (${terminalSafe(errorMessage(error))}). ` +
-        `The task uses the CLI that ran this setup, ${terminalSafe(cliEntryPath)}, which stops working if that folder is removed. ` +
-        'Run npm i -D loadwise in the project and rerun setup.',
+      `Warning: could not install the Loadwise server for your user at ${terminalSafe(editorServerCli())} (${terminalSafe(errorMessage(error))}).`,
     );
     return undefined;
   }

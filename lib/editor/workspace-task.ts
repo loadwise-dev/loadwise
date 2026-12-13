@@ -7,7 +7,7 @@ import { cliEntryPath, packageRoot } from '../shared/package-root.js';
 import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
-import { editorServerCli } from './setup-server.js';
+import { editorServerCli, isEditorServerCli } from './setup-server.js';
 
 const version = '2.0.0';
 const label = 'Loadwise: watch';
@@ -76,16 +76,6 @@ function generatedWorkspaceCli(directory: string, entry: unknown): string | unde
   if (typeof cli !== 'string') return;
   if (owner !== undefined && (typeof owner !== 'string' || !owner.startsWith(ownerPrefix))) return;
   if (isDeepStrictEqual(entry, workspaceTask(directory, owner, cli))) return cli;
-}
-
-function matchesWorkspaceTask(directory: string, entry: unknown, fallbacks: readonly string[]): boolean {
-  const cli = generatedWorkspaceCli(directory, entry);
-  if (cli === undefined) return false;
-  const localCli = projectCli(directory);
-  return (
-    (localCli === undefined ? fallbacks.includes(cli) : cli === localCli) &&
-    fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile() === true
-  );
 }
 
 function cliArgument(task: ts.Expression | undefined): ts.StringLiteral | undefined {
@@ -211,12 +201,21 @@ function linkNewTaskFile(file: string, after: string): void {
 }
 
 /** `fallback` is the CLI the task runs when the project has no Loadwise install of its own. */
-export function setupWorkspaceTask(directory: string, fallback = cliEntryPath): string {
+export function setupWorkspaceTask(directory: string, fallback = cliEntryPath, previousServer?: string | null): string {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
   recoverTaskLink(file);
-  if (hasTaskRunning(directory, [fallback])) return file;
   const before = readTaskFile(file);
+  const local = projectCli(directory);
+  const matches = (cli: string) => {
+    if (local) return cli === local;
+    if (cli === fallback) return true;
+    // Preserve a server another setup published during provisioning, or one already working if npm failed.
+    return (
+      isEditorServerCli(cli) && (fallback === cliEntryPath || (previousServer !== undefined && cli !== previousServer))
+    );
+  };
+  if (workspaceRunner(directory, matches)) return file;
   const after = patchTaskFile(directory, file, before ?? '', fallback);
   if (after !== before) {
     fs.mkdirSync(folder, { recursive: true });
@@ -227,30 +226,48 @@ export function setupWorkspaceTask(directory: string, fallback = cliEntryPath): 
           if (readTaskFile(file) !== before) throw new TaskFileChanged(file);
         });
     } catch (error) {
-      if (!(error instanceof TaskFileChanged) || !hasTaskRunning(directory, [fallback])) throw error;
+      if (!(error instanceof TaskFileChanged)) throw error;
+      if (workspaceRunner(directory, matches)) return file;
+      // Upgrade a competing cache-backed task once, preserving any unrelated edits.
+      if (previousServer !== undefined && workspaceRunner(directory, (cli) => cli === cliEntryPath))
+        return setupWorkspaceTask(directory, fallback);
+      throw error;
     }
+  }
+  // A successful install precedes its task write. Recheck if it raced the final compare and rename.
+  if (previousServer !== undefined && fallback === cliEntryPath) {
+    const server = editorServerCli();
+    if (server !== fallback && fs.statSync(server, { throwIfNoEntry: false })?.isFile())
+      return setupWorkspaceTask(directory, server, previousServer);
   }
   return file;
 }
 
 /** Whether the folder has the generated task, running the project's CLI or the per-user server. */
 export function hasWorkspaceTask(directory: string): boolean {
-  return hasTaskRunning(directory, [cliEntryPath, editorServerCli()]);
+  return !!workspaceRunner(
+    directory,
+    (cli) => isEditorServerCli(cli) || cli === (projectCli(directory) ?? cliEntryPath),
+  );
 }
 
-function hasTaskRunning(directory: string, fallbacks: readonly string[]): boolean {
+export function workspaceTaskServer(directory: string): string | null {
+  return workspaceRunner(directory, isEditorServerCli) ?? null;
+}
+
+function workspaceRunner(directory: string, matches: (cli: string) => boolean): string | undefined {
   const file = path.join(directory, '.vscode', 'tasks.json');
   try {
-    if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) return false;
-    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+    if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) return;
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
     const { config, error } = ts.parseConfigFileTextToJson(file, fs.readFileSync(file, 'utf8'));
-    return (
-      !error &&
-      config?.version === version &&
-      Array.isArray(config.tasks) &&
-      config.tasks.some((entry: unknown) => matchesWorkspaceTask(directory, entry, fallbacks))
-    );
+    if (error || config?.version !== version || !Array.isArray(config.tasks)) return;
+    for (const entry of config.tasks) {
+      const cli = generatedWorkspaceCli(directory, entry);
+      if (cli && matches(cli) && fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile())
+        return cli;
+    }
   } catch {
-    return false;
+    return;
   }
 }

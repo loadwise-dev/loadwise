@@ -74,6 +74,14 @@ export function editorServerCli(): string {
   return path.join(editorServerDestination(), serverCli);
 }
 
+/** A generated task can still use a previous install for this user and platform. */
+export function isEditorServerCli(cli: string): boolean {
+  if (!path.isAbsolute(cli)) return false;
+  const servers = path.dirname(editorServerDestination());
+  const [install] = path.relative(servers, cli).split(path.sep);
+  return install.endsWith(`-${process.platform}-${process.arch}`) && cli === path.join(servers, install, serverCli);
+}
+
 export async function ensureEditorServer(): Promise<EditorServerCommand> {
   const destination = editorServerDestination();
   const versions = path.dirname(destination);

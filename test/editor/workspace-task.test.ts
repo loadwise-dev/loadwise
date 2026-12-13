@@ -175,6 +175,71 @@ test('extension-free setup falls back after a stalled npm install and cleans the
   assert.deepEqual(fs.readdirSync(servers), []);
 });
 
+for (const succeeds of [false, true]) {
+  test(`a ${succeeds ? 'successful' : 'failed'} install preserves a server-backed task published by another setup`, (context) => {
+    const scratch = tempDirectory(context, 'loadwise-task-race-');
+    const { env, server } = perUserFixture(scratch, succeeds);
+    const other = succeeds ? server.replace(packageManifest.version + '-', '999.0.0-') : server;
+    const directory = path.join(scratch, 'project');
+    fs.mkdirSync(directory);
+    const file = setupWorkspaceTask(directory);
+    const published = fs.readFileSync(file, 'utf8').replace(JSON.stringify(cli), JSON.stringify(other));
+    fs.appendFileSync(
+      env.npm_execpath,
+      `
+const publisher = require('node:fs');
+publisher.mkdirSync(${JSON.stringify(path.dirname(other))}, { recursive: true });
+publisher.writeFileSync(${JSON.stringify(other)}, '');
+publisher.writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(published)});`,
+    );
+    const run = () =>
+      spawnSync(process.execPath, [cli, 'editor', 'setup', '--no-extension', '--editor', 'codium'], {
+        cwd: directory,
+        encoding: 'utf8',
+        env,
+      });
+    const setup = run();
+    assert.equal(setup.status, 0, setup.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), published);
+    assert.ok(setup.stdout.includes(other), setup.stdout);
+    assert.doesNotMatch(setup.stderr, /CLI that ran this setup/);
+    if (succeeds) {
+      assert.equal(run().status, 0);
+      assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0], server);
+    }
+  });
+}
+
+test('inactive server tasks remain recognizable across upgrades until explicit project migration', async (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-upgrade-');
+  const { env, server } = perUserFixture(directory, false);
+  const original = process.env;
+  process.env = env;
+  context.after(() => {
+    process.env = original;
+  });
+  const previous = server.replace(packageManifest.version + '-', '0.0.1-');
+  fs.mkdirSync(path.dirname(previous), { recursive: true });
+  fs.writeFileSync(previous, '');
+  const file = setupWorkspaceTask(directory, previous);
+  const hint = () => editorSetupHint(directory, { TERM_PROGRAM: 'vscode' });
+  assert.match((await hint()) ?? '', /automatic tasks/);
+  const project = path.join(directory, 'node_modules/loadwise/dist');
+  fs.mkdirSync(path.join(project, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(project, 'lib/shared/formats'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'bin/loadwise.js'), '');
+  fs.writeFileSync(path.join(project, 'lib/shared/formats/editor.js'), '');
+  assert.match((await hint()) ?? '', /automatic tasks/);
+  fs.unlinkSync(previous);
+  assert.equal(hasWorkspaceTask(directory), false);
+  fs.writeFileSync(previous, '');
+  setupWorkspaceTask(directory);
+  assert.equal(
+    JSON.parse(fs.readFileSync(file, 'utf8')).tasks[0].args[0],
+    './node_modules/loadwise/dist/bin/loadwise.js',
+  );
+});
+
 test('setup falls back to the running CLI when an installed version lacks editor format', (context) => {
   const directory = tempProject(context, { 'node_modules/loadwise/dist/bin/loadwise.js': '' });
   const file = setupWorkspaceTask(directory);
