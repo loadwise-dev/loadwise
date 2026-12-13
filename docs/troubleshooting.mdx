@@ -1,0 +1,69 @@
+---
+title: "Troubleshooting"
+description: "Symptoms, causes and fixes for incomplete scans, memory and time limits, shallow clones, configuration files, the editor extension and refused fixes."
+---
+
+## Exit code 2 or an incomplete scan
+
+**Symptom.** `loadwise check` exits 2, text output labels the total as partial, or the Node `scan()` API returns `incomplete`.
+
+**Cause.** Exit 2 means invalid input or configuration, a checker that produced no result, or a scan that skipped a file. Exit 1 only means a checker met its threshold.
+
+**What to do.** Read stderr first; it names the checker and the reason. Then run `loadwise check --json` and read `_coverage`:
+
+- `{ "status": "incomplete", "exitCode": 2 }` is a checker that failed. The notes on stderr say why.
+- `{ "status": "incomplete", "reason": "no-source-config" }` is a checker that could not start because the project has no `tsconfig.json` or `jsconfig.json`. Add one; see [Commands](/commands).
+- `{ "status": "not-applicable", "reason": "no-frontend-sources" }` is accessibility on a project with no frontend sources. It needs no action.
+- `skippedFiles` lists JavaScript or TypeScript files that did not parse. Every other file is still reported.
+
+## "no tsconfig.json or jsconfig.json ... skipped the source checks"
+
+**Cause.** The source checkers read the directory's `tsconfig.json` or `jsconfig.json`. Without one, and without workspace packages or recognizable sources, the checker does not run.
+
+**What to do.** Run from the project folder that holds the config, pass that folder as the directory (`loadwise check ./apps/web`), or select a workspace package with `--workspace`. See the "Projects and workspaces" paragraph in [Commands](/commands).
+
+## A checker ran out of memory or time
+
+**Symptom.** Stderr says a checker "ran out of memory (allowed N MB)", "was stopped by SIGKILL", "ended unexpectedly with exit code N" or "did not finish within N ms".
+
+**Cause.** Each checker gets the full machine-derived heap limit, so several large scans running together can exceed the physical memory. A checker the system kills or that crashes is named with its signal or exit code. `LOADWISE_CHECKER_TIMEOUT_MS` is off by default; when you set it, a checker that runs longer is stopped and reported as incomplete.
+
+**What to do.**
+
+- Run fewer checkers at once with `--only`, or narrow the scan with a directory or `--workspace`.
+- Raise the limit with `NODE_OPTIONS=--max-old-space-size=<megabytes>`. A value you set is never overridden.
+- Try `--engine native`, which uses less memory on most projects.
+- Raise or unset `LOADWISE_CHECKER_TIMEOUT_MS` if the time limit was yours.
+- A checker whose output exceeds the size limit is named with the limit; narrow the scan the same way.
+
+## `--changed-since` fails or compares too much
+
+**Symptom.** The error mentions a bad revision, an unknown revision, no merge base or a shallow clone. Git reports the ref as missing.
+
+**Cause.** `--changed-since <ref>` compares with the merge base of the ref and `HEAD`. A CI checkout that fetched only one commit has neither the ref nor the history to find that merge base. When the two share no history, Loadwise compares with the ref itself and prints a note.
+
+**What to do.** Fetch the ref and its history, for example `git fetch origin main`, or `git fetch --unshallow`. In GitHub Actions set `fetch-depth: 0` on `actions/checkout`.
+
+## The config file is not picked up
+
+**Symptom.** A rule level or ignore in `loadwise.config.jsonc` has no effect. Stderr says the file "is ignored because loadwise.config.json in the same folder takes precedence".
+
+**Cause.** A `loadwise.config.jsonc` loads automatically only when the project directory has no `loadwise.config.json`. When both exist, the `.json` file wins.
+
+**What to do.** Remove one of the two files, or pass `--config loadwise.config.jsonc` to `check` and `fix` (`--loadwise-config` on direct checker commands). See [Configuration](/configuration).
+
+## The editor extension does not start
+
+**Symptom.** No Loadwise diagnostics, or a start-failure message from the language client with a **Go to output** button.
+
+**Cause.** The language server failed to start. The extension uses the project's `loadwise` when its version is at least 0.6.0 and below the next minor after the bundled server, and otherwise its bundled checkers.
+
+**What to do.** Choose **Go to output** and read the log; it says which CLI was chosen and why a project CLI was ignored. Update or remove the project dependency, set `loadwise.cli` to an absolute script path, then reload the window. Run `loadwise editor doctor` for an offline diagnostic. See [Editor](/editor).
+
+## A fix was refused
+
+**Symptom.** `loadwise fix --apply` leaves a finding unchanged and prints a reason such as "the fix would introduce a type error".
+
+**Cause.** Before writing, Loadwise type-checks the edited files and refuses an edit that introduces a type error, or that breaks import or export resolution in a file that imports the edited one, for example by removing an export another file still uses. The refusal names the file. When the type check cannot run for a file, one note says why.
+
+**What to do.** Apply the change by hand with that importing file in mind, or fix the type error in the project and run again. `--no-verify-types` skips the check; use it only after reading the preview.

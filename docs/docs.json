@@ -19,7 +19,7 @@
         "groups": [
           {
             "group": "Get started",
-            "pages": ["index", "quickstart", "commands", "configuration"]
+            "pages": ["index", "quickstart", "commands", "configuration", "troubleshooting"]
           },
           {
             "group": "Integrations",
