@@ -604,11 +604,28 @@ test('rust-clone-in-loop requires an unshadowed handle captured by move', native
         let worker = pool.clone();
         run(move |worker| consume(worker));
     }
+    for pool in names {
+        let handle = pool.clone();
+        std::thread::spawn(move || consume(handle));
+    }
+}
+fn shadow(pool: Arc<Pool>, names: Vec<String>) {
+    let pool = names;
+    for _ in 0..4 {
+        let handle = pool.clone();
+        std::thread::spawn(move || consume(handle));
+    }
+}
+fn fan_out(pool: Arc<Pool>) {
+    for _ in 0..4 {
+        let pool = pool.clone();
+        std::thread::spawn(move || use_handle(pool));
+    }
 }`,
   });
   const result = await checkPolyglot([directory]);
   assert.deepEqual(
     result.findings.filter(({ ruleId }) => ruleId === 'rust-clone-in-loop').map(({ line }) => line),
-    [5, 7, 10],
+    [5, 7, 10, 14, 21],
   );
 });

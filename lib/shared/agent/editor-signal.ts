@@ -3,7 +3,6 @@ import path from 'node:path';
 import type { FSWatcher } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { signalDirectory, isPrivateDirectory } from './notify-editor.js';
-import { errorCode } from '../system/error-code.js';
 
 function listenForEditorRefresh(root: string, onRequest: () => void): { close(): void } {
   let watcher: FSWatcher | undefined;
@@ -45,20 +44,11 @@ function listenForEditorRefresh(root: string, onRequest: () => void): { close():
     registration = file;
     return true;
   }
-  // A removed registration is one request. Re-arm before scanning to coalesce concurrent CLIs. Another listener that
-  // closes right after a request can remove the emptied folder first, so a missing folder is created again, once.
+  // Another listener may already have recreated the folder. A missing registration always needs a fresh
+  // watcher, even if a private folder exists at the same path.
   function rearm(signalFolder: string, file: string): boolean {
     try {
-      if (fs.existsSync(signalFolder)) {
-        if (!isPrivateDirectory(signalFolder)) return closed();
-        fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
-        return true;
-      }
-    } catch (error) {
-      if (errorCode(error) === 'EEXIST') return false;
-      if (errorCode(error) !== 'ENOENT') return closed();
-    }
-    try {
+      if (fs.existsSync(file)) return false;
       return arm(signalFolder, file) || closed();
     } catch {
       return closed();

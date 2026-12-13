@@ -4,6 +4,8 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { errorCode } from './system/error-code.js';
 
+// Descendants must stay in the worker's process group so a forced stop reaches the entire scan.
+const checkerGroupVariable = 'LOADWISE_CHECKER_GROUP';
 const shutdownMilliseconds = 3000;
 const groupPollMilliseconds = 100;
 const windowsTreeShutdownMilliseconds = 10_000;
@@ -55,4 +57,4 @@ async function verifyClosedWatchWorker(pid: number | undefined, expectedExit: bo
   return !signalProcessGroup(pid, 0) || stopProcessGroup(pid);
 }
 
-export { stopWatchWorker, verifyClosedWatchWorker };
+export { checkerGroupVariable, stopWatchWorker, verifyClosedWatchWorker };
