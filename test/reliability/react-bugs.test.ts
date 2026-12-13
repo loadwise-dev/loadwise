@@ -184,6 +184,11 @@ test('react-effect-sets-state-every-render reports the current state shifted by 
 test('react-effect-sets-state-every-render respects nonfinite arithmetic and string coercion', () => {
   const update = (initial: string, expression: string) =>
     ruleIds(stateView(`useEffect(() => setCount(${expression}));`).replace('useState(0)', `useState(${initial})`));
+  assert.deepEqual(update('0', '2 - count'), loopRule);
+  assert.deepEqual(update('2', 'previous => 0 - previous'), loopRule);
+  assert.deepEqual(update('1', 'previous => 2 - previous'), []);
+  assert.deepEqual(update('1e30', 'count + 1'), []);
+  assert.deepEqual(update('1e30', 'previous => previous - 1'), []);
   assert.deepEqual(update('NaN', 'count + 1'), []);
   assert.deepEqual(update('Infinity', 'previous => previous + 1'), []);
   assert.deepEqual(update('-Infinity', 'count - 1'), []);
