@@ -6,15 +6,6 @@ import ts from 'typescript';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
 const sourceDirectory = path.join(packageRoot, 'lib');
-const config = ts.readConfigFile(path.join(packageRoot, 'tsconfig.json'), ts.sys.readFile);
-const { options, fileNames } = ts.parseJsonConfigFileContent(config.config, ts.sys, packageRoot);
-assert.deepEqual(config.error, undefined);
-assert.ok(fileNames.length > 0);
-const cache = ts.createModuleResolutionCache(
-  packageRoot,
-  ts.sys.useCaseSensitiveFileNames ? (name) => name : (name) => name.toLowerCase(),
-  options,
-);
 
 function moduleNames(source: ts.SourceFile): string[] {
   const names: string[] = [];
@@ -69,7 +60,13 @@ function sourcePath(file: string): string | undefined {
 }
 
 // Editor consumes the checkers. Other areas can depend on shared code and their own files.
-function crossings(): string[] {
+function crossings(fileNames: readonly string[], options: ts.CompilerOptions): string[] {
+  const cache = ts.createModuleResolutionCache(
+    packageRoot,
+    ts.sys.useCaseSensitiveFileNames ? (name) => name : (name) => name.toLowerCase(),
+    options,
+  );
+
   const dependencies: string[] = [];
   for (const file of fileNames) {
     const from = sourcePath(file);
@@ -103,6 +100,11 @@ test('layer checks recognize static module loads without counting comments', () 
 
 test('imports across checker boundaries match the recorded dependencies', () => {
   const baseline = path.join(packageRoot, 'test/shared/layering.txt');
-  const current = crossings();
+  const config = ts.readConfigFile(path.join(packageRoot, 'tsconfig.json'), ts.sys.readFile);
+  assert.equal(config.error, undefined);
+  const { options, fileNames, errors } = ts.parseJsonConfigFileContent(config.config, ts.sys, packageRoot);
+  assert.deepEqual(errors, []);
+  assert.ok(fileNames.length > 0);
+  const current = crossings(fileNames, options);
   assert.deepEqual(current, fs.readFileSync(baseline, 'utf8').trim().split(/\r?\n/));
 });
