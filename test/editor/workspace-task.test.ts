@@ -3,6 +3,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -256,6 +257,8 @@ test('a failed server upgrade keeps the previous task runnable until a successfu
 test('inactive server tasks remain recognizable across upgrades until explicit project migration', async (context) => {
   const directory = tempDirectory(context, 'loadwise-task-upgrade-');
   const { env, server } = perUserFixture(directory, false);
+  // macOS derives its data directory from os.homedir(), independent of a replaced process.env.
+  context.mock.method(os, 'homedir', () => env.HOME);
   const original = process.env;
   process.env = env;
   context.after(() => {
@@ -666,6 +669,7 @@ test('an existing task file remains present through the atomic replacement', (co
 test('a competing setup cannot publish between the final task check and rename', (context) => {
   const directory = tempProject(context, { '.vscode/tasks.json': '{"version":"2.0.0","tasks":[]}' });
   const { env, server } = perUserFixture(directory, false);
+  context.mock.method(os, 'homedir', () => env.HOME);
   const original = process.env;
   process.env = env;
   context.after(() => {

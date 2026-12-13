@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { runDoctor } from '../../lib/editor/doctor.js';
@@ -53,6 +54,7 @@ test('doctor distinguishes customized, duplicate and malformed workspace tasks w
 
 test('doctor identifies an outdated or removed task server', (context) => {
   const directory = tempDirectory(context, 'loadwise-doctor-stale-');
+  context.mock.method(os, 'homedir', () => directory);
   const original = process.env;
   context.after(() => {
     process.env = original;
@@ -73,6 +75,7 @@ test('doctor identifies an outdated or removed task server', (context) => {
 
 test('doctor covers language clients, missing project configs and ambiguous terminal selection offline', (context) => {
   const directory = tempDirectory(context, 'loadwise-doctor-native-');
+  context.mock.method(os, 'homedir', () => directory);
   const original = process.env;
   context.after(() => {
     process.env = original;
