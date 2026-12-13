@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -213,7 +214,8 @@ function withTaskClaim<Result>(folder: string, write: () => Result): Result {
       return withReversalLock(folder, '.loadwise-tasks', write);
     } catch (error) {
       if (!(error instanceof ReversalLockBusy) || attempt >= delays.length) throw error;
-      Atomics.wait(pause, 0, 0, delays[attempt]);
+      // Stagger simultaneous contenders so they do not keep publishing claims in lockstep.
+      Atomics.wait(pause, 0, 0, delays[attempt] + randomInt(delays[attempt]));
     }
   }
 }

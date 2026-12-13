@@ -105,8 +105,18 @@ interface BinDirectory {
   commands: string[];
 }
 
+// npm prepends dependency launchers to PATH. They must not shadow an installed editor.
+function dependencyPath(file: string): boolean {
+  return path.normalize(file).toLowerCase().split(path.sep).includes('node_modules');
+}
+
 function pathDirectories(): string[] {
-  return (process.env.PATH ?? '').split(path.delimiter).filter((dir) => path.isAbsolute(dir));
+  return (process.env.PATH ?? '').split(path.delimiter).filter((dir) => path.isAbsolute(dir) && !dependencyPath(dir));
+}
+
+function launcherFile(file: string): fs.Stats | undefined {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (stat?.isFile() && !dependencyPath(file) && !dependencyPath(fs.realpathSync.native(file))) return stat;
 }
 
 function windowsInstallBinDirectories(product: Product): BinDirectory[] {
@@ -144,15 +154,15 @@ function binDirectories(product: Product): BinDirectory[] {
 }
 
 function launcherFromFile(product: Product, directory: string, file: string): EditorLauncher | undefined {
-  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return;
-  if (process.platform !== 'win32')
-    return fs.statSync(file).mode & 0o111 ? { product, executable: file, args: [] } : undefined;
+  const stat = launcherFile(file);
+  if (!stat) return;
+  if (process.platform !== 'win32') return stat.mode & 0o111 ? { product, executable: file, args: [] } : undefined;
   let source = fs.readFileSync(file, 'utf8');
   // Qoder IDE's bridge can dispatch to a user script. Read only its fixed sibling launcher,
   // then validate the Qoder executable below without executing either batch file.
   if (product === 'qoder' && /^set "BRIDGE_NATIVE=%~dp0code\.cmd"$/im.test(source)) {
     const nativeLauncher = path.join(directory, 'code.cmd');
-    if (!fs.statSync(nativeLauncher, { throwIfNoEntry: false })?.isFile()) return;
+    if (!launcherFile(nativeLauncher)) return;
     source = fs.readFileSync(nativeLauncher, 'utf8');
   }
   // Windows distributions may move the CLI under a build hash. Read the official
@@ -165,7 +175,7 @@ function launcherFromFile(product: Product, directory: string, file: string): Ed
     return;
   const executable = path.resolve(directory, launch[1]);
   const script = path.resolve(directory, launch[2]);
-  if (fs.existsSync(executable) && fs.existsSync(script)) return { product, executable, args: [script] };
+  if (launcherFile(executable) && launcherFile(script)) return { product, executable, args: [script] };
 }
 
 function locate(product: Product): EditorLauncher | undefined {

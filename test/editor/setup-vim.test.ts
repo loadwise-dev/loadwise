@@ -43,9 +43,11 @@ test('only MSYS Vim passes its native Windows PID to the server watchdog', (cont
     '    endif',
     '  endif',
   ].join('\n');
-  assert.ok(plugin.includes(guard));
+  const registration = plugin.indexOf('  call lsp#register_server({');
+  assert.ok(registration > 0);
+  assert.ok(plugin.slice(0, registration).includes(guard));
   assert.ok(!plugin.replace(guard, '').includes('--clientProcessId='));
-  assert.ok(plugin.includes("'cmd': command,"));
+  assert.ok(plugin.slice(registration).includes("'cmd': command,"));
 });
 
 test('Vim setup preserves a user-owned plugin and the vimrc', (context) => {

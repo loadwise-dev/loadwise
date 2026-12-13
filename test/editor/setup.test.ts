@@ -280,10 +280,13 @@ for (const { editor, command, executable } of vsCodeHosts) {
   test(`${editor} launcher discovery finds the ${command} launcher in a fake install`, (context) => {
     const root = tempDirectory(context, 'loadwise-editor-discovery-');
     const bin = fakeLauncher(root, command, executable);
+    const packages = path.join(root, 'node_modules');
+    const dependencyBin = path.join(packages, '.bin');
+    fs.renameSync(fakeLauncher(packages, command, executable), dependencyBin);
     const product = canonicalEditor(editor);
     assert.ok(isProduct(product));
     const originalPath = process.env.PATH;
-    process.env.PATH = bin;
+    process.env.PATH = [dependencyBin, bin].join(path.delimiter);
     try {
       assert.deepEqual(editorLauncher(product), {
         product,
