@@ -1254,6 +1254,11 @@ test('an exited performance watcher falls back to full scans and restarts after 
   fs.writeFileSync(signal, 'exit');
   await until(() => diagnostic() === 'array-repeated-find', 'fallback diagnostics after the watcher exits');
   assert.ok(client.logs().some((log) => log.includes('Falling back to full rescans')));
+  const warnings = client.serverRequests.filter(
+    ({ method, params }) =>
+      method === 'window/showMessageRequest' && /could not finish scanning/.test(String(record(params).message)),
+  );
+  assert.equal(warnings.length, 1, 'unexpected watcher exit warns while full scans take over');
   assert.equal(isRunning(failedPid), false);
   assert.equal(watchRuns(), 1);
   // Windows can hand the exited watcher's pid to the next process, so a restart is proven by the

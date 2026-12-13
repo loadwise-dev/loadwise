@@ -359,7 +359,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         watchUnavailable = true;
         clear(perf);
         clear(securityWatch);
-        logError(perf, error.message + ' Falling back to full rescans after each change.');
+        logFailure(perf, error.message + ' Falling back to full rescans after each change.');
         schedule();
       },
     });
