@@ -177,6 +177,8 @@ By default, declared contract violations are errors and other findings are warni
 - **Apply all Loadwise fixes in this file** and `source.fixAll.loadwise` skip fixes that require individual review. Only `source.fixAll.loadwise` applies Loadwise fixes; a generic `source.fixAll`, often set up for a linter, does not. If a fix creates a file, the editor checks that the destination is free. It checks proposed edits against the current text, including unsaved changes.
 - **Dismiss this finding** hides one occurrence. **Dismiss a rule in this file** hides every occurrence of that rule in the file. Dismissals are stored in `.loadwise/dismissed.json` at the workspace folder root. Commit that file to share them.
 
+Loadwise checks that fix destinations still resolve inside the workspace before handing edits to the editor. The editor may apply an edit later. Avoid moving folders or retargeting links while a fix is pending. If paths change, rescan before applying a fix.
+
 An individual dismissal follows its occurrence across unrelated line shifts. When the matching group or its surrounding code changes, the editor shows the occurrences for review again. Older line-only dismissals apply only when one finding matches.
 
 **Inline recommendations.** Loadwise sends the full recommendation at the end of the flagged line as an LSP inlay hint. It shows a single-line replacement when available and guidance for changes that span multiple lines or need manual review. When the guidance has several sentences, the ones after the first are numbered (`①`, `②`, …). The hint leaves the source untouched. If several findings share a line, the hint prioritizes a finding with a fix and shows a count of the others. Hover to see their details and the formatted before-and-after code.

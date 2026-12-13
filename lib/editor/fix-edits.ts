@@ -10,7 +10,7 @@ import {
   sourceSnapshotMatches,
   staleSourceSnapshot,
 } from '../shared/fix/fix-source-snapshot.js';
-import { isRealPathInside } from './workspace-paths.js';
+import { resolvedPathInside } from './workspace-paths.js';
 import { errorMessage } from '../shared/system/error-code.js';
 import { combineNamedImportAdditions, isChangeApplied, locateChange } from './apply-fix.js';
 import type { CreateFile, Range, TextDocumentEdit, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
@@ -22,8 +22,8 @@ export interface FixWorkspace {
   /** The current workspace folder owning this path, if still open. */
   rootFor(filename: string): string | undefined;
   /** The open buffer or the saved file; undefined when the file does not exist. */
-  documentFor(filename: string): EditorDocument | undefined;
-  snapshotText?(filename: string, maximumBytes: number): string | undefined;
+  documentFor(filename: string, diskFile?: string): EditorDocument | undefined;
+  snapshotText?(filename: string, maximumBytes: number, diskFile?: string): string | undefined;
   uriFor(filename: string): string;
   /** A key that is equal for two spellings of one file. */
   keyOf(filename: string): string;
@@ -37,6 +37,7 @@ export interface FixWorkspace {
 
 interface CreateOperation {
   filename: string;
+  diskFile: string;
   key: string;
   text: string;
   create: true;
@@ -62,6 +63,7 @@ type FixPlan = { operations: FixOperation[]; error?: undefined } | { error: stri
 export interface FixEdit {
   edit: WorkspaceEdit;
   createdFiles: string[];
+  targets: ReadonlyMap<string, string>;
 }
 
 type FixEditResult = (FixEdit & { error?: undefined }) | { error: string; edit?: undefined };
@@ -80,15 +82,25 @@ function normalizeNewlines(text: string): string {
   return text.replaceAll('\r\n', '\n');
 }
 
-function planCreate(change: WorkspaceFix['changes'][number], workspace: FixWorkspace): FixPlan | 'applied' {
-  const existing = workspace.documentFor(change.filename);
+function planCreate(
+  change: WorkspaceFix['changes'][number],
+  workspace: FixWorkspace,
+  diskFile: string,
+): FixPlan | 'applied' {
+  const existing = workspace.documentFor(change.filename, diskFile);
   // Never overwrite: the file may hold work written since the scan. The same content means it is
   // already applied.
   if (existing === undefined) {
     if (!workspace.canCreateFiles) return { error: noCreateMessage };
     return {
       operations: [
-        { filename: change.filename, key: workspace.keyOf(change.filename), create: true, text: change.after },
+        {
+          filename: change.filename,
+          diskFile,
+          key: workspace.keyOf(change.filename),
+          create: true,
+          text: change.after,
+        },
       ],
     };
   }
@@ -130,13 +142,17 @@ function mappedDirtyLine(savedText: string, liveLines: readonly string[], line: 
   return undefined;
 }
 
-function planReplace(change: WorkspaceFix['changes'][number], workspace: FixWorkspace): FixPlan | 'applied' {
-  const document = workspace.documentFor(change.filename);
+function planReplace(
+  change: WorkspaceFix['changes'][number],
+  workspace: FixWorkspace,
+  diskFile: string,
+): FixPlan | 'applied' {
+  const document = workspace.documentFor(change.filename, diskFile);
   if (!document) return { error: staleFixMessage };
   const lines = document.getText().split(/\r?\n/);
   let targetLine = change.line;
   if (document.isDirty) {
-    const savedText = readBoundedFixText(change.filename, maxFixTextBytes);
+    const savedText = readBoundedFixText(diskFile, maxFixTextBytes);
     if (savedText === undefined) return { error: staleFixMessage };
     const mapped = mappedDirtyLine(savedText, lines, change.line);
     if (mapped === undefined) return { error: staleFixMessage };
@@ -165,14 +181,21 @@ function planReplace(change: WorkspaceFix['changes'][number], workspace: FixWork
 // Resolves every change of one fix against the current files. Any stale change, existing file to
 // create or pair of changes to the same lines rejects the whole fix, so a multi-file fix applies
 // all-or-nothing.
-function planFix(fix: WorkspaceFix, workspace: FixWorkspace): FixPlan {
-  const read = workspace.snapshotText ?? readBoundedFixText;
+function planFix(fix: WorkspaceFix, workspace: FixWorkspace, targets: ReadonlyMap<string, string>): FixPlan {
+  function read(filename: string, maximumBytes: number) {
+    const diskFile = targets.get(filename) ?? filename;
+    return workspace.snapshotText
+      ? workspace.snapshotText(filename, maximumBytes, diskFile)
+      : readBoundedFixText(diskFile, maximumBytes);
+  }
   if (!sourceSnapshotMatches(fix.sourceSnapshot, boundedSnapshotReader(read))) return { error: staleSourceSnapshot };
   const operations: FixOperation[] = [];
   const claimed = new Map<string, ClaimedFile>();
   let alreadyApplied = 0;
   for (const change of fix.changes) {
-    const plan = change.create ? planCreate(change, workspace) : planReplace(change, workspace);
+    const diskFile = targets.get(change.filename);
+    if (!diskFile) return { error: staleFixMessage };
+    const plan = change.create ? planCreate(change, workspace, diskFile) : planReplace(change, workspace, diskFile);
     if (plan === 'applied') {
       alreadyApplied++;
       continue;
@@ -230,37 +253,55 @@ function plainChanges(operations: readonly FixOperation[], workspace: FixWorkspa
   return changes;
 }
 
-function workspaceEdit(operations: readonly FixOperation[], workspace: FixWorkspace): FixEdit {
-  const createdFiles = operations.flatMap((operation) => (operation.create ? [operation.filename] : []));
+function workspaceEdit(
+  operations: readonly FixOperation[],
+  workspace: FixWorkspace,
+  targets: ReadonlyMap<string, string>,
+): FixEdit {
+  const createdFiles = operations.flatMap((operation) => (operation.create ? [operation.diskFile] : []));
   if (workspace.supportsDocumentChanges) {
-    return { edit: { documentChanges: documentChanges(operations, workspace) }, createdFiles };
+    return { edit: { documentChanges: documentChanges(operations, workspace) }, createdFiles, targets };
   }
-  return { edit: { changes: plainChanges(operations, workspace) }, createdFiles };
+  return { edit: { changes: plainChanges(operations, workspace) }, createdFiles, targets };
 }
 
 // The editor may supply a decoded buffer even if the original bytes cannot be saved as UTF-8.
-function fixTargetError(fixes: readonly WorkspaceFix[], workspace: FixWorkspace): string | undefined {
-  const targets = new Set(fixes.flatMap((fix) => fix.changes.map((change) => change.filename)));
+function resolveTargets(fixes: readonly WorkspaceFix[], workspace: FixWorkspace): Map<string, string> | string {
+  const targets = new Map<string, string>();
+  const files = new Set(fixes.flatMap((fix) => fix.changes.map((change) => change.filename)));
   try {
     // A report can outlive a folder or a symlink target. Check each distinct path again before reading it.
-    for (const file of targets) {
+    for (const file of files) {
       const root = workspace.rootFor(file);
-      if (!root || !isRealPathInside(root, file))
-        return 'The fix target is outside the workspace. Rescan before applying the fix.';
-      currentText(file);
+      const target = root && resolvedPathInside(root, file);
+      if (!target) return 'The fix target is outside the workspace. Rescan before applying the fix.';
+      currentText(target);
+      targets.set(file, target);
     }
+    return targets;
   } catch (error) {
     return errorMessage(error);
   }
 }
 
+// Keep the editor's original URIs for unsaved buffers, but reject links that moved while planning.
+function targetError({ targets }: FixEdit, workspace: FixWorkspace): string | undefined {
+  for (const [filename, target] of targets) {
+    const root = workspace.rootFor(filename);
+    if (!root || resolvedPathInside(root, filename) !== target)
+      return 'The fix target changed. Rescan before applying the fix.';
+  }
+}
+
 /** The edit applying one fix, or why it cannot apply. */
 function fixEdit(fix: WorkspaceFix, workspace: FixWorkspace): FixEditResult {
-  const error = fixTargetError([fix], workspace);
-  if (error) return { error };
-  const plan = planFix(fix, workspace);
+  const targets = resolveTargets([fix], workspace);
+  if (typeof targets === 'string') return { error: targets };
+  const plan = planFix(fix, workspace, targets);
   if (plan.operations === undefined) return plan;
-  return workspaceEdit(plan.operations, workspace);
+  const result = workspaceEdit(plan.operations, workspace, targets);
+  const error = targetError(result, workspace);
+  return error ? { error } : result;
 }
 
 function overlaps(claimed: ReadonlyMap<string, ClaimedFile>, operation: FixOperation): boolean {
@@ -315,13 +356,16 @@ function fixAllEdit(
   fixes: readonly WorkspaceFix[],
   workspace: FixWorkspace,
 ): FixEdit & { applied: number; skipped: number; error?: string } {
-  const error = fixTargetError(fixes, workspace);
-  if (error) return { ...workspaceEdit([], workspace), applied: 0, skipped: fixes.length, error };
+  function rejected(error: string) {
+    return { ...workspaceEdit([], workspace, new Map()), applied: 0, skipped: fixes.length, error };
+  }
+  const targets = resolveTargets(fixes, workspace);
+  if (typeof targets === 'string') return rejected(targets);
   const claimed = new Map<string, ClaimedFile>();
   const operations: FixOperation[] = [];
   let applied = 0;
   for (const fix of fixes) {
-    const plan = planFix(fix, workspace);
+    const plan = planFix(fix, workspace, targets);
     if (plan.operations === undefined) continue;
     const additions: FixOperation[] = [];
     const merged = new Map<ReplaceOperation, string>();
@@ -341,7 +385,9 @@ function fixAllEdit(
     operations.push(...additions);
     applied++;
   }
-  return { ...workspaceEdit(operations, workspace), applied, skipped: fixes.length - applied };
+  const result = workspaceEdit(operations, workspace, targets);
+  const error = targetError(result, workspace);
+  return error ? rejected(error) : { ...result, applied, skipped: fixes.length - applied };
 }
 
 // A workspace edit can create a file but not a folder, and editors differ on whether they make the
@@ -358,4 +404,4 @@ function missingFolders(createdFiles: readonly string[]): string[] {
   return [...missing].sort((left, right) => left.length - right.length);
 }
 
-export { bulkFixesFor, fixAllEdit, fixEdit, missingFolders };
+export { bulkFixesFor, fixAllEdit, fixEdit, missingFolders, targetError };

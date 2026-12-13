@@ -128,11 +128,11 @@ function startServer(connection: Connection): void {
   function settingsFor(folder: FolderState): LoadwiseSettings {
     return { ...defaultSettings, ...initialSettings, ...pushedSettings, ...folder.folderSettings };
   }
-  function documentFor(filename: string): EditorDocument | undefined {
+  function documentFor(filename: string, diskFile = filename): EditorDocument | undefined {
     const key = fileKey(filename);
     const uri = openUris.get(key)?.at(-1);
     const open = uri === undefined ? undefined : documents.get(uri);
-    if (!open) return readDiskDocument(filename);
+    if (!open) return readDiskDocument(diskFile);
     const previous = openSnapshots.get(open);
     const dirty = savedVersions.get(open.uri) !== open.version;
     if (previous?.version === open.version && previous.isDirty === dirty) return previous;
@@ -142,7 +142,7 @@ function startServer(connection: Connection): void {
       pendingDiskChecks.delete(open.uri);
       if (initialVersion === open.version) {
         const owner = folderFor(filename);
-        const saved = owner && isRealPathInside(owner.root, filename) ? readDiskDocument(filename) : undefined;
+        const saved = owner && isRealPathInside(owner.root, filename) ? readDiskDocument(diskFile) : undefined;
         if (saved?.getText() === text) savedVersions.set(open.uri, initialVersion);
       }
     }
@@ -177,10 +177,10 @@ function startServer(connection: Connection): void {
     openFileKeys: () => openUris.keys(),
   });
 
-  function snapshotText(filename: string, maximumBytes: number): string | undefined {
+  function snapshotText(filename: string, maximumBytes: number, diskFile = filename): string | undefined {
     const uri = openUris.get(fileKey(filename))?.at(-1);
     const open = uri === undefined ? undefined : documents.get(uri);
-    return readEditorSnapshotText(open?.getText(), filename, maximumBytes);
+    return readEditorSnapshotText(open?.getText(), diskFile, maximumBytes);
   }
 
   function fixWorkspace(): FixWorkspace {
