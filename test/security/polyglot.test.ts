@@ -170,6 +170,13 @@ test(
   }
   void Query(IEnumerable<string> tables) {
     var rows = from Table in tables select Orders.FromSqlRaw("SELECT " + Table);
+    var derived = from row in tables let Table = row select Orders.FromSqlRaw("SELECT " + Table);
+    var joined = from row in tables join Table in tables on row equals Table select Orders.FromSqlRaw("SELECT " + Table);
+    var typed = from row in tables join string Table in tables on row equals Table select Orders.FromSqlRaw("SELECT " + Table);
+    var grouped = from row in tables join item in tables on row equals item into Table select Orders.FromSqlRaw("SELECT " + Table);
+    var continued = from row in tables select row into Table select Orders.FromSqlRaw("SELECT " + Table);
+    var fixedRows = from row in tables let alias = Table select Orders.FromSqlRaw("SELECT " + Table);
+    var fixedJoin = from row in tables join item in tables on Table equals item select Orders.FromSqlRaw("SELECT " + Table);
   }
   void Tuple() {
     var (Table, count) = Read();
@@ -189,7 +196,12 @@ test(
       'Report.cs:15:csharp-ef-from-sql-raw',
       'Report.cs:18:csharp-ef-from-sql-raw',
       'Report.cs:22:csharp-ef-from-sql-raw',
+      'Report.cs:23:csharp-ef-from-sql-raw',
+      'Report.cs:24:csharp-ef-from-sql-raw',
+      'Report.cs:25:csharp-ef-from-sql-raw',
       'Report.cs:26:csharp-ef-from-sql-raw',
+      'Report.cs:27:csharp-ef-from-sql-raw',
+      'Report.cs:33:csharp-ef-from-sql-raw',
       'Report.cs:7:csharp-ef-from-sql-raw',
       'Report.cs:8:csharp-ef-from-sql-raw',
       'Report.cs:9:csharp-ef-from-sql-raw',
