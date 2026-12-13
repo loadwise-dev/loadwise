@@ -670,15 +670,16 @@ function checkBoundaryAccess(sourceFile: SourceFile, file: string, checker: Chec
     : undefined;
   // One finding per missing value is enough: the same value read again two lines later is the same mistake.
   const reported = new Set<string>();
-  const isValidatedInScope = createValidatedRootLookup(sourceFile, exitsEarly);
+  const { recordWrite, isValidatedInScope } = createValidatedRootLookup(checker, exitsEarly);
   walkNodes(sourceFile, (node: Node) => {
+    recordWrite(node);
     if (!isAccess(node)) return;
     const risky = riskyAccess(node, checker, sourceFile);
     if (!risky || isGuarded(node, risky.subject, sourceFile, checker) || verifiedManifest?.(node)) return;
     const scope = ts.findAncestor(node, ts.isFunctionLike) ?? sourceFile;
     const key = `${scope.pos}:${scope.end}:${normalized(risky.subject.getText(sourceFile))}`;
     if (reported.has(key)) return;
-    if (risky.root && isValidatedInScope(risky.root, node)) return;
+    if (risky.root && isValidatedInScope(risky.root, node, scope)) return;
     reported.add(key);
     const position = sourceFile.getLineAndCharacterOfPosition(reportPosition(node));
     findings.push({

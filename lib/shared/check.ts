@@ -123,15 +123,17 @@ function contractArgs(values: CheckValues, format: OutputFormat, settings: Loadw
 // A clean exit with unparseable output is reported through onUnreadable, so one checker's stray
 // line cannot discard the other checkers' reports.
 function parsedReport(run: CheckRun, confidence = false, onUnreadable?: () => void): CheckerReport | null {
-  if (!run || !run.stdout.trim() || ![0, thresholdMetCode, invalidInputCode].includes(run.code)) return null;
+  if (!run || run.notApplicable || ![0, thresholdMetCode, invalidInputCode].includes(run.code)) return null;
   let report: CheckerReport | null;
   try {
     report = JSON.parse(run.stdout);
   } catch {
+    report = null;
+  }
+  if (!Array.isArray(report?.findings) || !report.findings.every(hasRequiredFindingFields)) {
     if (run.code !== invalidInputCode) onUnreadable?.();
     return null;
   }
-  if (!Array.isArray(report?.findings)) return null;
   if (confidence) report.findings.forEach(explainFinding);
   return report;
 }
@@ -423,7 +425,7 @@ function checkCoverage(
   if (exitCode === invalidInputCode) return 'incomplete';
   for (const [index, run] of runs.entries()) {
     if (run?.notApplicable) continue;
-    const complete = format === 'text' ? run?.stdout.trim() : reports[index]?.findings.every(hasRequiredFindingFields);
+    const complete = format === 'text' ? run?.stdout.trim() : reports[index];
     if (!complete) return 'incomplete';
   }
   return 'complete';
@@ -477,7 +479,11 @@ async function runCheck(
   const parsedReports =
     format === 'text'
       ? []
-      : runs.map((run, index) => parsedReport(run, values.confidence, () => unreadable.add(index)));
+      : runs.map((run, index) => {
+          // A successful baseline write sends its confirmation to stderr instead of printing a report.
+          if (options.baselineOptions.writeBaseline && run?.code === 0 && !run.stdout.trim()) return null;
+          return parsedReport(run, values.confidence, () => unreadable.add(index));
+        });
   const exitCode = combinedExitCode(runs, unreadable.size > 0);
   onCoverage?.(checkCoverage(runs, exitCode, format, parsedReports));
   const reports: Record<string, ChildRun | CheckerReport | null> = {};

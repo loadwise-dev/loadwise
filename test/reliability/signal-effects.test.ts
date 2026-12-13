@@ -215,6 +215,29 @@ test('async effect rules accept a stale-response guard that reads the same sourc
   assert.deepEqual(ruleIds(otherSource.replace('filters.page', "filters['size']"), 'use-user.ts'), []);
 });
 
+test('async effect stale-response guards use only dependencies tracked on their own path', () => {
+  const source = `${vueImport}const query = ref('');
+    watchEffect(async () => {
+      if (ready) {
+        const before = query.value;
+        await fetch('/search');
+        if (query.value !== before) return;
+      } else {
+        await fetch('/empty');
+      }
+    });`;
+  const flagged = ['vue-async-effect-callback'];
+  assert.deepEqual(ruleIds(source, 'use-search.ts'), []);
+  assert.deepEqual(ruleIds(source.replace('if (ready)', 'await warm(); if (ready)'), 'use-search.ts'), flagged);
+  assert.deepEqual(
+    ruleIds(
+      source.replace("await fetch('/empty');", "await fetch('/empty'); console.log(query.value);"),
+      'use-search.ts',
+    ),
+    flagged,
+  );
+});
+
 test('async effect rules ignore a read in a branch that did not await', () => {
   const source = `${vueImport}const query = ref('');
     watchEffect(async () => {

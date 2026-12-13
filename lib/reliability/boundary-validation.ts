@@ -1,5 +1,8 @@
 import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import { ts } from '../shared/analysis/compiler.js';
+import { assignmentTargetNames, memberPath } from '../shared/analysis/binding-names.js';
+import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
+import { isAccess, isAssignmentOperator } from './source-helpers.js';
 import { isValidatingCall } from './json-cast.js';
 import type { Block, Expression, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
 
@@ -9,12 +12,12 @@ function normalized(text: string): string {
 
 const throwingMethods = new Set(['parse', 'assert', 'assertEquals', 'validateSync']);
 
-function throwingInput(value: Expression): Expression | undefined {
+function throwingInput(value: Expression, checker: CheckerAdapter): Expression | undefined {
   const call = ts.skipOuterExpressions(value);
   if (!ts.isCallExpression(call) || call.questionDotToken) return;
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken) return;
-  if (throwingMethods.has(callee.name.text) && isValidatingCall(call)) return call.arguments[0];
+  if (throwingMethods.has(callee.name.text) && isValidatingCall(call, checker)) return call.arguments[0];
 }
 
 // An error-returning validator succeeds only after the caller rejects its error.
@@ -32,26 +35,53 @@ function rememberValidationError(declaration: VariableDeclaration, errors: Map<s
   }
 }
 
+interface ValidationHistory {
+  checks: { input: Expression; end: number }[];
+  next: number;
+}
+
+// Reads arrive in source order, so each check is advanced past at most once.
+function latestInput(history: ValidationHistory | undefined, position: number): Expression | undefined {
+  if (!history) return;
+  const { checks } = history;
+  while (history.next < checks.length && checks[history.next].end <= position) history.next++;
+  return checks[history.next - 1]?.input;
+}
+
+function writtenTarget(node: Node): Expression | undefined {
+  if (ts.isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)) return node.left;
+  if (ts.isDeleteExpression(node)) return node.expression;
+  if ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && !ts.isVariableDeclarationList(node.initializer))
+    return node.initializer;
+  if (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) {
+    if (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+      return node.operand;
+  }
+}
+
 // Index direct statements once. An unconditional check applies to later reads in this block
 // and its branches, but never to siblings, the enclosing block, or a nested function.
-function createValidatedRootLookup(sourceFile: SourceFile, exitsEarly: (statement: Statement) => boolean) {
-  const byBlock = new Map<Node, Map<string, number>>();
-  function validations(block: Block | SourceFile): Map<string, number> {
+function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (statement: Statement) => boolean) {
+  const byBlock = new Map<Node, Map<string, ValidationHistory>>();
+  function validations(block: Block | SourceFile): Map<string, ValidationHistory> {
     const cached = byBlock.get(block);
     if (cached) return cached;
     const errors = new Map<string, Expression>();
-    const checked = new Map<string, number>();
+    const checked = new Map<string, ValidationHistory>();
     const record = (input: Expression | undefined, end: number) => {
       if (!input) return;
-      const key = normalized(input.getText(sourceFile));
-      if (!checked.has(key)) checked.set(key, end);
+      const key = memberPath(input);
+      if (!key) return;
+      const history = checked.get(key) ?? { checks: [], next: 0 };
+      history.checks.push({ input, end });
+      checked.set(key, history);
     };
     const recordDeclaration = (declaration: VariableDeclaration) => {
-      if (declaration.initializer) record(throwingInput(declaration.initializer), declaration.end);
+      if (declaration.initializer) record(throwingInput(declaration.initializer, checker), declaration.end);
       rememberValidationError(declaration, errors);
     };
     for (const statement of block.statements) {
-      if (ts.isExpressionStatement(statement)) record(throwingInput(statement.expression), statement.end);
+      if (ts.isExpressionStatement(statement)) record(throwingInput(statement.expression, checker), statement.end);
       if (ts.isVariableStatement(statement)) statement.declarationList.declarations.forEach(recordDeclaration);
       if (ts.isIfStatement(statement) && ts.isIdentifier(statement.expression) && exitsEarly(statement.thenStatement))
         record(errors.get(statement.expression.text), statement.end);
@@ -59,15 +89,65 @@ function createValidatedRootLookup(sourceFile: SourceFile, exitsEarly: (statemen
     byBlock.set(block, checked);
     return checked;
   }
-  return (root: Expression, read: Node) => {
-    const key = normalized(root.getText(sourceFile));
-    for (let parent = read.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
-      if (!ts.isBlock(parent) && !ts.isSourceFile(parent)) continue;
-      const checkedAt = validations(parent).get(key);
-      if (checkedAt !== undefined && checkedAt <= read.pos) return true;
+  // The caller visits nodes in source order. A write to req, req.body, or ctx.request
+  // invalidates checks on the replaced value, even inside a branch.
+  const writes = new Map<Node, Map<string, Expression[]>>();
+  function recordWrite(node: Node): void {
+    const target = writtenTarget(node);
+    if (!target) return;
+    const paths = new Set<string>();
+    assignmentTargetNames(target, paths, paths);
+    if (!paths.size) return;
+    const scope = ts.findAncestor(node, ts.isFunctionLike) ?? node.getSourceFile();
+    const targets = writes.get(scope) ?? new Map<string, Expression[]>();
+    for (const path of paths) {
+      const assignments = targets.get(path) ?? [];
+      assignments.push(target);
+      targets.set(path, assignments);
+    }
+    writes.set(scope, targets);
+  }
+
+  function ownerBinding(value: Expression) {
+    let owner = ts.skipOuterExpressions(value);
+    while (isAccess(owner)) owner = ts.skipOuterExpressions(owner.expression);
+    return ts.isIdentifier(owner) ? checker.getSymbolAtLocation(owner) : undefined;
+  }
+
+  function replacedSince(scope: Node, key: string, binding: SymbolAdapter, position: number): boolean {
+    const targets = writes.get(scope);
+    if (!targets) return false;
+    let path = key;
+    while (path) {
+      const assignments = targets.get(path) ?? [];
+      // Writes are in source order. Older writes cannot undo a later validation.
+      for (let index = assignments.length - 1; index >= 0; index--) {
+        const target = assignments[index];
+        if (target.pos < position) break;
+        if (checker.resolveName(binding.name, target, ts.SymbolFlags.Value, false) === binding) return true;
+      }
+      const separator = path.lastIndexOf('.');
+      if (separator < 0) break;
+      path = path.slice(0, separator);
     }
     return false;
-  };
+  }
+
+  function isValidatedInScope(root: Expression, read: Node, scope: Node): boolean {
+    const key = memberPath(root);
+    if (!key) return false;
+    for (let parent = read.parent; parent && !ts.isFunctionLike(parent); parent = parent.parent) {
+      if (!ts.isBlock(parent) && !ts.isSourceFile(parent)) continue;
+      const input = latestInput(validations(parent).get(key), read.pos);
+      if (!input) continue;
+      const binding = ownerBinding(root);
+      if (!binding || binding !== ownerBinding(input)) return false;
+      return !replacedSince(scope, key, binding, input.pos);
+    }
+    return false;
+  }
+
+  return { recordWrite, isValidatedInScope };
 }
 
 export { createValidatedRootLookup, normalized };

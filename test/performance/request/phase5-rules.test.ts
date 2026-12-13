@@ -1008,10 +1008,17 @@ test('node-event-listener-leak ignores emitters a handler creates and keeps to i
   export function returned(req: unknown, res: unknown) {
     const job = new EventEmitter();
     return job.on('done', () => {});
+  }
+  const sharedBus = new EventEmitter();
+  class Job { bus = sharedBus; stdout = sharedBus; }
+  export function subscribe(req: unknown, res: unknown) {
+    const job = new Job();
+    job.bus.on('done', () => {});
+    job.stdout.on('data', () => {});
   }`;
   assert.deepEqual(
     findingsFor(source, 'node-event-listener-leak').map((finding) => finding.line),
-    [17, 21],
+    [17, 21, 27, 28],
   );
 });
 

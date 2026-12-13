@@ -278,9 +278,13 @@ function replacementOf(shape: LoadThenSaveShape, whereText: string, checker: Che
     return `\`${shape.repositoryText}.${counter.kind}(${whereText}, '${counter.field}', ...)\` is one atomic UPDATE`;
   }
   // Several changes need one statement that writes them all; one increment() would drop the rest.
-  const expressions = counters.map((counter) => counterExpression(counter, checker));
-  if (expressions.every((expression): expression is string => expression !== undefined))
-    return `${update([...sets, ...expressions])} is one atomic UPDATE`;
+  // Object keys cannot represent consecutive writes to the same counter.
+  const fields = new Set([...sets, ...counters.map((counter) => counter.field)]);
+  if (fields.size === sets.length + counters.length) {
+    const expressions = counters.map((counter) => counterExpression(counter, checker));
+    if (expressions.every((expression): expression is string => expression !== undefined))
+      return `${update([...sets, ...expressions])} is one atomic UPDATE`;
+  }
   return `one \`${shape.repositoryText}.update(${whereText}, { ... })\` that sets every changed column, with SQL expressions for the counters, is one atomic UPDATE`;
 }
 

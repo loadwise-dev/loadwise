@@ -326,6 +326,10 @@ test('heading-level-skipped reads Angular control-flow branches and Svelte else 
     const source = `<div>@if (${condition}) { <h2>A</h2> } @else { <h4>B</h4> }</div>`;
     assert.deepEqual(templateRuleIds('a.component.html', source), [], condition);
   }
+  for (const prose of ["(it's fine)", '(https://example.com)']) {
+    const source = `<div>@if (start) { <p>Intro</p> } <p>${prose}</p> @if (show()) { <h1>A</h1> } @else if (other) { <h3>B</h3> }</div>`;
+    assert.deepEqual(templateRuleIds('a.component.html', source), [], prose);
+  }
   const angularSwitch = [
     '<div>@switch (level) {',
     '  @case (1) { <h1 i18n>Title</h1> }',

@@ -79,7 +79,9 @@ function loadSnapshot(filename: string): SchemaSnapshot {
 }
 
 function useSnapshot(snapshot: SchemaSnapshot | undefined): void {
-  activeSnapshot = snapshot;
+  // A fresh table directory per scan keeps both table descriptions and qualified-name lookups
+  // isolated when the caller reuses a snapshot and adds or removes tables between scans.
+  activeSnapshot = snapshot && { ...snapshot, tables: Object.freeze({ ...snapshot.tables }) };
   resetProjectRootCache();
 }
 

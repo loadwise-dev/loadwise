@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { constants } from 'node:os';
 import { ChildOutput, defaultMaxOutputBytes } from './child-output.js';
-import { stopWatchWorker } from '../check-watch-process.js';
+import { checkerGroupVariable, stopWatchWorker } from '../check-watch-process.js';
 import { cliEntryPath } from '../package-root.js';
 import { allowedHeapMegabytes, childHeapFlags, isHeapExhaustion } from '../system/heap-limit.js';
 import { childEnvironment } from '../system/child-environment.js';
@@ -24,7 +24,6 @@ const memoryRemedy =
 const liveChildren = new Set<ChildProcess>();
 // Nested checkers inherit the outer process group so killing the wrapper also reaches its descendants.
 const groupLeaders = new WeakSet<ChildProcess>();
-const checkerGroupVariable = 'LOADWISE_CHECKER_GROUP';
 
 /** The opt-in per-checker time limit, or undefined (no limit) when the variable is unset or not a positive integer. */
 export function checkerTimeoutMilliseconds(env: NodeJS.ProcessEnv = process.env): number | undefined {

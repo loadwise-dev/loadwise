@@ -21,13 +21,13 @@ function resolveImportTarget(
   literal: StringLiteralLike,
 ): ImportTarget {
   let external = isBuiltin(specifier);
-  let unscanned = false;
+  let existingProjectTarget = false;
   const resolved = resolve(specifier, containingFile, literal, (location) => {
-    unscanned = true;
+    // Bare package names may still need the workspace resolver to locate their source.
+    existingProjectTarget = location === 'project' || projectSpecifierHead.test(specifier);
     external ||= location === 'package';
   });
-  // A project path that names an existing but unscanned file, such as built output, is not a missing import.
-  const isMissing = !resolved && !(unscanned && projectSpecifierHead.test(specifier));
+  const isMissing = !resolved && !existingProjectTarget;
   return { resolved, external, isMissing };
 }
 

@@ -3,6 +3,7 @@
 import path from 'node:path';
 import ts from 'typescript';
 import { introducesBinding, bindingScope } from '../architecture/architecture.js';
+import { hasModifier } from '../quality/modifiers.js';
 import { walkNodes } from '../analysis/walk.js';
 import type {
   BindingName,
@@ -88,7 +89,8 @@ export function specifierHead(argument: Expression): string {
   return isAbsoluteSpecifierHead(head) ? head : '';
 }
 
-const workerBindingNames = new Set(['URL']);
+const loaderBindingNames = new Set(['URL', 'require']);
+const bindingsBySource = new WeakMap<SourceFile, Map<string, Set<Node | undefined>>>();
 
 export function isImportMetaUrl(expression: Expression): boolean {
   return (
@@ -167,22 +169,25 @@ export function nodeWorkerModule(node: NewExpression): { literal: StringLiteralL
   return { literal, specifier: relative.startsWith('.') ? relative : './' + relative };
 }
 
-export function workerBindingScopes(sourceFile: SourceFile): Map<string, Set<Node | undefined>> {
+function loaderBindingScopes(sourceFile: SourceFile): Map<string, Set<Node | undefined>> {
+  const cached = bindingsBySource.get(sourceFile);
+  if (cached) return cached;
   const scopes = new Map<string, Set<Node | undefined>>();
   walkNodes(sourceFile, (node: Node) => {
-    if (!ts.isIdentifier(node) || !workerBindingNames.has(node.text) || !introducesBinding(node)) return;
+    if (!ts.isIdentifier(node) || !loaderBindingNames.has(node.text) || !introducesBinding(node)) return;
+    // A declared webpack global supplies types without replacing the runtime loader.
+    if (node.text === 'require' && ts.findAncestor(node, (parent) => hasModifier(parent, ts.SyntaxKind.DeclareKeyword)))
+      return;
     const bindings = scopes.get(node.text) ?? new Set<Node | undefined>();
     bindings.add(bindingScope(node));
     scopes.set(node.text, bindings);
   });
+  bindingsBySource.set(sourceFile, scopes);
   return scopes;
 }
 
-export function isShadowed(
-  identifier: Identifier,
-  scopes: ReadonlyMap<string, ReadonlySet<Node | undefined>>,
-): boolean {
-  const bindings = scopes.get(identifier.text);
+export function isLoaderShadowed(identifier: Identifier): boolean {
+  const bindings = loaderBindingScopes(identifier.getSourceFile()).get(identifier.text);
   if (!bindings) return false;
   for (let scope: Node | undefined = identifier.parent; scope; scope = scope.parent)
     if (bindings.has(scope)) return true;

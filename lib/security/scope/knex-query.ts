@@ -32,6 +32,7 @@ const tableReference = /^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?
 const tableSteps = new Set(['from', 'table', 'into', 'fromRaw']);
 
 export interface Step {
+  conditional?: boolean;
   name: string;
   call: CallExpression;
 }
@@ -152,6 +153,20 @@ export function readTableReferences(argument: Expression | undefined, checker: C
   return targets;
 }
 
+function selectedTables(reference: Expression | undefined, steps: readonly Step[], checker: CheckerAdapter) {
+  // A conditional setter may leave the previous selection intact. Only an unconditional one
+  // replaces every earlier possibility, including a callable Knex root.
+  const tables: TableTarget[] = [];
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const step = steps[index];
+    if (!tableSteps.has(step.name)) continue;
+    if (step.name !== 'fromRaw') tables.push(...readTableReferences(step.call.arguments[0], checker));
+    if (!step.conditional) return tables;
+  }
+  if (reference) tables.push(...readTableReferences(reference, checker));
+  return tables;
+}
+
 // Walks from the outermost call down to `db('invoice')` or `db.from('invoice')`. Later steps come from
 // statements that change a stored builder before it runs.
 export function readQuery(
@@ -175,10 +190,7 @@ export function readQuery(
     current = plain(callee.expression);
   }
   steps.push(...laterSteps);
-  // The last table setter replaces earlier selections, including a callable Knex root.
-  const tableSelection = steps.findLast((step) => tableSteps.has(step.name));
-  if (tableSelection) reference = tableSelection.name === 'fromRaw' ? undefined : tableSelection.call.arguments[0];
-  const tables = readTableReferences(reference, checker);
+  const tables = selectedTables(reference, steps, checker);
   const site = ts.isPropertyAccessExpression(top.expression) ? top.expression.name : top.expression;
   return { tables, steps, site };
 }
