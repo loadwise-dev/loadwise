@@ -54,7 +54,21 @@ test('a created file updates the finished workspace probe and a deleted one walk
 
     const initialWalks = configlessWalks();
     assert.ok(initialWalks > 0);
-    const created = path.join(root, 'sample.py');
+    const ignored = path.join(root, 'node_modules');
+    fs.mkdirSync(ignored);
+    fs.writeFileSync(path.join(ignored, 'sample.py'), 'print("ignored")\n');
+    const linked = path.join(root, 'linked');
+    fs.symlinkSync(ignored, linked, 'junction');
+    const directory = path.join(root, 'directory.py');
+    fs.mkdirSync(directory);
+    await rescan({
+      filesAddedOrRemoved: true,
+      createdFiles: [path.join(ignored, 'sample.py'), path.join(linked, 'sample.py'), directory],
+    });
+    assert.ok(!checked.some((message) => message.includes('sec-polyglot')), 'only discoverable files enable scans');
+
+    const created = path.join(root, 'src', 'sample.py');
+    fs.mkdirSync(path.dirname(created));
     fs.writeFileSync(created, 'print("sample")\n');
     await rescan({ filesAddedOrRemoved: true, createdFiles: [created] });
     assert.equal(walks, 1, 'a created file does not walk the tree again');
