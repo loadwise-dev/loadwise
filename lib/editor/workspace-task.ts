@@ -1,12 +1,16 @@
+import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import semver from 'semver';
 import * as ts from 'typescript';
+import { ReversalLockBusy, withReversalLock } from '../shared/fix/reversal-lock.js';
 import { editorProblemPattern, editorScanBeginPattern, editorScanEnd } from '../shared/formats/editor.js';
 import { cliEntryPath, packageRoot } from '../shared/package-root.js';
 import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
+import { editorServerCli, editorServerVersion } from './setup-server.js';
 
 const version = '2.0.0';
 const label = 'Loadwise: watch';
@@ -20,7 +24,8 @@ function isLoadwiseCheckout(directory: string): boolean {
   );
 }
 
-function workspaceCli(directory: string): string {
+/** Find a task-compatible install in the project or a folder above it. */
+export function projectCli(directory: string): string | undefined {
   if (isLoadwiseCheckout(directory)) return './dist/bin/loadwise.js';
   let portable = true;
   for (let folder = directory; ; folder = path.dirname(folder)) {
@@ -37,12 +42,12 @@ function workspaceCli(directory: string): string {
       return relative.startsWith('../') ? relative : './' + relative;
     }
     if (fs.existsSync(path.join(folder, '.git'))) portable = false;
-    if (folder === path.dirname(folder)) return cliEntryPath;
+    if (folder === path.dirname(folder)) return undefined;
   }
 }
 
 // Leave the owner unset for portable tasks so editors isolate each folder's diagnostics.
-const workspaceTask = (directory: string, owner: string | undefined, cli = workspaceCli(directory)) => ({
+const workspaceTask = (directory: string, owner: string | undefined, cli: string) => ({
   label,
   type: 'process',
   command: 'node',
@@ -76,15 +81,6 @@ function generatedWorkspaceCli(directory: string, entry: unknown): string | unde
   if (isDeepStrictEqual(entry, workspaceTask(directory, owner, cli))) return cli;
 }
 
-function matchesWorkspaceTask(directory: string, entry: unknown): boolean {
-  const cli = generatedWorkspaceCli(directory, entry);
-  return (
-    cli !== undefined &&
-    cli === workspaceCli(directory) &&
-    fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile() === true
-  );
-}
-
 function cliArgument(task: ts.Expression | undefined): ts.StringLiteral | undefined {
   if (!task || !ts.isObjectLiteralExpression(task)) return;
   const argumentsProperties = task.properties.filter(
@@ -108,8 +104,8 @@ function insertFirst(source: string, opening: number, item: string, indent: stri
   return source.slice(0, opening + 1) + lineEnding + body + (populated ? ',' : '') + lineEnding + next;
 }
 
-function patchTaskFile(directory: string, file: string, source: string): string {
-  const task = workspaceTask(directory, undefined);
+function patchTaskFile(directory: string, file: string, source: string, cli: string): string {
+  const task = workspaceTask(directory, undefined, cli);
   if (!source.trim()) return JSON.stringify({ version, tasks: [task] }, null, 2) + '\n';
   const parsed = ts.parseConfigFileTextToJson(file, source);
   if (parsed.error || !isRecord(parsed.config)) throw new Error(`Expected a JSONC object in ${file}.`);
@@ -178,10 +174,13 @@ function recoverTaskLink(file: string): void {
   }
 }
 
-function readTaskFile(file: string): string | undefined {
-  const folder = path.dirname(file);
+function checkTaskFolder(folder: string): void {
   if (fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink())
     throw new Error(`Refusing to follow a linked workspace task folder: ${folder}.`);
+}
+
+function readTaskFile(file: string): string | undefined {
+  checkTaskFolder(path.dirname(file));
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return;
   if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular workspace task file at ${file}.`);
@@ -207,15 +206,46 @@ function linkNewTaskFile(file: string, after: string): void {
   }
 }
 
-export function setupWorkspaceTask(directory: string): string {
+function withTaskClaim<Result>(folder: string, write: () => Result): Result {
+  const delays = [10, 20, 40, 80, 160, 320];
+  const pause = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return withReversalLock(folder, '.loadwise-tasks', write);
+    } catch (error) {
+      if (!(error instanceof ReversalLockBusy) || attempt >= delays.length) throw error;
+      // Stagger simultaneous contenders so they do not keep publishing claims in lockstep.
+      Atomics.wait(pause, 0, 0, delays[attempt] + randomInt(delays[attempt]));
+    }
+  }
+}
+
+function keepServer(cli: string, fallback: string): boolean {
+  const installed = editorServerVersion(cli);
+  if (!installed) return false;
+  if (fallback === cliEntryPath) return true;
+  const requested = editorServerVersion(fallback);
+  return requested !== null && semver.gte(installed, requested);
+}
+
+/** A null fallback tries the project or an existing up-to-date task before provisioning a server. */
+export function setupWorkspaceTask(directory: string, fallback: null): string | undefined;
+export function setupWorkspaceTask(directory: string, fallback?: string): string;
+export function setupWorkspaceTask(directory: string, fallback: string | null = cliEntryPath): string | undefined {
   const folder = path.join(directory, '.vscode');
   const file = path.join(folder, 'tasks.json');
-  recoverTaskLink(file);
-  if (hasWorkspaceTask(directory)) return file;
-  const before = readTaskFile(file);
-  const after = patchTaskFile(directory, file, before ?? '');
-  if (after !== before) {
-    fs.mkdirSync(folder, { recursive: true });
+  checkTaskFolder(folder);
+  fs.mkdirSync(folder, { recursive: true });
+  return withTaskClaim(folder, () => {
+    recoverTaskLink(file);
+    const before = readTaskFile(file);
+    const local = projectCli(directory);
+    const selected = local ?? fallback;
+    if (!selected) return workspaceRunner(directory, (cli) => keepServer(cli, editorServerCli())) ? file : undefined;
+    const matches = (cli: string) => cli === selected || (!local && keepServer(cli, selected));
+    if (workspaceRunner(directory, matches)) return file;
+    const after = patchTaskFile(directory, file, before ?? '', selected);
+    if (after === before) return file;
     try {
       if (before === undefined) linkNewTaskFile(file, after);
       else
@@ -223,25 +253,37 @@ export function setupWorkspaceTask(directory: string): string {
           if (readTaskFile(file) !== before) throw new TaskFileChanged(file);
         });
     } catch (error) {
-      if (!(error instanceof TaskFileChanged) || !hasWorkspaceTask(directory)) throw error;
+      if (!(error instanceof TaskFileChanged) || !workspaceRunner(directory, matches)) throw error;
     }
-  }
-  return file;
+    return file;
+  });
 }
 
+/** Whether the folder has the generated task, running the project's CLI or the per-user server. */
 export function hasWorkspaceTask(directory: string): boolean {
+  return !!workspaceRunner(
+    directory,
+    (cli) => editorServerVersion(cli) !== null || cli === (projectCli(directory) ?? cliEntryPath),
+  );
+}
+
+export function workspaceTaskServer(directory: string): string | null {
+  return workspaceRunner(directory, (cli) => editorServerVersion(cli) !== null) ?? null;
+}
+
+function workspaceRunner(directory: string, matches: (cli: string) => boolean): string | undefined {
   const file = path.join(directory, '.vscode', 'tasks.json');
   try {
-    if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) return false;
-    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+    if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) return;
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
     const { config, error } = ts.parseConfigFileTextToJson(file, fs.readFileSync(file, 'utf8'));
-    return (
-      !error &&
-      config?.version === version &&
-      Array.isArray(config.tasks) &&
-      config.tasks.some((entry: unknown) => matchesWorkspaceTask(directory, entry))
-    );
+    if (error || config?.version !== version || !Array.isArray(config.tasks)) return;
+    for (const entry of config.tasks) {
+      const cli = generatedWorkspaceCli(directory, entry);
+      if (cli && matches(cli) && fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile())
+        return cli;
+    }
   } catch {
-    return false;
+    return;
   }
 }

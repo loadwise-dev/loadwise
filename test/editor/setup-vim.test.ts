@@ -18,6 +18,10 @@ test('Vim registers the durable server as literal arguments alongside other vim-
   const serialized = /json_decode\('(.*)'\)/.exec(original)?.[1];
   assert.ok(serialized);
   assert.deepEqual(JSON.parse(serialized.replaceAll("''", "'")), [server.command, ...server.args]);
+  assert.match(
+    original,
+    /^  let root = lsp#utils#find_nearest_parent_file_directory\(lsp#utils#get_buffer_path\(\), \['loadwise\.config\.json', 'loadwise\.config\.jsonc',/m,
+  );
   assert.match(original, /autocmd User lsp_setup/);
   assert.match(original, /lsp#get_server_names\(\)/);
   assert.equal(writeVimPlugin(directory, server), filename);
@@ -25,6 +29,25 @@ test('Vim registers the durable server as literal arguments alongside other vim-
   server.command = path.join(directory, 'new node');
   writeVimPlugin(directory, server);
   assert.ok(fs.readFileSync(filename, 'utf8').includes('new node'));
+});
+
+test('only MSYS Vim passes its native Windows PID to the server watchdog', (context) => {
+  const directory = tempDirectory(context, 'loadwise-vim-msys-');
+  const filename = writeVimPlugin(directory, { command: process.execPath, args: ['server.js', 'lsp', '--stdio'] });
+  const plugin = fs.readFileSync(filename, 'utf8');
+  const guard = [
+    "  if has('win32unix')",
+    "    let winpid = '/proc/' . getpid() . '/winpid'",
+    '    if filereadable(winpid)',
+    "      call add(command, '--clientProcessId=' . readfile(winpid)[0])",
+    '    endif',
+    '  endif',
+  ].join('\n');
+  const registration = plugin.indexOf('  call lsp#register_server({');
+  assert.ok(registration > 0);
+  assert.ok(plugin.slice(0, registration).includes(guard));
+  assert.ok(!plugin.replace(guard, '').includes('--clientProcessId='));
+  assert.ok(plugin.slice(registration).includes("'cmd': command,"));
 });
 
 test('Vim setup preserves a user-owned plugin and the vimrc', (context) => {

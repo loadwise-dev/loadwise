@@ -39,7 +39,7 @@ if not vim.lsp.config.loadwise then
     root_dir = function(bufnr, on_dir)
       local file = vim.api.nvim_buf_get_name(bufnr)
       if file == '' then return end
-      local root = vim.fs.root(bufnr, { 'loadwise.config.json', 'tsconfig.json', 'jsconfig.json', 'package.json', 'Gemfile', '.git' })
+      local root = vim.fs.root(bufnr, { 'loadwise.config.json', 'loadwise.config.jsonc', 'tsconfig.json', 'jsconfig.json', 'package.json', 'Gemfile', '.git' })
       on_dir(root or vim.fs.dirname(file))
     end,
   })

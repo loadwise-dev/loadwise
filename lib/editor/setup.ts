@@ -3,14 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { packageManifest } from '../shared/package-root.js';
+import { cliEntryPath, packageManifest } from '../shared/package-root.js';
 import { terminalSafe } from '../shared/system/terminal-safe.js';
 import { setupNativeEditor } from './native-setup.js';
 import { setupJetBrains } from './jetbrains-setup.js';
 import { setupVim } from './setup-vim.js';
 import { setupConfiguredEditor } from './configured-setup.js';
 import { printStdioSetup } from './stdio-setup.js';
-import { ensureEditorServer } from './setup-server.js';
+import { editorServerCli, ensureEditorServer } from './setup-server.js';
+import { errorMessage } from '../shared/system/error-code.js';
 import { currentTarget, downloadVsix } from './release-vsix.js';
 import {
   canonicalEditor,
@@ -21,6 +22,7 @@ import {
   extensionId,
   isProduct,
   legacyExtensionId,
+  vsixEditorList,
   type EditorLauncher,
 } from './editor-launcher.js';
 
@@ -28,8 +30,10 @@ const usage = `Usage: loadwise editor setup [--editor <name>] [--vsix <file> | -
        loadwise editor doctor [directory] [--workspace <name|path>] [--editor <name>] [--json]
 
 Choose the integration for your editor:
-  code, codium, cursor, windsurf    Install the Loadwise VSIX (cursor is Grok Build; windsurf or devin is Devin)
-  antigravity-ide                  Install the VSIX in Antigravity IDE
+  code, code-insiders, codium       Install the Loadwise VSIX in VS Code, VS Code Insiders or VSCodium
+  cursor, windsurf                  Install the VSIX (cursor or grok-build is Grok Build; windsurf or devin is Devin)
+  antigravity-ide, trae, qoder      Install the VSIX in Antigravity IDE, Trae or Qoder
+  kiro, positron                    Install the VSIX in Kiro or Positron
   nvim, helix, emacs, vim           Set up an editor language client
   jetbrains                        Prepare the JetBrains LSP integration
   zed                              Install the Loadwise Zed extension
@@ -97,6 +101,39 @@ function removeLegacyExtension(launcher: EditorLauncher): void {
     );
 }
 
+async function setupWithoutExtension(requestedEditor: string | undefined): Promise<void> {
+  const editor = canonicalEditor(requestedEditor ?? editorFromTerminal() ?? 'code');
+  if (isProduct(editor)) {
+    const { projectCli, setupWorkspaceTask, workspaceTaskServer } = await import('./workspace-task.js');
+    const directory = process.cwd();
+    // Release the task claim before npm runs, then check for a project install again under the claim.
+    const file = setupWorkspaceTask(directory, null) ?? setupWorkspaceTask(directory, await perUserTaskCli());
+    const localCli = projectCli(directory);
+    const taskFile = terminalSafe(file).replaceAll(/[\r\n\t]/g, ' ');
+    const runner = localCli ? undefined : workspaceTaskServer(directory);
+    console.log(`Configured ${taskFile}.`);
+    console.log('Use setup from the folder open in your editor, including when a parent folder is the workspace.');
+    console.log('Open the trusted workspace and allow automatic tasks.');
+    if (localCli) console.log('The task uses the project’s local Loadwise CLI.');
+    else if (runner)
+      console.log(
+        `The task uses the Loadwise server installed for your user at ${terminalSafe(runner)}. To use the project’s own version, run npm i -D loadwise and rerun setup.`,
+      );
+    else
+      console.warn(
+        `The task uses the CLI that ran this setup, ${terminalSafe(cliEntryPath)}, which stops working if that folder is removed. ` +
+          'Run npm i -D loadwise in the project and rerun setup.',
+      );
+    console.log('You can also start "Loadwise: watch" from Terminal > Run Task.');
+  } else if (editor === 'nvim' || editor === 'helix' || editor === 'emacs' || editor === 'stdio') {
+    await configureLanguageClient(editor);
+  } else {
+    throw new Error(
+      `${editor} has no Loadwise setup using built-in diagnostics. Run loadwise check --watch in its terminal.`,
+    );
+  }
+}
+
 export async function runEditor(args: readonly string[]): Promise<number> {
   if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
     console.log(usage);
@@ -119,29 +156,12 @@ export async function runEditor(args: readonly string[]): Promise<number> {
   }
   if (values['no-extension']) {
     if (values.vsix !== undefined) throw new Error('--no-extension cannot be combined with --vsix.');
-    const editor = canonicalEditor(values.editor ?? editorFromTerminal() ?? 'code');
-    if (isProduct(editor)) {
-      const { setupWorkspaceTask } = await import('./workspace-task.js');
-      const taskFile = terminalSafe(setupWorkspaceTask(process.cwd())).replaceAll(/[\r\n\t]/g, ' ');
-      console.log(`Configured ${taskFile}.`);
-      console.log('Use setup from the folder open in your editor, including when a parent folder is the workspace.');
-      console.log(
-        'Open the trusted workspace and allow automatic tasks. The task uses the project’s local Loadwise CLI.',
-      );
-      console.log('You can also start "Loadwise: watch" from Terminal > Run Task.');
-    } else if (editor === 'nvim' || editor === 'helix' || editor === 'emacs' || editor === 'stdio') {
-      await configureLanguageClient(editor);
-    } else {
-      throw new Error(
-        `${editor} has no Loadwise setup using built-in diagnostics. Run loadwise check --watch in its terminal.`,
-      );
-    }
+    await setupWithoutExtension(values.editor);
     return 0;
   }
   const editor = canonicalEditor(values.editor ?? (await detectEditor(values.vsix !== undefined)));
   if (!isProduct(editor)) {
-    if (values.vsix !== undefined)
-      throw new Error('--vsix is available for code, codium, cursor, windsurf and antigravity-ide.');
+    if (values.vsix !== undefined) throw new Error(`--vsix is available for ${vsixEditorList()}.`);
     await configureLanguageClient(editor);
     return 0;
   }
@@ -164,6 +184,20 @@ export async function runEditor(args: readonly string[]): Promise<number> {
     fs.rmdirSync(directory);
   }
   return 0;
+}
+
+// A project without its own install gets the stable per-user server, as the native editors do, rather
+// than the CLI that ran setup, which can live in an npx cache that is cleaned at any time.
+async function perUserTaskCli(): Promise<string | undefined> {
+  try {
+    const [cli] = (await ensureEditorServer()).args;
+    return cli;
+  } catch (error) {
+    console.warn(
+      `Warning: could not install the Loadwise server for your user at ${terminalSafe(editorServerCli())} (${terminalSafe(errorMessage(error))}).`,
+    );
+    return undefined;
+  }
 }
 
 async function configureLanguageClient(editor: string): Promise<void> {

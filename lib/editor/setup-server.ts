@@ -3,9 +3,11 @@ import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import semver from 'semver';
 import { packageManifest, packageRoot } from '../shared/package-root.js';
 
 const execute = promisify(execFile);
+const installTimeoutMs = 300_000;
 
 export function editorDataDirectory(): string {
   const home = os.homedir();
@@ -58,13 +60,38 @@ export interface EditorServerCommand {
   args: [string, 'lsp', '--stdio'];
 }
 
+const serverCli = path.join('node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
+
+function editorServerDestination(): string {
+  return path.join(
+    editorDataDirectory(),
+    'servers',
+    [packageManifest.version, process.platform, process.arch].join('-'),
+  );
+}
+
+/** The CLI of this version's per-user install, which `ensureEditorServer` prepares. */
+export function editorServerCli(): string {
+  return path.join(editorServerDestination(), serverCli);
+}
+
+/** A generated task can still use a previous install for this user and platform. */
+export function editorServerVersion(cli: string): string | null {
+  if (!path.isAbsolute(cli)) return null;
+  const servers = path.dirname(editorServerDestination());
+  const [install] = path.relative(servers, cli).split(path.sep);
+  const suffix = `-${process.platform}-${process.arch}`;
+  if (!install.endsWith(suffix) || cli !== path.join(servers, install, serverCli)) return null;
+  return semver.valid(install.slice(0, -suffix.length));
+}
+
 export async function ensureEditorServer(): Promise<EditorServerCommand> {
-  const versions = path.join(editorDataDirectory(), 'servers');
-  const destination = path.join(versions, [packageManifest.version, process.platform, process.arch].join('-'));
-  const cli = path.join('node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
+  const destination = editorServerDestination();
+  const versions = path.dirname(destination);
+  const cli = serverCli;
   const command: EditorServerCommand = {
     command: process.execPath,
-    args: [path.join(destination, cli), 'lsp', '--stdio'],
+    args: [editorServerCli(), 'lsp', '--stdio'],
   };
   if (await isFile(command.args[0])) return command;
   await mkdir(versions, { recursive: true });
@@ -92,7 +119,8 @@ export async function ensureEditorServer(): Promise<EditorServerCommand> {
         '--no-save',
         packageRoot,
       ],
-      { cwd: stage, windowsHide: true },
+      // A stalled npm can trap SIGTERM and leave setup waiting instead of falling back to the running CLI.
+      { cwd: stage, windowsHide: true, timeout: installTimeoutMs, killSignal: 'SIGKILL' },
     );
     await access(path.join(stage, cli));
     try {
