@@ -132,6 +132,10 @@ class TemplateParser {
     this.braceContext = { stack: this.stack, lineAndColumn: (offset) => this.source.lineAndColumn(offset), observers };
   }
 
+  get nextOffset(): number {
+    return this.position;
+  }
+
   parse(singleRoot = false): MarkupElement[] {
     while (this.position < this.source.end) {
       const element = this.top();
@@ -559,13 +563,23 @@ function templateDocument(
   return { file, roots, text, standaloneHtml: dialect === 'html' };
 }
 
+// Only top-level SFC blocks supply component styles. Reuse the tokenizer to skip comments,
+// quoted attributes and script bodies without running template observers outside the template.
+function hasVueStyleBlock(region: string): boolean {
+  if (!/<style(?=[\s/>])/i.test(region)) return false;
+  const blocks = new TemplateParser(region, 'vue', 0, region.length).parse();
+  return blocks.some((block) => block.tagName.toLowerCase() === 'style');
+}
+
 /** Parse the selected SFC block until its matching end tag, using the markup parser's normal token boundaries. */
 function vueBlockDocument(file: string, text: string, start: number, observers?: TemplateObservers): MarkupDocument {
+  const parser = new TemplateParser(text, 'vue', start, text.length, undefined, observers);
+  const roots = parser.parse(true);
   return {
     file,
     text,
-    componentStyles: /<style(?=[\s/>])/i.test(text),
-    roots: new TemplateParser(text, 'vue', start, text.length, undefined, observers).parse(true),
+    componentStyles: hasVueStyleBlock(text.slice(0, start)) || hasVueStyleBlock(text.slice(parser.nextOffset)),
+    roots,
   };
 }
 
