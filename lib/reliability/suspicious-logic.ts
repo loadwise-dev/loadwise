@@ -1,6 +1,7 @@
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import {
+  isAccess,
   isAssignmentOperator,
   isEqualityOperator,
   isIgnoredSource,
@@ -388,8 +389,48 @@ function testsForAbsence(
   );
 }
 
-function readsPastLength(body: Node, receiver: string, index: string, checker?: CheckerAdapter): boolean {
+// A fallback on one read cannot protect a separate dereference. Only follow straight-line
+// expressions here, never the guarded right side of an operator or a conditional branch.
+function directlyDereferenced(read: ElementAccessExpression, body: Node): boolean {
+  const access = read.parent;
+  if (!isAccess(access) || access.expression !== read || access.questionDotToken) return false;
+  for (let node: Node = access; node !== body; node = node.parent) {
+    if (ts.isCallExpression(node) || isAccess(node)) {
+      if (ts.isOptionalChain(node)) return false;
+    } else if (
+      !ts.isExpressionStatement(node) &&
+      !ts.isParenthesizedExpression(node) &&
+      !ts.isVariableStatement(node) &&
+      !ts.isVariableDeclarationList(node) &&
+      !ts.isVariableDeclaration(node)
+    )
+      return false;
+  }
+  return true;
+}
+
+function canSkipOrChangeRead(node: Node, receiver: string): boolean {
+  if (ts.isContinueStatement(node) || ts.isReturnStatement(node) || ts.isThrowStatement(node)) return true;
+  // A plain break directly in a case exits the switch, not the loop.
+  if (ts.isBreakStatement(node)) return !!node.label || !ts.isCaseOrDefaultClause(node.parent);
+  if (isWriteTarget(node))
+    return node.getText() === receiver || (isAccess(node) && plainReceiverText(node.expression) === receiver);
+  return (
+    ts.isCallExpression(node) && isAccess(node.expression) && plainReceiverText(node.expression.expression) === receiver
+  );
+}
+
+function readPastLengthSite(
+  body: Node,
+  receiver: string,
+  index: string,
+  condition: BinaryExpression,
+  checker?: CheckerAdapter,
+): Node | undefined {
   let reads = false;
+  let sentinel = false;
+  let maySkipOrMutate = false;
+  let dereference: ElementAccessExpression | undefined;
   let disqualified = false;
   // Locals holding the element, as in `const t = tokens[i]`.
   const elementNames = new Set<string>();
@@ -399,15 +440,18 @@ function readsPastLength(body: Node, receiver: string, index: string, checker?: 
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       if (isElement(withoutParentheses(node.initializer))) elementNames.add(node.name.text);
     }
-    if (
-      changesIndex(node, index) ||
-      comparesIndexToLength(node, index, receiver) ||
-      testsForAbsence(node, isElement, checker)
-    )
+    if (changesIndex(node, index) || comparesIndexToLength(node, index, receiver)) {
       disqualified = true;
-    if (isElementRead(node, receiver, index)) reads = true;
+      return true;
+    }
+    if (testsForAbsence(node, isElement, checker)) sentinel = true;
+    if (canSkipOrChangeRead(node, receiver)) maySkipOrMutate = true;
+    if (!isElementRead(node, receiver, index)) return;
+    reads = true;
+    if (!maySkipOrMutate && !dereference && directlyDereferenced(node, body)) dereference = node;
   });
-  return reads && !disqualified;
+  if (!reads || disqualified) return;
+  return sentinel ? dereference : condition;
 }
 
 // The bound of `i <= bound` or `bound >= i`.
@@ -452,9 +496,16 @@ function loopIndexPastLength(node: Node, checker?: CheckerAdapter): Hit | undefi
   const bound = inclusiveUpperBound(condition, index);
   const lengthOf = bound && lengthReceiver(bound);
   const receiver = lengthOf && plainReceiverText(lengthOf);
-  if (!receiver || !stepsByOne(node.incrementor, index) || !readsPastLength(node.statement, receiver, index, checker))
-    return;
-  if (readsOnceFromFreshArray(node, receiver, index)) return;
+  if (!receiver || !stepsByOne(node.incrementor, index)) return;
+  const site = readPastLengthSite(node.statement, receiver, index, condition, checker);
+  if (!site || readsOnceFromFreshArray(node, receiver, index)) return;
+  // Keep the intentional final pass. The bound fix only applies to a finding on the condition.
+  if (site !== condition)
+    return {
+      at: site,
+      ruleId: 'loop-index-past-length',
+      message: `This read dereferences ${receiver}[${index}] when ${index} reaches ${receiver}.length. Guard this read before accessing a property on the final pass.`,
+    };
   const isReversed = condition.operatorToken.kind === ts.SyntaxKind.GreaterThanEqualsToken;
   const boundText = isReversed ? `${receiver}.length >= ${index}` : `${index} <= ${receiver}.length`;
   const strictOperator = isReversed ? '>' : '<';

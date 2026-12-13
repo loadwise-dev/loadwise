@@ -1,6 +1,7 @@
 import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import {
   constInitializer,
+  immediateInvocation,
   isUnshadowedGlobal,
   memberAccess,
   staticPropertyName,
@@ -9,6 +10,7 @@ import { ts } from '../shared/analysis/compiler.js';
 import { assignmentTargetNames, memberPath } from '../shared/analysis/binding-names.js';
 import { isProjectFunction } from '../shared/analysis/function-syntax.js';
 import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
+import { isAsync, isAwaitedAsyncInvocation } from './callback-completion.js';
 import type { AccessExpression } from './source-helpers.js';
 import { isAccess, isAssignmentOperator } from './source-helpers.js';
 import { isValidatingCall } from './json-cast.js';
@@ -183,20 +185,54 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
       if (!path) return;
       paths.add(path);
     }
-    const scope = ts.findAncestor(node, ts.isFunctionLike) ?? node.getSourceFile();
+    let scope: Node = ts.findAncestor(node, ts.isFunctionLike) ?? node.getSourceFile();
+    while (true) {
+      recordInScope(scope, target, paths);
+      if (!immediateInvocation(scope) || (ts.isFunctionExpression(scope) && scope.asteriskToken)) break;
+      if (isAsync(scope) && !isAwaitedAsyncInvocation(scope, checker)) break;
+      scope = ts.findAncestor(scope.parent, ts.isFunctionLike) ?? node.getSourceFile();
+    }
+  }
+
+  function recordInScope(scope: Node, target: Expression, paths: Set<string>): void {
+    const alias = stableAlias(scope, target);
     const targets = writes.get(scope) ?? new Map<string, Expression[]>();
-    for (const path of paths) {
+    const add = (path: string) => {
       const assignments = targets.get(path) ?? [];
       assignments.push(target);
       targets.set(path, assignments);
+    };
+    for (const path of paths) {
+      add(path);
+      if (alias && (path === alias.name || path.startsWith(alias.name + '.')))
+        add(alias.original + path.slice(alias.name.length));
     }
     writes.set(scope, targets);
   }
 
-  function ownerBinding(value: Expression) {
+  // A const alias still refers to the old object if its source has since been replaced.
+  function stableAlias(scope: Node, target: Expression) {
+    const owner = ownerIdentifier(target);
+    if (!owner) return;
+    const input = constInitializer(owner, checker);
+    if (!input || input.getSourceFile() !== target.getSourceFile()) return;
+    const original = memberPath(input);
+    if (!original) return;
+    const binding = ownerBinding(input);
+    if (!binding || checker.resolveName(binding.name, target, ts.SymbolFlags.Value, false) !== binding) return;
+    if (replacedSince(scope, original, binding, input.pos)) return;
+    return { name: owner.text, original };
+  }
+
+  function ownerIdentifier(value: Expression) {
     let owner = ts.skipOuterExpressions(value);
     while (isAccess(owner)) owner = ts.skipOuterExpressions(owner.expression);
-    return ts.isIdentifier(owner) ? checker.getSymbolAtLocation(owner) : undefined;
+    return ts.isIdentifier(owner) ? owner : undefined;
+  }
+
+  function ownerBinding(value: Expression) {
+    const owner = ownerIdentifier(value);
+    return owner && checker.getSymbolAtLocation(owner);
   }
 
   function replacedSince(scope: Node, key: string, binding: SymbolAdapter, position: number): boolean {

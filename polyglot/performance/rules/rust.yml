@@ -78,12 +78,22 @@ rule:
               inside:
                 stopBy: { kind: function_item }
                 any:
-                  - kind: for_expression
-                    has: { field: pattern, kind: identifier, pattern: $HANDLE }
+                  - any: [{ kind: for_expression }, { kind: match_arm }]
+                    has: { field: pattern, matches: handle-binding }
+                  - kind: closure_expression
+                    has: { field: parameters, matches: handle-binding }
+                  - inside:
+                      kind: if_expression
+                      field: consequence
+                      has: { field: condition, matches: handle-condition }
+                  - inside:
+                      kind: while_expression
+                      field: body
+                      has: { field: condition, matches: handle-condition }
                   - follows:
                       stopBy: end
                       kind: let_declaration
-                      has: { field: pattern, kind: identifier, pattern: $HANDLE }
+                      has: { field: pattern, matches: handle-binding }
           - inside:
               kind: function_item
               stopBy: { kind: function_item }
@@ -98,40 +108,61 @@ rule:
               kind: let_declaration
               field: value
               all:
+                - pattern: $ORIGINAL
                 - has: { field: pattern, kind: identifier, pattern: $CLONED }
-                - not:
-                    precedes:
-                      stopBy: end
-                      kind: let_declaration
-                      has: { field: pattern, kind: identifier, pattern: $CLONED }
                 - precedes:
                     stopBy: end
-                    has:
-                      stopBy: end
-                      any:
-                        - kind: closure_expression
-                          regex: '^move\b'
-                        - kind: async_block
-                          regex: '^async\s+move\b'
-                      all:
-                        - has: { stopBy: end, kind: identifier, pattern: $CLONED }
-                        - not:
-                            has:
-                              stopBy: end
-                              any:
-                                - kind: closure_parameters
-                                  has: { stopBy: end, kind: identifier, pattern: $CLONED }
-                                - any:
-                                    - kind: let_declaration
-                                    - kind: let_condition
-                                    - kind: match_arm
-                                    - kind: for_expression
-                                  has:
-                                    field: pattern
-                                    any:
-                                      - { kind: identifier, pattern: $CLONED }
-                                      - has: { stopBy: end, kind: identifier, pattern: $CLONED }
+                    all:
+                      - has:
+                          stopBy: end
+                          any:
+                            - kind: closure_expression
+                              regex: '^move\b'
+                            - kind: async_block
+                              regex: '^async\s+move\b'
+                          has: { stopBy: end, kind: identifier, pattern: $CLONED }
+                      # Only declarations between the clone and the capture can hide this binding.
+                      - not:
+                          follows:
+                            stopBy: end
+                            kind: let_declaration
+                            has: { field: pattern, matches: clone-binding }
+                            follows: { stopBy: end, pattern: $ORIGINAL }
+                      - not:
+                          has:
+                            stopBy: end
+                            any:
+                              - kind: closure_parameters
+                                matches: clone-binding
+                              - any:
+                                  - kind: let_declaration
+                                  - kind: let_condition
+                                  - kind: match_arm
+                                  - kind: for_expression
+                                has: { field: pattern, matches: clone-binding }
 utils:
+  handle-binding:
+    any:
+      - pattern: $HANDLE
+      - has:
+          stopBy: end
+          any: [{ kind: identifier }, { kind: shorthand_field_identifier }]
+          pattern: $HANDLE
+  handle-condition:
+    any:
+      - kind: let_condition
+        has: { field: pattern, matches: handle-binding }
+      - kind: let_chain
+        has:
+          kind: let_condition
+          has: { field: pattern, matches: handle-binding }
+  clone-binding:
+    any:
+      - pattern: $CLONED
+      - has:
+          stopBy: end
+          any: [{ kind: identifier }, { kind: shorthand_field_identifier }]
+          pattern: $CLONED
   handle-path:
     regex: '^(::)?((std|alloc)::(sync::Arc|rc::Rc)|std::sync::mpsc::(Sync)?Sender|tokio::sync::(mpsc::(Unbounded)?Sender|(broadcast|watch)::Sender))$'
   # Bare names need an explicit import in this module. An outer module's imports do not
