@@ -195,6 +195,10 @@ test('button-missing-type stays silent when the click handler always prevents th
     const source = `<form><button (click)="${handler}">Save</button></form>`;
     assert.equal(templateTypes('rows.component.html', source).length, 1, source);
   }
+  for (const modifiers of ['preventDefault|self', 'self|preventDefault', 'preventDefault|trusted']) {
+    const source = `<form><button on:click|${modifiers}={save}><span>Save</span></button></form>`;
+    assert.equal(templateTypes('Rows.svelte', source).length, 1, source);
+  }
   for (const guard of ['once', 'passive', 'ctrl', 'shift', 'alt', 'meta', 'exact', 'self', 'left', 'enter']) {
     const source = `<template><form><button @click.${guard}.prevent="addRow">Add</button></form></template>`;
     assert.equal(templateTypes('Rows.vue', source).length, 1, source);
