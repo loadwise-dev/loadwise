@@ -108,6 +108,8 @@ utils:
                     - kind: implicit_parameter
                     - kind: foreach_statement
                     - kind: declaration_pattern
+                    - any: [{ kind: declaration_expression }, { kind: catch_declaration }]
+                      has: { field: name, pattern: $CONSTANT }
                   has: { kind: identifier, pattern: $CONSTANT }
           - not:
               inside:

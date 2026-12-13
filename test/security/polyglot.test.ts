@@ -135,6 +135,13 @@ test(
   void shadow(java.sql.Statement statement, String TABLE) throws Exception {
     statement.executeQuery("SELECT " + TABLE);
   }
+  void pattern(java.sql.Statement statement, Object input) throws Exception {
+    if (input instanceof String TABLE) statement.executeQuery("SELECT " + TABLE);
+    switch (input) {
+      case String TABLE -> statement.executeQuery("SELECT " + TABLE);
+      default -> {}
+    }
+  }
 }
 `,
       'Report.cs': `class Report {
@@ -150,6 +157,9 @@ test(
   void Shadow(string Table) {
     Orders.FromSqlRaw("SELECT " + Table);
   }
+  void Lookup() {
+    if (TryRead(out var Table)) Orders.FromSqlRaw("SELECT " + Table);
+  }
 }
 `,
     });
@@ -157,12 +167,15 @@ test(
     const found = result.findings.map((finding) => `${path.basename(finding.file)}:${finding.line}:${finding.ruleId}`);
     assert.deepEqual(found.sort(), [
       'Report.cs:12:csharp-ef-from-sql-raw',
+      'Report.cs:15:csharp-ef-from-sql-raw',
       'Report.cs:7:csharp-ef-from-sql-raw',
       'Report.cs:8:csharp-ef-from-sql-raw',
       'Report.cs:9:csharp-ef-from-sql-raw',
       'Report.java:10:java-sql-string-concat',
       'Report.java:11:java-sql-string-concat',
       'Report.java:14:java-sql-string-concat',
+      'Report.java:17:java-sql-string-concat',
+      'Report.java:19:java-sql-string-concat',
       'Report.java:8:java-sql-string-concat',
       'Report.java:9:java-sql-string-concat',
     ]);

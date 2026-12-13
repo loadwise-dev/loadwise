@@ -34,6 +34,9 @@ utils:
                     - kind: inferred_parameters
                     - kind: lambda_expression
                     - kind: enhanced_for_statement
+                    - kind: instanceof_expression
+                      has: { field: name, pattern: $CONSTANT }
+                    - kind: type_pattern
                   has: { kind: identifier, pattern: $CONSTANT }
           - not:
               inside:
