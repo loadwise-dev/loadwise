@@ -41,10 +41,12 @@ test('native editor setup creates, repeats and upgrades generated files while pr
       const filetypes = /filetypes = \{(.*?)\}/.exec(before)?.[1];
       for (const language of ['typescript', 'ruby', 'php', 'kotlin', 'c', 'cpp'])
         assert.ok(filetypes?.includes("'" + language + "'"), filetypes);
-      assert.ok(before.includes("'loadwise.config.json', 'loadwise.config.jsonc'"));
       assert.match(before, /root_dir = function\(bufnr, on_dir\)/);
       assert.match(before, /if file == '' then return end/);
-      assert.match(before, /local root = vim\.fs\.root\(bufnr, \{.*'loadwise\.config\.json'.*'Gemfile'.*'\.git'.*\}\)/);
+      assert.match(
+        before,
+        /^ +local root = vim\.fs\.root\(bufnr, \{ 'loadwise\.config\.json', 'loadwise\.config\.jsonc', .*'Gemfile'.*'\.git'.*\}\)/m,
+      );
       assert.match(before, /on_dir\(root or vim\.fs\.dirname\(file\)\)/);
     }
     assert.match(setup(editor.name, servers[0]), /Already configured/);

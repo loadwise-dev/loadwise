@@ -108,6 +108,7 @@ async function setupWithoutExtension(requestedEditor: string | undefined): Promi
     const directory = process.cwd();
     const localCli = projectCli(directory);
     const previousServer = localCli ? undefined : workspaceTaskServer(directory);
+    // Explicit setup upgrades an older server. Keep the working task if provisioning fails.
     const installed = localCli ? undefined : await perUserTaskCli();
     const file = setupWorkspaceTask(directory, installed, previousServer);
     const taskFile = terminalSafe(file).replaceAll(/[\r\n\t]/g, ' ');
