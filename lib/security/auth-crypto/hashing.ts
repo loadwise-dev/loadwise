@@ -191,7 +191,7 @@ function joinedParts(expression: Expression): (string | Expression)[] {
 
 // HTTP Digest authentication's HA1 is MD5 of `username:realm:password`, fixed by RFC 7616. The realm
 // and password operands are required by name, so a salted `salt:username:password` hash still counts.
-function isDigestAuthHa1(inputs: readonly Expression[], functionName: string) {
+function isDigestAuthHa1(inputs: readonly Expression[]) {
   const parts = inputs
     .flatMap(joinedParts)
     .flatMap<string | Expression>((part) => (typeof part === 'string' ? part.split(/(:)/).filter(Boolean) : [part]));
@@ -199,10 +199,7 @@ function isDigestAuthHa1(inputs: readonly Expression[], functionName: string) {
   if (parts.length !== 5 || separators !== 2) return false;
   if (!parts.every((part, index) => (index % 2 === 1) === (part === ':'))) return false;
   const [, , realm, , password] = parts;
-  const realmNamed =
-    typeof realm === 'string'
-      ? /realm/i.test(realm) || /digest|ha1/i.test(functionName)
-      : /realm/i.test(lastSegment(realm) ?? '');
+  const realmNamed = /realm/i.test(typeof realm === 'string' ? realm : (lastSegment(realm) ?? ''));
   return realmNamed && typeof password !== 'string' && containsPasswordName(password);
 }
 
@@ -216,7 +213,7 @@ function isKeyDerivationOrDigestAuth(top: Node, inputs: readonly Expression[], c
     /\b(?:createCipheriv|createDecipheriv|EVP_BytesToKey)\b/i.test(context.sourceFile.text)
   )
     return true;
-  return isDigestAuthHa1(inputs, fnName);
+  return isDigestAuthHa1(inputs);
 }
 
 function isTokenDerivationFunction(node: Node): boolean {

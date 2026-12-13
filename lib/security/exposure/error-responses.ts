@@ -1,4 +1,5 @@
 // error-stack-in-response: the stack of an error, or a whole error object, goes back to the client.
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { typeAnnotationOf } from '../declarations.js';
@@ -80,7 +81,8 @@ function isErrorDerived(type: InspectableType, checker: CheckerAdapter, seen = n
   seen.add(type);
   if (type.isUnionOrIntersection?.()) return (type.types ?? []).some((member) => isErrorDerived(member, checker, seen));
   if (type.getSymbol()?.name === 'Error') return true;
-  const isReference = type.flags & ts.TypeFlags.Object && (type.objectFlags ?? 0) & ts.ObjectFlags.Reference;
+  const isReference =
+    hasBitFlag(type.flags, ts.TypeFlags.Object) && hasBitFlag(type.objectFlags ?? 0, ts.ObjectFlags.Reference);
   const target = isReference ? (type.target ?? type) : type;
   if (!target.isClassOrInterface?.()) return false;
   return checker.getBaseTypes(target).some((base) => isErrorDerived(base, checker, seen));
@@ -168,7 +170,7 @@ function instanceofErrorTest(condition: Expression) {
 // `unknown` owners stay reported.
 function isApplicationDataStack(read: PropertyAccessExpression, checker: CheckerAdapter) {
   const owner = checker.getNonNullableType(checker.getTypeAtLocation(read.expression));
-  if (!(owner.flags & ts.TypeFlags.Object) || isErrorDerived(owner, checker)) return false;
+  if (!hasBitFlag(owner.flags, ts.TypeFlags.Object) || isErrorDerived(owner, checker)) return false;
   return !owner.getProperty('message');
 }
 

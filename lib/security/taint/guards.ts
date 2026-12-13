@@ -2,6 +2,7 @@
 // a literal allowlist, equality with a literal, `typeof value === 'number'`,
 // `Number.isInteger(value)`, or a `switch` case over literals. Every guard is recognised from
 // project syntax, so it applies the same with or without types.
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { literalListValues, staticAccessPath, stringConversionOperand } from '../pg-identifier-guards.js';
@@ -368,8 +369,8 @@ function stableDeclarationKind(declaration: Node): 'fixed' | 'let' | undefined {
   while (ts.isBindingElement(current)) current = current.parent.parent;
   if (ts.isParameter(current)) return 'fixed';
   if (!ts.isVariableDeclaration(current)) return;
-  if (current.parent.flags & ts.NodeFlags.Const) return 'fixed';
-  return current.parent.flags & ts.NodeFlags.Let && current.initializer ? 'let' : undefined;
+  if (hasBitFlag(current.parent.flags, ts.NodeFlags.Const)) return 'fixed';
+  return hasBitFlag(current.parent.flags, ts.NodeFlags.Let) && current.initializer ? 'let' : undefined;
 }
 
 // Walks the declaring function, so callers ask only once a guard was found.

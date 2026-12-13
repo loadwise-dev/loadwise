@@ -30,10 +30,18 @@ function projectSourcesMatching(program: ProgramAdapter, pattern: RegExp): reado
   return matching;
 }
 
+function hasPackageManifest(directory: string): boolean {
+  try {
+    return fs.statSync(path.join(directory, 'package.json'), { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
 function nearestPackageRoot(directory: string, roots: Map<string, string | undefined>): string | undefined {
   if (roots.has(directory)) return roots.get(directory);
   const parent = path.dirname(directory);
-  const root = fs.existsSync(path.join(directory, 'package.json'))
+  const root = hasPackageManifest(directory)
     ? directory
     : parent === directory
       ? undefined
