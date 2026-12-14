@@ -21,7 +21,8 @@ import type {
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
 import { enclosingFunction, hasBitFlag, isMemberCall } from '../../shared/analysis/ast-helpers.js';
-import { constInitializer, effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, effectiveProperty, importedMember } from '../../shared/analysis/ast-semantics.js';
+import { declaringModule } from '../bindings.js';
 import { isProjectSource } from '../taint/summaries.js';
 import { bodyOf } from '../declarations.js';
 
@@ -94,11 +95,42 @@ function assignsPasswordHash(node: Node): boolean {
   return !!ts.forEachChild(node, assignsPasswordHash);
 }
 
-function registeredHook(node: Node) {
+const sequelizeModules = new Set(['sequelize', 'sequelize-typescript', '@sequelize/core']);
+const decoratorModules = new Set([
+  'typeorm',
+  '@mikro-orm/core',
+  'sequelize-typescript',
+  '@sequelize/core/decorators-legacy',
+]);
+
+function isOrmRegistration(call: CallExpression, receiver: Expression, pre: boolean, checker: CheckerAdapter) {
+  const registration = checker.getResolvedSignature(call)?.declaration;
+  if (registration) {
+    const module = declaringModule(registration, checker);
+    return pre ? module === 'mongoose' : !!module && sequelizeModules.has(module);
+  }
+  // With package types absent, require a schema constructor or model base from the ORM.
+  if (!ts.isIdentifier(receiver)) return false;
+  if (pre) {
+    const schema = constInitializer(receiver, checker);
+    if (!schema || (!ts.isNewExpression(schema) && !ts.isCallExpression(schema))) return false;
+    const binding = importedMember(schema.expression, checker);
+    return binding?.module === 'mongoose' && binding.exported === 'Schema';
+  }
+  const model = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
+  if (!model || !ts.isClassDeclaration(model)) return false;
+  const base = model.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+  const binding = base && importedMember(base.expression, checker);
+  return !!binding && sequelizeModules.has(binding.module) && binding.exported === 'Model';
+}
+
+function registeredHook(node: Node, checker: CheckerAdapter) {
   if (ts.isMethodDeclaration(node) && ts.isClassDeclaration(node.parent) && node.body) {
     const operations = (ts.getDecorators(node) ?? []).flatMap(({ expression }) => {
       const callee = ts.isCallExpression(expression) ? expression.expression : expression;
-      return ts.isIdentifier(callee) ? (hookOperations.get(callee.text.toLowerCase()) ?? []) : [];
+      const binding = importedMember(callee, checker);
+      if (!binding?.exported || !decoratorModules.has(binding.module)) return [];
+      return hookOperations.get(binding.exported.toLowerCase()) ?? [];
     });
     return { model: node.parent.name?.text, operations, body: node.body };
   }
@@ -109,7 +141,9 @@ function registeredHook(node: Node) {
   if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
   const name = method === 'pre' && event && ts.isStringLiteralLike(event) ? 'before' + event.text : method;
   const operations = hookOperations.get(name.toLowerCase());
-  if (operations) return { model: lastSegment(node.expression.expression), operations, body: callback.body };
+  const receiver = node.expression.expression;
+  if (operations && isOrmRegistration(node, receiver, method === 'pre', checker))
+    return { model: lastSegment(receiver), operations, body: callback.body };
 }
 
 function modelKey(name: string) {
@@ -117,12 +151,12 @@ function modelKey(name: string) {
 }
 
 // Only a hash written by this model's lifecycle callback can excuse a matching ORM write.
-function hashingHooks(program: ProgramAdapter) {
+function hashingHooks(program: ProgramAdapter, checker: CheckerAdapter) {
   const cached = hookCache.get(program);
   if (cached) return cached;
   const hooks = new Set<string>();
   function visit(node: Node): void {
-    const hook = registeredHook(node);
+    const hook = registeredHook(node, checker);
     if (hook?.model && hook.operations.length && assignsPasswordHash(hook.body))
       for (const operation of hook.operations) hooks.add(modelKey(hook.model) + '.' + operation);
     ts.forEachChild(node, visit);
@@ -313,7 +347,7 @@ function checkPlaintextPassword(node: Node, context: SecurityRuleContext) {
   const callee = unwrap(node.expression);
   if (ts.isPropertyAccessExpression(callee) && ormWriteMethods.has(callee.name.text)) {
     const model = lastSegment(callee.expression);
-    if (model && hashingHooks(context.program).has(modelKey(model) + '.' + callee.name.text)) return;
+    if (model && hashingHooks(context.program, context.checker).has(modelKey(model) + '.' + callee.name.text)) return;
   }
   checkOrmWrite(node, context);
   checkAssignThenSave(node, context);

@@ -6,9 +6,11 @@ import { importedFrom } from './bindings.js';
 import { constantText, memberKeyText } from './constant-text.js';
 import { isTestSource } from './file-context.js';
 import { ts } from '../shared/analysis/compiler.js';
+import { hasBitFlag, isMemberCall } from '../shared/analysis/ast-helpers.js';
 import { walkNodes } from '../reliability/walk.js';
 import {
   importedMember,
+  isImmutableVariable,
   memberAccess,
   staticPropertyName,
   unwrapExpression,
@@ -353,15 +355,59 @@ function nestRouteReadsCredential(method: MethodDeclaration, rule: SecurityRuleC
   return method.parameters.some((parameter) => nestParameterReadsCredential(parameter, body, rule.checker));
 }
 
+function isCsrfValidator(expression: Expression, checker: CheckerAdapter) {
+  if (!ts.isIdentifier(expression)) return false;
+  const key = checker.getSymbolAtLocation(expression)?.valueDeclaration;
+  if (!key || !ts.isBindingElement(key) || bindingKey(key) !== 'validateRequest') return false;
+  if (!ts.isObjectBindingPattern(key.parent)) return false;
+  const declaration = key.parent.parent;
+  if (!ts.isVariableDeclaration(declaration) || !isImmutableVariable(declaration)) return false;
+  const factory = unwrapExpression(declaration.initializer);
+  if (!factory || !ts.isCallExpression(factory)) return false;
+  const binding = importedMember(factory.expression, checker);
+  return binding?.module === 'csrf-csrf' && binding.exported === 'doubleCsrf';
+}
+
+// A guard must return the result of validating the current HTTP request.
+function validatesNestRequest(method: MethodDeclaration, checker: CheckerAdapter) {
+  if (method.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)) return false;
+  const statements = method.body?.statements;
+  const [context] = method.parameters;
+  if (!context || statements?.length !== 1 || !ts.isReturnStatement(statements[0])) return false;
+  const result = unwrapExpression(statements[0].expression);
+  if (!result || !ts.isCallExpression(result) || !isCsrfValidator(result.expression, checker)) return false;
+  const [request] = result.arguments;
+  if (!request || !isMemberCall(request) || request.expression.name.text !== 'getRequest') return false;
+  const http = request.expression.expression;
+  return (
+    isMemberCall(http) &&
+    http.expression.name.text === 'switchToHttp' &&
+    refersTo(http.expression.expression, context, checker)
+  );
+}
+
+function isCsrfGuard(guard: Expression, checker: CheckerAdapter) {
+  if (!ts.isIdentifier(guard)) return false;
+  const symbol = checker.getSymbolAtLocation(guard);
+  if (!symbol) return false;
+  const binding = hasBitFlag(symbol.flags, ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol;
+  const declaration = binding.valueDeclaration;
+  if (!declaration || !ts.isClassDeclaration(declaration)) return false;
+  return declaration.members.some(
+    (member) =>
+      ts.isMethodDeclaration(member) &&
+      staticPropertyName(member.name) === 'canActivate' &&
+      validatesNestRequest(member, checker),
+  );
+}
+
 function hasCsrfGuard(target: Node, checker: CheckerAdapter) {
   return (
     ts.canHaveDecorators(target) &&
     ts.getDecorators(target)?.some((decorator) => {
       if (nestDecoratorName(decorator, checker) !== 'UseGuards' || !ts.isCallExpression(decorator.expression))
         return false;
-      return decorator.expression.arguments.some(
-        (guard) => ts.isIdentifier(guard) && /^(?:csrf|xsrf)guard$/i.test(guard.text),
-      );
+      return decorator.expression.arguments.some((guard) => isCsrfGuard(guard, checker));
     })
   );
 }

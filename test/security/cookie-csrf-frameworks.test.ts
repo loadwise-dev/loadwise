@@ -154,7 +154,23 @@ test('NestJS: a route guard covers the method, an unrelated middleware import do
   const guarded = source
     .replace('Controller, Post', 'Controller, UseGuards, Post')
     .replace('@Post()', '@Post() @UseGuards(CsrfGuard)');
-  assert.deepEqual(reportedLines(guarded, nestMain), []);
+  assert.deepEqual(reportedLines(guarded, nestMain), [[4, false]]);
+  assert.deepEqual(reportedLines(guarded + '\nclass CsrfGuard { canActivate() { return true; } }', nestMain), [
+    [4, false],
+  ]);
+  const imported = guarded + "\nimport { Protection as CsrfGuard } from './guard';";
+  const guard = [
+    "import { doubleCsrf } from 'csrf-csrf';",
+    'const { validateRequest: verify } = doubleCsrf(options);',
+    'export class Protection { canActivate(ctx) { return verify(ctx.switchToHttp().getRequest()); } }',
+  ].join('\n');
+  const withGuard = (definition: string) => reportedLines(imported, { ...nestMain, 'guard.ts': definition });
+  assert.deepEqual(withGuard(guard), []);
+  assert.deepEqual(withGuard('export class Protection { canActivate() { return true; } }'), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('csrf-csrf', './mock')), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('canActivate', 'static canActivate')), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('return verify', 'return true || verify')), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('ctx.switchToHttp().getRequest()', 'other')), [[4, false]]);
 });
 
 test('Koa del() and a Hono basePath() app are recognized; an uncalled nested helper is not a read', () => {
