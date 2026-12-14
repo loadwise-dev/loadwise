@@ -97,9 +97,26 @@ function rewriteGrammarGap(match: AstGrepMatch, original: Buffer, input: Buffer)
   return false;
 }
 
+// Some launchers print warnings on stdout. Ignore those, but never silently discard a
+// truncated match and report a clean scan.
+export function parseAstGrepMatch(line: string): AstGrepMatch | undefined {
+  if (!line.trimStart().startsWith('{')) return;
+  let match: AstGrepMatch;
+  try {
+    match = JSON.parse(line);
+  } catch {
+    throw new Error('ast-grep returned malformed match JSON.');
+  }
+  if (typeof match.file !== 'string' || typeof match.ruleId !== 'string' || !match.range?.start) {
+    throw new Error('ast-grep returned an incomplete match.');
+  }
+  return match;
+}
+
 async function readMatches(stream: Readable, matches: AstGrepMatch[]): Promise<void> {
   for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
-    matches.push(JSON.parse(line));
+    const match = parseAstGrepMatch(line);
+    if (match) matches.push(match);
   }
 }
 

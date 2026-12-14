@@ -155,6 +155,11 @@ test('Bash completion offers commands, scope options, checker names, and project
     'check_completion fi',
     'check_completion check --cha',
     'check_completion fix --only re',
+    'check_completion check --only=re',
+    'check_completion check --only=',
+    'check_completion check --skip=perf,re',
+    'check_completion check --config=custom',
+    'check_completion check --only = per',
     'check_completion agent pe',
     'check_completion check --config custom',
     'check_completion check ./pro',
@@ -169,6 +174,11 @@ test('Bash completion offers commands, scope options, checker names, and project
   assert.match(result.stdout, /^fix\r?$/m);
   assert.match(result.stdout, /^--changed-since\r?$/m);
   assert.match(result.stdout, /^reliability\r?$/m);
+  assert.match(result.stdout, /^--only=reliability\r?$/m);
+  assert.match(result.stdout, /^--only=maintainability\r?$/m);
+  assert.match(result.stdout, /^--skip=perf,reliability\r?$/m);
+  assert.match(result.stdout, /^--config=custom-config\.json\r?$/m);
+  assert.match(result.stdout, /^performance\r?$/m);
   assert.match(result.stdout, /^pending\r?$/m);
   assert.match(result.stdout, /custom-config\.json/);
   assert.match(result.stdout, /project setup/);
@@ -193,7 +203,7 @@ test('PowerShell native completion uses the same command and project scope', asy
     [
       "$ErrorActionPreference = 'Stop'",
       '. (Join-Path $PSScriptRoot completion.ps1)',
-      "foreach ($line in @('loadwise fi', 'loadwise check --cha', 'loadwise fix --only re', 'loadwise agent pe', 'loadwise check --config custom', 'loadwise check ./pro', 'loadwise check --only=re', 'loadwise check --skip=perf,re', 'loadwise perf -- first.ts --base')) {",
+      "foreach ($line in @('loadwise fi', 'loadwise check --cha', 'loadwise fix --only re', 'loadwise agent pe', 'loadwise check --config custom', 'loadwise check --config=custom', 'loadwise check --config=', 'loadwise check ./pro', 'loadwise check --only=re', 'loadwise check --skip=perf,re', 'loadwise perf -- first.ts --base')) {",
       '  $completion = TabExpansion2 $line $line.Length',
       '  foreach ($match in $completion.CompletionMatches) {',
       `    if ($line.Contains('=')) { $line.Remove($completion.ReplacementIndex, $completion.ReplacementLength).Insert($completion.ReplacementIndex, $match.CompletionText) }`,
@@ -216,6 +226,8 @@ test('PowerShell native completion uses the same command and project scope', asy
   assert.match(result.stdout, /project setup/);
   assert.match(result.stdout, /^loadwise check --only=reliability\r?$/m);
   assert.match(result.stdout, /^loadwise check --skip=perf,reliability\r?$/m);
+  assert.match(result.stdout, /^loadwise check --config=(?:\.[\\/])?custom-config\.json\r?$/m);
+  assert.match(result.stdout, /^loadwise check --config=(?:\.[\\/])?first\.ts\r?$/m);
   assert.match(result.stdout, /--baseline-example\.ts/);
   assert.doesNotMatch(result.stdout, /^--baseline\r?$/m);
 });

@@ -204,6 +204,13 @@ test('killOrphanedDescendants leaves a process that only shares the leader id al
   assert.deepEqual(markedProcessIds(marker), [Number(bystander.pid)]);
 });
 
+test('the cleanup script doubles every PowerShell single quote in the Git path', () => {
+  for (const quote of "'\u2018\u2019\u201a\u201b") {
+    const script = buildCleanupScript(42, new Date(0), new Date(1000), `C:\\team${quote}s Git`);
+    assert.equal(script.split('\n')[0], `$root = 'c:\\team${quote}${quote}s git\\'`);
+  }
+});
+
 test('the cleanup script rejects children created after any parent was stopped', () => {
   const script = buildCleanupScript(42, new Date(0), new Date(1000), 'C:\\Git');
   // A stopped process keeps its entry so genuine children stay findable, but records when it was stopped.

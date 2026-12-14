@@ -305,6 +305,7 @@ test('a linked file with both names blocked is reported as not restored', (conte
   assert.equal(report.mock.callCount(), 1);
   assert.equal(fs.readFileSync(file, 'utf8'), newText);
   assert.equal(fs.statSync(file).nlink, 2);
+  assert.equal(fs.readdirSync(root).length, 2, 'only the two blocked names should remain');
 });
 
 for (const concurrentSave of [false, true]) {

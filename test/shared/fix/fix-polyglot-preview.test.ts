@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { resolveAstGrepBinary } from '../../../lib/performance/polyglot.js';
@@ -10,6 +11,29 @@ import { tempProject } from '../temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const rule = 'python-interactive-debugger';
+
+test('the Python preview ignores launcher notices and rejects truncated parser matches', async (context) => {
+  if (!(await resolveAstGrepBinary())) return context.skip('the optional ast-grep binary is unavailable');
+  const source = 'def service():\n    breakpoint()\n';
+  const directory = tempProject(context, { 'service.Py': source });
+  const parser = context.mock.method(childProcess, 'spawnSync', () => ({
+    status: 0,
+    stdout: 'launcher notice\n{"ruleId":',
+  }));
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(
+      previewPythonDebugger(
+        { file: 'service.Py', line: 2, column: 5, ruleId: rule, message: 'Saved debugger finding' },
+        { directory, sourceHash: createHash('sha256').update(source).digest('hex'), json: true },
+      ),
+      /ast-grep returned malformed match JSON/,
+    );
+  } finally {
+    parser.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
 
 test('a saved Python debugger finding can preview one exact UTF-8/CRLF edit without writing', async (context) => {
   if (!(await resolveAstGrepBinary())) return context.skip('the optional ast-grep binary is unavailable');

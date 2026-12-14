@@ -619,6 +619,24 @@ test('package.json workspaces as { packages } is read', (context) => {
   assert.deepEqual(names(root), ['a']);
 });
 
+test('workspace globs can re-include an excluded member and preserve quoted YAML values', (context) => {
+  const root = monorepo(context, {
+    'pnpm-workspace.yaml': [
+      'packages: # members',
+      "  - 'pkgs/*'",
+      "  - '!pkgs/*'",
+      "  - 'pkgs/it''s #1' # comment",
+      '  - "pkgs/\\u0061"',
+    ].join('\n'),
+    ...packageFiles("pkgs/it's #1", 'first'),
+    ...packageFiles('pkgs/a', 'second'),
+    ...packageFiles('pkgs/b', 'excluded'),
+  });
+  assert.deepEqual(names(root).sort(), ['first', 'second']);
+  fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n  - "pkgs/\\q"');
+  assert.throws(() => names(root), /Invalid quoted workspace glob/);
+});
+
 test('pnpm-workspace.yaml lists quoted globs and negations', (context) => {
   const root = monorepo(context, {
     'package.json': { name: 'root' },

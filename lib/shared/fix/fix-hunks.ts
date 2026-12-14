@@ -53,7 +53,10 @@ function parseErrorCount(entry: Pick<LoadedFile, 'absolute' | 'scriptKind'>, tex
 function applyEdits(text: string, edits: readonly TextEdit[]): string {
   let result = text;
   const indexed = edits.map((edit: TextEdit, index: number) => ({ edit, index }));
-  indexed.sort((left, right) => right.edit.start - left.edit.start || right.index - left.index);
+  // Replace the old span before inserting at its start, keeping same-position insertions in input order.
+  indexed.sort(
+    (left, right) => right.edit.start - left.edit.start || right.edit.end - left.edit.end || right.index - left.index,
+  );
   for (const { edit } of indexed) {
     result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
   }
@@ -61,7 +64,7 @@ function applyEdits(text: string, edits: readonly TextEdit[]): string {
 }
 
 function overlapping(edits: readonly TextEdit[]): boolean {
-  const sorted = [...edits].sort((left, right) => left.start - right.start);
+  const sorted = [...edits].sort((left, right) => left.start - right.start || left.end - right.end);
   return sorted.some((edit, index) => index > 0 && edit.start < sorted[index - 1].end);
 }
 

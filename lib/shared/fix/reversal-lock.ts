@@ -16,28 +16,64 @@ function ownsLiveProcess(pid: number): boolean {
   }
 }
 
+function busy(claim: string): ReversalLockBusy {
+  return new ReversalLockBusy(
+    `Another Loadwise operation is already in progress. If no other Loadwise run is active, delete its claim file ${claim} and retry.`,
+  );
+}
+
 // A live process can pause indefinitely. Leave ambiguous PID reuse to the operator.
+function assertDeadOwner(name: string, claim: string): void {
+  const owner = claimName.exec(name);
+  if (!owner || ownsLiveProcess(Number(owner[1]))) throw busy(claim);
+}
+
+const maxOwnerBytes = 64;
+
+function currentOwner(claim: string): string | undefined {
+  const info = fs.lstatSync(claim, { throwIfNoEntry: false });
+  if (!info) return;
+  if (!info.isFile() || info.size > maxOwnerBytes) throw busy(claim);
+  return fs.readFileSync(claim, 'utf8');
+}
+
+function reclaimDeadOwner(claim: string): void {
+  const owner = currentOwner(claim);
+  if (owner === undefined) return;
+  assertDeadOwner(owner, claim);
+  // Serialize recovery for this specific dead owner. A later collector must never unlink a new owner's claim.
+  const recovery = path.join(path.dirname(claim), '.loadwise-recover-' + owner);
+  fs.writeFileSync(recovery, '', { flag: 'wx', mode: 0o600 });
+  try {
+    if (currentOwner(claim) === owner) fs.unlinkSync(claim);
+  } finally {
+    fs.unlinkSync(recovery);
+  }
+}
+
 function withReversalLock<Result>(directory: string, runId: string, run: () => Result): Result {
   const prefix = runId + '.reversal-';
-  const current = `${prefix}${process.pid}-${randomUUID()}.lock`;
+  const current = prefix + 'active.lock';
   const claim = path.join(directory, current);
-  // Publishing a unique claim before checking peers lets a later contender see any run that
-  // already entered. Dead claims have unique names and can be removed without touching new claims.
-  fs.writeFileSync(claim, '', { flag: 'wx', mode: 0o600 });
+  const owner = `${process.pid}-${randomUUID()}.lock`;
   try {
+    reclaimDeadOwner(claim);
+    fs.writeFileSync(claim, owner, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (errorCode(error) === 'EEXIST' || errorCode(error) === 'ENOENT') throw busy(claim);
+    throw error;
+  }
+  try {
+    // Older clients publish their PID claims directly in the project folder.
     for (const name of fs.readdirSync(directory)) {
       if (name === current || !name.startsWith(prefix)) continue;
       const peer = path.join(directory, name);
-      const owner = claimName.exec(name.slice(prefix.length));
-      if (!owner || ownsLiveProcess(Number(owner[1])))
-        throw new ReversalLockBusy(
-          `Another Loadwise operation is already in progress. If no other Loadwise run is active, delete its claim file ${peer} and retry.`,
-        );
+      assertDeadOwner(name.slice(prefix.length), peer);
       fs.rmSync(peer, { force: true });
     }
     return run();
   } finally {
-    fs.rmSync(claim, { force: true });
+    if (currentOwner(claim) === owner) fs.rmSync(claim, { force: true });
   }
 }
 

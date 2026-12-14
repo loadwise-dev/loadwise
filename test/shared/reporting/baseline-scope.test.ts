@@ -64,6 +64,45 @@ test('a write limited to scanned paths keeps entries outside them, a full write 
   assert.deepEqual(recordedFiles(root, 'performance'), []);
 });
 
+test('baseline keys for findings without a file are independent of the invoking directory', (context) => {
+  const root = project(context, { 'nested/example.ts': '' });
+  const run = (cwd: string, write: boolean) =>
+    applyBaselineOptions({
+      options: write ? { writeBaseline: {} } : { baseline: {} },
+      pillar: 'performance',
+      projectRoot: root,
+      findings: [{ id: 'table', ruleId: 'example', message: 'No source file.' }],
+      absoluteFileOf: (finding) => path.resolve(cwd, finding.file ?? ''),
+    });
+  run(root, true);
+  assert.deepEqual(run(path.join(root, 'nested'), false), { findings: [], hidden: 1, stale: 0 });
+  run(path.join(root, 'nested'), true);
+  assert.deepEqual(recordedFiles(root, 'performance'), ['']);
+});
+
+test('partial baseline writes retain moved rules across both pillar write orders', (context) => {
+  const root = project(context, {});
+  const moved = { ruleId: 'swallowed-error', file: 'other.ts', fingerprint: 'existing', count: 2 };
+  const previous = { version: 1, pillars: { performance: { findings: [moved] } } };
+  const write = (pillar: 'performance' | 'reliability', paths: string[]) =>
+    applyBaselineOptions({
+      options: { writeBaseline: {}, scope: { paths, workspaces: [], ignoredRules: [] } },
+      pillar,
+      projectRoot: root,
+      findings: [],
+      absoluteFileOf: () => root,
+    });
+  for (const oldFirst of [false, true]) {
+    fs.writeFileSync(path.join(root, 'loadwise-baseline.json'), JSON.stringify(previous));
+    if (oldFirst) write('performance', [root]);
+    write('reliability', [path.join(root, 'src')]);
+    assert.deepEqual(readBaseline(root).pillars.reliability.findings, [moved]);
+    assert.deepEqual(readBaseline(root).pillars.performance.findings, []);
+    write('reliability', [root]);
+    assert.deepEqual(readBaseline(root).pillars.reliability.findings, []);
+  }
+});
+
 test('perf --write-baseline on named files keeps the entries of other files', (context) => {
   const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource, 'b.ts': slowSource });
   assert.equal(loadwise(root, 'perf', '--write-baseline').code, 0);

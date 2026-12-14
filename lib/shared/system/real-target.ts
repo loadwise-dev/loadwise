@@ -9,13 +9,19 @@ function realTarget(filename: string, depth = 0): string {
     return fs.realpathSync.native(filename);
   } catch (error) {
     const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    if (code !== 'ENOENT' || path.dirname(filename) === filename) throw error;
+    if (code !== 'ENOENT') throw error;
+    // A trailing separator forces lstat to follow the final link instead of inspecting it.
+    const root = path.parse(filename).root;
+    while (filename.length > root.length && (filename.endsWith(path.sep) || filename.endsWith('/')))
+      filename = filename.slice(0, -1);
+    if (path.dirname(filename) === filename) throw error;
+    const parent = realTarget(path.dirname(filename), depth);
     const link = fs.lstatSync(filename, { throwIfNoEntry: false });
     if (link?.isSymbolicLink()) {
-      const target = path.resolve(path.dirname(filename), fs.readlinkSync(filename));
+      const target = path.resolve(parent, fs.readlinkSync(filename));
       return realTarget(target, depth + 1);
     }
-    return path.join(realTarget(path.dirname(filename), depth), path.basename(filename));
+    return path.join(parent, path.basename(filename));
   }
 }
 

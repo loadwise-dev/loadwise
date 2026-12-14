@@ -415,16 +415,16 @@ function printCheckTextReport(options: CheckOptions, runs: readonly CheckRun[], 
 }
 
 // A checker without project inputs can be unavailable even at exit code 0.
-// Only an explicitly inapplicable checker may omit its report.
+// Inapplicable checkers and successful baseline writes may omit a report.
 function checkCoverage(
   runs: readonly CheckRun[],
   exitCode: number,
-  format: OutputFormat,
+  { format, baselineOptions }: CheckOptions,
   reports: readonly (CheckerReport | null)[],
 ): 'complete' | 'incomplete' {
   if (exitCode === invalidInputCode) return 'incomplete';
   for (const [index, run] of runs.entries()) {
-    if (run?.notApplicable) continue;
+    if (run?.notApplicable || (baselineOptions.writeBaseline && run?.code === 0)) continue;
     const complete = format === 'text' ? run?.stdout.trim() : reports[index];
     if (!complete) return 'incomplete';
   }
@@ -485,7 +485,7 @@ async function runCheck(
           return parsedReport(run, values.confidence, () => unreadable.add(index));
         });
   const exitCode = combinedExitCode(runs, unreadable.size > 0);
-  onCoverage?.(checkCoverage(runs, exitCode, format, parsedReports));
+  onCoverage?.(checkCoverage(runs, exitCode, options, parsedReports));
   const reports: Record<string, ChildRun | CheckerReport | null> = {};
   const coverage: Record<string, ReportCoverage> = {};
   selected.forEach(({ jsonKey }, index) => {
@@ -502,7 +502,7 @@ async function runCheck(
     }
     reports[jsonKey] =
       format === 'text' ? { code: run.code, stdout: run.stdout, stderr: run.stderr } : parsedReports[index];
-    if (format !== 'text' && (run.code >= invalidInputCode || unreadable.has(index)))
+    if (format !== 'text' && (checkerFailed(run) || unreadable.has(index)))
       coverage[jsonKey] = { status: 'incomplete', exitCode: Math.max(run.code, invalidInputCode) };
   });
   const report = Object.keys(coverage).length ? { ...reports, _coverage: coverage } : reports;

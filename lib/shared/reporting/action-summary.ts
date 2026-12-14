@@ -46,7 +46,8 @@ function actionSummary(entries: readonly ReportEntry[]): string {
   const rows = entries.map(({ pillar, report, coverage }) => {
     const state = coverage?.status ?? (report ? 'complete' : 'unavailable');
     const findings = report?.findings.length ?? '—';
-    const skipped = report ? (report.skippedFiles?.length ?? 0) : '—';
+    const skippedFiles = report?.skippedFiles;
+    const skipped = typeof skippedFiles === 'number' ? skippedFiles : (skippedFiles?.length ?? (report ? 0 : '—'));
     return `| ${pillar} | ${findings} | ${skipped} | ${state} |`;
   });
   return [

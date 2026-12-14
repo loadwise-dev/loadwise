@@ -149,6 +149,19 @@ test('counts per key allow N copies, report stale entries, and write determinist
   assert.deepEqual([fixed.hidden, fixed.findings.length, fixed.stale], [1, 0, 2]);
 });
 
+test('writing a baseline creates missing parent directories', (context) => {
+  const root = project(context, {});
+  const file = path.join(root, 'reports', 'nested', 'baseline.json');
+  applyBaselineOptions({
+    options: { writeBaseline: { file } },
+    pillar: 'performance',
+    findings: [],
+    projectRoot: root,
+    absoluteFileOf: () => root,
+  });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).pillars.performance.findings, []);
+});
+
 test('baseline entries are written in code-point order whatever the locale', (context) => {
   const files = ['ä.ts', 'api-client.ts', 'Api.ts'];
   const root = project(context, Object.fromEntries(files.map((file) => [file, 'call()\n'])));
@@ -431,7 +444,7 @@ test('changed-line scans leave stale counts unknown for every checker', (context
   assert.equal(written.code, 0, written.stderr);
   fs.appendFileSync(path.join(root, 'a.ts'), '\n// A change outside the recorded findings.\n');
   git('add', 'a.ts');
-  for (const scope of [['--staged'], ['--changed-since', 'HEAD']]) {
+  for (const scope of [['--staged'], ['--changed-since', 'HEAD'], ['--uncommitted']]) {
     const scan = loadwise(root, 'check', '--baseline', '--json', ...scope);
     assert.equal(scan.code, 0, scan.stderr);
     const reports: Record<string, { baselineHidden: number; baselineStale: number | null } | null> = JSON.parse(

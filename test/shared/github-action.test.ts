@@ -301,11 +301,32 @@ test('invalid options report exit code 2 and no SARIF to upload', (context) => {
   assert.deepEqual(invocations, []);
 });
 
-test('the Action rejects a mistyped strict coverage setting before scanning', (context) => {
-  const { stderr, outputs, invocations } = fixture(context).run({ LOADWISE_STRICT_COVERAGE: 'ture' });
-  assert.match(stderr, /strict-coverage must be true or false/);
-  assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
-  assert.deepEqual(invocations, []);
+test('the Action validates leading-dash checker and threshold inputs as values', (context) => {
+  const actionRun = fixture(context);
+  const checker = actionRun.run({ LOADWISE_CHECKERS: '--fix' });
+  assert.match(checker.stderr, /Unknown --only name/);
+  assert.deepEqual(checker.invocations, []);
+  const threshold = actionRun.run({ LOADWISE_FAIL_ON: '--fix' });
+  assert.match(threshold.stderr, /--fail-on must be all or contract/);
+  assert.deepEqual(threshold.invocations, []);
+});
+
+test('the Action rejects mistyped boolean inputs before scanning', (context) => {
+  const invalidInputs = {
+    'strict-coverage': 'ture',
+    'changed-only': 'yes',
+    'upload-sarif': 'True',
+    annotations: '1',
+    'include-contextual': '',
+    online: 'FALSE',
+  };
+  for (const [input, value] of Object.entries(invalidInputs)) {
+    const variable = 'LOADWISE_' + input.toUpperCase().replaceAll('-', '_');
+    const { stderr, outputs, invocations } = fixture(context).run({ [variable]: value });
+    assert.ok(stderr.includes(input + ' must be true or false.'), stderr);
+    assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+    assert.deepEqual(invocations, []);
+  }
 });
 
 test('invalid skip selectors stay on a single diagnostic line', (context) => {
@@ -631,6 +652,52 @@ test('runtime cleanup only removes a staged directory and leaves SARIF available
   const cacheCleanup = metadata.indexOf('--cleanup-cache');
   assert.ok(cacheCleanup > metadata.indexOf('actions/cache/save@'));
   assert.ok(cacheCleanup < metadata.indexOf('upload-sarif@'));
+});
+
+test('cache preparation refuses extra output lines in runner metadata', (context) => {
+  const script = cacheFixtureScript(context);
+  const env = { ...process.env, RUNNER_TEMP: tempDirectory(context), RUNNER_OS: 'Linux\nsave=true' };
+  const result = spawnSync(process.execPath, [script, '--prepare-cache'], { env, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /single-line values/);
+  assert.equal(result.stdout, '');
+});
+
+function cacheFixtureScript(context: TestContext): string {
+  const source = tempDirectory(context);
+  fs.writeFileSync(path.join(source, 'package.json'), '{"type":"module"}');
+  const script = path.join(source, 'scripts/stage-action.ts');
+  fs.mkdirSync(path.dirname(script));
+  fs.copyFileSync(path.join(repository, 'scripts/stage-action.ts'), script);
+  return script;
+}
+
+test('a failed cache restore leaves an unbuilt runtime ready for cold setup', (context) => {
+  const script = cacheFixtureScript(context);
+  const runnerTemp = tempDirectory(context);
+  const env = { ...process.env, RUNNER_TEMP: runnerTemp };
+  const cache = path.join(runnerTemp, 'loadwise-runtime-cache');
+  const runtime = tempDirectory(context);
+  const restore = () =>
+    spawnSync(process.execPath, [script, '--restore-cache', runtime, 'key'], { env, encoding: 'utf8' });
+  fs.mkdirSync(cache);
+  fs.writeFileSync(path.join(cache, 'loadwise-runtime-manifest.json'), JSON.stringify({ key: 'key' }));
+  const malformed = restore();
+  assert.equal(malformed.status, 1);
+  assert.match(malformed.stdout, /No cached Loadwise runtime was restored/);
+
+  const cold = tempDirectory(context);
+  for (const entry of ['node_modules', 'dist']) {
+    fs.mkdirSync(path.join(cold, entry));
+    fs.writeFileSync(path.join(cold, entry, 'index.js'), '');
+  }
+  runNode(script, ['--store-cache', cold, 'key'], { env });
+  fs.writeFileSync(path.join(runtime, 'dist'), 'occupied');
+  const conflict = restore();
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.stdout, /Could not restore the cached Loadwise runtime/);
+  assert.deepEqual(fs.readdirSync(runtime), ['dist']);
+  assert.ok(fs.existsSync(path.join(cache, 'node_modules/index.js')));
 });
 
 test('the runtime cache restores only a verified build for the same key', (context) => {

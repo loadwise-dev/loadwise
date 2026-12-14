@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import childProcess, { spawn, type ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import { defaultMaxOutputBytes } from '../../lib/shared/reporting/child-output.js';
 import {
@@ -12,7 +14,12 @@ import {
 } from '../../lib/shared/reporting/spawn-checker.js';
 import { until } from '../editor/lsp-client.js';
 import { tempProject } from './temp-project.js';
-import { childHeapFlags, recommendedHeapMegabytes } from '../../lib/shared/system/heap-limit.js';
+import {
+  allowedHeapMegabytes,
+  childHeapFlags,
+  recommendedHeapMegabytes,
+  respawnWithLargerHeap,
+} from '../../lib/shared/system/heap-limit.js';
 
 test('a child ended by a signal or an unexpected exit code is explained', () => {
   const killed = abnormalExitMessage(['perf', '-p', '.'], null, 'SIGKILL');
@@ -42,6 +49,41 @@ test('the checker time limit is opt in and must be a positive integer', () => {
   assert.equal(checkerTimeoutMilliseconds({ LOADWISE_CHECKER_TIMEOUT_MS: '1500' }), 1500);
   assert.equal(checkerTimeoutMilliseconds({ LOADWISE_CHECKER_TIMEOUT_MS: '99999999999' }), 2 ** 31 - 1);
   assert.match(timeoutMessage(['rel'], 1500), /reliability checker did not finish within 1500 ms/);
+});
+
+test('a timeout waits for the checker to close before reporting it stopped', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: () => true });
+  const launch = context.mock.method(childProcess, 'spawn', () => child);
+  syncBuiltinESMExports();
+  const original = process.env.LOADWISE_CHECKER_TIMEOUT_MS;
+  process.env.LOADWISE_CHECKER_TIMEOUT_MS = '1';
+  try {
+    let settled = false;
+    const controller = new AbortController();
+    const running = spawnChecker(['maint', '.'], process.cwd(), undefined, undefined, controller.signal).then(
+      (result) => {
+        settled = true;
+        return result;
+      },
+    );
+    context.mock.timers.tick(1);
+    controller.abort();
+    child.emit('exit', null, 'SIGTERM');
+    await Promise.resolve();
+    const settledBeforeClose = settled;
+    child.emit('close', null, 'SIGTERM');
+    const result = await running;
+    assert.equal(launch.mock.calls[0].arguments[2]?.stdio?.[0], 'ignore');
+    assert.equal(settledBeforeClose, false);
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /did not finish within 1 ms/);
+  } finally {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+    if (original === undefined) delete process.env.LOADWISE_CHECKER_TIMEOUT_MS;
+    else process.env.LOADWISE_CHECKER_TIMEOUT_MS = original;
+  }
 });
 
 test('a child past the time limit is stopped and reported with exit code 2', async () => {
@@ -145,4 +187,31 @@ test('every child gets the machine-derived heap, a cap rather than a share', () 
   assert.equal(flag, `--max-old-space-size=${recommendedHeapMegabytes()}`);
   assert.deepEqual(childHeapFlags('--max-old-space-size=2048', []), []);
   assert.deepEqual(childHeapFlags('', ['--max-old-space-size=3000']), ['--max-old-space-size=3000']);
+});
+
+test('paired heap arguments retain their value and CLI precedence in checker children', () => {
+  const options = '--trace-warnings --max-old-space-size 2048';
+  const args = ['--trace-warnings', '--max_old_space_size', '8192'];
+  assert.deepEqual(childHeapFlags(options, args), ['--max-old-space-size=8192']);
+  assert.equal(allowedHeapMegabytes(args, options), 8192);
+  assert.equal(allowedHeapMegabytes([], options), 2048);
+  assert.deepEqual(childHeapFlags('--max-old-space-size="2048"', []), []);
+  assert.deepEqual(childHeapFlags('', ['--max-old-space-size=+2048']), ['--max-old-space-size=+2048']);
+  assert.deepEqual(childHeapFlags(options, ['--max-old-space-size', '--trace-warnings']), []);
+});
+
+test('heap respawns preserve a signal exit status', (context) => {
+  const child = new EventEmitter();
+  const launch = context.mock.method(childProcess, 'spawn', () => child);
+  syncBuiltinESMExports();
+  const previous = process.exitCode;
+  try {
+    respawnWithLargerHeap('checker.js', []);
+    child.emit('exit', null, 'SIGTERM');
+    assert.equal(process.exitCode, 143);
+  } finally {
+    process.exitCode = previous;
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
 });

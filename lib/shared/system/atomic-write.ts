@@ -9,6 +9,7 @@ import { realTarget } from './real-target.js';
 const TRANSIENT_FILE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RETRY_DELAYS_MS = [10, 20, 40, 80];
 const SLEEP_LOCK = new Int32Array(new SharedArrayBuffer(4));
+const maximumFilenameBytes = 255;
 
 // Windows can briefly refuse to rename or remove a file that another process, such as a virus scanner, has open.
 function retryTransientErrors(operation: () => void): void {
@@ -77,7 +78,11 @@ function writeResolvedFileAtomic(
 
 // A hidden, uniquely named file beside `file`, so the final rename stays on one filesystem.
 function temporarySibling(file: string): string {
-  return path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
+  const id = randomUUID();
+  const name = `.${path.basename(file)}.${id}.tmp`;
+  // Short names identify abandoned editor and cache writes. Long names still need room for the UUID.
+  const temporary = Buffer.byteLength(name) > maximumFilenameBytes ? `.loadwise-${id}.tmp` : name;
+  return path.join(path.dirname(file), temporary);
 }
 
 function replaceFileAtomic(

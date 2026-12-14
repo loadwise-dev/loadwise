@@ -2,6 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { needsFixReview } from '../fix/review-fix-mode.js';
 import { isRecord } from '../system/is-record.js';
 import type { FindingFix } from '../types.js';
 import type { RanReportEntry, RepositoryPath } from '../types/report-formats.js';
@@ -227,7 +228,7 @@ function verifyFix(
   fix: FindingFix | undefined,
   read: (file: string) => FixSource | undefined,
 ): VerifiedFix | undefined {
-  if (!Array.isArray(fix?.changes) || !fix.changes.length || fix.requiresReview) return;
+  if (!Array.isArray(fix?.changes) || !fix.changes.length || needsFixReview(fix)) return;
   const changes: VerifiedChange[] = [];
   for (const change of fix.changes) {
     const verified = verifyChange(change, read);

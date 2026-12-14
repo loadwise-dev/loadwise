@@ -219,6 +219,22 @@ test('sync bcrypt, fs and crypto calls block the event loop through a helper', (
   });
 });
 
+test('unresolved names cannot prove a parameter was validated', (context) => {
+  const source = `import { isValidObjectId } from 'mongoose';
+    function isValid(input: string) { return isValidObjectId(other); }`;
+  const files = { 'node_modules/mongoose/index.d.ts': 'export function isValidObjectId(value: unknown): boolean;' };
+  withProgram(source, files, (program, sourceFile) => {
+    const checker = program.getTypeChecker();
+    const original = checker.getSymbolAtLocation.bind(checker);
+    context.mock.method(checker, 'getSymbolAtLocation', (node: Node) =>
+      ts.isIdentifier(node) && node.text === 'input' ? undefined : original(node),
+    );
+    const declaration = sourceFile.statements.find(ts.isFunctionDeclaration);
+    assert.ok(declaration && hasBody(declaration));
+    assert.deepEqual(summaryNamed(functionSummaries(program), declaration).validates, []);
+  });
+});
+
 test('validators that throw, return a boolean or return the clean value', () => {
   const source = `import path from 'node:path';
     import { isValidObjectId } from 'mongoose';

@@ -8,74 +8,92 @@ function tomlValue(value: unknown): string {
   return Array.isArray(value) ? `[${value.map((item) => JSON.stringify(item)).join(', ')}]` : JSON.stringify(value);
 }
 
-function tomlBlock(entry: Record<string, unknown>, serverName: string): string {
+function tomlBlock(entry: Record<string, unknown>, serverName: string, header = `[mcp_servers.${serverName}]`): string {
   const lines = Object.entries(entry).map(([key, value]) => `${key} = ${tomlValue(value)}`);
-  return [`[mcp_servers.${serverName}]`, ...lines].join('\n') + '\n';
+  return [header, ...lines].join('\n') + '\n';
 }
 
 interface TextRange {
   start: number;
   end: number;
+  header: string;
 }
 
-// The delimiter of a multi-line string still open at the end of `line`, given the one open at its start.
-function openMultilineString(line: string, openDelimiter: string | undefined): string | undefined {
-  let delimiter = openDelimiter;
+interface TomlState {
+  delimiter?: string;
+  arrayDepth: number;
+}
+
+// A closing run may include one or two quotes belonging to the string.
+function afterClosingQuotes(line: string, start: number): number {
+  let index = start + 3;
+  while (line[index] === line[start]) index++;
+  return index;
+}
+
+function scanTomlLine(line: string, state: TomlState): void {
   let index = 0;
   while (index < line.length) {
-    if (delimiter) {
-      if (delimiter === '"""' && line[index] === '\\') index += 2;
-      else if (line.startsWith(delimiter, index)) {
-        delimiter = undefined;
-        index += 3;
+    if (state.delimiter) {
+      if (state.delimiter === '"""' && line[index] === '\\') index += 2;
+      else if (line.startsWith(state.delimiter, index)) {
+        index = afterClosingQuotes(line, index);
+        state.delimiter = undefined;
       } else index += 1;
       continue;
     }
     const character = line[index];
     if (character === '#') break;
     if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
-      delimiter = line.slice(index, index + 3);
+      state.delimiter = line.slice(index, index + 3);
       index += 3;
     } else if (character === '"' || character === "'") {
       index += 1;
       while (index < line.length && line[index] !== character)
         index += character === '"' && line[index] === '\\' ? 2 : 1;
       index += 1;
-    } else index += 1;
+    } else {
+      if (character === '[') state.arrayDepth++;
+      if (character === ']') state.arrayDepth--;
+      index += 1;
+    }
   }
-  return delimiter;
 }
 
 interface TomlLine {
   text: string;
   start: number;
   end: number;
-  // False for a line that begins inside a multi-line string, which is never a table header or a key.
-  startsOutsideString: boolean;
+  startsStatement: boolean;
 }
 
 function tomlLines(text: string): TomlLine[] {
   const lines: TomlLine[] = [];
-  let openDelimiter: string | undefined;
+  const state: TomlState = { arrayDepth: 0 };
   for (let start = 0; start < text.length;) {
     const newline = text.indexOf('\n', start);
     const end = newline < 0 ? text.length : newline + 1;
     const lineText = text.slice(start, end);
-    lines.push({ text: lineText, start, end, startsOutsideString: openDelimiter === undefined });
-    openDelimiter = openMultilineString(lineText, openDelimiter);
+    const startsStatement = !state.delimiter && state.arrayDepth === 0;
+    lines.push({ text: lineText, start, end, startsStatement });
+    scanTomlLine(lineText, state);
     start = end;
   }
   return lines;
 }
 
 // The `[mcp_servers.loadwise]` table runs from its header to the next table header, ignoring bracket lines that are
-// part of a multi-line string.
+// part of a multi-line string or array.
 function ownTomlTable(lines: TomlLine[], serverName: string): TextRange | undefined {
-  const header = new RegExp(`^\\[mcp_servers\\.${serverName}\\][ \\t]*\\r?\\n?$`);
-  const headerIndex = lines.findIndex((line) => line.startsOutsideString && header.test(line.text));
+  const header = new RegExp(`^[ \\t]*\\[mcp_servers\\.${serverName}\\][ \\t]*(?:#[^\\r\\n]*)?\\r?\\n?$`);
+  const headerIndex = lines.findIndex((line) => line.startsStatement && header.test(line.text));
   if (headerIndex < 0) return undefined;
-  const next = lines.slice(headerIndex + 1).find((line) => line.startsOutsideString && /^[ \t]*\[/.test(line.text));
-  return { start: lines[headerIndex].start, end: next ? next.start : lines[lines.length - 1].end };
+  const next = lines.slice(headerIndex + 1).find((line) => line.startsStatement && /^[ \t]*\[/.test(line.text));
+  return {
+    start: lines[headerIndex].start,
+    end: next ? next.start : lines[lines.length - 1].end,
+    header: lines[headerIndex].text.trimEnd(),
+  };
 }
 
 const tableHeader = /^[ \t]*\[\[?/;
@@ -87,13 +105,20 @@ const escapedHeaderKey =
 
 // True when the file defines `mcp_servers` in a way a plain `[mcp_servers.<name>]` table cannot safely be added to or
 // found in, so the caller leaves the file unchanged.
-function hasUneditableServers(lines: TomlLine[]): boolean {
+function hasUneditableServers(lines: TomlLine[], owned: TextRange | undefined): boolean {
   let inTable = false;
+  let inServers = false;
   for (const line of lines) {
-    if (!line.startsOutsideString) continue;
+    if (!line.startsStatement) continue;
     if (tableHeader.test(line.text)) {
       inTable = true;
       if (escapedHeaderKey.test(line.text)) return true;
+      const servers = /^\s*\[\[?\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*(.*)/.exec(line.text);
+      inServers = servers?.[1].startsWith(']') ?? false;
+      if (servers && line.start !== owned?.start && /^\.\s*(?:loadwise|"loadwise"|'loadwise')\s*[.\]]/.test(servers[1]))
+        return true;
+    } else if (inServers && /^\s*(?:(?:loadwise|"loadwise"|'loadwise')\s*[.=]|"[^"\\]*\\)/.test(line.text)) {
+      return true;
     } else if (!inTable && topLevelServersKey.test(line.text)) return true;
   }
   return false;

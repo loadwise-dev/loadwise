@@ -140,7 +140,10 @@ export function formatCheckstyle(entries: readonly ReportEntry[]): string {
       );
     }
     for (const note of locatedCoverage(entry)) {
-      add(note.file, `<error severity="warning" message="${attribute(note.reason)}" source="${coverageSource}"/>`);
+      add(
+        note.file,
+        `<error line="1" severity="warning" message="${attribute(note.reason)}" source="${coverageSource}"/>`,
+      );
     }
   }
   const blocks = [...files].map(([file, errors]) => `<file name="${attribute(file)}">\n${errors.join('\n')}\n</file>`);

@@ -119,7 +119,7 @@ interface Subject {
   parameter: ParameterDeclaration;
   /** The parameter's name; only parameters named by an identifier are judged. */
   name: Identifier;
-  symbol: SymbolAdapter | undefined;
+  symbol: SymbolAdapter;
   urls: Identifier[];
   paths: Identifier[];
 }
@@ -368,6 +368,7 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
       fn.parameters.forEach((parameter: ParameterDeclaration, parameterIndex: number) => {
         if (!ts.isIdentifier(parameter.name)) return;
         const subject = createSubject(fn, parameter, parameter.name);
+        if (!subject) return;
         for (const kind of validationKinds) {
           const mode = validationMode(fn, subject, kind);
           if (mode) found.push({ parameterIndex, kind, mode });
@@ -379,8 +380,9 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
   }
 
   // The parameter, and the consts in `fn` that parse it as a URL or resolve it as a path.
-  function createSubject(fn: FunctionWithBody, parameter: ParameterDeclaration, name: Identifier): Subject {
+  function createSubject(fn: FunctionWithBody, parameter: ParameterDeclaration, name: Identifier): Subject | undefined {
     const symbol = checker.getSymbolAtLocation(parameter.name);
+    if (!symbol) return;
     const subject: Subject = { fn, parameter, name, symbol, urls: [], paths: [] };
     forEachOwnNode(fn, (node: Node) => {
       if (!isConst(node)) return;
@@ -403,7 +405,7 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
     return library?.module === 'path' && (library.method ?? library.exported) === 'resolve';
   }
 
-  function refersTo(node: Node | undefined, symbol: SymbolAdapter | undefined): boolean {
+  function refersTo(node: Node | undefined, symbol: SymbolAdapter): boolean {
     const value = strip(node);
     if (!value) return false;
     if (ts.isIdentifier(value)) return checker.getSymbolAtLocation(value) === symbol;
@@ -454,11 +456,12 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
   function subjectValue(leaf: Expression, subject: Subject, kind: ValidationKind): Expression | undefined {
     if (ts.isIdentifier(leaf)) {
       const symbol = checker.getSymbolAtLocation(leaf);
+      if (!symbol) return;
       if (symbol === subject.symbol) return subject.name;
       const derived = kind === 'url' ? subject.urls : kind === 'path' ? subject.paths : [];
       const matched = derived.find((name: Identifier) => checker.getSymbolAtLocation(name) === symbol);
       if (matched) return matched;
-      const declaration = symbol?.valueDeclaration;
+      const declaration = symbol.valueDeclaration;
       // `const safe = sanitize(input); return safe;`
       return declaration && isConst(declaration) && sanitizerCall(declaration.initializer, subject, kind)
         ? leaf
@@ -472,7 +475,8 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
   }
 
   function sameSymbol(left: Node, right: Node): boolean {
-    return checker.getSymbolAtLocation(left) === checker.getSymbolAtLocation(right);
+    const symbol = checker.getSymbolAtLocation(left);
+    return !!symbol && symbol === checker.getSymbolAtLocation(right);
   }
 
   // Every normal exit, including falling off the end, is reached only with a valid argument.

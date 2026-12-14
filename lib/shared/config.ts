@@ -417,7 +417,7 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     }
   }
 
-  function levelFor(ruleId: string, file: string): string | undefined {
+  function levelFor(ruleId: string, file: string | undefined): string | undefined {
     if (cliOff.has(ruleId)) return 'off';
     let level: string | undefined;
     for (const setting of ruleSettings(ruleId, file)) level = levelOf(setting);
@@ -443,17 +443,17 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
 
   function isRuleOffEverywhere(ruleId: string): boolean {
     if (cliOff.has(ruleId)) return true;
-    let baseLevel: string | undefined;
+    let disabled = false;
     for (const layer of layers) {
       const rules = layer.config.rules;
-      if (rules && Object.hasOwn(rules, ruleId)) baseLevel = levelOf(rules[ruleId]);
-    }
-    return (
-      baseLevel === 'off' &&
-      !layers.some((layer) =>
-        layer.overrides.some(({ rules }) => Object.hasOwn(rules, ruleId) && levelOf(rules[ruleId]) !== 'off'),
+      if (rules && Object.hasOwn(rules, ruleId)) disabled = levelOf(rules[ruleId]) === 'off';
+      if (
+        disabled &&
+        layer.overrides.some(({ rules }) => Object.hasOwn(rules, ruleId) && levelOf(rules[ruleId]) !== 'off')
       )
-    );
+        disabled = false;
+    }
+    return disabled;
   }
 
   function isIgnoredIn(fileBase: string, file: string, subtree?: boolean): boolean {
@@ -485,9 +485,8 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     // fileBase is the folder the findings' file paths are relative to.
     apply(findings: Finding[], fileBase: string): Finding[] {
       return findings.filter((finding: Finding) => {
-        const file = finding.file ?? '';
-        if (isIgnoredIn(fileBase, file)) return false;
-        const level = levelFor(finding.ruleId, path.resolve(fileBase, file));
+        if (finding.file && isIgnoredIn(fileBase, finding.file)) return false;
+        const level = levelFor(finding.ruleId, finding.file ? path.resolve(fileBase, finding.file) : undefined);
         if (level === 'off') return false;
         if (level) finding.level = level;
         return true;

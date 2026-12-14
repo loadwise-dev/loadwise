@@ -44,10 +44,17 @@ function killWindowsTree(pid: number): boolean {
   return stopped.status === 0;
 }
 
+function expectedWatchExit(code: number | null, signal: NodeJS.Signals | null): boolean {
+  return signal === null && (code === 0 || code === 1 || code === 2);
+}
+
 async function stopWatchWorker(worker: ChildProcess, immediate = false): Promise<boolean> {
   if (worker.pid === undefined) return true;
   if (process.platform !== 'win32') return stopProcessGroup(worker.pid, immediate);
-  return worker.exitCode === null && worker.signalCode === null && killWindowsTree(worker.pid);
+  // The worker can exit before its pipes close. Never send taskkill a potentially recycled PID.
+  if (worker.exitCode !== null || worker.signalCode !== null)
+    return expectedWatchExit(worker.exitCode, worker.signalCode);
+  return killWindowsTree(worker.pid);
 }
 
 async function verifyClosedWatchWorker(pid: number | undefined, expectedExit: boolean): Promise<boolean> {
@@ -57,4 +64,4 @@ async function verifyClosedWatchWorker(pid: number | undefined, expectedExit: bo
   return !signalProcessGroup(pid, 0) || stopProcessGroup(pid);
 }
 
-export { checkerGroupVariable, stopWatchWorker, verifyClosedWatchWorker };
+export { checkerGroupVariable, expectedWatchExit, stopWatchWorker, verifyClosedWatchWorker };

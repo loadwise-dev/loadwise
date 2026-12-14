@@ -19,10 +19,17 @@ interface BiomeProject {
 }
 
 function projectBiome(folder: string, root: string): BiomeProject | undefined {
+  try {
+    folder = realpathSync.native(folder);
+    root = realpathSync.native(root);
+  } catch {
+    // A proposed new file can be in a directory that does not exist yet.
+    return;
+  }
   if (!isPathInsideOrEqual(root, folder)) return;
   let binary: string | undefined;
   let configDirectory: string | undefined;
-  for (let directory = path.resolve(folder); ; directory = path.dirname(directory)) {
+  for (let directory = folder; ; directory = path.dirname(directory)) {
     // Installation proximity chooses the tool. A config may be above or below that installation.
     if (!binary) {
       if (existsSync(path.join(directory, 'node_modules', 'prettier', 'package.json'))) return;
@@ -32,7 +39,7 @@ function projectBiome(folder: string, root: string): BiomeProject | undefined {
     if (!configDirectory && biomeConfigNames.some((name) => existsSync(path.join(directory, name))))
       configDirectory = directory;
     if (configDirectory && binary) return { cwd: configDirectory, binary, root };
-    if (!path.relative(root, directory)) return;
+    if (!path.relative(root, directory) || path.dirname(directory) === directory) return;
   }
 }
 
@@ -83,10 +90,12 @@ function formatBiome(
 ): FileFormatResult {
   const unchanged = { file, steps: [text] };
   if (performance.now() >= deadline || process.env.BIOME_BINARY || !existsSync(file)) return unchanged;
-  const relative = path.relative(cwd, file);
   try {
     // The package's JS launcher spawns the native CLI. Supervise the actual formatter directly.
-    const projectRoot = realpathSync(root);
+    const projectRoot = realpathSync.native(root);
+    const physicalFile = realpathSync.native(file);
+    if (!isPathInsideOrEqual(projectRoot, physicalFile)) return unchanged;
+    const relative = path.relative(cwd, physicalFile);
     const launcher = realpathSync(binary);
     if (!isPathInsideOrEqual(projectRoot, launcher)) return unchanged;
     const executable = realpathSync(createRequire(launcher).resolve((platformPackage ??= platformBinary())));

@@ -504,7 +504,8 @@ async function runFix(args: string[]): Promise<number> {
     polyglotPreview ? ['maint'] : selected,
     scopeArgs,
     json || handoff || patch || polyglotPreview ? undefined : action,
-    ids,
+    // Interactive approval happens after the scan. No sibling removals have been selected yet.
+    interactive ? new Set<string>() : ids,
     rules,
   );
   const scanned = selectFindingIds(rules ? scannedAll.filter((finding) => rules.has(finding.ruleId)) : scannedAll, ids);

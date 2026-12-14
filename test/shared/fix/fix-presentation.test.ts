@@ -1,6 +1,7 @@
 import { previewDiff } from '../../../lib/shared/fix/fix-terminal.js';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -109,6 +110,14 @@ function capturingErrors<Result>(action: () => Result) {
 test('the why-comment is the rule description, cut to its first sentence', () => {
   assert.equal(whyComment(ruleId), comment);
   assert.equal(whyComment('not-a-rule'), undefined);
+});
+
+test('the why-comment starts after the byte order mark in both raw edits and rendered hunks', () => {
+  const text = '\uFEFFconst hit = ids.includes(1);';
+  const edit = replaceEdit(text, 'ids.includes(1)', 'new Set(ids).has(1)');
+  const expected = '\uFEFF' + comment + '\nconst hit = new Set(ids).has(1);';
+  assert.equal(commented(text, edit).text, expected);
+  assert.equal(buildFix(entryFor(text), [edit], edit.start).changes[0].after, expected);
 });
 
 test('the why-comment wraps at 80 columns, and removing it keeps a project comment matching one of its lines', () => {
@@ -379,6 +388,25 @@ test('without Prettier in the project the applied text stays as written, with on
   const { result, errors } = capturingErrors(() => formatApplied(context, false));
   assert.equal(result.formatted.texts.size, 0);
   assert.deepEqual(errors, [missingPrettierNote]);
+});
+
+test('Biome selection follows the physical project boundary through linked ancestors', (context) => {
+  const outer = temporaryDirectory(context, 'loadwise-biome-alias-');
+  const root = path.join(outer, 'physical', 'project');
+  const binary = path.join(root, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
+  fs.mkdirSync(path.dirname(binary), { recursive: true });
+  fs.writeFileSync(binary, '');
+  fs.writeFileSync(path.join(root, 'biome.json'), '{}');
+  fs.mkdirSync(path.join(root, 'src'));
+  const alias = path.join(outer, 'alias');
+  fs.symlinkSync(path.dirname(root), alias, 'junction');
+  const linkedRoot = path.join(alias, 'project');
+  assert.deepEqual(projectBiome(path.join(root, 'src'), linkedRoot), { cwd: root, root, binary });
+  assert.deepEqual(projectBiome(path.join(linkedRoot, 'src'), root), { cwd: root, root, binary });
+  const outside = path.join(outer, 'unrelated');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(root, 'outside'), 'junction');
+  assert.equal(projectBiome(path.join(root, 'outside'), root), undefined);
 });
 
 test('formatter preference follows the closest installation independently of config depth', (context) => {
@@ -700,6 +728,56 @@ test('a later fix from the same scan moves past the rows an earlier write added'
   const fix = { changes: [{ file: 'tracked.ts', line: 5, before: 'b', after: 'c' }] };
   assert.equal(tracker.rebase(fix, (name) => path.resolve(name)).changes[0].line, 6);
   assert.equal(tracker.rebase({ changes: [{ ...fix.changes[0], line: 1 }] }, path.resolve).changes[0].line, 1);
+});
+
+test('tracked formatting refuses new syntax errors, changed links and edits during rename retries', (context) => {
+  const root = temporaryDirectory(context, 'loadwise-tracked-target-');
+  const outside = temporaryDirectory(context, 'loadwise-tracked-other-');
+  const text = 'const value=2;';
+  const formatted = 'const value = 2;';
+  const tracked = (directory: string, name: string) => {
+    const file = path.join(directory, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    return { file, line: 1, before: 'const value=1;', after: text };
+  };
+  const invalid = tracked(root, 'invalid.ts');
+  const moved = tracked(root, 'src/moved.ts');
+  const linked = tracked(root, 'linked.ts');
+  const retry = tracked(root, 'retry.ts');
+  const unrelated = tracked(outside, 'outside.ts');
+  const redirected = tracked(outside, 'moved.ts');
+  const owners = [invalid, moved, linked, retry, unrelated];
+  const tracker = createWriteTracker();
+  tracker.recordWrites(owners.map((owner) => ({ ...owner, owner })));
+  const rename = fs.renameSync;
+  const formatter = context.mock.method(childProcess, 'spawnSync', () => {
+    rename(path.join(root, 'src'), path.join(root, 'original'));
+    fs.symlinkSync(outside, path.join(root, 'src'), 'junction');
+    fs.linkSync(linked.file, path.join(outside, 'alias.ts'));
+    const results = owners.map(({ file }) => ({ file, steps: [file === invalid.file ? 'const =' : formatted] }));
+    return { stdout: JSON.stringify({ results }) };
+  });
+  let edited = false;
+  const replace = context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === retry.file && !edited) {
+      edited = true;
+      fs.writeFileSync(to, 'const userEdit = true;');
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    }
+    rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    tracker.format(root);
+  } finally {
+    formatter.mock.restore();
+    replace.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(fs.readFileSync(retry.file, 'utf8'), 'const userEdit = true;');
+  for (const owner of [invalid, redirected, linked, unrelated]) assert.equal(fs.readFileSync(owner.file, 'utf8'), text);
+  for (const owner of owners) assert.equal(owner.after, text);
 });
 
 test('the per-checker --fix records the text formatting left for each written change', (context) => {

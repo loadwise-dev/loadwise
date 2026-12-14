@@ -27,6 +27,13 @@ test('combined report schema covers registered checkers and their coverage keys'
 test('the checker schema exposes typed finding details and the inputs to a reviewed fix', () => {
   const checker = schema('checker');
   const finding = checker.definitions.finding.properties;
+  assert.deepEqual(finding.level.enum, ['warn', 'error']);
+  assert.ok(finding.checker.enum.includes(schema('fix').examples[0].pendingReview[0].checker));
+  assert.equal(finding.endLine.minimum, 1);
+  assert.equal(finding.endColumn.minimum, 1);
+  assert.deepEqual(checker.properties.taintCoverage.required, ['status', 'callDepth', 'helperSize', 'callSiteCap']);
+  assert.deepEqual(schema('scan').oneOf[0].required, ['report', 'incompleteCheckers']);
+  assert.deepEqual(schema('scan').oneOf[2].not.anyOf, [{ required: ['report'] }, { required: ['incompleteCheckers'] }]);
   assert.deepEqual(finding.impact.properties.kind.enum, ['estimated', 'measured']);
   assert.deepEqual(finding.trace.items.required, ['file', 'line', 'text']);
   assert.deepEqual(finding.hotPath.required, ['rank', 'reason']);

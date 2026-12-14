@@ -404,6 +404,7 @@ export interface SchemaShape {
   kind: string;
   fields?: ReadonlyMap<string, ts.Node>;
   keepsUnknownFields?: boolean;
+  fallback?: ts.Expression;
 }
 
 /** The function whose parameter a return summary treats as the only tainted value. */

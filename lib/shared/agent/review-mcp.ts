@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createInterface } from 'node:readline';
 import { pendingReviews, readPendingReview } from './pending-review.js';
 import { errorMessage } from '../system/error-code.js';
 import { terminalSafe } from '../system/terminal-safe.js';
@@ -226,19 +225,14 @@ function checkerArguments(args: ToolArguments): string[] {
 function gitScopeArguments({ uncommitted, staged, changedSince }: ToolArguments): string[] {
   if ([uncommitted, staged].some((flag) => flag !== undefined && typeof flag !== 'boolean'))
     throw new Error('uncommitted and staged must be booleans.');
-  if (
-    changedSince !== undefined &&
-    (typeof changedSince !== 'string' ||
-      !changedSince.trim() ||
-      changedSince.startsWith('-') ||
-      changedSince.includes('\0'))
-  )
+  const ref = typeof changedSince === 'string' ? changedSince.trim() : undefined;
+  if (changedSince !== undefined && (!ref || ref.startsWith('-') || ref.includes('\0')))
     throw new Error('changedSince must be a nonempty Git ref.');
   if ([uncommitted, staged, changedSince !== undefined].filter(Boolean).length > 1)
     throw new Error('Choose one of uncommitted, staged or changedSince.');
   if (uncommitted) return ['--uncommitted'];
   if (staged) return ['--staged'];
-  return changedSince === undefined ? [] : ['--changed-since', changedSince];
+  return ref ? ['--changed-since', ref] : [];
 }
 
 function isWorkspaceSelector(value: unknown): value is string {
@@ -353,6 +347,35 @@ async function dispatch(request: unknown, directory: string, session: McpSession
 
 const MAX_MCP_BATCH_SIZE = 32;
 const MAX_MCP_LINE_BYTES = 4 * 1024 * 1024;
+const lineFeed = 10;
+const carriageReturn = 13;
+
+// Report an oversized record once, then drain it without retaining the rest of its bytes.
+async function* messageLines(input: NodeJS.ReadableStream): AsyncGenerator<string | null> {
+  const line = Buffer.alloc(MAX_MCP_LINE_BYTES);
+  let length = 0;
+  let oversized = false;
+  for await (const chunk of input) {
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    for (const byte of bytes) {
+      const delimiter = byte === lineFeed || byte === carriageReturn;
+      if (delimiter && !oversized && length) yield line.toString('utf8', 0, length);
+      if (delimiter) {
+        length = 0;
+        oversized = false;
+        continue;
+      }
+      if (oversized) continue;
+      if (length === MAX_MCP_LINE_BYTES) {
+        oversized = true;
+        yield null;
+        continue;
+      }
+      line[length++] = byte;
+    }
+  }
+  if (!oversized && length) yield line.toString('utf8', 0, length);
+}
 
 async function handleMessage(
   request: unknown,
@@ -377,34 +400,28 @@ async function runReviewMcp(
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
 ): Promise<number> {
-  const lines = createInterface({ input, crlfDelay: Infinity });
   const session: McpSession = {};
   const answers = answerQueue(async (request: unknown) => {
     const response = await handleMessage(request, directory, session);
     if (response) await writeResponse(output, response);
   });
-  try {
-    for await (const line of lines) {
-      answers.throwIfFailed();
-      // Clients may separate messages with blank lines; they carry no request to answer.
-      if (!line.trim()) continue;
-      if (Buffer.byteLength(line, 'utf8') > MAX_MCP_LINE_BYTES) {
-        await writeResponse(output, rpcError(null, -32700, 'Message exceeds maximum allowed size.'));
-        continue;
-      }
-      let request: unknown;
-      try {
-        request = JSON.parse(line);
-      } catch {
-        await writeResponse(output, rpcError(null, -32700, 'Invalid JSON.'));
-        continue;
-      }
-      answers.add(request);
+  for await (const line of messageLines(input)) {
+    answers.throwIfFailed();
+    if (line === null) {
+      await writeResponse(output, rpcError(null, -32700, 'Message exceeds maximum allowed size.'));
+      continue;
     }
-    await answers.settled();
-  } finally {
-    lines.close();
+    if (!line.trim()) continue;
+    let request: unknown;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      await writeResponse(output, rpcError(null, -32700, 'Invalid JSON.'));
+      continue;
+    }
+    answers.add(request);
   }
+  await answers.settled();
   return 0;
 }
 

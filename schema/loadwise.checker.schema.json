@@ -53,6 +53,16 @@
         "type": "string"
       }
     },
+    "taintCoverage": {
+      "type": "object",
+      "required": ["status", "callDepth", "helperSize", "callSiteCap"],
+      "properties": {
+        "status": { "const": "incomplete" },
+        "callDepth": { "type": "integer", "minimum": 0 },
+        "helperSize": { "type": "integer", "minimum": 0 },
+        "callSiteCap": { "type": "integer", "minimum": 0 }
+      }
+    },
     "standaloneCoverage": {
       "type": "object",
       "required": ["checked", "skipped", "excluded"],
@@ -128,6 +138,20 @@
         "column": {
           "type": "integer",
           "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endColumn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "checker": {
+          "enum": ["perf", "rel", "maint", "sec", "a11y"]
+        },
+        "level": {
+          "enum": ["warn", "error"]
         },
         "pillar": {
           "enum": ["performance", "reliability", "maintainability", "security", "accessibility"]

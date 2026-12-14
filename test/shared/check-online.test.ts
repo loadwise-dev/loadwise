@@ -159,6 +159,27 @@ test('check --online includes dependency findings when no source lines are stage
   assert.equal(security.findings[0].ruleId, ruleId);
 });
 
+test('online dependency checks accept --uncommitted without a source configuration', async (context) => {
+  const { root, check } = await project(context, { typed: false });
+  const git = (...args: string[]) => run('git', args, { cwd: root });
+  await git('init', '--quiet');
+  await git('add', 'package.json', 'package-lock.json');
+  await git(
+    '-c',
+    'user.name=fixture',
+    '-c',
+    'user.email=fixture@example.test',
+    '-c',
+    'commit.gpgSign=false',
+    'commit',
+    '-qm',
+    'fixture',
+  );
+  const result = await check('--only', 'sec', '--json', '--uncommitted');
+  assert.equal(result.code, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).security.findings[0].ruleId, ruleId);
+});
+
 test('check --online writes and applies a baseline covering dependency findings', async (context) => {
   const { check } = await project(context);
   const written = await check('--only', 'perf,sec', '--write-baseline');

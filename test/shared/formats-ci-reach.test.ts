@@ -68,7 +68,7 @@ test('GitLab and Checkstyle list an incomplete checker on the project manifest, 
   assert.equal(checkstyle.match(/<error /g)?.length, 1);
   assert.match(
     checkstyle,
-    /<file name="package\.json">\n<error severity="warning" message="Incomplete checker run \(exit 2\)\." source="loadwise\.coverage"\/>/,
+    /<file name="package\.json">\n<error line="1" severity="warning" message="Incomplete checker run \(exit 2\)\." source="loadwise\.coverage"\/>/,
   );
 });
 

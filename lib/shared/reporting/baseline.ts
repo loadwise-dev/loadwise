@@ -148,9 +148,10 @@ function createFindingKeys(
       const sourceLine = typeof finding.file === 'string' && (finding.line ?? 0) > 0;
       // With no row text, two file-level findings can only be distinguished by their reported ids.
       const useReportedId = !sourceLine && legacyRoot === undefined;
+      const file = located[index].file;
       const key = {
         ruleId: finding.ruleId,
-        file: relativePosix(baseDirectory, absoluteFileOf(finding)),
+        file: typeof file === 'string' ? relativePosix(baseDirectory, file) : '',
         fingerprint: useReportedId ? reportedId : fingerprints[index],
       };
       const aliases = new Set(useReportedId ? [] : [exact[index], legacy[index]]);
@@ -239,12 +240,22 @@ function writePillarBaseline(
     entry.count++;
     counts.set(keyText(key), entry);
   }
-  for (const entry of document?.pillars[pillar]?.findings ?? []) {
+  for (const entry of document ? recordedEntries(document, pillar) : []) {
     if (isOutsideScan(entry) && !counts.has(keyText(entry))) counts.set(keyText(entry), entry);
   }
+  // An old pillar may be refreshed before the new owner has ever written its section.
+  for (const entry of document?.pillars[pillar]?.findings ?? []) {
+    const owner = pillarOfRule(entry.ruleId);
+    if (owner && owner !== pillar && !document?.pillars[owner]) counts.set(keyText(entry), entry);
+  }
   const entries = [...counts.values()].sort(compareEntries);
-  const pillars = { ...document?.pillars, [pillar]: { findings: entries } };
+  const pillars: BaselineDocument['pillars'] = { ...document?.pillars, [pillar]: { findings: entries } };
+  for (const [name, section] of Object.entries(pillars)) {
+    if (name === pillar || !section?.findings) continue;
+    section.findings = section.findings.filter(({ ruleId }) => pillarOfRule(ruleId) !== pillar);
+  }
   const sorted = Object.fromEntries(Object.entries(pillars).sort(([left], [right]) => compareText(left, right)));
+  fs.mkdirSync(path.dirname(baselineFile), { recursive: true });
   writeFileAtomic(baselineFile, JSON.stringify({ version: BASELINE_VERSION, pillars: sorted }, null, 2) + '\n');
   return findings.length;
 }

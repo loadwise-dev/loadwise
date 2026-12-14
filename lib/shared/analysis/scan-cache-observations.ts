@@ -9,7 +9,7 @@ import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { toPosixPath } from '../system/posix-path.js';
 import type { ChildRun } from '../types/checker-run.js';
 import { isFindingCount } from '../reporting/automatic-fix-signal.js';
-import { readCacheEntry } from './scan-cache-storage.js';
+import { readCacheBytes, readCacheEntry } from './scan-cache-storage.js';
 
 type Observation = [name: string, stamp: string];
 type ExtraInputs = { names: string[]; digest: string };
@@ -154,7 +154,7 @@ function fileDigest(file: string, expected: string): Buffer | undefined {
     const opened = fs.fstatSync(descriptor);
     if (!opened.isFile() || opened.size > maxInputBytes || stamp(opened) !== expected) return;
     const contents = Buffer.allocUnsafe(opened.size);
-    if (fs.readSync(descriptor, contents, 0, opened.size, 0) !== opened.size) return;
+    if (!readCacheBytes(descriptor, contents)) return;
     if (stamp(fs.fstatSync(descriptor)) !== expected) return;
     return crypto.createHash('sha256').update(contents).digest();
   } finally {

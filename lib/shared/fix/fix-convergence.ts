@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileKey } from '../system/file-key.js';
 import { realTarget } from '../system/real-target.js';
 import { explainPassLimit } from './fix-safety.js';
 import { errorCode, errorMessage } from '../system/error-code.js';
@@ -64,21 +65,8 @@ export function hunkRange(change: FixChange): [number, number] {
   return change.create ? [1, Infinity] : [change.line, change.line + change.before.split('\n').length - 1];
 }
 
-function splitRefused(
-  findings: readonly FixableFinding[],
-  directory: string,
-  refusals: ReadonlyMap<string, string>,
-): Split {
-  const kept: FixableFinding[] = [];
-  const refused: RefusedFinding[] = [];
-  for (const finding of findings) {
-    const files = finding.fix.changes.map((change: FixChange) => realTarget(path.resolve(directory, change.file)));
-    const blocked = files.find((file: string) => refusals.has(file));
-    const reason = blocked === undefined ? undefined : refusals.get(blocked);
-    if (reason !== undefined) refused.push({ finding, reason });
-    else kept.push(finding);
-  }
-  return { kept, refused };
+function targetKey(directory: string, file: string): string {
+  return fileKey(realTarget(path.resolve(directory, file)));
 }
 
 function splitCreateConflicts(findings: readonly FixableFinding[], directory: string): Split {
@@ -86,7 +74,7 @@ function splitCreateConflicts(findings: readonly FixableFinding[], directory: st
   for (const finding of findings) {
     for (const change of finding.fix.changes) {
       if (!change.create) continue;
-      const file = realTarget(path.resolve(directory, change.file));
+      const file = targetKey(directory, change.file);
       if (!owners.has(file)) owners.set(file, { finding, key: changeKey(file, change) });
     }
   }
@@ -94,7 +82,7 @@ function splitCreateConflicts(findings: readonly FixableFinding[], directory: st
   const refused: RefusedFinding[] = [];
   for (const finding of findings) {
     const conflict = finding.fix.changes
-      .map((change) => ({ change, file: realTarget(path.resolve(directory, change.file)) }))
+      .map((change) => ({ change, file: targetKey(directory, change.file) }))
       .find(({ change, file }) => {
         const owner = owners.get(file);
         return owner && owner.finding !== finding && changeKey(file, change) !== owner.key;
@@ -116,7 +104,7 @@ function changeRanges(finding: FixableFinding, directory: string): ChangeRange[]
     .filter((change: FixChange) => !change.create)
     .map(matchingChange)
     .map((change: FixChange): ChangeRange => {
-      const file = realTarget(path.resolve(directory, change.file));
+      const file = targetKey(directory, change.file);
       const [first, last] = hunkRange(change);
       return { file, first, last, key: changeKey(file, change), change };
     });
@@ -295,7 +283,7 @@ function relocateFindingChanges(
 ): FixableFinding | undefined {
   const relocatedChanges: FixChange[] = [];
   for (const change of finding.fix.changes) {
-    const file = realTarget(path.resolve(directory, change.file));
+    const file = targetKey(directory, change.file);
     if (!priorEdits.has(file)) {
       relocatedChanges.push(change);
       continue;
@@ -319,7 +307,7 @@ function relocateDeferred(
   const unresolvable: RefusedFinding[] = [];
   for (const item of deferred) {
     const relocated = hasFix(item.finding) ? relocateFindingChanges(item.finding, directory, priorEdits) : undefined;
-    const reason = relocated ? refusalAlone(relocated, directory, virtualFiles, item.reason) : item.reason;
+    const reason = relocated ? trialRefusal([relocated], directory, virtualFiles, item.reason) : item.reason;
     if (relocated && reason === undefined) retryable.push(relocated);
     else unresolvable.push({ finding: item.finding, reason: reason ?? item.reason });
   }
@@ -332,37 +320,44 @@ function relocateDeferred(
 function splitRefusedFiles(
   findings: readonly FixableFinding[],
   directory: string,
-  refusals: ReadonlyMap<string, string>,
+  { refusals: fileRefusals, overlapFile }: ReturnType<typeof stageFixes>,
   virtualFiles: ReadonlyMap<string, string>,
 ): Split {
+  const refusals = new Map([...fileRefusals].map(([file, reason]) => [fileKey(file), reason]));
   const blockedReason = (finding: FixableFinding): string | undefined =>
     finding.fix.changes
-      .map((change) => refusals.get(realTarget(path.resolve(directory, change.file))))
+      .map((change) => refusals.get(targetKey(directory, change.file)))
       .find((reason) => reason !== undefined);
   const blocked = findings.flatMap((finding) => {
     const fileReason = blockedReason(finding);
-    return fileReason === undefined ? [] : [{ finding, fileReason }];
+    return fileReason === undefined ? [] : [{ finding, reason: fileReason }];
   });
-  if (blocked.length < 2) return splitRefused(findings, directory, refusals);
-  const refused = blocked.flatMap(({ finding, fileReason }) => {
-    const reason = refusalAlone(finding, directory, virtualFiles, fileReason);
-    return reason === undefined ? [] : [{ finding, reason }];
-  });
-  if (!refused.length) return splitRefused(findings, directory, refusals);
+  // Import merging can move a hunk onto another edit after range checks. Retry only the affected
+  // file's findings in scan order so an overlap does not discard independent edits on that file.
+  const accepted: FixableFinding[] = [];
+  let refused: RefusedFinding[] = [];
+  if (blocked.length > 1) {
+    for (const { finding, reason: fileReason } of blocked) {
+      const reason = trialRefusal([...accepted, finding], directory, virtualFiles, fileReason);
+      if (reason !== undefined) refused.push({ finding, reason });
+      else if (overlapFile) accepted.push(finding);
+    }
+  }
+  if (!refused.length) refused = blocked;
   const refusedFindings = new Set(refused.map(({ finding }) => finding));
   return { kept: findings.filter((finding) => !refusedFindings.has(finding)), refused };
 }
 
 // A deferred fix that no longer applies to the text earlier passes produced is left for the next run,
 // rather than stopping every other fix. A syntax-refused one is reported now, so it cannot use up a pass.
-function refusalAlone(
-  finding: FixableFinding,
+function trialRefusal(
+  findings: readonly FixableFinding[],
   directory: string,
   virtualFiles: ReadonlyMap<string, string>,
   deferredReason: string,
 ): string | undefined {
   try {
-    return stageFixes([finding], directory, virtualFiles).refusals.values().next().value;
+    return stageFixes(findings, directory, virtualFiles).refusals.values().next().value;
   } catch (error) {
     if (errorCode(error)) throw error;
     return deferredReason;
@@ -463,7 +458,7 @@ function runSinglePass(input: SinglePassInput): {
       if (earlierError) watchFirstEdits(updates, virtualFiles, watchedFiles);
       const split = earlierError
         ? splitEarlierTypeError(remaining, input, earlierError, watchedFiles)
-        : splitRefusedFiles(remaining, directory, refusals, virtualFiles);
+        : splitRefusedFiles(remaining, directory, staged, virtualFiles);
       refused.push(...split.refused);
       remaining = split.kept;
       continue;
@@ -481,14 +476,15 @@ function runSinglePass(input: SinglePassInput): {
     const deferred = [...conflicts.refused, ...overlaps.refused];
     const priorEdits = new Map<string, AppliedFileEdits | undefined>();
     if (deferred.length) {
-      for (const update of updates) priorEdits.set(update.file, editsOf(update, hunksByFile.get(update.file) ?? []));
+      for (const update of updates)
+        priorEdits.set(fileKey(update.file), editsOf(update, hunksByFile.get(update.file) ?? []));
     }
     return { applied: remaining, refused, deferred, priorEdits };
   }
 }
 
 function affectsSnapshot(change: FixChange, snapshot: FixSourceSnapshot, directory: string): boolean {
-  const absolute = (file: string) => realTarget(path.resolve(directory, file));
+  const absolute = (file: string) => targetKey(directory, file);
   const file = absolute(change.file);
   if (snapshot.files.some((source) => absolute(source) === file)) return true;
   if (!snapshot.membership) return false;

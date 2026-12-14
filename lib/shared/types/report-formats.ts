@@ -15,7 +15,7 @@ export type FindingLevel = 'error' | 'warning' | 'note';
 /** The findings of one checker run as `--json` prints them. */
 export interface FormatReport {
   findings: Finding[];
-  skippedFiles?: readonly SkippedFile[];
+  skippedFiles?: readonly SkippedFile[] | number;
   batchedConfigs?: readonly BatchedConfig[];
 }
 

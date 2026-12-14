@@ -49,7 +49,7 @@ function normalizeForComparison(filePath: string): string {
 function buildCleanupScript(leaderPid: number, startedAt: Date, endedAt: Date, gitRoot: string): string {
   const rootPrefix = `${normalizeForComparison(gitRoot)}\\`;
   return [
-    `$root = '${rootPrefix.replaceAll("'", "''")}'`,
+    `$root = '${rootPrefix.replaceAll(/['\u2018-\u201b]/g, '$&$&')}'`,
     `$leader = ${leaderPid}; $endedAt = [datetime]'${endedAt.toISOString()}'`,
     `$known = @{ $leader = [datetime]'${startedAt.toISOString()}' }; $ended = @{ $leader = $endedAt }`,
     ...imagePathLookup,

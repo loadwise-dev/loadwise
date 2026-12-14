@@ -6,6 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { escapeData, escapeProperty, formatGithub } from '../../lib/shared/formats/github.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
+import { coverageNotes } from '../../lib/shared/formats/report-rows.js';
+import { actionSummary } from '../../lib/shared/reporting/action-summary.js';
 import { resolveFormat, renderReports } from '../../lib/shared/formats/index.js';
 import * as performanceRules from '../../lib/performance/rule-ids.js';
 import * as reliabilityRules from '../../lib/reliability/rule-ids.js';
@@ -32,6 +34,20 @@ const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true }, include: ['*.ts'] });
 const root = path.resolve('/repo/app');
+
+test('numeric skip counts retain coverage without inventing file locations', () => {
+  const entry: ReportEntry = { pillar: 'performance', root, report: { findings: [], skippedFiles: 2 } };
+  assert.deepEqual(coverageNotes(entry), [{ pillar: 'performance', reason: 'Skipped 2 files.' }]);
+  assert.equal(formatGithub([entry]), '::warning title=skipped-file::Skipped 2 files.');
+  assert.match(actionSummary([entry]), /performance \| 0 \| 2 \|/);
+  const [invocation] = JSON.parse(formatSarif([entry])).runs[0].invocations;
+  assert.equal(invocation.executionSuccessful, false);
+  assert.deepEqual(invocation.toolExecutionNotifications, [{ level: 'error', message: { text: 'Skipped 2 files.' } }]);
+  entry.report = { findings: [], skippedFiles: 0 };
+  assert.deepEqual(coverageNotes(entry), []);
+  assert.equal(formatGithub([entry]), '');
+  assert.equal(JSON.parse(formatSarif([entry])).runs[0].invocations, undefined);
+});
 
 const performanceReport: FormatReport = {
   findings: [

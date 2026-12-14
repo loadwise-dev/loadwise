@@ -156,7 +156,7 @@ function commentedEdits(
   if (/\S/.test(indentation)) return;
   const top = commentBlockTop(ts, entry, statement, row, comment);
   if (top === 'present') return top;
-  const offset = lineStarts[top];
+  const offset = top === 0 && text.startsWith('\uFEFF') ? 1 : lineStarts[top];
   const lineBreak = text.includes('\r\n') ? '\r\n' : '\n';
   const line = comment
     .split('\n')

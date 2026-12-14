@@ -1,6 +1,7 @@
 // `loadwise report-fp`: builds a privacy-safe, pre-filled GitHub false-positive issue URL.
 // Never sends telemetry automatically and never embeds user source code or local file paths.
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { packageManifest } from './package-root.js';
 import { pillarOfRule } from './rule-registry.js';
@@ -20,17 +21,21 @@ const fpUsage =
 function sanitizeFpText(text: string): string {
   return (
     text
+      // Remove complete assignments before path and token replacements can consume their closing quotes.
+      .replaceAll(
+        /\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|PWD|DSN|AUTH)[A-Z0-9_]*=(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|[^\s'"]+)/gi,
+        '<redacted-env>',
+      )
       // Quoted paths run before the URL rule so a credentialed URL inside one cannot eat the closing quote;
       // In POSIX paths a backslash before the quote is an escaped quote; in Windows paths it is a trailing separator.
       .replaceAll(/(['"`])[A-Za-z]:\\(?:(?!\1)[^\r\n])+\1/g, '$1<redacted-path>$1')
       .replaceAll(/(['"`])\/(?:\\\1|(?!\1)[^\r\n])+\1/g, '$1<redacted-path>$1')
-      .replaceAll(/\b(?:postgres|mysql|mongodb|redis|https?):\/\/[^/\s]+@[^\s]+/gi, '<redacted-url>')
+      .replaceAll(/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/[^/\s]+@\S+/gi, '<redacted-url>')
       .replaceAll(/\bBearer\s+\S+/gi, 'Bearer <redacted-token>')
       .replaceAll(
         /\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]+|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*)\b/g,
         '<redacted-token>',
       )
-      .replaceAll(/\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|PWD|DSN|AUTH)[A-Z0-9_]*=[^\s'"]+/gi, '<redacted-env>')
       .replaceAll(/[A-Za-z]:\\[^\s'"`]+/g, '<redacted-path>')
       .replaceAll(/(?<![:\w])\/(?:[^\s'"`/]+\/)+[^\s'"`]+/g, '<redacted-path>')
       .replaceAll(/\b(?![0-9]+\/[0-9]+)[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+\.[A-Za-z0-9]{1,10}\b/g, '<redacted-path>')
@@ -72,9 +77,12 @@ function buildFpIssueUrl(options: FpIssueOptions): string {
 function openUrlInBrowser(url: string): void {
   const [command, args]: [string, string[]] =
     process.platform === 'win32'
-      ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
+      ? [
+          path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe'),
+          ['url.dll,FileProtocolHandler', url],
+        ]
       : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
-  const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.on('error', (error: Error) => {
     console.error(`Could not open browser: ${error.message}`);
   });

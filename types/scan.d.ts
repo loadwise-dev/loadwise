@@ -60,6 +60,13 @@ export interface ScanFinding {
   file?: string;
   line?: number;
   column?: number;
+  endLine?: number;
+  endColumn?: number;
+  checker?: 'perf' | 'rel' | 'maint' | 'sec' | 'a11y';
+  level?: 'warn' | 'error';
+  pillar?: IncompleteChecker['checker'];
+  fixSelectionKey?: string;
+  related?: readonly { file?: string; line?: number; column?: number; message?: string }[];
   impactLevel?: ImpactLevel;
   impact?: {
     kind: 'estimated' | 'measured';

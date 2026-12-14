@@ -5,11 +5,12 @@ import path from 'node:path';
 import { hasWorkspaceDeclaration, readJson, readText } from './workspace-manifest.js';
 import { globExpression } from './system/glob.js';
 import { errorCode } from './system/error-code.js';
+import { noteUnreadable } from './reporting/coverage-notes.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { isTempRoot, realDirectory } from './project-root.js';
 import * as ts from 'typescript';
-import { listFiles } from './system/project-files.js';
+import { listFiles, readChildDirectory } from './system/project-files.js';
 import { workspaceGitEntries } from './system/git-inventory.js';
 import { matchUnscopedName, unmatchedWorkspaceMessage } from './workspace-selector-names.js';
 import { scopedWorkspaceDirectories, workspaceBoundary, workspaceBoundaryError } from './workspace-selection.js';
@@ -46,10 +47,19 @@ function isPlainWorkspaceGlob(pattern: string): boolean {
   return !/^(?:[!&*]|[-+]?(?:\.\d+|\d+(?:\.\d*)?)(?:e[-+]?\d+)?$|true$|false$|null$|~$)/i.test(pattern);
 }
 
+function quotedWorkspacePattern(value: string): string | undefined {
+  if (value.startsWith("'")) return value.slice(1, -1).replaceAll("''", "'");
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
 function pnpmFlowPatterns(text: string, filename: string): string[] {
   const patterns: string[] = [];
   const separator = /(?:\s|#[^\r\n]*(?:\r?\n|$))*/y;
-  const value = /"((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\r\n]|'')*)'|([^\n\r,[\]{}"'#]+)(?=[,\]]|[\r\n]\s*[,\]])/y;
+  const value = /"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\r\n]|'')*'|([^\n\r,[\]{}"'#]+)(?=[,\]]|[\r\n]\s*[,\]])/y;
   let offset = 1;
   while (offset < text.length) {
     separator.lastIndex = offset;
@@ -59,14 +69,9 @@ function pnpmFlowPatterns(text: string, filename: string): string[] {
     value.lastIndex = offset;
     const match = value.exec(text);
     if (!match) break;
-    const [quoted, singleQuoted, plain] = match.slice(1);
-    let pattern: string;
-    try {
-      pattern = quoted !== undefined ? JSON.parse(match[0]) : (singleQuoted?.replaceAll("''", "'") ?? plain.trim());
-    } catch {
-      break;
-    }
-    if (!pattern.trim() || (plain !== undefined && !isPlainWorkspaceGlob(pattern))) break;
+    const plain = match[1];
+    const pattern = plain === undefined ? quotedWorkspacePattern(match[0]) : plain.trim();
+    if (!pattern?.trim() || (plain !== undefined && !isPlainWorkspaceGlob(pattern))) break;
     patterns.push(pattern);
     separator.lastIndex = value.lastIndex;
     separator.exec(text);
@@ -84,13 +89,21 @@ function pnpmPatterns(text: string, filename: string): string[] {
   const patterns: string[] = [];
   let inPackages = false;
   for (const line of text.split(/\r?\n/)) {
-    const content = line.replace(/\s#.*$/, '').trimEnd();
+    const content = line.trimEnd();
     if (!content.trim() || content.trim().startsWith('#')) continue;
     const item = inPackages && /^\s*-\s+(\S.*)$/.exec(content);
     if (item) {
-      patterns.push(item[1].trim().replace(/^(['"])(.*)\1$/, '$2'));
+      const value = item[1];
+      if (!/^['"]/.test(value)) {
+        patterns.push(value.replace(/\s+#.*$/, ''));
+        continue;
+      }
+      const quoted = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?=\s*(?:#|$))/.exec(value);
+      const pattern = quoted && quotedWorkspacePattern(quoted[0]);
+      if (!pattern?.trim()) throw new Error('Invalid quoted workspace glob in ' + filename);
+      patterns.push(pattern);
     } else if (/^\S/.test(content)) {
-      inPackages = /^packages\s*:\s*$/.test(content);
+      inPackages = /^packages\s*:(?:\s+#.*)?$/.test(content);
       if (!inPackages && /^packages\s*:/.test(content)) {
         throw new Error(
           `Unsupported packages list in ${filename}. Put each workspace glob on its own "- pattern" line under "packages:".`,
@@ -126,10 +139,21 @@ function workspacePatterns(root: string, resolvePath = declaredPath): string[] {
   return lerna?.packages === undefined ? [] : patternList(lerna.packages, 'packages', lernaFile);
 }
 
+// A recursive glob can match an inaccessible directory before it tries to list its children.
+function workspaceGlobStat(filename: string, resolvePath: WorkspacePath): fs.Stats | undefined {
+  try {
+    return statIfPresent(resolvePath(filename));
+  } catch (error) {
+    const code = errorCode(error);
+    if (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOTDIR' && code !== 'ENOENT') throw error;
+    noteUnreadable({ error, location: JSON.stringify(filename), consequence: 'skipped this workspace candidate' });
+    return undefined;
+  }
+}
+
 function subdirectories(directory: string | undefined): string[] {
   if (directory === undefined) return [];
-  return fs
-    .readdirSync(directory, { withFileTypes: true })
+  return readChildDirectory(directory)
     .filter((entry) => entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.'))
     .map((entry) => entry.name);
 }
@@ -158,7 +182,7 @@ function matchSegments(
   }
   if (!/[*?{]/.test(segment)) {
     const next = path.join(directory, segment);
-    if (statIfPresent(resolvePath(next))?.isDirectory()) matchSegments(next, rest, matches, target, resolvePath);
+    if (workspaceGlobStat(next, resolvePath)?.isDirectory()) matchSegments(next, rest, matches, target, resolvePath);
     return;
   }
   const matcher = globExpression(segment);
@@ -189,15 +213,17 @@ function packageDirectories(
   resolvePath = declaredPath,
 ): string[] {
   const included = new Set<string>();
-  for (const pattern of patterns.filter((entry) => !entry.startsWith('!'))) {
-    for (const directory of expandPattern(root, pattern, target, resolvePath)) included.add(directory);
-  }
-  for (const pattern of patterns.filter((entry) => entry.startsWith('!'))) {
-    for (const directory of expandPattern(root, pattern.slice(1), target, resolvePath)) included.delete(directory);
+  for (const pattern of patterns) {
+    const exclude = pattern.startsWith('!');
+    const glob = exclude ? pattern.slice(1) : pattern;
+    for (const directory of expandPattern(root, glob, target, resolvePath)) {
+      if (exclude) included.delete(directory);
+      else included.add(directory);
+    }
   }
   included.delete(root);
   return [...included]
-    .filter((directory) => isFile(resolvePath(path.join(directory, 'package.json'))))
+    .filter((directory) => workspaceGlobStat(path.join(directory, 'package.json'), resolvePath)?.isFile())
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 

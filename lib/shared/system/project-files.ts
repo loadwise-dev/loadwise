@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isBuildOutputFolder } from './build-output.js';
+import { errorCode } from './error-code.js';
 import { listWorkingTree } from './git-inventory.js';
+import { noteUnreadable, recordSkippedFile } from '../reporting/coverage-notes.js';
+import type { SkippedFile } from '../types.js';
 import type { GitEntrySource } from '../types/git-entry-source.js';
 import { normalizeSlashes } from './posix-path.js';
 
@@ -22,12 +25,30 @@ const ignoredFolders = new Set([
   '.pytest_cache',
 ]);
 
+// A child can vanish after its parent was listed. Unreadable subtrees must not hide readable siblings.
+export function readChildDirectory(directory: string, skippedFiles?: SkippedFile[]): fs.Dirent[] {
+  try {
+    return fs.readdirSync(directory, { withFileTypes: true });
+  } catch (error) {
+    const code = errorCode(error);
+    if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EACCES' && code !== 'EPERM') throw error;
+    const location = JSON.stringify(directory);
+    if (skippedFiles) {
+      const reason = `Could not list directory (${code})`;
+      recordSkippedFile(skippedFiles, { file: directory, reason }, `${reason}: ${location}`);
+    } else {
+      noteUnreadable({ error, location, consequence: 'skipped this directory' });
+    }
+    return [];
+  }
+}
+
 export function listFiles(
   root: string,
   exclude: readonly string[] = [],
   isIgnored: (file: string, subtree?: boolean) => boolean = () => false,
   gitEntries?: GitEntrySource,
-  coverage?: { skippedLink: boolean },
+  coverage?: InventoryOptions['coverage'],
 ): string[] {
   const files = new Set<string>();
   visitFiles(root, { exclude, isIgnored, gitEntries, coverage }, (file) => {
@@ -41,7 +62,7 @@ interface InventoryOptions {
   exclude?: readonly string[];
   isIgnored: (file: string, subtree?: boolean) => boolean;
   gitEntries?: GitEntrySource;
-  coverage?: { skippedLink: boolean };
+  coverage?: { skippedLink: boolean; skippedFiles?: SkippedFile[] };
 }
 
 /** Use the same Git, ignore and link checks for a presence probe, stopping at the first match. */
@@ -119,7 +140,11 @@ function visitFiles(
         throw result.error || new Error('Cannot inventory Git working tree ' + absolute + ': ' + result.stderr.trim());
       }
     }
-    for (const entry of fs.readdirSync(absolute, { withFileTypes: true })) {
+    const entries =
+      relative === '.'
+        ? fs.readdirSync(absolute, { withFileTypes: true })
+        : readChildDirectory(absolute, coverage?.skippedFiles);
+    for (const entry of entries) {
       const file = path.posix.join(relative, entry.name);
       if (ignoredPath(file, entry.isDirectory())) continue;
       if (entry.isSymbolicLink() && !ignoredFolder(file)) noteLink(entry);

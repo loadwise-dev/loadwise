@@ -7,12 +7,14 @@ import type { FindingFix, FixChange } from '../shared/types.js';
 // the file.
 const maxLineDrift = 200;
 const alreadyApplied = 'already applied';
+const overlappingChanges = 'overlapping changes';
 
 /** Either the new text or the reason the fix was refused. */
 export type TextResult = { text: string; error?: undefined } | { text?: undefined; error: string };
 
 /** Either the files that were written or the reason the fix was refused. */
-export type ApplyResult = { files: string[]; error?: undefined } | { files?: undefined; error: string };
+export type ApplyResult =
+  { files: string[]; error?: undefined } | { files?: undefined; error: string; overlapFile?: string };
 
 interface ApplyOptions {
   /** Refuse unless every change is at its reported line. */
@@ -185,7 +187,10 @@ function mergeNamedImport(lines: readonly string[], change: FixChange): MergedIm
   if (before.length !== 1 || after.length !== 1) return;
   const original = parseNamedImport(before[0]);
   const wanted = parseNamedImport(after[0]);
-  if (!original || !wanted || original.module !== wanted.module || original.head.trim() !== wanted.head.trim()) return;
+  if (!original || !wanted || original.head !== wanted.head || original.tail !== wanted.tail) return;
+  // A stale import can absorb additions only. Merging a removal would silently keep the removed binding.
+  const wantedNames = new Set(wanted.names);
+  if (wantedNames.size <= original.names.length || !original.names.every((name) => wantedNames.has(name))) return;
   for (const [row, line] of lines.entries()) {
     const current = parseNamedImport(line);
     if (current?.module !== wanted.module || current.head.trim() !== wanted.head.trim()) continue;
@@ -195,6 +200,20 @@ function mergeNamedImport(lines: readonly string[], change: FixChange): MergedIm
     if (!current.names.length) return { row, line: current.head + wanted.namesText + current.tail };
     return { row, line: appendImportNames(current, added) };
   }
+}
+
+function collectImportChange(
+  lines: readonly string[],
+  change: FixChange,
+  mergedImports: Map<number, string>,
+): string | undefined {
+  const merged = mergeNamedImport(lines, change);
+  if (!merged) return `the code at line ${change.line} changed since the scan`;
+  if (merged.applied) return;
+  const previous = mergedImports.get(merged.row);
+  const combined = previous ? combineNamedImportAdditions(lines[merged.row], previous, merged.line) : merged.line;
+  if (combined === undefined) return overlappingChanges;
+  mergedImports.set(merged.row, combined);
 }
 
 export type LineEntry = { content: string; eol: string };
@@ -256,18 +275,15 @@ function applyChangesToText(
   const lineEntries = splitLinesWithEndings(text);
   const lines = lineEntries.map((entry) => entry.content);
   const located: LocatedChange[] = [];
+  const mergedImports = new Map<number, string>();
   for (const change of changes) {
     const row = locateChange(lines, change);
     if (exactLocation && row !== change.line - 1)
       return { error: `the code at line ${change.line} changed since the scan` };
     if (row === -1) {
-      const merged = mergeNamedImport(lines, change);
-      if (merged?.applied) continue;
-      if (merged) {
-        located.push({ row: merged.row, removed: 1, added: [merged.line] });
-        continue;
-      }
-      return { error: `the code at line ${change.line} changed since the scan` };
+      const error = collectImportChange(lines, change, mergedImports);
+      if (error) return { error };
+      continue;
     }
     if (isChangeApplied(lines, row, change)) {
       if (exactLocation) return { error: `the change at line ${change.line} is already in the file` };
@@ -275,10 +291,11 @@ function applyChangesToText(
     }
     located.push({ row, removed: splitLines(change.before).length, added: splitLines(change.after) });
   }
+  for (const [row, line] of mergedImports) located.push({ row, removed: 1, added: [line] });
   if (!located.length) return { error: alreadyApplied };
   located.sort((left, right) => right.row - left.row);
   for (let index = 1; index < located.length; index++) {
-    if (located[index].row + located[index].removed > located[index - 1].row) return { error: 'overlapping changes' };
+    if (located[index].row + located[index].removed > located[index - 1].row) return { error: overlappingChanges };
   }
   for (const { row, removed, added } of located) {
     const removedEntries = lineEntries.slice(row, row + removed);
@@ -337,7 +354,10 @@ function applyFix(
     // A file another fix already changed the same way, such as a shared batch helper, needs no
     // write.
     if (result.error === alreadyApplied && !options?.exactLocation) continue;
-    if (result.text === undefined) return { error: `${file}: ${result.error}` };
+    if (result.text === undefined) {
+      const error = `${file}: ${result.error}`;
+      return result.error === overlappingChanges ? { error, overlapFile: file } : { error };
+    }
     if (created) options?.capture?.(changes[0]);
     updates.push([file, result.text]);
   }

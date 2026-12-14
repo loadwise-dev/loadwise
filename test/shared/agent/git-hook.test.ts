@@ -6,6 +6,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { isolateHistory } from '../history-test-state.js';
 import { tempDirectory } from '../temp-project.js';
+import { installHook } from '../../../lib/shared/agent/git-hook.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 isolateHistory();
@@ -84,6 +85,28 @@ test('.husky takes precedence and core.hooksPath is honoured', (context) => {
   spawnSync('git', ['config', 'core.hooksPath', 'custom-hooks'], { cwd: custom.root });
   custom.installHook('--hook', 'warn');
   assert.ok(fs.readFileSync(path.join(custom.root, 'custom-hooks', 'pre-commit'), 'utf8').includes(blockMarker));
+});
+
+test('a linked checkout recognizes shared hooks through an aliased common directory', (context) => {
+  const { root, hookFile } = repository(context);
+  const linked = tempDirectory(context, 'loadwise-linked-alias-');
+  const alias = path.join(linked, 'primary');
+  fs.symlinkSync(root, alias, 'junction');
+  const metadata = path.join(root, '.git/worktrees/linked');
+  fs.mkdirSync(metadata, { recursive: true });
+  fs.writeFileSync(path.join(linked, '.git'), `gitdir: ${metadata}\n`);
+  fs.writeFileSync(path.join(metadata, 'commondir'), path.join(alias, '.git') + '\n');
+  fs.writeFileSync(path.join(metadata, 'gitdir'), path.join(linked, '.git') + '\n');
+  fs.writeFileSync(path.join(metadata, 'HEAD'), 'ref: refs/heads/linked\n');
+  const previous = process.env.GIT_COMMON_DIR;
+  process.env.GIT_COMMON_DIR = path.join(alias, '.git');
+  try {
+    assert.throws(() => installHook(linked, 'block'), /shared.*other worktrees/i);
+  } finally {
+    if (previous === undefined) delete process.env.GIT_COMMON_DIR;
+    else process.env.GIT_COMMON_DIR = previous;
+  }
+  assert.equal(fs.existsSync(hookFile), false);
 });
 
 test('linked checkout keeps shared hooks untouched while preparing, removing and restoring local hooks', (context) => {

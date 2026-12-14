@@ -74,16 +74,17 @@ function mergeEditIntoParsed(target: ParsedImportLine, edit: ImportEdit): void {
   if (edit.named?.length) target.named.push(...edit.named);
 }
 
-function newImportInsertion(
+export function newImportInsertion(
   text: string,
   source: ts.SourceFile,
-  existingImports: readonly ts.ImportDeclaration[],
+  existingImports: readonly ts.Statement[],
   lines: readonly string[],
-): { start: number; text: string } {
-  const joined = lines.join('\n');
+): TextEdit {
+  const lineBreak = text.includes('\r\n') ? '\r\n' : '\n';
+  const joined = lines.join(lineBreak);
   if (existingImports.length) {
     const last = existingImports[existingImports.length - 1];
-    return { start: last.getEnd(), text: `\n${joined}` };
+    return { start: last.end, end: last.end, text: lineBreak + joined };
   }
   let lastDirective: ts.ExpressionStatement | undefined;
   for (const stmt of source.statements) {
@@ -91,13 +92,10 @@ function newImportInsertion(
     lastDirective = stmt;
   }
   if (lastDirective) {
-    return { start: lastDirective.getEnd(), text: `\n${joined}` };
+    return { start: lastDirective.end, end: lastDirective.end, text: lineBreak + joined };
   }
-  const shebang = /^#![^\n]*\r?\n/.exec(text);
-  if (shebang) {
-    return { start: shebang[0].length, text: `${joined}\n` };
-  }
-  return { start: 0, text: `${joined}\n` };
+  const start = /^(?:\uFEFF)?(?:#![^\r\n]*(?:\r\n|\n|\r))?/.exec(text)?.[0].length ?? 0;
+  return { start, end: start, text: joined + lineBreak };
 }
 
 export function importTextEdits(text: string, edits: readonly ImportEdit[], fileName: string): TextEdit[] {
@@ -144,8 +142,7 @@ export function importTextEdits(text: string, edits: readonly ImportEdit[], file
     text: formatImport(parsed),
   }));
   if (newImports.length) {
-    const insertion = newImportInsertion(text, source, existingImports, newImports.map(formatImport));
-    textEdits.push({ start: insertion.start, end: insertion.start, text: insertion.text });
+    textEdits.push(newImportInsertion(text, source, existingImports, newImports.map(formatImport)));
   }
   return textEdits.filter((edit) => text.slice(edit.start, edit.end) !== edit.text);
 }

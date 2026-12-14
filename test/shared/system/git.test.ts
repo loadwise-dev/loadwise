@@ -192,6 +192,32 @@ test(
 );
 
 test(
+  'on Windows, Git lookup rejects directories and junctions back into the project',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const workspace = temporaryDirectory(context);
+    const project = path.join(workspace, 'project');
+    const linked = path.join(workspace, 'linked');
+    const installed = path.join(workspace, 'installed');
+    fs.mkdirSync(path.join(workspace, 'git.exe'));
+    fs.mkdirSync(project);
+    fs.writeFileSync(path.join(project, 'git.exe'), '');
+    fs.symlinkSync(project, linked, 'junction');
+    fs.mkdirSync(installed);
+    const executable = path.join(installed, 'git.exe');
+    fs.writeFileSync(executable, '');
+    const savedPath = process.env.PATH;
+    context.after(() => {
+      process.env.PATH = savedPath;
+    });
+    process.env.PATH = [workspace, linked, installed].join(path.delimiter);
+    assert.equal(gitExecutable(project), fs.realpathSync.native(executable));
+    process.env.PATH = linked;
+    assert.equal(gitExecutable(project), undefined);
+  },
+);
+
+test(
   'on Windows, a scanned folder that holds the only git still finds it, but never under node_modules',
   { skip: process.platform !== 'win32' },
   (t) => {
