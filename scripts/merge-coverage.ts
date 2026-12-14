@@ -11,7 +11,8 @@ export const MINIMUM_LINE_COVERAGE_PERCENT = 80;
 export type FileCoverage = Map<string, Map<number, number>>;
 
 /** Adds one lcov report. A line seen by several shards keeps its highest hit count. */
-export function addLcov(coverage: FileCoverage, lcov: string): void {
+export function addLcov(coverage: FileCoverage, lcov: string): boolean {
+  let hasLines = false;
   let lines: Map<number, number> | undefined;
   for (const record of lcov.split(/\r?\n/)) {
     if (record.startsWith('SF:')) {
@@ -20,12 +21,15 @@ export function addLcov(coverage: FileCoverage, lcov: string): void {
       coverage.set(file, lines);
     } else if (record.startsWith('DA:') && lines) {
       const [lineNumber, hits] = record.slice('DA:'.length).split(',').map(Number);
-      if (Number.isFinite(lineNumber) && Number.isFinite(hits))
+      if (Number.isFinite(lineNumber) && Number.isFinite(hits)) {
+        hasLines = true;
         lines.set(lineNumber, Math.max(lines.get(lineNumber) ?? 0, hits));
+      }
     } else if (record === 'end_of_record') {
       lines = undefined;
     }
   }
+  return hasLines;
 }
 
 export function totals(coverage: FileCoverage): { found: number; hit: number } {
@@ -44,7 +48,10 @@ function main(directory: string): number {
     .filter((name) => name.endsWith('.info'));
   if (reports.length === 0) throw new Error(`No .info coverage reports found in ${directory}.`);
   const coverage: FileCoverage = new Map();
-  for (const report of reports) addLcov(coverage, fs.readFileSync(path.join(directory, report), 'utf8'));
+  for (const report of reports) {
+    if (!addLcov(coverage, fs.readFileSync(path.join(directory, report), 'utf8')))
+      throw new Error(`No line coverage records in ${report}.`);
+  }
 
   const { found, hit } = totals(coverage);
   const percent = found === 0 ? 0 : (hit / found) * 100;
