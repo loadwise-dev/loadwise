@@ -85,7 +85,9 @@ function fingerprint(root: string, entries: readonly string[], skipMaps = false)
     }
   };
   for (const entry of entries) visit(entry);
-  return Object.fromEntries(Object.entries(files).sort(([left], [right]) => (left < right ? -1 : 1)));
+  return Object.fromEntries(
+    Object.entries(files).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+  );
 }
 
 // The key covers the Action's own runtime content and lock file, the commands in action.yml, the
@@ -114,8 +116,11 @@ function cleanupCache(): void {
 
 // Clears a stale staging directory a persistent runner may still hold, then prints step outputs.
 function prepareCache(): void {
+  const key = cacheKey();
+  if (/[\r\n]/.test(key) || /[\r\n]/.test(cacheDirectory))
+    throw new Error('Runtime cache outputs must be single-line values.');
   cleanupCache();
-  console.log(`key=${cacheKey()}`);
+  console.log(`key=${key}`);
   console.log(`directory=${cacheDirectory}`);
   console.log(`save=${maySaveCache()}`);
 }
@@ -123,6 +128,14 @@ function prepareCache(): void {
 function readManifest(): CacheManifest | undefined {
   try {
     const manifest: CacheManifest = JSON.parse(fs.readFileSync(path.join(cacheDirectory, cacheManifest), 'utf8'));
+    if (
+      typeof manifest?.key !== 'string' ||
+      !manifest.files ||
+      typeof manifest.files !== 'object' ||
+      Array.isArray(manifest.files) ||
+      !Object.keys(manifest.files).length
+    )
+      return;
     return manifest;
   } catch {
     return undefined;
@@ -146,13 +159,29 @@ function restoreCache(runtime: string, key: string): boolean {
     console.log('No cached Loadwise runtime was restored.');
     return false;
   }
-  if (manifest.key !== key || !sameFiles(fingerprint(cacheDirectory, cachedEntries), manifest.files)) {
+  if (
+    manifest.key !== key ||
+    !cachedEntries.every((entry) =>
+      fs.lstatSync(path.join(cacheDirectory, entry), { throwIfNoEntry: false })?.isDirectory(),
+    ) ||
+    !sameFiles(fingerprint(cacheDirectory, cachedEntries), manifest.files)
+  ) {
     console.log('::warning::The cached Loadwise runtime did not match its manifest; building it again.');
     return false;
   }
-  for (const entry of cachedEntries) {
-    const cached = path.join(cacheDirectory, entry);
-    if (fs.existsSync(cached)) fs.renameSync(cached, path.join(runtime, entry));
+  const restored: string[] = [];
+  try {
+    for (const entry of cachedEntries) {
+      const destination = path.join(runtime, entry);
+      if (fs.lstatSync(destination, { throwIfNoEntry: false })) throw new Error('Runtime entry already exists.');
+      fs.renameSync(path.join(cacheDirectory, entry), destination);
+      restored.push(entry);
+    }
+  } catch {
+    // A cold build must not inherit part of a failed restore.
+    for (const entry of restored) fs.renameSync(path.join(runtime, entry), path.join(cacheDirectory, entry));
+    console.log('::warning::Could not restore the cached Loadwise runtime; building it again.');
+    return false;
   }
   return true;
 }
