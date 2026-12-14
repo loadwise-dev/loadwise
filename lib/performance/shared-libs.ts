@@ -24,6 +24,7 @@ interface AcquiredDocument {
 interface SettingsBucket {
   settings: CompilerOptions;
   docs: Map<string, AcquiredDocument>;
+  filenames: Set<string>;
 }
 
 interface SharedLibs {
@@ -45,7 +46,11 @@ function createSharedLibs(docMode: JSDocParsingMode): SharedLibs {
   const snapshots = new Map<string, IScriptSnapshot>();
   const liveBuckets = new Map<DocumentRegistryBucketKey, SettingsBucket>();
 
-  function evictOldestBucketIfNeeded(activeKey: DocumentRegistryBucketKey, settings: CompilerOptions): SettingsBucket {
+  function evictOldestBucketIfNeeded(
+    activeKey: DocumentRegistryBucketKey,
+    settings: CompilerOptions,
+    incomingFile: string,
+  ): SettingsBucket {
     const existing = liveBuckets.get(activeKey);
     if (existing) {
       liveBuckets.delete(activeKey);
@@ -56,15 +61,20 @@ function createSharedLibs(docMode: JSDocParsingMode): SharedLibs {
       const oldest = liveBuckets.entries().next().value;
       if (!oldest) break;
       const [oldestKey, bucket] = oldest;
+      liveBuckets.delete(oldestKey);
       for (const meta of bucket.docs.values()) {
         for (let i = 0; i < meta.count; i++) {
           registry.releaseDocument(meta.filename, bucket.settings, meta.scriptKind, meta.impliedNodeFormat);
         }
-        snapshots.delete(meta.filename);
       }
-      liveBuckets.delete(oldestKey);
+      const remaining = [...liveBuckets.values()];
+      for (const filename of bucket.filenames) {
+        if (filename !== incomingFile && !remaining.some((other) => other.filenames.has(filename))) {
+          snapshots.delete(filename);
+        }
+      }
     }
-    const fresh: SettingsBucket = { settings, docs: new Map() };
+    const fresh: SettingsBucket = { settings, docs: new Map(), filenames: new Set() };
     liveBuckets.set(activeKey, fresh);
     return fresh;
   }
@@ -73,14 +83,17 @@ function createSharedLibs(docMode: JSDocParsingMode): SharedLibs {
     snapshots,
     acquire(filename, settings, snapshot, languageOptions) {
       const key = registry.getKeyForCompilationSettings(settings);
-      const bucket = evictOldestBucketIfNeeded(key, settings);
+      const bucket = evictOldestBucketIfNeeded(key, settings, filename);
       const impliedNodeFormat = typeof languageOptions === 'object' ? languageOptions.impliedNodeFormat : undefined;
       const scriptKind = ts.ScriptKind.TS;
       const source = registry.acquireDocument(filename, settings, snapshot, ts.version, scriptKind, languageOptions);
       const documentKey = `${filename}\0${scriptKind}\0${impliedNodeFormat ?? ''}`;
       const prior = bucket.docs.get(documentKey);
       if (prior) prior.count++;
-      else bucket.docs.set(documentKey, { filename, scriptKind, impliedNodeFormat, count: 1 });
+      else {
+        bucket.docs.set(documentKey, { filename, scriptKind, impliedNodeFormat, count: 1 });
+        bucket.filenames.add(filename);
+      }
       return source;
     },
   };

@@ -3,6 +3,7 @@
 // the checker then skips the whole file, so each member a rule reads must exist on the adapter.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
@@ -11,7 +12,7 @@ import { withSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { adaptProgram } from '../../../lib/performance/engine/native-checker.js';
 import { checkReactBugs } from '../../../lib/reliability/react-bugs.js';
 import { checkSignalMutations } from '../../../lib/reliability/signal-mutation.js';
-import { ts as builderSyntax } from '../../../lib/performance/site-fixes/helpers.js';
+import type smallRewrites from '../../../lib/performance/site-fixes/small-rewrites.js';
 import { packageRoot } from '../../../lib/shared/package-root.js';
 import { requireNativeSourceFile } from '../../types/native-program.js';
 import { withProgram } from '../helpers.js';
@@ -112,12 +113,24 @@ test('findAncestor treats false, true and quit as TypeScript does', { skip }, as
   }
 });
 
-test('site-fix token tables use bundled syntax even when loaded during native analysis', { skip }, async () => {
+test('the count comparison table handles bundled tokens when loaded during native analysis', { skip }, async () => {
   const { default: nativeSyntax } = await import('../../../lib/performance/engine/native-syntax.js');
-  withSyntax(nativeSyntax, () => {
-    assert.equal(builderSyntax.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanToken);
-    assert.equal(builderSyntax.SyntaxKind.FalseKeyword, ts.SyntaxKind.FalseKeyword);
+  // Load synchronously so the builder initializes its token maps before withSyntax restores the compiler.
+  const load = createRequire(import.meta.url);
+  const builders: typeof smallRewrites = withSyntax(
+    nativeSyntax,
+    () => load('../../../lib/performance/site-fixes/small-rewrites.js').default,
+  );
+  const source = 'const found = (await prisma.user.count()) > 0;';
+  const file = ts.createSourceFile('query.ts', source, ts.ScriptTarget.Latest, true);
+  const node = ts.getTokenAtPosition(file, source.indexOf('count'));
+  const ruleId = 'prisma-count-for-existence';
+  const fix = builders[ruleId]({
+    finding: { ruleId, message: '', idField: 'id' },
+    node,
+    load: () => null,
   });
+  assert.equal(fix?.edits?.[0].text, '(await prisma.user.findFirst({ select: { id: true } })) !== null');
 });
 
 test('short-circuited signal notifications remain conditional across compiler switches', { skip }, async () => {
