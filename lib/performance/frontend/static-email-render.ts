@@ -1,5 +1,6 @@
 import { hasUseClientDirective } from '../../shared/analysis/execution-context.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
+import { isTypeOnlyReference } from '../../shared/analysis/ast-const-references.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import {
   referencesOf,
@@ -55,12 +56,15 @@ function reexported(name: Identifier): boolean {
     );
 }
 
+function runtimeReferences(name: Identifier, checker: CheckerAdapter) {
+  return referencesOf(name, name.getSourceFile(), checker).filter((reference) => !isTypeOnlyReference(reference));
+}
+
 function staticRegistryUse(statement: ImportDeclaration, checker: CheckerAdapter): boolean {
   const binding = statement.importClause?.namedBindings;
   if (!binding || !ts.isNamespaceImport(binding) || statement.importClause?.name || reexported(binding.name))
     return false;
-  const file = statement.getSourceFile();
-  const uses = referencesOf(binding.name, file, checker).filter((ref) => !ts.isTypeQueryNode(ref.parent));
+  const uses = runtimeReferences(binding.name, checker);
   if (uses.length !== 1) return false;
   const read = uses[0].parent;
   if (!ts.isElementAccessExpression(read) || read.expression !== uses[0] || !ts.isIdentifier(read.argumentExpression))
@@ -81,7 +85,7 @@ function staticRegistryUse(statement: ImportDeclaration, checker: CheckerAdapter
     return false;
   const local = read.parent;
   if (!ts.isVariableDeclaration(local) || !ts.isIdentifier(local.name)) return false;
-  const calls = referencesOf(local.name, file, checker);
+  const calls = runtimeReferences(local.name, checker);
   if (calls.length !== 1 || singleUseConstValue(calls[0], checker) !== read) return false;
   const render = calls[0].parent;
   if (!ts.isCallExpression(render) || render.expression !== calls[0]) return false;
@@ -234,7 +238,7 @@ export function staticEmailReason(declaration: VariableDeclaration, { checker, p
     !declaration.parent.parent.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ||
     hasUseClientDirective(file) ||
     reexported(name) ||
-    referencesOf(name, file, checker).length
+    runtimeReferences(name, checker).length
   )
     return;
   const { consumers, uncertain } = indexConsumers(program, checker);
