@@ -68,7 +68,7 @@ test('keeps constant filters, filter builders, and RFC 4515 filter escaping quie
       "import { Client } from 'ldapts';\nimport * as ldapEscape from 'ldap-escape';\nconst client = new Client({ url: 'ldap://localhost' });",
     ),
     expressRoute(
-      'const escaped = String(req.query.user).replace(/[\\\\*()\\0]/g, "\\\\$&"); await client.search("dc=example,dc=com", { filter: `(uid=${escaped})` });',
+      'const escaped = String(req.query.user).replace(/[\\\\*()\\0]/g, "\\\\2a"); await client.search("dc=example,dc=com", { filter: `(uid=${escaped})` });',
       "import { Client } from 'ldapts';\nconst client = new Client({ url: 'ldap://localhost' });",
     ),
     expressRoute(
@@ -108,6 +108,35 @@ test('treats DN escaping and incomplete regex escaping as unsafe for LDAP filter
     "import { Client } from 'ldapts';\nconst client = new Client({ url: 'ldap://localhost' });",
   );
   assert.equal(lint(negatedClass, ldaptsStub).filter((f) => f.ruleId === ruleId).length, 1);
+});
+
+test('only accepts a complete global LDAP class with a safe replacement', () => {
+  const source = expressRoute(
+    [
+      String.raw`const name = String(req.query.user);`,
+      String.raw`client.search('', { filter: name.replace(/[\\*()\0]/g, '') });`,
+      String.raw`client.search('', { filter: name.replace(/[\\*()\0]/g, '$&') });`,
+      String.raw`client.search('', { filter: name.replace(/[\\*()\0]/g, '\\$&') });`,
+      String.raw`client.search('', { filter: name.replace(/[\\*()\0]/gy, '') });`,
+      String.raw`client.search('', { filter: name.replace(/[\\*][()\0]/g, '') });`,
+      String.raw`client.search('', { filter: name.replace(/[\\*()\\0]/g, '') });`,
+    ].join('\n'),
+    "import { Client } from 'ldapts'; const client = new Client({ url: 'ldap://localhost' });",
+  );
+  assert.deepEqual(
+    lint(source, ldaptsStub)
+      .filter((finding) => finding.ruleId === ruleId)
+      .map((finding) => finding.line),
+    [6, 7, 8, 9, 10],
+  );
+});
+
+test('cyclic LDAP options still expose the explicit filter', () => {
+  const source = expressRoute(
+    "const first = { filter: req.query.name, ...second }; const second = { ...first }; client.search('', first);",
+    "import { Client } from 'ldapts'; const client = new Client({ url: 'ldap://localhost' });",
+  );
+  assert.equal(lint(source, ldaptsStub).filter((finding) => finding.ruleId === ruleId).length, 1);
 });
 
 test('uses a later literal spread filter', () => {

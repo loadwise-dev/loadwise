@@ -15,9 +15,9 @@ utils:
   shell-in-command-mode:
     any:
       - all:
-          - regex: '^"(?:(?:/[^"/]+)*/)?(?:sh|bash)"$'
+          - regex: '^"(?:(?:/[^"/]+)*/)?(?:sh|bash|dash|ash|zsh|ksh)"$'
           - precedes:
-              regex: '^"-c"$'
+              regex: '^"-[a-zA-Z]*c"$'
               stopBy:
                 matches: next-argument
       - all:

@@ -37,13 +37,14 @@ function runHoldout(context: test.TestContext, incompleteNative = false) {
       ],
     },
   ]);
+  const cacheBase = process.platform === 'win32' ? 'AI-Work' : '.cache/loadwise';
   const root = tempProject(context, {
     'package.json': '{"type":"module"}',
     'dist/bench/holdout/runner.js': fs.readFileSync(packagePath('dist/bench/holdout/runner.js'), 'utf8'),
     'dist/lib/shared/package-root.js': fs.readFileSync(packagePath('dist/lib/shared/package-root.js'), 'utf8'),
     'bench/holdout/manifest.json': manifest,
-    [`AI-Work/loadwise-heldout-upstream/${digest(manifest)}/${file}`]: text,
-    [`AI-Work/loadwise-heldout-upstream/${digest(manifest)}/maint.ts`]: text,
+    [`${cacheBase}/loadwise-heldout-upstream/${digest(manifest)}/${file}`]: text,
+    [`${cacheBase}/loadwise-heldout-upstream/${digest(manifest)}/maint.ts`]: text,
     'dist/bin/loadwise.js': `
 import fs from 'node:fs';
 const [checker, target, , engine] = process.argv.slice(2);
@@ -59,7 +60,7 @@ if (incomplete) process.exitCode = 2;
   });
   return spawnSync(process.execPath, [path.join(root, 'dist/bench/holdout/runner.js'), '--strict', '--json'], {
     cwd: root,
-    env: { ...process.env, TMPDIR: root, TEMP: root, TMP: root },
+    env: { ...process.env, HOME: root, TMPDIR: root, TEMP: root, TMP: root },
     encoding: 'utf8',
   });
 }

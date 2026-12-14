@@ -26,6 +26,13 @@ test('Zed auto-update opt-out creates a missing settings file', (context) => {
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { auto_update_extensions: { loadwise: false } });
 });
 
+test('Zed keeps the byte order mark and comment offsets when inserting the opt-out', (context) => {
+  const file = settingsFile(context, '\uFEFF// settings\n{"auto_update_extensions": {}}');
+  assert.equal(disableZedAutoUpdate(file, 'loadwise').status, 'written');
+  assert.equal(fs.readFileSync(file, 'utf8'), '\uFEFF// settings\n{"auto_update_extensions": { "loadwise": false }}');
+  assert.equal(disableZedAutoUpdate(file, 'loadwise').status, 'unchanged');
+});
+
 test('Zed auto-update opt-out keeps comments, trailing commas and other settings, and is idempotent', (context) => {
   const original = [
     '// Zed settings',

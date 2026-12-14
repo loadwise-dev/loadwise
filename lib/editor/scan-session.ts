@@ -397,7 +397,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   }
   function clearScan(): void {
     stopWatch();
-    for (const id of reports.keys()) clear(id);
+    completedPolyglot.clear();
+    if (!reports.size) return;
+    reports.clear();
+    options.onReports();
   }
   function invalidateInputs(): void {
     inputs?.controller.abort();

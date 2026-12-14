@@ -180,6 +180,21 @@ test('field picks, a fields option, a schema parse and unrecognised receivers ar
   assert.equal(findingsOf(ruleId, parsed, { ...stubs.express, ...typeormStub }).length, 0);
 });
 
+test('only schemas that reject or strip unknown keys close a whole-body write', () => {
+  const imports = "import { z } from 'zod'; import qs from 'qs'; import yaml from 'yaml'; declare const prisma: any;";
+  const cases: [string, number][] = [
+    ['qs.parse(req.body)', 1],
+    ['yaml.parse(req.body)', 1],
+    ['z.any().parse(req.body)', 1],
+    ['z.object({ name: z.string() }).passthrough().parse(req.body)', 1],
+    ['z.object({ name: z.string() }).strip().parse(req.body)', 0],
+  ];
+  for (const [parse, expected] of cases) {
+    const source = expressRoute(`const data = ${parse}; await prisma.user.create({ data });`, imports);
+    assert.equal(findingsOf(ruleId, source, stubs.express).length, expected, parse);
+  }
+});
+
 test('a body parsed by a zod object schema is clean, also through a service call', () => {
   const schema =
     "import { z } from 'zod';\nconst Schema = z.object({ name: z.string() });\ndeclare const prisma: any;\n";

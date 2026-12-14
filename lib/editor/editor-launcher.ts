@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { CliUsageError } from '../shared/system/sentry.js';
 import { childEnvironment } from '../shared/system/child-environment.js';
 import { absoluteSetting } from './setup-server.js';
+import { accessibleFile } from './doctor-runtime.js';
 
 // Devin (formerly Windsurf) and Grok Build (formerly Cursor) keep their old product ids; windsurf also accepts the new
 // Devin launcher, executable and folder, and cursor the grok-build launcher. `terminal` matches the environment
@@ -114,9 +115,22 @@ function pathDirectories(): string[] {
   return (process.env.PATH ?? '').split(path.delimiter).filter((dir) => path.isAbsolute(dir) && !dependencyPath(dir));
 }
 
-function launcherFile(file: string): fs.Stats | undefined {
-  const stat = fs.statSync(file, { throwIfNoEntry: false });
-  if (stat?.isFile() && !dependencyPath(file) && !dependencyPath(fs.realpathSync.native(file))) return stat;
+function launcherFile(file: string): boolean {
+  if (dependencyPath(file) || !accessibleFile(file, true)) return false;
+  try {
+    return !dependencyPath(fs.realpathSync.native(file));
+  } catch {
+    return false;
+  }
+}
+
+function launcherScript(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    // A locked Windows shim should not hide a later installation on PATH.
+    return undefined;
+  }
 }
 
 function windowsInstallBinDirectories(product: Product): BinDirectory[] {
@@ -154,16 +168,17 @@ function binDirectories(product: Product): BinDirectory[] {
 }
 
 function launcherFromFile(product: Product, directory: string, file: string): EditorLauncher | undefined {
-  const stat = launcherFile(file);
-  if (!stat) return;
-  if (process.platform !== 'win32') return stat.mode & 0o111 ? { product, executable: file, args: [] } : undefined;
-  let source = fs.readFileSync(file, 'utf8');
+  if (!launcherFile(file)) return;
+  if (process.platform !== 'win32') return { product, executable: file, args: [] };
+  let source = launcherScript(file);
+  if (!source) return;
   // Qoder IDE's bridge can dispatch to a user script. Read only its fixed sibling launcher,
   // then validate the Qoder executable below without executing either batch file.
   if (product === 'qoder' && /^set "BRIDGE_NATIVE=%~dp0code\.cmd"$/im.test(source)) {
     const nativeLauncher = path.join(directory, 'code.cmd');
     if (!launcherFile(nativeLauncher)) return;
-    source = fs.readFileSync(nativeLauncher, 'utf8');
+    source = launcherScript(nativeLauncher);
+    if (!source) return;
   }
   // Windows distributions may move the CLI under a build hash. Read the official
   // launcher's relative path, then execute Electron directly with an argument array.
@@ -318,10 +333,7 @@ const nativeCommands = {
 function hasNativeExecutable(command: string, directories: readonly string[]): boolean {
   const suffixes = process.platform === 'win32' ? ['.exe', '.cmd', '.bat'] : [''];
   return directories.some((directory) =>
-    suffixes.some((suffix) => {
-      const file = fs.statSync(path.join(directory, command + suffix), { throwIfNoEntry: false });
-      return file?.isFile() && (process.platform === 'win32' || (file.mode & 0o111) !== 0);
-    }),
+    suffixes.some((suffix) => launcherFile(path.join(directory, command + suffix))),
   );
 }
 

@@ -72,6 +72,7 @@ interface LockfileLocation extends Lockfile {
   file: string;
   root: string;
   parse: LockfileParser;
+  skippedNestedLockfile?: string;
 }
 
 const legacyLockfileKinds: { file: string; manager: string; parse: LockfileParser }[] = [
@@ -105,6 +106,12 @@ function lockfileAt(root: string, kinds: typeof legacyLockfileKinds): LockfileLo
 // Only one lockfile per folder is read. Name other managers' Cargo, Deno or Bun lockfiles beside
 // it, since their packages get no advisory lookup.
 function noteSkippedNewerLockfiles(location: LockfileLocation): void {
+  if (location.skippedNestedLockfile) {
+    noteOnce(
+      `${location.filename}:skipped:${location.skippedNestedLockfile}`,
+      `Note: dependency advice used the workspace lockfile ${location.filename}. The nearer ${location.skippedNestedLockfile} was not checked.`,
+    );
+  }
   const skipped = newerLockfileKinds.filter(
     ({ file, manager }) => manager !== location.manager && safeExists(path.join(location.root, file)),
   );
@@ -129,7 +136,7 @@ function findLockfile(directory: string): LockfileLocation | undefined {
   for (let current = path.resolve(directory); ; current = path.dirname(current)) {
     if (isTempRoot(current)) return newer;
     const legacy = lockfileAt(current, legacyLockfileKinds);
-    if (legacy) return legacy;
+    if (legacy) return newer ? { ...legacy, skippedNestedLockfile: newer.filename } : legacy;
     newer ??= lockfileAt(current, newerLockfileKinds);
     const parent = path.dirname(current);
     let realParent: string | undefined;
@@ -377,12 +384,9 @@ function unquote(value: string) {
 // 'name@1.2.3(peer@4.5.6)', '/name@1.2.3' and the older '/name/1.2.3_peer' all name one package
 // version.
 function splitPnpmKey(key: string): { name: string; version: string } | undefined {
-  const withoutPeers = key.replace(/^\//, '').split('(', 1)[0];
-  const at = withoutPeers.lastIndexOf('@');
-  if (at > 0) return { name: withoutPeers.slice(0, at), version: withoutPeers.slice(at + 1) };
-  const slash = withoutPeers.lastIndexOf('/');
-  if (slash <= 0) return undefined;
-  return { name: withoutPeers.slice(0, slash), version: withoutPeers.slice(slash + 1).split('_', 1)[0] };
+  const identity = /^\/?((?:@[^/]+\/)?[^/@(]+)[/@]([^_(]+)/.exec(key);
+  if (!identity) return undefined;
+  return { name: identity[1], version: identity[2] };
 }
 
 function pnpmImporters(lock: YamlNode): PnpmImporter[] {
@@ -432,6 +436,8 @@ function queuePnpmDependencies(snapshot: YamlNode | undefined, field: string, pe
 
 function pnpmReference(name: string, version: string): string {
   const reference = version.replace(/^npm:/, '');
+  // An importer can give just the version and a peer suffix containing its own @.
+  if (reference.includes('_') && validVersion(reference.split('_', 1)[0])) return `${name}@${reference}`;
   return splitPnpmKey(reference) ? reference.replace(/^\//, '') : `${name}@${reference}`;
 }
 
@@ -553,6 +559,7 @@ function bunUsesDefaultRegistry(root: string): boolean {
   return (
     !BUN_CONFIG_REGISTRY &&
     !NPM_CONFIG_REGISTRY &&
+    !process.env.npm_config_registry &&
     !safeExists(path.join(root, 'bunfig.toml')) &&
     !safeExists(path.join(configHome, '.bunfig.toml')) &&
     !npmrcOverridesRegistry(path.join(root, '.npmrc')) &&
@@ -568,8 +575,8 @@ function parseBunLock(text: string, { root, filename, onSkipped }: ParseContext)
   const { config, error } = compiler.parseConfigFileTextToJson(filename, text);
   const lock: unknown = config;
   if (error) throw new Error('bun.lock could not be parsed as text JSON with comments.');
-  if (!isRecord(lock) || typeof lock.lockfileVersion !== 'number' || ![1, 2, 3].includes(lock.lockfileVersion)) {
-    throw new Error('bun.lock uses an unsupported lockfile version; use Bun text lockfile version 1, 2 or 3.');
+  if (!isRecord(lock) || typeof lock.lockfileVersion !== 'number' || ![0, 1, 2, 3].includes(lock.lockfileVersion)) {
+    throw new Error('bun.lock uses an unsupported lockfile version; use Bun text lockfile version 0, 1, 2 or 3.');
   }
   if (!isRecord(lock.packages)) throw new Error('bun.lock has an invalid packages map.');
   const lines = lineIndex(text, /^\s*"([^"]+)":\s*\[/);

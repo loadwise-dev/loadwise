@@ -1,5 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
+import { isPathInside } from '../shared/system/path-inside.js';
+import { CliUsageError } from '../shared/system/sentry.js';
 import { writeManagedConfig } from './managed-config.js';
 import { absoluteSetting, type EditorServerCommand } from './setup-server.js';
 
@@ -9,11 +11,14 @@ function configDirectory(editor: NativeEditor): string {
   const windows = process.platform === 'win32';
   if (editor === 'nvim') {
     const base =
-      absoluteSetting(process.env.XDG_CONFIG_HOME) || (windows ? absoluteSetting(process.env.LOCALAPPDATA) : undefined);
-    return path.join(
-      base || path.join(os.homedir(), windows ? 'AppData/Local' : '.config'),
-      process.env.NVIM_APPNAME || 'nvim',
-    );
+      absoluteSetting(process.env.XDG_CONFIG_HOME) ||
+      (windows && absoluteSetting(process.env.LOCALAPPDATA)) ||
+      path.join(os.homedir(), windows ? 'AppData/Local' : '.config');
+    const profile = process.env.NVIM_APPNAME || 'nvim';
+    const directory = path.resolve(base, profile);
+    if (/[\\/:]/.test(profile) || !isPathInside(base, directory) || (windows && /[. ]$/.test(profile)))
+      throw new CliUsageError('NVIM_APPNAME must name a single profile directory inside the Neovim config directory.');
+    return directory;
   }
   const base = windows ? absoluteSetting(process.env.APPDATA) : absoluteSetting(process.env.XDG_CONFIG_HOME);
   return path.join(
@@ -35,7 +40,7 @@ function nvimSetup(server: EditorServerCommand) {
 if not vim.lsp.config.loadwise then
   vim.lsp.config('loadwise', {
     cmd = { ${[server.command, ...server.args].map(luaString).join(', ')} },
-    filetypes = { 'javascript', 'javascriptreact', 'typescript', 'typescriptreact', 'html', 'vue', 'svelte', 'python', 'go', 'java', 'cs', 'rust', 'ruby', 'php', 'kotlin', 'c', 'cpp' },
+    filetypes = { 'javascript', 'javascriptreact', 'typescript', 'typescriptreact', 'html', 'vue', 'svelte', 'astro', 'sql', 'prisma', 'yaml', 'dockerfile', 'python', 'go', 'java', 'cs', 'rust', 'ruby', 'php', 'kotlin', 'c', 'cpp' },
     root_dir = function(bufnr, on_dir)
       local file = vim.api.nvim_buf_get_name(bufnr)
       if file == '' then return end
@@ -58,14 +63,32 @@ function helixSetup(server: EditorServerCommand) {
   const serverTable = `[language-server.loadwise]
 command = ${JSON.stringify(server.command)}
 args = ${JSON.stringify(server.args)}`;
-  const languages = ['javascript', 'jsx', 'typescript', 'tsx'].map(
-    (name) => `[[language]]\nname = "${name}"\nlanguage-servers = ["typescript-language-server", "loadwise"]`,
+  // Helix 23.10 knows the Astro language but has no astro-ls definition.
+  const astroServer = `[language-server.astro-ls]
+command = "astro-ls"
+args = ["--stdio"]
+config = { typescript = { tsdk = "node_modules/typescript/lib" } }`;
+  // A language-servers entry replaces the editor defaults. Keep the existing servers alongside Loadwise.
+  const typescript = ['typescript-language-server'];
+  const languages = Object.entries({
+    javascript: typescript,
+    jsx: typescript,
+    typescript,
+    tsx: typescript,
+    sql: [],
+    prisma: ['prisma-language-server'],
+    astro: ['astro-ls'],
+    yaml: ['yaml-language-server', 'ansible-language-server'],
+    dockerfile: ['docker-langserver'],
+  }).map(
+    ([name, defaults]) =>
+      `[[language]]\nname = "${name}"\nlanguage-servers = [${[...defaults, 'loadwise'].map((serverName) => JSON.stringify(serverName)).join(', ')}]`,
   );
   return {
     file: path.join(configDirectory('helix'), 'languages.toml'),
     comment: '#',
-    content: [serverTable, ...languages, ''].join('\n\n'),
-    next: 'Restart Helix 23.10+ and open a JavaScript or TypeScript file. Check hx --health typescript.',
+    content: [serverTable, astroServer, ...languages, ''].join('\n\n'),
+    next: 'Restart Helix 23.10+ and open a supported file. Check hx --health typescript.',
     merge:
       'Add the server table once and append "loadwise" to the enabled server lists for your languages. Keep each existing language table and its other servers.',
   };

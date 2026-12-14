@@ -9,6 +9,7 @@ import {
   inventoryChanges,
   markersInSource,
   parseArgs,
+  pillarFindings,
 } from '../../bench/detection/runner.js';
 import { inventoryFile, readBaseline, readManifest } from '../../bench/detection/sources.js';
 import { TEMPLATE_MARKER_EXTENSION } from '../../bench/detection/template-markers.js';
@@ -25,6 +26,15 @@ test('a full detection run fails on a known failure that now passes, a --rule ru
   assert.equal(detectionExitCode([], [], fixed, filtered), 0);
   assert.equal(detectionExitCode([], [], [], full), 0);
   assert.equal(detectionExitCode(['FP rule-y proj/b.ts:3'], [], [], filtered), 1);
+});
+
+test('detection rejects skipped counts and files even when source counts match', () => {
+  const findings = (skippedFiles?: number | unknown[]) =>
+    pillarFindings('advisory-adm-zip-slip', 'perf', { performance: { scannedFiles: 1, skippedFiles, findings: [] } });
+  for (const skipped of [1, [{ file: 'other.ts' }]]) {
+    assert.throws(() => findings(skipped), /checker reported skipped files/);
+  }
+  for (const complete of [0, [], undefined]) assert.deepEqual(findings(complete), []);
 });
 
 test('detection markers count only inside comments', () => {

@@ -197,7 +197,7 @@ export function checkSsrfRedirectCall(call: CallExpression, context: SecurityRul
   const url = configFirst ? option(first, 'url') : first;
   if (!url || ts.isStringLiteralLike(url)) return;
   const index = target.client === 'axios' && axiosBodyMethods.has(target.method) ? 2 : 1;
-  const secondArgument = call.arguments[configFirst && target.client === 'got' ? 1 : index];
+  const secondArgument = target.client === 'superagent' ? undefined : call.arguments[index];
   // Got merges the second options object after the first, so it takes precedence.
   const configs = [configObject(secondArgument, context), configFirst ? first : undefined];
   const setting = (key: string) => {

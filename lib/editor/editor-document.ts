@@ -82,7 +82,8 @@ function readDiskDocument(filename: string, maxBytes = Infinity): EditorDocument
   try {
     const stats = fs.statSync(filename);
     if (!stats.isFile() || stats.size > maxBytes) return;
-    return createEditorDocument(filename, fs.readFileSync(filename, 'utf8'));
+    // VS Code keeps the UTF-8 signature outside its text model and LSP character offsets.
+    return createEditorDocument(filename, fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     // A file deleted since the scan has no text; its findings disappear on the next scan.
     return undefined;

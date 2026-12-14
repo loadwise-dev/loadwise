@@ -425,8 +425,13 @@ function isNonEscapingUrlRead(node: Identifier, checker: CheckerAdapter): boolea
 function urlReferenceEscapes(sink: Node, target: Identifier, checker: CheckerAdapter): boolean {
   const scope = scopeOf(sink);
   const declaration = checker.getSymbolAtLocation(target)?.valueDeclaration;
-  if (!declaration) return true;
-  if (declaration.getStart() < scope.getStart()) return true;
+  if (
+    !declaration ||
+    declaration.getSourceFile() !== scope.getSourceFile() ||
+    declaration.getStart() < scope.getStart() ||
+    declaration.end > scope.end
+  )
+    return true;
   const declaredName = 'name' in declaration ? declaration.name : undefined;
   const sinkStart = sink.getStart();
   return Boolean(

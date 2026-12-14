@@ -68,8 +68,14 @@ function readFragments(changesDir: string): { name: string; fragment: Fragment }
 function addToHeading(lines: string[], targetPrefix: string, { section, entries }: Fragment): void {
   const start = lines.findIndex((line) => line === targetPrefix || line.startsWith(`${targetPrefix} `));
   if (start === -1) throw new Error(`CHANGELOG.md has no "${targetPrefix}" heading`);
-  let end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+  let end = lines.findIndex((line, index) => index > start && (line.startsWith('## ') || line === RELEASE_LINKS_START));
   if (end === -1) end = lines.length;
+  // Older changelogs can have a plain footer without the generated block markers.
+  for (let index = end - 1; index > start; index--) {
+    if (!lines[index].trim()) continue;
+    if (!/^\[[^\]]+\]:\s/.test(lines[index])) break;
+    end = index;
+  }
 
   const headings: { section: string; index: number }[] = [];
   for (let index = start + 1; index < end; index++) {

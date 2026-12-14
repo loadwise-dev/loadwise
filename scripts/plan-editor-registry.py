@@ -6,7 +6,7 @@ import json
 import re
 import xml.etree.ElementTree as xml
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 
 TARGETS = tuple(f"{system}-{arch}" for system in ("darwin", "linux", "win32") for arch in ("arm64", "x64"))
@@ -16,9 +16,16 @@ PRE_RELEASE_ID = "Microsoft.VisualStudio.Code.PreRelease"
 
 def read_manifest(archive, name):
     entry = archive.getinfo(name)
+    # ZipExtFile only bounds decompression for deflated entries. Stored entries need no decompression.
+    if entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
+        raise ValueError(f"Unsupported VSIX manifest compression: {name}")
     if entry.file_size > MAX_MANIFEST_BYTES:
         raise ValueError(f"Manifest exceeds {MAX_MANIFEST_BYTES} bytes: {name}")
-    return archive.read(entry)
+    with archive.open(entry) as stream:
+        contents = stream.read(MAX_MANIFEST_BYTES + 1)
+    if len(contents) != entry.file_size:
+        raise ValueError(f"Manifest size does not match the ZIP directory: {name}")
+    return contents
 
 
 def inspect_vsix(filename, expected, prerelease):

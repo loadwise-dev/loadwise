@@ -25,12 +25,14 @@ function applicationDirectory(launcher: EditorLauncher): string {
   return path.basename(root) === 'app' ? root : path.join(root, 'resources', 'app');
 }
 
-function projectFile(file: string, roots: string[]): boolean {
-  return [file, fs.realpathSync.native(file)].some(
-    (candidate) =>
-      candidate.toLowerCase().split(path.sep).includes('node_modules') ||
-      roots.some((root) => isPathInsideOrEqual(root, candidate)),
-  );
+export function projectFileGuard(directory: string) {
+  const roots = [...new Set([directory, process.cwd()])].flatMap((root) => [root, fs.realpathSync.native(root)]);
+  return (file: string) =>
+    [file, fs.realpathSync.native(file)].some(
+      (candidate) =>
+        candidate.toLowerCase().split(path.sep).includes('node_modules') ||
+        roots.some((root) => isPathInsideOrEqual(root, candidate)),
+    );
 }
 
 function version(value: unknown): string | undefined {
@@ -64,7 +66,7 @@ function productId(applicationName: string): string {
   return canonicalEditor(name);
 }
 
-/** Verify the selected local distribution before asking its launcher for the installed extensions. */
+/** Verify the selected local distribution before executing its launcher. */
 export function doctorHost(editor: string, launcher: EditorLauncher, directory: string): HostStatus {
   const unknown: HostStatus = {
     status: 'unknown',
@@ -72,9 +74,8 @@ export function doctorHost(editor: string, launcher: EditorLauncher, directory: 
     reason: 'Cannot verify the editor or its VS Code API. Check Help > About and put the official CLI first on PATH.',
   };
   try {
-    const roots = [directory, process.cwd()].flatMap((root) => [root, fs.realpathSync.native(root)]);
     const filename = path.join(applicationDirectory(launcher), 'product.json');
-    if ([launcher.executable, ...launcher.args, filename].some((file) => projectFile(file, roots))) {
+    if ([launcher.executable, ...launcher.args, filename].some(projectFileGuard(directory))) {
       return {
         status: 'unsafe',
         required,

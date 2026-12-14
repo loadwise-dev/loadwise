@@ -108,17 +108,19 @@ function decodeUriComponent(text: string) {
   }
 }
 
-// The first insecure option the query string sets to `true`, with substitutions left unknown.
+// The first insecure query option, with substitutions left unknown.
 function insecureUriOption(uri: string) {
-  const query = uri.indexOf('?');
+  const [address] = uri.split('#', 1);
+  const query = address.indexOf('?');
   if (query < 0) return;
-  for (const parameter of uri.slice(query + 1).split('&')) {
+  for (const parameter of address.slice(query + 1).split('&')) {
     const separator = parameter.indexOf('=');
     if (separator < 0) continue;
-    const name = decodeUriComponent(parameter.slice(0, separator));
-    const value = decodeUriComponent(parameter.slice(separator + 1));
-    const option = [...insecureWhenTrue].find((candidate) => candidate.toLowerCase() === name.toLowerCase());
-    if (option && value.toLowerCase() === 'true') return option;
+    const name = decodeUriComponent(parameter.slice(0, separator)).toLowerCase();
+    const value = decodeUriComponent(parameter.slice(separator + 1)).toLowerCase();
+    if (name === legacyValidateOption.toLowerCase() && value === 'false') return legacyValidateOption;
+    const option = [...insecureWhenTrue].find((candidate) => candidate.toLowerCase() === name);
+    if (option && value === 'true') return option;
   }
 }
 
@@ -186,6 +188,7 @@ function clientOptions(argument: Expression, context: SecurityRuleContext) {
   if (!ts.isIdentifier(value)) return;
   const declaration = variableDeclarationOf(value, context.checker);
   if (!declaration?.initializer || !ts.isIdentifier(declaration.name)) return;
+  if (declaration.getSourceFile() !== argument.getSourceFile()) return;
   if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) return;
   const statement = declaration.parent.parent;
   if (

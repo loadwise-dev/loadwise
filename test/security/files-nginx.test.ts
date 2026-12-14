@@ -61,6 +61,8 @@ test('proxy_pass hosts taken from the request are reported', () => {
     '  location /c { proxy_pass http://${http_host}/x; }',
     '  location ~ ^/proxy/([^/]+)/(.*)$ { proxy_pass http://$1/$2; }',
     '  location ~* ^/go/(.+)$ { proxy_pass https://$1; }',
+    '  location /d { proxy_pass https://sub.$http_host; }',
+    '  location /e { proxy_pass http://edge.${host}:8080/path; }',
     '}',
   ].join('\n');
   assert.deepEqual(rules(text), [
@@ -70,6 +72,8 @@ test('proxy_pass hosts taken from the request are reported', () => {
     'nginx-proxy-pass-request-host:6',
     'nginx-proxy-pass-request-host:7',
     'nginx-proxy-pass-request-host:8',
+    'nginx-proxy-pass-request-host:9',
+    'nginx-proxy-pass-request-host:10',
   ]);
   assert.ok(checkWebServerConfig(text).every((finding) => !finding.contextualReason));
   const clean = [
@@ -81,6 +85,7 @@ test('proxy_pass hosts taken from the request are reported', () => {
     '  }',
     '  location /x { proxy_pass http://backend:8080$request_uri; }',
     '  location /y { proxy_pass http://example.com/$host; }',
+    '  location /q { proxy_pass http://example.com?original=$http_host; }',
     '  location ~ ^/api/(.*)$ { proxy_pass http://api/$1; }',
     '  location ~ ^/svc/(\\w+)/ { proxy_pass http://$1.svc.cluster.local; }',
     '  location /z { proxy_pass http://$1; }',
@@ -172,6 +177,8 @@ test('a reflected origin counts as validated only behind an exact or anchored or
   ].join('\n');
   // Wildcards that end the host or the pattern accept every origin.
   const everyOrigin = [
+    `location /c { if ($http_origin ~* "^https://.*\\.com$") { ${credentialed('$http_origin')} } }`,
+    `location /d { if ($http_origin ~* "^https://[^/]+$") { ${credentialed('$http_origin')} } }`,
     `location /a { if ($http_origin ~* "^https?://.*$") { ${credentialed('$http_origin')} } }`,
     `location /b { if ($http_origin ~* "^https://.*(example\\.com)$") { ${credentialed('$http_origin')} } }`,
     `map $http_origin $any { default ""; "~^https://.+$" $http_origin; }\nserver { ${credentialed('$any')} }`,

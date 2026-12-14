@@ -47,6 +47,29 @@ test('server-action-missing-auth skips sign-in, marks reads contextual and still
   );
 });
 
+test('server actions follow local export lists and default exports only', () => {
+  const source = [
+    "'use server';",
+    'async function modify() { await save(); }',
+    'const remove = async () => { await save(); };',
+    'async function privateHelper() { await save(); }',
+    'function outer() { async function modify() { await save(); } }',
+    'export { modify as change };',
+    'export default remove;',
+  ].join('\n');
+  assert.deepEqual(lines(lint(source), 'server-action-missing-auth'), [2, 3]);
+});
+
+test('hono JWT sign and verify follow namespace and named aliases', () => {
+  const source = [
+    "import * as auth from 'hono/jwt';",
+    "import { verify as checkToken } from 'hono/jwt';",
+    "auth.sign({}, 'secret');",
+    "checkToken('token', 'secret');",
+  ].join('\n');
+  assert.deepEqual(lines(lint(source), 'jwt-weak-secret-literal'), [3, 4]);
+});
+
 test('jwt-weak-secret-literal follows jsonwebtoken under any import name and a const TextEncoder key', () => {
   const source = [
     "import jsonwebtoken from 'jsonwebtoken';",

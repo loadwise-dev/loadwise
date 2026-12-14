@@ -273,6 +273,8 @@ function location(
   if (filename === undefined) return;
   const uri = (options.uriFor ?? defaultUri)(filename);
   const document = options.documentFor(filename);
+  // Only database findings have a synthetic site, even in a project without package.json.
+  if (!document && (!reported || reported === site)) return;
   const identity = reported ?? site;
   let original = reportedSources.get(identity);
   if (!original && document && document.version !== null && isInsideFolder(filename)) {

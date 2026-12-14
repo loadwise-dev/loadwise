@@ -12,7 +12,8 @@ assert.equal(manifest.version, expectedVersion);
 assert.ok(fs.statSync(path.join(extension, manifest.main)).isFile());
 
 const cli = path.join(extension, 'server', 'dist', 'bin', 'loadwise.js');
-const project = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'loadwise-vsix-smoke-'));
+const project = fs.mkdtempSync(path.join(fs.realpathSync.native(process.env.RUNNER_TEMP), 'loadwise-vsix-smoke-'));
+process.once('exit', () => fs.rmSync(project, { recursive: true, force: true, maxRetries: 3 }));
 const { projectCli } = await import(pathToFileURL(path.join(extension, 'project-cli.js')));
 const workspace = path.join(project, 'workspace');
 const member = path.join(workspace, 'packages', 'app');
@@ -27,7 +28,7 @@ fs.writeFileSync(
   JSON.stringify({ name: 'loadwise', version: expectedVersion.split('-', 1)[0], bin: { loadwise: 'checker.js' } }),
 );
 fs.writeFileSync(localCli, '');
-assert.equal(await projectCli(member), fs.realpathSync(localCli));
+assert.equal(await projectCli(member), fs.realpathSync.native(localCli));
 assert.equal(await projectCli(independent), undefined);
 
 const python = path.join(project, 'scan.py');

@@ -990,6 +990,28 @@
       "mode": "polyglot"
     },
     {
+      "id": "polyglot-python-requests-verification",
+      "project": "polyglot-workshop",
+      "pillar": "sec",
+      "ruleId": "python-requests-tls-verify-disabled",
+      "file": "settings.py",
+      "line": 6,
+      "controlFile": "settings_fixed.py",
+      "source": "Synthetic polyglot rule benchmark",
+      "mode": "polyglot"
+    },
+    {
+      "id": "polyglot-python-yaml-loader",
+      "project": "polyglot-workshop",
+      "pillar": "sec",
+      "ruleId": "python-unsafe-yaml-load",
+      "file": "settings.py",
+      "line": 10,
+      "controlFile": "settings_fixed.py",
+      "source": "Synthetic polyglot rule benchmark",
+      "mode": "polyglot"
+    },
+    {
       "id": "polyglot-go-discarded-error",
       "project": "polyglot-workshop",
       "pillar": "rel",

@@ -1,6 +1,7 @@
 // zip-slip-extraction for node-tar: it strips `..` and absolute paths from entry names unless the
 // extraction turns that off with `preservePaths: true` (alias `P`), so the option is the hole.
 import { ts } from '../../shared/analysis/compiler.js';
+import { constInitializer, singleUseConstValue } from '../../shared/analysis/ast-semantics.js';
 import { strip } from './shared.js';
 import type {
   CallExpression,
@@ -10,7 +11,7 @@ import type {
   ObjectLiteralExpression,
   PropertyName,
 } from 'typescript';
-import type { SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'zip-slip-extraction';
 const message =
@@ -50,7 +51,11 @@ function propertySetting(options: ObjectLiteralExpression, keys: Set<string>) {
     if (setsUnknownKeys(property)) value = undefined;
     else if (property.name && keys.has(staticKey(property.name) ?? '')) {
       if (first < 0) first = index;
-      value = ts.isPropertyAssignment(property) ? strip(property.initializer) : undefined;
+      value = ts.isPropertyAssignment(property)
+        ? strip(property.initializer)
+        : ts.isShorthandPropertyAssignment(property)
+          ? property.name
+          : undefined;
     }
   });
   return { value, first };
@@ -60,7 +65,13 @@ function propertyValue(options: ObjectLiteralExpression, keys: Set<string>): Exp
   return propertySetting(options, keys).value;
 }
 
-function isTrue(value: Expression | undefined) {
+function isTrue(value: Expression | undefined, checker: CheckerAdapter) {
+  const seen = new Set<Expression>();
+  while (value && ts.isIdentifier(value)) {
+    if (seen.has(value)) return false;
+    seen.add(value);
+    value = constInitializer(value, checker);
+  }
   return value?.kind === ts.SyntaxKind.TrueKeyword;
 }
 
@@ -68,14 +79,14 @@ function isTrue(value: Expression | undefined) {
 // With both keys set, tar 7 copies the options in key order, so the key defined later wins, and tar
 // 8.1 uses `preservePaths`. Report only when both versions keep paths: `preservePaths: true`, and
 // `P: true` too unless `preservePaths` is provably defined after it.
-function preservesPaths(options: ObjectLiteralExpression, aliased: boolean) {
+function preservesPaths(options: ObjectLiteralExpression, aliased: boolean, checker: CheckerAdapter) {
   const long = propertySetting(options, new Set(['preservePaths']));
-  if (!aliased) return isTrue(long.value);
+  if (!aliased) return isTrue(long.value, checker);
   const short = propertySetting(options, new Set(['P']));
-  if (long.first < 0 || short.first < 0) return isTrue(long.first < 0 ? short.value : long.value);
-  if (!isTrue(long.value)) return false;
+  if (long.first < 0 || short.first < 0) return isTrue(long.first < 0 ? short.value : long.value, checker);
+  if (!isTrue(long.value, checker)) return false;
   const known = !options.properties.slice(0, Math.min(long.first, short.first)).some(setsUnknownKeys);
-  return isTrue(short.value) || (known && long.first > short.first);
+  return isTrue(short.value, checker) || (known && long.first > short.first);
 }
 
 function checkTarOptions(
@@ -84,9 +95,9 @@ function checkTarOptions(
   aliased: boolean,
   context: SecurityRuleContext,
 ) {
-  const options = node.arguments?.[0] && strip(node.arguments[0]);
+  const options = node.arguments?.[0] && singleUseConstValue(node.arguments[0], context.checker);
   if (!options || !ts.isObjectLiteralExpression(options)) return;
-  if (!preservesPaths(options, aliased)) return;
+  if (!preservesPaths(options, aliased, context.checker)) return;
   const library = context.libraryCall(node);
   const name = library?.method ?? library?.exported;
   if (library?.module !== 'tar' || name === undefined || !names.has(name)) return;

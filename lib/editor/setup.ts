@@ -1,11 +1,14 @@
 import fs from 'node:fs';
+import { mkdtemp, rm, rmdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { cliEntryPath, packageManifest } from '../shared/package-root.js';
 import { terminalSafe } from '../shared/system/terminal-safe.js';
+import { CliUsageError } from '../shared/system/sentry.js';
 import { setupNativeEditor } from './native-setup.js';
+import { doctorHost } from './doctor-host.js';
 import { setupJetBrains } from './jetbrains-setup.js';
 import { setupVim } from './setup-vim.js';
 import { setupConfiguredEditor } from './configured-setup.js';
@@ -166,6 +169,9 @@ export async function runEditor(args: readonly string[]): Promise<number> {
     return 0;
   }
   const launcher = editorLauncher(editor);
+  const host = doctorHost(editor, launcher, process.cwd());
+  if (host.status !== 'compatible' && host.status !== 'incompatible')
+    throw new CliUsageError(host.reason ?? 'Cannot verify the editor launcher.');
   if (values.vsix !== undefined) {
     const local = path.resolve(values.vsix);
     if (path.extname(local).toLowerCase() !== '.vsix' || !fs.statSync(local, { throwIfNoEntry: false })?.isFile())
@@ -174,14 +180,19 @@ export async function runEditor(args: readonly string[]): Promise<number> {
     return 0;
   }
   const target = editorReleaseTarget(launcher);
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-editor-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'loadwise-editor-'));
   const vsix = path.join(directory, 'loadwise.vsix');
   try {
     await downloadVsix(vsix, packageManifest.version, target);
     install(launcher, vsix);
   } finally {
-    fs.rmSync(vsix, { force: true });
-    fs.rmdirSync(directory);
+    // Leave unexpected files alone and keep any installation failure as the primary error.
+    try {
+      await rm(vsix, { force: true });
+      await rmdir(directory);
+    } catch (error) {
+      console.warn(`Could not clean up ${terminalSafe(directory)} (${terminalSafe(errorMessage(error))}).`);
+    }
   }
   return 0;
 }

@@ -211,6 +211,65 @@ test('request sources survive selected defaults, rest arguments and local destru
     assert.deepEqual(routeLines(body, 'command-injection'), expected ? [6] : [], body);
 });
 
+test('tagged templates and URLSearchParams aliases retain request values', () => {
+  for (const body of [
+    'exec(String.raw`${req.query.cmd}`);',
+    'exec(custom`${req.query.cmd}`);',
+    "const params = new URL(req.url).searchParams; exec(params.get('cmd'));",
+    "const params = new URLSearchParams(req.query); const alias = params; exec(alias.getAll('cmd')[0]);",
+  ])
+    assert.deepEqual(routeLines(body, 'command-injection'), [6], body);
+  assert.deepEqual(
+    routeLines("const params = new URLSearchParams('a=b'); exec(params.get('a'));", 'command-injection'),
+    [],
+  );
+  assert.deepEqual(
+    routeLines("const params = new Params(req.query); exec(params.get('a'));", 'command-injection', [
+      "import { URLSearchParams as Params } from 'node:url';",
+    ]),
+    [7],
+  );
+});
+
+test('an outer object mutation invalidates a guard inside a closure', () => {
+  const body = (change: string) =>
+    `const input = { cmd: req.body.cmd }; function mutate() { ${change} } function run() { if (input.cmd === 'ok') { mutate(); exec(input.cmd); } } run();`;
+  assert.deepEqual(routeLines(body('input.cmd = req.body.other;'), 'command-injection'), [6]);
+  assert.deepEqual(routeLines(body('input.other = req.body.other;'), 'command-injection'), []);
+});
+
+test('object rest preserves unknown spread fields and excludes removed and explicitly safe fields', () => {
+  const body = "const row = { ...req.body, safe: 'local' }; const { removed, ...rest } = row;";
+  assert.deepEqual(routeLines(`${body} exec(rest.other);`, 'command-injection'), [6]);
+  assert.deepEqual(routeLines(`${body} exec(rest.safe); exec(rest.removed);`, 'command-injection'), []);
+  assert.deepEqual(
+    routeLines("const { safe, ...rest } = { ...req.body, safe: 'local' }; exec(rest.name);", 'command-injection'),
+    [6],
+  );
+});
+
+test('destructuring writes select the assigned field even inside conditional blocks', () => {
+  const cases: [string, boolean][] = [
+    ["let label = 'local'; if (req.body.flag) { ({ label } = req.body); } exec(label);", true],
+    ["let { label } = { label: 'local' }; if (req.body.flag) { ({ label } = req.body); } exec(label);", true],
+    ['let label; [label] = [req.body.name]; exec(label);', true],
+    ["let label; [label] = ['local', req.body.name]; exec(label);", false],
+    [
+      "let label; if (req.body.flag) { ({ nested: [, label] } = { nested: ['local', req.body.name] }); } exec(label);",
+      true,
+    ],
+    [
+      "let label; if (req.body.flag) { ({ nested: [label] } = { nested: ['local', req.body.name] }); } exec(label);",
+      false,
+    ],
+    ["let label; if (req.body.flag) { ({ label } = { label: 'local', other: req.body.name }); } exec(label);", false],
+    ["let label; if (req.body.flag) { ({ label } = req.body); } label = 'local'; exec(label);", false],
+    ['let label; exec(label); [label] = [req.body.name];', false],
+  ];
+  for (const [body, expected] of cases)
+    assert.deepEqual(routeLines(body, 'command-injection'), expected ? [6] : [], body);
+});
+
 test('the final direct write controls projected bindings and array rest indices start at zero', () => {
   function trace(body: string) {
     const source =

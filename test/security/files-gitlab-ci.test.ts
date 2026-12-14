@@ -83,7 +83,31 @@ test('the shell analysis tracks quotes, substitutions and command ends', () => {
   assert.deepEqual(sinks('if true; then eval "$CI_COMMIT_MESSAGE"; fi'), ['eval:CI_COMMIT_MESSAGE']);
   assert.deepEqual(sinks('perl -ne "print $CI_COMMIT_MESSAGE"'), ['perl -ne:CI_COMMIT_MESSAGE']);
   assert.deepEqual(sinks('pwsh -Command "Write-Host $CI_COMMIT_MESSAGE"'), ['pwsh -Command:CI_COMMIT_MESSAGE']);
+  assert.deepEqual(sinks('pwsh -Command Write-Host "$CI_COMMIT_MESSAGE"; echo $CI_COMMIT_TITLE'), [
+    'pwsh -Command:CI_COMMIT_MESSAGE',
+  ]);
+  assert.deepEqual(sinks('sh -c -- "echo $CI_COMMIT_TITLE" "$CI_COMMIT_BRANCH"'), ['sh -c --:CI_COMMIT_TITLE']);
+  assert.deepEqual(sinks('sh -c -- "echo $1" _ "$CI_COMMIT_TITLE"'), []);
   assert.deepEqual(sinks('echo $CI_COMMIT_MESSAGEX | eval cat'), []);
+});
+
+test('interpreter names only count in command position, including executable paths', () => {
+  assert.deepEqual(sinks('echo bash -c "$CI_COMMIT_TITLE"'), []);
+  assert.deepEqual(sinks('echo sudo bash -c "$CI_COMMIT_TITLE"'), []);
+  assert.deepEqual(sinks('shell=/bin/bash -c "$CI_COMMIT_TITLE"'), []);
+  assert.deepEqual(sinks('printf %s /usr/bin/node -e "$CI_COMMIT_TITLE"'), []);
+  assert.deepEqual(sinks('cd src && /usr/bin/node -e "$CI_COMMIT_TITLE"'), ['node -e:CI_COMMIT_TITLE']);
+  assert.deepEqual(sinks('if sudo -E bash -c "$CI_COMMIT_TITLE"; then true; fi'), ['bash -c:CI_COMMIT_TITLE']);
+  assert.deepEqual(sinks('env NAME="a b" bash -c "$CI_COMMIT_TITLE"'), ['bash -c:CI_COMMIT_TITLE']);
+});
+
+test('substitutions end at the matching unquoted parenthesis', () => {
+  assert.deepEqual(sinks('eval $((1+2)) "$CI_COMMIT_TITLE"'), ['eval:CI_COMMIT_TITLE']);
+  assert.deepEqual(sinks('eval "$(cmd "$(helper)" $CI_COMMIT_TITLE)"'), []);
+  assert.deepEqual(sinks(`eval "$(cmd ')' $CI_COMMIT_TITLE)"`), []);
+  assert.deepEqual(sinks('eval "$(cmd \\) $CI_COMMIT_TITLE)"'), []);
+  assert.deepEqual(sinks('eval "$(echo "$(helper)" "$CI_COMMIT_TITLE")"'), ['eval:CI_COMMIT_TITLE']);
+  assert.deepEqual(sinks('eval "$(cmd $(helper)) $CI_COMMIT_TITLE"'), ['eval:CI_COMMIT_TITLE']);
 });
 
 test('echo and printf substitutions carry untrusted text into eval and inline code', () => {

@@ -58,7 +58,7 @@ function summarizeProfiles(directory) {
   const heaps = names.filter((name) => name.endsWith('.heapprofile'));
   assert.ok(cpu.length && heaps.length, 'Expected V8 CPU and heap profiles');
   for (const file of cpu) {
-    const { nodes, samples, timeDeltas } = read(file);
+    const { nodes, samples = [], timeDeltas } = read(file);
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const owners = new Map();
     function visit(id, parent) {
@@ -70,7 +70,7 @@ function summarizeProfiles(directory) {
     visit(nodes[0].id);
     for (const [index, id] of samples.entries()) {
       const check = owners.get(id);
-      if (check) check.cpuUs += timeDeltas[index];
+      if (check) check.cpuUs += timeDeltas?.[index] ?? 0;
     }
   }
   for (const file of heaps) {

@@ -912,10 +912,22 @@ test('Payload source lookups require adapter reads on both draft and live paths'
   export class BasePayload {
     findByID = async (args: Args) => {return local(args)};
   }`;
+  const guarded =
+    `import { executeAccess } from './access.js';\n` +
+    client.replace(
+      'let doc:',
+      'const allowed = !args.draft ? await executeAccess(args) : true; if (allowed === false) { return null!; } let doc:',
+    );
   const root = tempProject(context, {
     ...packages,
     'packages/payload/package.json': '{"name":"payload"}',
     'packages/payload/client.ts': client,
+    'packages/payload/access.ts': 'export const executeAccess = async (args: {id:string}) => !!args.id;',
+    'packages/payload/guarded.ts': guarded,
+    'packages/payload/early.ts': guarded.replace('allowed === false', 'args.draft === false'),
+    'packages/payload/alternate.ts': guarded.replace('return null!', 'return args.data'),
+    'packages/payload/foreign.ts': guarded.replace('./access.js', '../../access.js'),
+    'access.ts': 'export const executeAccess = async (args: {id:string}) => !!args.id;',
     'packages/payload/cached.ts': client.replace('const request =', 'if (args.id) return {}; const request ='),
     'packages/payload/preloaded.ts': client.replace('let doc:', 'if (args.id) return {}; let doc:'),
     'packages/payload/iterator.ts': client.replace('function operation', 'function* operation'),
@@ -935,6 +947,15 @@ test('Payload source lookups require adapter reads on both draft and live paths'
       for (const id of ids) await iterator.findByID({id});
       const lazy = client as import('../packages/payload/lazy.js').BasePayload;
       for (const id of ids) await lazy.findByID({id});
+      const guarded = client as import('../packages/payload/guarded.js').BasePayload;
+      for (const id of ids) await guarded.findByID({id});
+      for (const id of ids) await guarded.findByID({id, data:{id}});
+      const early = client as import('../packages/payload/early.js').BasePayload;
+      for (const id of ids) await early.findByID({id});
+      const alternate = client as import('../packages/payload/alternate.js').BasePayload;
+      for (const id of ids) await alternate.findByID({id});
+      const foreign = client as import('../packages/payload/foreign.js').BasePayload;
+      for (const id of ids) await foreign.findByID({id});
     }`,
   });
   const file = path.join(root, 'src/main.ts');
@@ -957,6 +978,11 @@ test('Payload source lookups require adapter reads on both draft and live paths'
       [10, true],
       [12, true],
       [14, true],
+      [16, false],
+      [17, true],
+      [19, true],
+      [21, true],
+      [23, true],
     ],
   );
 });

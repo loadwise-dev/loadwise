@@ -142,7 +142,14 @@ function nestRedirectTarget(statement: ReturnStatement, context: SecurityRuleCon
 // site. A relative path such as `original?` also stays on the site: a scheme would need a `:`
 // before the first separator.
 const fixedPathStart = /^(?:\/[^/\\\t\r\n]|[^:/\\?#\s][^:/\\?#]*[/?#])/;
-const leadingSlashStrip = /^\^\[(?:\\?\/\\\\|\\\\\\?\/)\]\+/;
+// URL parsing discards tabs and line breaks before interpreting leading slashes.
+function stripsPathPrefix(pattern: string) {
+  const match = /^\/\^\[((?:\\[\\/trns]|\/)+)\]\+\/[dgimsuy]*$/.exec(pattern);
+  if (!match) return false;
+  const members = new Set(match[1].match(/\\.|[^\\]/g));
+  if (!members.has('\\\\') || !(members.has('/') || members.has('\\/'))) return false;
+  return members.has('\\s') || ['\\t', '\\r', '\\n'].every((member) => members.has(member));
+}
 const dependencyPath = /[\\/]node_modules[\\/]/;
 
 function stripsLeadingSlashes(node: Expression) {
@@ -152,13 +159,10 @@ function stripsLeadingSlashes(node: Expression) {
   const pattern = call.arguments[0] && strip(call.arguments[0]);
   const replacement = call.arguments[1] && strip(call.arguments[1]);
   if (!replacement || !ts.isStringLiteralLike(replacement) || replacement.text !== '') return false;
-  return (
-    pattern !== undefined && ts.isRegularExpressionLiteral(pattern) && leadingSlashStrip.test(pattern.text.slice(1))
-  );
+  return pattern !== undefined && ts.isRegularExpressionLiteral(pattern) && stripsPathPrefix(pattern.text);
 }
 
-// Whether the expression always starts with a fixed single `/` path segment, or `'/' +
-// x.replace(/^\/+/, '')`.
+// A fixed path segment or a slash followed by a path with all leading separators removed.
 function startsWithFixedPath(node: Expression, context: SecurityRuleContext): boolean {
   const value = strip(node);
   if (ts.isStringLiteralLike(value)) return fixedPathStart.test(value.text);

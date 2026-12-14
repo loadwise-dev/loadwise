@@ -59,6 +59,10 @@ export function parseArgs(argv: readonly string[]): ScoreOptions {
       if (value === undefined || value === '' || (eqIndex === -1 && value.startsWith('--'))) {
         throw new Error(`Missing value for --${name}`);
       }
+      if (name === 'concurrency' || name === 'heavy-concurrency') {
+        const count = Number(value);
+        if (!Number.isSafeInteger(count) || count <= 0) throw new Error(`--${name} must be a positive integer.`);
+      }
       options[name] = value;
     } else if (FLAG_NAMES_BOOLEAN.has(name)) {
       if (eqIndex !== -1) throw new Error(`Option --${name} does not take a value`);

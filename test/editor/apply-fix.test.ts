@@ -148,6 +148,34 @@ test('fixes that each add names to one import line compose in any order', () => 
   assert.equal(reversed.split('\n')[0], "import { eq, sql, ne, or } from 'drizzle-orm';");
 });
 
+test('a stale named import cannot absorb a removal or replacement', () => {
+  const before = "import { read, write } from 'pkg';";
+  const current = "import { read, write, flush } from 'pkg';";
+  for (const after of ["import { read } from 'pkg';", "import { read, save, close } from 'pkg';"]) {
+    const change = { file: 'source.ts', line: 1, before, after };
+    assert.equal(applyChangesToText(before, [change]).text, after);
+    assert.match(String(applyChangesToText(current, [change]).error), /changed since the scan/);
+  }
+});
+
+test('compatible fallback imports share a single captured edit on the relocated line', () => {
+  const before = "import { read } from 'pkg';";
+  const current = "import { read, flush } from 'pkg';";
+  const expected = "import { read, flush, write, close } from 'pkg';";
+  const file = 'source.ts';
+  const addition = (name: string) => ({ file, line: 1, before, after: before.replace('read', 'read, ' + name) });
+  const changes = [addition('write'), addition('close'), addition('write')];
+  const captured: unknown[] = [];
+  const result = applyChangesToText('// header\r\n' + current, changes, { capture: (change) => captured.push(change) });
+  assert.equal(result.text, '// header\r\n' + expected);
+  assert.deepEqual(captured, [{ file, line: 2, before: current, after: expected }]);
+  assert.match(String(applyChangesToText(current, changes, { exactLocation: true }).error), /changed since the scan/);
+  assert.equal(
+    applyChangesToText(current, [addition('write'), addition('save as write')]).error,
+    'overlapping changes',
+  );
+});
+
 test('the first binding in an empty named import never gets a leading comma', () => {
   const change = { file: 'source.ts', line: 1, before: "import {} from 'pkg';", after: "import { name } from 'pkg';" };
   for (const source of [change.before, "import {   } from 'pkg';"]) {

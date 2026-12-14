@@ -302,6 +302,24 @@ test('schema output metadata is independent of payload fields and raw numeric va
   assert.equal(trace('sink(await Joi.number().raw().validateAsync(req.body.count));'), 'req.body.count');
 });
 
+test('closed schema checks do not cover dynamic fallbacks, transforms or unrestricted prototype keys', () => {
+  const label = (expression: string, kind: SinkKind = 'sql') =>
+    tracedLabel(expressRoute('', `sink(${expression});`), schemaFiles, kind);
+  assert.ok(label('await Joi.string().alphanum().validateAsync(req.body.key)', 'proto-key'));
+  assert.equal(label('await Joi.string().alphanum().validateAsync(req.body.key)'), null);
+  assert.ok(label('z.literal(req.body.allowed).parse(req.body.value)'));
+  assert.equal(label('z.literal("fixed").parse(req.body.value)'), null);
+  assert.ok(label('z.number().catch(req.body.fallback).parse(req.body.value)'));
+  assert.equal(label('z.number().catch(req.body.fallback).parse("invalid")'), 'req.body.fallback');
+  assert.equal(label('z.string().default(req.body.fallback).parse(undefined)'), 'req.body.fallback');
+  assert.ok(label('z.string().uuid().default(req.body.fallback).parse(req.body.value)'));
+  assert.equal(label('z.number().catch(0).parse(req.body.value)'), null);
+  assert.ok(
+    label('v.parse(v.pipe(v.string(), v.uuid(), v.transform(value => value + req.body.tail)), req.body.value)'),
+  );
+  assert.equal(label('v.parse(v.pipe(v.string(), v.transform(value => value), v.uuid()), req.body.value)'), null);
+});
+
 test('a rule reports the location of a request value preserved by a schema transform', () => {
   const check = (schema: string) =>
     lintBothWays(
