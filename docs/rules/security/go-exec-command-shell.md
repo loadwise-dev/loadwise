@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-`exec.Command` or `exec.CommandContext` invokes a known shell in command mode. This includes literal paths to `sh` and `bash` with `-c`, Windows Command Prompt with `/c` or `/k`, and PowerShell with `-Command` or `-c`. Execute the target binary directly with explicit arguments.
+`exec.Command` or `exec.CommandContext` invokes a known shell in command mode. This includes literal paths to `sh`, `bash`, `dash`, `ash`, `zsh` and `ksh` with `-c` or combined flags ending in `c`, Windows Command Prompt with `/c` or `/k`, and PowerShell with `-Command` or `-c`. Execute the target binary directly with explicit arguments.
 
 ## Configuration
 

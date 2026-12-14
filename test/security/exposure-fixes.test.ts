@@ -2,6 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scanWithFixes, onlyChange, withSecurity } from '../performance/site-fix-helpers.js';
 import type { TestContext } from 'node:test';
+import { ts } from '../../lib/shared/analysis/compiler.js';
+import exposureFixes from '../../lib/security/site-fixes/exposure.js';
+
+test('CORS edits verify the property at the reported position before replacing a literal', () => {
+  const ruleId = 'cors-credentials-any-origin';
+  for (const key of ['credentials', 'origin', '"origin"']) {
+    const text = `const options = { ${key}: true };`;
+    const sourceFile = ts.createSourceFile('cors.ts', text, ts.ScriptTarget.Latest, true);
+    const node = ts.getTokenAtPosition(sourceFile, text.indexOf(key));
+    const result = exposureFixes[ruleId]({
+      node,
+      sourceFile,
+      text,
+      finding: { ruleId, message: '' },
+      load: () => null,
+    });
+    assert.equal(Boolean(result), key !== 'credentials');
+  }
+});
 
 function fixedFinding(context: TestContext, ruleId: string, source: string) {
   const { findings } = scanWithFixes(context, { 'main.ts': source }, { analyzers: withSecurity });

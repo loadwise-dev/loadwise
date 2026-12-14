@@ -89,7 +89,11 @@ function fixedVersion(
       if (!normalized) return;
       affectedVersions.add(normalized);
     }
+    // A commit timeline cannot be compared to release numbers. A GIT-only advisory must
+    // still block upgrades inferred from other advisories.
+    const hasReleaseRange = ranges.some((range) => range?.type === 'SEMVER' || range?.type === 'ECOSYSTEM');
     for (const range of ranges) {
+      if (range?.type === 'GIT' && hasReleaseRange) continue;
       const timeline = readTimeline(range);
       if (!timeline) return;
       timelines.push(timeline);

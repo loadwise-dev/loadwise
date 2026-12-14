@@ -7,6 +7,7 @@ import { buildDiagnostics, findingFixIsApplied, hoverFor } from '../../lib/edito
 import { inlayHints, recommendationRows } from '../../lib/editor/line-recommendations.js';
 import { codeLenses } from '../../lib/editor/actions.js';
 import { createEditorDocument } from '../../lib/editor/editor-document.js';
+import { hoverMarkdown } from '../../lib/editor/hover-markdown.js';
 import { fixEdit } from '../../lib/editor/fix-edits.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
@@ -85,6 +86,16 @@ test('a mixed-ending buffer hides only the exact edit and drops the stale bulk l
     lenses.map(({ command }) => command?.title),
     ['Apply fix: batch', 'Dismiss'],
   );
+});
+
+test('hover line-ending and indentation normalization does not announce a wrapped preview', () => {
+  const anchor = { ruleId: 'batch', message: 'Batch.', suggestion: undefined };
+  const markdown = hoverMarkdown('typescript', anchor, undefined, {
+    example: undefined,
+    comparison: { kind: 'source', before: '\tfirst();\r\n\tsecond();', after: '\tbatch();' },
+  });
+  assert.ok(markdown);
+  assert.doesNotMatch(markdown, /Code wraps for display/);
 });
 
 test('a wrapped hover shows every replacement line and preserves the exact edit', (context) => {

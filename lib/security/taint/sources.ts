@@ -1,7 +1,7 @@
 // Where request data enters a handler (design section 2.2). Every source is recognised from
 // project-local syntax: decorators and type names through their import binding, handler shapes
 // through call and parameter names.
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import {
   isHonoHandler,
   isFastifyHandler,
@@ -493,7 +493,7 @@ function h3SourceCall(call: CallExpression, checker: CheckerAdapter): ParameterS
 
 const socketReceiverPattern = /(?:^|\.)(?:ws|wss|socket|io)$/i;
 
-const primitiveKeywords = new Set([
+const primitiveKeywords = syntaxKindSet(() => [
   ts.SyntaxKind.StringKeyword,
   ts.SyntaxKind.NumberKeyword,
   ts.SyntaxKind.BooleanKeyword,

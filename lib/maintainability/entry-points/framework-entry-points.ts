@@ -2,8 +2,8 @@
 // only to a package that depends on the framework.
 const frameworkConventions: Readonly<Record<string, RegExp>> = {
   nuxt: /^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware|plugins)\//,
-  '@sveltejs/kit': /^src\/hooks(?:\.(?:server|client))?\.[cm]?[jt]s$/,
-  astro: /^src\/middleware(?:\/index)?\.[cm]?[jt]s$/,
+  '@sveltejs/kit': /^src\/(?:hooks(?:\.(?:server|client))?|params(?:\/[\w-]+)?)\.[cm]?[jt]s$/,
+  astro: /^src\/(?:middleware(?:\/index)?|content\/config|content\.config)\.[cm]?[jt]s$/,
 };
 
 /** The frameworks with file conventions among a package's dependency names. */

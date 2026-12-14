@@ -246,6 +246,15 @@ test('SVG images require nonblank direct titles in HTML and JSX', () => {
   }
 });
 
+test('SVG visibility presentation attributes hide images only in SVG scope', () => {
+  for (const value of ['hidden', 'collapse']) {
+    assert.deepEqual(jsxNameFindings(`<svg role="img" visibility="${value}" />`), []);
+    assert.deepEqual(jsxNameFindings(`<svg><g visibility="${value}"><svg role="img" /></g></svg>`), []);
+    assert.equal(jsxNameFindings(`<div visibility="${value}"><svg role="img" /></div>`).length, 1);
+  }
+  assert.equal(jsxNameFindings('<svg role="img" visibility="visible" />').length, 1);
+});
+
 test('a nonblank title attribute names an SVG image', () => {
   assert.deepEqual(referenceFindings('<svg role="img" title="Company logo"></svg>'), []);
   assert.deepEqual(jsxNameFindings('<svg role="img" title={logoTitle} />'), []);

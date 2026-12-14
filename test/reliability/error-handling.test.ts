@@ -139,6 +139,8 @@ test('throw-non-error accepts errors, variables and calls', () => {
 test('error-logged-without-stack reports a catch that logs only the message and carries on', () => {
   const sources = [
     'try { work(); } catch (err) { console.error(err.message); }',
+    'try { work(); } catch (err) { console.error(err.message); if (fatal) throw err; }',
+    'try { work(); } catch (err) { if (fatal) process.exit(1); console.error(err.message); }',
     "try { work(); } catch (err) { logger.error('failed: ' + err.message); }",
     'try { work(); } catch (err) { this.logger.error(`failed: ${err.message}`); return null; }',
     "try { work(); } catch (err) { console.error('failed', err.message); res.status(500).end(); }",
@@ -158,6 +160,8 @@ test('error-logged-without-stack accepts logs with the error, a rethrow, an exit
     "try { work(); } catch (err) { logger.error({ err }, 'failed'); }",
     'try { work(); } catch (err) { console.error(err.message); throw err; }',
     'try { work(); } catch (err) { console.error(err.message); process.exit(1); }',
+    'try { work(); } catch (err) { if (fatal) { console.error(err.message); throw err; } }',
+    'try { work(); } catch (err) { console.error(err.message); if (fatal) throw err; else process.exit(1); }',
     'try { work(); } catch (err) { console.log(err.message); }',
     "try { work(); } catch (err) { logger.warn('failed: ' + err.message); }",
     'try { work(); } catch (err) { console.error(err.message); report(err); }',

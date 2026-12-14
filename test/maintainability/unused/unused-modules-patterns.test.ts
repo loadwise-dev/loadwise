@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 import { tempProject, type CleanupContext } from '../../shared/temp-project.js';
 import { scan } from '../../../lib/maintainability/scan.js';
+import { createEntryPoints } from '../../../lib/maintainability/entry-points/entry-points.js';
 import { defaultLimits } from '../../../lib/maintainability/quality/limits.js';
 import type { MaintainabilityPolicy } from '../../../lib/maintainability/types/policy.js';
 import type { FileMap } from '../../types/project-files.js';
@@ -23,6 +25,30 @@ async function scanProject(context: CleanupContext, files: FileMap, exclude: str
 const summary = (findings: Finding[]) => findings.map((finding: Finding) => `${finding.ruleId} ${finding.file}`).sort();
 
 const mainOnly = '{"main":"src/index.ts"}';
+
+test('a Nest project without its own root inherits the configured source folder', (context) => {
+  const files = {
+    'nest-cli.json': '{"sourceRoot":"app-src","projects":{"jobs":{"entryFile":"scheduler"}}}',
+    'app-src/scheduler.ts': 'export const jobs = 1;',
+    'undefined/scheduler.ts': 'export const unused = 1;',
+  };
+  const root = tempProject(context, files);
+  const entries = createEntryPoints(root, Object.keys(files), ['app-src/scheduler.ts', 'undefined/scheduler.ts']);
+  assert.equal(entries.isEntryPoint('app-src/scheduler.ts'), true);
+  assert.equal(entries.isEntryPoint('undefined/scheduler.ts'), false);
+});
+
+test('sibling imports follow workspace exclusion and re-inclusion order', (context) => {
+  const root = tempProject(context, {
+    'package.json': '{"workspaces":["packages/*","!packages/app-*","packages/app-current"]}',
+    'packages/lib/package.json': '{"name":"@local/lib"}',
+    'packages/lib/src/core.ts': 'export const active = 1; export const stale = 2;',
+    'packages/app-current/index.ts': "import { active } from '@local/lib/core';",
+    'packages/app-legacy/index.ts': "import { stale } from '@local/lib/core';",
+  });
+  const entries = createEntryPoints(path.join(root, 'packages/lib'), ['package.json', 'src/core.ts'], ['src/core.ts']);
+  assert.deepEqual(entries.siblingUsages, [{ to: 'src/core.ts', names: ['active'] }]);
+});
 
 test('import.meta.glob uses the files its literal patterns match', async (context) => {
   const findings = await scanProject(context, {
@@ -187,6 +213,10 @@ const frameworkFiles: [dependency: string, file: string][] = [
   ['@sveltejs/kit', 'src/hooks.server.ts'],
   ['@sveltejs/kit', 'src/hooks.client.ts'],
   ['@sveltejs/kit', 'src/hooks.ts'],
+  ['@sveltejs/kit', 'src/params.ts'],
+  ['@sveltejs/kit', 'src/params/id.js'],
+  ['astro', 'src/content/config.ts'],
+  ['astro', 'src/content.config.ts'],
   ['astro', 'src/middleware.ts'],
   ['astro', 'src/middleware.js'],
   ['astro', 'src/middleware/index.ts'],

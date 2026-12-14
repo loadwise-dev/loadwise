@@ -98,6 +98,22 @@ test('explicit-any: nested types in an overload implementation signature stay qu
   assert.deepEqual(findings(body), [{ line: 3, level: 'contextual' }]);
 });
 
+test('explicit-any: static and instance overloads have independent signatures', () => {
+  for (const [overload, other] of [
+    ['static ', ''],
+    ['', 'static '],
+  ]) {
+    const source = [
+      'export class Reader {',
+      `  ${overload}read(value: string): string;`,
+      `  ${overload}read(value: any) { return value; }`,
+      `  ${other}read(value: any) { return value; }`,
+      '}',
+    ].join('\n');
+    assert.deepEqual(findings(source), [{ line: 4, level: 'default' }]);
+  }
+});
+
 test('explicit-any: an overloaded constructor implementation stays quiet, a single constructor does not', () => {
   const overloaded = [
     'export class Point {',

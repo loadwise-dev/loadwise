@@ -35,6 +35,7 @@ const eventIgnoredPrefixes = ['class:', 'style:', 'transition:', 'in:', 'out:', 
 // element's literal text can tell the runtime content replaces it.
 const angularContentProperties = new Set(['innerhtml', 'textcontent', 'innertext']);
 const vueContentDirectives = new Set(['v-html', 'v-text']);
+const alpineNonContentDirective = /^x-(?:data|transition|ref|id|cloak|ignore)(?:[.:]|$)/;
 // Built-in directives that neither fill the element nor add attributes to it.
 const vueBuiltInDirectives = new Set(['v-for', 'v-once', 'v-pre', 'v-cloak', 'v-memo', 'v-slot', 'v-is']);
 
@@ -45,7 +46,7 @@ function hasInterpolation(dialect: TemplateDialect, value: string): boolean {
 }
 
 // `@click.stop`, `(click)="$event.stopPropagation()"` or `on:click={(e) => e.stopPropagation()}` keeps a click inside
-// a panel from reaching a backdrop; it is not a way to activate the element, so it is left out like a missing handler.
+// a panel from reaching a backdrop. It does not activate the element but still allows a button to submit its form.
 // Each whitespace run has one place to match, so a long run of spaces cannot make the test backtrack. The arrow
 // parameter starts with a name or a parenthesis, never a space, for the same reason.
 const propagationOnlyHandler =
@@ -55,6 +56,12 @@ const propagationOnlyHandler =
 const emptyHandler = /^\s*(?:(?:\([\w$]*\)|[\w$]+)\s*=>\s*)?\{\s*\}\s*$/;
 // A preceding call can throw before the event is cancelled.
 const cancelsFirst = /^[;\s]*\$event\.preventDefault\(\)\s*(?:;|$)/;
+const nonActivatingClick: NormalizedAttribute = {
+  kind: 'attribute',
+  name: 'onclick',
+  value: { kind: 'dynamic' },
+  nonActivating: true,
+};
 
 function eventAttribute(
   event: string,
@@ -65,16 +72,19 @@ function eventAttribute(
 ): NormalizedAttribute {
   const isBare = rawValue === undefined || rawValue.trim() === '';
   const name = `on${event}`;
+  const propagationOnly = rawValue !== undefined && propagationOnlyHandler.test(rawValue);
   const nonActivating =
-    (isBare && isBareAllowed) ||
-    (rawValue !== undefined && (propagationOnlyHandler.test(rawValue) || emptyHandler.test(rawValue)));
+    (isBare && isBareAllowed) || propagationOnly || (rawValue !== undefined && emptyHandler.test(rawValue));
   const preventsDefault =
     hasPreventModifier || (alwaysListens && rawValue !== undefined && cancelsFirst.test(rawValue));
-  if (nonActivating)
-    return preventsDefault
-      ? { kind: 'attribute', name, value: { kind: 'dynamic' }, nonActivating: true, preventsDefault: true }
-      : ignored;
-  return { kind: 'attribute', name, value: { kind: 'dynamic' }, ...(preventsDefault && { preventsDefault: true }) };
+  if (nonActivating && !preventsDefault) return event === 'click' && propagationOnly ? nonActivatingClick : ignored;
+  return {
+    kind: 'attribute',
+    name,
+    value: { kind: 'dynamic' },
+    ...(nonActivating && { nonActivating: true }),
+    ...(preventsDefault && { preventsDefault: true }),
+  };
 }
 
 function dynamicAttribute(name: string): NormalizedAttribute {
@@ -147,14 +157,16 @@ function vueAttribute(
   const eventName = name.startsWith('@') ? name.slice(1) : name.startsWith('v-on:') ? name.slice(5) : undefined;
   if (eventName !== undefined) {
     const [event, ...modifiers] = eventName.split('.');
-    // A modifier-only `@click.stop` registers no handler of its own.
+    const preventsDefault = vuePreventsFirst(modifiers);
+    if (event === 'click' && !rawValue?.trim() && modifiers.includes('stop') && !preventsDefault)
+      return nonActivatingClick;
     return event.startsWith('[')
       ? ignored
       : eventAttribute(
           event,
           rawValue,
           true,
-          vuePreventsFirst(modifiers),
+          preventsDefault,
           modifiers.every((modifier) => vueNonGuardModifiers.has(modifier)),
         );
   }
@@ -181,7 +193,11 @@ function angularAttribute(
 ): NormalizedAttribute {
   if (name === '*ngif' && rawValue && /(?:[;,]|\s)then(?:\s|:)/.test(rawValue))
     return { kind: 'conditional', externalThen: true };
-  if (name.startsWith('[(')) return ignored;
+  if (name.startsWith('[(')) {
+    if (!name.endsWith(')]') || name === '[(ngmodel)]') return ignored;
+    const property = name.slice(2, -2);
+    return property === 'value' ? twoWayBoundValue : dynamicAttribute(propertyToAttributeName(property));
+  }
   if (name.startsWith('[') && name.endsWith(']')) {
     const inner = name.slice(1, -1);
     if (inner.startsWith('attr.')) return dynamicAttribute(inner.slice(5));
@@ -208,7 +224,7 @@ function svelteClick(rawValue: string | undefined): NormalizedAttribute {
   for (const [, receiver] of value.matchAll(/(?<![\w$])([\w$]+)\.preventDefault\(\)/g)) {
     if (receiver === event) return ignored;
   }
-  return { kind: 'attribute', name: 'onclick', value: { kind: 'dynamic' }, nonActivating: true };
+  return nonActivatingClick;
 }
 
 // Svelte wraps preventDefault in self and trusted guards regardless of the written modifier order.
@@ -252,6 +268,8 @@ function htmlAttribute(
   if (name.startsWith('[') || name.startsWith('(') || name.startsWith('*'))
     return angularAttribute(name, rawValue, plain);
   if (name.startsWith(':') || name.startsWith('@') || name.startsWith('v-')) return vueAttribute(name, rawValue, plain);
+  // Alpine state and transition directives cannot supply a name like an unknown Vue directive can.
+  if (alpineNonContentDirective.test(name)) return dynamicAttribute(name);
   if (name.startsWith('x-')) return vueAttribute(`v-${name.slice(2)}`, rawValue, plain);
   if (name === 'onclick') return nativeClickAttribute(rawValue, plain());
   return plain();
@@ -261,7 +279,8 @@ function htmlAttribute(
 // empty one, or one that only stops propagation, does not make the element activatable, as in the framework dialects.
 function nativeClickAttribute(rawValue: string | undefined, kept: NormalizedAttribute): NormalizedAttribute {
   const handler = eventAttribute('click', rawValue, true);
-  return handler.kind === 'ignored' && kept.kind === 'attribute' ? { ...kept, nonActivating: true } : kept;
+  const nonActivating = handler.kind === 'ignored' || (handler.kind === 'attribute' && handler.nonActivating);
+  return nonActivating && kept.kind === 'attribute' ? { ...kept, nonActivating: true } : kept;
 }
 
 /**

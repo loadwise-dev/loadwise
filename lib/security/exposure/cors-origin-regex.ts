@@ -18,9 +18,9 @@ const hostPattern =
   /(?<![a-z0-9-])(?<![a-z0-9-](?:\\\.|\[\.\]|\.))(?:[a-z0-9-]+(?:\\\.|\[\.\]|\.(?![*+?{])))+[a-z][a-z0-9-]*/gi;
 // What may follow the host before `$`: a port, a trailing slash and group closings.
 const portSuffixPattern = /^(?:[():?]|\\d|\[0-9\]|[+*]|\{\d+(?:,\d*)?\}|\\\/|\\:)*$/;
-// What may precede the host: a scheme separator, a subdomain dot or a group such as `(www\.)?` or
-// `(^|\.)`.
-const boundaryBeforeHost = /(?:\^|\\\/\\\/|\/\/|\\\.|\[\.\]|\)[?*+]?)$/;
+// A group such as `(www\.)?` can be absent, so check the boundary before it.
+const boundaryBeforeHost = /(?:\^|\\\/\\\/|\/\/|\\\.|\[\.\]|\)\+?)$/;
+const optionalSubdomain = /\([^()]*\)[?*]$/;
 const originNamePattern = /^(?:req(?:uest)?)?origin$/i;
 const originHeaderPattern = /headers(?:\.origin|\[\s*['"]origin['"]\s*\])|\.(?:get|header)\(\s*['"]origin['"]\s*\)/i;
 // A `new RegExp(...)` argument named like a pattern is meant to be a regex, so its author owns the
@@ -74,7 +74,7 @@ function branchFlaws(branch: string): BranchFlaws | undefined {
   const anchoredEnd = suffix.endsWith('$') && portSuffixPattern.test(suffix.slice(0, -1));
   return {
     dots: hosts.some((host) => hasUnescapedDot(host[0])),
-    start: !boundaryBeforeHost.test(prefix),
+    start: !boundaryBeforeHost.test(prefix.replace(optionalSubdomain, '')),
     end: !anchoredEnd,
     endFixable: !suffix.endsWith('$') && portSuffixPattern.test(suffix),
   };

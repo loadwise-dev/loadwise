@@ -347,6 +347,9 @@ function credentialFindings(block: HclBlock, label: string, isCredential: (name:
 
 function blockFindings(block: HclBlock): Array<FileFinding | undefined> {
   const [type = '', name = ''] = block.labels;
+  if (block.type === 'locals') return credentialFindings(block, 'locals', isSecretKey);
+  if (block.type === 'variable' && isSecretKey(type))
+    return credentialFindings(block, `variable "${type}"`, (argument) => argument === 'default');
   if (block.type === 'provider') return credentialFindings(block, `provider "${type}"`, isSecretKey);
   if (block.type === 'module') return credentialFindings(block, `module "${type}"`, isCredentialArgument);
   if (block.type !== 'resource') return [];

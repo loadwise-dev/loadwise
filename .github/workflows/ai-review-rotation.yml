@@ -43,9 +43,15 @@ jobs:
           live_head=$(node -e '
             fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/pulls/${process.env.REVIEW_PR_NUMBER}`, {
               headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: "application/vnd.github+json" }
-            }).then(r => r.json()).then(pr => {
+            }).then(response => {
+              if (!response.ok) throw new Error(`PR lookup failed with HTTP ${response.status}`);
+              return response.json();
+            }).then(pr => {
               if (pr.state === "open" && pr.head?.sha) process.stdout.write(pr.head.sha);
-            }).catch(() => process.exit(1));
+            }).catch(error => {
+              console.error(error.message);
+              process.exitCode = 1;
+            });
           ')
           if [[ "$live_head" == "$REVIEW_HEAD_SHA" ]]; then
             echo "current=true" >> "$GITHUB_OUTPUT"

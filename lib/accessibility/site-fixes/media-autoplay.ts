@@ -63,9 +63,10 @@ function autoplayFix({ finding, text, load }: SiteFixInput): FixResult | undefin
   if (!isControlledAutoplayReview(finding)) return;
   const { file, line, column } = finding;
   if (!file || line === undefined || column === undefined || !htmlFile.test(file)) return;
-  const source = text ?? load(file)?.text;
+  const entry = load(file);
+  const source = text ?? entry?.text;
   if (source === undefined) return;
-  const target = autoplayOffsets(file, source, load).get(`${line}:${column}`);
+  const target = autoplayOffsets(entry?.absolute ?? file, source, load).get(`${line}:${column}`);
   if (!target) return;
   const { lineStart, offset } = target;
   // The shared preview renders complete touched lines. Bound their size before it materializes the hunk.

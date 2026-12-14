@@ -10,7 +10,7 @@ import { walkNodes } from './walk.js';
 import type { CallExpression, Expression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
 
-export const predicates = new Set(['every', 'filter', 'find', 'findIndex', 'some']);
+export const predicates = new Set(['every', 'filter', 'find', 'findIndex', 'findLast', 'findLastIndex', 'some']);
 
 export interface SourceWrites {
   bindings: Set<SymbolAdapter>;

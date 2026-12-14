@@ -49,10 +49,6 @@ async function readSourceFiles(root: string, files: readonly string[]): Promise<
   return entries;
 }
 
-async function readSources(root: string, files: readonly string[]): Promise<(string | undefined)[]> {
-  return (await readSourceFiles(root, files)).map((entry) => entry.text);
-}
-
 // Everything computed from one source file, as plain data so it can cross a thread boundary.
 // `options.disk` is the file's byte size and whether it was UTF-16, which later steps need to treat
 // it as the disk does.
@@ -110,4 +106,4 @@ function analyzeSource(
   };
 }
 
-export { readSources, readSourceFiles, analyzeSource };
+export { readSourceFiles, analyzeSource };

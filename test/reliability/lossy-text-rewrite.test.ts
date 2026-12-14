@@ -46,6 +46,8 @@ test('caller paths require stable working-directory evidence between the read an
     [change, read, write],
     [read, write, change],
     [read, "lookalike.chdir('elsewhere');", write],
+    [read, `for (const item of entries) { ${write} ${change} }`],
+    [`for (const item of entries) { ${read} ${write} ${change} }`],
   ];
   const source = [
     "import { readFileSync, writeFileSync } from 'node:fs';",
@@ -61,7 +63,7 @@ test('caller paths require stable working-directory evidence between the read an
   );
   assert.deepEqual(
     findings.map(({ line }) => line),
-    [7, 8, 9],
+    [7, 8, 9, 11],
   );
   assert.ok(findings.every(({ contextualReason, fix }) => contextualReason && !fix));
 });

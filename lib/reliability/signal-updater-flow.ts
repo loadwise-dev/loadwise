@@ -1,11 +1,10 @@
-import { ts, isDefaultLibrary } from '../shared/analysis/compiler.js';
+import { syntaxKindSet, ts, isDefaultLibrary } from '../shared/analysis/compiler.js';
 import { importedFrom } from '../security/bindings.js';
 import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 import { unwrapStableAlias } from './signal-aliases.js';
 import type {
   ArrowFunction,
   CallExpression,
-  CaseOrDefaultClause,
   DoStatement,
   Expression,
   FunctionDeclaration,
@@ -57,10 +56,11 @@ type FlowOutcome = {
   returnsQuiet: boolean;
   throwsQuiet: boolean;
   breaksQuiet: boolean;
+  breakLabels?: ReadonlySet<string>;
   continuesQuiet: boolean;
   hasUnknown: boolean;
 };
-type QuietOutcome = Omit<FlowOutcome, 'hasUnknown'>;
+type QuietOutcome = Omit<FlowOutcome, 'hasUnknown' | 'breakLabels'>;
 
 const MAX_UPDATER_HELPER_VISITS = 64;
 const synchronousWrapperNames = new Set(['batch', 'untrack']);
@@ -105,7 +105,7 @@ const deferredSchedulerExports = new Map<string, ReadonlySet<string>>([
   ['timers/promises', new Set(['setTimeout', 'setImmediate'])],
 ]);
 
-export const shortCircuitOperators = new Set([
+export const shortCircuitOperators = syntaxKindSet(() => [
   ts.SyntaxKind.AmpersandAmpersandToken,
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,
@@ -146,6 +146,7 @@ function keepsGoing(outcome: FlowOutcome): boolean {
     outcome.returnsQuiet ||
     outcome.throwsQuiet ||
     outcome.breaksQuiet ||
+    !!outcome.breakLabels?.size ||
     outcome.continuesQuiet
   );
 }
@@ -281,6 +282,12 @@ export function isSynchronousCallbackCall(call: CallExpression, checker: Checker
   return declaration !== undefined && isDefaultLibrary(checker, declaration.getSourceFile());
 }
 
+function mergeBreaks(first?: FlowOutcome, second?: FlowOutcome): ReadonlySet<string> | undefined {
+  if (!first?.breakLabels) return second?.breakLabels;
+  if (!second?.breakLabels) return first.breakLabels;
+  return new Set([...first.breakLabels, ...second.breakLabels]);
+}
+
 function seqFlow(first: FlowOutcome, next: () => FlowOutcome): FlowOutcome {
   if (!first.fallsThroughQuiet) return first;
   const second = next();
@@ -289,6 +296,7 @@ function seqFlow(first: FlowOutcome, next: () => FlowOutcome): FlowOutcome {
     returnsQuiet: first.returnsQuiet || second.returnsQuiet,
     throwsQuiet: first.throwsQuiet || second.throwsQuiet,
     breaksQuiet: first.breaksQuiet || second.breaksQuiet,
+    breakLabels: mergeBreaks(first, second),
     continuesQuiet: first.continuesQuiet || second.continuesQuiet,
     hasUnknown: first.hasUnknown || second.hasUnknown,
   };
@@ -300,6 +308,7 @@ function branchFlow(left: FlowOutcome, right: FlowOutcome): FlowOutcome {
     returnsQuiet: left.returnsQuiet || right.returnsQuiet,
     throwsQuiet: left.throwsQuiet || right.throwsQuiet,
     breaksQuiet: left.breaksQuiet || right.breaksQuiet,
+    breakLabels: mergeBreaks(left, right),
     continuesQuiet: left.continuesQuiet || right.continuesQuiet,
     hasUnknown: left.hasUnknown || right.hasUnknown,
   };
@@ -316,6 +325,7 @@ function composeFinally(body: FlowOutcome, fin: FlowOutcome): FlowOutcome {
     returnsQuiet: replaced('returnsQuiet'),
     throwsQuiet: replaced('throwsQuiet'),
     breaksQuiet: replaced('breaksQuiet'),
+    breakLabels: mergeBreaks(resumes ? body : undefined, entered ? fin : undefined),
     continuesQuiet: replaced('continuesQuiet'),
     hasUnknown: body.hasUnknown || fin.hasUnknown,
   };
@@ -332,6 +342,7 @@ function analyzeTryFlow(node: TryStatement, ctx: UpdaterFlowContext): FlowOutcom
       returnsQuiet: tryFlow.returnsQuiet || catchFlow.returnsQuiet,
       throwsQuiet: catchFlow.throwsQuiet,
       breaksQuiet: tryFlow.breaksQuiet || catchFlow.breaksQuiet,
+      breakLabels: mergeBreaks(tryFlow, catchFlow),
       continuesQuiet: tryFlow.continuesQuiet || catchFlow.continuesQuiet,
       hasUnknown: tryFlow.hasUnknown || catchFlow.hasUnknown,
     };
@@ -446,6 +457,7 @@ function analyzeIterationFlow(node: IterationStatement, ctx: UpdaterFlowContext)
       returnsQuiet: skippable.returnsQuiet || childFlow.returnsQuiet,
       throwsQuiet: skippable.throwsQuiet || childFlow.throwsQuiet,
       breaksQuiet: skippable.breaksQuiet || childFlow.breaksQuiet,
+      breakLabels: mergeBreaks(skippable, childFlow),
       continuesQuiet: skippable.continuesQuiet || childFlow.continuesQuiet,
       hasUnknown: skippable.hasUnknown || childFlow.hasUnknown,
     };
@@ -473,22 +485,6 @@ function analyzeDoFlow(node: DoStatement, ctx: UpdaterFlowContext): FlowOutcome 
   return bodyFlow.breaksQuiet ? { ...loopFlow, fallsThroughQuiet: true, breaksQuiet: false } : loopFlow;
 }
 
-// A `break` in a clause leaves the switch; one inside a nested loop or switch belongs to that statement.
-function breaksOutOfSwitch(clause: CaseOrDefaultClause): boolean {
-  let breaks = false;
-  const visit = (node: Node): void => {
-    if (breaks) return;
-    if (ts.isBreakStatement(node)) {
-      breaks = true;
-      return;
-    }
-    if (ts.isFunctionLike(node) || ts.isSwitchStatement(node) || ts.isIterationStatement(node, false)) return;
-    ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(clause, visit);
-  return breaks;
-}
-
 function analyzeSwitchFlow(node: SwitchStatement, ctx: UpdaterFlowContext): FlowOutcome {
   const clauses = node.caseBlock.clauses;
   // The matching search evaluates case expressions in order, so the first `case` expression runs on every path that
@@ -505,8 +501,7 @@ function analyzeSwitchFlow(node: SwitchStatement, ctx: UpdaterFlowContext): Flow
         const next = suffixes[index + 1];
         // A clause that completes normally runs the next clause's statements, so a notification the clause falls into
         // still runs on that path; an explicit `break` cannot.
-        suffixes[index] =
-          next && flow.fallsThroughQuiet && !breaksOutOfSwitch(clause) ? seqFlow(flow, () => next) : flow;
+        suffixes[index] = next ? seqFlow(flow, () => next) : flow;
       }
       let outcome: FlowOutcome = { ...quietFlow(), fallsThroughQuiet: !hasDefault };
       for (const suffix of suffixes) outcome = branchFlow(outcome, suffix);
@@ -518,7 +513,17 @@ function analyzeSwitchFlow(node: SwitchStatement, ctx: UpdaterFlowContext): Flow
 
 function analyzeStatementFlow(node: Node, ctx: UpdaterFlowContext): FlowOutcome | undefined {
   if (ts.isBlock(node)) return analyzeStatementsFlow(node.statements, 0, ctx);
-  if (ts.isBreakStatement(node)) return exitFlow('breaksQuiet');
+  if (ts.isBreakStatement(node)) {
+    if (!node.label) return exitFlow('breaksQuiet');
+    return { ...notifiedFlow(), breakLabels: new Set([node.label.text]) };
+  }
+  if (ts.isLabeledStatement(node)) {
+    const inner = analyzeNodeFlow(node.statement, ctx);
+    if (!inner.breakLabels?.has(node.label.text)) return inner;
+    const breakLabels = new Set(inner.breakLabels);
+    breakLabels.delete(node.label.text);
+    return { ...inner, fallsThroughQuiet: true, breakLabels };
+  }
   if (ts.isContinueStatement(node)) return exitFlow('continuesQuiet');
   if (ts.isReturnStatement(node)) {
     const expr = node.expression ? analyzeNodeFlow(node.expression, ctx) : quietFlow();
@@ -582,8 +587,6 @@ function analyzeStatementsFlow(
   let outcome = quietFlow();
   for (let i = startIndex; i < statements.length && outcome.fallsThroughQuiet; i += 1) {
     const stmt = statements[i];
-    if (ts.isBreakStatement(stmt)) return { ...outcome, fallsThroughQuiet: false, breaksQuiet: true };
-    if (ts.isContinueStatement(stmt)) return { ...outcome, fallsThroughQuiet: false, continuesQuiet: true };
     outcome = seqFlow(outcome, () => analyzeNodeFlow(stmt, ctx));
   }
   return outcome;
@@ -599,6 +602,7 @@ function afterTryFlow(outcome: FlowOutcome, child: Node, node: TryStatement, ctx
       returnsQuiet: pending.returnsQuiet || caught.returnsQuiet,
       throwsQuiet: caught.throwsQuiet,
       breaksQuiet: pending.breaksQuiet || caught.breaksQuiet,
+      breakLabels: mergeBreaks(pending, caught),
       continuesQuiet: pending.continuesQuiet || caught.continuesQuiet,
       hasUnknown: pending.hasUnknown || caught.hasUnknown,
     };

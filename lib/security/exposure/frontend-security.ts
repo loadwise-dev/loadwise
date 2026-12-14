@@ -236,20 +236,20 @@ function originModule(expression: Expression, context: SecurityRuleContext, dept
 
 function isSafeOutputCall(call: CallExpression, context: SecurityRuleContext) {
   const module = originModule(call.expression, context);
-  if (!module) return false;
+  if (module && SAFE_OUTPUT_MODULES.has(module)) return true;
   const method = staticMemberRead(unwrap(call.expression))?.name ?? calleeName(call);
-  return (
-    SAFE_OUTPUT_MODULES.has(module) ||
-    (ESCAPING_MODULES.has(module) && method !== undefined && ESCAPE_METHODS.has(method))
-  );
+  if (method === 'replace' || method === 'replaceAll') return isMarkupEscapingReplace(call, method);
+  return !!module && !!method && ESCAPING_MODULES.has(module) && ESCAPE_METHODS.has(method);
 }
 
-// `value.replace(/</g, '&lt;')`: a replacement whose pattern targets markup characters.
-function isMarkupEscapingReplace(call: CallExpression) {
-  const name = calleeName(call);
-  if (name !== 'replace' && name !== 'replaceAll') return false;
-  const pattern = call.arguments[0];
-  return Boolean(pattern) && /[<&]/.test(pattern.getText());
+// Only replacing every literal tag opener prevents HTML parsing. A match on an
+// ampersand, a substring or a named capture alone leaves tag openers untouched.
+function isMarkupEscapingReplace(call: CallExpression, name: 'replace' | 'replaceAll') {
+  const [pattern, replacement] = call.arguments;
+  if (!pattern || !replacement || !ts.isStringLiteralLike(replacement)) return false;
+  if (!/^(?:&(?:lt|LT|#0*60|#[xX]0*3[cC]);|\\u003[cC])$/.test(replacement.text)) return false;
+  if (ts.isStringLiteralLike(pattern)) return name === 'replaceAll' && pattern.text === '<';
+  return ts.isRegularExpressionLiteral(pattern) && /^\/(?:<|\[<\])\/[dimsuv]*g[dimsuv]*$/.test(pattern.text);
 }
 
 interface StaticMemberRead {
@@ -345,7 +345,7 @@ function isRemoteCall(call: CallExpression, context: SecurityRuleContext) {
 // Standard library calls (`decodeURIComponent`, `slice`, `JSON.parse`) pass their inputs through;
 // project functions are opaque, so they are never traced.
 function assessCall(call: CallExpression, context: SecurityRuleContext, depth: number): Assessment | undefined {
-  if (isSafeOutputCall(call, context) || isMarkupEscapingReplace(call)) return;
+  if (isSafeOutputCall(call, context)) return;
   if (isRemoteCall(call, context)) return remoteValue('Fetched data');
   const callee = unwrap(call.expression);
   const method = staticMemberRead(callee);

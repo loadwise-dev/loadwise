@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
 import { lineStartsOf, nodeAtPosition, hunksFor, normalize, validFix } from '../../shared/fix/fix-hunks.js';
+import { readFixText } from '../../shared/fix/read-fix-text.js';
 import {
   dropConflictingComments,
   rememberCommentRow,
@@ -28,6 +29,9 @@ import type { JumpRemovingEdit } from '../types/site-fix-edits.js';
 import type { ProjectLoad, ProjectSiteFixInput } from '../types/site-fix-loader.js';
 
 interface SiteFixOptions {
+  boundaries?: ProjectLoad['boundaries'];
+  /** Only names selected together can safely share a single import rewrite. */
+  importSelection?: ReadonlySet<string> | 'all';
   /**
    * What the scan learned about each file's identifiers, so fixes need not read the files again.
    */
@@ -101,7 +105,7 @@ function createFileCache(root: string): ProjectLoad {
       }
       // The scanner strips a byte order mark before reporting positions, so offsets here must
       // match.
-      const text = fs.readFileSync(absolute, 'utf8').replace(/^\uFEFF/, '');
+      const text = readFixText(absolute).replace(/^\uFEFF/, '');
       entry = { filename, absolute, text, lineStarts: lineStartsOf(text) };
       const scriptKind = scriptKinds[path.extname(absolute).toLowerCase()];
       if (scriptKind !== undefined) {
@@ -268,12 +272,16 @@ function relatedCount(finding: Finding): number {
 // not read them again.
 function attachSiteFixes(findings: Finding[], root: string, options?: SiteFixOptions): void {
   const load = createFileCache(root);
+  load.boundaries = options?.boundaries;
   load.identifierIndex = options?.identifierIndex;
-  load.reportedUnusedImports = new Set(
-    findings
-      .filter((finding) => finding.ruleId === 'unused-import')
-      .map((finding) => `${finding.file}:${finding.line}:${finding.column}`),
-  );
+  const selection = options?.importSelection;
+  if (selection) {
+    load.reportedUnusedImports = new Set();
+    for (const { ruleId, id, file, line, column } of findings) {
+      if (ruleId !== 'unused-import' || (selection !== 'all' && (!id || !selection.has(id)))) continue;
+      load.reportedUnusedImports.add(`${file}:${line}:${column}`);
+    }
+  }
   // The largest duplicate groups claim new module names first; a smaller group with the same helper
   // name gets a numbered one.
   const ordered = findings.toSorted((left, right) => relatedCount(right) - relatedCount(left));

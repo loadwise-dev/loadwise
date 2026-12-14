@@ -55,6 +55,26 @@ test('call sites include calls spelled through an import alias', () => {
   });
 });
 
+test('named default exports retain local calls and follow re-export aliases', () => {
+  const files = {
+    'docs.ts': "export default function read(value: string) { return value; } read('local');",
+    'index.ts': "export { default as loadDoc } from './docs.js';",
+  };
+  const source = "import { loadDoc as lookup } from './index.js'; lookup('external');";
+  withProgram(source, files, (program: ProgramAdapter) => {
+    const summaries = createSummaries(program);
+    const fn = firstFunction(program, 'docs.ts');
+    assert.equal(summaries.hasNamedCalls(fn), true);
+    assert.deepEqual(
+      summaries
+        .callSites(fn)
+        .map((call) => call.getText())
+        .sort(),
+      ["lookup('external')", "read('local')"],
+    );
+  });
+});
+
 test('an alias imported by two files collects each call once', () => {
   const declaration = 'export function consume(value: string) { return value; }';
   const caller = "import { consume as run } from './consume.js';\nrun('first');";

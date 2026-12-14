@@ -82,6 +82,21 @@ test('keeps the unknown spread silent without a project AST source list', () => 
   assert.deepEqual(findings({}, false), []);
 });
 
+test('destructured require bindings cannot prove the schema export as a TypeScript alias', () => {
+  const load = base['load.ts'].replace('import { z } from "zod";', 'const { z } = require("zod");');
+  assert.deepEqual(findings({ 'load.ts': load }), []);
+});
+
+test('a statically false local guard preserves the route to the iframe', () => {
+  for (const loading of ['false', 'true', 'external']) {
+    const view = base['View.tsx'].replace(
+      'const { source }',
+      `const loading = ${loading}; if (loading) return null; const { source }`,
+    );
+    assert.equal(findings({ 'View.tsx': view }).length, loading === 'false' ? 1 : 0);
+  }
+});
+
 test('requires a source-proven falsy guard on the same caller result', () => {
   const view = base['View.tsx'].replace('const { source }', 'if (props.disabled) return null; const { source }');
   for (const disabled of ['false as const', 'true', 'external']) {

@@ -125,5 +125,10 @@ function mayRepeat(loop: IterationStatement): boolean {
   return !ts.isArrayLiteralExpression(list) || list.elements.length > 1 || list.elements.some(ts.isSpreadElement);
 }
 
-export { addExit, exitPaths, forwardExits, joinPaths, jumpOf, mayRepeat, noExits, takeExit };
+function replaceFacts(target: Set<object>, next: ReadonlySet<object>) {
+  target.clear();
+  for (const member of next) target.add(member);
+}
+
+export { addExit, exitPaths, forwardExits, joinPaths, jumpOf, mayRepeat, noExits, replaceFacts, takeExit };
 export type { ConfinedContinue, Exits, Path, SwitchBoundary };

@@ -1,13 +1,16 @@
 import { ts } from '../shared/analysis/compiler.js';
+import { outermostExpression } from '../shared/analysis/ast-semantics.js';
 import { walkNodes } from './walk.js';
 import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
 import { vendoredFolder } from './source-helpers.js';
 import type {
+  ArrowFunction,
   Block,
   CallExpression,
   CatchClause,
   Expression,
+  FunctionExpression,
   Node,
   ParameterDeclaration,
   SignatureDeclaration,
@@ -73,8 +76,8 @@ function calleeNames(call: CallExpression): string[] {
   return names;
 }
 
-function isLoggingCall(statement: Statement) {
-  const call = callOf(statement);
+function isLoggingCall(statement: Statement | CallExpression) {
+  const call = ts.isCallExpression(statement) ? statement : callOf(statement);
   if (!call) return false;
   const names = calleeNames(call);
   const [base, owner] = names;
@@ -441,6 +444,61 @@ function isPromiseReceiver(expression: Expression, allowLookup = true): boolean 
   return false;
 }
 
+function promiseSwallowKind(sourceFile: SourceFile, body: Block | Expression): 'empty' | 'logs' | undefined {
+  if (!ts.isBlock(body)) {
+    if (
+      ts.getLeadingCommentRanges(sourceFile.text, body.pos)?.length ||
+      ts.getTrailingCommentRanges(sourceFile.text, body.pos)?.length
+    )
+      return;
+    const expression = withoutWrappers(body);
+    const call = ts.isAwaitExpression(expression) ? withoutWrappers(expression.expression) : expression;
+    if (ts.isCallExpression(call) && isLoggingCall(call) && !fallbackWording.test(messageText(call))) return 'logs';
+    return;
+  }
+  if (hasComment(sourceFile, body)) return;
+  if (!body.statements.length) return 'empty';
+  if (body.statements.every(isLoggingCall) && !logExplainsFallback(body.statements)) return 'logs';
+}
+
+function returnsCatchResult(call: CallExpression): boolean {
+  const parent = outermostExpression(call).parent;
+  const owner = ts.isAwaitExpression(parent) ? outermostExpression(parent).parent : parent;
+  return ts.isReturnStatement(owner) || ts.isArrowFunction(owner);
+}
+
+// Attaching a logger to a caller-supplied promise leaves the original rejection visible to the caller.
+function observesRejection(
+  call: CallExpression,
+  receiver: Expression,
+  callback: ArrowFunction | FunctionExpression,
+): boolean {
+  const statement = outermostExpression(call).parent;
+  if (!ts.isExpressionStatement(statement) || !ts.isIdentifier(receiver)) return false;
+  const body = statement.parent;
+  if (!ts.isBlock(body) || body.statements.length !== 1) return false;
+  const owner = body.parent;
+  if (
+    !ts.isFunctionLike(owner) ||
+    owner.type?.kind !== ts.SyntaxKind.VoidKeyword ||
+    !declaresPromiseParameter(owner, receiver.text)
+  )
+    return false;
+  return logsRejection(callback);
+}
+
+function logsRejection(callback: ArrowFunction | FunctionExpression): boolean {
+  const error = callback.parameters[0]?.name;
+  if (!error || !ts.isIdentifier(error) || ts.isBlock(callback.body)) return false;
+  const logger = withoutWrappers(callback.body);
+  if (!ts.isCallExpression(logger)) return false;
+  return logger.arguments.some((argument) => {
+    const value =
+      ts.isPropertyAccessExpression(argument) && argument.name.text === 'stack' ? argument.expression : argument;
+    return ts.isIdentifier(value) && value.text === error.text;
+  });
+}
+
 function checkSwallowedErrors(sourceFile: SourceFile, file: string, isGenerated?: boolean): Finding[] {
   if (!swallowedErrorApplies(sourceFile, file, isGenerated)) return [];
   const findings: Finding[] = [];
@@ -474,15 +532,16 @@ function checkSwallowedErrors(sourceFile: SourceFile, file: string, isGenerated?
       isPromiseReceiver(node.expression.expression)
     ) {
       const callback = node.arguments[0];
-      if ((!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) || !ts.isBlock(callback.body)) return;
-      if (hasComment(sourceFile, callback.body)) return;
-      const statements = callback.body.statements;
-      const kind = !statements.length
-        ? 'empty'
-        : statements.every(isLoggingCall) && !logExplainsFallback(statements)
-          ? 'logs'
-          : undefined;
-      if (!kind) return;
+      if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return;
+      if (insideCleanupPath(node)) return;
+      // A terminal concise callback hands the logger's return value to the caller as a fallback.
+      if (!ts.isBlock(callback.body) && returnsCatchResult(node)) return;
+      const statement = ts.findAncestor(node.parent, (parent) =>
+        ts.isFunctionLike(parent) ? 'quit' : ts.isStatement(parent),
+      );
+      if (hasExplanatoryLeadingComment(sourceFile, statement?.pos ?? node.pos)) return;
+      const kind = promiseSwallowKind(sourceFile, callback.body);
+      if (!kind || (kind === 'logs' && observesRejection(node, node.expression.expression, callback))) return;
       const position = sourceFile.getLineAndCharacterOfPosition(callback.getStart(sourceFile));
       findings.push({
         file,

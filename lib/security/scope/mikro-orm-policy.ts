@@ -1,6 +1,6 @@
 // `mikro-orm-scope-unverified`: an EntityManager or EntityRepository call on an entity that
 // `mikroOrmScopes` protects must pin the configured property to the trusted authorization helper. An
-// entity with a default `@Filter` is trusted to carry the scope unless the call overrides `filters`.
+// entity's default `@Filter` can provide the same evidence unless the call overrides `filters`.
 // Needs resolved @mikro-orm types.
 import { ts } from '../../shared/analysis/compiler.js';
 import { scopeEvidence } from '../../performance/analysis/scope-evidence.js';
@@ -62,18 +62,22 @@ function repositoryEntity(type: TypeAdapter, checker: CheckerAdapter, depth = 0)
 }
 
 // `@Filter({ name, cond, default: true })` on the entity class.
-function hasDefaultFilter(declaration: Node | undefined, checker: CheckerAdapter): boolean {
+function hasScopedDefaultFilter(declaration: Node | undefined, scope: ScopePolicy, checker: CheckerAdapter): boolean {
   if (!declaration || !ts.isClassDeclaration(declaration)) return false;
   return decoratorsOf(declaration).some((decorator) => {
     const call = decoratorCall(decorator);
     const options = call?.name === 'Filter' ? objectEntries(call.args[0], checker) : undefined;
-    return options?.get('default')?.kind === ts.SyntaxKind.TrueKeyword;
+    if (options?.get('default')?.kind !== ts.SyntaxKind.TrueKeyword) return false;
+    const condition = plain(options.get('cond'));
+    if (!condition) return false;
+    const predicate = ts.isArrowFunction(condition) ? condition.body : condition;
+    return !ts.isBlock(predicate) && scopedFilter(predicate, scope, checker, mongoSyntax(scope.field));
   });
 }
 
 function optionsOf(operation: string, args: readonly Expression[], checker: CheckerAdapter) {
   const index = operation === 'findAll' ? 0 : operation === 'nativeUpdate' ? 2 : 1;
-  return objectEntries(args[index], checker);
+  return args[index] ? objectEntries(args[index], checker) : new Map<string, Expression>();
 }
 
 function missingEvidence(
@@ -119,7 +123,11 @@ function check(call: CallExpression, context: SecurityRuleContext) {
     model = entity && ts.isClassDeclaration(entity) ? entity.name?.text : undefined;
   }
   if (!model || !Object.hasOwn(scopes, model)) return;
-  if (hasDefaultFilter(entity, checker) && !optionsOf(operation, args, checker)?.has('filters')) return;
+  if (
+    hasScopedDefaultFilter(entity, scopes[model], checker) &&
+    optionsOf(operation, args, checker)?.has('filters') === false
+  )
+    return;
   const detail = context.strictNullChecks
     ? missingEvidence(operation, args, scopes[model], checker)
     : 'Enable strictNullChecks to verify the scope value.';

@@ -32,6 +32,34 @@ async function scanErrors(root: string, cli: string): Promise<string[]> {
 
 const plainJavaScript = { 'package.json': '{ "private": true }\n', 'index.js': 'export const value = 1;\n' };
 
+test('disabling the session clears all checker reports in one notification', async (context) => {
+  const root = tempProject(context, plainJavaScript);
+  const directory = tempProject(context, { 'empty.cjs': 'console.log(JSON.stringify({ findings: [] }));' });
+  const cli = path.join(directory, 'empty.cjs');
+  const current = settings(cli);
+  let notifications = 0;
+  const session = createScanSession({
+    root,
+    name: 'clear fixture',
+    defaultCli: cli,
+    settings: () => current,
+    log() {},
+    logError: assert.fail,
+    onReports() {
+      notifications++;
+    },
+    onStatus() {},
+  });
+  context.after(() => session.dispose());
+  await session.scanNow();
+  assert.ok([...session.reports()].length > 1);
+  notifications = 0;
+  current.enabled = false;
+  await session.scanNow();
+  assert.deepEqual([...session.reports()], []);
+  assert.equal(notifications, 1);
+});
+
 test('a loadwise.cli setting that names a missing file is reported by the setting name', async (context) => {
   const root = tempProject(context, plainJavaScript);
   const cli = path.join(root, 'moved', 'loadwise.js');

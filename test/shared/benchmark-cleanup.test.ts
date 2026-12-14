@@ -43,6 +43,21 @@ test('the large benchmark retains an owned --keep fixture when writing fails', (
   assert.equal(fs.readFileSync(path.join(directory, 'compiler-output.js'), 'utf8'), 'extra artifact');
 });
 
+test('a failed first write cleans the directory already created for the benchmark file', (context) => {
+  const directory = tempProject(context, {}, { isolate: false });
+  context.mock.method(fs, 'mkdtempSync', () => directory);
+  context.mock.method(fs, 'writeFileSync', () => {
+    throw new Error('cannot create first file');
+  });
+  assert.throws(() => benchmarkLarge([]), /cannot create first file/);
+  assert.equal(fs.existsSync(directory), false);
+});
+
+test('the large benchmark requires a directory after --reuse', () => {
+  for (const args of [['--reuse'], ['--reuse', ''], ['--reuse', '--native']])
+    assert.throws(() => benchmarkLarge(args), /--reuse requires a fixture directory/);
+});
+
 test('the large benchmark leaves a caller-supplied --reuse fixture intact on validation failure', (context) => {
   const directory = tempProject(context, { 'compiler-output.js': 'extra artifact' }, { isolate: false });
   assert.throws(() => benchmarkLarge(['--reuse', directory]), /ENOENT/);

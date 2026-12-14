@@ -133,6 +133,17 @@ test('express-missing-helmet: CommonJS files get a require, NestJS apps get the 
   assertParses(nested.fixed);
 });
 
+test('express-missing-helmet: later requires cannot move helmet past its first use', () => {
+  const source =
+    "const express = require('express');\nconst app = express();\nconst routes = require('./routes');\napp.listen(3000);";
+  const { fixed } = requireAppliedFix('express-missing-helmet', source, 'app.listen', backendFixes);
+  assert.match(fixed, /const helmet = require\('helmet'\);\nconst app = express\(\);\napp.use\(helmet\(\)\);/);
+  assert.equal(
+    applyFix('express-missing-helmet', source.slice(source.indexOf('const app')), 'app.listen', backendFixes),
+    undefined,
+  );
+});
+
 test('express-missing-helmet: no fix when the app, the module style or the name is unclear', () => {
   const cases = [
     "import express from 'express';\nimport { app } from './app';\napp.listen(3000);\n",

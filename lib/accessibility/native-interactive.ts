@@ -12,8 +12,9 @@ import {
   finding,
   hasAttribute,
   isCertainlyHidden,
+  isFirstSummary,
   isPossiblyHidden,
-  isPresentationalRole,
+  mayBePresentationalControl,
   maySupplyName,
 } from './rule-utilities.js';
 import type { ElementRule, RuleContext } from './rules.js';
@@ -49,10 +50,7 @@ function isOutsideButtonNamingTree(element: MarkupElement): boolean {
 
 function hidesDetailsBranch(ancestor: MarkupElement, branch: MarkupElement): boolean {
   if (ancestor.tagName !== 'details' || hasAttribute(ancestor, 'open')) return false;
-  if (branch.tagName !== 'summary') return true;
-  // A component may render a summary before the first native summary in the source.
-  const firstPossibleSummary = ancestor.children.find((child) => !child.isIntrinsic || child.tagName === 'summary');
-  return firstPossibleSummary !== branch;
+  return !isFirstSummary(ancestor, branch);
 }
 
 // Library and template attributes that render a button's text at runtime: PrimeNG `label`, Thymeleaf, AngularJS,
@@ -71,6 +69,7 @@ const nameSupplyingAttributes: readonly string[] = [
   'data-ng-bind-template',
   'data-bind',
   'data-l10n-id',
+  '@attach',
 ];
 // Custom Vue directives (`v-t`, `v-safe-html`), Svelte actions and `data-i18n*` keys can fill the element as well.
 const nameSupplyingPrefixes: readonly string[] = ['v-', 'use:', 'data-i18n'];
@@ -128,7 +127,7 @@ const buttonMissingName: ElementRule = (element, context) => {
     isUncertainNamingMarkup(element) ||
     mayHideNamedMarkup(element, svgVisibility) ||
     isOutsideButtonNamingTree(element) ||
-    isPresentationalRole(element)
+    mayBePresentationalControl(element, ancestors)
   )
     return [];
   if (
@@ -147,6 +146,7 @@ const buttonMissingName: ElementRule = (element, context) => {
   if (id && labelMayTargetId(id, context)) return [];
   // Markup inside a Svelte block is conditional down to every descendant, yet renders as written with its button.
   const isSilentChild = (child: MarkupElement) =>
+    child.isNativePropValue ||
     (!isUncertainNamingMarkup(child) && isCertainlyHidden(child)) ||
     isEmptyIconElement(child, context.documentIds) ||
     isDecorativeImage(child, context.documentIds);
@@ -161,13 +161,12 @@ const buttonMissingName: ElementRule = (element, context) => {
   ];
 };
 
-function hasStaticHref(element: MarkupElement): boolean {
-  return element.tagName === 'a' && !!staticAttributeText(element, 'href')?.trim();
+function isNativeAction(element: MarkupElement): boolean {
+  return element.tagName === 'button' || (element.tagName === 'a' && !!staticAttributeText(element, 'href')?.trim());
 }
 
 const nestedInteractive: ElementRule = (element, { document, ancestors, includesOtherTemplates }) => {
-  const isButton = element.tagName === 'button';
-  if (!isButton && !hasStaticHref(element)) return [];
+  if (!isNativeAction(element)) return [];
   if (
     includesOtherTemplates ||
     isUncertainInteractiveMarkup(element) ||
@@ -175,7 +174,7 @@ const nestedInteractive: ElementRule = (element, { document, ancestors, includes
     ancestors.some((ancestor) => isUncertainInteractiveMarkup(ancestor) || isPossiblyHidden(ancestor))
   )
     return [];
-  const outer = ancestors.findLast((ancestor) => (isButton ? hasStaticHref(ancestor) : ancestor.tagName === 'button'));
+  const outer = ancestors.findLast(isNativeAction);
   if (!outer) return [];
   return [
     {

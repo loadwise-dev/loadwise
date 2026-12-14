@@ -55,6 +55,37 @@ test('flags every console call in server code and says where the output goes', (
   assert.equal(findings[0].fix, undefined);
 });
 
+test('local document and window bindings leave server logs visible', (context) => {
+  const root = project(context);
+  const source = [
+    "import http from 'node:http';",
+    'export function save(document) { console.log(document.id); }',
+    'export function preview() { const window = cursor(); console.log(window.size); }',
+  ].join('\n');
+  assert.deepEqual(
+    check(root, 'src/server/db.ts', source).map(({ line }) => line),
+    [2, 3],
+  );
+  assert.deepEqual(check(root, 'src/server/db.ts', source + '\nwindow.location.reload();'), []);
+  assert.deepEqual(check(root, 'src/server/db.ts', source + '\ndeclare var document: Document;\ndocument.title;'), []);
+});
+
+test('switch-local console bindings and proven disjunctions exclude only their own diagnostics', (context) => {
+  const source = [
+    "import http from 'node:http';",
+    'switch (kind) { case 1: const console = custom(); console.log(kind); break; }',
+    'switch (kind) { default: const console = custom(); console.log(kind); }',
+    'if (__DEV__ || import.meta.env.DEV) console.log(kind);',
+    'import.meta.env.PROD || console.log(kind);',
+    'if (__DEV__ || allowProduction) console.log(kind);',
+    'console.log(kind);',
+  ].join('\n');
+  assert.deepEqual(
+    check(project(context), 'src/server/db.ts', source).map(({ line }) => line),
+    [6, 7],
+  );
+});
+
 test('does not flag browser code', (context) => {
   const root = project(context);
   const tsx = "export function Cart() {\n  console.warn('empty');\n  return <div />;\n}\n";
@@ -245,6 +276,27 @@ test('fix rewrites to the logger already imported, with review required', (conte
   assert.equal(fixes[2], undefined);
 });
 
+test('logger fixes require an initialized module binding visible at the call', (context) => {
+  const root = project(context);
+  const file = 'src/server/orders.ts';
+  for (const name of ['logger', 'log']) {
+    const source = [
+      serverImport,
+      "console.log('before');",
+      `const ${name} = makeLogger();`,
+      `${name}.info('ready');`,
+      `export function use(${name}) { console.log('shadowed'); }`,
+      `export function nested() { console.log('local TDZ'); const ${name} = helper(); }`,
+      "export function plain() { console.log('after'); }",
+    ].join('\n');
+    const findings = check(root, file, source);
+    const fixes = findings.map((finding) => buildFix(finding, createFileCache(root), { comments: false }));
+    assert.equal(fixes.length, 4);
+    assert.deepEqual(fixes.slice(0, 3), [undefined, undefined, undefined]);
+    assert.ok(fixes[3]?.changes[0].after.includes(name + ".info('after')"));
+  }
+});
+
 test('fix uses this.logger.log inside a Nest class with a Logger field', (context) => {
   const root = project(context);
   const source = [
@@ -269,10 +321,15 @@ test('fix does not use this.logger where this is not the Nest class', (context) 
   const source = [
     "import { Logger } from '@nestjs/common';",
     'export class OrdersService {',
+    "  before = console.log('early');",
     '  private readonly logger = new Logger(OrdersService.name);',
     '  static {',
     "    console.log('boot');",
     '  }',
+    "  static after = console.log('static property');",
+    "  static get value() { console.log('static getter'); return 1; }",
+    "  static set value(next) { console.log('static setter', next); }",
+    "  static run() { console.log('static method'); }",
     '  place() {',
     '    return {',
     "      run() { console.log('inside object'); },",
@@ -286,9 +343,9 @@ test('fix does not use this.logger where this is not the Nest class', (context) 
   ].join('\n');
   const findings = check(root, 'src/orders.service.ts', source);
   const fixes = findings.map((finding) => buildFix(finding, createFileCache(root), { comments: false }));
-  assert.equal(findings.length, 4);
-  assert.deepEqual(fixes.slice(0, 3), [undefined, undefined, undefined]);
-  assert.match(fixes[3]?.changes[0].after ?? '', /this\.logger\.error\('kept'\)/);
+  assert.equal(findings.length, 9);
+  assert.ok(fixes.slice(0, -1).every((fix) => fix === undefined));
+  assert.match(fixes.at(-1)?.changes[0].after ?? '', /this\.logger\.error\('kept'\)/);
 });
 
 test('a project checked out under a tools directory is still scanned', (context) => {

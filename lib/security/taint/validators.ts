@@ -426,6 +426,7 @@ function superstructShape(name: string, call: CallExpression, checker: CheckerAd
 
 // A pattern closes the value when it leaves out `sinkKind`'s syntax (see sink-alphabets).
 function closedRefinement(name: string, call: CallExpression, checker: CheckerAdapter, sinkKind?: SinkKind) {
+  if (sinkKind === 'proto-key' && name === 'alphanum') return false;
   const [pattern, options] = call.arguments;
   if (patternRefinements.has(name))
     return !!pattern && keepsMatchMeaning(options, checker) && closesForSink(pattern, sinkKind, checker);
@@ -441,10 +442,17 @@ function baseShape(
   sinkKind?: SinkKind,
 ): SchemaShape | undefined {
   if (openBases.has(name)) return { kind: 'open' };
+  if (name === 'literal' && !literalArguments(call)) return { kind: 'open' };
   if (closedBases.has(name)) return { kind: 'closed' };
   if (name === 'object' || name === 'strictObject' || name === 'looseObject') {
     const fields = call.arguments.length ? objectFields(call.arguments[0], checker) : new Map<string, Expression>();
-    return fields && { kind: 'object', fields, keepsUnknownFields: name === 'looseObject' };
+    return (
+      fields && {
+        kind: 'object',
+        fields,
+        keepsUnknownFields: name === 'looseObject' || chainLibrary(call, checker) === 'yup',
+      }
+    );
   }
   if (name === 'array') {
     const element = call.arguments[0] && schemaShape(call.arguments[0], checker, depth + 1, sinkKind);
@@ -457,20 +465,34 @@ function baseShape(
     if (!shapes.length || shapes.some((shape) => !shape)) return;
     return shapes.every((shape) => shape?.kind === 'closed') ? { kind: 'closed' } : { kind: 'open' };
   }
-  // valibot: `v.pipe(v.string(), v.uuid())`
-  if (name === 'pipe') {
-    const [first, ...actions] = call.arguments;
-    const shape = first && schemaShape(first, checker, depth + 1, sinkKind);
-    const closing = actions.some((action) => {
-      const actionCall = ts.skipOuterExpressions(action);
-      return (
-        ts.isCallExpression(actionCall) &&
-        ts.isPropertyAccessExpression(actionCall.expression) &&
-        closedRefinement(actionCall.expression.name.text, actionCall, checker, sinkKind)
-      );
-    });
-    return closing ? { kind: 'closed' } : shape;
+  if (name === 'pipe') return pipeShape(call, checker, depth, sinkKind);
+}
+
+// A later transform can widen the output again after a validator has narrowed it.
+function pipeShape(
+  call: CallExpression,
+  checker: CheckerAdapter,
+  depth: number,
+  sinkKind?: SinkKind,
+): SchemaShape | undefined {
+  const [first, ...actions] = call.arguments;
+  let shape = first && schemaShape(first, checker, depth + 1, sinkKind);
+  for (const action of actions) {
+    const actionCall = ts.skipOuterExpressions(action);
+    if (
+      !ts.isCallExpression(actionCall) ||
+      !ts.isPropertyAccessExpression(actionCall.expression) ||
+      chainLibrary(actionCall, checker) !== 'valibot'
+    ) {
+      shape = undefined;
+      continue;
+    }
+    const method = actionCall.expression.name.text;
+    if (closedRefinement(method, actionCall, checker, sinkKind)) shape = { kind: 'closed' };
+    else if (['transform', 'transformAsync', 'rawTransform', 'rawTransformAsync'].includes(method))
+      shape = { kind: 'open' };
   }
+  return shape;
 }
 
 const joiOutputMethods = new Set(['strip', 'raw', 'result']);
@@ -540,6 +562,8 @@ function schemaValueShape(
   // Joi checks allowed references before its ordinary refinements. A sibling value admitted this
   // way keeps its provenance even when the base and the following numeric rules look closed.
   if (shape.kind === 'dynamic-allowlist') return shape;
+  if ((name === 'catch' || name === 'default') && !literalArguments(expression))
+    return { kind: 'open', fallback: expression.arguments[0] };
   if (['raw', 'result', 'strip'].includes(name) && chainLibrary(receiver, checker) === 'joi') return shape;
   if (name === 'allow' && chainLibrary(receiver, checker) === 'joi' && !literalArguments(expression))
     return { kind: 'dynamic-allowlist' };

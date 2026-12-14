@@ -440,6 +440,12 @@ test('the fix reads from the first missing level with optional chaining and asks
   assert.match(result?.note ?? '', /undefined/);
 });
 
+test('the fix locates access tokens outside of comments', (context) => {
+  const body =
+    'export function read(req: Req) { return [req.body.user. /* email.id */ email, req.body.user[ /* [ */ key]]; }';
+  assert.equal(fixed(context, body, true).output, body.replace('user.', 'user?.').replace('user[', 'user?.['));
+});
+
 test('the fix handles brackets and lookups', (context) => {
   assert.equal(
     fixed(context, 'export function a(req: Req) { return req.body.tags[0]; }', true).output,
@@ -656,6 +662,18 @@ test('rel --json reports the finding through the CLI', (context) => {
   const matches = report.findings.filter((finding) => finding.ruleId === ruleId);
   assert.equal(matches.length, 1);
   assert.equal(matches[0].line, 2);
+});
+
+test('reports unchecked findLast and ReadonlyMap results only without strict null checks', (context) => {
+  const body = [
+    'declare global { interface Array<T> { findLast(predicate: (item: T) => boolean): T | undefined; } }',
+    'declare const records: ReadonlyMap<string, { name: string }>;',
+    'export function latest() { return users.findLast(user => user.id === 1).name; }',
+    'export function label() { return records.get("key").name; }',
+    'export function safe() { return records.get("key")?.name; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, body, false).findings), [9, 10]);
+  assert.deepEqual(analyze(context, body, true).findings, []);
 });
 
 test('does not report DOM lookups, which are not outside input', (context) => {

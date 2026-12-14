@@ -312,11 +312,19 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
     return indexed;
   }
 
+  // Re-exports and imports can each rename the same binding. The set also stops alias cycles.
+  function callSpellings(name: string) {
+    const spellings = new Set([name]);
+    for (const spelling of spellings) {
+      for (const alias of aliasSpellings.get(spelling) ?? []) spellings.add(alias);
+    }
+    return spellings;
+  }
+
   // Every project call spelled with the name, before the type checker narrows them to one function.
   function callsNamed(name: string): CallExpression[] {
     const indexed = nameIndex();
-    // Several files can import the same alias; each spelling is collected once.
-    const spellings = new Set([name, ...(aliasSpellings.get(name) ?? [])]);
+    const spellings = callSpellings(name);
     return [...spellings].flatMap((spelling) => indexed.get(spelling) ?? []);
   }
 
@@ -326,7 +334,7 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
     const name = functionName(fn);
     if (name === undefined) return false;
     const indexed = nameIndex();
-    return indexed.has(name) || !!aliasSpellings.get(name)?.some((spelling) => indexed.has(spelling));
+    return [...callSpellings(name)].some((spelling) => indexed.has(spelling));
   }
 
   // Every project call whose resolved declaration is `fn`, found through a syntax index by callee
@@ -387,6 +395,16 @@ function isRelativeSpecifier(specifier: Node | undefined): boolean {
 // find`, and a project module's default export read as `import loadDoc from './docs'` or `const
 // loadDoc = require('./docs')`. Package imports are left out, so their calls cost no resolution.
 function aliasOf(node: Node): { name: string; spelling: string } | undefined {
+  if (
+    ts.isFunctionDeclaration(node) &&
+    node.name &&
+    hasBitFlag(ts.getCombinedModifierFlags(node), ts.ModifierFlags.Default)
+  )
+    return { name: node.name.text, spelling: defaultExportName };
+  if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression))
+    return { name: node.expression.text, spelling: defaultExportName };
+  if (ts.isExportSpecifier(node) && node.propertyName && !node.isTypeOnly)
+    return { name: node.propertyName.text, spelling: node.name.text };
   if (ts.isImportSpecifier(node) && node.propertyName)
     return { name: node.propertyName.text, spelling: node.name.text };
   if (ts.isImportClause(node) && node.name && isRelativeSpecifier(node.parent.moduleSpecifier))

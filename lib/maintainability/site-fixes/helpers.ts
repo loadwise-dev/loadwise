@@ -174,11 +174,18 @@ function logicalOperand(expression: Expression, sourceFile: SourceFile) {
   return loose ? '(' + text + ')' : text;
 }
 
-// The expression's text on one line, for joining conditions. Undefined when a comment or a
-// multiline literal would change meaning once line breaks are gone.
+// Flattening a callback can merge statements or change the value of a bare return.
+function reliesOnLineBreaks(node: Node): boolean {
+  if (ts.isBlock(node) && node.statements.some((statement) => !statement.getText().endsWith(';'))) {
+    return node.getText().includes('\n');
+  }
+  return ts.forEachChild(node, reliesOnLineBreaks) ?? false;
+}
+
+// The expression's text on one line, for joining conditions.
 function singleLine(text: string, node: Node) {
   if (!text.includes('\n')) return text;
-  if (hasComments(node) || hasMultilineLiteral(node)) return;
+  if (hasComments(node) || hasMultilineLiteral(node) || reliesOnLineBreaks(node)) return;
   // A comma after an opening bracket or another comma represents an omitted array element.
   return text
     .replaceAll(/([([])[^\S\n]*\n\s*/g, '$1')

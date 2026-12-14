@@ -118,11 +118,23 @@ test('a Next route handler returning the record through NextResponse.json is rep
   assert.equal(defaultFindingsOf(ruleId, source).length, 1);
 });
 
+test('an unrelated serializer or model cannot hide the field of the returned record', () => {
+  const source = expressRoute('res.json(await prisma.user.findUnique({ where: {} }));');
+  for (const unrelated of [
+    "schema.set('toJSON', { transform() {} });",
+    "const config = { defaultScope: { attributes: { exclude: ['passwordHash'] } } };",
+    'const schema = { passwordHash: { select: false } };',
+  ])
+    assert.equal(defaultFindingsOf(ruleId, source, { ...stubs.express, 'unrelated.ts': unrelated }).length, 1);
+});
+
 test('a Mongoose read is clean when the projection or schema hides the password', () => {
   const mongooseStub = {
     'node_modules/mongoose/index.d.ts': [
       'export interface Query<T> extends Promise<T> { select(fields: string): Query<T>; lean(): Query<T> }',
       'export interface Model<T> { findById(id: string, projection?: string): Query<T | null> }',
+      'export class Schema { constructor(fields: object) }',
+      'export function model<T>(name: string, schema: Schema): Model<T>;',
     ].join('\n'),
   };
   const route = (schema: string, read: string) =>
@@ -140,7 +152,10 @@ test('a Mongoose read is clean when the projection or schema hides the password'
   const cleanCases = [
     route('', "User.findById(req.params.id).select('-password')"),
     route('', "User.findById(req.params.id, '-password')"),
-    route('const schema = { password: { type: String, select: false } };', 'User.findById(req.params.id).lean()'),
+    route('', 'User.findById(req.params.id).lean()').replace(
+      'declare const User: Model<UserDocument>;',
+      "import { Schema, model } from 'mongoose'; const schema = new Schema({ password: { type: String, select: false } }); const User = model<UserDocument>('User', schema);",
+    ),
   ];
   for (const source of cleanCases) assert.equal(findingsOf(ruleId, source, files).length, 0, source);
 });

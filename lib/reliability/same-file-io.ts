@@ -1,11 +1,12 @@
 import { ts } from '../shared/analysis/compiler.js';
 import {
+  constInitializer,
   effectiveProperty,
   staticMemberName,
   staticPropertyName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import { exportOf, pathKeys } from './parse-failure-paths.js';
+import { executedOwner, exportOf, pathKeys } from './parse-failure-paths.js';
 import { findingAt, isAccess, isIgnoredSource } from './source-helpers.js';
 import { walkNodes } from './walk.js';
 import type {
@@ -28,8 +29,10 @@ function nodeFsCall(
   name: string,
   checker: CheckerAdapter,
 ): CallExpression | undefined {
-  const call = unwrapExpression(expression);
+  const value = unwrapExpression(expression);
+  const call = value && ts.isIdentifier(value) ? constInitializer(value, checker) : value;
   if (!call || !ts.isCallExpression(call) || call.arguments.some(ts.isSpreadElement)) return;
+  if (value && call !== value && (call.end > value.pos || executedOwner(call) !== executedOwner(value))) return;
   const target = exportOf(call.expression, checker);
   return target?.module === 'fs' && target.name === name ? call : undefined;
 }
@@ -103,6 +106,16 @@ function usesDefaultReadPath(options: Expression | undefined): boolean {
   });
 }
 
+function firstPipeSource(expression: Expression): Expression {
+  let source = unwrapExpression(expression);
+  while (ts.isCallExpression(source) && source.arguments.length === 1 && !ts.isSpreadElement(source.arguments[0])) {
+    const access = unwrapExpression(source.expression);
+    if (!isAccess(access) || staticMemberName(access) !== 'pipe') break;
+    source = unwrapExpression(access.expression);
+  }
+  return source;
+}
+
 function streamPair(call: CallExpression, checker: CheckerAdapter): readonly [Expression, Expression] | undefined {
   const callee = unwrapExpression(call.expression);
   if (call.arguments.some(ts.isSpreadElement)) return;
@@ -110,25 +123,25 @@ function streamPair(call: CallExpression, checker: CheckerAdapter): readonly [Ex
     return [callee.expression, call.arguments[0]];
   const target = exportOf(callee, checker);
   if (target?.name !== 'pipeline') return;
-  if (
-    (target.module === 'stream/promises' && call.arguments.length === 2) ||
-    (target.module === 'stream' && call.arguments.length === 3)
-  )
-    return [call.arguments[0], call.arguments[1]];
+  if (target.module !== 'stream/promises' && target.module !== 'stream') return;
+  const last = call.arguments.length - 1;
+  if (last < 1) return;
+  // Callback pipeline ends in a callback. Promise pipeline can end in a literal options object.
+  const hasTail = target.module === 'stream' || ts.isObjectLiteralExpression(unwrapExpression(call.arguments[last]));
+  const destination = hasTail ? last - 1 : last;
+  if (destination > 0) return [call.arguments[0], call.arguments[destination]];
 }
 
 function sameFileStreams(call: CallExpression, scan: Scan): boolean {
   const pair = streamPair(call, scan.checker);
   if (!pair) return false;
-  const reader = nodeFsCall(pair[0], 'createReadStream', scan.checker);
   const writer = nodeFsCall(pair[1], 'createWriteStream', scan.checker);
+  if (!writer || writer.arguments.length > 2 || !truncatingStream(writer.arguments[1])) return false;
+  const reader = nodeFsCall(firstPipeSource(pair[0]), 'createReadStream', scan.checker);
   return (
     !!reader &&
     reader.arguments.length <= 2 &&
     usesDefaultReadPath(reader.arguments[1]) &&
-    !!writer &&
-    writer.arguments.length <= 2 &&
-    truncatingStream(writer.arguments[1]) &&
     samePath(reader.arguments[0], writer.arguments[0], scan)
   );
 }

@@ -17,7 +17,7 @@ const configFolderFile =
 const legacyProtocols = new Set(['sslv2', 'sslv3', 'tlsv1', 'tlsv1.1']);
 // Nginx variables that hold request text: headers, query arguments, cookies, and the Host value
 // ($hostname, the machine's own name, is not one of them).
-const requestVariable = /^\$\{?(host|http_\w+|arg_\w+|cookie_\w+)(?!\w)\}?/i;
+const requestVariable = /\$\{?(host|http_\w+|arg_\w+|cookie_\w+)(?!\w)\}?/i;
 const proxyTarget = /^(?:(?:[a-z]+|\$\{?scheme\}?):\/\/)?/i;
 const regexCapture = /^\$\{?([1-9])\}?(?=$|[/:$?])/;
 const literalServerName = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
@@ -35,7 +35,9 @@ const originVariable = /^\$\{?http_origin\}?$/i;
 const inlineOptions = /^\(\?[a-z]+\)/i;
 const startsWithScheme = /^\(?https?/i;
 const endAnchor = /(?<!\\)\$$/;
-const hostWildcard = /(?<!\\)\.[*+](?!\\\.)/;
+const hostWildcard = /(?<!\\)(?:\.|\[\^\/\])[*+](?!\\\.)/;
+// A wildcard followed by just one label (such as .com) has no fixed domain owner.
+const wildcardWithOnlyTld = /(?<!\\)(?:\.|\[\^\/\])[*+]\\\.[a-z0-9-]+(?=\$|:|\(:)/i;
 // Map entries that configure the map instead of matching a value.
 const mapParameters = new Set(['hostnames', 'volatile', 'include']);
 
@@ -220,7 +222,7 @@ function pathCapture(directive: Directive, host: string): string | undefined {
 
 function checkProxyPass(directive: Directive): FileFinding | undefined {
   const target = directive.args[0] ?? '';
-  const host = target.slice(proxyTarget.exec(target)?.[0].length ?? 0);
+  const host = target.slice(proxyTarget.exec(target)?.[0].length ?? 0).split(/[/:?#]/, 1)[0];
   const variable = requestVariable.exec(host)?.[1] ?? pathCapture(directive, host);
   if (!variable) return undefined;
   const fromHost = /^(?:host|http_host)$/i.test(variable);
@@ -230,7 +232,7 @@ function checkProxyPass(directive: Directive): FileFinding | undefined {
     line: directive.line,
     column: directive.column,
     ...(contextualReason && { contextualReason }),
-    message: `proxy_pass takes its upstream host from $${variable}, which the client sends, so Nginx can be made to forward requests to any host, including internal services. Proxy to a fixed upstream or a map of allowed hosts.`,
+    message: `proxy_pass uses the client-controlled value $${variable} in its upstream host. The client may be able to redirect requests to unintended services. Proxy to a fixed upstream or a map of allowed hosts.`,
   };
 }
 
@@ -276,7 +278,10 @@ function regexBranches(regex: string, unwrap = true): string[] {
 function isAnchoredOriginRegex(regex: string): boolean {
   return regexBranches(regex.replace(inlineOptions, '')).every(
     (branch) =>
-      (branch.startsWith('^') || startsWithScheme.test(branch)) && endAnchor.test(branch) && !hostWildcard.test(branch),
+      (branch.startsWith('^') || startsWithScheme.test(branch)) &&
+      endAnchor.test(branch) &&
+      !hostWildcard.test(branch) &&
+      !wildcardWithOnlyTld.test(branch),
   );
 }
 

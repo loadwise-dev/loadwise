@@ -11,7 +11,15 @@ import {
 } from '../../performance/site-fixes/helpers.js';
 import { buildFix as corsOriginRegexFix } from '../exposure/cors-origin-regex.js';
 import { isScriptReadableCookieName } from '../exposure/cookies.js';
-import { unwrap, findProperty, effectiveDataProperty, isFullyLiteral, isFalse, isTrue } from '../exposure/literals.js';
+import {
+  unwrap,
+  findProperty,
+  effectiveDataProperty,
+  isFullyLiteral,
+  isFalse,
+  isTrue,
+  nameText,
+} from '../exposure/literals.js';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
 
 const cookieMethods = new Set(['cookie', 'setCookie']);
@@ -61,7 +69,7 @@ function graphqlFix({ node }: SiteFixInput): FixResult | undefined {
 function corsCredentialsOriginFix({ node }: SiteFixInput): FixResult | undefined {
   if (!node) return;
   const property = ancestor(node, ts.isPropertyAssignment);
-  if (!property) return;
+  if (!property || nameText(property.name) !== 'origin') return;
   const literal = unwrap(property.initializer);
   if (!literal || (!isTrue(literal) && !(ts.isStringLiteralLike(literal) && literal.text === '*'))) return;
   return {

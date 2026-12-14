@@ -33,5 +33,6 @@ export const checks: SecurityCheckModule['checks'] = {
   ],
   NewExpression: [checkCode, checkRegex],
   PropertyAssignment: [checkRegexOperator],
+  ShorthandPropertyAssignment: [checkRegexOperator],
   TaggedTemplateExpression: [checkCommandTemplate],
 };

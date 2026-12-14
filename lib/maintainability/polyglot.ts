@@ -11,7 +11,12 @@ import {
   rulesFor,
 } from '../../polyglot/maintainability/rules.js';
 import { createDuplicateIndex } from './polyglot-duplicates.js';
-import { syntaxError, compatibilityMatch, retryCompatibility } from '../shared/analysis/polyglot-compatibility.js';
+import {
+  syntaxError,
+  compatibilityMatch,
+  retryCompatibility,
+  parseAstGrepMatch,
+} from '../shared/analysis/polyglot-compatibility.js';
 import { resolveAstGrepBinary } from '../performance/polyglot.js';
 import { packagePath } from '../shared/package-root.js';
 import { defaultLimits } from './quality/limits.js';
@@ -85,7 +90,6 @@ function hasLocalPdb(root: string, file: string): boolean {
 
 function addPythonDebuggerFindings({ root, file, matches }: FileMatches, findings: LocatedFinding[]): void {
   if (
-    !file.endsWith('.py') ||
     /(?:^|\/)(?:tests?|testing|scripts?|tools?|debug|dev|examples|fixtures)\/|_test\.py$|(?:^|\/)(?:test_[^/]*|__main__|conftest|debug)\.py$/i.test(
       file,
     )
@@ -272,10 +276,10 @@ function isPolyglotTestFile(file: string): boolean {
 }
 
 // Java annotations (`@RequestParam`) and C# attributes (`[FromQuery]`) hand the parameter to a framework.
-function isCallerSuppliedSlot(file: string, slot: AstGrepMatch): boolean {
-  if (file.endsWith('.java')) return !slot.text.includes('@');
-  if (file.endsWith('.cs')) return !slot.text.trimStart().startsWith('[');
-  if (file.endsWith('.py')) return !injectedPythonParameter.test(slot.text);
+function isCallerSuppliedSlot(extension: string, slot: AstGrepMatch): boolean {
+  if (extension === '.java') return !slot.text.includes('@');
+  if (extension === '.cs') return !slot.text.trimStart().startsWith('[');
+  if (extension === '.py') return !injectedPythonParameter.test(slot.text);
   return true;
 }
 
@@ -289,7 +293,10 @@ function pythonStarOffset(signature: AstGrepMatch): number | undefined {
     const character = text[index];
     if (quote) {
       if (character === '\\') index++;
-      else if (character === quote) quote = '';
+      else if (text.startsWith(quote, index)) {
+        index += quote.length - 1;
+        quote = '';
+      }
       continue;
     }
     // A comment is not code, so the `*` after `# options` still follows the `(` or `,` before the comment.
@@ -297,8 +304,11 @@ function pythonStarOffset(signature: AstGrepMatch): number | undefined {
       while (index + 1 < text.length && text[index + 1] !== '\n') index++;
       continue;
     }
-    if (character === '"' || character === "'") quote = character;
-    else if ('([{'.includes(character)) depth++;
+    if (character === '"' || character === "'") {
+      const triple = character.repeat(3);
+      quote = text.startsWith(triple, index) ? triple : character;
+      index += quote.length - 1;
+    } else if ('([{'.includes(character)) depth++;
     else if (')]}'.includes(character)) depth--;
     else if (character === '*' && depth === 1 && (previous === '(' || previous === ','))
       return signature.range.byteOffset.start + Buffer.byteLength(text.slice(0, index));
@@ -334,7 +344,7 @@ async function withoutDecoratedPythonSignatures(
   file: string,
   signatures: LocatedFinding[],
 ): Promise<LocatedFinding[]> {
-  if (!file.endsWith('.py') || !signatures.length) return signatures;
+  if (!signatures.length) return signatures;
   const lines = (await fs.promises.readFile(path.resolve(root, file), 'utf8')).split(/\r?\n/);
   return signatures.filter(({ line }) => !hasPythonDecorator(lines, line - 1));
 }
@@ -347,21 +357,23 @@ async function recordParameterLists(
   findings: LocatedFinding[],
 ): Promise<void> {
   if (generatedName.test(file) || isPolyglotTestFile(file)) return;
+  const extension = path.extname(file).toLowerCase();
   const signatures = matches
     .filter(({ ruleId }) => ruleId === parameterListId)
     .sort((left, right) => left.range.byteOffset.start - right.range.byteOffset.start);
   // Keyword-only Python parameters are named at each call, so they cannot be passed in the wrong order.
-  const keywordOnlyRanges = file.endsWith('.py')
-    ? signatures.flatMap((signature) => {
-        const start = pythonStarOffset(signature);
-        return start === undefined ? [] : [{ start, end: signature.range.byteOffset.end }];
-      })
-    : [];
+  const keywordOnlyRanges =
+    extension === '.py'
+      ? signatures.flatMap((signature) => {
+          const start = pythonStarOffset(signature);
+          return start === undefined ? [] : [{ start, end: signature.range.byteOffset.end }];
+        })
+      : [];
   const slots = matches
     .filter(
       (match) =>
         match.ruleId === parameterSlotId &&
-        isCallerSuppliedSlot(file, match) &&
+        isCallerSuppliedSlot(extension, match) &&
         !keywordOnlyRanges.some(
           ({ start, end }) => match.range.byteOffset.start >= start && match.range.byteOffset.start < end,
         ),
@@ -390,8 +402,9 @@ async function recordParameterLists(
   }
   // A decorator (`@router.get`, `@click.command`, `@pytest.fixture`) registers the function with a framework that
   // supplies its arguments.
-  const longSignatures = await withoutDecoratedPythonSignatures(root, file, candidates);
-  if (longSignatures.length && !(await hasGeneratedHeader(path.resolve(root, file), file.endsWith('.rs'))))
+  const longSignatures =
+    extension === '.py' ? await withoutDecoratedPythonSignatures(root, file, candidates) : candidates;
+  if (longSignatures.length && !(await hasGeneratedHeader(path.resolve(root, file), extension === '.rs')))
     findings.push(...longSignatures);
 }
 
@@ -464,7 +477,8 @@ async function scanBatch(
   const child = spawn(binary, [...args, ...files], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   async function matches() {
     for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
-      let match: AstGrepMatch = JSON.parse(line);
+      let match = parseAstGrepMatch(line);
+      if (!match) continue;
       const file = relative(match.file);
       if (!expected.has(file)) throw new Error('Unexpected parser result for ' + file);
       if (match.ruleId.startsWith('python-debugger-')) {

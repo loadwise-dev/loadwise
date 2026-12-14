@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { walkNodes } from '../analysis/walk.js';
+import { commentRangesOf } from '../analysis/source-exclusions.js';
 import { targetsEnclosingTypeParameter } from './generic-assertion-target.js';
 import { checkTypeEscapeHatches } from './type-escape-hatches.js';
 import { isExcludedSource } from './unowned-source.js';
@@ -587,27 +588,6 @@ function suppressionReason(commentText: string): { directive: string; hasReason:
   // Earlier lines of a block comment may already explain the suppression.
   const precedingLines = commentText.slice(0, Math.max(lastNewline, 0));
   return { directive: match[1], hasReason: WORD_CHARACTER.test(afterDirective) || WORD_CHARACTER.test(precedingLines) };
-}
-
-function commentRangesOf(sourceFile: SourceFile): ts.CommentRange[] {
-  const seenPositions = new Set<number>();
-  const seenComments = new Set<number>();
-  const ranges: ts.CommentRange[] = [];
-  walkNodes(sourceFile, (node) => {
-    if (seenPositions.has(node.pos)) return;
-    seenPositions.add(node.pos);
-    // A directive after code on the same line (`setup(); // @ts-ignore`) is a trailing comment of the previous token.
-    const found = [
-      ...(ts.getLeadingCommentRanges(sourceFile.text, node.pos) ?? []),
-      ...(ts.getTrailingCommentRanges(sourceFile.text, node.pos) ?? []),
-    ];
-    for (const range of found) {
-      if (seenComments.has(range.pos)) continue;
-      seenComments.add(range.pos);
-      ranges.push(range);
-    }
-  });
-  return ranges;
 }
 
 function hasInvalidTestCaseReason(sourceFile: SourceFile, file: string, position: number): boolean {

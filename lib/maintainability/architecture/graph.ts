@@ -30,6 +30,14 @@ function within(file: string, folder: string): boolean {
   return folder === '.' || file === folder || file.startsWith(folder + '/');
 }
 
+export function crossesBoundary(boundaries: readonly FolderBoundary[] | undefined, from: string, to: string): boolean {
+  return Boolean(
+    boundaries?.some(
+      (rule) => within(from, directory(rule.from)) && rule.disallow.some((folder) => within(to, directory(folder))),
+    ),
+  );
+}
+
 // Kosaraju's two passes use explicit stacks so long import chains never consume the JS call stack.
 function components(adjacency: GraphEdge[][], reverse: number[][]) {
   const count = adjacency.length;

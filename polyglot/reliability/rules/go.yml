@@ -415,7 +415,7 @@ rule:
             }
           selector: block
     - inside:
-        kind: function_declaration
+        any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
         stopBy: { kind: func_literal }
         has:
           field: parameters
@@ -502,7 +502,7 @@ rule:
                       not:
                         inside: { kind: keyed_element, field: key }
     - inside:
-        kind: function_declaration
+        any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
         stopBy: { kind: func_literal }
         has:
           field: parameters
@@ -560,9 +560,9 @@ rule:
         context: 'func check() { $PKG.$METHOD($$$ARGS) }'
         selector: call_expression
     - inside:
-        kind: function_declaration
+        any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
         stopBy:
-          any: [{ kind: function_declaration }, { kind: func_literal }]
+          any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
         has:
           field: parameters
           has:
@@ -579,6 +579,7 @@ rule:
           any:
             - has: { field: parameters, has: { matches: request-package-parameter } }
             - has: { field: result, has: { matches: request-package-parameter } }
+            - has: { field: receiver, has: { matches: request-package-parameter } }
     - any:
         - all:
             - pattern:

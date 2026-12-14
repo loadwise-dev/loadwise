@@ -80,12 +80,15 @@ function readNetlifyTables(text: string): TomlTable[] {
   const lines = text.split(/\r?\n/);
   for (let index = 0; index < lines.length; index++) {
     const table = tomlTable.exec(lines[index]);
+    if (table?.[1] === '[[') {
+      current = { name: table[2], keys: new Map(), values: [] };
+      tables.push(current);
+      inValues = false;
+      continue;
+    }
     if (table) {
-      if (table[1] === '[[') {
-        current = { name: table[2], keys: new Map(), values: [] };
-        tables.push(current);
-        inValues = false;
-      } else inValues = current !== undefined && table[2] === `${current.name}.values`;
+      inValues = current?.name === 'headers' && table[2] === 'headers.values';
+      if (!inValues) current = undefined;
       continue;
     }
     const pair = tomlKey.exec(lines[index]);
@@ -144,7 +147,7 @@ function checkRedirectsFile(text: string): FileFinding[] {
   text.split(/\r?\n/).forEach((line, index) => {
     if (line.trim().startsWith('#')) return;
     const [, ...rest] = line.trim().split(/\s+/);
-    const targetIndex = rest.findIndex((word) => !word.includes('='));
+    const targetIndex = rest.findIndex((word) => !/^[^=?/#]+=/u.test(word));
     const destination = rest[targetIndex];
     const status = rest.slice(targetIndex + 1).find((word) => /^\d{3}!?$/.test(word)) ?? '301';
     if (destination && redirectStatus.test(status) && hostFromRequest(destination))

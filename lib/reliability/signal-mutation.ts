@@ -120,12 +120,7 @@ function isLitReactiveDecorator(decorator: Decorator, checker: CheckerAdapter): 
   if (!binding?.exported || !litDecoratorModule.test(binding.module) || !litReactiveDecorators.has(binding.exported))
     return false;
   // A custom `hasChanged` may compare contents instead of references.
-  const options = expression.arguments[0];
-  const hasCustomCheck =
-    options &&
-    ts.isObjectLiteralExpression(options) &&
-    options.properties.some((property) => property.name?.getText() === 'hasChanged');
-  return !hasCustomCheck;
+  return keepsDefaultEquality(expression, 'hasChanged', checker, 0);
 }
 
 function litTarget(receiver: Expression, checker: CheckerAdapter): ReactiveTarget | undefined {
@@ -143,7 +138,9 @@ function isCollectionType(receiver: Expression, checker: CheckerAdapter): boolea
   const type = checker.getTypeAtLocation(receiver);
   if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return;
   const name = type.getSymbol()?.name;
-  return checker.isArrayType(type) || (name !== undefined && collectionTypeNames.has(name));
+  return (
+    checker.isArrayType(type) || checker.isTupleType?.(type) || (name !== undefined && collectionTypeNames.has(name))
+  );
 }
 
 // The type says array, Map or Set; without a type, the starting value does: `[]`, `new Map()`.
@@ -167,7 +164,6 @@ function isPlainData(value: Expression, checker: CheckerAdapter): boolean {
   if (isCollectionType(value, checker)) return true;
   const type = checker.getTypeAtLocation(value);
   if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return false;
-  if (checker.isTupleType?.(type)) return true;
   const declarations = type.getSymbol()?.declarations ?? [];
   return declarations.length > 0 && declarations.every((declaration) => !declaration.getSourceFile().isDeclarationFile);
 }
@@ -367,13 +363,26 @@ function hoistedNotificationFollows(notification: Node, mutation: Node, owner: N
   });
 }
 
+function inOppositeBranch(mutation: Node, site: Node, owner: Node): boolean {
+  for (let child = mutation; child !== owner; child = child.parent) {
+    const parent = child.parent;
+    if (!ts.isIfStatement(parent) && !ts.isConditionalExpression(parent)) continue;
+    const first = ts.isIfStatement(parent) ? parent.thenStatement : parent.whenTrue;
+    const second = ts.isIfStatement(parent) ? parent.elseStatement : parent.whenFalse;
+    if (child === first && second && second.pos <= site.pos && site.end <= second.end) return true;
+  }
+  return false;
+}
+
 function isReported(mutation: Mutation, target: ReactiveTarget, checker: CheckerAdapter): boolean {
   if (mutation.method && !holdsCollection(mutation.receiver, target, checker)) return false;
   const owner = enclosingFunction(mutation.site);
   if (!owner || isBeforeRender(owner, target, mutation)) return false;
   let notified = false;
   const followsMutation = (site: Node) =>
-    site.pos >= mutation.site.end && !isUnreachableAfter(site, owner, mutation.site.end);
+    site.pos >= mutation.site.end &&
+    !inOppositeBranch(mutation.site, site, owner) &&
+    !isUnreachableAfter(site, owner, mutation.site.end);
   const visit = (node: Node): void => {
     if (notified) return;
     if (node !== owner && isSignalUpdater(node)) {

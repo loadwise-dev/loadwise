@@ -653,12 +653,14 @@ function checkTemplateUrlBindings(file: string, text: string, noteSkip?: (reason
   // during the markup parse the URL checks already need instead of tokenizing the file a second time.
   const scriptBlocks: SvelteScriptBlock[] = [];
   const collectsScripts = file.toLowerCase().endsWith('.svelte') && text.includes('$app/');
-  const document = readDocument(
-    file,
-    text,
-    noteSkip,
-    collectsScripts ? { script: svelteScriptObserver(scriptBlocks) } : undefined,
-  );
+  const document = readDocument(file, text, noteSkip, {
+    script: collectsScripts ? svelteScriptObserver(scriptBlocks) : undefined,
+    onBudgetExceeded(reason) {
+      // Earlier links remain reviewable, but a later script could shadow an imported helper.
+      scriptBlocks.length = 0;
+      noteSkip?.(reason);
+    },
+  });
   if (!document) return [];
   const evidence = componentEvidence(file, text, collectsScripts ? scriptBlocks : undefined);
   const starts = lineStartsOf(text);

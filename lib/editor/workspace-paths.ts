@@ -99,12 +99,12 @@ function readEditorSnapshotText(
   filename: string,
   maximumBytes: number,
 ): string | undefined {
-  if (openText !== undefined) return openText.length <= maximumBytes ? openText : undefined;
+  if (openText !== undefined) return Buffer.byteLength(openText, 'utf8') <= maximumBytes ? openText : undefined;
   return readBoundedFixText(filename, maximumBytes);
 }
 
 function filenameOf(uri: string): string | undefined {
-  if (!uri.startsWith('file:')) return;
+  if (!/^file:/i.test(uri)) return;
   try {
     return fileURLToPath(uri);
   } catch {

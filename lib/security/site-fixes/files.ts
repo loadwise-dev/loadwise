@@ -26,11 +26,14 @@ function dockerfileAddRemoteUrlFix({ finding, text }: SiteFixInput): FixResult |
   if (lineIndex < 0 || lineIndex >= lines.length) return;
   const match = /^\s*ADD\s+(https?:\/\/\S+)\s+(\S+)\s*$/i.exec(lines[lineIndex]);
   if (!match) return;
+  const [, url, destination] = match;
+  // curl -o needs a filename. Leave Docker expansion, quoting and escaping to the author.
+  if (/(?:^|\/)\.{0,2}$/.test(destination) || /['"$`\\]/.test(match[0])) return;
   const start = lines.slice(0, lineIndex).join('\n').length + (lineIndex > 0 ? 1 : 0);
   // A CRLF file keeps the carriage return that ends the line.
   const end = start + lines[lineIndex].replace(/\r$/, '').length;
   return {
-    edits: [{ start, end, text: `RUN curl -fsSL ${match[1]} -o ${match[2]}` }],
+    edits: [{ start, end, text: `RUN curl -fsSL '${url}' -o '${destination}'` }],
     note: 'Replaces `ADD <url>` with `RUN curl -fsSL`; add a checksum verification step if available.',
   };
 }

@@ -26,7 +26,6 @@ interface ResolutionSettings {
 
 const implementation = /(?<!\.d)\.[cm]?[jt]sx?$/i;
 const installedPackage = /(?:^|[\\/])node_modules[\\/]/;
-const notedBases = new Set<string | undefined>();
 
 const relativeSpecifier = /^\.\.?\//;
 // The resolver follows these extensions, so a relative import with one of them, or with none, names a module.
@@ -54,7 +53,7 @@ function namesExistingNonModule(root: string, specifier: string, containingFile:
 }
 
 // Projects usually share their bases, so each missing base is noted once.
-function noteMissingBase(diagnostic: Diagnostic): void {
+function noteMissingBase(diagnostic: Diagnostic, notedBases: Set<string | undefined>): void {
   const base = missingPackageBase(diagnostic);
   if (notedBases.has(base)) return;
   notedBases.add(base);
@@ -89,6 +88,7 @@ function createResolver(
   }
   const containers = new Set(declarationFiles.map((file) => canonical(path.resolve(directory, file))));
   const settingsByFolder = new Map<string, ResolutionSettings>();
+  const notedBases = new Set<string | undefined>();
   const extendedConfigs = new Map<string, ExtendedConfigCacheEntry>();
   // Many files probe the same candidate paths, such as one package.json per dependency lookup.
   function memoized<Result>(probe: (value: string) => Result): (value: string) => Result {
@@ -116,7 +116,7 @@ function createResolver(
   // inputs.
   const configHost = {
     ...host,
-    readFile: (file: string) => (/\.json$/i.test(file) ? readJsonFile(file) : undefined),
+    readFile: (file: string) => (/\.jsonc?$/i.test(file) ? readJsonFile(file) : undefined),
     readDirectory: () => [],
   };
   function settings(folder: string): ResolutionSettings {
@@ -156,7 +156,7 @@ function createResolver(
         // imports would not resolve either, so scan with the local settings instead of failing.
         const configErrors = parsed ? parsed.errors : loaded.error ? [loaded.error] : [];
         const missingBases = configErrors.filter((item) => missingPackageBase(item) !== undefined);
-        for (const item of missingBases) noteMissingBase(item);
+        for (const item of missingBases) noteMissingBase(item, notedBases);
         const error = configErrors.find(
           (item) => item.code !== 18002 && item.code !== 18003 && !missingBases.includes(item),
         );

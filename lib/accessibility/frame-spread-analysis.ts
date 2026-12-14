@@ -2,6 +2,7 @@ import type { Expression, Identifier, JsxOpeningLikeElement, Node, SourceFile } 
 import { ts } from '../shared/analysis/compiler.js';
 import { location } from '../performance/schema/ts-helpers.js';
 import { walkNodes } from '../reliability/walk.js';
+import { constInitializer } from '../shared/analysis/ast-const-references.js';
 import { staticFalsy } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { isNextAppRoute, knownProvider } from './frame-child-packages.js';
@@ -439,6 +440,16 @@ function immediatePropGuards(component: Node, checker: CheckerAdapter): FrameGua
     if (!ts.isIfStatement(statement) || statement.elseStatement || !hasEarlyExit(statement.thenStatement)) return;
     if (staticFalsy(statement.expression, checker)) continue;
     let check = ts.skipOuterExpressions(statement.expression);
+    if (ts.isIdentifier(check)) {
+      const initializer = constInitializer(check, checker);
+      if (
+        initializer &&
+        initializer.getSourceFile() === check.getSourceFile() &&
+        initializer.end < check.pos &&
+        staticFalsy(initializer, checker)
+      )
+        continue;
+    }
     const truthy = ts.isPrefixUnaryExpression(check) && check.operator === ts.SyntaxKind.ExclamationToken;
     if (truthy && ts.isPrefixUnaryExpression(check)) check = ts.skipOuterExpressions(check.operand);
     const keys: string[] = [];

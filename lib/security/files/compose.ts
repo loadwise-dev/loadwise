@@ -1,4 +1,5 @@
 // compose-hardcoded-secret: secret-looking keys under `environment:` that carry a literal value.
+import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
 import { isDefaultPassword, isSecretKey, isPlaceholderValue, redactedValueNote } from './secret-values.js';
 import type { FileFinding } from '../types/file-finding.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -11,45 +12,51 @@ const composeName = /^(?:docker-)?compose(?:[.-].+)?\.ya?ml$|\.compose\.ya?ml$/i
 const datastoreImage =
   /^\s*image:\s*["']?(?:[\w.-]+\/)*[\w.-]*(?:postgres|mysql|mariadb|mongo|redis|oracle|mssql|sqlserver|cockroach|minio|rustfs|localstack|rabbitmq|clickhouse|elasticsearch|opensearch)/i;
 const environmentHeader = /^(\s*)environment:\s*(?:#.*)?$/;
-const flowEnvironment = /^(\s*)environment:\s*\{(.*)$/;
+const flowEnvironment = /^\s*environment:\s*\{/;
 // A list item or mapping value that opens a literal or folded block scalar; its deeper lines are text, not entries.
 const blockScalarStart = /[:-]\s+[|>][+-]?\d?[+-]?\s*(?:#.*)?$/;
 const sequenceLine = /^\s*-(?:\s|$)/;
-const listEntry = /^([A-Za-z_][\w.]*)=(.*)$/;
+const listEntry = /^([A-Za-z_][\w.]*)=(.*)$/s;
 const mapEntry = /^\s*["']?([A-Za-z_][\w.]*)["']?\s*:\s*(\S.*)$/;
 // A list item or mapping value that opens a quoted scalar; the scalar may continue on later lines.
 const quotedScalarStart = /^\s*(?:-\s+)?(?:["']?[A-Za-z_][\w.]*["']?\s*:\s+)?(["'])/;
 
-// Splits the text after an inline `{` at top-level commas and stops at the closing brace outside
-// quotes. A quote only opens at a scalar boundary, so an apostrophe inside a plain scalar
-// (O'Reilly) is literal. Returns undefined when the brace never closes on the line (a comment
-// starts first) or more than a comment follows.
-function splitFlowEntries(rest: string): string[] | undefined {
-  const parts: string[] = [];
-  let start = 0;
-  let quote: string | undefined;
-  let atBoundary = true;
-  for (let index = 0; index < rest.length; index++) {
-    const ch = rest[index];
-    if (quote) {
-      if (quote === '"' && ch === '\\') index++;
-      else if (quote === "'" && ch === "'" && rest[index + 1] === "'") index++;
-      else if (ch === quote) quote = undefined;
-      continue;
-    }
-    if (ch === '#' && (index === 0 || /\s/.test(rest[index - 1]))) return undefined;
-    if (atBoundary && (ch === '"' || ch === "'")) quote = ch;
-    else if (ch === '}') {
-      parts.push(rest.slice(start, index));
-      return /^\s*(?:#.*)?$/.test(rest.slice(index + 1)) ? parts : undefined;
-    } else if (ch === ',') {
-      parts.push(rest.slice(start, index));
-      start = index + 1;
-    }
-    if (ch === ',' || ch === ':') atBoundary = true;
-    else if (!/\s/.test(ch)) atBoundary = false;
+interface EnvironmentEntry {
+  key: string;
+  value: string;
+  line: number;
+  column: number;
+}
+
+// Parse the value in isolation. A malformed service elsewhere should not suppress the rest of the file.
+function yamlEntries(lines: readonly string[], start: number, indent: number, flow: boolean): EnvironmentEntry[] {
+  let end = start + 1;
+  while (end < lines.length && (!lines[end].trim() || indentOf(lines[end]) > indent)) end++;
+  if (flow && lines[end]?.trimStart().startsWith('}')) end++;
+  const lineCounter = new LineCounter();
+  const document = parseDocument(lines.slice(start, end).join('\n'), { lineCounter, logLevel: 'silent' });
+  if (document.errors.length) return [];
+  const entries = flow ? document.get('environment', true) : document.contents;
+  const location = { line: start + 1, column: indent + 1 };
+  if (isSeq(entries)) {
+    const item = entries.items[0];
+    const match = isScalar(item) && typeof item.value === 'string' && listEntry.exec(item.value.trimEnd());
+    return match ? [{ key: match[1], value: match[2], ...location }] : [];
   }
-  return undefined;
+  if (!isMap(entries)) return [];
+  return entries.items.flatMap(({ key, value }) => {
+    if (!isScalar(key) || typeof key.value !== 'string' || !key.range || !isScalar(value) || value.value == null)
+      return [];
+    const position = lineCounter.linePos(key.range[0]);
+    return [
+      {
+        key: key.value,
+        value: String(value.value),
+        line: start + position.line,
+        column: position.line === 1 ? location.column : position.col,
+      },
+    ];
+  });
 }
 
 const doubleQuoteEscapes: Record<string, string> = {
@@ -70,16 +77,6 @@ function unquoteScalar(value: string): string {
   return match[2].replaceAll(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(.))/g, (whole, hex2, hex4, simple) =>
     hex2 || hex4 ? String.fromCodePoint(Number.parseInt(hex2 || hex4, 16)) : (doubleQuoteEscapes[simple] ?? whole),
   );
-}
-
-function flowEntriesOf(rest: string): Array<{ key: string; value: string }> {
-  const entries: Array<{ key: string; value: string }> = [];
-  for (const raw of splitFlowEntries(rest) ?? []) {
-    const match = mapEntry.exec(raw.trim());
-    if (!match) continue;
-    entries.push({ key: match[1], value: unquoteScalar(match[2].replace(/^&\S+\s+/, '')) });
-  }
-  return entries;
 }
 
 function isComposeFile(file: string) {
@@ -148,10 +145,22 @@ function contextualReasonFor(value: string, datastoreService: boolean, file?: st
 
 function checkCompose(text: string, file?: string): FileFinding[] {
   const findings: FileFinding[] = [];
+  function checkEntry({ key, value, line, column }: EnvironmentEntry, datastore: boolean): void {
+    if (!isSecretKey(key) || isPlaceholderValue(value, key)) return;
+    const contextualReason = contextualReasonFor(value, datastore, file);
+    findings.push({
+      ruleId: 'compose-hardcoded-secret',
+      line,
+      column,
+      ...(contextualReason && { contextualReason }),
+      message: `Compose environment sets "${key}" to a literal value (${redactedValueNote(value)}). Read it from an env file or a secret instead.`,
+    });
+  }
+
   const lines = text.split(/\r?\n/);
   let environmentIndent: number | undefined;
   let datastoreService = false;
-  let blockScalarIndent: number | undefined;
+  let multilineIndent: number | undefined;
   let openQuote: string | undefined;
   lines.forEach((line, index) => {
     if (openQuote) {
@@ -166,26 +175,16 @@ function checkCompose(text: string, file?: string): FileFinding[] {
     ) {
       environmentIndent = undefined;
     }
-    if (blockScalarIndent !== undefined) {
-      if (indent > blockScalarIndent) return;
-      blockScalarIndent = undefined;
+    if (multilineIndent !== undefined) {
+      if (indent > multilineIndent) return;
+      multilineIndent = undefined;
     }
-    if (blockScalarStart.test(line)) blockScalarIndent = indent;
-    const flow = flowEnvironment.exec(line);
-    if (flow) {
-      const flowIndent = flow[1].length;
-      const isDatastore = runsDatastoreImage(lines, index, flowIndent);
-      for (const entry of flowEntriesOf(flow[2])) {
-        if (!isSecretKey(entry.key) || isPlaceholderValue(entry.value, entry.key)) continue;
-        const contextualReason = contextualReasonFor(entry.value, isDatastore, file);
-        findings.push({
-          ruleId: 'compose-hardcoded-secret',
-          line: index + 1,
-          column: indent + 1,
-          ...(contextualReason && { contextualReason }),
-          message: `Compose environment sets "${entry.key}" to a literal value (${redactedValueNote(entry.value)}). Read it from an env file or a secret instead.`,
-        });
-      }
+    const flow = flowEnvironment.test(line);
+    if (flow || blockScalarStart.test(line)) {
+      multilineIndent = indent;
+      if (!flow && environmentIndent === undefined) return;
+      const isDatastore = flow ? runsDatastoreImage(lines, index, indent) : datastoreService;
+      for (const entry of yamlEntries(lines, index, indent, flow)) checkEntry(entry, isDatastore);
       return;
     }
     const quotedStart = quotedScalarStart.exec(line);
@@ -194,18 +193,11 @@ function checkCompose(text: string, file?: string): FileFinding[] {
     if (header) {
       environmentIndent = header[1].length;
       datastoreService = runsDatastoreImage(lines, index, environmentIndent);
+      return;
     }
-    if (environmentIndent === undefined || header) return;
+    if (environmentIndent === undefined) return;
     const entry = entryOf(line);
-    if (!entry || !isSecretKey(entry.key) || isPlaceholderValue(entry.value, entry.key)) return;
-    const contextualReason = contextualReasonFor(entry.value, datastoreService, file);
-    findings.push({
-      ruleId: 'compose-hardcoded-secret',
-      line: index + 1,
-      column: indent + 1,
-      ...(contextualReason && { contextualReason }),
-      message: `Compose environment sets "${entry.key}" to a literal value (${redactedValueNote(entry.value)}). Read it from an env file or a secret instead.`,
-    });
+    if (entry) checkEntry({ ...entry, line: index + 1, column: indent + 1 }, datastoreService);
   });
   return findings;
 }

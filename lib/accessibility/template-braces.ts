@@ -45,7 +45,7 @@ const defaultBracePasses = 4;
 
 class TemplateBraceBudgetError extends Error {
   constructor() {
-    super('Svelte template analysis exceeded its processing budget.');
+    super('Template expression analysis exceeded its processing budget.');
   }
 }
 
@@ -69,6 +69,29 @@ function isDirectiveToken(text: string, from: number, scanner: ts.Scanner, previ
 
 /** Offset of the interpolation's closing brace. The scanner skips JavaScript comments and parses regex literals. */
 function svelteBraceEnd(text: string, open: number, end = text.length, consumeWork?: (work: number) => void): number {
+  return scanExpressionEnd(text, open, end, consumeWork);
+}
+
+/** Record inner pairs too so malformed Angular conditions cannot force a second pass over the same text. */
+function angularConditionEnd(text: string, open: number, end: number, pairs: Map<number, number>): number {
+  const parentheses = [open];
+  const close = scanExpressionEnd(text, open, end, undefined, (token, scanner) => {
+    if (token === ts.SyntaxKind.OpenParenToken) parentheses.push(scanner.getTokenStart());
+    if (token !== ts.SyntaxKind.CloseParenToken) return false;
+    const start = parentheses.pop();
+    if (start !== undefined) pairs.set(start, scanner.getTokenEnd());
+    return start === open;
+  });
+  return close === -1 ? end : close + 1;
+}
+
+function scanExpressionEnd(
+  text: string,
+  open: number,
+  end: number,
+  consumeWork?: (work: number) => void,
+  closesCondition?: (token: ts.SyntaxKind, scanner: ts.Scanner) => boolean,
+): number {
   let localWorkLeft = (end - open) * defaultBracePasses;
   const trackWork =
     consumeWork ??
@@ -76,9 +99,10 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
       localWorkLeft -= work;
       if (localWorkLeft < 0) throw new TemplateBraceBudgetError();
     });
-  const from = open + 1;
+  let from = open + 1;
+  while (from < end && /\s/.test(text[from])) from++;
   blockClose.lastIndex = from;
-  if (blockClose.exec(text) && blockClose.lastIndex <= end) {
+  if (!closesCondition && blockClose.exec(text) && blockClose.lastIndex <= end) {
     trackWork(blockClose.lastIndex - open);
     return blockClose.lastIndex - 1;
   }
@@ -115,7 +139,7 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
     const after = scanner.getTokenEnd();
     trackWork(after - cursor);
     cursor = after;
-    if (depth === 0) return scanner.getTokenStart();
+    if (closesCondition ? closesCondition(token, scanner) : depth === 0) return scanner.getTokenStart();
     if (token === ts.SyntaxKind.OpenParenToken) statementParentheses.push(startsStatementHeader);
     const closesHeader = token === ts.SyntaxKind.CloseParenToken && statementParentheses.pop();
     startsStatementHeader =
@@ -128,4 +152,4 @@ function svelteBraceEnd(text: string, open: number, end = text.length, consumeWo
   return -1;
 }
 
-export { TemplateBraceBudgetError, svelteBraceEnd };
+export { angularConditionEnd, TemplateBraceBudgetError, svelteBraceEnd };

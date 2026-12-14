@@ -22,9 +22,10 @@ import {
 } from './duplicate-edits.js';
 import { shareConfigCallbacks, shareExportedArrows } from './duplicate-arrows.js';
 import { shareClassMethods } from './duplicate-methods.js';
+import { crossesBoundary } from '../architecture/graph.js';
 import type { TypeChecker } from 'typescript';
 import type { FileTarget, Finding, FixResult, TextEdit } from '../../shared/types.js';
-import type { ProjectSiteFixInput } from '../types/site-fix-loader.js';
+import type { ProjectLoad, ProjectSiteFixInput } from '../types/site-fix-loader.js';
 import type { ModuleCreatingFix } from '../types/created-module.js';
 import type { DuplicateSite } from '../types/duplicate-sites.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -39,7 +40,7 @@ const PROJECT_MARKERS = ['package.json', 'tsconfig.json'];
 function shareSiblingHelper(
   sites: readonly DuplicateSite[],
   checker: TypeChecker,
-  claimedModules?: ReadonlySet<string>,
+  load: ProjectLoad,
 ): ModuleCreatingFix | undefined {
   if (!sites.every(canonicalCandidate)) return;
   const first = sites[0];
@@ -56,9 +57,10 @@ function shareSiblingHelper(
   const neighbors = fs.readdirSync(path.dirname(first.sourceFile.fileName));
   const stem = moduleStem(helper, neighbors);
   const header = sharedLicense(sites.map((site) => site.sourceFile));
-  const occupiedNames = [...neighbors, ...claimedModuleNames(normalizeSlashes(folder), claimedModules)];
+  const occupiedNames = [...neighbors, ...claimedModuleNames(normalizeSlashes(folder), load.createdModules)];
   if (header === undefined || occupiedModuleName(stem, occupiedNames)) return;
   const file = path.posix.join(normalizeSlashes(folder), stem + '.ts');
+  if (sites.some((site) => crossesBoundary(load.boundaries, site.file, file))) return;
   const targets: FileTarget[] = [];
   for (const site of sites) {
     const { fn, sourceFile } = site;
@@ -128,10 +130,12 @@ function buildDuplicate({ finding, load }: ProjectSiteFixInput): FixResult | und
   }
   if (!shareOneProject(sites)) return;
   if (sites.every(isArrowSite)) return shareExportedArrows(sites) ?? shareConfigCallbacks(sites, load);
-  if (sites.every(isMethodSite)) return shareClassMethods(sites, checkerFor(sites), load.createdModules);
+  if (sites.every(isMethodSite)) return shareClassMethods(sites, checkerFor(sites), load);
   const candidates = sites.filter(canonicalCandidate);
   const canonical = candidates.find((site) => exported(site.fn)) ?? candidates[0];
   if (!canonical) return;
+  if (sites.some(({ file }) => file !== canonical.file && crossesBoundary(load.boundaries, file, canonical.file)))
+    return;
   const checker = checkerFor(sites);
   const resolved = sites.map((site) => bindings(checker, site.fn));
   const canonicalBindings = resolved[sites.indexOf(canonical)];
@@ -159,7 +163,7 @@ function buildDuplicate({ finding, load }: ProjectSiteFixInput): FixResult | und
     });
     if (!sameNames || resolved[index].length !== canonicalBindings.length) return;
     const edits = rewriteCopy(copy, canonical);
-    if (!edits) return shareSiblingHelper(sites, checker, load.createdModules);
+    if (!edits) return shareSiblingHelper(sites, checker, load);
     addEdits(copy.file, edits);
   }
   const location = `${canonical.file}:${canonical.fn.getSourceFile().getLineAndCharacterOfPosition(canonical.fn.name.getStart(canonical.sourceFile)).line + 1}`;

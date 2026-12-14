@@ -1,5 +1,6 @@
 // prototype-pollution: request-controlled keys written into an object without filtering.
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { isGuardedByCondition, isReassigned } from '../taint/guards.js';
 import { unwrap } from './literals.js';
@@ -124,9 +125,11 @@ function hasPrototypeKeyGuard(key: Expression, use: Node, checker: CheckerAdapte
   if (!ts.isIdentifier(binding)) return false;
   const symbol = checker.getSymbolAtLocation(binding);
   const declaration = symbol?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration)) return false;
+  if (!declaration) return false;
+  const variable = ts.isBindingElement(declaration) ? declaration.parent.parent : declaration;
+  if (!ts.isVariableDeclaration(variable)) return false;
   const scope = ts.findAncestor(use, ts.isFunctionLike) ?? use.getSourceFile();
-  if (!(declaration.parent.flags & ts.NodeFlags.Const) && isReassigned(scope, symbol, checker)) return false;
+  if (!(variable.parent.flags & ts.NodeFlags.Const) && isReassigned(scope, symbol, checker)) return false;
   return requiredExclusions(indexed, checker).every((excluded) =>
     isGuardedByCondition(use, (condition, truth) => {
       if (ts.isCallExpression(condition) && ts.isPropertyAccessExpression(condition.expression)) {
@@ -419,7 +422,7 @@ function checkLibraryCall(call: CallExpression, context: SecurityRuleContext) {
 }
 
 interface LocalFunction {
-  name: string;
+  declaration: Node;
   body: Node;
 }
 
@@ -430,13 +433,13 @@ function localFunctionOf(call: CallExpression, checker: CheckerAdapter): LocalFu
   if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
   const declaration = symbol?.valueDeclaration;
   if (!declaration || declaration.getSourceFile().isDeclarationFile) return;
-  if (ts.isFunctionDeclaration(declaration)) return { name: callee.text, body: declaration };
+  if (ts.isFunctionDeclaration(declaration)) return { declaration, body: declaration };
   const initializer = ts.isVariableDeclaration(declaration) && unwrap(declaration.initializer);
   if (initializer && (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)))
-    return { name: callee.text, body: initializer };
+    return { declaration, body: initializer };
 }
 
-function hasUnguardedMergeStep(loop: Node, key: Expression, name: string, checker: CheckerAdapter) {
+function hasUnguardedMergeStep(loop: Node, key: Expression, local: LocalFunction, checker: CheckerAdapter) {
   const symbol = checker.getSymbolAtLocation(key);
   if (!symbol) return false;
   let writesKey = false;
@@ -449,7 +452,11 @@ function hasUnguardedMergeStep(loop: Node, key: Expression, name: string, checke
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       ts.isElementAccessExpression(node.left) &&
       checker.getSymbolAtLocation(node.left.argumentExpression) === symbol;
-    const recurses = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name;
+    const called =
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      checker.getSymbolAtLocation(node.expression)?.valueDeclaration;
+    const recurses = called === local.declaration || called === local.body;
     writesKey ||= writes;
     callsMerge ||= recurses;
     if (writes || recurses) unguarded ||= !hasPrototypeKeyGuard(key, node, checker);
@@ -458,40 +465,46 @@ function hasUnguardedMergeStep(loop: Node, key: Expression, name: string, checke
   return writesKey && callsMerge && unguarded;
 }
 
-function loopKey(loop: ForInStatement | ForOfStatement) {
+function loopKey(loop: ForInStatement | ForOfStatement, checker: CheckerAdapter) {
   const declaration = loop.initializer;
   if (!ts.isVariableDeclarationList(declaration) || declaration.declarations.length !== 1) return;
   const [variable] = declaration.declarations;
-  return ts.isIdentifier(variable.name) ? variable.name : undefined;
+  if (ts.isIdentifier(variable.name)) return variable.name;
+  if (!ts.isForOfStatement(loop) || !ts.isArrayBindingPattern(variable.name)) return;
+  const source = unwrap(loop.expression);
+  if (!ts.isCallExpression(source)) return;
+  const callee = unwrap(source.expression);
+  if (
+    !ts.isPropertyAccessExpression(callee) ||
+    callee.name.text !== 'entries' ||
+    !isUnshadowedGlobal(unwrap(callee.expression), 'Object', checker)
+  )
+    return;
+  const [key] = variable.name.elements;
+  return key && ts.isBindingElement(key) && !key.dotDotDotToken && ts.isIdentifier(key.name) ? key.name : undefined;
 }
 
 // A project-local recursive merge: a key loop that assigns `target[key]` and calls the function
 // again.
-function isUnguardedRecursiveMerge({ name, body }: LocalFunction, checker: CheckerAdapter) {
+function isUnguardedRecursiveMerge(local: LocalFunction, checker: CheckerAdapter) {
   let merges = false;
   (function visit(node: Node): void {
     if ((ts.isForInStatement(node) || ts.isForOfStatement(node)) && !merges) {
-      const key = loopKey(node);
-      merges = key !== undefined && hasUnguardedMergeStep(node, key, name, checker);
+      const key = loopKey(node, checker);
+      merges = key !== undefined && hasUnguardedMergeStep(node, key, local, checker);
     }
     ts.forEachChild(node, visit);
-  })(body);
+  })(local.body);
   return merges;
 }
 
-const localMergeCache = new WeakMap<Node, Map<string, boolean>>();
+const localMergeCache = new WeakMap<Node, boolean>();
 
 function isCachedUnguardedRecursiveMerge(local: LocalFunction, checker: CheckerAdapter): boolean {
-  let byName = localMergeCache.get(local.body);
-  if (byName) {
-    const cached = byName.get(local.name);
-    if (cached !== undefined) return cached;
-  } else {
-    byName = new Map();
-    localMergeCache.set(local.body, byName);
-  }
+  const cached = localMergeCache.get(local.body);
+  if (cached !== undefined) return cached;
   const result = isUnguardedRecursiveMerge(local, checker);
-  byName.set(local.name, result);
+  localMergeCache.set(local.body, result);
   return result;
 }
 

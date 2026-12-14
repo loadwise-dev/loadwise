@@ -224,19 +224,20 @@ function boundValues(values: Expression, placeholderCount: number, context: Secu
 }
 
 // An object built here is a value the code chose, unless request keys are spread into it.
-function reportBuiltObject(value: Expression, built: ObjectLiteralExpression, context: SecurityRuleContext) {
+function builtObjectTrace(built: ObjectLiteralExpression, context: SecurityRuleContext) {
   for (const property of built.properties) {
     const trace = ts.isSpreadAssignment(property) ? wholeObjectTrace(property.expression, context) : undefined;
-    if (trace) return reportTraced(context, value, ruleId, message(trace.label), trace);
+    if (trace) return trace;
   }
 }
 
 function reportBound(value: Expression, context: SecurityRuleContext) {
   for (const leaf of valueLeaves(value, context.checker)) {
-    if (ts.isObjectLiteralExpression(leaf)) return reportBuiltObject(value, leaf, context);
     // An array built here is a value the code chose.
     if (ts.isArrayLiteralExpression(leaf)) continue;
-    const trace = objectValueTrace(leaf, context);
+    const trace = ts.isObjectLiteralExpression(leaf)
+      ? builtObjectTrace(leaf, context)
+      : objectValueTrace(leaf, context);
     if (trace) return reportTraced(context, value, ruleId, message(trace.label), trace);
   }
 }

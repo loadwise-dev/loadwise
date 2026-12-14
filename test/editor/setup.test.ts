@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { editorReleaseTarget } from '../../lib/editor/setup.js';
+import { editorReleaseTarget, runEditor } from '../../lib/editor/setup.js';
 import {
   canonicalEditor,
   detectEditor,
@@ -18,8 +19,18 @@ import { tempDirectory, tempProject } from '../shared/temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
+function writeProduct(install: string, applicationName: string): void {
+  const application = path.join(install, 'resources/app');
+  fs.mkdirSync(application, { recursive: true });
+  fs.writeFileSync(
+    path.join(application, 'product.json'),
+    JSON.stringify({ applicationName, vscodeVersion: '1.101.0' }),
+  );
+}
+
 function fakeEditor(root: string, product: 'code' | 'codium'): string {
   const directory = path.join(root, product);
+  writeProduct(process.platform === 'win32' ? path.join(directory, 'deadbeef') : directory, product);
   const bin = path.join(directory, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   if (process.platform === 'win32') {
@@ -31,6 +42,7 @@ function fakeEditor(root: string, product: 'code' | 'codium'): string {
       script,
       `const args = process.argv.slice(2);
 require('node:fs').appendFileSync(process.env.EDITOR_TEST_LOG, ['${product}', ...args, ''].join('\\n'));
+if (args[0] === '--version') console.log('x64');
 if (args[0] === '--list-extensions') {
   console.log(process.env.EDITOR_TEST_EXTENSIONS ?? '');
   process.exitCode = Number(process.env.EDITOR_TEST_LIST_STATUS ?? 0);
@@ -46,6 +58,7 @@ if (args[0] === '--uninstall-extension') process.exitCode = Number(process.env.E
       path.join(bin, product),
       `#!/bin/sh
 printf "%s\\n" ${product} "$@" >> "$EDITOR_TEST_LOG"
+[ "$1" = --version ] && echo x64
 [ "$1" = --list-extensions ] && { printf "%s\\n" "$EDITOR_TEST_EXTENSIONS"; exit "\${EDITOR_TEST_LIST_STATUS:-0}"; }
 [ "$1" = --uninstall-extension ] && exit "\${EDITOR_TEST_UNINSTALL_STATUS:-0}"
 exit 0
@@ -73,12 +86,13 @@ function editorTestEnv(directories: readonly string[], log: string): NodeJS.Proc
 
 test('editor setup detects the terminal, requires a choice for two editors, and passes a local VSIX as one argument', (context) => {
   const root = tempDirectory(context, 'loadwise-editor-setup-');
+  const workspace = tempDirectory(context, 'loadwise-editor-project-');
   const directories = [fakeEditor(root, 'code'), fakeEditor(root, 'codium')];
   fs.writeFileSync(path.join(directories[0], process.platform === 'win32' ? 'hx.exe' : 'hx'), '', { mode: 0o755 });
   const log = path.join(root, 'arguments.txt');
   const env = editorTestEnv(directories, log);
   const run = (...args: string[]) =>
-    spawnSync(process.execPath, [cli, 'editor', ...args], { env, encoding: 'utf8', cwd: root, windowsHide: true });
+    spawnSync(process.execPath, [cli, 'editor', ...args], { env, encoding: 'utf8', cwd: workspace, windowsHide: true });
   const file = path.join(root, "demo & user's.vsix");
   fs.writeFileSync(file, '');
   assert.equal(run('setup', '--help').status, 0);
@@ -91,6 +105,14 @@ test('editor setup detects the terminal, requires a choice for two editors, and 
   assert.equal(ambiguous.status, 2);
   assert.match(ambiguous.stderr, /Choose one of the detected editors/);
   assert.doesNotMatch(ambiguous.stderr, /\bhelix\b/);
+  const unsafe = spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', 'code', '--vsix', file], {
+    env,
+    encoding: 'utf8',
+    cwd: root,
+    windowsHide: true,
+  });
+  assert.equal(unsafe.status, 2, unsafe.stderr);
+  assert.match(unsafe.stderr, /project or dependency launcher/);
   assert.ok(!fs.existsSync(log));
   const explicit = run('setup', '--editor', 'code', '--vsix', file);
   assert.equal(explicit.status, 0, explicit.stderr);
@@ -178,7 +200,7 @@ test('editor setup keeps the old extension when a local VSIX installs only the l
   const result = spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', 'code', '--vsix', file], {
     env,
     encoding: 'utf8',
-    cwd: root,
+    cwd: tempDirectory(context, 'loadwise-editor-project-'),
     windowsHide: true,
   });
 
@@ -194,6 +216,7 @@ test('editor setup keeps the old extension when a local VSIX installs only the l
 
 test('editor setup removes the old IbrahimHafez1.loadwise extension and only warns when that fails', (context) => {
   const root = tempDirectory(context, 'loadwise-editor-legacy-');
+  const workspace = tempDirectory(context, 'loadwise-editor-project-');
   const log = path.join(root, 'arguments.txt');
   const env = editorTestEnv([fakeEditor(root, 'code')], log);
   env.EDITOR_TEST_EXTENSIONS = 'other.editor\nIbrahimHafez1.loadwise\nloadwise.loadwise';
@@ -203,7 +226,7 @@ test('editor setup removes the old IbrahimHafez1.loadwise extension and only war
     spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', 'code', '--vsix', file], {
       env,
       encoding: 'utf8',
-      cwd: root,
+      cwd: workspace,
       windowsHide: true,
     });
   const removed = run();
@@ -240,6 +263,8 @@ test('editor setup removes the old IbrahimHafez1.loadwise extension and only war
 
 test('windsurf setup finds the renamed Devin launcher, accepts devin as an alias and reports a missing editor as usage', (context) => {
   const root = tempDirectory(context, 'loadwise-editor-devin-');
+  const workspace = tempDirectory(context, 'loadwise-editor-project-');
+  writeProduct(root, 'devin-desktop');
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   const log = path.join(root, 'arguments.txt');
@@ -269,7 +294,7 @@ test('windsurf setup finds the renamed Devin launcher, accepts devin as an alias
     spawnSync(process.execPath, [cli, 'editor', 'setup', ...args], {
       env,
       encoding: 'utf8',
-      cwd: root,
+      cwd: workspace,
       windowsHide: true,
     });
   for (const editor of ['windsurf', 'devin']) {
@@ -420,12 +445,13 @@ test(
     const root = tempDirectory(context, 'loadwise-editor-host-');
     const log = path.join(root, 'arguments.txt');
     const env = editorTestEnv([fakeLauncher(root, command, executable, true)], log);
+    writeProduct(root, command);
     const file = path.join(root, 'loadwise.vsix');
     fs.writeFileSync(file, '');
     const result = spawnSync(process.execPath, [cli, 'editor', 'setup', '--editor', editor, '--vsix', file], {
       env,
       encoding: 'utf8',
-      cwd: root,
+      cwd: tempDirectory(context, 'loadwise-editor-project-'),
       windowsHide: true,
     });
     assert.equal(result.status, 0, result.stderr);
@@ -565,6 +591,74 @@ test('a single native executable in a plain terminal selects that integration', 
   await assert.rejects(detectEditor(true), /full --editor list/);
 });
 
+test('an inaccessible launcher cannot hide a usable PATH entry or create an ambiguous editor choice', async (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-access-');
+  const denied = path.join(root, 'denied');
+  const allowed = path.join(root, 'allowed');
+  const blockedBin = fakeLauncher(denied, 'trae', 'Trae.exe');
+  const workingBin = fakeLauncher(allowed, 'trae', 'Trae.exe');
+  fs.writeFileSync(path.join(blockedBin, process.platform === 'win32' ? 'nvim.exe' : 'nvim'), '', { mode: 0o755 });
+  const original = process.env;
+  process.env = { PATH: [blockedBin, workingBin].join(path.delimiter) };
+  context.after(() => {
+    process.env = original;
+  });
+  const stat = fs.statSync;
+  context.mock.method(fs, 'statSync', (file: string) =>
+    file.startsWith(root) ? stat(file, { throwIfNoEntry: false }) : undefined,
+  );
+  const modes = new Set<number>();
+  context.mock.method(fs, 'accessSync', (file: string, mode: number) => {
+    modes.add(mode);
+    if (file.startsWith(denied)) throw new Error('access denied');
+  });
+  assert.equal(await detectEditor(false), 'trae');
+  assert.ok(editorLauncher('trae').executable.startsWith(allowed));
+  assert.deepEqual([...modes], [process.platform === 'win32' ? fs.constants.R_OK : fs.constants.X_OK]);
+});
+
+test('discovery skips unresolvable files and locked Windows launchers on PATH', (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-probes-');
+  const broken = fakeLauncher(path.join(root, 'broken'), 'trae', 'Trae.exe');
+  const locked = fakeLauncher(path.join(root, 'locked'), 'trae', 'Trae.exe');
+  const usable = fakeLauncher(path.join(root, 'usable'), 'trae', 'Trae.exe');
+  const original = process.env;
+  process.env = { PATH: [broken, ...(process.platform === 'win32' ? [locked] : []), usable].join(path.delimiter) };
+  context.after(() => {
+    process.env = original;
+  });
+  const realpath = fs.realpathSync.native;
+  context.mock.method(fs.realpathSync, 'native', (file: string) => {
+    if (file.startsWith(broken)) throw Object.assign(new Error('link loop'), { code: 'ELOOP' });
+    return realpath(file);
+  });
+  const read = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (file: string, encoding: BufferEncoding) => {
+    if (file.startsWith(locked)) throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+    return read(file, encoding);
+  });
+  assert.ok(editorLauncher('trae').executable.startsWith(path.dirname(usable)));
+});
+
+test('a nonempty VSIX staging folder does not mask the download error', async (context) => {
+  const root = tempDirectory(context, 'loadwise-editor-cleanup-');
+  const original = process.env;
+  process.env = editorTestEnv([fakeEditor(root, 'code')], path.join(root, 'arguments.txt'));
+  context.after(() => {
+    process.env = original;
+  });
+  context.mock.method(os, 'tmpdir', () => root);
+  const warning = context.mock.method(console, 'warn', () => {});
+  context.mock.method(globalThis, 'fetch', () => {
+    const stage = fs.readdirSync(root).find((name) => name.startsWith('loadwise-editor-'));
+    assert.ok(stage);
+    fs.writeFileSync(path.join(root, stage, 'unexpected.txt'), '');
+    throw new Error('metadata request failed');
+  });
+  await assert.rejects(runEditor(['setup', '--editor', 'code']), /metadata request failed/);
+  assert.equal(warning.mock.callCount(), 1);
+});
+
 test('setup downloads exactly the matching official asset and verifies its release digest', async (context) => {
   const root = tempDirectory(context, 'loadwise-editor-release-');
   const version = '1.2.3';
@@ -598,10 +692,11 @@ test('setup downloads exactly the matching official asset and verifies its relea
   assert.deepEqual(requests, [metadataUrl, downloadUrl]);
   assert.deepEqual(fs.readFileSync(output), bytes);
   asset.digest = 'sha256:' + '1'.repeat(64);
-  await assert.rejects(
-    downloadVsix(path.join(root, 'mismatch.vsix'), version, target, request),
-    /integrity check failed/,
-  );
+  const mismatch = path.join(root, 'mismatch.vsix');
+  await assert.rejects(downloadVsix(mismatch, version, target, request), /integrity check failed/);
+  assert.equal(fs.existsSync(mismatch), false);
+  await assert.rejects(downloadVsix(output, version, target, request), { code: 'EEXIST' });
+  assert.deepEqual(fs.readFileSync(output), bytes);
   asset.digest = '';
   const before = requests.length;
   await assert.rejects(downloadVsix(path.join(root, 'missing.vsix'), version, target, request), /valid SHA-256 digest/);

@@ -118,7 +118,7 @@ rule:
     - regex: '^except\s+[^:]*\b(Exception|BaseException)\b[^:]*:'
     - has:
         kind: block
-        regex: '^(pass|\.\.\.)$'
+        regex: '^(?:#[^\n]*\s+)*(?:pass|\.\.\.)(?:\s*#[^\n]*)*\s*$'
 
 ---
 id: python-mutated-mutable-default
@@ -140,6 +140,30 @@ utils:
     follows:
       matches: parameter-rebind
       stopBy: end
+  scope-boundary:
+    any: [{ kind: function_definition }, { kind: class_definition }]
+  follows-reassignment:
+    follows:
+      stopBy: end
+      any:
+        - kind: expression_statement
+          has:
+            kind: assignment
+            stopBy: { not: { kind: assignment } }
+            all:
+              - has: { field: right, pattern: $REBIND_VALUE }
+              - has: { field: left, matches: parameter-rebind }
+        - kind: for_statement
+          all:
+            - has: { field: left, matches: parameter-rebind }
+            - has:
+                field: right
+                any: [{ kind: list }, { kind: tuple }]
+                # A splat alone could supply no items.
+                has:
+                  pattern: $ELEMENT
+                  not:
+                    any: [{ kind: list_splat }, { kind: comment }]
   unpacked-default-write:
     all:
       - pattern: $PARAM[$INDEX]
@@ -180,41 +204,35 @@ rule:
                       has: { field: name, pattern: $PARAM }
                       stopBy: { inside: { kind: lambda, field: body } }
     - inside:
-        kind: block
-        inside:
-          kind: function_definition
-          field: body
+        kind: function_definition
+        stopBy: { matches: scope-boundary }
+        has:
+          field: parameters
           has:
-            field: parameters
-            has:
-              all:
-                - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
-                - has: { field: name, pattern: $PARAM }
-                - has:
-                    field: value
-                    any: [{ kind: list }, { kind: dictionary }, { kind: set }]
+            all:
+              - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
+              - has: { field: name, pattern: $PARAM }
+              - has:
+                  field: value
+                  any: [{ kind: list }, { kind: dictionary }, { kind: set }]
     - not:
-        follows:
-          stopBy: end
+        inside:
+          stopBy: { matches: scope-boundary }
           any:
-            - kind: expression_statement
-              has:
-                kind: assignment
-                stopBy: { not: { kind: assignment } }
-                all:
-                  - has: { field: right, pattern: $REBIND_VALUE }
-                  - has: { field: left, matches: parameter-rebind }
             - kind: for_statement
-              all:
-                - has: { field: left, matches: parameter-rebind }
-                - has:
-                    field: right
-                    any: [{ kind: list }, { kind: tuple }]
-                    # A splat alone could supply no items.
-                    has:
-                      pattern: $ELEMENT
-                      not:
-                        any: [{ kind: list_splat }, { kind: comment }]
+              has: { field: left, matches: parameter-rebind }
+            - any: [{ kind: with_statement }, { kind: except_clause }]
+              has:
+                kind: as_pattern_target
+                stopBy: { kind: block }
+                has: { matches: parameter-rebind }
+    - not:
+        any:
+          - matches: follows-reassignment
+          - inside:
+              stopBy: { matches: scope-boundary }
+              not: { matches: scope-boundary }
+              matches: follows-reassignment
 constraints:
   # A parameter named as a cache, such as `memo={}`, shares its default on purpose. Names like `seen` stay reported.
   PARAM: { kind: identifier, not: { regex: '^(memo|_memo|cache|_cache|memo_\w+|\w+_cache)$' } }
@@ -257,11 +275,10 @@ rule:
         has:
           kind: import_statement
           any:
-            - all:
-                - has:
-                    kind: dotted_name
-                    has: { kind: identifier, pattern: $CLIENT }
-                - regex: '^import\s+requests$'
+            - has:
+                kind: dotted_name
+                regex: '^requests$'
+                has: { kind: identifier, pattern: $CLIENT }
             - has:
                 kind: aliased_import
                 all:

@@ -247,6 +247,8 @@ test('child-process-without-error-listener reads an argument array or options va
       "const options = { cwd: '/' };\nexec('ls', options);",
       "declare const settings: { options: { cwd: string } };\nexec('ls', settings.options);",
       "declare const done: ((error: Error | null) => void) | undefined;\nexec('ls', done);",
+      "declare function options(): { cwd: string }; exec('ls', options());",
+      "declare const ready: boolean; exec('ls', ready ? () => {} : undefined);",
     ].map((source) => execImport + source),
   );
   assertQuiet(
@@ -255,6 +257,8 @@ test('child-process-without-error-listener reads an argument array or options va
       "declare const done: (error: Error | null) => void;\nexec('ls', done);",
       "declare const done: unknown;\nexec('ls', done);",
       "declare const done: any;\nexec('ls', done);",
+      "class Job { done() {} run() { exec('ls', this.done.bind(this)); } }",
+      "declare const ready: boolean; exec('ls', ready ? () => {} : () => {});",
     ].map((source) => execImport + source),
   );
 });

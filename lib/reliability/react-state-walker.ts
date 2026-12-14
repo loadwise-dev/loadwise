@@ -15,6 +15,7 @@ import {
   promiseStepOf,
   promiseStepSettlement,
   rejectedReceiverOf,
+  statementAwait,
   synchronousPrefixEnd,
 } from './callback-completion.js';
 import {
@@ -47,6 +48,7 @@ import {
   jumpOf,
   mayRepeat,
   noExits,
+  replaceFacts,
   takeExit,
 } from './react-state-paths.js';
 import type { ConfinedContinue, Exits, Path, SwitchBoundary } from './react-state-paths.js';
@@ -77,11 +79,6 @@ import type {
 import type { CheckerAdapter } from '../shared/types.js';
 
 // --- react-state-mutated-in-place ---
-
-function replaceMembers<Member>(target: Set<Member>, next: Set<Member>) {
-  target.clear();
-  for (const member of next) target.add(member);
-}
 
 // What is held after an `if` only when its guard binding was truthy, and only when it was falsy.
 interface GuardedFacts {
@@ -190,7 +187,7 @@ function walkRunningCode(
     const reached = paths.filter((path): path is Path => path !== undefined);
     const joined = joinPaths(reached);
     isReachable = reached.length > 0;
-    replaceMembers(mutated, joined.facts);
+    replaceFacts(mutated, joined.facts);
     entries = joined.entries;
   }
 
@@ -538,7 +535,7 @@ function walkRunningCode(
     thrown = outerThrown;
     writes = outerWrites;
     lastGuarded = outerGuarded;
-    replaceMembers(mutated, mutatedBefore);
+    replaceFacts(mutated, mutatedBefore);
   }
 
   // What a promise chain has surely changed by the time it settles, either way. Each step is worked out once.
@@ -597,7 +594,7 @@ function walkRunningCode(
     for (const symbol of mutated) if (!before.has(symbol)) outerPending.add(symbol);
     for (const symbol of pending) outerPending.add(symbol);
     pending = outerPending;
-    replaceMembers(mutated, new Set([...before, ...changedInPrefix]));
+    replaceFacts(mutated, new Set([...before, ...changedInPrefix]));
     prefixEnd = outerPrefixEnd;
     changedInPrefix = outerChangedInPrefix;
   }
@@ -612,7 +609,7 @@ function walkRunningCode(
     pending = outerPending;
   }
 
-  // An `await` that is a whole statement also waits for promises an earlier one started, as in `await Promise.all(tasks)`.
+  // Only the leading wait in a statement can settle an earlier list of promises.
   function settleAwait(node: Node, outerPending: Set<object>) {
     const addPending = (symbol: object) => {
       mutated.add(symbol);
@@ -620,7 +617,9 @@ function walkRunningCode(
     };
     for (const symbol of pending) addPending(symbol);
     pending = outerPending;
-    if (!ts.isExpressionStatement(outermostWrapper(node).parent)) return;
+    const parent = outermostWrapper(node).parent;
+    const statement = ts.isVariableDeclaration(parent) ? parent.parent.parent : parent;
+    if (!ts.isStatement(statement) || statementAwait(statement) !== node) return;
     for (const symbol of pending) addPending(symbol);
     pending.clear();
   }

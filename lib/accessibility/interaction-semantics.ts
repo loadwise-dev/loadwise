@@ -2,7 +2,7 @@ import { validRoleNames } from './aria-tables.js';
 import { styleMayHide } from './document-reference-rules.js';
 import { attributeNamed, keyboardHandlerNames, staticAttributeText } from './markup.js';
 import type { MarkupElement } from './markup.js';
-import { finding, hasAttribute, isPossiblyHidden, isStaticValue } from './rule-utilities.js';
+import { finding, hasAttribute, isFirstSummary, isPossiblyHidden, isStaticValue } from './rule-utilities.js';
 import type { ElementRule } from './rules.js';
 
 // Attributes that give the anchor a destination at runtime: Angular `routerLink`, UI-Router `uiSref`/`ui-sref`,
@@ -96,7 +96,7 @@ const roleMissingChecked: ElementRule = (element, { document, ancestors }) => {
     .find((token) => validRoleNames.has(token));
   if (role !== 'checkbox' && role !== 'switch' && role !== 'radio') return [];
   const checked = attributeNamed(element, 'aria-checked')?.value;
-  if (checked && (role !== 'radio' || checked.kind === 'dynamic' || checked.text.trim())) return [];
+  if (checked && (checked.kind === 'dynamic' || checked.text.trim())) return [];
   if (checkedStateMayBeHidden(element) || ancestors.some(checkedStateMayBeHidden)) return [];
   const nativeType = role === 'radio' ? 'radio' : 'checkbox';
   const type = attributeNamed(element, 'type')?.value;
@@ -142,6 +142,45 @@ function hasNonnegativeTabindex(text: string): boolean {
   return /^[\t\n\f\r ]*(?:\+?\d+|-0+)[\t\n\f\r ]*$/.test(text);
 }
 
+const tabbableControls = new Set(['button', 'select', 'textarea', 'input']);
+const nonRenderedTags = new Set([
+  'base',
+  'head',
+  'link',
+  'meta',
+  'noscript',
+  'param',
+  'script',
+  'source',
+  'style',
+  'title',
+  'track',
+]);
+
+function isEditingHost(element: MarkupElement, ancestors: readonly MarkupElement[]): boolean {
+  const editable = staticAttributeText(element, 'contenteditable')?.toLowerCase();
+  if (editable !== '' && editable !== 'true' && editable !== 'plaintext-only') return false;
+  // Nested editable regions are not separate Tab stops unless they have a tabindex.
+  const parent = ancestors.findLast((ancestor) => hasAttribute(ancestor, 'contenteditable'));
+  return !parent || isStaticValue(parent, 'contenteditable', 'false');
+}
+
+function isKnownTabStop(element: MarkupElement, ancestors: readonly MarkupElement[] = []): boolean {
+  const tabindex = attributeNamed(element, 'tabindex');
+  if (tabindex && (tabindex.value.kind !== 'static' || !hasNonnegativeTabindex(tabindex.value.text))) return false;
+  if (tabindex && !tabbableControls.has(element.tagName))
+    return element.isIntrinsic && !hasAttribute(element, 'disabled') && !nonRenderedTags.has(element.tagName);
+  if (element.tagName === 'summary') return isFirstSummary(ancestors.at(-1), element);
+  if (element.tagName === 'audio' || element.tagName === 'video')
+    return staticAttributeText(element, 'controls') !== undefined;
+  if (element.tagName === 'a' || element.tagName === 'area') return staticAttributeText(element, 'href') !== undefined;
+  if (!tabbableControls.has(element.tagName)) return isEditingHost(element, ancestors);
+  if (hasAttribute(element, 'disabled')) return false;
+  if (element.tagName !== 'input') return true;
+  const type = attributeNamed(element, 'type');
+  return !type || (type.value.kind === 'static' && !['hidden', 'radio'].includes(type.value.text.trim().toLowerCase()));
+}
+
 function disabledByFieldset(ancestors: readonly MarkupElement[]): boolean {
   return ancestors.some((ancestor, index) => {
     if (ancestor.tagName !== 'fieldset' || !hasAttribute(ancestor, 'disabled')) return false;
@@ -169,15 +208,12 @@ function canDelegateActivation(child: MarkupElement | undefined, ancestors: read
 const clickableNonInteractive: ElementRule = (element, { document, ancestors }) => {
   if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
   if (!element.attributes.some(({ name, nonActivating }) => name === 'onclick' && !nonActivating)) return [];
-  if (isPossiblyHidden(element)) return [];
+  if (isPossiblyHidden(element) || ancestors.some(isPossiblyHidden)) return [];
   const role = attributeNamed(element, 'role');
   const hasKeyHandler = element.attributes.some(({ name }) => keyboardHandlerNames.has(name));
   if (role) {
     if (!isStaticValue(element, 'role', 'button')) return [];
-    if (
-      ancestors.some((ancestor) => !ancestor.isIntrinsic || ancestor.hasSpreadAttributes || isPossiblyHidden(ancestor))
-    )
-      return [];
+    if (ancestors.some((ancestor) => !ancestor.isIntrinsic || ancestor.hasSpreadAttributes)) return [];
     const focus = attributeNamed(element, 'tabindex');
     if (focus?.value.kind === 'dynamic' || hasAttribute(element, 'contenteditable')) return [];
     const hasTabStop = focus?.value.kind === 'static' && hasNonnegativeTabindex(focus.value.text);
@@ -217,10 +253,4 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
   ];
 };
 
-export {
-  clickableNonInteractive,
-  hasNonnegativeTabindex,
-  nonInteractiveTags,
-  placeholderLinkAction,
-  roleMissingChecked,
-};
+export { clickableNonInteractive, isKnownTabStop, placeholderLinkAction, roleMissingChecked, tabbableControls };

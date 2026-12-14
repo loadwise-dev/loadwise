@@ -1,8 +1,11 @@
 // dependency-cycle: an import whose names are only used as types becomes `import type`, which is
 // erased at compile time and so removes that edge from the runtime cycle.
 import { ts, ancestor } from './helpers.js';
+import { jsxFactoryNames } from '../analysis/jsx-factories.js';
+import { projectOptions } from './project-options.js';
+import type { ProjectSiteFixInput } from '../types/site-fix-loader.js';
 import type { Identifier, ImportClause, ImportDeclaration, Node, SourceFile } from 'typescript';
-import type { Finding, LoadedFile, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
+import type { Finding, LoadedFile, SiteFixBuilder, TextEdit } from '../../shared/types.js';
 
 interface ParsedFile extends LoadedFile {
   sourceFile: SourceFile;
@@ -56,25 +59,37 @@ function inTypePosition(identifier: Identifier): boolean {
 
 // Every other mention of the names sits in a type position. Decorator metadata can turn parameter
 // types into runtime references, so files with decorators are left alone.
-function typeOnlyUse(sourceFile: SourceFile, declaration: ImportDeclaration, names: readonly Identifier[]): boolean {
+function typeOnlyUse(
+  sourceFile: SourceFile,
+  declaration: ImportDeclaration,
+  names: readonly Identifier[],
+  root?: string,
+): boolean {
   const wanted = new Set(names.map((name) => name.text));
   let runtime = false;
+  let seenJsx = false;
+  let seenFragment = false;
   (function visit(node: Node): void {
     if (runtime || node === declaration) return;
+    if (ts.isJsxFragment(node)) seenFragment = true;
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) seenJsx = true;
     if (ts.isDecorator(node)) runtime = true;
     else if (ts.isIdentifier(node) && wanted.has(node.text) && !propertyKey(node) && !inTypePosition(node))
       runtime = true;
     else ts.forEachChild(node, visit);
   })(sourceFile);
-  return !runtime;
+  if (runtime) return false;
+  if (!seenJsx && !seenFragment) return true;
+  const factories = jsxFactoryNames(sourceFile, projectOptions(sourceFile, root), seenFragment);
+  return !names.some((name) => factories.has(name.text));
 }
 
-function typeImportEdit(entry: ParsedFile, location: Finding): TextEdit | undefined {
+function typeImportEdit(entry: ParsedFile, location: Finding, root?: string): TextEdit | undefined {
   const declaration = literalAt(entry, location);
   const clause = declaration?.importClause;
   if (!clause || clause.isTypeOnly) return;
   const names = bindingNames(clause);
-  if (!names.length || !typeOnlyUse(entry.sourceFile, declaration, names)) return;
+  if (!names.length || !typeOnlyUse(entry.sourceFile, declaration, names, root)) return;
   // A default import plus named imports cannot be written as one `import type`.
   if (clause.name && clause.namedBindings) return;
   // Inline `type` markers are not allowed inside `import type { ... }`.
@@ -86,13 +101,13 @@ function typeImportEdit(entry: ParsedFile, location: Finding): TextEdit | undefi
   return { start: start + importKeyword.length, end: start + importKeyword.length, text: ' type' };
 }
 
-const buildCycle: SiteFixBuilder = ({ finding, load }: SiteFixInput) => {
+const buildCycle: SiteFixBuilder = ({ finding, load }: ProjectSiteFixInput) => {
   if (!finding.file || !/\.[cm]?tsx?$/i.test(finding.file)) return;
   const related: readonly Finding[] = Array.isArray(finding.related) ? finding.related : [];
   for (const location of [finding, ...related]) {
     if (!location.file || !/\.[cm]?tsx?$/i.test(location.file)) continue;
     const entry = load(location.file);
-    const edit = hasSourceFile(entry) ? typeImportEdit(entry, location) : undefined;
+    const edit = hasSourceFile(entry) ? typeImportEdit(entry, location, load.projectRoot) : undefined;
     if (edit)
       return {
         targets: [{ file: location.file, edits: [edit] }],

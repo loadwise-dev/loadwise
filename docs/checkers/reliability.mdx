@@ -28,7 +28,7 @@ Most source rules skip test files, generated files and copied code in `vendor/`,
 - [`crlf-unsafe-line-split`](/rules/reliability/crlf-unsafe-line-split) (medium): Splitting file text on a bare newline leaves carriage returns on CRLF lines and can change exact comparisons.
 - [`csharp-async-void`](/rules/reliability/csharp-async-void) (high): An async void method cannot be awaited and can crash the process on unhandled exceptions.
 - [`csharp-disposable-without-using`](/rules/reliability/csharp-disposable-without-using) (medium): A C# stream, connection or other IDisposable is created without using, so an exception leaks it.
-- [`csharp-sync-task-wait-in-async`](/rules/reliability/csharp-sync-task-wait-in-async) (medium): A C# async method uses Result or Wait() on a recognized Task parameter.
+- [`csharp-sync-task-wait-in-async`](/rules/reliability/csharp-sync-task-wait-in-async) (medium): A C# async method waits synchronously on a recognized Task parameter.
 - [`db-pool-client-not-released`](/rules/reliability/db-pool-client-not-released) (high): A locally held database connection, transaction or session can leave its scope without being released.
 - [`discarded-error-result`](/rules/reliability/discarded-error-result) (high): A call discards a typed Either or Result that can carry a failure as a value.
 - [`discarded-file-write-count`](/rules/reliability/discarded-file-write-count) (high): A chunk-writing loop discards the byte count returned by a low-level Node write.
