@@ -12,7 +12,8 @@ export { createClient };
 export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
-const TOTAL_BUDGET_MINUTES = 90;
+// Reserve five minutes of the 70-minute job for setup and recording the final outcome.
+export const TOTAL_BUDGET_MINUTES = 65;
 // Each poll makes four or more REST calls; a slower poll keeps several waiting PRs inside GITHUB_TOKEN's hourly limit.
 const POLL_INTERVAL_SECONDS = 60;
 // Wait before the first request so a quick follow-up push supersedes this run before it spends a reviewer's quota.
@@ -266,7 +267,15 @@ export function parseState(commentBody) {
   const start = commentBody.indexOf(MARKER_PREFIX);
   const end = commentBody.indexOf(MARKER_SUFFIX, start);
   if (start < 0 || end < 0) return undefined;
-  return JSON.parse(commentBody.slice(start + MARKER_PREFIX.length, end));
+  try {
+    const state = JSON.parse(commentBody.slice(start + MARKER_PREFIX.length, end));
+    if (!Array.isArray(state?.attempts) || state.attempts.some((attempt) => typeof attempt?.id !== 'string'))
+      return undefined;
+    if (state.askLast !== undefined && !Array.isArray(state.askLast)) return undefined;
+    return state;
+  } catch {
+    return undefined;
+  }
 }
 
 /** One line for the PR comment and the job summary. */
@@ -383,7 +392,12 @@ export async function runRotation({
   async function releaseLabel(reviewer) {
     if (reviewer?.trigger.kind !== 'label') return;
     await headPull();
-    await triggerClient.removeLabel(prNumber, reviewer.trigger.label);
+    try {
+      await triggerClient.removeLabel(prNumber, reviewer.trigger.label);
+    } catch (error) {
+      // A subsequent trigger removes any leftover label before adding it again.
+      log(`Removing the request label for ${reviewer.name} failed: ${error.message}`);
+    }
   }
   // Called once an attempt has settled: the reviewer has already read its request, and no verdict reads the request
   // comment, so deleting it only removes timeline noise. A failed delete is logged, never fatal.
@@ -486,8 +500,10 @@ export async function runRotation({
       const currentReviewer = reviewerOf(current);
       if (!isEligible(pull)) {
         log(`PR ${prNumber} is no longer eligible; stopping.`);
-        // A label left behind would start the review on the next unrelated label event.
-        await releaseLabel(currentReviewer);
+        // Keep the attempt resumable if the PR becomes ready again, but remove its visible trigger.
+        const hadRequest = current?.triggerCommentId;
+        await releaseAttempt(current);
+        if (hadRequest && !current.triggerCommentId) await save();
         return state;
       }
       const evidence = {

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import test from 'node:test';
 import { parse } from 'yaml';
 
 import {
   REVIEWERS,
+  TOTAL_BUDGET_MINUTES,
   createClient,
   enabledReviewers,
   evaluateReviewer,
@@ -337,6 +339,19 @@ test('the state comment round-trips', () => {
   assert.deepEqual(parseState(body), state);
 });
 
+test('a damaged state marker does not stop the next rotation', async () => {
+  const body = '<!-- ai-review-rotation:v1 {broken} -->';
+  assert.equal(parseState(body), undefined);
+  assert.equal(parseState('<!-- ai-review-rotation:v1 {"attempts":[null]} -->'), undefined);
+  const world = simulate({
+    prNumber: 1202,
+    existing: [{ id: 7, body, user: { login: 'github-actions[bot]' } }],
+    behaviours: { cubic: succeeds('cubic') },
+  });
+  assert.equal((await world.run()).reviewedBy, 'cubic');
+  assert.equal(world.comments.length, 1);
+});
+
 test('comment lookup stops after the first page containing a new inline comment', async () => {
   const pages = [];
   const replies = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, in_reply_to_id: 418 }));
@@ -396,6 +411,7 @@ function simulate({
   acceptedFailingTriggers = [],
   pullCreatedAtMs = -60_000,
   headAt = () => SHA,
+  draftAfterRequest = false,
   extraReviews = [],
   extraChecks = [],
   reviewComments = new Map(),
@@ -403,6 +419,7 @@ function simulate({
   failingReads = false,
   author = { login: 'author', type: 'User' },
   failingDeletes = false,
+  failingLabelDeletes = false,
   failingMinimize = false,
 }) {
   let clock = START;
@@ -463,7 +480,7 @@ function simulate({
       pullCalls += 1;
       return {
         state: 'open',
-        draft: false,
+        draft: draftAfterRequest && requested.length > 0,
         user: author,
         head: { sha: headAt(clock, pullCalls) },
         labels: [...labels].map((name) => ({ name })),
@@ -512,6 +529,7 @@ function simulate({
     },
     removeLabel: async (_number, label) => {
       record('removeLabel');
+      if (failingLabelDeletes && labels.has(label)) throw new Error('Label removal unavailable');
       labels.delete(label);
     },
   };
@@ -1109,6 +1127,19 @@ test('a trigger that fails is skipped and the next reviewer is asked', async () 
   assert.ok(world.minutes() < 15, 'a failed trigger must not wait out the timeout');
 });
 
+test('a label cleanup failure after a trigger error still allows the next reviewer', async () => {
+  const world = simulate({
+    prNumber: 1201,
+    behaviours: { cubic: succeeds('cubic') },
+    failingTriggers: ['qodo'],
+    failingLabelDeletes: true,
+  });
+  const state = await world.run();
+  assert.equal(state.attempts[0].outcome, 'untriggered');
+  assert.equal(state.reviewedBy, 'cubic');
+  assert.ok(world.logs.some((message) => message.includes('Label removal unavailable')));
+});
+
 test('a rerun waits out an attempt a cancelled run may have sent, so no second reviewer is asked', async () => {
   const state = {
     sha: SHA,
@@ -1576,6 +1607,14 @@ test('a resumed comment attempt without a saved triggerCommentId still deletes i
   assert.deepEqual(triggerComments(world), []);
 });
 
+test('the pending request comment is removed when a PR becomes a draft during review', async () => {
+  const world = simulate({ prNumber: 1202, behaviours: {}, draftAfterRequest: true });
+  await world.run();
+  assert.equal(world.deleted.length, 1);
+  assert.deepEqual(triggerComments(world), []);
+  assert.equal(parseState(world.comments[0].body).attempts[0].triggerCommentId, undefined);
+});
+
 test("cubic's request comment is deleted once its review is in", async () => {
   const world = simulate({ prNumber: 1202, behaviours: { cubic: succeeds('cubic') } });
   const state = await world.run();
@@ -1663,6 +1702,23 @@ test('the rotation job reserves time for every enabled reviewer plus setup and p
   // Setup, settle wait, polling overshoot across reviewers, and final state cleanup.
   const overheadMinutes = 10;
   assert.equal(Number(jobTimeout?.[1]), reviewMinutes + pendingDisabledMinutes + overheadMinutes);
+  assert.ok(TOTAL_BUDGET_MINUTES >= reviewMinutes + pendingDisabledMinutes);
+  assert.ok(TOTAL_BUDGET_MINUTES < Number(jobTimeout[1]));
+});
+
+test('the current-head preflight distinguishes a closed PR from a failed GitHub lookup', () => {
+  const step = parse(workflow).jobs['current-head'].steps.find(({ id }) => id === 'head');
+  const script = step.run.match(/node -e '([^']+)'/)[1];
+  function lookup(status) {
+    const mock = `globalThis.fetch = async () => new Response('{"state":"closed"}', {status: ${status}});`;
+    return spawnSync(process.execPath, ['-e', mock + script], { encoding: 'utf8', windowsHide: true });
+  }
+  const closed = lookup(200);
+  assert.equal(closed.status, 0, closed.stderr);
+  assert.equal(closed.stdout, '');
+  const error = lookup(503);
+  assert.equal(error.status, 1);
+  assert.match(error.stderr, /HTTP 503/);
 });
 
 test('only the rotation step receives the separate reviewer trigger credential', () => {

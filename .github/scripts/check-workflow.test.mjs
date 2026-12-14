@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -48,6 +49,40 @@ test('the published Action installs its runtime without lifecycle scripts', () =
   const commands = installCommands(action.runs.steps);
   assert.ok(commands.length > 0);
   for (const command of commands) assert.match(command, /\s--ignore-scripts(?:\s|$)/);
+});
+
+test('security scans retain read access to check out a private repository', () => {
+  for (const job of [workflow('codeql').jobs.analyze, workflow('scorecard').jobs.analysis]) {
+    assert.equal(job.permissions.contents, 'read');
+    assert.equal(job.permissions['security-events'], 'write');
+  }
+});
+
+test('signing and resumption accept the same release tag pattern', () => {
+  const sign = workflow('sign-published-release').jobs.sign.steps;
+  const validate = sign.find((step) => step.name === 'Validate the release tag');
+  const verify = release.jobs['resume-verification'].steps.find((step) => step.id === 'source');
+  const pattern = verify.run.match(/=~ (\S+)/)[1];
+  assert.ok(validate.run.includes(`=~ ${pattern} `));
+  assert.match(sign.at(-1).run, /jq -r --arg name "\$bundle_name"/);
+});
+
+test('the serial native-engine rerun uses the same bounded test runner as the shards', () => {
+  const native = check.jobs['check-serial'].steps.find((step) => step.env?.PERF_CHECK_TEST_NATIVE === '1');
+  assert.match(native.run, /^node dist\/scripts\/run-tests\.js --test-concurrency=2 -- dist\/test\/performance\//);
+});
+
+test('the Action smoke workflow watches each direct local import of the entrypoint', () => {
+  const paths = workflow('action-smoke').on.pull_request.paths;
+  const entry = fs.readFileSync(new URL('../../bin/github-action.ts', import.meta.url), 'utf8');
+  for (const { fileName } of ts.preProcessFile(entry).importedFiles) {
+    if (!fileName.startsWith('../')) continue;
+    const source = fileName.slice('../'.length).replace(/\.js$/, '.ts');
+    assert.ok(
+      paths.some((pattern) => path.posix.matchesGlob(source, pattern)),
+      fileName,
+    );
+  }
 });
 
 test('only jobs that compare the parent commit fetch extra history', () => {

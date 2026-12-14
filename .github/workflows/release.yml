@@ -366,8 +366,15 @@ jobs:
               assets+=("$file")
             done
           done
+          bundle="$RUNNER_TEMP/loadwise-${RELEASE_TAG#v}.sigstore.json"
+          bundle_name=$(basename "$bundle")
+          require_tagged_run() {
+            echo "No complete $bundle_name found. Re-run failed and cancelled jobs in the original tagged run to sign the packages." >&2
+            exit 1
+          }
           if ! state=$(gh release view "$RELEASE_TAG" --json isDraft,author \
             --jq 'if (.isDraft | not) then "published" elif .author.login == "github-actions[bot]" then "draft" else "manual" end'); then
+            if [[ -z "$ATTESTATION_BUNDLE" ]]; then require_tagged_run; fi
             options=(--draft --generate-notes)
             if [[ "$RELEASE_TAG" == *-* ]]; then options+=(--prerelease); fi
             gh release create "$RELEASE_TAG" "${options[@]}"
@@ -382,6 +389,11 @@ jobs:
               --jq '.assets[] | [.name, (if .state == "uploaded" and .size > 0 then (.digest // "unverified") else "incomplete" end)] | @tsv'
           }
           existing=$(remote_assets)
+          # Manual repair cannot sign for the tag. Stop before uploading any assets to an unsigned release.
+          if [[ -z "$ATTESTATION_BUNDLE" ]] && ! awk -F '\t' -v name="$bundle_name" \
+              '$1 == name && $2 != "incomplete" { found = 1 } END { exit !found }' <<< "$existing"; then
+            require_tagged_run
+          fi
           declare -A expected
           upload=()
           replace=()
@@ -401,8 +413,6 @@ jobs:
           done
           # Every run signs a fresh bundle, so its digest cannot match an earlier upload. The assets it covers were
           # verified above, so a complete bundle already on the release is kept.
-          bundle="$RUNNER_TEMP/loadwise-${RELEASE_TAG#v}.sigstore.json"
-          bundle_name=$(basename "$bundle")
           # The provenance file holds the bundle's signed DSSE envelope, whose payload is the in-toto SLSA provenance
           # statement, one envelope per line. That is the `.intoto.jsonl` layout slsa-github-generator publishes and
           # OpenSSF Scorecard looks for. It is the same signed statement as the bundle, not a second attestation.

@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import ts from 'typescript';
+import { defaultTestTimeoutMilliseconds } from '../../scripts/test-timeout.js';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { openingTagEnd } from '../../lib/accessibility/template-file.js';
 import { packagePath } from '../../lib/shared/package-root.js';
@@ -353,10 +354,16 @@ function scanProject(project: string, pillars: readonly Pillar[]): Promise<[Pill
     execFile(
       process.execPath,
       args,
-      { cwd: projectDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      {
+        cwd: projectDir,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: defaultTestTimeoutMilliseconds,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
         // Exit code 1 only means the scan reported findings.
-        if (error && error.code !== 1) {
+        if (error && (error.killed || error.code !== 1)) {
           reject(new Error(`Incomplete scan for ${project}: ${stderr.trim() || error.message}`));
           return;
         }
@@ -449,6 +456,7 @@ function evaluateRule(rule: RuleEntry, markers: Marker[], findings: Map<string, 
 }
 
 function printTable(title: string, results: RuleResult[]): void {
+  if (!results.length) return;
   console.log(`\n${title}`);
   const ruleWidth = Math.max(...results.map((result) => result.ruleId.length)) + 2;
   console.log(

@@ -317,6 +317,27 @@ test('release finalization accepts editor assets only when their digests match t
   });
   assert.equal(fs.readFileSync(mutations, 'utf8').trim(), 'edit');
   fs.rmSync(mutations);
+  const missingRelease = runStep(
+    'Create GitHub Release',
+    `gh() {
+      if [[ $1 == release && $2 == view ]]; then return 1; fi
+      echo "$2" >> "$MUTATIONS"
+    }`,
+    { ...base, ATTESTATION_BUNDLE: '' },
+    1,
+  );
+  assert.match(missingRelease.stderr, /original tagged run/);
+  assert.equal(fs.existsSync(mutations), false);
+  for (const existing of ['', `loadwise-${version}.sigstore.json\tincomplete`]) {
+    const repair = runStep(
+      'Create GitHub Release',
+      stubs,
+      { ...base, ATTESTATION_BUNDLE: '', REMOTE_ASSETS: existing },
+      1,
+    );
+    assert.match(repair.stderr, /original tagged run/);
+    assert.equal(fs.existsSync(mutations), false);
+  }
   const unsigned = runStep(
     'Create GitHub Release',
     stubs,
