@@ -1,7 +1,9 @@
 import ts from 'typescript';
 import { checkGraph } from './graph.js';
 import { nestForwardReferences } from './architecture-nest.js';
+import { isFileRequireBinding } from '../analysis/node-require.js';
 import { childBuffer, bufferChildren } from '../quality/child-buffer.js';
+import { jsxFactoryNames } from '../analysis/jsx-factories.js';
 import { hasModifier } from '../quality/modifiers.js';
 import type {
   ArrowFunction,
@@ -124,6 +126,7 @@ function bindingScope(name: Node): Node | undefined {
       (blockScoped &&
         (ts.isBlock(scope) ||
           ts.isCaseBlock(scope) ||
+          ts.isModuleBlock(scope) ||
           ts.isForStatement(scope) ||
           ts.isForInStatement(scope) ||
           ts.isForOfStatement(scope)))
@@ -392,6 +395,8 @@ function collectEdges(
 ): ModuleEdge[] {
   if (sourceFile.isDeclarationFile) return [];
   const preserveImports = preservesImportDeclarations(sourceFile, compilerOptions);
+  let elementFactories: Set<string> | undefined;
+  let fragmentFactories: Set<string> | undefined;
   const imports: ImportRecord[] = [];
   const used = new Set<string>();
   const uses: { node: Identifier; deferred: boolean }[] = [];
@@ -428,6 +433,7 @@ function collectEdges(
   function visit(node: Node, deferred: boolean): void {
     if (ts.isIdentifier(node)) {
       if ((node.text === 'require' || candidates.has(node.text)) && introducesBinding(node)) {
+        if (node.text === 'require' && isFileRequireBinding(node)) return;
         addShadow(node.text, bindingScope(node));
         return;
       }
@@ -459,16 +465,17 @@ function collectEdges(
       ts.isTypeNode(node) ||
       ts.isInterfaceDeclaration(node) ||
       ts.isTypeAliasDeclaration(node) ||
-      ts.isModuleDeclaration(node) ||
+      (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name)) ||
       hasModifier(node, ts.SyntaxKind.DeclareKeyword)
     )
       return;
     if (ts.isCallExpression(node)) collectLoaderCall(node, deferred, references, requires);
-    if (
-      compilerOptions.jsx === ts.JsxEmit.React &&
-      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node))
-    )
-      used.add((compilerOptions.jsxFactory || 'React.createElement').split('.')[0]);
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) {
+      const factories = ts.isJsxFragment(node)
+        ? (fragmentFactories ??= jsxFactoryNames(sourceFile, compilerOptions, true))
+        : (elementFactories ??= jsxFactoryNames(sourceFile, compilerOptions, false));
+      for (const factory of factories) (deferred ? deferredUsed : used).add(factory);
+    }
     const conditional = !deferred && conditionallyExecuted(node);
     const exitEnd = deferred ? Number.POSITIVE_INFINITY : earlyExitEnd(node);
     for (let index = bufferChildren(node) - 1; index >= 0; index--) {

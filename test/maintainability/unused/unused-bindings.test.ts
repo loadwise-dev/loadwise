@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import ts from 'typescript';
 import { checkUnusedBindings } from '../../../lib/maintainability/unused/unused-bindings.js';
-import { buildFix } from '../../../lib/maintainability/cli/site-fix.js';
+import { attachSiteFixes, buildFix } from '../../../lib/maintainability/cli/site-fix.js';
+import { combineImportRemovals } from '../../../lib/maintainability/site-fixes/unused-bindings.js';
 import { applyFix } from '../../../lib/maintainability/cli/apply-fix.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
@@ -21,6 +22,12 @@ function scan(text: string, file = 'sample.ts', options: ts.CompilerOptions = {}
 function names(text: string, file?: string, options?: ts.CompilerOptions): string[] {
   return scan(text, file, options).findings.map((finding) => finding.ruleId + ':' + finding.message.split("'")[1]);
 }
+
+test('unrelated property names do not keep a local function alive', () => {
+  const source = 'function stale() {}\nexport const value = obj.stale();';
+  assert.deepEqual(names(source), ['unused-local-function:stale']);
+  assert.deepEqual(names(source + '\nexport const api = { stale };'), []);
+});
 
 function fixed(text: string, ruleId: string, file = 'sample.ts') {
   const { sourceFile, findings } = scan(text, file);
@@ -202,6 +209,26 @@ test('a local named only in property positions is unused', () => {
   assert.equal(result?.after, text.replace('  const total = 0;\n', ''));
 });
 
+test('lint directives only apply in comments and use the full list of rules', () => {
+  const source = [
+    'export const literal = "/* eslint-disable */";',
+    'export const template = `// eslint-disable-next-line no-unused-vars`;',
+    'const first = 1;',
+    '/* eslint-disable',
+    '   no-console */',
+    'const second = 2;',
+    '/* eslint-disable-next-line',
+    '   no-console, no-unused-vars */',
+    'const hidden = 3;',
+    'const last = 4;',
+  ].join('\n');
+  assert.deepEqual(names(source), [
+    'unused-local-variable:first',
+    'unused-local-variable:second',
+    'unused-local-variable:last',
+  ]);
+});
+
 test('honours eslint-disable comments for unused variables', () => {
   const body = "import { a } from './a.js';\nconst b = 1;\n";
   for (const directive of [
@@ -241,6 +268,40 @@ test('module-level private constants count, script globals and exports do not', 
   assert.deepEqual(names('const global = 1;\n'), []);
 });
 
+test('explicit CommonJS files have private top-level bindings', () => {
+  const text = 'const obsolete = 1;\nfunction stale() {}\nmodule.exports = {};';
+  for (const file of ['entry.cjs', 'entry.cts']) {
+    assert.deepEqual(names(text, file), ['unused-local-variable:obsolete', 'unused-local-function:stale']);
+  }
+});
+
+test('generic parameters hide imported types without shadowing a value read', () => {
+  const text = "import { Value } from './model';\nexport function copy<Value>(input: Value): Value { return input; }";
+  assert.deepEqual(names(text), ['unused-import:Value']);
+  assert.deepEqual(names(text + '\nexport type Original = typeof Value;'), []);
+  assert.deepEqual(names(text + '\nexport type Original = Value;'), []);
+});
+
+test('only local names in specifiers and references outside labels read an import', () => {
+  const source = [
+    "import { source, output, loop, used } from './first';",
+    "import { source as local } from './second';",
+    'export { local as output, used as publicName };',
+    'loop: while (true) { if (local) break loop; continue loop; }',
+  ].join('\n');
+  assert.deepEqual(names(source), ['unused-import:source', 'unused-import:output', 'unused-import:loop']);
+});
+
+test('automatic JSX still keeps explicit per-file factory imports', () => {
+  const source = [
+    '/* @jsx factory.h */',
+    '/* @jsxFrag fragment */',
+    "import React, { factory, fragment } from './jsx';",
+    'export const view = <><div /></>;',
+  ].join('\n');
+  assert.deepEqual(names(source, 'view.tsx', { jsx: ts.JsxEmit.ReactJSX }), ['unused-import:React']);
+});
+
 test('a file with eval keeps its locals', () => {
   assert.deepEqual(names("export function f() { const x = 1; return eval('x'); }\n"), []);
 });
@@ -255,11 +316,92 @@ test('removes one unused name and keeps the rest of the import', () => {
   assert.equal(namedResult?.after, "import d from 'x';\nexport { d };\n");
 });
 
+test('one import fix keeps unselected unused siblings', () => {
+  const text = "import { one, two, used } from 'x';\nexport { used };\n";
+  const [first, second] = fixed(text, 'unused-import');
+  assert.equal(first?.after, text.replace('one, ', ''));
+  assert.equal(second?.after, text.replace('two, ', ''));
+});
+
+test('scoped fixes merge only selected imports when other findings are present', (context) => {
+  const root = tempDirectory(context, 'unused-import-scope-');
+  const text = "import { first, second, third, used } from 'x';\nexport { used };\n";
+  fs.writeFileSync(path.join(root, 'sample.ts'), text);
+  const { findings } = scan(text);
+  for (const [index, finding] of findings.entries()) finding.id = String(index);
+  attachSiteFixes(findings, root, { comments: false, importSelection: new Set(['0', '2']) });
+  const rewrites = findings.map((finding) => finding.fix?.changes[0].after);
+  assert.deepEqual(rewrites, [
+    "import { second, used } from 'x';",
+    "import { first, third, used } from 'x';",
+    "import { second, used } from 'x';",
+  ]);
+});
+
 test('removing a whole import needs review unless it only held types', () => {
   const [value] = fixed("import { a } from 'x';\nexport const n = 1;\n", 'unused-import');
   assert.deepEqual(value, { after: 'export const n = 1;\n', requiresReview: true });
   const [typeOnly] = fixed("import type { T } from 'x';\nexport const n = 1;\n", 'unused-import');
   assert.deepEqual(typeOnly, { after: 'export const n = 1;\n', requiresReview: false });
+});
+
+test('interactive import approvals cannot silently combine into a last-value removal', () => {
+  for (const bindings of ['one, two', 'one, two, type Used']) {
+    const before = `import { ${bindings} } from 'x';`;
+    const changes = [before.replace('one, ', ''), before.replace(', two', '')].map((after) => ({
+      file: 'index.ts',
+      line: 1,
+      before,
+      after,
+    }));
+    const previews = structuredClone(changes);
+    combineImportRemovals(changes);
+    assert.deepEqual(changes, previews);
+  }
+});
+
+test('interactive checker and unified fixes remove only approved import siblings', async (context) => {
+  const root = tempDirectory(context, 'unused-import-approval-');
+  fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module","main":"index.ts"}');
+  const terminal = path.join(root, 'tty.cjs');
+  fs.writeFileSync(terminal, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
+  const file = path.join(root, 'index.ts');
+  const source = "import { first, second, used } from 'x';\nexport const value = used;\n";
+  for (const args of [
+    ['maint', '--fix'],
+    ['fix', '--interactive', '--only', 'maint', '--rule', 'unused-import', '--no-verify-types'],
+  ]) {
+    for (const answer of ['n', 'y']) {
+      fs.writeFileSync(file, source);
+      const child = spawn(process.execPath, ['--require', terminal, cli, ...args, '--no-format', '--no-comments'], {
+        cwd: root,
+        windowsHide: true,
+      });
+      context.after(() => child.kill());
+      const answers = ['y', answer];
+      let output = '';
+      let pending = '';
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        output += chunk;
+        pending += chunk;
+        if (!pending.includes('uit: ') && !pending.includes('[y/N/a/q] ')) return;
+        pending = '';
+        child.stdin.write(`${answers.shift() ?? 'q'}\n`);
+      });
+      const status = await new Promise((resolve, reject) => {
+        child.on('error', reject);
+        child.on('close', resolve);
+      });
+      assert.equal(status, 0, output);
+      assert.deepEqual(answers, [], output);
+      assert.equal(
+        fs.readFileSync(file, 'utf8'),
+        source.replace(answer === 'y' ? 'first, second, ' : 'first, ', ''),
+        output,
+      );
+    }
+  }
 });
 
 test('a local mentioned only in JSDoc is kept', () => {
@@ -348,6 +490,14 @@ test('--fix --only with two ids of one import applies once and reports the secon
     .findings.filter((finding: Finding) => finding.ruleId === 'unused-import')
     .map((finding: Finding) => finding.id);
   assert.equal(ids.length, 2, scanRun.stderr + scanRun.stdout);
+  const single = spawnSync(
+    process.execPath,
+    [cli, 'fix', '--only', 'maint', '--id', ids[0], '--no-comments', '--no-verify-types'],
+    { cwd: root, encoding: 'utf8' },
+  );
+  assert.equal(single.status, 0, single.stderr + single.stdout);
+  assert.equal(fs.readFileSync(file, 'utf8'), "import { b, c } from 'x';\nexport const v = c;\n");
+  fs.writeFileSync(file, "import { a, b, c } from 'x';\nexport const v = c;\n");
   const run = spawnSync(process.execPath, [cli, 'maint', '--fix', '--only', ids.join(','), '--no-comments'], {
     cwd: root,
     encoding: 'utf8',
@@ -544,14 +694,24 @@ test('review a function edit when TypeScript may elide an import after removal',
   assert.equal(fixed(source, 'unused-local-function', 'sample.js')[0]?.requiresReview, false);
 });
 
-test('review a variable edit when TypeScript may elide an import after removal', () => {
+test('review a variable edit when removing a read may elide an import or hide an uninitialized binding', () => {
   const source =
     "import { register } from './polyfills';\nexport function run() {\n  const unused = register;\n  return 1;\n}\n";
   assert.equal(fixed(source, 'unused-local-variable')[0]?.requiresReview, true);
-  assert.equal(fixed(source, 'unused-local-variable', 'sample.js')[0]?.requiresReview, false);
+  assert.equal(fixed(source, 'unused-local-variable', 'sample.js')[0]?.requiresReview, true);
   const literal =
     "import { register } from './polyfills';\nregister();\nexport function run() {\n  const unused = 1;\n  return 1;\n}\n";
   assert.equal(fixed(literal, 'unused-local-variable')[0]?.requiresReview, false);
+});
+
+test('unused identifier reads can invoke global getters or throw before initialization', () => {
+  for (const source of [
+    'export function run() {\n  const unused = missing;\n}',
+    'export function run() {\n  const unused = later;\n  const later = 1;\n}',
+    "Object.defineProperty(globalThis, 'current', { get() { return 1; } });\nconst unused = current;\nexport {};",
+  ]) {
+    assert.equal(fixed(source, 'unused-local-variable')[0]?.requiresReview, true);
+  }
 });
 
 test('keeps emitted directive boundaries when TypeScript erases intervening declarations', () => {

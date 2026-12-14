@@ -53,6 +53,23 @@ test('a type named in the signature of a used export counts as used', async () =
   assert.deepEqual(findings.map((finding) => finding.exportName).sort(), ['Hidden', 'Orphan', 'unused']);
 });
 
+test('named export lists expose types through used local signatures and aliases', async () => {
+  const findings = await scanFindings({
+    'package.json': '{"main":"src/index.ts"}',
+    'src/index.ts': 'import { start, stop } from "./service"; start(); stop();',
+    'src/service.ts': [
+      'interface Config { retry: boolean }',
+      'interface Options { wait: boolean }',
+      'interface Orphan { count: number }',
+      'function start(config?: Config) { return config; }',
+      'const finish = (options?: Options) => options, spare = (unused?: Orphan) => unused;',
+      'export { Config, start, finish as stop, spare };',
+      'export type { Options as StopOptions, Orphan };',
+    ].join('\n'),
+  });
+  assert.deepEqual(findings.map((finding) => finding.exportName).sort(), ['Orphan', 'spare']);
+});
+
 test('a schema composed into an exported DTO class or inferred type counts as used through it', async () => {
   const findings = await scanFindings({
     'package.json': '{"main":"src/index.ts"}',

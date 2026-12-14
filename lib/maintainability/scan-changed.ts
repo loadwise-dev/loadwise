@@ -9,7 +9,7 @@ import { checkGraph } from './architecture/architecture.js';
 import { checkPlacement } from './architecture/layout.js';
 import { checkTsconfigStrictness } from './quality/tsconfig-strict.js';
 import { analyzePolyglot } from './polyglot.js';
-import { readSources, analyzeSource } from './analysis/analyze-source.js';
+import { readSourceFiles, analyzeSource } from './analysis/analyze-source.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
 import { noteFlowSkips } from '../shared/reporting/flow-skips.js';
 import { noteOnce } from '../shared/reporting/coverage-notes.js';
@@ -44,26 +44,27 @@ async function scanChangedFiles(
   root: string,
   policy: MaintainabilityPolicy,
   changedFiles: readonly string[],
-  { parallelFrom = PARALLEL_FROM_FILES, inScope, mayEnableRule = () => true }: ScanOptions = {},
+  options: ScanOptions = {},
 ): Promise<SourceScan> {
-  if (changedFiles.length >= parallelFrom) return scan(root, policy, { inScope });
-  const coverage = { skippedLink: false };
+  const { parallelFrom = PARALLEL_FROM_FILES, inScope, mayEnableRule = () => true } = options;
+  const changed = new Set(changedFiles);
+  if (changed.size >= parallelFrom) return scan(root, policy, options);
+  const skippedFiles: SkippedFile[] = [];
+  const coverage = { skippedLink: false, skippedFiles };
   const inventory = listFiles(root, policy.exclude, policy.isIgnored, undefined, coverage);
   const sourceFiles = inventory.filter(isAnalyzableSource);
-  const known = new Set(sourceFiles);
-  const targets = changedFiles.filter((file) => known.has(file)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const changed = new Set(changedFiles);
+  const targets = sourceFiles.filter((file) => changed.has(file)).sort();
   const polyglotTargets = inventory.filter((file) => changed.has(file) && isOtherSource(file));
-  const resolve = createResolver(root, known);
-  const texts = await readSources(root, targets);
+  const resolve = createResolver(root, sourceFiles);
+  const entries = await readSourceFiles(root, targets);
   const findings: Finding[] = checkPlacement(inventory, policy.placement);
   const edges: ModuleEdge[] = [];
   const constEnums = new Map<string, string[]>();
   const generated = new Set<string>();
-  const skippedFiles: SkippedFile[] = [];
   targets.forEach((file, index: number) => {
-    const analysis = analyzeSource(root, file, texts[index], resolve, {
+    const analysis = analyzeSource(root, file, entries[index].text, resolve, {
       ...policy,
+      disk: entries[index],
       limits: policy.limitsFor?.(file) ?? policy.limits,
     });
     if (analysis.parseErrors !== undefined) return reportUnparsable(root, skippedFiles, file, analysis.parseErrors);

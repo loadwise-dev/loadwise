@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import { applyAllChangesToText, applyFix } from '../../../lib/maintainability/cli/apply-fix.js';
+import { buildFix, createFileCache } from '../../../lib/maintainability/cli/site-fix.js';
 import type { Finding, FindingFix, FixChange } from '../../../lib/shared/types.js';
 import type { FunctionWithBody } from '../../../lib/maintainability/types/site-fix-nodes.js';
 import type { FileMap } from '../../types/project-files.js';
@@ -445,6 +446,34 @@ test('duplicate-implementation fix makes the copy call the exported function', a
     ['2024-01-01T01:00Z', '2024-01-02T01:00Z'],
   ])
     assert.equal(new Usage().sameDay(first, second), sameDay(first, second));
+});
+
+test('an aliased shared import keeps a callable local duplicate', (context) => {
+  const implementation = 'function format(value: string) {\n  return value.trim().toLowerCase();\n}\n';
+  const directory = project(context, {
+    'shared.ts': 'export ' + implementation,
+    'consumer.ts': [
+      "import { format as sharedFormat } from './shared';",
+      implementation,
+      'export const label = format(" EXAMPLE ");',
+    ].join('\n'),
+  });
+  const fix = buildFix(
+    {
+      ruleId: 'duplicate-implementation',
+      message: 'duplicate implementation',
+      file: 'shared.ts',
+      line: 1,
+      column: 17,
+      related: [{ file: 'consumer.ts', line: 2, column: 10 }],
+    },
+    createFileCache(directory),
+    { comments: false },
+  );
+  assert.ok(fix);
+  const result = fixedFiles(directory, fix)['consumer.ts'];
+  assert.match(result, /function format\(value: string\) \{\n  return sharedFormat\(value\);/);
+  assert.match(result, /label = format\(/);
 });
 
 test('duplicate-implementation offers no fix when the copies read this', (context) => {
@@ -918,6 +947,27 @@ function typeErrors(file: string, text: string) {
     .getPreEmitDiagnostics(program)
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
+
+test('block extraction ignores library declarations with offsets inside the surrounding function', () => {
+  // Put Math's declaration offset in lib.es5.d.ts between the start of collect and the loop.
+  const padding = ' '.repeat(100_000);
+  const text = `function collect(rows: number[]) {
+  /*${padding}*/
+  const out: number[] = [];
+  for (const row of rows) {
+    const rounded = Math.round(row);
+    out.push(rounded);
+  }
+  return out;
+}`;
+  const sourceFile = ts.createSourceFile('collect.ts', text, ts.ScriptTarget.Latest, true);
+  const fn = sourceFile.statements.find(isFunctionWithBody);
+  assert.ok(fn && ts.isBlock(fn.body));
+  const extraction = extractionEdit(fn.body.statements[1], fn, sourceFile);
+  assert.ok(extraction);
+  assert.doesNotMatch(extraction.edits[0].text, /Math/);
+  assert.match(extraction.edits[1].text, /Math\.round\(row\)/);
+});
 
 test('TypeScript extraction makes a private method with the narrowed parameter types', (context) => {
   const source = typedGroups('const name = this.current?.name;\n    if (!name) return;', 'name');

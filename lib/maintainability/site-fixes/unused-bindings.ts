@@ -1,10 +1,11 @@
 import ts from 'typescript';
 import { hasCommentBetween } from '../../performance/site-fixes/helpers.js';
+import { applyEdits } from '../../shared/fix/fix-hunks.js';
 import { importBindingsOf, unusedImportBindings } from '../unused/unused-bindings.js';
 import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
 import type { Node, SourceFile, VariableStatement } from 'typescript';
-import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
+import type { FixChange, FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
 import type { ProjectSiteFixInput } from '../types/site-fix-loader.js';
 
 // A statement alone on its line goes together with one line break, so no blank line is left behind.
@@ -50,11 +51,10 @@ const unusedAnchorsBySourceFile = new WeakMap<SourceFile, ReadonlySet<Node>>();
 
 // Siblings are judged without the project's compiler options, so a configured `jsxFactory` that only
 // JSX reads looks unused. In a fix run, only siblings the scan also reported under those options go.
-function unusedAnchorsOf(sourceFile: SourceFile, file: string, reported: ReadonlySet<string> | undefined) {
+function unusedAnchorsOf(sourceFile: SourceFile, file: string, reported: ReadonlySet<string>) {
   const cached = unusedAnchorsBySourceFile.get(sourceFile);
   if (cached) return cached;
   const confirmed = (anchor: Node) => {
-    if (!reported) return true;
     const { line, character } = sourceFile.getLineAndCharacterOfPosition(anchor.getStart(sourceFile));
     return reported.has(`${file}:${line + 1}:${character + 1}`);
   };
@@ -83,9 +83,7 @@ function keptClauseParts(clause: ts.ImportClause, unused: ReadonlySet<Node>): st
   return parts;
 }
 
-// One edit that rewrites every binding of the clause, whichever of its unused names the finding is
-// on. Findings of one import then carry identical edits, which the fix run applies once; separate
-// per-name edits would overlap on the same line and be refused or corrupt it.
+// Selected names of one import share a rewrite so their edits do not overlap.
 function clauseRewrite(
   clause: ts.ImportClause,
   unused: ReadonlySet<Node>,
@@ -104,10 +102,21 @@ function removeUnusedImport({ finding, node, sourceFile, load }: ProjectSiteFixI
   if (!node || !sourceFile || typeof finding.file !== 'string') return;
   const target = importBindingAt(node);
   const declaration = target && ts.findAncestor(target, ts.isImportDeclaration);
-  const clause = declaration?.importClause;
-  if (!target || !declaration || !clause) return;
-  const unused = new Set<Node>(unusedAnchorsOf(sourceFile, finding.file, load.reportedUnusedImports));
+  if (!target || !declaration) return;
+  const selected = load.reportedUnusedImports;
+  const location = `${finding.file}:${finding.line}:${finding.column}`;
+  const unused = new Set<Node>(selected?.has(location) ? unusedAnchorsOf(sourceFile, finding.file, selected) : []);
   unused.add(target);
+  return removeImportBindings(sourceFile, declaration, unused);
+}
+
+function removeImportBindings(
+  sourceFile: SourceFile,
+  declaration: ts.ImportDeclaration,
+  unused: ReadonlySet<Node>,
+): FixResult | undefined {
+  const clause = declaration.importClause;
+  if (!clause) return;
   if (keptClauseParts(clause, unused).length === 0) {
     const removal = unusedDeclarationRemoval(sourceFile, declaration);
     if (!removal) return { edits: [], note: sharedLineNote };
@@ -145,7 +154,28 @@ function removeUnusedImport({ finding, node, sourceFile, load }: ProjectSiteFixI
   return { edits: [edit], note: 'Removes only the unused name from the import.' };
 }
 
-// Evaluating these can neither throw nor change anything, so deleting the declaration is safe.
+// Work from the exact previews the user approved. Two individually safe removals can
+// jointly drop the last value import, which needs a separate review.
+export function combineImportRemovals(changes: readonly FixChange[]): void {
+  const { before } = changes[0];
+  const source = ts.createSourceFile('imports.ts', before, ts.ScriptTarget.Latest, true);
+  if (source.parseDiagnostics?.length) return;
+  const [declaration] = source.statements;
+  if (source.statements.length !== 1 || !ts.isImportDeclaration(declaration) || !declaration.importClause) return;
+  const approved = new Set(changes.map((change) => change.after));
+  const removed = new Set<Node>();
+  for (const { anchor } of importBindingsOf(declaration)) {
+    const edit = clauseRewrite(declaration.importClause, new Set([anchor]), source);
+    if (edit && approved.has(applyEdits(before, [edit]))) removed.add(anchor);
+  }
+  if (removed.size !== changes.length) return;
+  const combined = removeImportBindings(source, declaration, removed);
+  if (!combined?.edits?.length || combined.requiresReview) return;
+  const after = applyEdits(before, combined.edits);
+  for (const change of changes) change.after = after;
+}
+
+// A simple identifier still needs a separate check for a potentially observable read.
 function pureInitializer(initializer: ts.Expression | undefined): boolean {
   if (!initializer) return true;
   if (ts.isPrefixUnaryExpression(initializer)) return ts.isNumericLiteral(initializer.operand);
@@ -191,6 +221,12 @@ function onlyStatementOf(declaration: ts.VariableDeclaration): VariableStatement
   return ts.isBlock(container) || ts.isSourceFile(container) || ts.isCaseClause(container) ? statement : undefined;
 }
 
+function readsParameter(statement: VariableStatement, name: string): boolean {
+  const scope = statement.parent;
+  if (!ts.isBlock(scope) || !ts.isFunctionLike(scope.parent)) return false;
+  return scope.parent.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === name);
+}
+
 function removeUnusedLocal({ node, sourceFile }: SiteFixInput): FixResult | undefined {
   if (!node || !sourceFile) return;
   const declaration = ts.findAncestor(node, ts.isVariableDeclaration);
@@ -211,6 +247,14 @@ function removeUnusedLocal({ node, sourceFile }: SiteFixInput): FixResult | unde
       edits: [removal],
       requiresReview: true,
       note: 'Removing this variable may elide an import or JSX runtime dependency and skip the imported module’s side effects.',
+    };
+  }
+  const initializer = declaration.initializer;
+  if (initializer && ts.isIdentifier(initializer) && !readsParameter(statement, initializer.text)) {
+    return {
+      edits: [removal],
+      requiresReview: true,
+      note: 'Reading the identifier may invoke a global getter or throw if the binding is missing or uninitialized.',
     };
   }
   return {

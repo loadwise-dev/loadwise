@@ -148,8 +148,13 @@ test('detects proven deprecated modules in runtime re-exports and literal loads'
     "void import('punycode/');",
     "export * from './domain';",
     "import type { Domain as Type } from 'node:domain';",
+    "import codec from 'punycode';",
+    "export * from 'domain';",
+    "void import('punycode');",
+    "import type { Domain } from 'domain';",
+    "export { type Encoder } from 'punycode';",
   ].join('\n');
-  assertDeprecationLines(scan(source).findings, [1, 2, 5, 6, 7, 8]);
+  assertDeprecationLines(scan(source).findings, [1, 2, 5, 6, 7, 8, 13, 14, 15]);
   assert.ok(fixed(source).every((fix) => fix === undefined));
   assert.equal(scan("require('domain'); require('punycode');").findings.length, 2);
   assert.deepEqual(scan("function use(require) { require('domain'); require('punycode'); }").findings, []);

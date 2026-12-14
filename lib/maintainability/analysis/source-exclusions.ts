@@ -1,4 +1,6 @@
 import type { SourceFile } from 'typescript';
+import ts from 'typescript';
+import { walkNodes } from './walk.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 // Third-party code and sample material that the project does not own, so its style is not the
@@ -10,8 +12,7 @@ const LARGE_FILE_CHARACTERS = 200_000;
 const LARGE_LICENSED_FILE_CHARACTERS = 50_000;
 const LICENSE_HEADER_CHARACTERS = 2048;
 const LIBRARY_LICENSE_MARKER = /@license|@preserve/;
-const ESLINT_DIRECTIVE =
-  /(?:\/\/|\/\*)\s*eslint-(disable-next-line|disable-line|disable|enable)\b([^\n]*?)(?:\*\/|$)/gm;
+const ESLINT_DIRECTIVE = /^\s*(eslint|oxlint)-(disable-next-line|disable-line|disable|enable)\b(.*)$/s;
 
 const NO_CONSOLE_RULES = ['no-console'];
 const NO_UNUSED_RULES = [
@@ -39,6 +40,27 @@ function isBundledLibrary(sourceFile: SourceFile): boolean {
   );
 }
 
+export function commentRangesOf(sourceFile: SourceFile): ts.CommentRange[] {
+  const seenPositions = new Set<number>();
+  const ranges = new Map<number, ts.CommentRange>();
+  function collectAt(position: number): void {
+    if (seenPositions.has(position)) return;
+    seenPositions.add(position);
+    // A directive after code on the same line (`setup(); // @ts-ignore`) is a trailing comment of the previous token.
+    const found = [
+      ...(ts.getLeadingCommentRanges(sourceFile.text, position) ?? []),
+      ...(ts.getTrailingCommentRanges(sourceFile.text, position) ?? []),
+    ];
+    for (const range of found) ranges.set(range.pos, range);
+  }
+  walkNodes(sourceFile, (node) => {
+    collectAt(node.pos);
+    // A block's closing brace has no child node whose position would expose the last statement's trivia.
+    if (ts.isStatement(node)) collectAt(node.end);
+  });
+  return [...ranges.values()].sort((left, right) => left.pos - right.pos);
+}
+
 function directiveCovers(ruleList: string, rules: readonly string[]): boolean {
   const listed = ruleList
     .split('--')[0]
@@ -53,11 +75,12 @@ function directiveCovers(ruleList: string, rules: readonly string[]): boolean {
  * covers every rule, and a block disable lasts until a matching `eslint-enable`.
  */
 function eslintDisabledLines(
-  sourceFile: Pick<SourceFile, 'text' | 'getLineAndCharacterOfPosition'>,
+  sourceFile: SourceFile,
   rules: readonly string[],
+  includeOxlint = false,
 ): (line: number) => boolean {
   const { text } = sourceFile;
-  if (!text.includes('eslint-')) return () => false;
+  if (!text.includes('eslint-') && !(includeOxlint && text.includes('oxlint-'))) return () => false;
   const singleLines = new Set<number>();
   const ranges: { start: number; end: number }[] = [];
   let openStart: number | undefined;
@@ -65,10 +88,14 @@ function eslintDisabledLines(
     if (openStart !== undefined) ranges.push({ start: openStart, end });
     openStart = undefined;
   };
-  for (const match of text.matchAll(ESLINT_DIRECTIVE)) {
-    const [, kind, ruleList] = match;
+  for (const comment of commentRangesOf(sourceFile)) {
+    const end = comment.kind === ts.SyntaxKind.MultiLineCommentTrivia ? comment.end - 2 : comment.end;
+    const match = ESLINT_DIRECTIVE.exec(text.slice(comment.pos + 2, end));
+    if (!match || (!includeOxlint && match[1] === 'oxlint')) continue;
+    const [, , kind, ruleList] = match;
     if (!directiveCovers(ruleList, rules)) continue;
-    const line = sourceFile.getLineAndCharacterOfPosition(match.index).line + 1;
+    const line =
+      sourceFile.getLineAndCharacterOfPosition(kind === 'disable-next-line' ? comment.end : comment.pos).line + 1;
     if (kind === 'disable-next-line') singleLines.add(line + 1);
     else if (kind === 'disable-line') singleLines.add(line);
     else if (kind === 'disable') openStart ??= line;

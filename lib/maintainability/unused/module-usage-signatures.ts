@@ -3,6 +3,7 @@ import { declaredName } from '../architecture/architecture.js';
 import { walkNodes } from '../analysis/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
 import { bindingNames } from './module-usage-dynamic.js';
+import { importBindingsOf } from './unused-bindings.js';
 import type { ClassElement, Identifier, Node, SignatureDeclaration, Statement } from 'typescript';
 
 // A declared export: its exported name and the node that names it.
@@ -57,12 +58,7 @@ function signatureParts(statement: Statement): Node[] {
       ...(statement.heritageClauses ?? []),
       ...statement.members.flatMap(memberSignature),
     ];
-  if (!ts.isVariableStatement(statement)) return [];
-  return statement.declarationList.declarations.flatMap((declaration) => {
-    const initializer = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
-    const functionParts = initializer && ts.isFunctionLike(initializer) ? functionSignature(initializer) : [];
-    return [...(declaration.type ? [declaration.type] : []), ...functionParts];
-  });
+  return [];
 }
 
 // A type name, `typeof X`, or any reference inside a base-class expression such as `extends
@@ -76,42 +72,66 @@ function isContractReference(identifier: Identifier): boolean {
   return Boolean(ts.findAncestor(identifier, ts.isHeritageClause));
 }
 
-function declarationSignatures(statement: Statement): { owner: string; parts: Node[] }[] {
-  if (
-    ts.isVariableStatement(statement) &&
-    hasModifier(statement, ts.SyntaxKind.ExportKeyword) &&
-    !hasModifier(statement, ts.SyntaxKind.DefaultKeyword)
-  ) {
+function declarationSignatures(
+  statement: Statement,
+  exportsByLocal: ReadonlyMap<string, string[]>,
+): { owner: string; parts: Node[] }[] {
+  if (ts.isVariableStatement(statement)) {
     return statement.declarationList.declarations.flatMap((declaration) => {
+      const owners = bindingNames(declaration.name).flatMap((name) => exportsByLocal.get(name.text) ?? []);
+      if (!owners.length) return [];
       const initializer = declaration.initializer && ts.skipOuterExpressions(declaration.initializer);
       const functionParts = initializer && ts.isFunctionLike(initializer) ? functionSignature(initializer) : [];
       const parts = [...(declaration.type ? [declaration.type] : []), ...functionParts];
       if (parts.length === 0) return [];
-      return bindingNames(declaration.name).map((name) => ({ owner: name.text, parts }));
+      return owners.map((owner) => ({ owner, parts }));
     });
   }
-  const [outer] = declaredExports(statement);
-  return outer ? [{ owner: outer.name, parts: signatureParts(statement) }] : [];
+  const local = declaredName(statement);
+  if (local && ts.isIdentifier(local))
+    return (exportsByLocal.get(local.text) ?? []).map((owner) => ({ owner, parts: signatureParts(statement) }));
+  return hasModifier(statement, ts.SyntaxKind.DefaultKeyword)
+    ? [{ owner: 'default', parts: signatureParts(statement) }]
+    : [];
 }
 
 // For each exported declaration, the other exports whose signature names it.
 function signatureExposure(statements: readonly Statement[]): Map<string, Set<string>> {
-  const exportNameByLocal = new Map<string, string>();
+  const exportsByLocal = new Map<string, string[]>();
+  function indexExport(local: Node, name: string): void {
+    if (!ts.isIdentifier(local)) return;
+    const names = exportsByLocal.get(local.text) ?? [];
+    names.push(name);
+    exportsByLocal.set(local.text, names);
+  }
   for (const statement of statements) {
-    for (const { name, node } of declaredExports(statement))
-      if (ts.isIdentifier(node)) exportNameByLocal.set(node.text, name);
+    for (const { name, node } of declaredExports(statement)) indexExport(node, name);
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier) continue;
+    const clause = statement.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) continue;
+    for (const item of clause.elements) indexExport(item.propertyName ?? item.name, item.name.text);
+  }
+  // Forwarded types remain available from their declaring module even without a local re-export.
+  for (const statement of statements) {
+    if (ts.isImportDeclaration(statement))
+      for (const { name } of importBindingsOf(statement)) exportsByLocal.delete(name);
+    if (ts.isImportEqualsDeclaration(statement)) exportsByLocal.delete(statement.name.text);
   }
   const exposedBy = new Map<string, Set<string>>();
+  if (!exportsByLocal.size) return exposedBy;
   for (const statement of statements) {
-    for (const { owner, parts } of declarationSignatures(statement)) {
+    for (const { owner, parts } of declarationSignatures(statement, exportsByLocal)) {
       for (const part of parts) {
         walkNodes(part, (node: Node) => {
           if (!ts.isIdentifier(node)) return;
-          const inner = exportNameByLocal.get(node.text);
-          if (!inner || inner === owner || !isContractReference(node)) return;
-          const owners = exposedBy.get(inner) ?? new Set<string>();
-          owners.add(owner);
-          exposedBy.set(inner, owners);
+          const names = exportsByLocal.get(node.text);
+          if (!names || !isContractReference(node)) return;
+          for (const inner of names) {
+            if (inner === owner) continue;
+            const owners = exposedBy.get(inner) ?? new Set<string>();
+            owners.add(owner);
+            exposedBy.set(inner, owners);
+          }
         });
       }
     }

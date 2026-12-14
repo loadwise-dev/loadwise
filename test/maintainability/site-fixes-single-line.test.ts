@@ -28,3 +28,12 @@ test('joining a condition keeps comments and multiline literals out of generated
   assert.equal(compact('matches(\n  // preserve this\n  value\n)'), undefined);
   assert.equal(compact('matches(\n  `two\nlines`\n)'), undefined);
 });
+
+test('joining a condition preserves automatic semicolons in nested callbacks', () => {
+  assert.equal(compact('items.some(item => {\n  record(item)\n  return item.ok\n})'), undefined);
+  assert.equal(compact('items.some(item => {\n  return\n  item.ok;\n})'), undefined);
+  assert.equal(
+    compact('items.some(item => {\n  record(item);\n  return item.ok;\n})'),
+    'items.some(item => { record(item); return item.ok; })',
+  );
+});

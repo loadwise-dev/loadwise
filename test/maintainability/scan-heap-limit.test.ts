@@ -66,7 +66,7 @@ test('a parallel scan keeps the heap limit the caller chose for later workers', 
   assert.equal(run.status, 0, run.error?.message ?? run.stderr);
 
   const { before, after, scanThreads, scannedFiles, findings } = JSON.parse(run.stdout);
-  assert.ok(scanThreads >= 1, 'the scan started no worker threads');
+  assert.equal(scanThreads, 1, 'only one worker is needed for a single batch');
   assert.equal(scannedFiles, 2);
   assert.equal(after, before);
   const capped = runScan('1');

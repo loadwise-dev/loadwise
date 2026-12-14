@@ -1,6 +1,8 @@
 import path from 'node:path';
 import ts from 'typescript';
 import { introducesBinding, bindingScope, preservesImportDeclarations } from './architecture.js';
+import { hasModifier } from '../quality/modifiers.js';
+import { isFileRequireBinding } from '../analysis/node-require.js';
 import type {
   CompilerOptions,
   ExportSpecifier,
@@ -88,7 +90,8 @@ function requireShadowScopes(sourceFile: SourceFile): Set<Node | undefined> {
   const scopes = new Set<Node | undefined>();
   const pending: Node[] = [sourceFile];
   for (let node = pending.pop(); node; node = pending.pop()) {
-    if (ts.isIdentifier(node) && node.text === 'require' && introducesBinding(node)) scopes.add(bindingScope(node));
+    if (ts.isIdentifier(node) && node.text === 'require' && introducesBinding(node) && !isFileRequireBinding(node))
+      scopes.add(bindingScope(node));
     ts.forEachChild(node, (child) => {
       pending.push(child);
     });
@@ -113,6 +116,11 @@ function runtimeLiterals(sourceFile: SourceFile, preserveImports: boolean): Stri
   const shadowScopes = sourceFile.text.includes('require') ? requireShadowScopes(sourceFile) : undefined;
   const pending: Node[] = [sourceFile];
   for (let node = pending.pop(); node; node = pending.pop()) {
+    if (
+      ts.isModuleDeclaration(node) &&
+      (ts.isStringLiteral(node.name) || hasModifier(node, ts.SyntaxKind.DeclareKeyword))
+    )
+      continue;
     ts.forEachChild(node, (child) => {
       pending.push(child);
     });

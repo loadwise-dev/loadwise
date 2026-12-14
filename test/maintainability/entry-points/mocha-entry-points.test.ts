@@ -42,6 +42,17 @@ test('mocha spec globs, folders and loaded files in package.json scripts are ent
   assert.deepEqual(findings, ['unreferenced-file src/orphan.js']);
 });
 
+test('Mocha YAML spec exclusions apply to the whole list', async () => {
+  for (const extension of ['yml', 'yaml']) {
+    const findings = await scanFindings({
+      ['.mocharc.' + extension]: "spec:\n  - 'checks/**/*.js'\n  - '!checks/old/*.js'\n",
+      'checks/new/active.js': 'run();',
+      'checks/old/unused.js': 'run();',
+    });
+    assert.deepEqual(findings, ['unreferenced-file checks/old/unused.js']);
+  }
+});
+
 test('a .mocharc.yml spec list and a package.json mocha spec folder are entry points', async () => {
   const findings = await scanFindings({
     'package.json': '{"main":"src/index.js","mocha":{"spec":"specs"}}',
