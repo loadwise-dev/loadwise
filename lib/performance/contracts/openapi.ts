@@ -15,7 +15,14 @@ import type {
   OpenApiSources,
   PathItem,
 } from './openapi-sources.js';
-import { displayType, flattenSchema, requestTypeBreaks, responseTypeBreaks, schemaType } from './openapi-schema.js';
+import {
+  displayType,
+  enumValueKey,
+  flattenSchema,
+  requestTypeBreaks,
+  responseTypeBreaks,
+  schemaType,
+} from './openapi-schema.js';
 import type { SchemaSource, SchemaType } from './openapi-schema.js';
 import type { ContractFinding } from '../types/contract-findings.js';
 
@@ -172,7 +179,8 @@ function parameterMap(
 
 function removedValues(oldValues: unknown, newValues: unknown) {
   if (!Array.isArray(oldValues) || !Array.isArray(newValues)) return [];
-  return oldValues.filter((value) => !newValues.includes(value));
+  const allowed = new Set(newValues.map(enumValueKey));
+  return oldValues.filter((value) => !allowed.has(enumValueKey(value)));
 }
 
 function compareBodyType(

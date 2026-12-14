@@ -1,4 +1,5 @@
 // Schema type resolution, flattening, and compatibility checks for OpenAPI 3 and Swagger 2.
+import { isRecord } from '../../shared/system/is-record.js';
 import { forbiddenSchema, resolveSchema, unknownSchema, unrestrictedSchema } from './openapi-sources.js';
 import type { OpenApiNode, OpenApiSchema, OpenApiSources } from './openapi-sources.js';
 
@@ -152,10 +153,22 @@ function combinedType(previous: SchemaType, next: SchemaType): SchemaType {
   return 'any';
 }
 
+// JSON object order is immaterial, including for objects nested inside ordered arrays.
+function enumValueKey(value: unknown): string {
+  return JSON.stringify(value, (_key, entry: unknown) => {
+    if (!isRecord(entry)) return entry;
+    return Object.fromEntries(
+      Object.keys(entry)
+        .sort()
+        .map((key) => [key, entry[key]]),
+    );
+  });
+}
+
 function combinedEnums(previous: unknown[] | undefined, next: unknown[] | undefined): unknown[] | undefined {
   if (!previous || !next) return previous ?? next;
-  const allowed = new Set(next);
-  return previous.filter((value) => allowed.has(value));
+  const allowed = new Set(next.map(enumValueKey));
+  return previous.filter((value) => allowed.has(enumValueKey(value)));
 }
 
 // Flattens object and array fields without conflating an item's path with a literal property name.
@@ -279,5 +292,5 @@ function responseTypeBreaks(oldType: SchemaType, newType: SchemaType) {
   return requestTypeBreaks(newType, oldType);
 }
 
-export { displayType, flattenSchema, requestTypeBreaks, responseTypeBreaks, schemaType };
+export { displayType, enumValueKey, flattenSchema, requestTypeBreaks, responseTypeBreaks, schemaType };
 export type { SchemaSource, SchemaType };

@@ -66,11 +66,12 @@ function isAsyncFunctionArgument(node: Node): node is CallbackFunction {
 
 // A catch handles failures in its try block. Its own handler and finally block can still fail.
 function isCaught(awaitNode: Node, owner: Node, checker: CheckerAdapter, acceptRouteCatch = false): boolean {
-  // `await promise.catch(handler)` settles even when the promise rejects.
-  if (ts.isAwaitExpression(awaitNode)) {
-    const handler = catchCall(awaitNode.expression)?.arguments[0];
-    if (handler && handlesRejection(handler, checker)) return true;
-  }
+  // A catch that rethrows or returns a rejected promise still needs an outer guard.
+  const handler = ts.isAwaitExpression(awaitNode) && catchCall(awaitNode.expression)?.arguments[0];
+  return (!!handler && handlesRejection(handler, checker)) || insideTry(awaitNode, owner, acceptRouteCatch);
+}
+
+function insideTry(awaitNode: Node, owner: Node, acceptRouteCatch = false): boolean {
   for (let child = awaitNode, parent: Node | undefined = awaitNode.parent; parent && parent !== owner;) {
     if (
       ts.isTryStatement(parent) &&
@@ -84,11 +85,46 @@ function isCaught(awaitNode: Node, owner: Node, checker: CheckerAdapter, acceptR
   return false;
 }
 
-function handlesRejection(handler: Expression, checker: CheckerAdapter): boolean {
+function handlesRejection(handler: Expression, checker: CheckerAdapter, seen = new Set<LocalHelper>()): boolean {
   const value = ts.skipOuterExpressions(handler);
   if (ts.isVoidExpression(value) || isLiteralPrimitive(value, checker)) return false;
   const type = checker.getTypeAtLocation(value);
-  return Boolean(type.flags & ts.TypeFlags.Any) || type.getCallSignatures().length > 0;
+  if (!(type.flags & ts.TypeFlags.Any) && !type.getCallSignatures().length) return false;
+  const helper =
+    ts.isArrowFunction(value) || ts.isFunctionExpression(value) ? value : stableLocalHelper(value, checker);
+  if (!helper?.body || helper.asteriskToken) return true;
+  if (seen.has(helper)) return false;
+  const active = new Set(seen).add(helper);
+  const body = helper.body;
+  const escapes = (node: Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isThrowStatement(node)) return !insideTry(node, helper);
+    if (ts.isAwaitExpression(node)) {
+      if (!insideTry(node, helper) && rejectionPossible(node.expression, checker, active)) return true;
+    } else if (ts.isReturnStatement(node) || (node === body && ts.isExpression(node))) {
+      const result = ts.isReturnStatement(node) ? node.expression : node;
+      if (result && rejectionPossible(result, checker, active)) return true;
+    }
+    return !!ts.forEachChild(node, escapes);
+  };
+  return !escapes(body);
+}
+
+function rejectionPossible(expression: Expression, checker: CheckerAdapter, seen: Set<LocalHelper>): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isAwaitExpression(value)) return false;
+  const handler = catchCall(value)?.arguments[0];
+  if (handler) return !handlesRejection(handler, checker, seen);
+  if (
+    ts.isCallExpression(value) &&
+    ts.isPropertyAccessExpression(value.expression) &&
+    value.expression.name.text === 'resolve' &&
+    isUnshadowedGlobal(value.expression.expression, 'Promise', checker) &&
+    (!value.arguments.length || isLiteralPrimitive(value.arguments[0], checker))
+  )
+    return false;
+  const type = checker.getTypeAtLocation(value);
+  return !!type.getProperty('then') || !!(type.isUnion() && type.types?.some((member) => member.getProperty('then')));
 }
 
 function catchCall(expression: Expression): CallExpression | undefined {
@@ -209,17 +245,18 @@ function assignedBindings(sourceFile: SourceFile, checker: CheckerAdapter): Weak
 }
 
 // Only follow a private member when the file never assigns another implementation.
-function stableLocalHelper(call: CallExpression, checker: CheckerAdapter): LocalHelper | undefined {
-  const target = ts.skipOuterExpressions(call.expression);
+function stableLocalHelper(expression: Expression, checker: CheckerAdapter): LocalHelper | undefined {
+  const target = ts.skipOuterExpressions(expression);
   const member = ts.isPropertyAccessExpression(target) && target.expression.kind === ts.SyntaxKind.ThisKeyword;
   if (!member && !ts.isIdentifier(target)) return;
   const symbol = checker.getSymbolAtLocation(member ? target.name : target);
   const declarations = symbol?.declarations;
   if (!symbol || declarations?.length !== 1) return;
   const [declaration] = declarations;
-  if (declaration.getSourceFile() !== call.getSourceFile()) return;
+  const source = expression.getSourceFile();
+  if (declaration.getSourceFile() !== source) return;
   if (!member && ts.isFunctionDeclaration(declaration)) {
-    return assignedBindings(call.getSourceFile(), checker).has(symbol) ? undefined : declaration;
+    return assignedBindings(source, checker).has(symbol) ? undefined : declaration;
   }
   if (member) {
     if (
@@ -229,11 +266,11 @@ function stableLocalHelper(call: CallExpression, checker: CheckerAdapter): Local
         ts.isPrivateIdentifier(declaration.name) ||
         declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.PrivateKeyword)
       ) ||
-      assignedBindings(call.getSourceFile(), checker).has(symbol)
+      assignedBindings(source, checker).has(symbol)
     )
       return;
     const owner = checker.getTypeAtLocation(declaration.parent).getSymbol();
-    if (!owner || assignedBindings(call.getSourceFile(), checker).has(owner)) return;
+    if (!owner || assignedBindings(source, checker).has(owner)) return;
     if (ts.isMethodDeclaration(declaration)) {
       if (
         !declaration.asteriskToken &&
@@ -425,7 +462,7 @@ function localHelperContainment(expression: Expression, checker: CheckerAdapter)
     if (!(root.kind === ts.SyntaxKind.ThisKeyword || isInertArgument(root, checker))) return 'unproven';
     if (root !== argument) propertyArgument = true;
   }
-  const helper = stableLocalHelper(call, checker);
+  const helper = stableLocalHelper(call.expression, checker);
   if (!helper) return 'unproven';
   let byHelper = helperContainmentByChecker.get(checker);
   if (!byHelper) helperContainmentByChecker.set(checker, (byHelper = new WeakMap()));

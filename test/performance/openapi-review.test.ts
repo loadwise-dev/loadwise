@@ -16,6 +16,23 @@ function contract(request: unknown, response: unknown) {
   });
 }
 
+test('allOf intersects JSON enums by value, preserving array order and ignoring object key order', () => {
+  const object = { nested: { left: 1, right: 2 } };
+  const reordered = { nested: { right: 2, left: 1 } };
+  const item = [1, object];
+  const schema = (...groups: unknown[][]) =>
+    contract({ allOf: groups.map((values) => ({ properties: { choice: { enum: values } } })) }, {});
+  const original = schema([object, item, 'excluded'], [reordered, [1, reordered]]);
+  assert.deepEqual(compareOpenApi(original, schema([reordered, item])), []);
+  assert.deepEqual(compareOpenApi(schema([object, item]), original), []);
+  const removed = compareOpenApi(original, schema([reordered, [object, 1]]));
+  assert.deepEqual(
+    removed.map(({ ruleId }) => ruleId),
+    ['api-enum-value-removed'],
+  );
+  assert.ok(removed[0].message.includes(JSON.stringify(item)));
+});
+
 test('reports new required fields in existing array items', () => {
   const previous = { type: 'array', items: { type: 'object' } };
   const updated = {

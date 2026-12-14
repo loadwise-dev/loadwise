@@ -63,6 +63,34 @@ test('empty, nullish and non-callable catch arguments leave awaited rejections u
   );
 });
 
+test('awaited catch handlers that propagate failures leave the callback or route exposed', () => {
+  const source = `
+    const fail = (error: unknown) => Promise.reject(error);
+    function rethrow(error: unknown) { throw error; }
+    setTimeout(async () => { await load().catch(error => { throw error; }); }, 0);
+    setTimeout(async () => { await load().catch(error => Promise.reject(error)); }, 0);
+    setTimeout(async () => { await load().catch(async error => { await load(); }); }, 0);
+    setTimeout(async () => { await load().catch(fail); }, 0);
+    setTimeout(async () => { await load().catch(rethrow); }, 0);
+    setTimeout(async () => { try { await load().catch(fail); } catch {} }, 0);
+    setTimeout(async () => { await load().catch(() => { try { throw 1; } catch { return []; } }); }, 0);
+    setTimeout(async () => { await load().catch(() => { const later = () => { throw 1; }; }); }, 0);
+    setTimeout(async () => { await load().catch(() => Promise.resolve('fallback')); }, 0);
+    setTimeout(async () => { await load().catch(async () => 'fallback'); }, 0);
+    setTimeout(async () => { await load().catch(() => load().catch(() => 'fallback')); }, 0);
+    setTimeout(async () => { await load().catch(async () => { try { return await load(); } catch {} }); }, 0);`;
+  assert.deepEqual(
+    callbackFindings(source).map(({ line }) => line),
+    [6, 7, 8, 9, 10],
+  );
+  assert.equal(
+    lintedRouteFindings(
+      "import 'express';\napp.get('/', async (req, res) => { await load().catch(error => { return Promise.reject(error); }); });",
+    ).length,
+    1,
+  );
+});
+
 test('async callbacks distinguish a local helper fallback from reachable rejection paths', () => {
   const source = (helper: string, actual = '') =>
     helper + '\nsetTimeout(async () => { await recover(' + actual + '); }, 0);';
