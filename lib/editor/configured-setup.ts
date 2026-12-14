@@ -36,7 +36,7 @@ function prepareSublime(directory: string, server: EditorServerCommand, packages
   const settings = {
     command: ['${loadwise_node}', '${loadwise_cli}', 'lsp', '--stdio'],
     selector:
-      'source.js, source.jsx, source.ts, source.tsx, text.html, source.vue, source.svelte, source.python, source.go, source.java, source.cs, source.rust, source.ruby, embedding.php, source.kotlin, source.Kotlin, source.c, source.c++',
+      'source.js, source.jsx, source.ts, source.tsx, text.html, source.vue, source.svelte, source.astro, source.sql, source.prisma, source.yaml, source.dockerfile, source.python, source.go, source.java, source.cs, source.rust, source.ruby, embedding.php, source.kotlin, source.Kotlin, source.c, source.c++',
     schemes: ['file'],
   };
   writeResolvedFileAtomic(

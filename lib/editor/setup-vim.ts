@@ -2,15 +2,17 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { projectFileGuard } from './doctor-host.js';
 import { writeManagedConfig } from './managed-config.js';
 import { absoluteSetting, ensureEditorServer, type EditorServerCommand } from './setup-server.js';
 
 function unixVimOnWindows(): boolean {
+  const inProject = projectFileGuard(process.cwd());
   const vim = (process.env.PATH ?? '')
     .split(path.delimiter)
     .filter((directory) => path.isAbsolute(directory))
     .map((directory) => path.join(directory, 'vim.exe'))
-    .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+    .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() && !inProject(file));
   if (!vim) return false;
   // MSYS Vim uses ~/.vim just like Unix Vim. Native Windows Vim uses ~/vimfiles.
   const version = spawnSync(vim, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5_000 });
@@ -43,14 +45,17 @@ export function writeVimPlugin(directory: string, server: EditorServerCommand): 
     "  if has('win32unix')",
     "    let winpid = '/proc/' . getpid() . '/winpid'",
     '    if filereadable(winpid)',
-    "      call add(command, '--clientProcessId=' . readfile(winpid)[0])",
+    "      let pid = get(readfile(winpid, '', 1), 0, '')",
+    "      if pid =~# '^[1-9][0-9]*$'",
+    "        call add(command, '--clientProcessId=' . pid)",
+    '      endif',
     '    endif',
     '  endif',
     '  call lsp#register_server({',
     "        \\ 'name': 'loadwise',",
     "        \\ 'cmd': command,",
     "        \\ 'root_uri': function('s:project_root'),",
-    "        \\ 'allowlist': ['javascript', 'javascriptreact', 'typescript', 'typescriptreact', 'html', 'vue', 'svelte', 'python', 'go', 'java', 'cs', 'rust', 'ruby', 'php', 'kotlin', 'c', 'cpp'],",
+    "        \\ 'allowlist': ['javascript', 'javascriptreact', 'typescript', 'typescriptreact', 'html', 'vue', 'svelte', 'astro', 'sql', 'prisma', 'yaml', 'dockerfile', 'python', 'go', 'java', 'cs', 'rust', 'ruby', 'php', 'kotlin', 'c', 'cpp'],",
     '        \\ })',
     'endfunction',
     '',

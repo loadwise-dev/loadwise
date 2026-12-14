@@ -2101,8 +2101,42 @@ async function startNestedFolders(context: TestContext, nestedFiles: Record<stri
   const client = await startServer(context, shop);
   const uri = pathToFileURL(path.join(nestedRoot, 'orders.ts')).href;
   await until(() => client.diagnostics.get(uri)?.length === 1, 'the parent folder to report the nested file');
-  return { client, nested, uri, otherUri: fileUri(shop, 'other.ts') };
+  return { client, nested, shop, uri, otherUri: fileUri(shop, 'other.ts') };
 }
+
+test('an editor snapshot may use a shared workspace ancestor but not an unrelated open folder', async (context) => {
+  const { client, nested, shop } = await startNestedFolders(context);
+  const unrelated = createWorkspace(shop.base, 'unrelated', { 'other.ts': 'other();\n' });
+  const configured = new Set<unknown>();
+  client.onRequest('workspace/configuration', (params) => {
+    const [item] = list(record(params).items).map(record);
+    configured.add(item.scopeUri);
+    return [null];
+  });
+  client.notify('workspace/didChangeWorkspaceFolders', {
+    event: { added: [nested, { uri: unrelated.uri, name: 'unrelated' }], removed: [] },
+  });
+  await until(() => configured.has(nested.uri) && configured.has(unrelated.uri), 'both added workspace folders');
+  const filename = path.join(shop.root, 'pkg', 'orders.ts');
+  const hash = sourceHash([ordersText, 'other();\n']);
+  const apply = (root: string) =>
+    client.request('workspace/executeCommand', {
+      command: 'loadwise.applyFix',
+      arguments: [
+        {
+          changes: [{ file: 'pkg/orders.ts', filename, line: 1, before: 'one();', after: 'ONE();' }],
+          sourceSnapshot: { files: [filename, path.join(root, 'other.ts')], hash },
+        },
+      ],
+    });
+  const edits = () => client.serverRequests.filter(({ method }) => method === 'workspace/applyEdit').length;
+  await apply(shop.root);
+  assert.equal(edits(), 1);
+  await apply(unrelated.root);
+  assert.equal(edits(), 1);
+  const warning = client.serverRequests.findLast(({ method }) => method === 'window/showMessageRequest');
+  assert.match(String(record(warning?.params).message), /could not read this fix/);
+});
 
 test('a nested folder with loadwise disabled hides what the parent reports for its files', async (context) => {
   const { client, nested, uri, otherUri } = await startNestedFolders(context);

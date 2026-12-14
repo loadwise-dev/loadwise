@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { commands } from './actions.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders, targetError } from './fix-edits.js';
-import { isRealPathInside } from './workspace-paths.js';
+import { isRealPathInside, realPathChecker } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
@@ -34,6 +34,21 @@ function changeArgument(context: ServerContext, value: unknown): WorkspaceChange
   return { file, filename, line, before, after, ...(create === true ? { create: true } : {}) };
 }
 
+function workspaceSnapshot(context: ServerContext, changes: readonly WorkspaceChange[], snapshot: unknown) {
+  if (snapshot === undefined) return;
+  // A parent folder can own the scan even when a nested folder owns the first edit.
+  for (const folder of context.folders()) {
+    const inside = realPathChecker(folder.root);
+    if (!changes.every((change) => inside(change.filename))) continue;
+    const resolved = resolveSourceSnapshot(
+      snapshot,
+      (file) => (path.isAbsolute(file) && inside(file) ? file : undefined),
+      editorSnapshotFileLimit,
+    );
+    if (resolved) return resolved;
+  }
+}
+
 function fixArgument(context: ServerContext, value: unknown): WorkspaceFix | undefined {
   if (!isRecord(value) || !Array.isArray(value.changes) || !value.changes.length) return;
   const changes: WorkspaceChange[] = [];
@@ -42,12 +57,7 @@ function fixArgument(context: ServerContext, value: unknown): WorkspaceFix | und
     if (!change) return;
     changes.push(change);
   }
-  const folder = context.folderFor(changes[0].filename);
-  const sourceSnapshot = resolveSourceSnapshot(
-    value.sourceSnapshot,
-    (file) => (folder && path.isAbsolute(file) && isRealPathInside(folder.root, file) ? file : undefined),
-    editorSnapshotFileLimit,
-  );
+  const sourceSnapshot = workspaceSnapshot(context, changes, value.sourceSnapshot);
   if (value.sourceSnapshot !== undefined && !sourceSnapshot) return;
   return {
     changes,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,6 +8,11 @@ import { pathToFileURL } from 'node:url';
 import { projectCli, readVersion } from '../project-cli.js';
 
 const { version: releaseVersion } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+
+test('the CLI override is a machine setting', async () => {
+  const extension = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(extension.contributes.configuration.properties['loadwise.cli'].scope, 'machine');
+});
 
 async function installFixture(root, overrides = {}) {
   const directory = path.join(root, 'node_modules', 'loadwise');
@@ -120,9 +126,18 @@ test('an exported workspace without Git only uses a hoisted package for a declar
   const independent = path.join(root, 'independent');
   await mkdir(member, { recursive: true });
   await mkdir(independent);
-  const isMember = (candidate, folder) => candidate === root && folder === member;
-  assert.equal(await projectCli(member, isMember), checker);
-  assert.equal(await projectCli(independent, isMember), undefined);
+  // CI tests the client before building the server. Stub only the source checkout's server module.
+  const workspaceModule = new URL('../../dist/lib/shared/workspaces.js', import.meta.url).href;
+  const hooks = registerHooks({
+    resolve(specifier, options, next) {
+      if (specifier !== workspaceModule) return next(specifier, options);
+      const source = `export const isWorkspaceMember = (root, folder) => root === ${JSON.stringify(root)} && folder === ${JSON.stringify(member)};`;
+      return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
+    },
+  });
+  context.after(() => hooks.deregister());
+  assert.equal(await projectCli(member), checker);
+  assert.equal(await projectCli(independent), undefined);
 });
 
 test('resolves linked package installations and selects only relative entries inside the resolved package', async (context) => {
