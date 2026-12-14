@@ -64,6 +64,8 @@ export interface MarkupElement {
    * Rules that compare elements in order cannot compare two that may exclude each other.
    */
   isConditional?: boolean;
+  /** JSX passed to a native element as a prop is scanned, but does not provide rendered child text. */
+  isNativePropValue?: true;
   /**
    * A conditional element that, whenever it renders, renders as the source shows: a JSX branch or list callback such
    * as `items.map(...)`, or any conditional template markup. Not set for a JSX element passed as a prop, a render slot
@@ -107,9 +109,11 @@ export interface RawHtmlBinding {
 }
 
 export interface TemplateObservers {
+  /** Opt into receiving the parsed prefix when the expression budget runs out. Other callers reject partial trees. */
+  onBudgetExceeded?: (reason: string) => void;
   vueLoopScope?: (element: MarkupElement, ancestors: readonly ReadonlySet<string>[]) => void;
   rawHtml?: (binding: RawHtmlBinding) => void;
-  script?: (source: string, attributes: readonly MarkupAttribute[]) => void;
+  script?: (source: string, attributes: readonly MarkupAttribute[], start: number, end: number) => void;
   attribute?: (name: string, start: number, end: number, tagName?: string) => void;
   /** Each Svelte `{...}` tag in markup text, such as `{#each items as item (item.id)}`, with its offsets. */
   svelteTag?: (tag: { content: string; start: number; end: number }) => void;

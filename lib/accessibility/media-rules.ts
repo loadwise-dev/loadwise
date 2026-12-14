@@ -74,13 +74,21 @@ function uncertainMediaMarkup(element: MarkupElement): boolean {
   );
 }
 
+function hasStaticMediaSource(element: MarkupElement): boolean {
+  // A src attribute takes precedence over child sources, even when its URL is empty.
+  if (hasAttribute(element, 'src')) return Boolean(staticAttributeText(element, 'src')?.trim());
+  return element.children.some(
+    (child) => child.tagName === 'source' && !uncertainMediaMarkup(child) && staticAttributeText(child, 'src')?.trim(),
+  );
+}
+
 function canReviewNativeMedia(element: MarkupElement, context: RuleContext): boolean {
   return (
     context.staticMediaDocument &&
     !uncertainMediaMarkup(element) &&
     !context.ancestors.some(uncertainMediaMarkup) &&
     isSwitchedOn(element, 'controls') &&
-    Boolean(staticAttributeText(element, 'src')?.trim())
+    hasStaticMediaSource(element)
   );
 }
 
@@ -120,11 +128,18 @@ const mediaAutoplay: ElementRule = (element, context) => {
   ];
 };
 
+function maySupplyCaptions(child: MarkupElement): boolean {
+  if (!child.isIntrinsic || child.hasSpreadAttributes) return true;
+  if (child.tagName !== 'track') return false;
+  // Missing kind defaults to subtitles. Invalid values default to metadata.
+  const kind = staticAttributeText(child, 'kind');
+  return kind === undefined || ['captions', 'subtitles'].includes(decodeCharacterReferences(kind).toLowerCase());
+}
+
 const videoCaptionsReview: ElementRule = (element, context) => {
   if (element.tagName !== 'video' || !canReviewNativeMedia(element, context) || hasAttribute(element, 'muted'))
     return [];
-  if (element.children.some((child) => child.tagName === 'track' || !child.isIntrinsic || child.hasSpreadAttributes))
-    return [];
+  if (element.children.some(maySupplyCaptions)) return [];
   const { document } = context;
   return [
     {

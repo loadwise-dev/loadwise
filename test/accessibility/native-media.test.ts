@@ -121,9 +121,16 @@ test('static videos with a source and controls get only a contextual caption rev
     '<video controls src="talk.mp4"><track kind="captions" src="en.vtt"></video>',
     '<video controls src="talk.mp4"><track :kind="role"></video>',
     '<video controls src="talk.mp4"><track kind="subtitles" src="en.vtt"></video>',
+    '<video controls src="talk.mp4"><track src="en.vtt"></video>',
+    '<video controls src="talk.mp4"><track kind="capt&#105;ons" src="en.vtt"></video>',
+    '<video controls src="talk.mp4"><track kind="chapters"><track kind="CAPTIONS" src="en.vtt"></video>',
     '<video controls src="talk.mp4"><media-caption></media-caption></video>',
     '<video controls src="{{ media }}"></video>',
-    '<video controls><source src="talk.mp4"></video>',
+    '<video controls><source src=""></video>',
+    '<video controls src=""><source src="talk.mp4"></video>',
+    '<video controls><source src="{{ media }}"></video>',
+    '<video controls><source src="talk.mp4"><track kind="captions" src="en.vtt"></video>',
+    '<video controls><div><source src="talk.mp4"></div></video>',
     '<video src="talk.mp4"></video>',
     '<video controls muted src="talk.mp4"></video>',
     '<div style="display:none"><video controls src="talk.mp4"></video></div>',
@@ -135,6 +142,29 @@ test('static videos with a source and controls get only a contextual caption rev
       control,
     );
   assert.deepEqual(checkTemplateFile('app.component.html', source), []);
+});
+
+test('non-caption tracks do not suppress a caption review', () => {
+  for (const kind of ['chapters', 'metadata', 'descriptions', '', 'other']) {
+    const source = `<video controls><source src="talk.mp4"><track kind="${kind}" src="other.vtt"></video>`;
+    const [review] = checkTemplateFile('page.html', source);
+    assert.equal(review?.ruleId, captions);
+    assert.ok(review.contextualReason);
+  }
+});
+
+test('a static source child enables the same contextual review as a direct media URL', () => {
+  for (const [source, rule] of [
+    ['<video controls><source src="talk.mp4"></video>', captions],
+    ['<audio controls autoplay><source src="talk.ogg"><source src="talk.mp3"></audio>', autoplay],
+  ]) {
+    const findings = checkTemplateFile('page.html', source);
+    assert.deepEqual(
+      findings.map(({ ruleId }) => ruleId),
+      [rule],
+    );
+    assert.ok(findings[0].contextualReason);
+  }
 });
 
 test('controlled autoplay stays quiet with manual, muted or uncertain playback', () => {
@@ -155,7 +185,10 @@ test('controlled autoplay stays quiet with manual, muted or uncertain playback',
   const hidden = checkTemplateFile('page.html', '<audio controls src="sound.ogg" autoplay aria-hidden="true"></audio>');
   assert.deepEqual(
     hidden.map(({ ruleId, contextualReason }) => [ruleId, contextualReason]),
-    [[autoplay, undefined]],
+    [
+      ['a11y-aria-hidden-focus', undefined],
+      [autoplay, undefined],
+    ],
   );
 
   const audible = checkTemplateFile('page.html', '<audio src="sound.ogg" autoplay></audio>');

@@ -1,5 +1,5 @@
 // Translates the JSX of a TypeScript or JavaScript source file into the element model.
-import { ts } from '../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
 import type { CheckerAdapter } from '../shared/types.js';
 import type {
   Expression,
@@ -12,7 +12,6 @@ import type {
   ParameterDeclaration,
   SourceFile,
   Statement,
-  SyntaxKind,
 } from 'typescript';
 import { intrinsicTagPattern, keyboardHandlerNames } from './markup.js';
 import type { MarkupAttribute, MarkupAttributeValue, MarkupDocument, MarkupElement } from './markup.js';
@@ -50,14 +49,23 @@ function staticExpressionText(expression: Expression): string | undefined {
   if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner) || ts.isNumericLiteral(inner)) {
     return inner.text;
   }
-  const isNegatedNumber =
-    ts.isPrefixUnaryExpression(inner) &&
-    inner.operator === ts.SyntaxKind.MinusToken &&
-    ts.isNumericLiteral(inner.operand);
-  return isNegatedNumber ? `-${inner.operand.text}` : undefined;
+  if (ts.isPrefixUnaryExpression(inner) && ts.isNumericLiteral(inner.operand)) {
+    if (inner.operator === ts.SyntaxKind.MinusToken) return `-${inner.operand.text}`;
+    if (inner.operator === ts.SyntaxKind.PlusToken) return inner.operand.text;
+  }
+  return undefined;
 }
 
 const nativeBooleans = new Set(['autoplay', 'controls', 'disabled', 'hidden', 'inert', 'muted', 'open', 'readonly']);
+const omittableProps = new Set([
+  ...nativeBooleans,
+  'alt',
+  'title',
+  'onchange',
+  'oninput',
+  'aria-label',
+  'aria-labelledby',
+]);
 
 function attributeValue(attribute: JsxAttribute, name: string): MarkupAttributeValue {
   const initializer = attribute.initializer;
@@ -338,22 +346,20 @@ function clickFlags(
   return cancelsDefaultFirst(inlineHandler(attribute), checker, effect) ? { preventsDefault: true } : {};
 }
 
-function isOmittedJsxAttribute(attribute: JsxAttribute, checker: CheckerAdapter | undefined): boolean {
+function isOmittedJsxAttribute(attribute: JsxAttribute, name: string, checker: CheckerAdapter | undefined): boolean {
   const initializer = attribute.initializer;
-  if (!initializer) return true;
+  const nativeBoolean = nativeBooleans.has(name);
+  const aria = name.startsWith('aria-');
+  if (!initializer) return !nativeBoolean && !aria;
   if (!ts.isJsxExpression(initializer) || !initializer.expression) return false;
   const value = unwrapExpression(initializer.expression);
+  // React serializes ARIA booleans as tokens. Only nullish values remove these attributes.
+  if (value.kind === ts.SyntaxKind.TrueKeyword) return !nativeBoolean && !aria;
+  if (value.kind === ts.SyntaxKind.FalseKeyword) return !aria;
   return (
     value.kind === ts.SyntaxKind.NullKeyword ||
-    value.kind === ts.SyntaxKind.FalseKeyword ||
-    value.kind === ts.SyntaxKind.TrueKeyword ||
     ts.isVoidExpression(value) ||
-    (checker !== undefined &&
-      ts.isIdentifier(value) &&
-      value.text === 'undefined' &&
-      (checker.getSymbolAtLocation(value)?.declarations ?? []).every(
-        (declaration) => declaration.getSourceFile().isDeclarationFile,
-      ))
+    (checker !== undefined && isUnshadowedGlobal(value, 'undefined', checker))
   );
 }
 
@@ -375,17 +381,9 @@ function translateAttributes(
       continue;
     }
     const name = htmlAttributeName(attribute.name.getText(sourceFile));
-    const initializer = attribute.initializer;
-    if (
-      nativeBooleans.has(name) &&
-      initializer &&
-      ts.isJsxExpression(initializer) &&
-      initializer.expression &&
-      unwrapExpression(initializer.expression).kind === ts.SyntaxKind.FalseKeyword
-    )
-      continue;
-    if (name === 'onclick' || keyboardHandlerNames.has(name)) {
-      if (isOmittedJsxAttribute(attribute, checker)) continue;
+    const activationHandler = name === 'onclick' || keyboardHandlerNames.has(name);
+    if ((activationHandler || omittableProps.has(name)) && isOmittedJsxAttribute(attribute, name, checker)) continue;
+    if (activationHandler) {
       const effect = handlerEffect(attribute, checker, name !== 'onclick');
       // Stopping propagation does not prevent an untyped form button from submitting.
       if (name === 'onclick' && effect === 'inert') {
@@ -399,7 +397,6 @@ function translateAttributes(
       if (effect !== 'activates') continue;
     }
     if (name === 'autoplay' && isFalsyAutoplay(attribute)) continue;
-    if (['alt', 'title', 'onchange', 'oninput'].includes(name) && isOmittedJsxAttribute(attribute, checker)) continue;
     const flags = name === 'onclick' ? clickFlags(attribute, checker) : {};
     const located = position(sourceFile, attribute.name);
     attributes.push({ name, value: attributeValue(attribute, name), ...flags, ...located });
@@ -526,6 +523,9 @@ function translateElement(
   // A JSX element passed as a prop is rendered only if its recipient uses the prop.
   for (const attribute of opening.attributes.properties) collectElements(nestedSink, attribute, true, true);
   const firstChildIndex = nested.length;
+  if (firstChildIndex && intrinsicTagPattern.test(writtenName)) {
+    for (const prop of nested) prop.isNativePropValue = true;
+  }
   for (const child of children) collectElements(nestedSink, child, false, false);
   const staticText = tagName === 'a' || tagName === 'title' ? staticChildText(children) : undefined;
   const repeatsState =
@@ -551,7 +551,7 @@ function translateElement(
   };
 }
 
-const logicalOperators: ReadonlySet<SyntaxKind> = new Set([
+const logicalOperators = syntaxKindSet(() => [
   ts.SyntaxKind.AmpersandAmpersandToken,
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,

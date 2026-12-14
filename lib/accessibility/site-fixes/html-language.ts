@@ -6,25 +6,25 @@ import { isAngularTemplate } from '../template-file.js';
 import { offsetOf } from './source-position.js';
 
 const plainHtmlFile = /\.html?$/i;
-const htmlTag = /^<html(?=[\s>])/i;
 const literalXmlLang = /^xml:lang\s*=\s*(?:(['"])([\s\S]*?)\1|([a-z0-9-]+)(?=[\s>]))/i;
 // The markup model omits some directives. Require ordinary literal attributes in the original opening tag.
 const literalHtmlOpening =
-  /^<html(?:[\t\n\f\r ]+(?!(?:v-|x-|ng-|data-ng-|data-x-|data-bind\b))[a-z][a-z0-9_-]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"<>{}$]*"|'[^'<>{}$]*'|[^\t\n\f\r "'=<>`{}$]+))?)*[\t\n\f\r ]*>/i;
+  /^<html(?:[\t\n\f\r ]+(?!(?:v-|x-|ng-|data-ng-|data-x-|data-bind\b))(?:xml:lang|[a-z][a-z0-9_-]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"<>{}$]*"|'[^'<>{}$]*'|[^\t\n\f\r "'=<>`{}$]+))?)*[\t\n\f\r ]*>/i;
 const literalLocale = /^lang[\t\n\f\r ]*=[\t\n\f\r ]*(['"]?)([a-z]{2,3}_(?:[a-z]{2}|\d{3}))\1(?=[\t\n\f\r >])/i;
 
 function htmlLanguageTarget({ finding, text, load }: SiteFixInput) {
   const { file, line, column } = finding;
-  if (!file || line === undefined || column === undefined || !plainHtmlFile.test(file) || isAngularTemplate(file))
-    return;
-  const source = text ?? load(file)?.text;
+  if (!file || line === undefined || column === undefined || !plainHtmlFile.test(file)) return;
+  const entry = load(file);
+  if (isAngularTemplate(entry?.absolute ?? file)) return;
+  const source = text ?? entry?.text;
   if (source === undefined || serverTemplateMarker.test(source)) return;
   const { roots } = templateDocument(file, source, 'html');
   if (roots.length !== 1) return;
   const [html] = roots;
   if (html.tagName !== 'html' || html.line !== line || html.column !== column || html.hasSpreadAttributes) return;
   const openingOffset = offsetOf(source, line, column);
-  if (openingOffset === undefined) return;
+  if (openingOffset === undefined || !literalHtmlOpening.test(source.slice(openingOffset))) return;
   return { html, source, openingOffset };
 }
 
@@ -42,7 +42,6 @@ function languageFix(input: SiteFixInput): FixResult | undefined {
   if (value === undefined || value !== xmlLang[0].value.text || !wellFormedLanguageTag(value)) return;
   const quote = match?.[1] ?? '';
 
-  if (!htmlTag.test(source.slice(openingOffset))) return;
   const at = openingOffset + '<html'.length;
   return {
     edits: [{ start: at, end: at, text: ` lang=${quote}${value}${quote}` }],
@@ -54,10 +53,9 @@ function languageFix(input: SiteFixInput): FixResult | undefined {
 function languageSeparatorFix(input: SiteFixInput): FixResult | undefined {
   const target = htmlLanguageTarget(input);
   if (!target) return;
-  const { html, source, openingOffset } = target;
+  const { html, source } = target;
   const lang = html.attributes.filter(({ name }) => name === 'lang');
   if (lang.length !== 1 || lang[0].value.kind !== 'static' || attributeNamed(html, 'xml:lang')) return;
-  if (!literalHtmlOpening.test(source.slice(openingOffset))) return;
   const offset = offsetOf(source, lang[0].line, lang[0].column);
   if (offset === undefined) return;
   const match = literalLocale.exec(source.slice(offset));

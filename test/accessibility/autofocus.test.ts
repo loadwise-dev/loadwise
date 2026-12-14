@@ -63,6 +63,19 @@ test('autofocus review defers fragments, managed focus, separate scopes and unce
   assert.deepEqual(autofocusFindings(`<template>${controls}</template>`, 'Page.vue'), []);
 });
 
+test('only the first summary or legend branch keeps its autofocus controls available', () => {
+  for (const [parent, branch] of [
+    ['details', 'summary'],
+    ['fieldset disabled', 'legend'],
+  ]) {
+    const wrapper = (content: string) => page(search + `<${parent}>${content}</${parent.split(' ')[0]}>`);
+    const target = `<${branch}>${launch}</${branch}>`;
+    assert.equal(autofocusFindings(wrapper(target)).length, 1);
+    assert.equal(autofocusFindings(wrapper(`<${branch}>First</${branch}>` + target)).length, 0);
+    assert.equal(autofocusFindings(wrapper(launch)).length, 0);
+  }
+});
+
 test('fallback buttons do not compete with a visible autofocus control', () => {
   for (const container of ['audio', 'video', 'object']) {
     const fallback = `<${container}>${launch}</${container}>`;

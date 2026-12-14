@@ -15,7 +15,7 @@ interface DocumentReferenceContext {
 
 interface SvgVisibility {
   mayHide: boolean;
-  hasDisplayNone: boolean;
+  hiddenByPresentation: boolean;
 }
 
 function isUncertainMarkup(element: MarkupElement): boolean {
@@ -52,7 +52,10 @@ function elementVisibility(element: MarkupElement, cache: WeakMap<MarkupElement,
   if (known) return known;
   const visibility = {
     mayHide: isUncertainMarkup(element) || isPossiblyHidden(element) || styleMayHide(element),
-    hasDisplayNone: isStaticValue(element, 'display', 'none'),
+    hiddenByPresentation:
+      isStaticValue(element, 'display', 'none') ||
+      isStaticValue(element, 'visibility', 'hidden') ||
+      isStaticValue(element, 'visibility', 'collapse'),
   };
   cache.set(element, visibility);
   return visibility;
@@ -68,7 +71,7 @@ function svgAncestorMayHide(
     const visibility = elementVisibility(ancestor, cache);
     if (mayHide(ancestor)) return true;
     inSvg ||= ancestor.tagName === 'svg';
-    if (inSvg && visibility.hasDisplayNone) return true;
+    if (inSvg && visibility.hiddenByPresentation) return true;
     // The presentation attribute has no effect on HTML descendants of foreignObject.
     if (ancestor.tagName === 'foreignobject') inSvg = false;
   }
@@ -86,7 +89,7 @@ function svgImageMissingName(
   )
     return [];
   const visibility = elementVisibility(element, svgVisibility);
-  if (visibility.mayHide || visibility.hasDisplayNone || svgAncestorMayHide(ancestors, svgVisibility)) return [];
+  if (visibility.mayHide || visibility.hiddenByPresentation || svgAncestorMayHide(ancestors, svgVisibility)) return [];
   // A title attribute is a name source for an SVG image in axe-core and in browsers that read it as a tooltip.
   if (maySupplyName(element, 'aria-label') || maySupplyName(element, 'title')) return [];
   if (hasAttribute(element, 'v-html') || attributeNamed(element, 'dangerouslysetinnerhtml')?.value.kind === 'dynamic')

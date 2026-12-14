@@ -90,6 +90,13 @@ test('recognizes only the exact unpatched external provider binding', (context) 
   fs.writeFileSync(manifest, exactManifest);
   fs.writeFileSync(lockfile, exactLock);
   assert.equal(prove(), true);
+  const imported = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(
+    file,
+    imported.replace('import { KBarProvider } from "kbar";', 'const { KBarProvider } = require("kbar");'),
+  );
+  assert.equal(prove(), false);
+  fs.writeFileSync(file, imported);
   const installed = path.join(root, 'node_modules', 'kbar');
   fs.mkdirSync(installed, { recursive: true });
   fs.writeFileSync(path.join(installed, 'index.d.ts'), 'export declare const KBarProvider: unknown;');

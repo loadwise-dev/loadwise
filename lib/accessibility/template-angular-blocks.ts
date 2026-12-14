@@ -1,5 +1,6 @@
 // Angular control-flow blocks (`@if`, `@switch`, `@for`, `@defer` and their branches) render one branch at a time, or
 // not at all, so the element model marks the markup inside one as conditional, as it does for Svelte's `{#if}`.
+import { angularConditionEnd } from './template-braces.js';
 import { isWhitespace } from './template-source.js';
 import type { TemplateSource } from './template-source.js';
 
@@ -53,45 +54,9 @@ class AngularBlockTracker {
 
   /** The offset just after the `)` balancing the `(` at `open`, or -1 when the region does not close it. */
   private closingParenthesis(open: number): number {
-    if (open >= this.scannedUntil) this.scannedUntil = this.matchParentheses(open);
+    if (open >= this.scannedUntil)
+      this.scannedUntil = angularConditionEnd(this.source.text, open, this.source.end, this.closingParentheses);
     return this.closingParentheses.get(open) ?? -1;
-  }
-
-  private skipLiteralOrComment(at: number): number {
-    const { text, end } = this.source;
-    if (text.startsWith('/*', at)) return this.source.skipUntil('*/', at + 2);
-    if (text.startsWith('//', at)) return this.source.skipUntil('\n', at + 2);
-    const quote = text[at];
-    if (quote !== '"' && quote !== "'" && quote !== '`') return at;
-    let cursor = at + 1;
-    while (cursor < end) {
-      if (text[cursor] === quote) return cursor + 1;
-      cursor += text[cursor] === '\\' ? 2 : 1;
-    }
-    return end;
-  }
-
-  // Stop at the end of this condition. Parentheses and apostrophes in later HTML are ordinary text.
-  // Cache nested pairs too, so malformed openers never cause another pass over the same region.
-  private matchParentheses(from: number): number {
-    const unclosed: number[] = [];
-    let cursor = from;
-    while (cursor < this.source.end) {
-      const character = this.source.text[cursor];
-      const next = this.skipLiteralOrComment(cursor);
-      if (next > cursor) {
-        cursor = next;
-        continue;
-      }
-      if (character === '(') unclosed.push(cursor);
-      if (character === ')') {
-        const open = unclosed.pop();
-        if (open !== undefined) this.closingParentheses.set(open, cursor + 1);
-        if (open === from) return cursor + 1;
-      }
-      cursor++;
-    }
-    return this.source.end;
   }
 }
 

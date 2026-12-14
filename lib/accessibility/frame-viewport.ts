@@ -4,6 +4,7 @@ import { ts } from '../shared/analysis/compiler.js';
 import { importedFrom } from '../security/bindings.js';
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
 import { walkNodes } from '../reliability/walk.js';
+import { fileKey } from '../shared/system/file-key.js';
 
 import { isFrameHead } from './frame-head.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
@@ -47,13 +48,24 @@ function belongsToComponent(node: Node, component: Node): boolean {
 }
 
 const viewportRule = 'a11y-viewport-zoom-disabled';
+const sourceExtension = /\.[cm]?[jt]sx?$/i;
+
+function relativeFrameSource(module: string, sourceFile: SourceFile, program: ProgramAdapter): SourceFile | undefined {
+  const target = fileKey(path.resolve(path.dirname(sourceFile.fileName), module)).replace(sourceExtension, '');
+  const index = sourceExtension.test(module) ? undefined : path.join(target, 'index');
+  let directoryEntry: SourceFile | undefined;
+  for (const candidate of program.getSourceFiles?.() ?? []) {
+    const key = fileKey(candidate.fileName).replace(sourceExtension, '');
+    if (key === target) return candidate;
+    if (key === index) directoryEntry ??= candidate;
+  }
+  return directoryEntry;
+}
+
 function isFrameModule(module: string, sourceFile: SourceFile, program: ProgramAdapter): boolean {
   if (module === 'react-frame-component') return true;
   if (!module.startsWith('.')) return false;
-  const target = path.resolve(path.dirname(sourceFile.fileName), module).replace(/\.[cm]?[jt]sx?$/, '');
-  const implementation = program
-    .getSourceFiles?.()
-    .find((candidate) => path.normalize(candidate.fileName).replace(/\.[cm]?[jt]sx?$/, '') === target);
+  const implementation = relativeFrameSource(module, sourceFile, program);
   if (!implementation || !implementation.text.includes('iframe')) return false;
   const checker = program.getTypeChecker();
   const component = defaultComponent(implementation, checker);
@@ -84,6 +96,12 @@ function isFrameModule(module: string, sourceFile: SourceFile, program: ProgramA
 // Common head slots contain a JSX literal, a local fragment variable, or a local method/component result.
 function headSource(value: Expression, checker: CheckerAdapter, sourceFile: SourceFile): Node | undefined {
   const expression = ts.skipOuterExpressions(value);
+  if (
+    ts.isJsxSelfClosingElement(expression) &&
+    ts.isIdentifier(expression.tagName) &&
+    expression.tagName.text === 'meta'
+  )
+    return expression;
   const reference = ts.isCallExpression(expression)
     ? expression.expression
     : ts.isJsxSelfClosingElement(expression)

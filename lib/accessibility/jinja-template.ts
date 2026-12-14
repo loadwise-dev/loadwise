@@ -87,7 +87,8 @@ function handleJinjaStatement(state: MaskState, start: number, end: number): num
     }
     return rawEndIndex;
   }
-  if (name && (blockStarts.has(name) || (name === 'set' && !directive.includes('=')))) {
+  // A block capture may pass keyword arguments to a filter after the pipe.
+  if (name && (blockStarts.has(name) || (name === 'set' && !/^set[^|]*=/.test(directive)))) {
     if (!state.blocks.length) state.blockStart = start;
     state.blocks.push(name);
     return end;

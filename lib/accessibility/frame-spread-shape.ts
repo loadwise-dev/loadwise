@@ -51,7 +51,8 @@ function standardZodImport(receiver: Expression, checker: CheckerAdapter): boole
   const imported = importedFrom(receiver, checker);
   if (imported?.module !== 'zod' || imported.exported !== 'z') return false;
   const symbol = checker.getSymbolAtLocation(receiver);
-  const resolved = symbol && checker.getAliasedSymbol(symbol).valueDeclaration;
+  if (!symbol || !hasBitFlag(symbol.flags, ts.SymbolFlags.Alias)) return false;
+  const resolved = checker.getAliasedSymbol(symbol).valueDeclaration;
   return !resolved || /[/\\]node_modules[/\\]zod[/\\]/.test(resolved.getSourceFile().fileName);
 }
 
