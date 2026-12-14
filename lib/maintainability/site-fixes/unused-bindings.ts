@@ -164,14 +164,20 @@ export function combineImportRemovals(changes: readonly FixChange[]): void {
   if (source.statements.length !== 1 || !ts.isImportDeclaration(declaration) || !declaration.importClause) return;
   const approved = new Set(changes.map((change) => change.after));
   const removed = new Set<Node>();
-  for (const { anchor } of importBindingsOf(declaration)) {
+  const bindings = importBindingsOf(declaration);
+  for (const { anchor } of bindings) {
     const edit = clauseRewrite(declaration.importClause, new Set([anchor]), source);
     if (edit && approved.has(applyEdits(before, [edit]))) removed.add(anchor);
   }
   if (removed.size !== changes.length) return;
   const combined = removeImportBindings(source, declaration, removed);
   if (!combined?.edits?.length || combined.requiresReview) return;
-  const after = applyEdits(before, combined.edits);
+  // The preview omits adjacent statements, so a whole type import must keep a boundary for ASI.
+  const edits =
+    removed.size === bindings.length
+      ? [{ start: declaration.getStart(source), end: declaration.end, text: ';' }]
+      : combined.edits;
+  const after = applyEdits(before, edits);
   for (const change of changes) change.after = after;
 }
 

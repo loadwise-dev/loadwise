@@ -345,6 +345,23 @@ test('removing a whole import needs review unless it only held types', () => {
   assert.deepEqual(typeOnly, { after: 'export const n = 1;\n', requiresReview: false });
 });
 
+test('interactive type import approvals preserve the boundary before a following expression', () => {
+  const before = "import type { One, Two } from './types';";
+  const source = 'rows()\n' + before + '\n[1].map(visit);';
+  const changes = [before.replace('One, ', ''), before.replace(', Two', '')].map((after) => ({
+    file: 'sample.ts',
+    line: 2,
+    before,
+    after,
+  }));
+  combineImportRemovals(changes);
+  for (const change of changes) {
+    let rewritten = source;
+    applyFix({ changes: [change] }, { readFile: () => source, writeFile: (_file, text) => (rewritten = text) });
+    assert.equal(rewritten, 'rows()\n;\n[1].map(visit);');
+  }
+});
+
 test('interactive import approvals cannot silently combine into a last-value removal', () => {
   for (const bindings of ['one, two', 'one, two, type Used']) {
     const before = `import { ${bindings} } from 'x';`;

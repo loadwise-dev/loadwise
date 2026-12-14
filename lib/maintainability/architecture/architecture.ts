@@ -399,7 +399,7 @@ function collectEdges(
   let fragmentFactories: Set<string> | undefined;
   const imports: ImportRecord[] = [];
   const used = new Set<string>();
-  const uses: { node: Identifier; deferred: boolean }[] = [];
+  const uses: { name: string; node: Node; deferred: boolean }[] = [];
   const deferredUsed = new Set<string>();
   const metadataUsed = new Set<string>();
   const candidates = new Set<string>();
@@ -439,7 +439,7 @@ function collectEdges(
       }
       const parent = node.parent;
       if (candidates.has(node.text) && (!namesBinding(parent, node) || ts.isShorthandPropertyAssignment(parent)))
-        uses.push({ node, deferred });
+        uses.push({ name: node.text, node, deferred });
       return;
     }
     if (ts.isImportDeclaration(node) || ts.isImportEqualsDeclaration(node)) {
@@ -474,7 +474,7 @@ function collectEdges(
       const factories = ts.isJsxFragment(node)
         ? (fragmentFactories ??= jsxFactoryNames(sourceFile, compilerOptions, true))
         : (elementFactories ??= jsxFactoryNames(sourceFile, compilerOptions, false));
-      for (const factory of factories) (deferred ? deferredUsed : used).add(factory);
+      for (const name of factories) if (candidates.has(name)) uses.push({ name, node, deferred });
     }
     const conditional = !deferred && conditionallyExecuted(node);
     const exitEnd = deferred ? Number.POSITIVE_INFINITY : earlyExitEnd(node);
@@ -494,10 +494,10 @@ function collectEdges(
     }
   }
   const nonMemberReads = new Set<string>();
-  for (const { node, deferred } of uses) {
-    if (shadowed(node.text, node)) continue;
-    (deferred ? deferredUsed : used).add(node.text);
-    if (!memberRead(node)) nonMemberReads.add(node.text);
+  for (const { name, node, deferred } of uses) {
+    if (shadowed(name, node)) continue;
+    (deferred ? deferredUsed : used).add(name);
+    if (ts.isIdentifier(node) && !memberRead(node)) nonMemberReads.add(name);
   }
   const read = (binding: string): boolean =>
     used.has(binding) || deferredUsed.has(binding) || metadataUsed.has(binding);

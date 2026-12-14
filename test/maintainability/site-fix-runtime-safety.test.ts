@@ -85,6 +85,26 @@ test('custom JSX factory edges follow deferred rendering and skip unused fragmen
   );
 });
 
+test('JSX factory edges resolve each implicit use in its lexical scope', () => {
+  const file = 'view.tsx';
+  const source = [
+    "import h from './element';",
+    "import Fragment from './fragment';",
+    "{ const Fragment = 'section'; console.log(<></>); function h() {} }",
+    'export const render = (h: Function) => <></>;',
+  ].join('\n');
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const edges = collectEdges(parsed, file, (specifier) => specifier, {
+    jsx: ts.JsxEmit.React,
+    jsxFactory: 'h',
+    jsxFragmentFactory: 'Fragment',
+  });
+  assert.deepEqual(
+    edges.map(({ to, kind }) => [to, kind]),
+    [['./fragment', 'deferred']],
+  );
+});
+
 test('the site-fix cache refuses UTF-16 files with incompatible byte offsets', (context) => {
   const root = tempProject(context);
   fs.writeFileSync(path.join(root, 'legacy.ts'), '\uFEFFexport const value = 1;', 'utf16le');
