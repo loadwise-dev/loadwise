@@ -151,4 +151,6 @@ test('a callback guard supersedes writes made before the callback', () => {
   const local = 'const run = () => { if (!ALLOWED.includes(row.name)) return; sink(row.name); }; run();';
   assert.equal(tracedLabel(setup + local), null);
   assert.ok(tracedLabel(setup + 'const run = () => { sink(row.name); }; run();'));
+  const sibling = 'const update = () => { row.name = req.query.other; };';
+  assert.ok(tracedLabel(setup + sibling + local.replace('sink(row.name)', 'update(); sink(row.name)')));
 });

@@ -3,7 +3,14 @@
 // applied in a service.
 import { ts } from '../../shared/analysis/compiler.js';
 import { propertyKeyName, lastSegment, nameWords, referencesOf } from './shared.js';
-import { unwrap, objectLiteralOf, findProperty, methodName } from '../exposure/literals.js';
+import {
+  unwrap,
+  unwrapAwaited,
+  objectLiteralOf,
+  findProperty,
+  methodName,
+  effectiveDataProperty,
+} from '../exposure/literals.js';
 import type {
   CallExpression,
   Expression,
@@ -11,10 +18,11 @@ import type {
   Node,
   ObjectLiteralExpression,
   PropertyAssignment,
-  SourceFile,
 } from 'typescript';
 import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
-import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
+import { enclosingFunction, hasBitFlag, isMemberCall } from '../../shared/analysis/ast-helpers.js';
+import { constInitializer, effectiveProperty, importedMember } from '../../shared/analysis/ast-semantics.js';
+import { declaringModule } from '../bindings.js';
 import { isProjectSource } from '../taint/summaries.js';
 import { bodyOf } from '../declarations.js';
 
@@ -47,17 +55,20 @@ const wrapperProperties = new Set(['data', 'create', 'update', '$set', 'set', 'v
 const sqlRunMethods = new Set(['query', 'execute', 'run', 'exec', 'raw', 'unsafe', 'prepare', 'all', 'get']);
 const sqlWritesPassword = /\b(?:insert\s+into|update)\b[\s\S]*\b(?:password|passwd|pwd)\b/i;
 const maxWrapperDepth = 3;
-// A model that hashes in a lifecycle hook stores a hash even when the write passes plain text.
-const hookPattern =
-  /@Before(?:Insert|Update)\b|\bbefore(?:Create|Save|Update|Insert|BulkCreate|Validate)\b|\.pre\(\s*['"](?:save|validate|findOneAndUpdate|updateOne)|\$extends\b|\$use\(/;
-const hashCallPattern = /bcrypt|argon2|scrypt|pbkdf2|\bhash\w*\(|\.hash\b/i;
-// A Sequelize setter that rewrites the column on every assignment.
-const passwordSetterPattern = /setDataValue\(\s*['"]password/;
+const hashFunction = /^(?:hash(?:Sync|Password)?|scrypt(?:Sync)?|pbkdf2(?:Sync)?)$/i;
+const hookOperations = new Map<string, string[]>([
+  ['beforeinsert', ['create', 'insert', 'save']],
+  ['beforecreate', ['create']],
+  ['beforesave', ['create', 'save']],
+  ['beforeupdate', ['update', 'save']],
+  ['beforevalidate', ['create', 'save']],
+  ['beforebulkcreate', ['bulkCreate']],
+]);
 // Value objects and message builders also have `create`; their receivers say so
 // (`LoginCommand.create`).
 const nonDatabaseReceiver =
   /(?:Command|Dto|Request|Response|Schema|Event|Builder|Factory|Payload|Input|Params|Props|Form|Mock)$/;
-const hookCache = new WeakMap<ProgramAdapter, boolean>();
+const hookCache = new WeakMap<ProgramAdapter, Set<string>>();
 
 const hashingAdvice = 'Hash it with `bcrypt` or `argon2` before the write and store only the hash.';
 const untracedReason = 'The value is a function parameter; confirm callers hash it before it reaches this write.';
@@ -71,18 +82,89 @@ function isHashedName(name: string | undefined) {
   return name !== undefined && nameWords(name).some((word) => hashedWords.has(word));
 }
 
-function fileHashesPassword(file: SourceFile) {
-  if (file.isDeclarationFile || /[\\/]node_modules[\\/]/.test(file.fileName)) return false;
-  return passwordSetterPattern.test(file.text) || (hookPattern.test(file.text) && hashCallPattern.test(file.text));
+function assignsPasswordHash(node: Node): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    isPasswordKey(lastSegment(node.left))
+  ) {
+    const value = unwrapAwaited(node.right);
+    return ts.isCallExpression(value) && hashFunction.test(lastSegment(value.expression) ?? '');
+  }
+  return !!ts.forEachChild(node, assignsPasswordHash);
 }
 
-function programHasHashingHook(program: ProgramAdapter) {
-  if (!hookCache.has(program))
-    hookCache.set(
-      program,
-      (program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []).some(fileHashesPassword),
-    );
-  return hookCache.get(program);
+const sequelizeModules = new Set(['sequelize', 'sequelize-typescript', '@sequelize/core']);
+const decoratorModules = new Set([
+  'typeorm',
+  '@mikro-orm/core',
+  'sequelize-typescript',
+  '@sequelize/core/decorators-legacy',
+]);
+
+function isOrmRegistration(call: CallExpression, receiver: Expression, pre: boolean, checker: CheckerAdapter) {
+  const registration = checker.getResolvedSignature(call)?.declaration;
+  if (registration) {
+    const module = declaringModule(registration, checker);
+    return pre ? module === 'mongoose' : !!module && sequelizeModules.has(module);
+  }
+  // With package types absent, require a schema constructor or model base from the ORM.
+  if (!ts.isIdentifier(receiver)) return false;
+  if (pre) {
+    const schema = constInitializer(receiver, checker);
+    if (!schema || (!ts.isNewExpression(schema) && !ts.isCallExpression(schema))) return false;
+    const binding = importedMember(schema.expression, checker);
+    return binding?.module === 'mongoose' && binding.exported === 'Schema';
+  }
+  const model = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
+  if (!model || !ts.isClassDeclaration(model)) return false;
+  const base = model.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+  const binding = base && importedMember(base.expression, checker);
+  return !!binding && sequelizeModules.has(binding.module) && binding.exported === 'Model';
+}
+
+function registeredHook(node: Node, checker: CheckerAdapter) {
+  if (ts.isMethodDeclaration(node) && ts.isClassDeclaration(node.parent) && node.body) {
+    const operations = (ts.getDecorators(node) ?? []).flatMap(({ expression }) => {
+      const callee = ts.isCallExpression(expression) ? expression.expression : expression;
+      const binding = importedMember(callee, checker);
+      if (!binding?.exported || !decoratorModules.has(binding.module)) return [];
+      return hookOperations.get(binding.exported.toLowerCase()) ?? [];
+    });
+    return { model: node.parent.name?.text, operations, body: node.body };
+  }
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
+  const method = node.expression.name.text;
+  const [event] = node.arguments;
+  const callback = node.arguments.at(-1);
+  if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
+  const name = method === 'pre' && event && ts.isStringLiteralLike(event) ? 'before' + event.text : method;
+  const operations = hookOperations.get(name.toLowerCase());
+  const receiver = node.expression.expression;
+  if (operations && isOrmRegistration(node, receiver, method === 'pre', checker))
+    return { model: lastSegment(receiver), operations, body: callback.body };
+}
+
+function modelKey(name: string) {
+  return name.replace(/(?:Entity|Schema|Model)$/i, '').toLowerCase();
+}
+
+// Only a hash written by this model's lifecycle callback can excuse a matching ORM write.
+function hashingHooks(program: ProgramAdapter, checker: CheckerAdapter) {
+  const cached = hookCache.get(program);
+  if (cached) return cached;
+  const hooks = new Set<string>();
+  function visit(node: Node): void {
+    const hook = registeredHook(node, checker);
+    if (hook?.model && hook.operations.length && assignsPasswordHash(hook.body))
+      for (const operation of hook.operations) hooks.add(modelKey(hook.model) + '.' + operation);
+    ts.forEachChild(node, visit);
+  }
+  for (const source of program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [])
+    if (isProjectSource(source) && /before|\.pre\b/i.test(source.text)) visit(source);
+  hookCache.set(program, hooks);
+  return hooks;
 }
 
 // Object literals a write call stores, looking through the wrappers ORMs put around the columns.
@@ -176,10 +258,46 @@ function checkOrmWrite(call: CallExpression, context: SecurityRuleContext) {
   for (const [index, argument] of call.arguments.entries()) checkWriteArgument(call, index, argument, context);
 }
 
+function hasHashingSetter(attributes: Expression | undefined, key: string) {
+  if (!attributes || !ts.isObjectLiteralExpression(attributes)) return false;
+  const column = effectiveDataProperty(attributes, key)?.value;
+  if (!column || !ts.isObjectLiteralExpression(column)) return false;
+  const setter = effectiveProperty(column, 'set');
+  if (!setter || setter === 'unknown' || !ts.isMethodDeclaration(setter)) return false;
+  const statements = setter.body?.statements;
+  if (statements?.length !== 1 || !ts.isExpressionStatement(statements[0])) return false;
+  const write = statements[0].expression;
+  if (!isMemberCall(write) || write.expression.expression.kind !== ts.SyntaxKind.ThisKeyword) return false;
+  if (write.expression.name.text !== 'setDataValue') return false;
+  const [field, value] = write.arguments;
+  if (!field || !ts.isStringLiteralLike(field) || field.text !== key) return false;
+  return !!value && ts.isCallExpression(value) && hashFunction.test(lastSegment(value.expression) ?? '');
+}
+
+// Follow the instance back to its class, even when the model was imported under an alias.
+function updatesThroughSetter(call: CallExpression, key: string, checker: CheckerAdapter) {
+  if (!isMemberCall(call) || call.expression.name.text !== 'update' || call.arguments.length !== 1) return false;
+  const receiver = call.expression.expression;
+  if (!ts.isIdentifier(receiver)) return false;
+  const lookup = unwrapAwaited(constInitializer(receiver, checker));
+  if (!lookup || !isMemberCall(lookup) || lookup.expression.name.text !== 'findByPk') return false;
+  const symbol = checker.getSymbolAtLocation(lookup.expression.expression);
+  if (!symbol) return false;
+  const model = hasBitFlag(symbol.flags, ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol;
+  const declaration = model.valueDeclaration;
+  if (!declaration || !ts.isClassDeclaration(declaration) || !declaration.name) return false;
+  return referencesOf(declaration.name, declaration.getSourceFile(), checker).some(({ parent }) => {
+    if (!ts.isPropertyAccessExpression(parent) || parent.name.text !== 'init') return false;
+    const init = parent.parent;
+    return ts.isCallExpression(init) && init.expression === parent && hasHashingSetter(init.arguments[0], key);
+  });
+}
+
 function checkWriteArgument(call: CallExpression, index: number, argument: Expression, context: SecurityRuleContext) {
   for (const literal of writtenObjects(argument, context.checker))
     for (const { key, value } of passwordValues(literal)) {
       if (literal === unwrap(argument) && callsHashingProjectFunction(call, index, key, context)) continue;
+      if (literal === unwrap(argument) && updatesThroughSetter(call, key, context.checker)) continue;
       checkStoredValue(value, context);
     }
 }
@@ -225,7 +343,12 @@ function checkRawSql(call: CallExpression, context: SecurityRuleContext) {
 }
 
 function checkPlaintextPassword(node: Node, context: SecurityRuleContext) {
-  if (!ts.isCallExpression(node) || programHasHashingHook(context.program)) return;
+  if (!ts.isCallExpression(node)) return;
+  const callee = unwrap(node.expression);
+  if (ts.isPropertyAccessExpression(callee) && ormWriteMethods.has(callee.name.text)) {
+    const model = lastSegment(callee.expression);
+    if (model && hashingHooks(context.program, context.checker).has(modelKey(model) + '.' + callee.name.text)) return;
+  }
   checkOrmWrite(node, context);
   checkAssignThenSave(node, context);
   checkRawSql(node, context);

@@ -11,15 +11,7 @@ import {
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
-import type {
-  BinaryExpression,
-  CallExpression,
-  Expression,
-  Identifier,
-  Node,
-  SourceFile,
-  TryStatement,
-} from 'typescript';
+import type { BinaryExpression, CallExpression, Expression, Identifier, Node, SourceFile, Statement } from 'typescript';
 import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 
 const listenerMethods = new Set(['on', 'once', 'addListener', 'prependListener', 'prependOnceListener']);
@@ -161,19 +153,17 @@ function isPromiseExecutor(node: Node, checker: CheckerAdapter): boolean {
   return binding?.module === 'bluebird' && (binding.exported === 'default' || binding.exported === '*');
 }
 
-// A `return` in a finally block cancels a throw from the try or catch block.
-function finallyReturns(statement: TryStatement): boolean {
-  if (!statement.finallyBlock) return false;
-  let returns = false;
-  walkNodes(
-    statement.finallyBlock,
-    (node) => {
-      returns = ts.isReturnStatement(node);
-      return returns;
-    },
-    ts.isFunctionLike,
+// A conditional return leaves a path for the original throw to escape the handler.
+function finallyReturns(statement: Statement | undefined, checker: CheckerAdapter): boolean {
+  if (!statement) return false;
+  if (ts.isReturnStatement(statement)) return true;
+  if (ts.isBlock(statement)) return statement.statements.some((child) => finallyReturns(child, checker));
+  if (!ts.isIfStatement(statement)) return false;
+  if (staticFalsy(statement.expression, checker)) return finallyReturns(statement.elseStatement, checker);
+  return (
+    finallyReturns(statement.thenStatement, checker) &&
+    (isTruthyLiteral(statement.expression, checker) || finallyReturns(statement.elseStatement, checker))
   );
-  return returns;
 }
 
 // A `let` or `var` may have been reassigned, so its initializer is not trustworthy.
@@ -395,7 +385,7 @@ function endsOrRethrows(handler: Node, checker: CheckerAdapter): boolean | undef
       if (!ends) recordExitCodeWrite(node);
     } else if (ts.isCallExpression(node) && isShutdownCall(node, checker)) ends = true;
     else if (ts.isTryStatement(node)) {
-      const cancelsThrow = finallyReturns(node);
+      const cancelsThrow = finallyReturns(node.finallyBlock, checker);
       visit(node.tryBlock, swallowed || cancelsThrow || node.catchClause !== undefined, inExitCodeValue);
       if (node.catchClause) visit(node.catchClause, swallowed || cancelsThrow, inExitCodeValue);
       if (node.finallyBlock) visit(node.finallyBlock, swallowed, inExitCodeValue);

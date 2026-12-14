@@ -33,6 +33,8 @@ test('TypeORM repositories, managers and select builders must pin the configured
       export declare class SelectQueryBuilder<Entity> {
         where(where: string, parameters?: object): this;
         andWhere(where: string, parameters?: object): this;
+        setParameter(key: string, value: unknown): this;
+        setParameters(values: object): this;
         orWhere(where: string, parameters?: object): this;
         getMany(): Promise<Entity[]>;
       }
@@ -66,6 +68,12 @@ invoices.update({ id: '1', organizationId: org }, { organizationId: 'other' }); 
 invoices.insert({ organizationId: org, total: 1 });
 invoices.insert([{ total: 1 }]); // report
 invoices.createQueryBuilder('i').where('i.organizationId = :org', { org: requireOrg() }).getMany();
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).andWhere('i.total > 1', { org: 'other' }).getMany(); // contextual
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).andWhere('i.total > :total', { total: 1 }).getMany();
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).setParameter('org', 'other').getMany(); // contextual
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).setParameter('total', 1).getMany();
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).setParameters({ org: requireOrg() }).getMany();
+invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).andWhere('i.total > 1', { ...params }).getMany(); // contextual
 invoices.createQueryBuilder('i').getMany(); // report
 invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).orWhere('i.total > 1').getMany(); // contextual
 invoices.createQueryBuilder('i').where('i.organizationId = :org', { org }).where('i.total > 1').getMany(); // contextual
@@ -79,6 +87,7 @@ test('Sequelize models must pin the configured attribute unless a project scope 
       export declare const Op: { readonly and: symbol; readonly or: symbol; readonly eq: symbol };
       export declare class Model {
         static findAll(options?: object): Promise<unknown[]>;
+        static findOrCreate(options: object): Promise<unknown>;
         static findByPk(key: unknown, options?: object): Promise<unknown>;
         static update(values: object, options: object): Promise<unknown>;
         static destroy(options?: object): Promise<number>;
@@ -95,6 +104,10 @@ class Invoice extends Model {}
 class Account extends Model {}
 Account.init({}, { defaultScope: { where: { active: true } } });
 Invoice.findAll({ where: { organizationId: requireOrg() } });
+Invoice.findOrCreate({ where: { organizationId: requireOrg() }, defaults: { total: 1 } });
+Invoice.findOrCreate({ where: { organizationId: requireOrg() }, defaults: { organizationId: requireOrg() } });
+Invoice.findOrCreate({ where: { organizationId: requireOrg() }, defaults: { organizationId: 'other' } }); // report
+Invoice.findOrCreate({ where: { organizationId: requireOrg() }, defaults: { ...input } }); // report
 Invoice.findAll({ where: { id: 1 } }); // report
 Invoice.findAll({ where: { [Op.or]: [{ organizationId: requireOrg() }, { organizationId: requireOrg(), total: 1 }] } });
 Invoice.findAll({ where: { [Op.or]: [{ organizationId: requireOrg() }, { id: 1 }] } }); // report
@@ -132,8 +145,12 @@ test('MikroORM managers and repositories must pin the configured property unless
   const source = `import { EntityManager, EntityRepository, Filter } from '@mikro-orm/core';
 import { requireOrg } from '@app/auth';
 class Invoice { organizationId = ''; }
-@Filter({ name: 'tenant', cond: {}, default: true })
+@Filter({ name: 'tenant', cond: () => ({ organizationId: requireOrg() }), default: true })
 class Account { organizationId = ''; }
+@Filter({ name: 'softDelete', cond: { deletedAt: null }, default: true })
+class Note { organizationId = ''; }
+@Filter({ name: 'tenant', cond: {}, default: true })
+class Contact { organizationId = ''; }
 declare const em: EntityManager;
 declare const repo: EntityRepository<Invoice>;
 em.find(Invoice, { organizationId: requireOrg() });
@@ -146,10 +163,17 @@ em.count(Invoice); // report
 repo.find({ id: 1 }); // report
 repo.find({ organizationId: requireOrg() });
 em.find(Account, {});
+em.find(Note, {}); // report
+em.find(Contact, {}); // report
 em.find(Account, {}, { filters: false }); // report
+declare const options: object;
+em.find(Account, {}, options); // report
+em.find(Account, {}, { ...options }); // report
+em.find(Account, {}, { filters: options }); // report
+em.find(Account, {}, { limit: 1 });
 `;
   assertScopeFindings('mikro-orm-scope-unverified', source, files, {
-    mikroOrmScopes: { Invoice: scope, Account: scope },
+    mikroOrmScopes: { Invoice: scope, Account: scope, Note: scope, Contact: scope },
   });
 });
 

@@ -16,6 +16,7 @@ test('named rectangular tables using only data cells need header associations', 
     [[2, 3]],
   );
   assert.equal(findings(`<table aria-label="Sales"><tbody>${rows}</tbody></table>`, 'page.htm').length, 1);
+  assert.equal(findings(`<table><caption>Sales</caption><colgroup><col><col></colgroup>${rows}</table>`).length, 1);
 });
 
 test('only complete relationships in static tables support a header review', () => {

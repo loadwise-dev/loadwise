@@ -14,7 +14,7 @@ A TypeORM call on an entity named in `typeormScopes` must pin the configured pro
 
 - Reads: `find`, `findOne`, `findOneOrFail`, `findAndCount`, `count`, `exists`, the `findBy`/`countBy`/`existsBy` family and `sum`, `average`, `minimum` and `maximum` need `where.organizationId` set to the helper's value. A `where` array is an OR, so every element needs it. `relations` or `join` load related rows, which are reported for a separate review.
 - Writes: `update`, `delete`, `softDelete`, `restore`, `increment` and `decrement` need the same criteria; `update` may not move the row to another scope, and each `insert` row must set the property from the helper. `updateAll`, `deleteAll` and `clear` always report.
-- Select QueryBuilders from `createQueryBuilder('i')`, once executed with `getMany`, `getOne`, `getCount` and similar, verify only `where('i.organizationId = :org', { org: requireOrg() })` (or `andWhere`). A later `where()` replaces earlier conditions. `orWhere`, joins, `setParameter` and other steps make the finding contextual.
+- Select QueryBuilders from `createQueryBuilder('i')`, once executed with `getMany`, `getOne`, `getCount` and similar, verify only `where('i.organizationId = :org', { org: requireOrg() })` (or `andWhere`). A later `where()` replaces earlier conditions. The scanner checks the last binding for each parameter, including changes from `andWhere`, `setParameter` and `setParameters`. Unverified bindings, `orWhere` and joins require review.
 
 Not checked: `save` and `remove` (the entity instance carries its ownership from elsewhere), raw `query()` SQL, update and delete QueryBuilders, and `Brackets`. Find operators such as `Equal(requireOrg())` are not recognized as proof; write the value directly.
 

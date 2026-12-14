@@ -19,6 +19,7 @@ import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 // superagent sends the request when one of these consumes the chain.
 const superagentConsumers = new Set(['then', 'catch', 'end', 'pipe']);
 const fetchLike = { client: 'fetch', method: 'fetch' } as const;
+const superagent = { client: 'superagent', method: 'request' } as const;
 
 // `await request`, or `request.then(...)` and the other calls that send it.
 function sends(use: Node): boolean {
@@ -76,7 +77,7 @@ export function otherRedirectClient(call: CallExpression, context: SecurityRuleC
   if (isKyCall(call, context.checker)) return fetchLike;
   const target = describeTimeoutCall(call, (identifier) => resolveImportedBinding(identifier, context.checker));
   if (target?.library !== 'superagent') return agentRedirectClient(call, context);
-  if (superagentFollowsRedirects(call, context.checker)) return fetchLike;
+  if (superagentFollowsRedirects(call, context.checker)) return superagent;
 }
 
 // A request made on a superagent agent whose own defaults leave redirects on.
@@ -85,5 +86,5 @@ export function agentRedirectClient(call: CallExpression, context: Pick<Security
   // Plugins or other modules can set defaults that are invisible at this request.
   if (!defaults || defaults.exported || defaults.methods.includes('use') || defaults.methods.includes('redirects'))
     return;
-  if (superagentFollowsRedirects(call, context.checker)) return fetchLike;
+  if (superagentFollowsRedirects(call, context.checker)) return superagent;
 }

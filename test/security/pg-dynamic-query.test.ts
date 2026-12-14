@@ -38,6 +38,70 @@ async function run(pool: Pool, client: Client, id: number, table: string, descen
   );
 });
 
+test('dynamic SQL held by a local constant or stable let is checked', () => {
+  const source = [
+    "import type { Pool } from 'pg';",
+    'function run(pool: Pool, table: string) {',
+    "  const text = 'SELECT * FROM ' + table;",
+    '  pool.query(text);',
+    "  let selected = 'SELECT * FROM ' + table;",
+    '  pool.query(selected);',
+    "  let reset = 'SELECT * FROM ' + table;",
+    "  reset = 'SELECT 1'; pool.query(reset);",
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    lint(source, files)
+      .filter((finding) => finding.ruleId === 'pg-dynamic-query-text')
+      .map((finding) => finding.line),
+    [4, 6],
+  );
+});
+
+test('local query objects and shorthand text keep runtime SQL visible', () => {
+  const source = [
+    "import type { Pool } from 'pg';",
+    'function run(pool: Pool, table: string) {',
+    "  const text = 'SELECT * FROM ' + table;",
+    '  const values: unknown[] = [];',
+    '  pool.query({text, values});',
+    '  const options = {text, values}; pool.query(options);',
+    "  const fixed = {text: 'SELECT 1', values}; pool.query(fixed);",
+    "  const changed = {text, values}; changed.text = 'SELECT 1'; pool.query(changed);",
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    lint(source, files)
+      .filter((finding) => finding.ruleId === 'pg-dynamic-query-text')
+      .map((finding) => finding.line),
+    [5, 6],
+  );
+});
+
+test('closed SQL identifier guards must exclude whitespace and apply to the same unmodified symbol', () => {
+  const escapes = ['\\t', '\\r', '\\n', '\\v', '\\f', '\\cI', '\\011'];
+  const source = [
+    "import type { Pool } from 'pg';",
+    'export function run(pool: Pool, table: string, other: string) {',
+    ...escapes.map((escape) => '  if (/^[a-z' + escape + "]+$/.test(table)) pool.query('SELECT * FROM ' + table);"),
+    "  if (/^[a-z]+$/.test(table)) { const table = other; pool.query('SELECT * FROM ' + table); }",
+    "  if (/^[a-z]+$/.test(table)) pool.query('SELECT * FROM ' + table);",
+    '}',
+    'export function objectWrite(pool: Pool, table: string, other: string) {',
+    "  if (/^[a-z]+$/.test(table)) { ({table} = {table:other}); pool.query('SELECT * FROM ' + table); }",
+    '}',
+    'export function arrayWrite(pool: Pool, table: string, other: string) {',
+    "  if (/^[a-z]+$/.test(table)) { [table] = [other]; pool.query('SELECT * FROM ' + table); }",
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    lint(source, files)
+      .filter((finding) => finding.ruleId === 'pg-dynamic-query-text')
+      .map((finding) => finding.line),
+    [3, 4, 5, 6, 7, 8, 9, 10, 14, 17],
+  );
+});
+
 test('trace scalar SQL constants through imports, aliases and fixed formatters', () => {
   const findings = lint(
     [

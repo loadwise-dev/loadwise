@@ -1,7 +1,7 @@
 import { ts } from '../shared/analysis/compiler.js';
 import { analyzeFragment } from '../performance/datastores/pg-fragments.js';
 import { importedFrom } from './bindings.js';
-import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, symbolOf } from '../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Identifier, Node, Statement, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
@@ -9,7 +9,7 @@ import { unmodifiedListInitializer } from './taint/filename-guard.js';
 
 // A wildcard, negated class, whitespace, broad escape (\S, \x, \u, \p), quote or semicolon could
 // let SQL syntax through.
-const openAlphabet = /[.'"`;\s]|\[\^|\\[SWDsbxupP]/;
+const openAlphabet = /[.'"`;\s]|\[\^|\\[SWDsbxupPtnrvfc0-7]/;
 const escapedPunctuation = /\\[\\^$.*+?()[\]{}|/-]/g;
 // The characters openAlphabet rejects, which a class range such as `[!-~]` covers without writing.
 const openCharacters = [...'.\'"`; \t\n\v\f\r'];
@@ -268,16 +268,20 @@ function staticAccessPath(node: Expression): { root: Identifier; path: readonly 
   return ts.isIdentifier(current) ? { root: current, path } : undefined;
 }
 
-function isNamed(node: Expression, name: string, checker: CheckerAdapter) {
+function isNamed(node: Expression, name: string | Identifier, checker: CheckerAdapter) {
   const value = ts.skipOuterExpressions(stringConversionOperand(node, checker) ?? node);
   const access = staticAccessPath(value);
   if (!access) return false;
+  if (typeof name !== 'string') {
+    const symbol = checker.getSymbolAtLocation(name);
+    return !access.path.length && !!symbol && checker.getSymbolAtLocation(access.root) === symbol;
+  }
   const text = access.path.length ? `${access.root.text}.${access.path.join('.')}` : access.root.text;
   return text === name;
 }
 
 // `/^[a-z_]+$/.test(name)`, `ALLOWED.includes(name)` or `ALLOWED.has(name)` with a literal list.
-function isValidation(condition: Expression, name: string, checker: CheckerAdapter) {
+function isValidation(condition: Expression, name: string | Identifier, checker: CheckerAdapter) {
   const call = ts.skipOuterExpressions(condition);
   if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return false;
   if (call.arguments.length !== 1 || !isNamed(call.arguments[0], name, checker)) return false;
@@ -288,7 +292,7 @@ function isValidation(condition: Expression, name: string, checker: CheckerAdapt
 }
 
 // `!valid(name)` among the `||` operands: when the whole condition is false every operand is false.
-function rejectsInvalid(condition: Expression, name: string, checker: CheckerAdapter): boolean {
+function rejectsInvalid(condition: Expression, name: Identifier, checker: CheckerAdapter): boolean {
   const value = ts.skipOuterExpressions(condition);
   if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.BarBarToken)
     return rejectsInvalid(value.left, name, checker) || rejectsInvalid(value.right, name, checker);
@@ -300,7 +304,7 @@ function rejectsInvalid(condition: Expression, name: string, checker: CheckerAda
 }
 
 // `&&` operands: when the whole condition is true every operand is true.
-function confirmsValid(condition: Expression, name: string, checker: CheckerAdapter): boolean {
+function confirmsValid(condition: Expression, name: Identifier, checker: CheckerAdapter): boolean {
   const value = ts.skipOuterExpressions(condition);
   if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
     return confirmsValid(value.left, name, checker) || confirmsValid(value.right, name, checker);
@@ -319,19 +323,17 @@ function exits(statement: Statement): boolean {
 function isReassigned(scope: Node, declaration: Node, name: string, checker: CheckerAdapter) {
   return !!(function visit(node: Node): boolean | undefined {
     if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-      ts.isIdentifier(node.left) &&
-      node.left.text === name &&
-      checker.getSymbolAtLocation(node.left)?.valueDeclaration === declaration
+      ts.isIdentifier(node) &&
+      node.text === name &&
+      ts.isAssignmentTarget(node) &&
+      symbolOf(node, checker)?.valueDeclaration === declaration
     )
       return true;
     return ts.forEachChild(node, visit);
   })(scope);
 }
 
-function precedingGuard(statements: readonly Node[], child: Node, name: string, checker: CheckerAdapter) {
+function precedingGuard(statements: readonly Node[], child: Node, name: Identifier, checker: CheckerAdapter) {
   return statements
     .slice(0, statements.indexOf(child))
     .some(
@@ -364,8 +366,10 @@ function isValidatedIdentifier(identifier: Identifier, call: CallExpression, che
     child = parent, parent = parent.parent
   ) {
     if (
-      (ts.isIfStatement(parent) && parent.thenStatement === child && confirmsValid(parent.expression, name, checker)) ||
-      (ts.isBlock(parent) && precedingGuard(parent.statements, child, name, checker))
+      (ts.isIfStatement(parent) &&
+        parent.thenStatement === child &&
+        confirmsValid(parent.expression, identifier, checker)) ||
+      (ts.isBlock(parent) && precedingGuard(parent.statements, child, identifier, checker))
     )
       return !isReassigned(body, declaration, name, checker);
   }

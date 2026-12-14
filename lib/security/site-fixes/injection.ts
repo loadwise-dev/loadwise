@@ -162,8 +162,16 @@ function prismaRawSafeFix({ node, sourceFile }: SiteFixInput): FixResult | undef
   const arg = ts.skipOuterExpressions(call.arguments[0]);
   if (!ts.isTemplateExpression(arg) || hasQuotedInterpolation(arg)) return;
   const safeMethod = method === '$queryRawUnsafe' ? '$queryRaw' : '$executeRaw';
+  const typeArguments = call.typeArguments
+    ? `<${sourceFile.text.slice(call.typeArguments.pos, call.typeArguments.end)}>`
+    : '';
   return {
-    edits: [replaceNode(call, `${callee.expression.getText(sourceFile)}.${safeMethod}${arg.getText(sourceFile)}`)],
+    edits: [
+      replaceNode(
+        call,
+        `${callee.expression.getText(sourceFile)}.${safeMethod}${typeArguments}${arg.getText(sourceFile)}`,
+      ),
+    ],
     note: 'Replaces `$queryRawUnsafe` / `$executeRawUnsafe` with a tagged template literal so Prisma parameterizes interpolated values.',
   };
 }

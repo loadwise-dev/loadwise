@@ -105,6 +105,8 @@ function forwardedHandler(argument: Expression, checker: CheckerAdapter) {
   if (!callback && !ts.isIdentifier(wrapped)) return;
   const factory = immutableFunctionValue(argument.expression, checker);
   if (!factory) return;
+  const [factoryParameter] = runtimeParameters(factory);
+  if (!factoryParameter) return;
   const body = forwardedWrapperBody(factory);
   const middleware = body && inlineHandler(body);
   if (!middleware) return;
@@ -139,7 +141,7 @@ function forwardedHandler(argument: Expression, checker: CheckerAdapter) {
   }
   if (!ts.isCallExpression(value) || !ts.isIdentifier(value.expression) || !value.arguments.length) return;
   if (
-    checker.getSymbolAtLocation(value.expression)?.valueDeclaration !== runtimeParameters(factory)[0] ||
+    checker.getSymbolAtLocation(value.expression)?.valueDeclaration !== factoryParameter ||
     checker.getSymbolAtLocation(value.arguments[0])?.valueDeclaration !== request
   )
     return;

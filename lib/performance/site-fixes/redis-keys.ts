@@ -236,9 +236,10 @@ function buildScan({ finding, node, sourceFile, text }: SiteFixInput): FixResult
   }
   if (found.call !== call) return;
   const { declaration, name: keys } = found;
-  if (!hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const | ts.NodeFlags.Let)) return;
+  const isConst = hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const);
+  if (!isConst && !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Let)) return;
   const indentation = indentationAt(sourceFile.text, found.statement.getStart());
-  const keyword = hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ? 'const' : 'let';
+  const keyword = isConst ? 'const' : 'let';
   const collected = collectLines(context, parts, keys, keyword);
   if (!collected) return;
   return {

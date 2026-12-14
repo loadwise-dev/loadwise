@@ -144,9 +144,11 @@ function runCli(
 }
 
 function benchmarkLarge(args: readonly string[]): void {
+  const reuse = args.indexOf('--reuse');
+  if (reuse !== -1 && (!args[reuse + 1]?.trim() || args[reuse + 1].startsWith('--')))
+    throw new Error('--reuse requires a fixture directory.');
   const { artifacts, expected } = makeCorpus();
   const native = args.includes('--native');
-  const reuse = args.indexOf('--reuse');
   const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Temp', 'AI-Work') : os.tmpdir();
   fs.mkdirSync(base, { recursive: true });
   const root = reuse === -1 ? fs.mkdtempSync(path.join(base, 'loadwise-3200-')) : path.resolve(args[reuse + 1]);
@@ -160,9 +162,9 @@ function benchmarkLarge(args: readonly string[]): void {
       } else {
         const directory = path.dirname(filename);
         fs.mkdirSync(directory, { recursive: true });
+        for (let ancestor = directory; ancestor !== root; ancestor = path.dirname(ancestor)) created.add(ancestor);
         fs.writeFileSync(filename, value, { flag: 'wx' });
         written.push(filename);
-        for (let ancestor = directory; ancestor !== root; ancestor = path.dirname(ancestor)) created.add(ancestor);
       }
     }
     console.log(`Fixture: ${root}`);

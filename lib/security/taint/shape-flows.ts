@@ -121,7 +121,8 @@ export function createShapeFlows({ checker, summaries, resolve, step }: ShapeFlo
     if (!creator) return;
     const returned = returnedExpressions(fn) ?? [];
     const creation = creatingCall(call, creator);
-    const calledInside = creator.pos <= call.pos && call.end <= creator.end;
+    const calledInside =
+      creator.getSourceFile() === call.getSourceFile() && creator.pos <= call.pos && call.end <= creator.end;
     for (const index of calledInside ? [] : creator.parameters.keys()) {
       const summary: TaintState = { sinkKind: state.sinkKind, hops: 0, summary: { fn: creator, index } };
       if (!returned.some((node) => resolve(node, summary))) continue;

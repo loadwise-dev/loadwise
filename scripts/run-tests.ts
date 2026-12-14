@@ -125,7 +125,11 @@ function ciShard(files: readonly string[], option: string): string[] {
   // preserves every existing suite's assignment.
   const suites = files.map((file) => ({
     file,
-    name: path.relative('dist/test', file).split(path.sep).join('/').slice(0, -'.test.js'.length),
+    name: path
+      .relative('dist/test', file)
+      .split(path.sep)
+      .join('/')
+      .replace(/\.test\.js$/, ''),
   }));
   const slowBuckets = slowSuiteBuckets(count, new Set(suites.map(({ name }) => name)));
   return suites

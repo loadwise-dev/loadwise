@@ -3,7 +3,7 @@
 // `Number.isInteger(value)`, or a `switch` case over literals. Every guard is recognised from
 // project syntax, so it applies the same with or without types.
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { literalListValues, staticAccessPath, stringConversionOperand } from '../pg-identifier-guards.js';
 import { filenameValidation, excludedFilenameParts, excludesFilenamePart } from './filename-guard.js';
@@ -263,7 +263,7 @@ function isReassigned(
 }
 
 // Writes that can store the right-hand value in the variable.
-const valueAssignmentOperators = new Set([
+const valueAssignmentOperators = syntaxKindSet(() => [
   ts.SyntaxKind.EqualsToken,
   ts.SyntaxKind.PlusEqualsToken,
   ts.SyntaxKind.BarBarEqualsToken,
@@ -362,7 +362,7 @@ function alwaysOverwrites(assignment: BinaryExpression, declaration: VariableDec
 }
 
 // A parameter, a `const`, a `let` with an initializer, or a name destructured from one: 'fixed', or
-// 'let' when it is stable only if no write other than its initializer exists (`letStaysUnwritten`).
+// 'let' when it is stable only if no write other than its initializer exists.
 // A `var` initializer inside a loop rewrites the one function-wide binding, so `var` stays out.
 function stableDeclarationKind(declaration: Node): 'fixed' | 'let' | undefined {
   let current: Node = declaration;
@@ -371,20 +371,6 @@ function stableDeclarationKind(declaration: Node): 'fixed' | 'let' | undefined {
   if (!ts.isVariableDeclaration(current)) return;
   if (hasBitFlag(current.parent.flags, ts.NodeFlags.Const)) return 'fixed';
   return hasBitFlag(current.parent.flags, ts.NodeFlags.Let) && current.initializer ? 'let' : undefined;
-}
-
-// Walks the declaring function, so callers ask only once a guard was found.
-function letStaysUnwritten(declaration: Node, symbol: SymbolAdapter, checker: CheckerAdapter): boolean {
-  const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
-  return !!scope && !isReassigned(scope, symbol, checker);
-}
-
-// Where a rewrite of the binding can happen: a parameter is writable from every closure of the
-// function that declares it, not only from the function that holds the use.
-function rewriteScope(declaration: Node, useBody: Node): Node {
-  let current: Node = declaration;
-  while (ts.isBindingElement(current)) current = current.parent.parent;
-  return ts.isParameter(current) ? current.parent : useBody;
 }
 
 function isPathPrefix(prefix: readonly string[], full: readonly string[]): boolean {
@@ -446,12 +432,21 @@ function isObjectAssignTarget(
   return node.arguments.slice(1).some((arg) => objectLiteralCopiesKey(arg, targetKey));
 }
 
+// A direct assignment in the declaring function before an inline callback is created
+// precedes its local guard. A sibling function can run later regardless of source order.
+function precedesCallback(node: Node, scope: Node, callback: Node | undefined): boolean {
+  if (!callback || node.end > callback.pos || !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)))
+    return false;
+  const statement = node.parent;
+  return ts.isExpressionStatement(statement) && ts.isBlock(statement.parent) && statement.parent.parent === scope;
+}
+
 function isPathRewritten(
   scope: Node,
   symbol: SymbolAdapter,
   path: readonly string[],
   checker: CheckerAdapter,
-  range?: { start: number; end: number },
+  { range, callback }: { range?: { start: number; end: number }; callback?: Node },
 ): boolean {
   if (!path.length && !range) return isReassigned(scope, symbol, checker);
   const aliases = new Map<SymbolAdapter, readonly string[]>();
@@ -485,7 +480,8 @@ function isPathRewritten(
     return isPathPrefix(access.path, targetPath) ? targetPath.slice(access.path.length) : undefined;
   };
 
-  const matchesGuardedPrefix = (expr: Expression): boolean => remainingForTarget(expr) !== undefined;
+  const matchesGuardedPrefix = (expr: Expression): boolean =>
+    remainingForTarget(expr) !== undefined && !precedesCallback(expr.parent, scope, callback);
 
   return !!(function visit(node: Node): boolean | undefined {
     if (range && (node.end <= range.start || node.pos >= range.end)) return;
@@ -526,7 +522,8 @@ function isPathRewrittenBetween(subject: Expression, guard: Node, use: Node, che
   const symbol = access && checker.getSymbolAtLocation(access.root);
   if (!access || !symbol || guard.end >= use.pos) return false;
   const scope = ts.findAncestor(use, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
-  return scope ? isPathRewritten(scope, symbol, access.path, checker, { start: guard.end, end: use.pos }) : false;
+  if (!scope) return false;
+  return isPathRewritten(scope, symbol, access.path, checker, { range: { start: guard.end, end: use.pos } });
 }
 
 // The use of `subject` runs only after a guard pinned its value, and the value is not rewritten
@@ -557,9 +554,15 @@ function isGuardedUse(
   };
   // The guard is looked for first: the rewrite checks walk the whole function, and most uses have
   // no guard.
-  const holds = (useBody: Node) =>
-    (kind === 'fixed' || letStaysUnwritten(declaration, symbol, checker)) &&
-    !isPathRewritten(rewriteScope(declaration, useBody), symbol, access.path, checker);
+  const holds = (guardScope: Node | undefined) => {
+    // A sibling closure may mutate a captured object between the guard and the use.
+    const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+    return (
+      !!scope &&
+      (kind === 'fixed' || !isReassigned(scope, symbol, checker)) &&
+      !isPathRewritten(scope, symbol, access.path, checker, { callback: guardScope })
+    );
+  };
   for (let child = use, parent = use.parent; parent && child !== boundary; child = parent, parent = parent.parent) {
     if (
       (ts.isCaseClause(parent) && literalCase(parent, guard)) ||
@@ -570,8 +573,7 @@ function isGuardedUse(
         (node) => rejects(node, guard),
       )
     ) {
-      const guardedFunction = ts.findAncestor(parent, ts.isFunctionLike);
-      return holds(guardedFunction && 'body' in guardedFunction && guardedFunction.body ? guardedFunction.body : body);
+      return holds(ts.findAncestor(parent, ts.isFunctionLike));
     }
   }
   if (
@@ -580,7 +582,7 @@ function isGuardedUse(
       isGuardedByCondition(use, (condition, truth) => excludesFilenamePart(condition, truth, part, guard.isSubject)),
     )
   )
-    return holds(body);
+    return holds(undefined);
   return false;
 }
 

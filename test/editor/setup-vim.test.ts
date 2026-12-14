@@ -15,6 +15,8 @@ test('Vim registers the durable server as literal arguments alongside other vim-
   const filename = writeVimPlugin(directory, server);
   assert.equal(filename, path.join(directory, 'plugin', 'loadwise.vim'));
   const original = fs.readFileSync(filename, 'utf8');
+  for (const language of ['sql', 'prisma', 'astro', 'yaml', 'dockerfile'])
+    assert.ok(original.includes(`'${language}'`));
   const serialized = /json_decode\('(.*)'\)/.exec(original)?.[1];
   assert.ok(serialized);
   assert.deepEqual(JSON.parse(serialized.replaceAll("''", "'")), [server.command, ...server.args]);
@@ -39,7 +41,10 @@ test('only MSYS Vim passes its native Windows PID to the server watchdog', (cont
     "  if has('win32unix')",
     "    let winpid = '/proc/' . getpid() . '/winpid'",
     '    if filereadable(winpid)',
-    "      call add(command, '--clientProcessId=' . readfile(winpid)[0])",
+    "      let pid = get(readfile(winpid, '', 1), 0, '')",
+    "      if pid =~# '^[1-9][0-9]*$'",
+    "        call add(command, '--clientProcessId=' . pid)",
+    '      endif',
     '    endif',
     '  endif',
   ].join('\n');
@@ -74,6 +79,23 @@ test('rerunning Vim setup preserves edits beneath the generated header', (contex
   fs.writeFileSync(filename, edited);
   assert.throws(() => writeVimPlugin(directory, server), /user-managed/);
   assert.equal(fs.readFileSync(filename, 'utf8'), edited);
+});
+
+test('Vim setup accepts CRLF conversion and keeps the original line endings across updates', (context) => {
+  const directory = tempDirectory(context, 'loadwise-vim-crlf-');
+  const server: EditorServerCommand = { command: process.execPath, args: ['server.js', 'lsp', '--stdio'] };
+  const filename = writeVimPlugin(directory, server);
+  const converted = fs.readFileSync(filename, 'utf8').replaceAll('\n', '\r\n');
+  fs.writeFileSync(filename, converted);
+  writeVimPlugin(directory, server);
+  assert.equal(fs.readFileSync(filename, 'utf8'), converted);
+  server.args[0] = 'new-server.js';
+  writeVimPlugin(directory, server);
+  const updated = fs.readFileSync(filename, 'utf8');
+  assert.ok(updated.includes('new-server.js'));
+  assert.doesNotMatch(updated, /(?<!\r)\n/);
+  fs.appendFileSync(filename, '" user change\r\n');
+  assert.throws(() => writeVimPlugin(directory, server), /user-managed/);
 });
 
 test('an untouched Vim plugin from setup before checksums is upgraded', (context) => {

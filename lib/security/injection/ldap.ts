@@ -55,6 +55,8 @@ function filterInLiteral(
   context: SecurityRuleContext,
   memo = new Map<ObjectLiteralExpression, Expression | undefined>(),
 ): Expression | undefined {
+  // Mark this literal before descending so cyclic spreads cannot revisit it.
+  memo.set(options, undefined);
   for (let index = options.properties.length - 1; index >= 0; index -= 1) {
     const property = options.properties[index];
     if (ts.isPropertyAssignment(property)) {

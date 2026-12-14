@@ -411,6 +411,14 @@ test('escape-replace-incomplete reports when a map callback or conditional write
     [
       [serializer('', 'line.slice(last)', KEPT_START), 17, 17],
       [serializer(ESCAPE_STEP, 'line.slice(last + 1)', KEPT_START), 17, 17],
+      [
+        serializer(ESCAPE_STEP, 'line.slice(otherIndex)', KEPT_START).replace(
+          'slice(0, last)',
+          'slice(0, missingIndex)',
+        ),
+        17,
+        17,
+      ],
       [serializer(ESCAPE_STEP, 'line.slice(last)', String.raw`str.replace(/^[:#\-*+]./, '')`), 17, 17],
       [serializer(ESCAPE_STEP, 'line.slice(last)', String.raw`str.replace(/^[:#\-*+]/, '\$&').slice(1)`), 17, 17],
     ],

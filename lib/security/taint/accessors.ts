@@ -212,7 +212,7 @@ function thisWrites(classNode: ClassLikeDeclaration, name: string, checker?: Che
 // everything stored before it, and a branch the creating call disables stores nothing. With
 // `readAt` inside a constructor write's value (`this.name = this.name.trim()`), only what was
 // stored before that write counts.
-export function instanceFieldInputs(
+function instanceFieldInputs(
   instance: TaintInstance,
   name: string,
   readAt?: Node,
@@ -238,7 +238,12 @@ export function instanceFieldInputs(
   if (lastUnconditional !== -1) return constructorInputs(lastUnconditional);
   const inputs: FieldInput[] = [];
   for (const member of classNode.members) {
-    if (ts.isPropertyDeclaration(member) && member.name.getText() === name && member.initializer)
+    if (
+      ts.isPropertyDeclaration(member) &&
+      !(ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Static) &&
+      member.name.getText() === name &&
+      member.initializer
+    )
       inputs.push({ expression: member.initializer });
   }
   const parameterIndex =
@@ -249,7 +254,8 @@ export function instanceFieldInputs(
         parameter.name.text === name,
     ) ?? -1;
   const argument = instance.creation.arguments?.[parameterIndex];
-  if (argument) inputs.push({ expression: argument });
+  if (argument && !instance.creation.arguments?.slice(0, parameterIndex + 1).some(ts.isSpreadElement))
+    inputs.push({ expression: argument });
   return [...inputs, ...constructorInputs(0)];
 }
 

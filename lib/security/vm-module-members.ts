@@ -7,9 +7,10 @@ function hasVmMemberReplacement(call: Node, receiver: Expression, member: string
   if (!ts.isIdentifier(receiver)) return false;
   const receiverSymbol = checker.getSymbolAtLocation(receiver);
   let declaration = receiverSymbol?.declarations?.[0];
-  // An immutable alias holds the same object as its source. The receiver already resolved to a
-  // module through these aliases, so the chain ends.
+  const seen = new Set<Node>();
   while (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer) {
+    if (seen.has(declaration)) return false;
+    seen.add(declaration);
     const source = unwrapExpression(declaration.initializer);
     if (!ts.isIdentifier(source)) break;
     declaration = checker.getSymbolAtLocation(source)?.declarations?.[0];

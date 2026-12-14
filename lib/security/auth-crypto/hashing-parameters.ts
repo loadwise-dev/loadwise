@@ -194,7 +194,7 @@ function checkScrypt(call: CallExpression, context: SecurityRuleContext) {
 
 function checkWeakHashParameters(call: CallExpression, context: SecurityRuleContext) {
   if (!fileMentions(context.sourceFile, ['argon2', 'pbkdf2', 'scrypt'])) return;
-  if (underTestEnvironmentBranch(call)) return;
+  if (underTestEnvironmentBranch(call, context.checker)) return;
   const argon2Function = libraryFunction(call, context, argon2Modules);
   if (argon2Function && argon2HashFunctions.has(argon2Function)) {
     const module = libraryInfo(call, context)?.module;

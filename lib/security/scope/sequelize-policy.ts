@@ -129,6 +129,9 @@ function missingEvidence(
   if (options.has('include')) return 'The query includes associations. Verify their scope separately.';
   if (!scopedFilter(options.get('where'), scope, checker, sequelizeSyntax(scope.field)))
     return 'Constrain where.' + scope.field + ' to the scalar returned by the configured authorization function.';
+  const defaults = options.get('defaults');
+  if (operation === 'findOrCreate' && defaults && !scopedDocument(defaults, scope, checker, false))
+    return 'Verify the creation defaults preserve the authorized scope.';
   if (operation === 'update' && !scopedDocument(args[0], scope, checker, false))
     return 'Verify the update preserves the authorized scope with explicit values.';
 }

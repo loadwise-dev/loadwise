@@ -481,6 +481,7 @@ test('Deno skips tarball-less npm pins under a configured registry and retains p
 });
 
 test('nearer new lockfiles keep the ancestor npm advisory inventory', async (context) => {
+  const warnings = context.mock.method(console, 'error', () => {});
   const root = project(context, {
     'package-lock.json': npmLock,
     'packages/deno/deno.lock': '{ "version": "5", "npm": { "unrelated@1.0.0": {} } }',
@@ -493,10 +494,11 @@ test('nearer new lockfiles keep the ancestor npm advisory inventory', async (con
     const report = await scanDependencies(directory, { fetchImpl, cacheDirectory: cacheDirectory(context) });
     assert.equal(report.dependencyCoverage.lockfile, path.join(root, 'package-lock.json'));
     assert.match(findingOfPackage(report.findings, 'alpha').message, /LOCAL-PARENT/);
+    assert.ok(warnings.mock.calls.some(({ arguments: [message] }) => String(message).includes(directory)));
   }
 });
 
-for (const version of [1, 2, 3]) {
+for (const version of [0, 1, 2, 3]) {
   test(`Bun text lock version ${version} retains public registry identity for npm aliases`, async (context) => {
     const lock = `{
     "lockfileVersion": ${version},
@@ -532,6 +534,13 @@ for (const version of [1, 2, 3]) {
     assert.match(lock.split('\n')[findings[0].line - 1], /"num-check"/);
   });
 }
+
+test('Bun with a lowercase registry override skips packages of unknown provenance', (context) => {
+  const environment = isolateEnvironment(context, 'NPM_CONFIG_REGISTRY', 'npm_config_registry');
+  environment.npm_config_registry = 'https://registry.example.test/';
+  const lock = { lockfileVersion: 3, packages: { internal: ['internal@1.0.0', '', {}, 'sha512-benign-value'] } };
+  assert.deepEqual(Object.keys(packagesOf(project(context, { 'bun.lock': JSON.stringify(lock) }))), []);
+});
 
 test('Bun skips empty registry entries when the project configures a scoped registry', async (context) => {
   const root = project(context, {
@@ -767,6 +776,21 @@ test('pnpm empty YAML keys keep sibling packages and importers at the same inden
   const packages = packagesOf(project(context, { 'pnpm-lock.yaml': lock }));
   assert.deepEqual(Object.keys(packages), ['alpha@1.0.0']);
   assert.equal(packages['alpha@1.0.0'].direct, true);
+});
+
+test('pnpm v5 peer suffixes are excluded from dependency query names and versions', (context) => {
+  const lock = [
+    'lockfileVersion: 5.4',
+    'dependencies:',
+    '  pkg: 1.2.3_peer@4.0.0',
+    'packages:',
+    '  /pkg/1.2.3_peer@4.0.0: {}',
+    "  '/@demo/other_pkg/1.2.3_peer@1.0.0': {}",
+    '  /new_pkg@2.0.0(peer@4.0.0): {}',
+  ].join('\n');
+  const packages = packagesOf(project(context, { 'pnpm-lock.yaml': lock }));
+  assert.deepEqual(Object.keys(packages), ['pkg@1.2.3', '@demo/other_pkg@1.2.3', 'new_pkg@2.0.0']);
+  assert.equal(packages['pkg@1.2.3'].direct, true);
 });
 
 test('pnpm peer variants retain one importer declaration per manifest key', (context) => {
@@ -1131,6 +1155,26 @@ test('an alias CVE is not reported next to its GHSA and the CVSS calculator matc
   assert.equal(cvssScore('CVSS_V3', 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N'), 6.1);
 });
 
+test('CVSS v2 base scores accept OSV vectors and reject missing, invalid or duplicate metrics', () => {
+  assert.equal(cvssScore('CVSS_V2', 'AV:N/AC:L/Au:N/C:N/I:N/A:C'), 7.8);
+  assert.equal(cvssScore('CVSS_V2', 'AV:N/AC:L/Au:N/C:C/I:C/A:C'), 10);
+  assert.equal(cvssScore('CVSS_V2', 'AV:N/AC:L/Au:N/C:N/I:N/A:N'), 0);
+  assert.equal(cvssScore('CVSS_V2', 'AV:N/AC:L/Au:N/C:N/I:N'), undefined);
+  assert.equal(cvssScore('CVSS_V2', 'AV:N/AC:L/Au:N/C:H/I:N/A:N'), undefined);
+  assert.equal(cvssScore('CVSS_V2', 'AV:N/AC:L/Au:N/C:N/I:N/A:N/A:C'), undefined);
+  assert.equal(cvssScore('CVSS_V2', 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'), undefined);
+});
+
+test('OSV advisories with only CVSS v2 metrics keep a known severity', async (context) => {
+  const root = project(context, { 'package-lock.json': npmLock });
+  const severity = [{ type: 'CVSS_V2', score: 'AV:N/AC:L/Au:N/C:N/I:N/A:C' }];
+  const options = scanOptionsFor(context, {
+    'alpha@1.0.0': [vulnerability('GHSA-v2', { database_specific: {}, severity })],
+  });
+  const { findings } = await scanDependencies(root, options);
+  assert.equal(findingOfPackage(findings, 'alpha').severity, 'high');
+});
+
 test('dependency thresholds use v4 scores, retain database precedence and identify unknown severity', async (context) => {
   const root = project(context, { 'package-lock.json': npmLock });
   const vector = 'CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H';
@@ -1439,6 +1483,45 @@ test('parallel OSV detail retries share the same elapsed retry window', async (c
   assert.equal(signals[0], signals[1]);
 });
 
+test('OSV retries a transient transport failure but leaves certificate failures alone', async (context) => {
+  for (const code of ['ECONNRESET', 'CERT_HAS_EXPIRED']) {
+    let attempts = 0;
+    const fetchImpl: typeof fetch = async () => {
+      if (++attempts === 1) throw new TypeError('fetch failed', { cause: { code } });
+      return Response.json({ results: [{}] });
+    };
+    const lookup = findVulnerabilities([{ name: 'local-fixture-package', version: '1.0.0' }], {
+      fetchImpl,
+      cacheDirectory: tempDirectory(context),
+    });
+    if (code === 'ECONNRESET') await lookup;
+    else await assert.rejects(lookup, /CERT_HAS_EXPIRED/);
+    assert.equal(attempts, code === 'ECONNRESET' ? 2 : 1);
+  }
+});
+
+test('OSV caps retries when the transport fails while reading the response body', async (context) => {
+  let attempts = 0;
+  const fetchImpl: typeof fetch = async () => {
+    attempts++;
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }));
+        },
+      }),
+    );
+  };
+  await assert.rejects(
+    findVulnerabilities([{ name: 'local-fixture-package', version: '1.0.0' }], {
+      fetchImpl,
+      cacheDirectory: tempDirectory(context),
+    }),
+    /UND_ERR_SOCKET/,
+  );
+  assert.equal(attempts, 3);
+});
+
 test('OSV refuses retry delays beyond the remaining budget and caps transient attempts', async (context) => {
   for (const [status, wait, expectedCalls] of [
     [503, '60', 1],
@@ -1600,6 +1683,18 @@ test('dependency upgrades clear every OSV interval and explicit affected version
     return findingOfPackage(report.findings, 'alpha');
   }
   assert.equal((await scan(records)).fixedVersion, '2.5.0');
+  const mixed = vulnerability('MIXED', {
+    affected: [
+      {
+        package: { name: 'alpha', ecosystem: 'npm' },
+        ranges: [
+          { type: 'GIT', events: [{ introduced: '0' }, { fixed: 'abc123' }] },
+          { type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '2.0.0' }] },
+        ],
+      },
+    ],
+  });
+  assert.equal((await scan([mixed])).fixedVersion, '2.0.0');
   assert.equal(
     (
       await scan([

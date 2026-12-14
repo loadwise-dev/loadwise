@@ -9,6 +9,7 @@ import {
   SITE_DIR,
   SITE_RULES_TAB,
   escapeMdx,
+  parsePage,
   readPages,
   renderSiteConfig,
   renderSitePages,
@@ -45,6 +46,10 @@ const allNavigationPages = navigationPages(navigation);
 
 const pageExists = (page: string): boolean =>
   ['.mdx', '.md'].some((extension) => fs.existsSync(path.join(siteDir, `${page}${extension}`)));
+
+test('rule pages reject unclosed related-rule lists', () => {
+  assert.throws(() => parsePage('example.md', '---\nrelated: [one, two\n---\ntext'), /Unterminated frontmatter list/);
+});
 
 test('every page in the docs site navigation exists', () => {
   assert.ok(allNavigationPages.length > 0, `could not read the navigation of ${SITE_CONFIG}`);

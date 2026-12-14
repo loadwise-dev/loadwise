@@ -302,9 +302,10 @@ rule:
             - pattern: subprocess.check_call($$$ARGS)
             - pattern: subprocess.check_output($$$ARGS)
         - has:
-            stopBy: end
-            kind: keyword_argument
-            regex: '^shell\s*=\s*True$'
+            field: arguments
+            has:
+              kind: keyword_argument
+              regex: '^shell\s*=\s*True$'
 
 ---
 id: python-requests-tls-verify-disabled
@@ -366,47 +367,51 @@ rule:
         - pattern: $DB.execute($QUERY)
         - pattern: $DB.execute($QUERY, $$$REST)
     - inside:
-        kind: module
-        stopBy: end
-        has: { pattern: import sqlite3 }
-        not:
-          has:
-            stopBy: { matches: sqlite-binding-scope }
-            matches: binds-sqlite-module
-    - not:
-        inside:
-          kind: function_definition
-          stopBy: end
-          matches: shadows-sqlite-import
-    - inside:
         stopBy: { matches: sqlite-binding-scope }
         all:
           - inside:
               kind: block
-              inside: { kind: function_definition, field: body }
+              inside:
+                field: body
+                any:
+                  - kind: function_definition
+                  - kind: with_statement
+                    inside:
+                      kind: block
+                      inside: { kind: function_definition, field: body }
           - not: { matches: writes-sqlite-receiver }
           - any:
               - all:
-                  - follows:
-                      stopBy: end
-                      kind: expression_statement
-                      has: { pattern: $DB = sqlite3.connect($$$ARGS) }
+                  - any:
+                      - follows: { stopBy: end, matches: receiver-assignment }
+                      - inside:
+                          kind: block
+                          inside:
+                            kind: with_statement
+                            has:
+                              kind: with_clause
+                              has: { stopBy: end, matches: connection-alias, has: { pattern: $DB } }
                   - not:
                       follows:
                         stopBy: end
                         all:
                           - matches: writes-sqlite-receiver
-                          - not: { has: { pattern: $DB = sqlite3.connect($$$ARGS) } }
+                          - not: { matches: receiver-assignment }
               - all:
                   - follows:
                       stopBy: end
                       kind: expression_statement
                       all:
                         - has: { pattern: $DB = $CONNECTION.cursor() }
-                        - follows:
-                            stopBy: end
-                            kind: expression_statement
-                            has: { pattern: $CONNECTION = sqlite3.connect($$$ARGS) }
+                        - any:
+                            - follows: { stopBy: end, matches: connection-assignment }
+                            - inside:
+                                kind: block
+                                inside:
+                                  kind: with_statement
+                                  has:
+                                    kind: with_clause
+                                    has: { stopBy: end, matches: connection-alias, has: { pattern: $CONNECTION } }
                   - not:
                       follows:
                         stopBy: end
@@ -416,8 +421,54 @@ rule:
                               - not: { has: { pattern: $DB = $CONNECTION.cursor() } }
                           - all:
                               - matches: writes-sqlite-connection
-                              - not: { has: { pattern: $CONNECTION = sqlite3.connect($$$ARGS) } }
+                              - not: { matches: connection-assignment }
 utils:
+  receiver-assignment:
+    kind: expression_statement
+    has:
+      kind: assignment
+      all:
+        - has: { field: left, pattern: $DB }
+        - has: { field: right, matches: sqlite-open }
+  connection-assignment:
+    kind: expression_statement
+    has:
+      kind: assignment
+      all:
+        - has: { field: left, pattern: $CONNECTION }
+        - has: { field: right, matches: sqlite-open }
+  connection-alias:
+    kind: as_pattern_target
+    inside:
+      matches: sqlite-with-alias
+      has: { matches: sqlite-open }
+  sqlite-open:
+    kind: call
+    all:
+      - any:
+          - all:
+              - has:
+                  field: function
+                  kind: attribute
+                  all:
+                    - has: { field: object, pattern: $IMPORT, regex: '^sqlite3$' }
+                    - has: { field: attribute, regex: '^connect$' }
+              - inside: { kind: module, stopBy: end, has: { pattern: import sqlite3 } }
+          - all:
+              - has: { field: function, pattern: $IMPORT, regex: '^connect$' }
+              - inside: { kind: module, stopBy: end, has: { pattern: from sqlite3 import connect } }
+      - inside:
+          kind: module
+          stopBy: end
+          not:
+            has:
+              stopBy: { matches: sqlite-binding-scope }
+              matches: binds-sqlite-module
+      - not:
+          inside:
+            kind: function_definition
+            stopBy: end
+            matches: shadows-sqlite-import
   sqlite-binding-scope:
     any: [{ kind: function_definition }, { kind: class_definition }, { kind: lambda }]
   sqlite-write:
@@ -430,23 +481,25 @@ utils:
     any:
       - all:
           - matches: sqlite-write
-          - has: { field: left, pattern: sqlite3 }
+          - has: { field: left, pattern: $IMPORT }
       - all:
           - matches: sqlite-with-alias
-          - has: { field: alias, has: { pattern: sqlite3 } }
+          - has: { field: alias, has: { pattern: $IMPORT } }
+      - kind: function_definition
+        has: { field: name, pattern: $IMPORT }
   shadows-sqlite-import:
     any:
       - has:
           field: parameters
           has:
             any:
-              - all: [{ kind: identifier }, { pattern: sqlite3 }]
+              - all: [{ kind: identifier }, { pattern: $IMPORT }]
               - all:
                   - any: [{ kind: typed_default_parameter }, { kind: default_parameter }]
-                  - has: { field: name, pattern: sqlite3 }
+                  - has: { field: name, pattern: $IMPORT }
               - all:
                   - any: [{ kind: typed_parameter }, { kind: list_splat_pattern }, { kind: dictionary_splat_pattern }]
-                  - regex: '^\**sqlite3(?:\s*:|\s*$)'
+                  - has: { kind: identifier, pattern: $IMPORT }
       - has:
           field: body
           has:

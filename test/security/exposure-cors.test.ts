@@ -5,6 +5,30 @@ import { defaultFindingsOf } from './exposure-helpers.js';
 const ruleId = 'cors-credentials-any-origin';
 const corsImport = "import cors from 'cors';\ndeclare const app: any;\n";
 
+test('some must positively match the entry against the reflected origin', () => {
+  const cases: [string, number][] = [
+    ['entry => entry === origin', 0],
+    ['function (entry) { return origin === entry; }', 0],
+    ['entry => entry.test(origin)', 0],
+    ['entry => entry !== origin', 1],
+    ['entry => entry === origin || true', 1],
+    ['origin => origin === origin', 1],
+    ['async entry => entry === origin', 1],
+  ];
+  for (const [callback, expected] of cases) {
+    const source = [
+      'declare const allowed: any[];',
+      'function handler(req: any, res: any) {',
+      '  const origin = req.headers.origin;',
+      `  if (!allowed.some(${callback})) return;`,
+      "  res.setHeader('Access-Control-Allow-Origin', origin);",
+      "  res.setHeader('Access-Control-Allow-Credentials', 'true');",
+      '}',
+    ].join('\n');
+    assert.equal(defaultFindingsOf(ruleId, source).length, expected, callback);
+  }
+});
+
 test('credentials with a wildcard, true, match-everything or always-allow origin are reported', () => {
   const origins = [
     "'*'",
@@ -166,6 +190,26 @@ test('listed origins, config values, a public wildcard and unrelated options are
       .length,
     0,
   );
+});
+
+test('manual CORS headers follow destructured origins and distinguish string search from allowlists', () => {
+  function count(binding: string, list?: string) {
+    const source = [
+      'export function allow(req: any, res: any) {',
+      binding,
+      list ? `if (!${list}.includes(origin)) return;` : '',
+      "res.setHeader('Access-Control-Allow-Origin', origin);",
+      "res.setHeader('Access-Control-Allow-Credentials', 'true');",
+      '}',
+    ].join('\n');
+    return defaultFindingsOf(ruleId, source).length;
+  }
+  const destructured = 'const { origin } = req.headers;';
+  assert.equal(count(destructured), 1);
+  assert.equal(count('const { origin } = config;'), 0);
+  assert.equal(count(destructured, "['https://app.example']"), 0);
+  assert.equal(count('const origin = req.headers.origin;', "'https://app.example,https://other.example'"), 1);
+  assert.equal(count(destructured + " const allowed = 'https://app.example,https://other.example';", 'allowed'), 1);
 });
 
 test('a manual origin echo without credentials, or from another source, is clean', () => {

@@ -1,4 +1,4 @@
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import { outermostExpression, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { methodName, resolvedDeclaration } from './object-filter.js';
 import type { CallExpression, Expression, Identifier, Node, VariableDeclaration } from 'typescript';
@@ -7,7 +7,7 @@ import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 
 const primitivePipelineReaders = new Set(['includes', 'indexOf', 'lastIndexOf']);
 const referencePipelineReaders = new Set(['at', 'slice']);
-const comparisonOperators = new Set([
+const comparisonOperators = syntaxKindSet(() => [
   ts.SyntaxKind.EqualsEqualsToken,
   ts.SyntaxKind.EqualsEqualsEqualsToken,
   ts.SyntaxKind.ExclamationEqualsToken,

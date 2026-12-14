@@ -41,13 +41,23 @@ test('a reviewable ARIA typo edit renames only the quoted JSX attribute', async 
   assert.deepEqual(findingsFor(filename, fixed), []);
 });
 
-test('ARIA typos without an isolated quoted attribute stay manual', async (context) => {
+test('ARIA name edits preserve JSX expressions and boolean shorthand for review', async (context) => {
+  assert.ok(await loadBuilders());
+  for (const value of ['={true}', '={hidden}', '']) {
+    const source = `const view = <div aria-hiden${value} />;`;
+    const [finding] = preview(context, source);
+    assert.ok(finding.fix?.requiresReview);
+    assert.equal(finding.fix.changes[0].after, source.replace('aria-hiden', 'aria-hidden'));
+  }
+});
+
+test('ambiguous or competing ARIA typos stay manual', async (context) => {
   assert.ok(await loadBuilders());
   for (const source of [
     '<div aria-banana="Name" />',
     '<div aria-lavel="Name" />',
-    '<div aria-lable={name} />',
-    '<div aria-lable />',
+    '<div aria-lable={name} aria-label="Existing" />',
+    '<div aria-lable {...props} />',
     '<div aria-lable="Name" {...props} />',
     '<div {...props} aria-lable="Name" />',
     '<div aria-lable="Name" aria-label="Existing" />',

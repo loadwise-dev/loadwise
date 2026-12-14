@@ -99,7 +99,8 @@ function listProjectFiles(root: string, isIgnored?: PathPredicate, includeUntrac
   const exclusions = new Set<string>();
   const trackedDirectories = new Map<string, string | null | undefined>();
   const canonicalRoot = canonicalDirectory(root);
-  if (canonicalRoot) trackedDirectories.set(path.resolve(root), canonicalRoot);
+  const resolvedRoot = path.resolve(root);
+  if (canonicalRoot) trackedDirectories.set(resolvedRoot, canonicalRoot);
   const unverifiedTrackedFiles: string[] = [];
   let unsafeTrackedDirectories = false;
   function resolveTrackedParent(parent: string): string | null | undefined {
@@ -126,7 +127,11 @@ function listProjectFiles(root: string, isIgnored?: PathPredicate, includeUntrac
     if (!excluded && isIgnored?.(file)) {
       // Coalesce siblings when the ignore rules exclude the entire folder.
       excluded = file;
-      while (excluded !== root && isIgnored(path.dirname(excluded), true)) excluded = path.dirname(excluded);
+      while (excluded !== resolvedRoot) {
+        const parent = path.dirname(excluded);
+        if (parent === excluded || !isIgnored(parent, true)) break;
+        excluded = parent;
+      }
     }
     // A successful exclusion keeps this path out of grep. If the argument budget is exhausted,
     // grep can still reach it and needs the same parent check as an eligible file.

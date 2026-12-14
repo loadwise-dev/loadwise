@@ -23,11 +23,13 @@ const execaSpawns = new Set(['execa', 'execaSync', 'default', 'sync']);
 // cross-spawn 7 exports `spawn` itself (`default`, or `*` when required) with `.spawn` and `.sync`; 8
 // exports `spawn` and `spawnSync`.
 const crossSpawns = new Set(['default', '*', 'spawn', 'sync', 'spawnSync']);
-const allCommandMethods = new Set([...shellCommands, ...spawnCommands, ...execaCommands, ...execaSpawns]);
+const spawnMethods = new Set([...spawnCommands, ...execaSpawns, ...crossSpawns]);
+const allCommandMethods = new Set([...shellCommands, ...execaCommands, ...spawnMethods]);
 const posixShells = /^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh|dash|ksh)$/i;
 const cmdShells = /^cmd(?:\.exe)?$/i;
 const powerShells = /^(?:powershell|pwsh)(?:\.exe)?$/i;
-const cmdFlag = /^\/c$/i;
+const posixShortFlags = /^-[a-z]+$/i;
+const cmdFlag = /^\/[ck]$/i;
 // PowerShell matches its switches case-insensitively and by prefix: `-c`, `-Com`, `-COMMAND`.
 const powerShellFlag = /^(?:--?|\/)c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i;
 
@@ -37,7 +39,8 @@ const powerShellFlag = /^(?:--?|\/)c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i;
 type ShellProgram = { isFlag: (text: string) => boolean; takesRest: boolean };
 
 function shellProgram(program: string): ShellProgram | undefined {
-  if (posixShells.test(program)) return { isFlag: (text) => text === '-c', takesRest: false };
+  if (posixShells.test(program))
+    return { isFlag: (text) => text.includes('c') && posixShortFlags.test(text), takesRest: false };
   if (cmdShells.test(program)) return { isFlag: (text) => cmdFlag.test(text), takesRest: true };
   if (powerShells.test(program)) return { isFlag: (text) => powerShellFlag.test(text), takesRest: true };
 }
@@ -203,6 +206,14 @@ function requiredMember(call: CallExpression, context: SecurityRuleContext): Lib
   };
 }
 
+function isSpawn(module: string | undefined, name: string) {
+  return (
+    (module === 'child_process' && spawnCommands.has(name)) ||
+    (module === 'execa' && execaSpawns.has(name)) ||
+    (module === 'cross-spawn' && crossSpawns.has(name))
+  );
+}
+
 // The expressions a shell parses for this call.
 function shellInputs(call: CallExpression, context: SecurityRuleContext): (Expression | undefined)[] {
   if (!call.arguments.length) return [];
@@ -218,11 +229,7 @@ function shellInputs(call: CallExpression, context: SecurityRuleContext): (Expre
   if (name === undefined) return [];
   if (module === 'execa' && execaCommands.has(name)) return [args[0]];
   if (module === 'child_process' && shellCommands.has(name)) return [args[0]];
-  const spawns =
-    (module === 'child_process' && spawnCommands.has(name)) ||
-    (module === 'execa' && execaSpawns.has(name)) ||
-    (module === 'cross-spawn' && crossSpawns.has(name));
-  if (!spawns) return [];
+  if (!isSpawn(module, name)) return [];
   if (usesShell(args, context)) {
     const list = argumentList(args);
     return [args[0], ...(list ? list.elements : [args[1]])];
@@ -288,20 +295,12 @@ function check(call: CallExpression, context: SecurityRuleContext) {
 
 function checkExecutable(call: CallExpression, context: SecurityRuleContext) {
   const callee = ts.skipOuterExpressions(call.expression);
-  if (
-    ts.isPropertyAccessExpression(callee) &&
-    !spawnCommands.has(callee.name.text) &&
-    !execaSpawns.has(callee.name.text)
-  )
-    return;
+  if (ts.isPropertyAccessExpression(callee) && !spawnMethods.has(callee.name.text)) return;
   const exported = childProcessExport(call, context);
   const binding = exported ? undefined : context.libraryCall(call);
   const name = exported ?? calledExport(binding);
   const module = exported ? 'child_process' : binding?.module;
-  const direct =
-    name !== undefined &&
-    ((module === 'child_process' && spawnCommands.has(name)) || (module === 'execa' && execaSpawns.has(name)));
-  if (!direct) return;
+  if (name === undefined || !isSpawn(module, name)) return;
   const args = positionalArguments(call.arguments);
   const first = args[0];
   if (!first || ts.isSpreadElement(first) || usesShell(args, context)) return;

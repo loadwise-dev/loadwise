@@ -28,7 +28,13 @@ export function failureSummary(outputs) {
   for (const output of outputs) {
     for (const failure of new Set(failingTests(output))) counts.set(failure, (counts.get(failure) ?? 0) + 1);
   }
-  return [...counts].map(([failure, count]) => `- \`${failure}\` (failed in ${count} of ${outputs.length} runs)`);
+  return [...counts].map(([failure, count]) => {
+    // Use a longer Markdown delimiter than any run inside the test name or filename.
+    const longestRun = (failure.match(/`+/g) ?? []).reduce((longest, run) => Math.max(longest, run.length), 0);
+    const delimiter = '`'.repeat(longestRun + 1);
+    const text = delimiter.length > 1 ? ` ${failure} ` : failure;
+    return `- ${delimiter}${text}${delimiter} (failed in ${count} of ${outputs.length} runs)`;
+  });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

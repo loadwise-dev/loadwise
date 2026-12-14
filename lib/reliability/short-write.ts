@@ -222,7 +222,7 @@ function hasLocalHandleDispatch(expression: Expression, scan: WriteDispatch): bo
 
 function isByteRange(args: readonly Expression[], checker: CheckerAdapter): boolean {
   const [offset, length, position, extra] = args;
-  if (extra || args.some(ts.isSpreadElement)) return false;
+  if (extra || args.some((argument) => ts.isSpreadElement(argument))) return false;
   const numeric = (value: Expression | undefined): boolean => {
     if (!value) return true;
     const argument = unwrapExpression(value);

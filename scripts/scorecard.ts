@@ -3,11 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import * as perf from '../lib/performance/rule-ids.js';
-import * as rel from '../lib/reliability/rule-ids.js';
-import * as maint from '../lib/maintainability/rule-ids.js';
-import * as sec from '../lib/security/rule-ids.js';
-import * as a11y from '../lib/accessibility/rule-ids.js';
+import { reportNames } from '../lib/shared/reporting/checker-names.js';
+import { rulesByPillar } from '../lib/shared/rule-registry.js';
 import { PRECISION_FLOOR } from './score-corpus-metrics.js';
 
 const MEASURED_LABEL_COUNT = 10;
@@ -26,13 +23,7 @@ const PILLAR_LIB_DIRS: Record<string, readonly string[]> = {
   sec: [path.join(LIB_DIR, 'security')],
   a11y: [path.join(LIB_DIR, 'accessibility')],
 };
-const PILLARS: Record<string, string> = {
-  perf: 'performance',
-  rel: 'reliability',
-  maint: 'maintainability',
-  sec: 'security',
-  a11y: 'accessibility',
-};
+const PILLARS: Record<string, string> = reportNames;
 
 type RuleStatus = (typeof STATUS_ORDER)[number];
 
@@ -72,13 +63,12 @@ interface StoredScoreRule {
 const ruleKey = (pillar: string, ruleId: string): string => `${pillar}/${ruleId}`;
 
 function registeredRules(): Record<string, RegisteredPillar> {
-  return {
-    perf: { ruleIds: [...perf.knownRules], impactByRule: perf.impactByRule },
-    rel: { ruleIds: [...rel.knownRules], impactByRule: rel.impactByRule },
-    maint: { ruleIds: [...maint.knownRules], impactByRule: maint.impactByRule },
-    sec: { ruleIds: sec.securityRules, impactByRule: sec.impactByRule },
-    a11y: { ruleIds: [...a11y.knownRules], impactByRule: a11y.impactByRule },
-  };
+  return Object.fromEntries(
+    Object.entries(reportNames).map(([pillar, name]) => {
+      const { knownRules, impactByRule } = rulesByPillar[name];
+      return [pillar, { ruleIds: [...knownRules], impactByRule }] as const;
+    }),
+  );
 }
 
 async function fixRuleIds(pillar: string): Promise<Set<string>> {

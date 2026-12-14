@@ -106,11 +106,28 @@ class AttributeScanner {
     if (inner.startsWith('...')) {
       parsed.hasSpreadAttributes = true;
       this.onAttribute?.('...', index, close, tagName);
+    } else if (/^@attach\s/.test(inner)) {
+      this.record(parsed, index, { kind: 'attribute', name: '@attach', value: { kind: 'dynamic' } });
     } else if (/^[\w$]+$/.test(inner)) {
       this.onAttribute?.(inner, index, close, tagName);
       this.record(parsed, index, { kind: 'attribute', name: inner.toLowerCase(), value: { kind: 'dynamic' } });
     }
     return close;
+  }
+
+  private quotedValueEnd(start: number, quote: string): number {
+    if (this.dialect !== 'svelte') {
+      const close = this.source.indexWithin(quote, start);
+      return close === -1 ? this.source.end : close;
+    }
+    let cursor = start;
+    while (cursor < this.source.end && this.source.text[cursor] !== quote) {
+      if (this.source.text[cursor] === '{') {
+        cursor = this.scanBrace(cursor);
+        if (cursor === -1) return this.source.end;
+      } else cursor++;
+    }
+    return cursor;
   }
 
   private readAttributeValue(afterName: number): { value: string | undefined; isBraced: boolean; next: number } {
@@ -121,8 +138,7 @@ class AttributeScanner {
     while (isWhitespace(this.source.text[index])) index++;
     const opener = this.source.text[index];
     if (opener === '"' || opener === "'") {
-      const close = this.source.indexWithin(opener, index + 1);
-      const valueEnd = close === -1 ? this.source.end : close;
+      const valueEnd = this.quotedValueEnd(index + 1, opener);
       return {
         value: this.source.text.slice(index + 1, valueEnd),
         isBraced: false,

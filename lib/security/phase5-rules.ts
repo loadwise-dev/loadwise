@@ -15,6 +15,7 @@ import { constantDeclaration } from './request-forgery/shared.js';
 import { findLexicalDeclaration } from './lexical-declaration.js';
 import { checkMercuriusBatching } from './mercurius-batching.js';
 import { checkRouteActions } from './route-action-routes.js';
+import { exportedLocal } from './taint/meta-framework-sources.js';
 import { hasVmMemberReplacement } from './vm-module-members.js';
 import { checkUnsafeEvalLibraryCall } from './unsafe-eval-libraries.js';
 import { passportJwtOptions } from './auth-crypto/jwt-libraries.js';
@@ -47,7 +48,8 @@ const PUBLIC_AUTH_ACTION_PATTERN =
 const READ_ACTION_PATTERN = /^(?:get|list|search|find|fetch|load|read|query|count)(?:[A-Z_]|$)/;
 const READ_METHODS = new Set(['findMany', 'findFirst', 'findUnique', 'findOne', 'findAll', 'count', 'aggregate']);
 const READ_ACTION_REASON = 'This action appears read-only. Confirm that its response contains only public data.';
-const VM_UNSAFE_METHODS = new Set(['runInNewContext', 'runInThisContext', 'runInContext']);
+const VM_UNSAFE_METHODS = new Set(['runInNewContext', 'runInThisContext', 'runInContext', 'compileFunction']);
+const VM_CONSTRUCTORS = new Set(['Script', 'SourceTextModule']);
 const VM2_CLASSES = new Set(['NodeVM', 'VM']);
 const JWT_WEAK_TOKENS = ['secret', 'password', 'changeme', '123456', 'default', 'testkey', 'qwerty'];
 const GRAPHQL_FACTORIES = new Set(['createYoga', 'graphqlHTTP']);
@@ -188,21 +190,43 @@ function hasUnverifiedCall(root: Node): boolean {
   return visit(root);
 }
 
-function checkServerActionNode(fn: FunctionNode, fileUseServer: boolean, context: SecurityRuleContext): void {
+function separateActionExports(sourceFile: SourceFile, context: SecurityRuleContext): Set<Node> {
+  const declarations = new Set<Node>();
+  function addLocal(reference: Node) {
+    const declaration = exportedLocal(reference, context.checker)?.valueDeclaration;
+    if (declaration) declarations.add(declaration);
+  }
+  for (const statement of sourceFile.statements) {
+    if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+      const value = unwrapExpression(statement.expression);
+      if (ts.isIdentifier(value)) addLocal(value);
+      else declarations.add(value);
+    }
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || statement.moduleSpecifier) continue;
+    const clause = statement.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) continue;
+    for (const entry of clause.elements) {
+      if (!entry.isTypeOnly) addLocal(entry.propertyName ?? entry.name);
+    }
+  }
+  return declarations;
+}
+
+function checkServerActionNode(fn: FunctionNode, exports: Set<Node> | undefined, context: SecurityRuleContext): void {
   if (!hasAsyncModifier(fn)) return;
   const name = actionName(fn) ?? '';
   if (isWrappedInAuthHoc(fn) || PUBLIC_AUTH_ACTION_PATTERN.test(name)) return;
   const fnUseServer = Boolean(fn.body && ts.isBlock(fn.body) && hasDirective(fn.body.statements, 'use server'));
-  if (!fnUseServer && !fileUseServer) return;
-  if (!fnUseServer && fileUseServer) {
-    const isDirectExport = hasExportModifier(fn);
+  if (!fnUseServer) {
+    if (!exports) return;
+    const isDirectExport = hasExportModifier(fn) || exports.has(fn);
     const parent = fn.parent;
     const isVarExport =
       parent &&
       ts.isVariableDeclaration(parent) &&
       parent.parent?.parent &&
       ts.isVariableStatement(parent.parent.parent) &&
-      hasExportModifier(parent.parent.parent);
+      (hasExportModifier(parent.parent.parent) || exports.has(parent));
     if (!isDirectExport && !isVarExport) return;
   }
   if (fn.body && containsAuthCall(fn.body)) return;
@@ -218,9 +242,10 @@ function checkServerActionNode(fn: FunctionNode, fileUseServer: boolean, context
 function checkServerActions(sourceFile: SourceFile, context: SecurityRuleContext): void {
   const fileUseServer = hasDirective(sourceFile.statements, 'use server');
   if (!fileUseServer && !sourceFile.text.includes('use server')) return;
+  const actionExports = fileUseServer ? separateActionExports(sourceFile, context) : undefined;
   (function visit(node: Node): void {
     if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node)) {
-      checkServerActionNode(node, fileUseServer, context);
+      checkServerActionNode(node, actionExports, context);
     }
     ts.forEachChild(node, visit);
   })(sourceFile);
@@ -232,7 +257,7 @@ function resolveVmBinding(node: CallExpression | NewExpression, context: Securit
     return resolveImportedBinding(callee, context.checker);
   }
   const member = staticMemberName(callee);
-  if (!member || !(member === 'Script' || VM2_CLASSES.has(member) || VM_UNSAFE_METHODS.has(member))) return;
+  if (!member || !(VM_CONSTRUCTORS.has(member) || VM2_CLASSES.has(member) || VM_UNSAFE_METHODS.has(member))) return;
   const receiverExpression = unwrapExpression(callee.expression);
   const receiver =
     resolveImportedBinding(receiverExpression, context.checker) ??
@@ -266,7 +291,7 @@ function checkVmCall(node: CallExpression | NewExpression, context: SecurityRule
   }
 
   if (binding.module !== 'vm') return;
-  if (ts.isNewExpression(node) ? calleeName !== 'Script' : !VM_UNSAFE_METHODS.has(calleeName)) return;
+  if (ts.isNewExpression(node) ? !VM_CONSTRUCTORS.has(calleeName) : !VM_UNSAFE_METHODS.has(calleeName)) return;
 
   const codeArg = node.arguments?.[0];
   const contextArg =
@@ -336,13 +361,26 @@ interface JwtSecretSite {
   secretExpr: Expression | undefined;
 }
 
-// The key a JWT signing or verification call uses, or undefined for any other call.
-function jwtSecretSite(call: CallExpression, context: SecurityRuleContext): JwtSecretSite | undefined {
-  const calleeName = getCalleeName(call);
-  if (!calleeName || !JWT_CALLEE_NAMES.has(calleeName)) return;
+function jwtCallee(call: CallExpression, context: SecurityRuleContext) {
+  const name = getCalleeName(call);
+  if (!name || (!JWT_CALLEE_NAMES.has(name) && !fileMentions(context.sourceFile, ['hono/jwt']))) return;
   const lib = context.libraryCall(call);
   if (!lib?.module || !JWT_MODULES.has(lib.module)) return;
-  const objName = getCalleeObjectName(call);
+  const calleeName = lib.module === 'hono/jwt' ? (lib.method ?? lib.exported) : name;
+  if (!calleeName || !JWT_CALLEE_NAMES.has(calleeName)) return;
+  return { module: lib.module, calleeName, objName: getCalleeObjectName(call) };
+}
+
+function jwtKeyArgument(call: CallExpression) {
+  const second = unwrapExpr(call.arguments[1]);
+  return second && ts.isObjectLiteralExpression(second) ? getProperty(second, 'secret') : call.arguments[1];
+}
+
+// The key a JWT signing or verification call uses, or undefined for any other call.
+function jwtSecretSite(call: CallExpression, context: SecurityRuleContext): JwtSecretSite | undefined {
+  const lib = jwtCallee(call, context);
+  if (!lib) return;
+  const { calleeName, objName } = lib;
 
   let secretExpr: Expression | undefined;
   if (lib.module === 'fast-jwt') {
@@ -360,15 +398,10 @@ function jwtSecretSite(call: CallExpression, context: SecurityRuleContext): JwtS
     secretExpr = call.arguments[1] ?? call.arguments[0];
   } else if (
     (calleeName === 'sign' || calleeName === 'verify') &&
-    // jsonwebtoken's `sign` and `verify` take the key second under any import name.
-    (objName === 'jwt' || !objName || lib.module === 'jsonwebtoken')
+    // Both libraries take the key second under any import name.
+    (objName === 'jwt' || !objName || lib.module === 'jsonwebtoken' || lib.module === 'hono/jwt')
   ) {
-    const second = unwrapExpr(call.arguments[1]);
-    if (second && ts.isObjectLiteralExpression(second)) {
-      secretExpr = getProperty(second, 'secret');
-    } else {
-      secretExpr = call.arguments[1];
-    }
+    secretExpr = jwtKeyArgument(call);
   } else if (objName === 'JwtModule' && (calleeName === 'register' || calleeName === 'forRoot')) {
     const opts = unwrapExpr(call.arguments[0]);
     if (opts && ts.isObjectLiteralExpression(opts)) secretExpr = getProperty(opts, 'secret');
@@ -376,12 +409,7 @@ function jwtSecretSite(call: CallExpression, context: SecurityRuleContext): JwtS
     (calleeName === 'sign' || calleeName === 'signAsync' || calleeName === 'verify' || calleeName === 'verifyAsync') &&
     objName?.toLowerCase().includes('jwt')
   ) {
-    const second = unwrapExpr(call.arguments[1]);
-    if (second && ts.isObjectLiteralExpression(second)) {
-      secretExpr = getProperty(second, 'secret');
-    } else {
-      secretExpr = call.arguments[1];
-    }
+    secretExpr = jwtKeyArgument(call);
   } else {
     return;
   }

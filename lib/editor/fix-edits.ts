@@ -110,9 +110,10 @@ function planCreate(
 }
 
 const maxFixTextBytes = 4 * 1024 * 1024;
+const byteOrderMark = /^\uFEFF/;
 
 function mappedDirtyLine(savedText: string, liveLines: readonly string[], line: number): number | undefined {
-  const savedLines = savedText.split(/\r?\n/);
+  const savedLines = savedText.replace(byteOrderMark, '').split(/\r?\n/);
   let prefix = 0;
   let savedEnd = savedLines.length;
   let liveEnd = liveLines.length;
@@ -149,7 +150,17 @@ function planReplace(
 ): FixPlan | 'applied' {
   const document = workspace.documentFor(change.filename, diskFile);
   if (!document) return { error: staleFixMessage };
-  const lines = document.getText().split(/\r?\n/);
+  const text = document.getText();
+  // Some clients expose the signature. Match scanner text without it but leave it outside the edit.
+  const visibleMark = byteOrderMark.test(text);
+  const lines = text.replace(byteOrderMark, '').split(/\r?\n/);
+  if (change.line === 1) {
+    change = {
+      ...change,
+      before: change.before.replace(byteOrderMark, ''),
+      after: change.after.replace(byteOrderMark, ''),
+    };
+  }
   let targetLine = change.line;
   if (document.isDirty) {
     const savedText = readBoundedFixText(diskFile, maxFixTextBytes);
@@ -164,7 +175,10 @@ function planReplace(
   if (row === -1) return { error: staleFixMessage };
   if (isChangeApplied(lines, row, change)) return 'applied';
   const lastRow = row + change.before.split(/\r?\n/).length - 1;
-  const range = { start: { line: row, character: 0 }, end: { line: lastRow, character: lines[lastRow].length } };
+  const range = {
+    start: { line: row, character: visibleMark && row === 0 ? 1 : 0 },
+    end: { line: lastRow, character: lines[lastRow].length + (visibleMark && lastRow === 0 ? 1 : 0) },
+  };
   const operation: ReplaceOperation = {
     filename: change.filename,
     key: workspace.keyOf(change.filename),
@@ -294,11 +308,16 @@ function targetError({ targets }: FixEdit, workspace: FixWorkspace): string | un
 }
 
 /** The edit applying one fix, or why it cannot apply. */
-function fixEdit(fix: WorkspaceFix, workspace: FixWorkspace): FixEditResult {
+function fixEdit(fix: WorkspaceFix, workspace: FixWorkspace, expectedRow?: number): FixEditResult {
   const targets = resolveTargets([fix], workspace);
   if (typeof targets === 'string') return { error: targets };
   const plan = planFix(fix, workspace, targets);
   if (plan.operations === undefined) return plan;
+  if (expectedRow !== undefined) {
+    const [operation] = plan.operations;
+    if (plan.operations.length !== 1 || operation.create || operation.firstRow !== expectedRow)
+      return { error: staleFixMessage };
+  }
   const result = workspaceEdit(plan.operations, workspace, targets);
   const error = targetError(result, workspace);
   return error ? { error } : result;
