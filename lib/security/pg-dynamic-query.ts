@@ -2,6 +2,7 @@
 // a constant fragment nor an identifier validated against an allowlist or a closed regex. Needs
 // resolved pg types.
 import { ts } from '../shared/analysis/compiler.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 import { symbolOf } from '../shared/analysis/ast-semantics.js';
 import { analyzeFragment } from '../performance/datastores/pg-fragments.js';
 import { queryMethod, textArgument, usesDriverQuery, queryTypes } from '../performance/datastores/pg-integrity.js';
@@ -30,7 +31,7 @@ function isBoundPlaceholderFragment(operand: Expression, call: CallExpression, c
   return Boolean(
     declaration &&
     ts.isVariableDeclaration(declaration) &&
-    Boolean(declaration.parent.flags & ts.NodeFlags.Const) &&
+    hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) &&
     declaration.initializer &&
     isPlaceholderList(declaration.initializer, call, context),
   );
@@ -51,10 +52,10 @@ function localQueryText(argument: Expression, context: RuleContext) {
     return;
   const initializer = ts.skipOuterExpressions(declaration.initializer);
   const options = ts.isObjectLiteralExpression(initializer);
-  if (options || !(declaration.parent.flags & ts.NodeFlags.Const)) {
+  if (options || !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)) {
     const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
     if (
-      !(declaration.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) ||
+      !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const | ts.NodeFlags.Let) ||
       !scope ||
       isReassigned(scope, symbol, context.checker, options)
     )

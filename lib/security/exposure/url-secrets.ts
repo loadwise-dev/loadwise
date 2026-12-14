@@ -404,9 +404,9 @@ function hasCredentialInUrl(urlExpression: Expression) {
   return false;
 }
 
-function hasCredentialInParams(optionsExpression: Expression, checker: CheckerAdapter) {
+function hasCredentialInParams(optionsExpression: Expression, key: 'params' | 'searchParams', checker: CheckerAdapter) {
   const options = objectLiteralOf(optionsExpression, checker);
-  const params = options && objectLiteralOf(findProperty(options, 'params')?.value, checker);
+  const params = options && objectLiteralOf(findProperty(options, key)?.value, checker);
   if (!params) return false;
   return params.properties.some((property) => {
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
@@ -430,16 +430,28 @@ function requestFunctionName(call: CallExpression) {
   return name !== undefined && requestFunctions.has(name) ? name : undefined;
 }
 
+function usesSearchParams(call: CallExpression, context: SecurityRuleContext) {
+  const callee = unwrap(call.expression);
+  const receiver = ts.isPropertyAccessExpression(callee) ? unwrap(callee.expression) : callee;
+  const client = context.libraryCall(call)?.module ?? (ts.isIdentifier(receiver) ? receiver.text : undefined);
+  return client === 'got' || client === 'ky';
+}
+
 // `fetch(`${base}?api_key=${key}`)`, `axios.get(url, { params: { api_key: key } })`.
 function checkOutgoingRequest(call: CallExpression, context: SecurityRuleContext) {
   const name = requestFunctionName(call);
   if (!name) return;
   const target = call.arguments[0];
   if (!target) return;
-  const options = call.arguments[bodyMethods.has(name) ? 2 : 1];
+  const searchParams = usesSearchParams(call, context);
+  const options = call.arguments[!searchParams && bodyMethods.has(name) ? 2 : 1];
   const paramsCandidate = unwrap(options ?? target);
   const canHaveParams = ts.isObjectLiteralExpression(paramsCandidate) || ts.isIdentifier(paramsCandidate);
-  if (!hasCredentialInUrl(target) && (!canHaveParams || !hasCredentialInParams(paramsCandidate, context.checker)))
+  if (
+    !hasCredentialInUrl(target) &&
+    (!canHaveParams ||
+      !hasCredentialInParams(paramsCandidate, searchParams ? 'searchParams' : 'params', context.checker))
+  )
     return;
   const thirdParty = thirdPartyHostPattern.test(call.getText());
   context.report(call, ruleId, message, thirdParty ? thirdPartyReason : undefined);

@@ -190,6 +190,27 @@ test('Axios body methods take query settings from the third argument only', () =
   assert.equal(defaultFindingsOf(ruleId, source).length, 6);
 });
 
+test('Got and Ky use searchParams in the second argument even for body methods', () => {
+  const source = [
+    header,
+    "import got from 'got';",
+    "import client from 'ky';",
+    'declare const api_key: string;',
+    'const options = { searchParams: { api_key } };',
+    'got.post(base, { searchParams: { api_key } });',
+    'got.put(base, options);',
+    'client.patch(base, options);',
+    'got.get(base, options);',
+    'got.post(base, { json: { api_key } });',
+    'axios.post(base, options);',
+    'got.post(base, { params: { api_key } });',
+  ].join('\n');
+  assert.deepEqual(
+    defaultFindingsOf(ruleId, source).map((finding) => finding.line),
+    [10, 11, 12, 13],
+  );
+});
+
 test('shorthand axios params named as credentials are reported', () => {
   const source = [
     header,
