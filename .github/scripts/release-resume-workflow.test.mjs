@@ -328,7 +328,12 @@ test('release finalization accepts editor assets only when their digests match t
   );
   assert.match(missingRelease.stderr, /original tagged run/);
   assert.equal(fs.existsSync(mutations), false);
-  for (const existing of ['', `loadwise-${version}.sigstore.json\tincomplete`]) {
+  for (const existing of [
+    '',
+    `loadwise-${version}.sigstore.json\tincomplete`,
+    `loadwise-${version}.sigstore.json\tunverified`,
+    `loadwise-${version}.sigstore.json\tsha256:invalid`,
+  ]) {
     const repair = runStep(
       'Create GitHub Release',
       stubs,
@@ -337,6 +342,22 @@ test('release finalization accepts editor assets only when their digests match t
     );
     assert.match(repair.stderr, /original tagged run/);
     assert.equal(fs.existsSync(mutations), false);
+  }
+  for (const row of [bundleRow, provenanceRow]) {
+    const [name] = row.split('\t');
+    const unverified = runStep(
+      'Create GitHub Release',
+      stubs,
+      {
+        ...base,
+        REMOTE_ASSETS: assets.join('\n'),
+        REFRESHED_ASSETS: signed.replace(row, name + '\tunverified'),
+      },
+      1,
+    );
+    assert.ok(unverified.stderr.includes(`Could not verify the uploaded attestation file ${name}.`));
+    assert.equal(fs.readFileSync(mutations, 'utf8').trim(), 'upload\nupload');
+    fs.rmSync(mutations);
   }
   const unsigned = runStep(
     'Create GitHub Release',

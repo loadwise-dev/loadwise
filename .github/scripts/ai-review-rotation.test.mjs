@@ -352,6 +352,23 @@ test('a damaged state marker does not stop the next rotation', async () => {
   assert.equal(world.comments.length, 1);
 });
 
+test('an invalid status or unconfigured running reviewer cannot block a fresh rotation', async () => {
+  for (const marker of [
+    { status: 'unknown', attempts: [] },
+    { status: 'running', attempts: [{ id: 'revix', since: isoAfter(0) }] },
+  ]) {
+    const body = renderState({ sha: SHA, startedAt: isoAfter(0), ...marker });
+    assert.equal(parseState(body, SCENARIO_REVIEWERS), undefined);
+    const world = simulate({
+      prNumber: 1202,
+      existing: [{ id: 7, body, user: { login: 'github-actions[bot]' } }],
+      behaviours: { cubic: succeeds('cubic') },
+    });
+    assert.equal((await world.run()).reviewedBy, 'cubic');
+    assert.equal(world.comments.length, 1);
+  }
+});
+
 test('comment lookup stops after the first page containing a new inline comment', async () => {
   const pages = [];
   const replies = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, in_reply_to_id: 418 }));
@@ -575,8 +592,10 @@ function simulate({
     },
     addLabel: async (_number, label) => {
       record('trigger');
+      const reviewerId = REVIEWERS.find((candidate) => candidate.trigger.label === label).id;
+      stampTrigger(reviewerId);
       labels.add(label);
-      stampTrigger(REVIEWERS.find((candidate) => candidate.trigger.label === label).id);
+      if (acceptedFailingTriggers.includes(reviewerId)) throw new Error('Socket hang up');
     },
   };
   // Merge reviewer-produced comments into what listIssueComments returns.
@@ -1127,17 +1146,31 @@ test('a trigger that fails is skipped and the next reviewer is asked', async () 
   assert.ok(world.minutes() < 15, 'a failed trigger must not wait out the timeout');
 });
 
-test('a label cleanup failure after a trigger error still allows the next reviewer', async () => {
+test('a lost label response and failed cleanup do not trigger a second reviewer', async () => {
   const world = simulate({
     prNumber: 1201,
-    behaviours: { cubic: succeeds('cubic') },
-    failingTriggers: ['qodo'],
+    behaviours: { qodo: succeeds('qodo'), cubic: succeeds('cubic') },
+    acceptedFailingTriggers: ['qodo'],
     failingLabelDeletes: true,
   });
   const state = await world.run();
-  assert.equal(state.attempts[0].outcome, 'untriggered');
-  assert.equal(state.reviewedBy, 'cubic');
+  assert.equal(state.reviewedBy, 'qodo');
+  assert.deepEqual(ids(world.requested), ['qodo']);
   assert.ok(world.logs.some((message) => message.includes('Label removal unavailable')));
+});
+
+test('a silent reviewer with a lost label response times out before fallback even if cleanup fails', async () => {
+  const world = simulate({
+    prNumber: 1201,
+    behaviours: { qodo: silent(), cubic: succeeds('cubic') },
+    acceptedFailingTriggers: ['qodo'],
+    failingLabelDeletes: true,
+  });
+  const state = await world.run();
+  assert.equal(state.attempts[0].outcome, 'timeout');
+  assert.equal(state.reviewedBy, 'cubic');
+  const [first, second] = world.requested;
+  assert.ok(second.at - first.at >= reviewer('qodo').timeoutMinutes * 60_000);
 });
 
 test('a rerun waits out an attempt a cancelled run may have sent, so no second reviewer is asked', async () => {
