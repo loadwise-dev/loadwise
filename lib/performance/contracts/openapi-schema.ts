@@ -159,7 +159,7 @@ function enumValueKey(value: unknown): string {
     if (!isRecord(entry)) return entry;
     return Object.fromEntries(
       Object.keys(entry)
-        .sort()
+        .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
         .map((key) => [key, entry[key]]),
     );
   });
