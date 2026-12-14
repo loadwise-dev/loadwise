@@ -8,6 +8,37 @@ import { options, packages, ruleIds } from './react-bugs-fixtures.js';
 
 const reactImport = "import { useEffect, useState } from 'react';\n";
 
+test('effects declared in another script use the local call position and the original read text', () => {
+  const source = `${reactImport}import { createEffect } from 'solid-js';
+useEffect(refreshRows);
+createEffect(loadUser);
+createEffect(increment);`;
+  const callbacks = `
+    const { useState } = require('react');
+    const [rows, setRows] = useState([]);
+    const refreshRows = () => { setRows([1]); };
+    const { createSignal } = require('solid-js');
+    const [user, setUser] = createSignal(0);
+    const loadUser = async () => { await work(); use(user()); };
+    const increment = () => { setUser(user() + 1); };
+  `;
+  const findings = withProgram(
+    source,
+    { 'callbacks.ts': callbacks },
+    (program, file) => checkReactBugs(file, 'main.ts', program.getTypeChecker()),
+    { moduleDetection: ts.ModuleDetectionKind.Legacy },
+  );
+  assert.deepEqual(
+    findings.map(({ ruleId, line, column }) => [ruleId, line, column]),
+    [
+      ['solid-async-effect-callback', 4, 1],
+      ['solid-effect-writes-read-signal', 5, 1],
+      ['react-effect-sets-state-every-render', 3, 1],
+    ],
+  );
+  assert.match(findings[0].message, /user/);
+});
+
 test('react-effect-sets-state-every-render reports a fresh value set by an effect with no dependencies', () => {
   const source = `${reactImport}export function View() {
     const [items, setItems] = useState<number[]>([]);
@@ -423,6 +454,7 @@ test('react-list-missing-key resolves named callbacks, array unions and JavaScri
   assert.deepEqual(ruleIds(named), ['react-list-missing-key']);
   const union = `export const List = ({ rows }: { rows: string[] | number[] }) => <ul>{rows.map((row) => <li>{row}</li>)}</ul>;`;
   assert.deepEqual(ruleIds(union), ['react-list-missing-key']);
+  assert.deepEqual(ruleIds(union.replace('string[] | number[]', '[string, number]')), ['react-list-missing-key']);
   const script = `export const List = ({ rows }) => <ul>{rows.map((row) => <li>{row}</li>)}</ul>;`;
   assert.deepEqual(ruleIds(script, 'list.js'), ['react-list-missing-key']);
 });
@@ -1119,6 +1151,9 @@ test('react-state-mutated-in-place counts callbacks the caller waits for', () =>
     'await Promise.all(ids.map((id) => (async () => { items.push(await load(id)); })()));',
     'items.push(0); await (async () => { if (ids.length) { return; } else { return; } })();',
     `const tasks = ids.map(${pushLoaded}); await Promise.all(tasks);`,
+    `const tasks = ids.map(${pushLoaded}); const rows = await Promise.all(tasks);`,
+    `const tasks = ids.map(${pushLoaded}); const rows = await Promise.allSettled(tasks);`,
+    `try { const tasks = ids.map(${pushLoaded}); return await Promise.allSettled(tasks); } finally { setItems(items); }`,
     `const tasks = ids.map(${pushLoaded}); await Promise.allSettled(tasks);`,
     `await load(1).then(() => load(2).then(${pushRow}));`,
   ])
@@ -1144,6 +1179,7 @@ test('react-state-mutated-in-place does not assume unawaited or ignored callback
     'await Promise.all(ids.map(async () => { setTimeout(() => items.push(0)); }));',
     `let tasks = ids.map(${pushLoaded}); await Promise.all(tasks);`,
     `const tasks = ids.map(${pushLoaded}); await load(0); await Promise.all(tasks);`,
+    `const tasks = ids.map(${pushLoaded}); const first = await load(0), rows = await Promise.all(tasks);`,
     `const tasks = ids.map(${pushLoaded}); Promise.all(tasks);`,
     `const tasks = ids.map(${pushLoaded}); await Promise.race(tasks);`,
     `const tasks = ids.map(${pushLoaded}), other = load(0); await Promise.all(tasks);`,
@@ -2714,8 +2750,9 @@ test('react-state-mutated-in-place sees an earlier synchronous local reset of th
       `${reset} ${push} if (load(0)) reset(); setItems(items);`,
       `${reset} ${push} load(0).then(reset); setItems(items);`,
       `function reset() { items = items; } ${push} reset(); setItems(items);`,
+      `async function reset() { items = [await load(0)]; } ${push} reset(); setItems(items);`,
     ],
-    [`${reset} ${push} reset(); setItems(items);`],
+    [`${reset} ${push} reset(); setItems(items);`, `async ${reset} ${push} reset(); setItems(items);`],
   );
 });
 

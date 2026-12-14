@@ -6,6 +6,8 @@ import path from 'node:path';
 import { ts } from '../shared/analysis/compiler.js';
 import { staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
+import { errorCode } from '../shared/system/error-code.js';
+import { isWorkspaceMember } from '../shared/workspaces.js';
 import {
   declaredRange,
   nearestManifestAnswer,
@@ -104,26 +106,56 @@ function nearestProject(fileName: string): Project | undefined {
   return project;
 }
 
-function readConfigFile(directory: string, name: string): string | undefined {
+// Only a missing file permits falling back to another config or the tool's defaults.
+function readConfigFile(directory: string, name: string): string | null | undefined {
   try {
-    return readBoundedFixText(path.join(directory, name), configLimit);
-  } catch {
-    // A missing or unreadable config is the default configuration.
-    return undefined;
+    return readBoundedFixText(path.join(directory, name), configLimit) ?? null;
+  } catch (error) {
+    return errorCode(error) === 'ENOENT' ? undefined : null;
   }
 }
 
-function readConfig(directory: string, names: readonly string[]): string | undefined {
+function workspaceOf(project: Project): Project | undefined {
+  let workspace: Project | undefined;
+  nearestManifestAnswer(project.directory, (manifest, directory) => {
+    try {
+      if (!isWorkspaceMember(directory, project.directory)) return;
+      workspace = { directory, manifest };
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return workspace;
+}
+
+function readConfig(directory: string, names: readonly string[]): string | null | undefined {
   for (const name of names) {
     const text = readConfigFile(directory, name);
     if (text !== undefined) return text;
   }
 }
 
-// Every Babel config file in the project, and the `babel` key of package.json.
-function babelConfigText(project: Project): string {
-  const files = babelConfigNames.map((name) => readConfigFile(project.directory, name) ?? '');
-  return [...files, JSON.stringify(project.manifest.babel ?? '')].join('\n');
+function projectViteConfig(project: Project) {
+  const local = readConfig(project.directory, viteConfigNames);
+  if (local === null) return;
+  const config = readViteEnvConfig(local ?? '');
+  if (!config || local !== undefined) return config;
+  const workspace = workspaceOf(project);
+  if (!workspace) return config;
+  const shared = readConfig(workspace.directory, viteConfigNames);
+  if (shared === undefined) return config;
+  const root = shared === null ? undefined : readViteEnvConfig(shared);
+  // A workspace member can run from its own folder or use the root config.
+  return root && { ...root, prefixes: [...new Set([...config.prefixes, ...root.prefixes])] };
+}
+
+function mayInjectBabelEnv(project: Project): boolean {
+  if (babelEnvPlugin.test(JSON.stringify(project.manifest.babel ?? ''))) return true;
+  return babelConfigNames.some((name) => {
+    const text = readConfigFile(project.directory, name);
+    return text === null || (text !== undefined && babelEnvPlugin.test(text));
+  });
 }
 
 function declaresAny(manifest: Manifest, names: readonly string[]): boolean {
@@ -182,9 +214,7 @@ function checkViteReads(sourceFile: SourceFile, file: string): Finding[] {
   const project = nearestProject(sourceFile.fileName);
   if (!project || declaredRange(project.manifest, 'vite') === undefined) return [];
   if (declaresAny(project.manifest, viteEnvFrameworks) || declaresEnvPlugin(project.manifest)) return [];
-  const viteConfig = viteConfigCache(project.directory, () =>
-    readViteEnvConfig(readConfig(project.directory, viteConfigNames) ?? ''),
-  );
+  const viteConfig = viteConfigCache(project.directory, () => projectViteConfig(project));
   if (!viteConfig) return [];
   const { prefixes, definedNames } = viteConfig;
   const prefixList = prefixes.map((prefix) => `\`${prefix}\``).join(', ');
@@ -230,7 +260,14 @@ function checkExpoReads(sourceFile: SourceFile, file: string, checker: CheckerAd
   const project = nearestProject(sourceFile.fileName);
   if (!project || declaredRange(project.manifest, 'expo') === undefined) return [];
   if (declaredRange(project.manifest, 'next') !== undefined || declaresEnvPlugin(project.manifest)) return [];
-  if (babelConfigCache(project.directory, () => babelEnvPlugin.test(babelConfigText(project)))) return [];
+  if (
+    babelConfigCache(project.directory, () => {
+      if (mayInjectBabelEnv(project)) return true;
+      const workspace = workspaceOf(project);
+      return !!workspace && mayInjectBabelEnv(workspace);
+    })
+  )
+    return [];
   return candidates.map(({ name, at }) =>
     findingAt(sourceFile, file, at, 'expo-env-missing-prefix', expoMessage(name)),
   );

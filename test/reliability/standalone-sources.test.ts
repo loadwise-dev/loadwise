@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import ts from 'typescript';
 import { spawnSync } from 'node:child_process';
 import type { TestContext } from 'node:test';
 import { standaloneFindings, sweptFolders } from '../../lib/reliability/standalone-sources.js';
@@ -11,6 +12,15 @@ import { executable } from '../../lib/performance/engine/native-runtime.js';
 const emptyCatch = 'function run() {\n  try {\n    work();\n  } catch {}\n}\n';
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const engines = ['js'];
+
+test('explicit config folders use the same file case policy as standalone sources', () => {
+  const folders = sweptFolders({
+    config: 'tsconfig.json',
+    explicit: true,
+    fileNames: ['src/a.ts', 'SRC/nested/b.ts'],
+  });
+  assert.equal(folders.length, ts.sys.useCaseSensitiveFileNames && process.platform !== 'win32' ? 2 : 1);
+});
 const [major, minor] = process.versions.node.split('.').map(Number);
 try {
   if (major > 22 || (major === 22 && minor >= 13)) {

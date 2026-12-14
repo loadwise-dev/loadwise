@@ -44,6 +44,7 @@ test('next-server-env-in-client follows the guard branch, computed keys and dest
 test('next-server-env-in-client recognizes equivalent static access to the global environment', () => {
   const client = (expression: string) => `'use client';\nexport const value = ${expression};`;
   assert.deepEqual(ruleIds(client('process?.env.API_SECRET'), 'client.ts'), ['next-server-env-in-client']);
+  assert.deepEqual(ruleIds(client('process.env?.API_SECRET'), 'client.ts'), ['next-server-env-in-client']);
   assert.deepEqual(ruleIds(client('process . env.API_SECRET'), 'client.ts'), ['next-server-env-in-client']);
   assert.deepEqual(ruleIds(client("process['env'].API_SECRET"), 'client.ts'), ['next-server-env-in-client']);
   assert.deepEqual(

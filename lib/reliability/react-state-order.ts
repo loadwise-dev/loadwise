@@ -4,7 +4,7 @@ import { immediateInvocation, neverEvaluatesRight, unwrapExpression } from '../s
 import { finishesAfterSingleForEachCallback, memberSymbol, outermostWrapper } from './callback-completion.js';
 import { readsGetter } from './react-state-aliases.js';
 import { isLoopStatement, isStableBinding, mayThrow } from './react-state-setter.js';
-import { isAccess, isAssignmentOperator } from './source-helpers.js';
+import { isAccess, isAssignmentOperator, within } from './source-helpers.js';
 import type { CallExpression, Expression, NewExpression, Node } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
 
@@ -180,7 +180,7 @@ function guardOf(condition: Expression, root: Node, checker: CheckerAdapter): Gu
   const declaration = symbol?.declarations?.[0];
   if (!symbol || !declaration) return;
   // A binding made inside a loop or callback of `root` is a new one on each run of it.
-  const isInRoot = root.pos <= declaration.pos && declaration.end <= root.end;
+  const isInRoot = within(declaration, root);
   const repeats =
     isInRoot &&
     ts.findAncestor(declaration.parent, (node) =>

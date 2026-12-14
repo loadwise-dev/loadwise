@@ -19,6 +19,23 @@ function findings(source: string, file = 'test/suite.test.ts') {
 
 const spawnImport = "import { spawn } from 'node:child_process';\n";
 
+test('cleanup checks recognize unchanged CommonJS bindings outside child_process', () => {
+  const source = [
+    "var { test: run } = require('node:test');",
+    "let http = require('node:http');",
+    "var { watch } = require('node:fs');",
+    "let { Worker: Runner } = require('node:worker_threads');",
+    "run('server', async () => { const server = http.createServer().listen(0); await ready(); server.close(); });",
+    "run('watcher', async () => { const watcher = watch('file'); await ready(); watcher.close(); });",
+    "run('worker', async () => { const worker = new Runner('worker.js'); await ready(); worker.terminate(); });",
+  ].join('\n');
+  assert.deepEqual(
+    findings(source).map(({ line }) => line),
+    [5, 6, 7],
+  );
+  assert.deepEqual(findings(source + '\nrun = customRunner;'), []);
+});
+
 test('cleanup checks skip vendored, compiled and generated tests', () => {
   const source = "it('serves', async () => { const server = app.listen(0); await ready(); server.close(); });";
   assert.equal(findings(source).length, 1);
@@ -49,6 +66,22 @@ test('reports cleanup after a rejecting wait when the test call has timeout or o
   }
   const unrelated = `import http from 'node:http'; declare function test(name: string, run: () => Promise<void>, timeout: number): void; test('serves', ${body}, 10_000);`;
   assert.deepEqual(findings(unrelated), []);
+});
+
+test('catch jumps that bypass cleanup leave a resource open', () => {
+  const source = (jump: string) => `it('serves', async () => {
+    outer: for (const item of items) {
+      const server = app.listen(0);
+      try { await ready(item); } catch { ${jump} }
+      server.close();
+    }
+  });`;
+  for (const jump of ['break;', 'continue;', 'if (skip) continue outer;']) {
+    assert.equal(findings(source(jump)).length, 1, jump);
+  }
+  for (const local of ['while (retry) { break; }', 'switch (item) { default: break; }']) {
+    assert.deepEqual(findings(source(local)), [], local);
+  }
 });
 
 test('reports cleanup reached only after an await in the test', () => {

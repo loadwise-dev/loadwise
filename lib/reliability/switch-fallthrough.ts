@@ -2,6 +2,7 @@
 import { ts } from '../shared/analysis/compiler.js';
 import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { isStableBinding } from './react-state-setter.js';
+import { within } from './source-helpers.js';
 import { walkNodes } from './walk.js';
 import type { CaseBlock, Expression, Node } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../shared/types.js';
@@ -51,9 +52,8 @@ function switchSubject(caseBlock: CaseBlock, checker: CheckerAdapter): Subject |
 // the loop, with literals only.
 function choosesAlikeOnEveryPass(caseBlock: CaseBlock, subject: Subject | undefined, loop: Node): boolean {
   if (!subject?.isStable || !subject.declaration) return false;
-  const { pos, end } = subject.declaration;
   // A binding declared inside the loop is a new one on each pass.
-  if (loop.pos <= pos && end <= loop.end) return false;
+  if (within(subject.declaration, loop)) return false;
   return caseBlock.clauses.every(
     (clause) => ts.isDefaultClause(clause) || literalValue(clause.expression) !== undefined,
   );

@@ -2,7 +2,7 @@
 // the process is in an unknown state (half-written data, leaked handles), so the handler has to end the process.
 import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { isIgnoredSource } from './source-helpers.js';
+import { isIgnoredSource, within } from './source-helpers.js';
 import {
   isUnshadowedGlobal,
   resolveImportedBinding,
@@ -163,7 +163,17 @@ function isPromiseExecutor(node: Node, checker: CheckerAdapter): boolean {
 
 // A `return` in a finally block cancels a throw from the try or catch block.
 function finallyReturns(statement: TryStatement): boolean {
-  return (statement.finallyBlock?.statements ?? []).some((inner) => ts.isReturnStatement(inner));
+  if (!statement.finallyBlock) return false;
+  let returns = false;
+  walkNodes(
+    statement.finallyBlock,
+    (node) => {
+      returns = ts.isReturnStatement(node);
+      return returns;
+    },
+    ts.isFunctionLike,
+  );
+  return returns;
 }
 
 // A `let` or `var` may have been reassigned, so its initializer is not trustworthy.
@@ -193,7 +203,7 @@ function localFunction(expression: Expression, handler: Node, checker: CheckerAd
   const declaration = checker.getSymbolAtLocation(callee)?.valueDeclaration;
   if (isMutableVariable(declaration)) return;
   const target = functionOf(declaration);
-  return target && target.pos >= handler.pos && target.end <= handler.end ? target : undefined;
+  return target && within(target, handler) ? target : undefined;
 }
 
 // `-1` parses as a sign applied to a literal. A plus sign on a BigInt throws, so it yields no value.

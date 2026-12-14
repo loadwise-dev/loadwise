@@ -115,7 +115,7 @@ function requireBindingEvidence(
   const declaration = declarations?.length === 1 ? declarations[0] : undefined;
   const binding = declaration && requiredDeclaration(declaration, checker);
   const evidence =
-    declaration && binding && spawningModules.has(binding.module)
+    declaration && binding
       ? {
           binding,
           firstWrite: firstBindingWrite(expression.getSourceFile(), symbol, checker),
@@ -234,17 +234,13 @@ function mayBeCallback(value: Expression, checker: CheckerAdapter): boolean {
 
 function childProcessMember(call: CallExpression, member: string, checker: CheckerAdapter): string | undefined {
   if (alwaysEmitting.has(member)) return member;
-  // The first argument is the command or file, never the callback; a later identifier or member (`handlers.done`) may be the callback.
+  if (!callbackAccepting.has(member)) return;
+  // The first argument names the command. Later values can be callbacks, including bound functions.
   const hasCallback = call.arguments.some((argument, index) => {
     const value = unwrapExpression(argument);
-    return (
-      ts.isFunctionLike(value) ||
-      (index > 0 &&
-        (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) &&
-        mayBeCallback(value, checker))
-    );
+    return index > 0 && (ts.isFunctionLike(value) || mayBeCallback(value, checker));
   });
-  return callbackAccepting.has(member) && !hasCallback ? member : undefined;
+  return hasCallback ? undefined : member;
 }
 
 // `child.on('error', ...)`, or any listener call whose event name is not a literal, which could be this one.

@@ -55,6 +55,22 @@ function leakLines(...body: string[]): number[] {
     .map(({ line }) => Number(line) - header.length);
 }
 
+test('callback checkout guards and method reads do not release a connection', () => {
+  const checkout = (body: string) => `pool.getConnection((err, conn) => { ${body} });`;
+  assert.deepEqual(
+    leakLines(
+      checkout('if (err || !conn) return; conn.query("SELECT 1", () => {});'),
+      checkout('if (conn == null) return; void conn.release;'),
+      checkout('if (conn) conn["destroy"];'),
+      checkout('conn && conn.release;'),
+      checkout('if (conn) conn["release"]();'),
+      checkout('if (err || !conn) return; conn.query("SELECT 1", () => conn.release());'),
+      checkout('if (conn) transfer(conn);'),
+    ),
+    [1, 2, 3, 4],
+  );
+});
+
 test('reports unmanaged transactions, reservations and sessions that are not ended on every path', () => {
   assert.deepEqual(
     leakLines(
@@ -142,6 +158,26 @@ test('a Kysely commit or rollback that is never executed does not end the transa
       '}',
     ),
     [2],
+  );
+});
+
+test('Kysely finally branches release only when the command is executed', () => {
+  assert.deepEqual(
+    leakLines(
+      'export async function commit(ok: boolean) {',
+      '  const trx = await db.startTransaction().execute();',
+      '  try {} finally { if (ok) return trx.commit().execute(); await trx.rollback().execute(); }',
+      '}',
+      'export async function rollback(ok: boolean) {',
+      '  const trx = await db.startTransaction().execute();',
+      '  try {} finally { if (ok) await trx.commit().execute(); if (!ok) await trx.rollback().execute(); }',
+      '}',
+      'export async function missing(ok: boolean) {',
+      '  const trx = await db.startTransaction().execute();',
+      '  try {} finally { if (ok) return trx.commit(); await trx.rollback().execute(); }',
+      '}',
+    ),
+    [10],
   );
 });
 

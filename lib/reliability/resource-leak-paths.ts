@@ -162,17 +162,21 @@ function awaitsPotentialRejection(statement: Statement, checker: CheckerAdapter)
 }
 
 function loopSkipsBody(parent: Node, child: Node, checker: CheckerAdapter): boolean {
-  if (ts.isForOfStatement(parent) && child === parent.statement && !parent.awaitModifier) {
+  if (!ts.isIterationStatement(parent, false) || child !== parent.statement) return false;
+  if (ts.isForOfStatement(parent)) {
     const iterable = ts.skipOuterExpressions(parent.expression);
-    return ts.isArrayLiteralExpression(iterable) && iterable.elements.length === 0;
+    if (ts.isStringLiteralLike(iterable)) return !iterable.text.length;
+    return !ts.isArrayLiteralExpression(iterable) || iterable.elements.every(ts.isSpreadElement);
   }
-  if (ts.isWhileStatement(parent) && child === parent.statement) return staticFalsy(parent.expression, checker);
-  return (
-    ts.isForStatement(parent) &&
-    child === parent.statement &&
-    !!parent.condition &&
-    staticFalsy(parent.condition, checker)
-  );
+  if (ts.isForInStatement(parent)) {
+    const object = ts.skipOuterExpressions(parent.expression);
+    return (
+      !ts.isObjectLiteralExpression(object) ||
+      !object.properties.some(({ name }) => name && !ts.isComputedPropertyName(name) && name.text !== '__proto__')
+    );
+  }
+  if (ts.isWhileStatement(parent)) return !staticTruthy(parent.expression, checker);
+  return ts.isForStatement(parent) && !!parent.condition && !staticTruthy(parent.condition, checker);
 }
 
 type CleanupResult = 'continues' | 'released' | 'interrupted';

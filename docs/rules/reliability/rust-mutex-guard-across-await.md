@@ -10,4 +10,4 @@ fixable: manual
 
 ## What it flags
 
-The rule recognizes a locally declared, explicitly qualified std::sync::MutexGuard followed directly by an await in the same block. Review whether the lock can be released before suspension. An explicit drop, a completed inner scope, and Tokio async lock guards do not trigger the check.
+The rule recognizes an explicitly typed `std::sync::MutexGuard` or a guard obtained by locking a `std::sync::Mutex` parameter. It checks later statements and the final expression in the same block for an await. A direct borrow such as `work(&guard)` keeps the guard live. The check stops at other uses that could transfer ownership. Review whether the lock can be released before suspension. An explicit drop, a completed inner scope, and Tokio async lock guards do not trigger the check.

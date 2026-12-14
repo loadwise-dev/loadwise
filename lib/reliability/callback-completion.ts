@@ -576,6 +576,13 @@ function cachedPerNode(classify: NodeTest): NodeTest {
   };
 }
 
+export function statementAwait(statement: Statement): Expression | undefined {
+  if (ts.isVariableStatement(statement))
+    return unwrapExpression(statement.declarationList.declarations[0]?.initializer);
+  if (ts.isExpressionStatement(statement) || ts.isReturnStatement(statement))
+    return unwrapExpression(statement.expression);
+}
+
 // `const tasks = ...; await Promise.all(tasks);`. Only the very next statement is accepted, so no other statement runs
 // between creating the promises and waiting for them.
 function isAwaitedByNextStatement(declaration: Node, checker: CheckerAdapter): boolean {
@@ -589,14 +596,15 @@ function isAwaitedByNextStatement(declaration: Node, checker: CheckerAdapter): b
   const block = statement.parent;
   if (!ts.isVariableStatement(statement) || !ts.isBlock(block)) return false;
   const next = block.statements[block.statements.indexOf(statement) + 1];
-  if (!next || !ts.isExpressionStatement(next)) return false;
-  const awaited = unwrapExpression(next.expression);
-  if (!ts.isAwaitExpression(awaited)) return false;
+  if (!next) return false;
+  const awaited = statementAwait(next);
+  if (!awaited || !ts.isAwaitExpression(awaited)) return false;
   const aggregation = unwrapExpression(awaited.expression);
   if (!ts.isCallExpression(aggregation) || !isPromiseAggregation(aggregation, checker)) return false;
   const argument = aggregation.arguments[0] && unwrapExpression(aggregation.arguments[0]);
   if (!argument || !ts.isIdentifier(argument)) return false;
-  return checker.getSymbolAtLocation(argument) === checker.getSymbolAtLocation(declaration.name);
+  const symbol = checker.getSymbolAtLocation(argument);
+  return !!symbol && symbol === checker.getSymbolAtLocation(declaration.name);
 }
 
 // Whether the code reaches an `await` that cannot finish before this list of promises has.

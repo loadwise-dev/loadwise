@@ -40,6 +40,37 @@ test('unchecked-json-cast reports request bodies as default and other JSON as co
   ]);
 });
 
+test('unchecked-json-cast requires a guard on the actual value and follows a const alias', () => {
+  const source = `
+    interface User { id: string }
+    function unrelated(req: Request, date: string) { parseDate(date); return req.body as User; }
+    async function read(response: Response) { const raw = await response.json(); return raw as User; }
+    function checked(req: Request) { assertUser(req.body); return req.body as User; }
+    function alias(text: string) { const raw = JSON.parse(text); assertUser(raw); return raw as User; }
+    function shadow(text: string) { const raw = JSON.parse(text); { const raw = other; assertUser(raw); } return raw as User; }
+    function nested(req: Request) { function unused() { assertUser(req.body); } return req.body as User; }
+    function mutable(text: string) { let raw = JSON.parse(text); raw = known; return raw as User; }
+    function checkedAlias(req: Request) { assertUser(req.body); const raw = req.body; return raw as User; }
+  `;
+  assert.deepEqual(casts(source), [
+    { line: 3, level: 'default' },
+    { line: 4, level: 'contextual' },
+    { line: 7, level: 'contextual' },
+    { line: 8, level: 'default' },
+  ]);
+});
+
+test('a guard inside a case body cannot validate the case expression', () => {
+  const source = `function check(req: Request) {
+    switch (value) {
+      case req.body as User:
+        if (typeof req.body !== 'object') return;
+        break;
+    }
+  }`;
+  assert.deepEqual(casts(source), [{ line: 3, level: 'default' }]);
+});
+
 test('unchecked-json-cast leaves validated values and unclaimed targets alone', () => {
   const source = `
     interface Order { id: string }

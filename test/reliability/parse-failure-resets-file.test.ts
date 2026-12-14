@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import ts from 'typescript';
 import { checkParseFailureReset } from '../../lib/reliability/parse-failure-reset.js';
 import { withProgram } from '../performance/helpers.js';
 import type { Finding } from '../../lib/shared/types.js';
@@ -274,6 +275,43 @@ ${update}`;
     inventory('export function reload() { load(); } export function persist() { save(); }'),
   ]);
   assertReported([inventory('export function update() { load(); save(); }')]);
+});
+
+test('parse-failure-resets-file does not assume shared script write options are local', () => {
+  const source = `${fsImport}export function update(filename: string) {
+    let settings: unknown = {};
+    try { settings = JSON.parse(fs.readFileSync(filename, 'utf8')); } catch {}
+    fs.writeFileSync(filename, JSON.stringify(settings), options);
+  }`;
+  const options = "const options = { flag: 'w' };";
+  assertReported([options + source]);
+  const findings = withProgram(
+    source,
+    { 'options.ts': options },
+    (program, file) => checkParseFailureReset(file, 'main.ts', program.getTypeChecker()),
+    { moduleDetection: ts.ModuleDetectionKind.Legacy },
+  );
+  assert.deepEqual(findings, []);
+});
+
+test('parse-failure-resets-file follows the actual cleared variable and awaited replacement copies', () => {
+  const reset = (onFailure: string) => `${fsImport}
+    export function update(filename: string) {
+      let settings: unknown = {};
+      let other: unknown;
+      try { settings = JSON.parse(fs.readFileSync(filename, 'utf8')); }
+      catch { ${onFailure} }
+      fs.writeFileSync(filename, JSON.stringify(settings));
+    }`;
+  assertReported([
+    reset('other = null;'),
+    reset('other = false;'),
+    `${fsImport}export async function restore(filename: string) {
+      try { return JSON.parse(await fs.promises.readFile(filename, 'utf8')); }
+      catch { await fs.promises.copyFile('defaults.json', filename); }
+    }`,
+  ]);
+  assertQuiet([reset('settings = null;')]);
 });
 
 test('parse-failure-resets-file distinguishes preserving copies from replacing copies', () => {

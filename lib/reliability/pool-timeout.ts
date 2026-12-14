@@ -50,7 +50,8 @@ function lacksTimeout(node: NewExpression, checker: CheckerAdapter): boolean {
   if (config === undefined) return true;
   const expression = unwrapExpression(config);
   if (ts.isStringLiteralLike(expression)) return true;
-  if (!ts.isObjectLiteralExpression(expression)) return false;
+  if (!ts.isObjectLiteralExpression(expression))
+    return !!(checker.getTypeAtLocation(expression).flags & ts.TypeFlags.StringLike);
   return isEffectivelySet(expression, timeoutOption, checker) === false;
 }
 

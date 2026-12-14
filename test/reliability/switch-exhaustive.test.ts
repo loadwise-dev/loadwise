@@ -416,6 +416,23 @@ function scanFile(files: Readonly<Record<string, string>>, fileName: string): Fi
   return withProgram('', files, check, { jsx: ts.JsxEmit.Preserve });
 }
 
+test('switch-not-exhaustive ignores an ambient binding at overlapping source offsets', () => {
+  const source =
+    "export function label(key: 'a' | 'b') { switch (key) { case 'a': value = 'ready'; break; } return value; }";
+  const globals = ' '.repeat(source.indexOf('switch')) + 'declare let value: string;';
+  assert.deepEqual(scanFile({ 'globals.d.ts': globals, 'main.ts': source }, 'main.ts'), []);
+});
+
+test('switch-not-exhaustive checks nullish cases alongside literal cases', () => {
+  for (const missing of ['null', 'undefined']) {
+    const source = `export function label(key: 'a' | 'b' | ${missing}) {
+      switch (key) { case 'a': return 1; case 'b': return 2; }
+    }`;
+    assert.ok(scan(source)[0]?.message.includes(`no case for ${missing}`));
+    assert.deepEqual(scan(source.replace('return 2;', `return 2; case ${missing}: return 0;`)), []);
+  }
+});
+
 test('switch-not-exhaustive accepts a declared return type that admits undefined', () => {
   const source = (returnType: string, modifier = '') =>
     lines(
@@ -437,6 +454,10 @@ test('switch-not-exhaustive accepts a declared return type that admits undefined
   // An unresolved import makes the union `any`; the annotation still says undefined is meant.
   const unresolved = "import type { Label } from 'missing-labels';\n" + source(': Label | undefined');
   assert.deepEqual(scan(unresolved.replaceAll("'A'", '({} as Label)')), [], unresolved);
+  const asynchronous =
+    "import type { Label } from 'missing-labels';\n" + source(': Promise<Label | undefined>', 'async ');
+  assert.deepEqual(scan(asynchronous), []);
+  assert.equal(scan(asynchronous.replace('async ', '')).length, 1);
 });
 
 test('switch-not-exhaustive keeps argument bounds when a case passes the receiver on', () => {

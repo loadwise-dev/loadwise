@@ -28,6 +28,7 @@ import type {
   ObjectLiteralElementLike,
   ObjectLiteralExpression,
   SourceFile,
+  Statement,
   ThrowStatement,
 } from 'typescript';
 import type { CheckerAdapter, Finding, ProgramAdapter } from '../shared/types.js';
@@ -303,9 +304,7 @@ function isNonZeroLiteral(expression: Expression): boolean {
   return ts.isNumericLiteral(value) && Number(value.text.replaceAll('_', '')) !== 0;
 }
 
-// Whether the catch leaves a non-zero `process.exitCode`, following assignments in source order.
-// Only a literal non-zero code assigned by a statement of the block itself sets a failure; an
-// assignment on a conditional path may not run, so it can only clear one.
+// Follow assignments in source order. A conditional write can clear a failure status but cannot establish one.
 function nextExitCodeFailure(
   node: Node,
   block: Block,
@@ -342,14 +341,54 @@ function nextExitCodeFailure(
   }
 }
 
-function exitsOrThrows(block: Block, checker: CheckerAdapter | undefined): boolean {
-  let exits = false;
+function alwaysExits(statement: Statement, checker: CheckerAdapter | undefined): boolean {
+  if (ts.isThrowStatement(statement)) return true;
+  if (ts.isBlock(statement)) return statement.statements.some((child) => alwaysExits(child, checker));
+  if (ts.isIfStatement(statement)) {
+    return (
+      !!statement.elseStatement &&
+      alwaysExits(statement.thenStatement, checker) &&
+      alwaysExits(statement.elseStatement, checker)
+    );
+  }
+  if (!ts.isExpressionStatement(statement) && !ts.isReturnStatement(statement)) return false;
+  return !!statement.expression && isProcessExit(unwrapExpression(statement.expression), checker);
+}
+
+function leavesFailureStatus(block: Block, checker: CheckerAdapter | undefined): boolean {
   let exitCodeFailure = false;
   ownNodes(block, (node: Node) => {
-    if (ts.isThrowStatement(node) || isProcessExit(node, checker)) exits = true;
     exitCodeFailure = nextExitCodeFailure(node, block, exitCodeFailure, checker) ?? exitCodeFailure;
   });
-  return exits || exitCodeFailure;
+  return exitCodeFailure;
+}
+
+// CLI catches may log several known errors and rethrow the rest. Every continuing branch
+// must establish its own failure status, independent of writes in sibling branches.
+function reportsFailure(statement: Statement, checker: CheckerAdapter | undefined): boolean {
+  if (ts.isIfStatement(statement)) {
+    return (
+      !!statement.elseStatement &&
+      reportsFailure(statement.thenStatement, checker) &&
+      reportsFailure(statement.elseStatement, checker)
+    );
+  }
+  if (alwaysExits(statement, checker)) return true;
+  return (
+    ts.isBlock(statement) &&
+    statement.statements.every(ts.isExpressionStatement) &&
+    leavesFailureStatus(statement, checker)
+  );
+}
+
+function exitsOrThrows(block: Block, checker: CheckerAdapter | undefined, log: Node): boolean {
+  // A conditional exit only protects logs in that branch, not a log reached on a continuing path.
+  for (let current = log.parent; current; current = current.parent) {
+    if (ts.isBlock(current) && alwaysExits(current, checker)) return true;
+    if (current === block || ts.isFunctionLike(current)) break;
+  }
+  const last = block.statements.at(-1);
+  return (!!last && ts.isIfStatement(last) && reportsFailure(last, checker)) || leavesFailureStatus(block, checker);
 }
 
 // A nested catch that reuses the name declares its own binding, so its references are not the outer error.
@@ -367,16 +406,18 @@ function checkLoggedWithoutStack(
   findings: Finding[],
 ) {
   const caught = caughtError(clause, checker);
-  if (caught === undefined || exitsOrThrows(clause.block, checker)) return;
+  if (caught === undefined) return;
   const { name } = caught;
   const references: Identifier[] = [];
   walkNodes(clause.block, (node: Node) => {
     if (readsCaughtError(node, caught, clause, checker)) references.push(node);
   });
-  const logReads = references.filter((reference) => !isTypeGuard(reference));
+  const logReads = references.filter(
+    (reference) => !isTypeGuard(reference) && !ts.isThrowStatement(outermostWrapper(reference).parent),
+  );
   if (!logReads.length || !logReads.every(isMessageRead)) return;
   const logged = logReads.map((reference) => enclosingFailureLog(reference, clause.block, checker)).find(Boolean);
-  if (!logged) return;
+  if (!logged || exitsOrThrows(clause.block, checker, logged)) return;
   findings.push(
     findingAt(
       sourceFile,
@@ -580,13 +621,13 @@ function checkPinoArgumentOrder(
 ) {
   if (!checker) return;
   const caught = caughtError(clause, checker);
-  if (!caught || exitsOrThrows(clause.block, checker)) return;
+  if (!caught) return;
   const ctx: StackSearchContext = { caught, clause, checker };
   let dropped: Node | undefined;
   walkNodes(clause.block, (node: Node) => {
     if (!dropped && readsCaughtError(node, caught, clause, checker)) dropped = pinoDroppedError(node, ctx);
   });
-  if (!dropped) return;
+  if (!dropped || exitsOrThrows(clause.block, checker, dropped)) return;
   findings.push(
     findingAt(
       sourceFile,

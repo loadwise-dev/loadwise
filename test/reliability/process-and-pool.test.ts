@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import ts from 'typescript';
 import { checkPoolTimeout } from '../../lib/reliability/pool-timeout.js';
 import { checkUncaughtException } from '../../lib/reliability/uncaught-exception.js';
 import { withProgram } from '../performance/helpers.js';
@@ -30,6 +31,8 @@ test('pool-without-connection-timeout reports a pg Pool or Client with no timeou
     "import { Pool } from 'pg';\nexport const pool = new Pool();",
     "import { Client } from 'pg';\nexport const client = new Client('postgres://localhost/db');",
     "import pg from 'pg';\nexport const pool = new pg.Pool({ connectionString: 'x' });",
+    "import { Pool } from 'pg'; declare const env: { DB_URL: string }; new Pool({ connectionString: env.DB_URL });",
+    "import { Client } from 'pg'; declare const url: string; new Client(url);",
   ];
   for (const source of sources) {
     const [finding] = scanPool(source);
@@ -46,6 +49,19 @@ test('pool-without-connection-timeout stays quiet when a timeout is set, hidden 
     'class Pool { constructor(public config: object) {} }\nexport const pool = new Pool({ max: 1 });',
   ];
   for (const source of quiet) assert.deepEqual(scanPool(source), [], source);
+});
+
+test('uncaught-exception-continues treats a shared script helper consistently at overlapping offsets', () => {
+  const source = "process.on('uncaughtException', (error) => { console.error(error); onFailure(); });";
+  const findings = (padding: string) =>
+    withProgram(
+      source,
+      { 'helpers.ts': `const config = '${padding}'; function onFailure() { throw failure; }` },
+      (program, file) => checkUncaughtException(file, 'main.ts', program.getTypeChecker()),
+      { moduleDetection: ts.ModuleDetectionKind.Legacy },
+    );
+  assert.equal(findings(' '.repeat(20)).length, 1);
+  assert.deepEqual(findings(' '.repeat(20)), findings(' '.repeat(100)));
 });
 
 test('uncaught-exception-continues reports a handler that only logs', () => {
@@ -137,6 +153,7 @@ test('uncaught-exception-continues needs the process exit code and ignores funct
     "process.on('uncaughtException', (error) => { const process = { exitCode: 0 }; process.exitCode = 1; console.error(error); });",
     "process.on('uncaughtException', (error) => { new Promise(() => { throw error; }).catch(console.error); });",
     "process.on('uncaughtException', (error) => { try { throw error; } finally { return; } });",
+    "process.on('uncaughtException', (error) => { try { throw error; } finally { if (recover) return; } });",
     "process.on('uncaughtException', (error) => { try { [error].forEach((value) => { throw value; }); } catch (caught) { console.error(caught); } });",
     "process.on('uncaughtException', (error) => { try { throw error; } catch (caught) { console.error(caught); } });",
     "const state = { exitCode: 0 };\nprocess.on('uncaughtException', (error) => { state.exitCode = 1; console.error(error); });",
@@ -151,6 +168,7 @@ test('uncaught-exception-continues needs the process exit code and ignores funct
     "let current = (error: Error) => { process.exit(1); };\ncurrent = (error: Error) => { console.error(error); };\nprocess.on('uncaughtException', current);",
     "const process = { on(event: string, listener: () => void) {} };\nprocess.on('uncaughtException', () => { console.error('x'); });",
     "process.on('uncaughtException', (error) => { try { console.error(error); } finally { throw error; } });",
+    "process.on('uncaughtException', (error) => { try { throw error; } finally { function nested() { return; } } });",
     "process.on('uncaughtException', (error) => { try { throw error; } catch (caught) { throw caught; } });",
     "process.on('uncaughtException', (error) => { console.error(error); setTimeout(() => process.exit(1), 100); });",
   ];
