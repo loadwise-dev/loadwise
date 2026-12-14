@@ -47,12 +47,14 @@ const previewWidth = 64;
 const previewNote = 'Code wraps for display. Apply the fix to keep the original formatting.';
 
 // Insert display breaks without dropping whitespace or altering the workspace edit.
-function previewLines(code: string): string {
+function previewLines(code: string): { preview: string; wrapped: boolean } {
   const lines: string[] = [];
+  let wrapped = false;
   for (const sourceLine of code.split(/\r?\n/)) {
     const line = sourceLine.replaceAll('\t', '    ');
     let start = 0;
     while (line.length - start > previewWidth) {
+      wrapped = true;
       const prefix = line.slice(start, start + previewWidth);
       const separator = prefix.search(/[\s,;)](?=[^\s,;)]*$)/u) + 1;
       const width = /[\uD800-\uDBFF]$/u.test(prefix) ? previewWidth - 1 : previewWidth;
@@ -62,15 +64,15 @@ function previewLines(code: string): string {
     }
     lines.push(line.slice(start));
   }
-  return lines.join('\n');
+  return { preview: lines.join('\n'), wrapped };
 }
 
 function codeBlock(code: string, language: string): { markdown: string; adjusted: boolean } {
-  const preview = previewLines(code);
+  const { preview, wrapped } = previewLines(code);
   const longestFence = Math.max(2, ...[...preview.matchAll(/`+/g)].map((match) => match[0].length));
   const fence = '`'.repeat(longestFence + 1);
   const label = /^[\w+.-]+$/u.test(language) ? language : '';
-  return { markdown: fence + label + '\n' + preview + '\n' + fence, adjusted: preview !== code };
+  return { markdown: fence + label + '\n' + preview + '\n' + fence, adjusted: wrapped };
 }
 
 function comparisonMarkdown(comparison: Comparison, example: FixExample | undefined, languageId: string): string[] {

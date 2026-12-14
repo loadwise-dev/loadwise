@@ -40,13 +40,30 @@ test('Koa: a state-changing route reading the koa-session identity or a credenti
   ]);
 });
 
-test('Koa: koa-csrf, a strict session cookie or another receiver keeps routes quiet', () => {
+test('Koa: only a defence mounted on this app covers its session route', () => {
   const route = "router.post('/transfer', async (ctx) => { await transfer(ctx.session.userId); });";
-  assert.deepEqual(reportedLines([...koaApp, route].join('\n'), { 'csrf.ts': "import CSRF from 'koa-csrf';" }), []);
+  assert.deepEqual(reportedLines([...koaApp, route].join('\n'), { 'csrf.ts': "import CSRF from 'koa-csrf';" }), [
+    [4, false],
+  ]);
   assert.deepEqual(
     reportedLines([...koaApp, route].join('\n'), { 'config.ts': "export const config = { sameSite: 'strict' };" }),
-    [],
+    [[4, false]],
   );
+  const protectedRoute = [
+    ...koaApp,
+    "import CSRF from 'koa-csrf';",
+    'app.use(new CSRF());',
+    route,
+    'app.use(router.routes());',
+  ];
+  assert.deepEqual(reportedLines(protectedRoute.join('\n')), []);
+  const strict = [...koaApp, route, 'app.use(router.routes());']
+    .join('\n')
+    .replace('session(app)', "session({ sameSite: 'strict' }, app)");
+  assert.deepEqual(reportedLines(strict), []);
+  assert.deepEqual(reportedLines(strict.replace('ctx.session.userId', "ctx.cookies.get('refresh_token')")), [
+    [4, false],
+  ]);
   const notKoa = [
     "import session from 'koa-session'; import Router from './router'; const router = new Router();",
     "router.post('/transfer', async (ctx) => { await transfer(ctx.session.userId); });",
@@ -57,12 +74,12 @@ test('Koa: koa-csrf, a strict session cookie or another receiver keeps routes qu
   assert.deepEqual(reportedLines(noSession), []);
 });
 
-test('a comment that mentions CSRF does not silence the rule, but a CSRF identifier does', () => {
+test('comments and unrelated CSRF identifiers do not silence a route', () => {
   const route = "router.post('/transfer', async (ctx) => { await transfer(ctx.session.userId); });";
   assert.deepEqual(reportedLines([...koaApp, '// TODO: add csrf protection', route].join('\n')), [[5, false]]);
   assert.deepEqual(
     reportedLines([...koaApp, route].join('\n'), { 'guard.ts': 'export function verifyCsrfToken() {}' }),
-    [],
+    [[4, false]],
   );
 });
 
@@ -90,6 +107,10 @@ test('Hono: the csrf() middleware or a getCookie of another module keeps routes 
   const route = "app.post('/transfer', (c) => c.json(transfer(getCookie(c, 'session'))));";
   const withCsrf = [...honoApp, "import { csrf } from 'hono/csrf';", 'app.use(csrf());', route].join('\n');
   assert.deepEqual(reportedLines(withCsrf), []);
+  assert.deepEqual(reportedLines(withCsrf.replace('app.use(csrf())', 'const other = new Hono(); other.use(csrf())')), [
+    [5, false],
+  ]);
+  assert.deepEqual(reportedLines(withCsrf.replace('app.use(csrf())', "app.use('/other', csrf())")), [[5, false]]);
   const otherCookie = [
     "import { Hono } from 'hono'; import { getCookie } from './cookies';",
     'const app = new Hono();',
@@ -124,12 +145,32 @@ test('NestJS: a state-changing route reading the session identity or a credentia
   ]);
 });
 
-test('NestJS: no cookie middleware in the project, or csurf, keeps routes quiet', () => {
+test('NestJS: a route guard covers the method, an unrelated middleware import does not', () => {
   const source = [...nestController, '  @Post() create(@Session() session: any) { return session.userId; }', '}'].join(
     '\n',
   );
   assert.deepEqual(reportedLines(source), []);
-  assert.deepEqual(reportedLines(source, { ...nestMain, 'csrf.ts': "import csurf from 'csurf';" }), []);
+  assert.deepEqual(reportedLines(source, { ...nestMain, 'csrf.ts': "import csurf from 'csurf';" }), [[4, false]]);
+  const guarded = source
+    .replace('Controller, Post', 'Controller, UseGuards, Post')
+    .replace('@Post()', '@Post() @UseGuards(CsrfGuard)');
+  assert.deepEqual(reportedLines(guarded, nestMain), [[4, false]]);
+  assert.deepEqual(reportedLines(guarded + '\nclass CsrfGuard { canActivate() { return true; } }', nestMain), [
+    [4, false],
+  ]);
+  const imported = guarded + "\nimport { Protection as CsrfGuard } from './guard';";
+  const guard = [
+    "import { doubleCsrf } from 'csrf-csrf';",
+    'const { validateRequest: verify } = doubleCsrf(options);',
+    'export class Protection { canActivate(ctx) { return verify(ctx.switchToHttp().getRequest()); } }',
+  ].join('\n');
+  const withGuard = (definition: string) => reportedLines(imported, { ...nestMain, 'guard.ts': definition });
+  assert.deepEqual(withGuard(guard), []);
+  assert.deepEqual(withGuard('export class Protection { canActivate() { return true; } }'), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('csrf-csrf', './mock')), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('canActivate', 'static canActivate')), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('return verify', 'return true || verify')), [[4, false]]);
+  assert.deepEqual(withGuard(guard.replace('ctx.switchToHttp().getRequest()', 'other')), [[4, false]]);
 });
 
 test('Koa del() and a Hono basePath() app are recognized; an uncalled nested helper is not a read', () => {
@@ -232,7 +273,7 @@ test('a comment can identify the session module but cannot establish a sameSite 
   );
   assert.deepEqual(
     reportedLines([...koaApp, route].join('\n'), { 'config.ts': "export const cookie = { ['sameSite']: 'strict' };" }),
-    [],
+    [[4, false]],
   );
   const required = [
     "const session = require('koa-session'); import Router from '@koa/router'; const router = new Router();",

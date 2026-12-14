@@ -9,6 +9,7 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { ts } from '../../shared/analysis/compiler.js';
+import { isTypeOnlyReference } from '../../shared/analysis/ast-const-references.js';
 import type {
   CallExpression,
   ExportDeclaration,
@@ -22,6 +23,11 @@ import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter, SymbolAdap
 
 const MONGOOSE_SETTING = 'transactionAsyncLocalStorage';
 const RELATIVE_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const sourceExtensions = new Map([
+  ['.js', ['.ts', '.tsx']],
+  ['.mjs', ['.mts']],
+  ['.cjs', ['.cts']],
+]);
 
 const routedPrograms = new WeakMap<ProgramAdapter, Map<SourceFile, Map<string, boolean>>>();
 const typeormDialects = new WeakMap<ProgramAdapter, TypeormDialect>();
@@ -141,6 +147,16 @@ function resolveModuleFile(
   if (!ts.isStringLiteral(specifier) || (!specifier.text.startsWith('./') && !specifier.text.startsWith('../'))) return;
   const baseDir = path.posix.dirname(fromFile.fileName.replaceAll('\\', '/'));
   const target = path.posix.normalize(path.posix.join(baseDir, specifier.text));
+  const extension = path.posix.extname(target);
+  const replacements = sourceExtensions.get(extension);
+  if (replacements) {
+    const stem = target.slice(0, -extension.length);
+    for (const replacement of replacements) {
+      const source = filesByPath.get(stem + replacement);
+      if (source) return source;
+    }
+    return filesByPath.get(target);
+  }
   for (const ext of RELATIVE_EXTENSIONS) {
     const direct = filesByPath.get(`${target}${ext}`);
     if (direct) return direct;
@@ -185,7 +201,7 @@ function aliasedSymbol(name: Identifier, checker: CheckerAdapter): SymbolAdapter
 function importRunsCode(name: Identifier, checker: CheckerAdapter): boolean {
   const target = aliasedSymbol(name, checker);
   if (!target || !(target.flags & ts.SymbolFlags.Value)) return false;
-  return referencesOf(name, name.getSourceFile(), checker).some((reference) => !ts.isPartOfTypeNode(reference));
+  return referencesOf(name, name.getSourceFile(), checker).some((reference) => !isTypeOnlyReference(reference));
 }
 
 // A re-export keeps the module load when it re-exports a value; a type-only re-export is erased.

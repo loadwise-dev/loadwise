@@ -57,7 +57,7 @@ test('Drizzle: like and ilike with a leading wildcard on PostgreSQL only', () =>
   );
 });
 
-test('TypeORM: ILike points to a migration because decorators cannot name an operator class', () => {
+test('TypeORM: ILike needs a trigram migration even with a partial btree on guardian_phone', () => {
   const findings = typeormCase(`export class StudentService {
   constructor(private readonly students: Repository<Student>) {}
   async run(q: string) {
@@ -65,7 +65,11 @@ test('TypeORM: ILike points to a migration because decorators cannot name an ope
     await this.students.find({ where: { guardianPhone: ILike(\`%\${q}\`) } });
   }
 }`);
-  assert.deepEqual(lines(findings), [[6, 'index-unusable-pattern']]);
+  assert.deepEqual(lines(findings), [
+    [6, 'index-unusable-pattern'],
+    [7, 'index-unusable-pattern'],
+  ]);
+  assert.match(findings[1].message, /USING gin \("guardian_phone" gin_trgm_ops\)/);
   assert.match(
     findings[0].message,
     /Add a trigram index in a migration: `CREATE INDEX CONCURRENTLY "students_national_id_trgm_idx" ON "students" USING gin \("national_id" gin_trgm_ops\);` \(requires `pg_trgm`\)\./,

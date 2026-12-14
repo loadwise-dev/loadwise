@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A `tsconfig*.json` with `"strict": false`, or whose `compilerOptions` set `strictNullChecks` or `noImplicitAny` to `false`.
+A `tsconfig*.json` with `"strict": false`, or whose `compilerOptions` set `strictNullChecks` or `noImplicitAny` to `false`. If a relative base sets one of these options and falls outside the scan, the report points to the inheriting config's `extends` entry.
 
 It also flags:
 

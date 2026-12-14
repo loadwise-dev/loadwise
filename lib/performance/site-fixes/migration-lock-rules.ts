@@ -28,7 +28,10 @@ const ADD_UNIQUE_CONSTRAINT = new RegExp(
   'id',
 );
 const COLUMN_IDENTIFIER = new RegExp(`^${IDENT}$`);
-const TABLE_CONSTRAINT_ADD = /^ADD\s+(?:CONSTRAINT|CHECK|FOREIGN|UNIQUE|PRIMARY|EXCLUDE)\b/i;
+const VALIDATABLE_CONSTRAINT_ADD = new RegExp(
+  String.raw`^ADD\s+(?:CONSTRAINT\s+${IDENT}\s+)?(?:CHECK|FOREIGN\s+KEY)\b`,
+  'i',
+);
 
 const LOCK_TIMEOUT_RECEIVERS: Record<string, string> = {
   typeorm: '.query',
@@ -98,8 +101,7 @@ export function constraintNotValid(context: MigrationContext): FixResult | undef
   if (!parts) return;
   const part = subcommandAt(parts, context.relativeOffset);
   const command = sliceOf(statement, part);
-  // Only a table constraint takes NOT VALID; an ADD COLUMN with an inline constraint would not parse.
-  if (!TABLE_CONSTRAINT_ADD.test(command.masked) || /\bNOT\s+VALID\b/i.test(command.masked)) return;
+  if (!VALIDATABLE_CONSTRAINT_ADD.test(command.masked) || /\bNOT\s+VALID\b/i.test(command.masked)) return;
   const named = ADD_CONSTRAINT_NAME.exec(command.masked);
   const name = hasIndices(named) ? groupText(command.sql, named, 1) : '<constraint name>';
   return place(context, {

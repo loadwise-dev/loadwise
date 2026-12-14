@@ -30,6 +30,30 @@ const header = [
   'const webhooks = new Webhooks({ secret });',
 ];
 
+test('webhook review sees assigned and nested Prisma writes in execution order', () => {
+  const write = 'await store.push.create({ data: { ref: req.body.ref } });';
+  const source = [
+    ...header,
+    ...[
+      `const result = ${write} ${marker}`,
+      `if (signature) { ${write} } ${marker}`,
+      `try { ${write} } catch {} ${marker}`,
+      `const later = async () => { ${write} };`,
+      `if (signature) { await webhooks.verify(req.body, signature); ${write} }`,
+    ].flatMap((body, index) => [
+      `app.post('/event-${index}', async (req, res) => {`,
+      "  const signature = req.get('X-Hub-Signature-256');",
+      body,
+      '});',
+    ]),
+  ];
+  const { findings, expected } = reportedLines(source);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    expected,
+  );
+});
+
 test('webhook review names PayPal, Svix, Standard Webhooks, GitHub and Twilio handlers that write unverified bodies', () => {
   const source = [
     ...header,

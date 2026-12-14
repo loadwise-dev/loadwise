@@ -13,7 +13,7 @@ import type {
   PositionAt,
   TemplateObservers,
 } from './template-element-model.js';
-import { isWhitespace, TemplateSource } from './template-source.js';
+import { htmlCommentEnd, isWhitespace, TemplateSource } from './template-source.js';
 import { AngularBlockTracker } from './template-angular-blocks.js';
 import { SvelteScopeTracker } from './template-svelte-scopes.js';
 import type { SvelteBraceContext } from './template-svelte-scopes.js';
@@ -35,7 +35,7 @@ const htmlIntegrationPointsByRoot: Readonly<Record<string, ReadonlySet<string>>>
 const linkTextClosingTag = /([^<{}]*)<\/a(?=[\s>])/iy;
 const captionTextClosingTag = /([^<{}]*)<\/caption(?=[\s>])/iy;
 const maxBracePasses = 4;
-const rawTextClosers = ['</script', '</style', '</textarea', '</title'];
+const rawTextCloser = /<\/(?:script|style|textarea|title)(?=[\s/>])/gi;
 
 function isPossibleButtonText(text: string, position: number, constructEnd: number): boolean {
   const character = text[position];
@@ -51,6 +51,11 @@ function isPossibleButtonText(text: string, position: number, constructEnd: numb
 function isTransparentTag(tagName: string, dialect: TemplateDialect): boolean {
   if (tagName === 'template') return dialect === 'vue' || dialect === 'angular';
   return tagName === 'ng-template' || tagName === 'ng-container' || tagName === 'svelte:fragment';
+}
+
+function templateTagName(rawName: string, dialect: TemplateDialect, sfcWrapper: boolean): string {
+  // Vue component names inside the selected SFC block and Svelte component names are case-sensitive.
+  return dialect === 'html' || dialect === 'angular' || sfcWrapper ? rawName.toLowerCase() : rawName;
 }
 
 function selfClosesTag(
@@ -96,6 +101,7 @@ class TemplateParser {
   private svelteUndefinedClicks?: Set<MarkupAttribute>;
   private svelteMayShadowUndefined = false;
   private readonly angularBlocks?: AngularBlockTracker;
+  private nextRawTextCloser = -1;
 
   constructor(
     text: string,
@@ -136,7 +142,7 @@ class TemplateParser {
     return this.position;
   }
 
-  parse(singleRoot = false): MarkupElement[] {
+  private readRegion(singleRoot: boolean): void {
     while (this.position < this.source.end) {
       const element = this.top();
       const next = this.readConstruct(this.position, singleRoot && this.stack.length === 1);
@@ -144,6 +150,15 @@ class TemplateParser {
         element.hasPossibleDirectText = true;
       this.position = next === -1 ? this.position + 1 : next;
       if (singleRoot && this.stack.length === 1) break;
+    }
+  }
+
+  parse(singleRoot = false): MarkupElement[] {
+    try {
+      this.readRegion(singleRoot);
+    } catch (error) {
+      if (!(error instanceof TemplateBraceBudgetError) || !this.observers?.onBudgetExceeded) throw error;
+      this.observers.onBudgetExceeded(error.message);
     }
     this.closeDownTo(1);
     const roots = this.stack[0].children;
@@ -211,7 +226,10 @@ class TemplateParser {
     if (isServerHtml && following === '%' && this.source.indexWithin('%>', at + 2) !== -1)
       return this.source.skipUntil('%>', at + 2);
     if (following === '?') return this.source.skipUntil(isServerHtml ? '?>' : '>', at + 2);
-    if (text.startsWith('<!--', at)) return this.source.skipUntil('-->', at + 4);
+    if (text.startsWith('<!--', at)) {
+      const end = htmlCommentEnd(text, at);
+      return end === -1 ? this.source.end : Math.min(end, this.source.end);
+    }
     if (text.startsWith('<![CDATA[', at)) return this.source.skipUntil(']]>', at + 9);
     if (following === '!') return this.source.skipUntil('>', at + 2);
     if (isServerHtml && following === '/' && text[at + 2] === '{') return this.source.skipUntil('>', at + 3);
@@ -228,14 +246,16 @@ class TemplateParser {
    */
   private skipDynamicTag(at: number): number {
     const parsed = this.attributes.parse(at + 1);
+    // A server-rendered {{ name }} may emit a non-void HTML tag, where a slash does not close it.
+    if (parsed.isSelfClosing && !this.source.text.startsWith('<{{', at)) return parsed.next;
     const closeStart = this.matchingDynamicCloser(parsed.next);
     if (closeStart !== -1) return this.source.skipUntil('>', closeStart + 3);
     if (parsed.isSelfClosing) return parsed.next;
-    const rawTextCloser = rawTextClosers
-      .map((closer) => this.source.indexWithin(closer, parsed.next))
-      .filter((index) => index !== -1)
-      .sort((first, second) => first - second)[0];
-    return rawTextCloser === undefined ? parsed.next : this.source.skipUntil('>', rawTextCloser);
+    if (this.nextRawTextCloser < parsed.next) {
+      rawTextCloser.lastIndex = parsed.next;
+      this.nextRawTextCloser = rawTextCloser.exec(this.source.text)?.index ?? this.source.end;
+    }
+    return this.nextRawTextCloser < this.source.end ? this.source.skipUntil('>', this.nextRawTextCloser) : parsed.next;
   }
 
   /** The `</{` that closes the dynamic tag opened just before `from`, stepping over balanced dynamic tags inside. */
@@ -261,9 +281,9 @@ class TemplateParser {
     if (this.dialect === 'svelte') {
       const end = this.closingBrace(at);
       if (end !== -1) {
-        const content = this.source.text.slice(at + 1, end - 1);
+        const content = this.source.text.slice(at + 1, end - 1).trimStart();
         // A snippet declaration binds its name in the containing scope, including earlier markup.
-        if (/^\s*#snippet\s+(?:undefined\b|\\u)/.test(content)) this.svelteMayShadowUndefined = true;
+        if (/^#snippet\s+(?:undefined\b|\\u)/.test(content)) this.svelteMayShadowUndefined = true;
         this.scopes.trackConditional(content);
         this.observers?.svelteTag?.({ content, start: at, end });
         this.scopes.observeBrace(at, content, this.braceContext);
@@ -275,10 +295,14 @@ class TemplateParser {
       return this.source.indexWithin('%}', at + 2) === -1 ? -1 : this.source.skipUntil('%}', at + 2);
     }
     if (this.source.text[at + 1] !== '{' || this.source.indexWithin('}}', at + 2) === -1) return -1;
+    if (this.dialect === 'vue' || this.dialect === 'angular') {
+      const close = this.closingBrace(at + 1);
+      return close !== -1 && close < this.source.end && this.source.text[close] === '}' ? close + 1 : -1;
+    }
     return this.source.skipUntil('}}', at + 2);
   }
 
-  /** The offset just after a Svelte interpolation, or -1 if its closing brace is missing. */
+  /** The offset just after a balanced expression, or -1 if its closing brace is missing. */
   private closingBrace(open: number): number {
     if (this.source.indexWithin('}', open) === -1) return -1;
     const consume = (work: number) => {
@@ -294,7 +318,8 @@ class TemplateParser {
     let nameEnd = at + 2;
     while (nameEnd < this.source.end && !isWhitespace(text[nameEnd]) && !'/>'.includes(text[nameEnd])) nameEnd++;
     const rawName = text.slice(at + 2, nameEnd);
-    const matchKey = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
+    const wrapper = this.dialect === 'vue' && this.stack.length === 2 && this.top().tagName === 'template';
+    const matchKey = templateTagName(rawName, this.dialect, wrapper);
     const close = this.source.indexWithin('>', nameEnd);
     // An over-depth element is opened inside every element on the stack, so an end tag that names one closes it and the
     // over-depth scopes opened inside it before a same-named tracked ancestor, which stays open for its own end tag.
@@ -429,7 +454,7 @@ class TemplateParser {
     let nameEnd = at + 1;
     while (nameEnd < this.source.end && !isWhitespace(text[nameEnd]) && !'/>'.includes(text[nameEnd])) nameEnd++;
     const rawName = text.slice(at + 1, nameEnd);
-    const tagName = this.dialect === 'html' ? rawName.toLowerCase() : rawName;
+    const tagName = templateTagName(rawName, this.dialect, sfcWrapper);
     const parsed = this.attributes.parse(nameEnd, tagName);
     if (this.dialect === 'html') this.applyImpliedClosures(tagName);
     const parent = this.top();
@@ -534,7 +559,7 @@ class TemplateParser {
         const script = this.source.text.slice(bodyStart, bodyEnd);
         // An escaped identifier can also shadow the global. Keep the handler when script scope is uncertain.
         if (this.dialect === 'svelte' && /\bundefined\b|\\u/.test(script)) this.svelteMayShadowUndefined = true;
-        this.observers?.script?.(script, frame.attributes);
+        this.observers?.script?.(script, frame.attributes, bodyStart, bodyEnd);
       }
     }
     this.stack.push(frame);

@@ -12,11 +12,32 @@ import { drizzle } from '../fixtures/schema/orm-stubs.js';
 import { withProgram } from '../helpers.js';
 import { analyzeFile } from '../../../lib/performance/analyze.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
+import { asSnapshot } from '../../types/partial-snapshot.js';
+import { useSnapshot } from '../../../lib/performance/schema/context.js';
 
 const onNativeEngine = process.env.PERF_CHECK_TEST_NATIVE === '1';
 // schema.prisma checks involve no TypeScript engine; loading them first would bind the rules to the
 // JS compiler.
 const prismaOptions = { skip: onNativeEngine };
+
+test('foreign key messages describe non-leading columns in the active snapshot', prismaOptions, () => {
+  const root = packagePath('test/performance/fixtures/schema/prisma-shop');
+  try {
+    useSnapshot(
+      asSnapshot({
+        version: 1,
+        dialect: 'postgres',
+        tables: {
+          orders: { indexes: [{ name: 'store_customer', keys: [{ column: 'storeId' }, { column: 'customerId' }] }] },
+        },
+      }),
+    );
+    const finding = checkSchemaFile(root).find(({ line }) => line === 54);
+    assert.match(finding?.message ?? '', /2nd column of .*store_customer/);
+  } finally {
+    useSnapshot(undefined);
+  }
+});
 
 test('Prisma: an unindexed relation scalar on PostgreSQL is reported on its schema line', prismaOptions, () => {
   const root = packagePath('test/performance/fixtures/schema/prisma-shop');
@@ -164,6 +185,33 @@ export class SchoolClass {
     /Add `@Index\('classes_school_id_idx'\)` to the `school` property of entity `SchoolClass`/,
   );
   assert.match(findings[0].message, /ON "classes" \("school_id"\)/);
+});
+
+test('plain Sequelize model attributes report only unindexed PostgreSQL foreign keys', { skip: onNativeEngine }, () => {
+  const findings = analyzeFixtureFile(
+    'sequelize',
+    'models.ts',
+    `import { Model, DataTypes, Sequelize } from 'sequelize';
+declare const db: Sequelize;
+class Invoice extends Model {}
+Invoice.init({
+  ownerId: { type: DataTypes.INTEGER, references: {model:'owners', key:'id'} },
+  tagId: { type: DataTypes.INTEGER, references: {model:'tags', key:'id'} },
+}, { sequelize: db, indexes:[{fields:['tagId']}] });
+const Payment = db.define('Payment', {
+  invoiceId: { type: DataTypes.INTEGER, references: {model:Invoice, key:'id'} },
+  tagId: { type: DataTypes.INTEGER, unique:true, references: {model:'tags', key:'id'} },
+});
+class Local { static init(fields:object) {} }
+Local.init({ignored: {references:{model:'unrelated'}}});`,
+  );
+  assert.deepEqual(
+    findings.map(({ line, ruleId }) => [line, ruleId]),
+    [
+      [5, 'index-missing-foreign-key'],
+      [9, 'index-missing-foreign-key'],
+    ],
+  );
 });
 
 test('Sequelize: @ForeignKey columns on a PostgreSQL project', { skip: onNativeEngine }, () => {

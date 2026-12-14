@@ -7,7 +7,7 @@ import { fileKey } from '../shared/system/file-key.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { absoluteSetting, editorServerCli } from './setup-server.js';
 
-function accessibleFile(file: string, executable = false): boolean {
+export function accessibleFile(file: string, executable = false): boolean {
   try {
     const stat = fs.statSync(file, { throwIfNoEntry: false });
     if (!stat?.isFile() || (!executable && stat.size === 0)) return false;

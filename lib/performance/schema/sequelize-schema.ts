@@ -117,12 +117,19 @@ function optionIndex(entry: Expression, line: number): SchemaIndex | undefined {
   return index;
 }
 
-// A column's own `unique: true`, which Sequelize creates as a unique constraint.
-function uniqueColumnIndex(column: string, line: number | undefined): SchemaIndex {
-  const index = createIndex({ keys: [{ column }], unique: true, line });
-  index.source = 'unique: true';
-  index.constraint = true;
-  return index;
+// A named unique constraint spans all attributes that use that name, in declaration order.
+function addColumnUnique(groups: Map<string | symbol, SchemaIndex>, column: SchemaColumn, option: Node | undefined) {
+  const name = stringValue(option);
+  if (!name && !isTrue(option)) return;
+  const key = name ?? Symbol(column.name);
+  let index = groups.get(key);
+  if (!index) {
+    index = createIndex({ name, keys: [], unique: true, line: column.line });
+    index.source = name ? 'unique' : 'unique: true';
+    index.constraint = true;
+    groups.set(key, index);
+  }
+  index.keys.push({ column: column.name });
 }
 
 // Model options shared by @Table({...}), Model.init(attrs, {...}) and sequelize.define(name, attrs,
@@ -214,6 +221,10 @@ function decoratorIndex(
     if (unique) index.constraint = true;
     groups.set(key, index);
   }
+  const using = objectProperty(options, 'using') ?? objectProperty(options, 'method');
+  if (using) index.method = stringValue(using)?.toLowerCase() ?? 'unknown';
+  const where = objectProperty(options, 'where');
+  if (where) index.predicate = where.getText();
   index.keys.push({ column });
 }
 
@@ -247,9 +258,8 @@ function readDecoratedProperty(
   const names = new Set(decorators.map((decorator) => decorator.name));
   if (names.has('PrimaryKey') || isTrue(objectProperty(options, 'primaryKey'))) {
     table.indexes.push(createIndex({ keys: [{ column: name }], unique: true, primary: true, line }));
-  } else if (isTrue(objectProperty(options, 'unique'))) {
-    table.indexes.push(uniqueColumnIndex(name, line));
   }
+  addColumnUnique(groups, column, objectProperty(options, 'unique'));
   for (const decorator of decorators) {
     if (decorator.name === 'Index' || decorator.name === 'Unique') {
       decoratorIndex(groups, decorator, name, decorator.name === 'Unique', line);
@@ -292,6 +302,7 @@ function readAttributes(table: SchemaTable, attributes: ObjectLiteralExpression 
     table.complete = false;
     return;
   }
+  const groups = new Map<string | symbol, SchemaIndex>();
   for (const property of attributes.properties) {
     const name = propertyName(property);
     if (!name || !ts.isPropertyAssignment(property)) {
@@ -309,9 +320,8 @@ function readAttributes(table: SchemaTable, attributes: ObjectLiteralExpression 
     if (hasGetterOption(options)) column.getter = true;
     if (isTrue(objectProperty(options, 'primaryKey'))) {
       table.indexes.push(createIndex({ keys: [{ column: name }], unique: true, primary: true, line: column.line }));
-    } else if (isTrue(objectProperty(options, 'unique'))) {
-      table.indexes.push(uniqueColumnIndex(name, column.line));
     }
+    addColumnUnique(groups, column, objectProperty(options, 'unique'));
     const references = objectProperty(options, 'references');
     if (references) {
       const model = objectProperty(references, 'model');
@@ -319,6 +329,7 @@ function readAttributes(table: SchemaTable, attributes: ObjectLiteralExpression 
       column.foreignKey = { table: target, column: stringValue(objectProperty(references, 'key')) ?? 'id' };
     }
   }
+  table.indexes.push(...groups.values());
 }
 
 function argumentObject(node: Node | undefined): ObjectLiteralExpression | undefined {
@@ -374,6 +385,23 @@ function buildTable(declaration: Node, checker: CheckerAdapter): SchemaTable | u
   }
 }
 
+function tableForDeclaration(declaration: Node, checker: CheckerAdapter): SchemaTable | undefined {
+  if (!tables.has(declaration)) tables.set(declaration, buildTable(declaration, checker));
+  return tables.get(declaration);
+}
+
+export function sequelizeDefinition(call: CallExpression, checker: CheckerAdapter): SchemaTable | undefined {
+  const method = calleeName(call);
+  if (method === 'define') return tableForDeclaration(call, checker);
+  if (
+    method === 'init' &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    declaredInPackage(call.expression, checker, sequelizePackages)
+  ) {
+    return sequelizeTableOf(call.expression.expression, checker);
+  }
+}
+
 // `User` in `User.findAll(...)` -> the table its class or `sequelize.define(...)` declares.
 function sequelizeTableOf(expression: Expression | undefined, checker: CheckerAdapter): SchemaTable | undefined {
   const value = expression && ts.skipOuterExpressions(expression);
@@ -381,8 +409,7 @@ function sequelizeTableOf(expression: Expression | undefined, checker: CheckerAd
   const declaration =
     resolvedSymbol(value, checker)?.declarations?.find(ts.isClassDeclaration) ?? initializerOf(value, checker);
   if (!declaration) return;
-  if (!tables.has(declaration)) tables.set(declaration, buildTable(declaration, checker));
-  return tables.get(declaration);
+  return tableForDeclaration(declaration, checker);
 }
 
 export { sequelizeTableOf };

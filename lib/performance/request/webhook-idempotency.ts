@@ -136,7 +136,6 @@ function isInsertWithoutConflictHandling(
   if (!sql || !INSERT_SQL_RE.test(sql)) return false;
   const conflictMatch = IDEMPOTENT_INSERT_SQL_RE.exec(sql);
   if (!conflictMatch) return true;
-  if (callee.name.text !== 'rawQuery') return false;
   const conflictTarget = conflictMatch[1].toLowerCase();
   const insert = topLevelInsertValues(sql);
   const eventId = insert?.columns.indexOf(conflictTarget) ?? -1;

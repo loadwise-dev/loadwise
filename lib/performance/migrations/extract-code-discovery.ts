@@ -56,6 +56,10 @@ function isExportsMember(expression: Expression, member: string) {
   if (!ts.isPropertyAccessExpression(expression) || expression.name.text !== member) return false;
   const target = expression.expression;
   if (ts.isIdentifier(target)) return target.text === 'exports';
+  return isModuleExports(target);
+}
+
+function isModuleExports(target: Expression) {
   return (
     ts.isPropertyAccessExpression(target) &&
     target.name.text === 'exports' &&
@@ -129,24 +133,37 @@ function typeormClassDisablesTransaction(owner: Node | undefined) {
   );
 }
 
-// `exports.config = { transaction: false }` or `export const config = { transaction: false }`.
+function knexConfigExport(statement: ts.Statement) {
+  if (ts.isVariableStatement(statement) && hasExportModifier(statement)) {
+    return statement.declarationList.declarations.find(({ name }) => ts.isIdentifier(name) && name.text === 'config')
+      ?.initializer;
+  }
+  if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier && !statement.isTypeOnly) {
+    const clause = statement.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) return;
+    const config = clause.elements.find((entry) => !entry.isTypeOnly && entry.name.text === 'config');
+    if (config) return findDeclaration(config, (config.propertyName ?? config.name).text);
+  }
+  if (ts.isExpressionStatement(statement)) return knexCommonJsConfig(statement.expression);
+}
+
+function knexCommonJsConfig(assignment: Expression) {
+  if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  if (isExportsMember(assignment.left, 'config')) return assignment.right;
+  if (!isModuleExports(assignment.left)) return;
+  const exported = unwrapExpression(assignment.right);
+  if (!ts.isObjectLiteralExpression(exported)) return;
+  const config = exported.properties.find((member) => propertyName(member.name) === 'config');
+  if (config && ts.isShorthandPropertyAssignment(config)) return config.name;
+  if (config && ts.isPropertyAssignment(config)) return config.initializer;
+}
+
 function knexDisablesTransaction(sourceFile: SourceFile) {
-  let disabled = false;
-  const visit = (node: Node) => {
-    if (disabled) return;
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      isExportsMember(node.left, 'config')
-    ) {
-      disabled = isFalseLiteral(objectProperty(node.right, 'transaction')?.initializer);
-    } else if (ts.isVariableDeclaration(node) && node.name.getText(sourceFile) === 'config') {
-      disabled = isFalseLiteral(objectProperty(node.initializer, 'transaction')?.initializer);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return disabled;
+  return sourceFile.statements.some((statement) => {
+    const value = unwrapExpression(knexConfigExport(statement));
+    const config = value && ts.isIdentifier(value) ? unwrapExpression(findDeclaration(value, value.text)) : value;
+    return isFalseLiteral(objectProperty(config, 'transaction')?.initializer);
+  });
 }
 
 // MikroORM runs each migration in a transaction unless the class overrides `isTransactional()` to

@@ -89,7 +89,7 @@ function lockUnspecified(statement: MigrationOperation[]): MigrationFinding | nu
 
 function notNullWithoutDefault(operation: MigrationOperation): MigrationFinding | null {
   if (operation.kind !== 'add-column' || !operation.notNull || operation.hasDefault || operation.serial) return null;
-  if (!isExistingTable(operation) || /\bAUTO_INCREMENT\b/i.test(operation.sql ?? '')) return null;
+  if (!isExistingTable(operation)) return null;
   const column = display(operation.columnName, 'mysql');
   const fix = 'Add an explicit `DEFAULT`, or add it nullable and enforce it once every running version writes it';
   return createFinding(operation, 'migration-not-null-without-default', {

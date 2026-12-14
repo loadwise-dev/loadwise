@@ -5,6 +5,7 @@ import { checkInsertTerminators } from './sql-insert-terminator.js';
 import { checkSuspiciousLogic } from './suspicious-logic.js';
 import { checkBoundaryAccess } from './boundary-access.js';
 import { checkJsonCasts } from './json-cast.js';
+import { withSharedWalk } from './walk.js';
 import { checkResourceLeaks } from './resource-leaks.js';
 import { checkSameFileStreams } from './same-file-io.js';
 import { checkDiscardedWriteCounts } from './short-write.js';
@@ -67,12 +68,12 @@ function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: P
   const policyFile = policy?.projectDirectory ? relativePosix(policy.projectDirectory, sourceFile.fileName) : file;
   const poolBudget = policy?.ruleOptions?.('pool-without-connection-timeout', policyFile)?.connectionTimeoutMillis;
   const strictNullChecks = Boolean(compilerOptions.strictNullChecks ?? compilerOptions.strict);
-  const findings = [
+  const findings = withSharedWalk(sourceFile, () => [
     ...checkSwallowedErrors(sourceFile, file),
     ...checkInsertTerminators(sourceFile, file),
     ...checkSuspiciousLogic(sourceFile, file, compilerOptions, checker),
     ...checkBoundaryAccess(sourceFile, file, checker),
-    ...checkJsonCasts(sourceFile, file),
+    ...checkJsonCasts(sourceFile, file, checker),
     ...checkResourceLeaks(sourceFile, file, checker),
     ...checkSameFileStreams(sourceFile, file, checker),
     ...checkDiscardedWriteCounts(sourceFile, file, checker, strictNullChecks),
@@ -95,7 +96,7 @@ function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: P
     ...checkPromiseUsage(sourceFile, file, checker, strictNullChecks),
     ...checkDefaultNumericSorts(sourceFile, file, checker),
     ...checkClientEnvUnavailable(sourceFile, file, checker),
-  ];
+  ]);
   const hasReviewComments = reviewMarkers.some((marker) => sourceFile.text.includes(marker));
   return findings.map((finding) => {
     const reason = hasReviewComments ? reviewedReason(sourceFile, (finding.line ?? 1) - 1, finding.ruleId) : undefined;

@@ -2,7 +2,7 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName, propertyName, declaredInPackage } from '../schema/ts-helpers.js';
 import { drizzleTableFromCall } from '../schema/drizzle-schema.js';
 import { typeormTable } from '../schema/typeorm-schema.js';
-import { sequelizeTableOf } from '../schema/sequelize-schema.js';
+import { sequelizeDefinition, sequelizeTableOf } from '../schema/sequelize-schema.js';
 import type { CallExpression, Node } from 'typescript';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { SchemaOrm, SchemaTable } from '../types/schema-model.js';
@@ -35,7 +35,7 @@ export function foreignKeyFinding(
   const info = describe(table);
   if (info.dialect !== 'postgres' || isCovering(info, { column: columnName, kind: 'eq' })) return;
   const label = `\`${table.name}.${columnName}\``;
-  const partial = nonLeadingIndex(table, columnName);
+  const partial = nonLeadingIndex(info.table, columnName);
   const observation = partial
     ? `${label} references \`${target}\` but is only the ${ordinal(partial.position + 1)} column of ${indexLabel(partial.index)}`
     : `${label} references \`${target}\` and no index starts with it`;
@@ -62,13 +62,15 @@ function reportForeignKey(context: PerformanceRuleContext, node: Node, table: Sc
 
 const drizzleTableBuilders = new Set(['pgTable', 'table']);
 
-// `pgTable('orders', { customerId: uuid().references(() => users.id) })`: one finding per
-// referencing column.
-export function checkDrizzleForeignKeys(call: CallExpression, context: PerformanceRuleContext): void {
+// Drizzle table definitions and Sequelize init/define calls carry references on the column itself.
+export function checkColumnForeignKeys(call: CallExpression, context: PerformanceRuleContext): void {
   const builder = calleeName(call);
-  if (builder === undefined || !drizzleTableBuilders.has(builder)) return;
-  const table = drizzleTableFromCall(call, context.checker);
-  const columns = call.arguments[1] && ts.skipOuterExpressions(call.arguments[1]);
+  if (builder === undefined) return;
+  const drizzle = drizzleTableBuilders.has(builder);
+  if (!drizzle && builder !== 'init' && builder !== 'define') return;
+  const table = drizzle ? drizzleTableFromCall(call, context.checker) : sequelizeDefinition(call, context.checker);
+  const attributes = call.arguments[builder === 'init' ? 0 : 1];
+  const columns = attributes && ts.skipOuterExpressions(attributes);
   if (!table || !columns || !ts.isObjectLiteralExpression(columns)) return;
   for (const property of columns.properties) {
     const name = propertyName(property);

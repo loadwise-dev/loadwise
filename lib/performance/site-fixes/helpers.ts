@@ -1,6 +1,7 @@
 // Shared syntax helpers for site-fix builders. Builders return edits as { start, end, text } file
 // offsets.
-import { ts } from '../../shared/analysis/compiler.js';
+import * as bundled from 'typescript';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import { createReferenceChecks } from '../engine/reference-checks.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindingNames } from '../../shared/analysis/binding-names.js';
@@ -58,6 +59,10 @@ function calleeCall(node: Node): CallExpression | undefined {
   for (let call = ancestor(node, ts.isCallExpression); call; call = ancestor(call.parent, ts.isCallExpression)) {
     if (ancestor(node, (current) => current === call.expression)) return call;
   }
+}
+
+function isStatementList(node: Node): boolean {
+  return ts.isBlock(node) || ts.isSourceFile(node) || ts.isModuleBlock(node) || ts.isCaseOrDefaultClause(node);
 }
 
 function enclosingStatement(node: Node): Statement | undefined {
@@ -267,7 +272,7 @@ function isTrivia(token: SyntaxKind): boolean {
 }
 
 // Tokens after which a slash divides; after anything else it starts a regular expression.
-const valueEndTokens = new Set<SyntaxKind>([
+const valueEndTokens = syntaxKindSet(() => [
   ts.SyntaxKind.Identifier,
   ts.SyntaxKind.PrivateIdentifier,
   ts.SyntaxKind.NumericLiteral,
@@ -296,7 +301,10 @@ function startsRegex(previous: SyntaxKind | undefined): boolean {
   return !contextual && !valueEndTokens.has(previous);
 }
 
+// Builders always edit bundled ASTs, even if their module first loads under native syntax.
+// The helpers used directly by analyzers still read the active compiler above.
 export {
+  bundled as ts,
   requireReview,
   editableOptionsLiteral,
   hasCommentBetween,
@@ -304,11 +312,11 @@ export {
   hasMultilineTemplate,
   addProperty,
   addOptionsArgument,
-  ts,
   textOf,
   replaceNode,
   ancestor,
   calleeCall,
+  isStatementList,
   enclosingStatement,
   enclosingIteration,
   indentationAt,

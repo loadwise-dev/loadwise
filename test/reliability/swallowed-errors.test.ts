@@ -8,6 +8,38 @@ import { analyzeSources, reliabilityAnalyzer } from '../../lib/performance/proje
 import { checkSwallowedErrors } from '../../lib/reliability/swallowed-errors.js';
 import { tempDirectory } from '../shared/temp-project.js';
 
+test('promise catches report concise logging but respect cleanup and explained fallbacks', () => {
+  const source = (body: string) => `async function run(p: Promise<void>) {\n${body}\n}`;
+  assert.equal(check(source('await p.catch(error => console.error(error));')).length, 1);
+  assert.equal(check(source('return p.catch(() => {});')).length, 1);
+  for (const body of [
+    'try { await work(); } finally { await p.catch(() => {}); }',
+    'try { await work(); } catch { await p.catch(() => {}); throw error; }',
+    '// Optional telemetry, ignore failures\nawait p.catch(() => {});',
+    'await p.catch(error => console.warn("falling back to defaults", error));',
+    'await p.catch(error => /* ignore */ console.warn(error));',
+    'await p.catch(error => save(error));',
+    'return p.then(() => undefined).catch(error => logger.warn("audit sink offline", error));',
+    'return p.catch(() => null);',
+  ])
+    assert.deepEqual(check(source(body)), [], body);
+});
+
+test('a void helper attaching a logger to its promise parameter leaves that promise rejected for the caller', () => {
+  const helper = (body: string) => `const observe = <T>(pending: Promise<T>): void => { ${body} };`;
+  const log = 'pending.catch(error => console.error(error));';
+  assert.deepEqual(check(helper(log)), []);
+  assert.deepEqual(check(helper('pending.catch(error => logger.error(`failed: ${error}`, error?.stack));')), []);
+  for (const body of [
+    'pending.catch(() => {});',
+    'pending.catch(() => console.error("failed"));',
+    'fetch(url).catch(error => console.error(error));',
+    'pending.then(save).catch(error => console.error(error));',
+    log + 'markSuccessful();',
+  ])
+    assert.equal(check(helper(body)).length, 1, body);
+});
+
 function check(source: string, file = 'src/example.ts') {
   return checkSwallowedErrors(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true), file);
 }

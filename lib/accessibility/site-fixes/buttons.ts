@@ -7,7 +7,7 @@ const buttonTagOpening = '<button';
 const typeAttribute = ' type="button"';
 const tagNameCharacter = /[\w.:-]/;
 
-function buttonTypeFix({ finding, text, load }: SiteFixInput): FixResult | undefined {
+function buttonTypeFix({ finding, text, load, node, sourceFile }: SiteFixInput): FixResult | undefined {
   const { file, line, column } = finding;
   if (line === undefined || column === undefined) return;
   if (file && jinjaHtmlFile.test(file)) return;
@@ -20,8 +20,11 @@ function buttonTypeFix({ finding, text, load }: SiteFixInput): FixResult | undef
   if ((isHtml ? opening.toLowerCase() : opening) !== buttonTagOpening) return;
   const tagNameEnd = start + buttonTagOpening.length;
   if (tagNameCharacter.test(source.charAt(tagNameEnd))) return;
+  // Inline Angular markup shares its surrounding TypeScript string's delimiter.
+  const inDoubleQuotes = node && sourceFile && source[node.getStart(sourceFile)] === '"';
+  const attribute = inDoubleQuotes ? " type='button'" : typeAttribute;
   return {
-    edits: [{ start: tagNameEnd, end: tagNameEnd, text: typeAttribute }],
+    edits: [{ start: tagNameEnd, end: tagNameEnd, text: attribute }],
     note: 'type="button" stops the button from submitting its form; a button meant to submit the form needs type="submit" instead.',
     requiresReview: true,
   };

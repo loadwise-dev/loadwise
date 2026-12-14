@@ -207,20 +207,29 @@ ignores:
 rule:
   all:
     - pattern: $BUILDER.danger_accept_invalid_certs(true)
-    - has:
-        stopBy: end
-        any:
-          - pattern: Client::builder()
-          - pattern: ClientBuilder::new()
-          - pattern: reqwest::Client::builder()
-          - pattern: reqwest::ClientBuilder::new()
-    - inside:
-        kind: source_file
-        stopBy: end
-        has:
-          stopBy: end
-          kind: use_declaration
-          regex: '\breqwest\b'
+    - any:
+        - has:
+            stopBy:
+              not: { any: [{ kind: call_expression }, { kind: field_expression }] }
+            any:
+              - pattern: reqwest::Client::builder()
+              - pattern: reqwest::ClientBuilder::new()
+              - pattern: reqwest::blocking::Client::builder()
+              - pattern: reqwest::blocking::ClientBuilder::new()
+        - all:
+            - has:
+                stopBy:
+                  not: { any: [{ kind: call_expression }, { kind: field_expression }] }
+                any:
+                  - pattern: Client::builder()
+                  - pattern: ClientBuilder::new()
+            - inside:
+                kind: source_file
+                stopBy: end
+                has:
+                  stopBy: end
+                  kind: use_declaration
+                  regex: '\breqwest\b'
     - not:
         inside:
           any:

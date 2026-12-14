@@ -48,8 +48,11 @@ function unsafeRead(access: PropertyAccessExpression, checker: CheckerAdapter): 
   if (!nullable(receiver, checker)) return false;
   if (!ts.isOptionalChain(access) || !ts.isPropertyAccessExpression(receiver)) return true;
   // In state?.detail.value the chain contributes undefined even when detail is required.
-  const field = checker.getSymbolAtLocation(receiver.name)?.valueDeclaration;
-  return !!field && nullable(field, checker);
+  const field = checker.getSymbolAtLocation(receiver.name);
+  return (
+    field?.declarations?.some((declaration) => nullable(declaration, checker)) ??
+    (!!field?.valueDeclaration && nullable(field.valueDeclaration, checker))
+  );
 }
 
 // A status result constructed after a catch can itself fail. Permit only reads and data

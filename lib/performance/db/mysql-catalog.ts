@@ -49,17 +49,33 @@ const explainPrefix = 'EXPLAIN FORMAT=JSON ';
 
 class MysqlExplainRefusal extends Error {}
 
+const resultCommand = /^(?:SELECT|UPDATE|INSERT|REPLACE|DELETE|VALUES|TABLE)$/;
+
+export function isMysqlSelect(sql: string): boolean {
+  const tokens = tokenizeRange(sql, 0, sql.length);
+  const [first] = tokens;
+  if (first?.type !== 'word') return false;
+  if (first.upper !== 'WITH') return first.upper === 'SELECT';
+  // The SELECT inside a CTE says nothing about the statement that consumes it.
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.type === 'punct' && token.value === '(') depth++;
+    else if (token.type === 'punct' && token.value === ')') depth--;
+    else if (depth === 0 && token.type === 'word' && resultCommand.test(token.upper)) return token.upper === 'SELECT';
+  }
+  return false;
+}
+
 // EXPLAIN without ANALYZE never executes on MySQL; this still keeps it to one plain SELECT.
 function validateExplain(sql: string) {
   if (typeof sql !== 'string' || sql.trim() === '') throw new MysqlExplainRefusal('EXPLAIN needs a statement.');
   // Executable comments and DELIMITER directives are refused outright.
-  if (sql.includes('/*!')) throw new MysqlExplainRefusal('Executable comments (/*! ... */) are not explained.');
+  if (/\/\*M?!/i.test(sql)) throw new MysqlExplainRefusal('Executable comments are not explained.');
   if (/^[^\S\r\n\u2028\u2029]*delimiter\b/im.test(sql))
     throw new MysqlExplainRefusal('DELIMITER directives are not allowed in EXPLAIN.');
   const ranges = splitStatementRanges(sql);
   if (ranges.length !== 1) throw new MysqlExplainRefusal(`Expected one statement, found ${ranges.length}.`);
-  const [first] = tokenizeRange(sql, ranges[0].start, ranges[0].end);
-  if (first?.upper !== 'SELECT') throw new MysqlExplainRefusal('Only SELECT statements are explained on MySQL.');
+  if (!isMysqlSelect(sql)) throw new MysqlExplainRefusal('Only SELECT statements are explained on MySQL.');
 }
 
 export { statements, control, sessionSetup, unitSetup, explainPrefix, validateExplain };

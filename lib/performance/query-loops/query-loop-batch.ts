@@ -239,11 +239,25 @@ function prismaMapArm(value: CallExpression, owner: RepeatOwner, checker: Checke
   );
 }
 
-function isPrismaBatchProperty(name: string, value: Expression, owner: RepeatOwner, checker: CheckerAdapter): boolean {
+function isPrismaBatchProperty(
+  name: string,
+  value: Expression,
+  owner: RepeatOwner,
+  checker: CheckerAdapter,
+  compoundDepth: number,
+): boolean {
   if (name !== 'NOT' && name !== 'AND' && name !== 'OR' && isBatchCollection(readProperty(value, 'in'), owner, checker))
     return true;
+  if (compoundDepth >= maximumCompoundSelectorDepth) return false;
+  // A single AND arm restricts the whole query. Every OR arm must be restricted.
+  if (name === 'AND') {
+    const arms = ts.isArrayLiteralExpression(value) ? value.elements : [value];
+    return arms.some(
+      (arm) => ts.isObjectLiteralExpression(arm) && batchPredicate(arm, owner, checker, 'Prisma', compoundDepth + 1),
+    );
+  }
   if (name !== 'OR') return false;
-  if (ts.isArrayLiteralExpression(value) && batchPredicate(value, owner, checker, 'Prisma')) return true;
+  if (ts.isArrayLiteralExpression(value)) return batchPredicate(value, owner, checker, 'Prisma', compoundDepth + 1);
   return (
     ts.isCallExpression(value) &&
     ts.isPropertyAccessExpression(value.expression) &&
@@ -330,7 +344,7 @@ function batchPredicate(
     }
     if (!ts.isPropertyAssignment(property)) continue;
     const value = property.initializer;
-    if (family === 'Prisma' && isPrismaBatchProperty(name, value, owner, checker)) return true;
+    if (family === 'Prisma' && isPrismaBatchProperty(name, value, owner, checker, compoundDepth)) return true;
     if (family === 'TypeORM' && isTypeormInProperty(value, owner, checker)) return true;
     if (family === 'Medusa' && isMedusaBatchProperty(name, value, owner, checker, compoundDepth)) return true;
   }

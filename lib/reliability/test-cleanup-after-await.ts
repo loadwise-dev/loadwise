@@ -409,12 +409,24 @@ function catchesOwnRejection(awaited: AwaitExpression, checker: CheckerAdapter):
   return !containsOwnStatement(handler.body, ts.isThrowStatement);
 }
 
+// A jump only skips the release if the loop, switch or label it leaves contains the release.
+function skipsRelease(node: Node, release: Node): boolean {
+  if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) return true;
+  if (!ts.isBreakStatement(node) && !ts.isContinueStatement(node)) return false;
+  const target = ts.findAncestor(node.parent, (parent) =>
+    node.label
+      ? ts.isLabeledStatement(parent) && parent.label.text === node.label.text
+      : ts.isIterationStatement(parent, false) || (ts.isBreakStatement(node) && ts.isSwitchStatement(parent)),
+  );
+  return !!target && contains(target, release);
+}
+
 // True when a rejection is handled and execution still reaches the release.
 function rejectionReaches(awaited: AwaitExpression, release: Node, checker: CheckerAdapter): boolean {
   if (catchesOwnRejection(awaited, checker)) return true;
   for (let child: Node = awaited, parent = child.parent; parent; child = parent, parent = parent.parent) {
     if (!ts.isTryStatement(parent) || parent.tryBlock !== child || !parent.catchClause) continue;
-    const leaves = (node: Node) => ts.isThrowStatement(node) || ts.isReturnStatement(node);
+    const leaves = (node: Node) => skipsRelease(node, release);
     if (release.getStart() >= parent.end && !containsOwnStatement(parent.catchClause.block, leaves)) return true;
   }
   return false;

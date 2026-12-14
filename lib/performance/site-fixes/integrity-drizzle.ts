@@ -117,7 +117,8 @@ function drizzleScopeTarget(node: Node, finding: Finding): ScopeTarget | undefin
   const field = verifiedScopeField(finding);
   if (!field) return;
   const chain = drizzleChain(node);
-  if (!chain) return;
+  // The policy cannot verify which side of a join needs the scope predicate.
+  if (!chain || chain.steps.some((step) => step.name.endsWith('Join'))) return;
   const wheres = chain.steps.filter((step) => step.name === 'where');
   const anchor = scopeAnchor(chain);
   const table = chain.operation === 'select' ? anchor?.arguments[0] : chain.rootCall.arguments[0];

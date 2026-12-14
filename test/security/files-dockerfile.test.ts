@@ -182,6 +182,14 @@ test('empty and comment lines inside a continuation do not end the instruction',
 });
 
 test('ADD of a remote URL is reported unless it has a checksum', () => {
+  assert.deepEqual(rules('FROM node:22\nUSER node\nADD ["https://example.com/a.tgz", "/a/"]'), [
+    'dockerfile-add-remote-url:3',
+  ]);
+  assert.deepEqual(
+    rules('FROM node:22\nUSER node\nADD --checksum=sha256:abc ["https://example.com/a.tgz", "/a/"]'),
+    [],
+  );
+  assert.deepEqual(rules('FROM node:22\nUSER node\nADD ["a.tgz", "https://example.com/"]'), []);
   assert.deepEqual(rules('FROM node:22\nUSER node\nADD https://example.com/a.tgz /a/'), [
     'dockerfile-add-remote-url:3',
   ]);

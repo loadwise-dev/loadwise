@@ -1,5 +1,6 @@
 import { ts } from '../shared/analysis/compiler.js';
 import { withPrismaPackageInventory } from './schema/prisma-owners.js';
+import { withSchemaInventory } from './schema/context.js';
 import { withSeoFileInventory } from './frontend/seo/package-inventory.js';
 import { check as checkServiceLoops } from './query-loops/service-loops.js';
 import { checkAwsClient, check as checkHttpTimeouts } from './request/http-timeouts.js';
@@ -167,7 +168,9 @@ function includesDrizzle(program: ProgramAdapter): boolean {
 }
 
 function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: PerformancePolicy): Finding[] {
-  return withPrismaPackageInventory(() => withSeoFileInventory(() => scanFile(program, sourceFile, policy)));
+  return withSchemaInventory(() =>
+    withPrismaPackageInventory(() => withSeoFileInventory(() => scanFile(program, sourceFile, policy))),
+  );
 }
 
 function scanFile(program: ProgramAdapter, sourceFile: SourceFile, policy: PerformancePolicy | undefined): Finding[] {

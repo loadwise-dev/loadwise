@@ -1,5 +1,5 @@
 import { ts, textOf, replaceNode, calleeCall, hasCommentBetween, requireReview } from './helpers.js';
-import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import type {
   BinaryExpression,
@@ -322,10 +322,11 @@ function needsParentheses(comparison: BinaryExpression): boolean {
 function findFirstOptions(options: Expression | undefined, idField: string): string | undefined {
   const projection = `select: { ${idField}: true }`;
   if (!options) return `{ ${projection} }`;
-  if (!ts.isObjectLiteralExpression(options) || !options.properties.length) return `{ ${projection} }`;
+  if (!ts.isObjectLiteralExpression(options) || effectiveProperty(options, 'select') !== undefined) return;
   const optionText = textOf(options);
   // Rebuilding the literal text would drop a comment, so those stay manual.
   if (/\/[/*]/.test(optionText)) return;
+  if (!options.properties.length) return `{ ${projection} }`;
   const lastProperty = options.properties[options.properties.length - 1];
   return `${optionText.slice(0, lastProperty.end - options.getStart())}, ${projection} }`;
 }
@@ -395,8 +396,12 @@ function returnInFinallyFix({ node }: SiteFixInput): FixResult | undefined {
     functionBody.statements.at(-1) !== tryStatement
   )
     return;
+  const { text } = statement.getSourceFile();
+  if (hasCommentBetween(text, statement.getStart(), statement.end)) return;
+  const leading = text.slice(statement.getFullStart(), statement.getStart());
+  const start = leading.trim() ? statement.getStart() : statement.getFullStart();
   return {
-    edits: [{ start: statement.getFullStart(), end: statement.end, text: '' }],
+    edits: [{ start, end: statement.end, text: '' }],
     note: 'Errors thrown in try or catch now reach the caller, and a return value from try is no longer discarded.',
   };
 }

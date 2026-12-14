@@ -584,6 +584,25 @@ function compareArrayLines(sources: LineSources, scan: Scan): Node | undefined {
   }
 }
 
+// A helper can receive both file text and an object with its own string-only split method.
+// An unresolved Node import is often typed as any, but the file read still proves that source.
+function supportsRegexDelimiter(split: CallExpression, checker: CheckerAdapter): boolean {
+  if (!isAccess(split.expression)) return false;
+  const receiver = unwrapExpression(split.expression.expression);
+  const type = checker.getTypeAtLocation(receiver);
+  if (type.flags & ts.TypeFlags.Any) {
+    let value = receiver;
+    for (let depth = 0; depth <= maxFollowDepth && ts.isIdentifier(value); depth++) {
+      const initializer = constInitializer(value, checker);
+      if (!initializer) return false;
+      value = unwrapExpression(initializer);
+    }
+    return ts.isCallExpression(value) || ts.isAwaitExpression(value);
+  }
+  const members = type.isUnion() ? (type.types ?? []) : [type];
+  return members.every((member) => Boolean(member.flags & ts.TypeFlags.StringLike));
+}
+
 function firstExactMatch(split: CallExpression, scan: Scan): Node | undefined {
   const arrays = [split];
   for (let index = 0; index < arrays.length && index < maxDerivedArrays; index++) {
@@ -631,6 +650,7 @@ function checkCrlfLineSplit(sourceFile: SourceFile, file: string, checker: Check
       line: position.line + 1,
       column: position.character + 1,
       ruleId: 'crlf-unsafe-line-split',
+      ...(!supportsRegexDelimiter(split, checker) && { fixable: false }),
       message: `This file text is split on '\\n' alone, so in a file with CRLF line endings terminated lines keep a trailing '\\r' which can change the result of the exact comparison on line ${comparedLine} in this file. Split on /\\r?\\n/ or normalize the line endings first.`,
       contextualReason:
         'Only files with CRLF line endings are affected, such as a Windows checkout with Git core.autocrlf; LF-only files compare as intended.',

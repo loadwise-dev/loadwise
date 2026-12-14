@@ -130,6 +130,20 @@ test('stays silent when the query has a limit', () => {
   );
 });
 
+test('TypeORM partial unique indexes do not bound a list outside their predicate', () => {
+  const routes = `export class Items { @Get() list() { return items.findBy({ name: 'x' }); } }`;
+  const indexed = (predicate: string) =>
+    lint(
+      header.replace(
+        '@Entity()',
+        `import { Index } from 'typeorm'; @Entity() @Index(['name'], { unique: true ${predicate} })`,
+      ) + routes,
+      files,
+    ).filter((finding) => finding.ruleId === RULE_ID);
+  assert.equal(indexed(", where: 'deleted_at IS NULL'").length, 1);
+  assert.deepEqual(indexed(''), []);
+});
+
 test('stays silent when the filter pins a unique key or a literal list', () => {
   assert.deepEqual(
     findings(`export class Items {
@@ -498,6 +512,29 @@ export class Items {
 }`;
   const typed = { ...files, 'node_modules/typeorm/index.d.ts': operatorTypes };
   assert.deepEqual(ruleFindings(source, typed).map(lineOf), linesOf(source, ["@Get('a')", "@Get('e')", "@Get('f')"]));
+});
+
+test('TypeORM pagination rules inspect the second argument on EntityManager reads', () => {
+  const source = `${header}import { EntityManager } from 'typeorm';
+import { Query } from '@nestjs/common';
+declare const manager: EntityManager;
+export class Items {
+  @Get('a') a(@Query('size') size: number) { return manager.find(Item, { take: size, skip: 50000 }); }
+  @Get('b') b(@Query('size') size: number) { return manager.findAndCount(Item, { take: size, skip: 50000 }); }
+  @Get('c') c() { return manager.findAndCount(Item, { take: 20, skip: 10 }); }
+}`;
+  const typed = {
+    ...files,
+    'node_modules/typeorm/index.d.ts': `${operatorTypes}
+    export interface EntityManager { findAndCount<T>(entity: new () => T, options?: FindManyOptions<T>): Promise<[T[], number]> }`,
+  };
+  const found = lint(source, typed);
+  for (const rule of [RULE_ID, 'orm-deep-offset']) {
+    assert.deepEqual(
+      found.filter((finding) => finding.ruleId === rule).map(lineOf),
+      linesOf(source, ["@Get('a')", "@Get('b')"]),
+    );
+  }
 });
 
 test('Sequelize: an array matched against the key is an id list, as Op.in is', () => {

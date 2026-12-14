@@ -6,6 +6,7 @@
 // declarations (property type or relation decorator) instead of the type checker, which keeps the
 // rule identical on both compiler engines.
 import { ts } from '../../shared/analysis/compiler.js';
+import { staticFalsy } from '../../shared/analysis/ast-semantics.js';
 import { declaredInPackage, decoratorsOf, objectProperty, resolvedSymbol, propertyName } from '../schema/ts-helpers.js';
 import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import type {
@@ -251,11 +252,15 @@ function checkQueryBuilderJoin(call: MethodCall, context: PerformanceRuleContext
 
 function addPath(tree: RelationTree, path: string): void {
   let level = tree;
-  for (const segment of path.split('.')) level = level[segment] ??= {};
+  for (const segment of path.split('.')) level = level[segment] ??= Object.create(null);
 }
 
-function relationTree(value: Expression | undefined, pathText = stringLiteralValue): RelationTree {
-  const tree: RelationTree = {};
+function relationTree(
+  value: Expression | undefined,
+  checker: CheckerAdapter,
+  pathText = stringLiteralValue,
+): RelationTree {
+  const tree: RelationTree = Object.create(null);
   const node = value && ts.skipOuterExpressions(value);
   if (!node) return tree;
   if (ts.isArrayLiteralExpression(node)) {
@@ -267,7 +272,9 @@ function relationTree(value: Expression | undefined, pathText = stringLiteralVal
     for (const property of node.properties) {
       if (!ts.isPropertyAssignment(property)) continue;
       const name = propertyName(property);
-      if (name) tree[name] = relationTree(property.initializer, pathText);
+      if (name && !staticFalsy(property.initializer, checker)) {
+        tree[name] = relationTree(property.initializer, checker, pathText);
+      }
     }
   }
   return tree;
@@ -345,7 +352,7 @@ function checkFindRelations(call: MethodCall, context: PerformanceRuleContext): 
   const literal = options && ts.skipOuterExpressions(options);
   if (!entityClass || !literal || !ts.isObjectLiteralExpression(literal)) return;
   if (stringLiteralValue(objectProperty(literal, 'relationLoadStrategy')) === 'query') return;
-  const tree = relationTree(objectProperty(literal, 'relations'));
+  const tree = relationTree(objectProperty(literal, 'relations'), context.checker);
   const where = plainWhereField(literal, 'where');
   const stats = collectionStats(entityClass, tree, context.checker, where);
   if (stats.count < MIN_COLLECTIONS) return;

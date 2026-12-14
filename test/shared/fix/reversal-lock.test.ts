@@ -12,8 +12,8 @@ test('concurrent reversal contenders sharing a directory snapshot elect one writ
   const read = fs.readdirSync;
   let competing = false;
   let snapshot: string[] | undefined;
-  context.mock.method(fs, 'readdirSync', (folder: string) => {
-    if (folder !== directory) return read(folder);
+  const listing = context.mock.method(fs, 'readdirSync', (folder: string, ...options: unknown[]) => {
+    if (folder !== directory || options.length) return Reflect.apply(read, fs, [folder, ...options]);
     if (!competing) {
       competing = true;
       assert.throws(
@@ -25,10 +25,14 @@ test('concurrent reversal contenders sharing a directory snapshot elect one writ
     snapshot ??= read(directory);
     return snapshot;
   });
-  assert.equal(
-    withReversalLock(directory, 'run', () => 'first'),
-    'first',
-  );
+  try {
+    assert.equal(
+      withReversalLock(directory, 'run', () => 'first'),
+      'first',
+    );
+  } finally {
+    listing.mock.restore();
+  }
   assert.ok(competing);
   assert.deepEqual(read(directory), []);
 });

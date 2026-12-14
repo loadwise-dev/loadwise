@@ -29,19 +29,43 @@ export function isSessionIndependentCheckoutQuery(call: CallExpression): boolean
   return !!argument && ts.isStringLiteralLike(argument) && independentSelect.test(argument.text.trim());
 }
 
-function transactionControl(text: string) {
-  // Restrict recognition to one command. A complete transaction submitted in
-  // one query uses one connection, and COMMIT PREPARED can use another session.
-  if (!/^\s*(?:begin\b|start\b|set\b|end\b|abort\b|commit\b|rollback\b|release\b|savepoint\b|--|\/\*)/i.test(text))
-    return false;
-  if (/['"]/.test(text)) return false;
-  const statement = text
+function normalizeStatement(text: string): string {
+  return text
     .replaceAll(/--[^\r\n]*|\/\*[\s\S]*?\*\//g, ' ')
     .trim()
     .replace(/;$/, '')
     .trimEnd()
     .replaceAll(/\s+/g, ' ')
     .replaceAll(/ ?, ?/g, ',');
+}
+
+// Only simple boundaries can be wrapped in one checkout. A chained transaction
+// remains open, and a savepoint rollback leaves the enclosing transaction active.
+export function poolTransactionBoundary(text: string) {
+  if (/['"]/.test(text) && /--|\/\*/.test(text)) return 'ambiguous';
+  const statement = normalizeStatement(text);
+  if (transactionStart.test(statement)) return 'begin';
+  if (transactionEnd.test(statement) && !/ and chain$/i.test(statement)) {
+    return /^(?:rollback|abort)\b/i.test(statement) ? 'rollback' : 'commit';
+  }
+  if (setTransaction.test(statement)) return;
+  if (
+    statement.includes(';') ||
+    !/^[a-z]/i.test(statement) ||
+    /^(?:begin|start|set transaction|end|abort|commit|rollback|release|savepoint|prepare transaction)\b/i.test(
+      statement,
+    )
+  )
+    return 'ambiguous';
+}
+
+function transactionControl(text: string) {
+  // Restrict recognition to one command. A complete transaction submitted in
+  // one query uses one connection, and COMMIT PREPARED can use another session.
+  if (!/^\s*(?:begin\b|start\b|set\b|end\b|abort\b|commit\b|rollback\b|release\b|savepoint\b|--|\/\*)/i.test(text))
+    return false;
+  if (/['"]/.test(text)) return false;
+  const statement = normalizeStatement(text);
   return (
     transactionStart.test(statement) ||
     transactionEnd.test(statement) ||
@@ -71,7 +95,7 @@ function textArgument(argument: Expression): Expression | undefined {
     // anywhere, or a custom prototype, can supply that separate contract.
     if (name === 'submit' || name === '__proto__') return;
     if (name === 'text')
-      text = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : undefined;
+      text = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : property.name;
   }
   return text;
 }

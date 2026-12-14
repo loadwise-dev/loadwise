@@ -1,6 +1,7 @@
 import type { Finding } from '../shared/types.js';
 import { attributeNamed, serverTemplateMarker, staticAttributeText, walkElements } from './markup.js';
 import type { MarkupDocument, MarkupElement } from './markup.js';
+import { blocksFocusBranch } from './rule-utilities.js';
 
 const focusControls = new Set(['button', 'input', 'select', 'textarea']);
 const unavailableContainers = new Set([
@@ -45,8 +46,7 @@ function isUnavailable(element: MarkupElement): boolean {
     element.attributes.some(({ name }) => visibilityAttributes.has(name)) ||
     ariaHidden?.kind === 'dynamic' ||
     ariaHidden?.text.trim().toLowerCase() === 'true' ||
-    (tagName === 'fieldset' && attributeNamed(element, 'disabled') !== undefined) ||
-    ((tagName === 'dialog' || tagName === 'details') && staticAttributeText(element, 'open') === undefined)
+    (tagName === 'dialog' && staticAttributeText(element, 'open') === undefined)
   );
 }
 
@@ -95,7 +95,9 @@ function competingAutofocusFindings(document: MarkupDocument): Finding[] {
         scope.reported = true;
       }
     }
-    for (const child of element.children) visit(child, scope);
+    for (const child of element.children) {
+      if (!blocksFocusBranch(element, child)) visit(child, scope);
+    }
   }
 
   visit(body, {});

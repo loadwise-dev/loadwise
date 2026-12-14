@@ -1,6 +1,7 @@
 import ts from 'typescript';
-import { walkNodes } from '../analysis/walk.js';
+import { searchNodes, walkNodes } from '../analysis/walk.js';
 import { eslintDisabledLines } from '../analysis/source-exclusions.js';
+import { hasModifier } from './modifiers.js';
 import { testPathKind, testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import type { Node, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';
@@ -154,6 +155,7 @@ function isOverloadImplementation(node: Node): boolean {
       sibling !== node &&
       (ts.isFunctionDeclaration(sibling) || ts.isMethodDeclaration(sibling)) &&
       !sibling.body &&
+      hasModifier(sibling, ts.SyntaxKind.StaticKeyword) === hasModifier(node, ts.SyntaxKind.StaticKeyword) &&
       nameOf(sibling) === name,
   );
 }
@@ -258,9 +260,24 @@ function isIdiomaticEmptyObject(node: ts.TypeLiteralNode): boolean {
 
 // A file that declares or imports its own `Function` or `Object` type means that type, not the global one.
 function declaresName(sourceFile: SourceFile, name: string): boolean {
-  const declaration = new RegExp(String.raw`\b(?:class|interface|type|enum|const|let|var|function)\s+${name}\b`);
-  const importedName = new RegExp(String.raw`\bimport\b[^;]*\b${name}\b[^;]*\bfrom\b`);
-  return declaration.test(sourceFile.text) || importedName.test(sourceFile.text);
+  return searchNodes(sourceFile, (node) => {
+    if (!ts.isIdentifier(node) || node.text !== name) return;
+    const { parent } = node;
+    if (!('name' in parent) || parent.name !== node) return;
+    if (
+      ts.isImportClause(parent) ||
+      ts.isImportSpecifier(parent) ||
+      ts.isImportEqualsDeclaration(parent) ||
+      ts.isNamespaceImport(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isInterfaceDeclaration(parent) ||
+      ts.isTypeAliasDeclaration(parent) ||
+      ts.isEnumDeclaration(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isFunctionDeclaration(parent)
+    )
+      return 'stop';
+  });
 }
 
 // `function identity<Object>(value: Object)` names its own type parameter, not the global type.
@@ -383,17 +400,12 @@ function isGeneratedSource(sourceFile: SourceFile): boolean {
   );
 }
 
-// ESLint and oxlint read the same directive after their own prefix, and both prefixes have the same length.
 function lintDisabledLines(sourceFile: SourceFile, ruleId: EscapeRule): (line: number) => boolean {
   const { lint, biome } = LINT_RULES[ruleId];
-  const text = sourceFile.text.replaceAll('oxlint-', 'eslint-');
-  const lintDisabled = eslintDisabledLines(
-    { text, getLineAndCharacterOfPosition: (position) => sourceFile.getLineAndCharacterOfPosition(position) },
-    lint,
-  );
+  const lintDisabled = eslintDisabledLines(sourceFile, lint, true);
   // `// biome-ignore lint/suspicious/noExplicitAny: reason` covers the line after it.
   const biomeIgnored = new Set<number>();
-  for (const match of text.matchAll(BIOME_IGNORE)) {
+  for (const match of sourceFile.text.matchAll(BIOME_IGNORE)) {
     if (biome.includes(match[1])) biomeIgnored.add(sourceFile.getLineAndCharacterOfPosition(match.index).line + 2);
   }
   return (line) => lintDisabled(line) || biomeIgnored.has(line);

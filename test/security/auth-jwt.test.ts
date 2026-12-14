@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lint, lintBothWays } from './helpers.js';
+import { lint, lintBothWays, sourceFileNamed } from './helpers.js';
+import { withProgram } from '../performance/helpers.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
 import type { Finding } from '../../lib/shared/types.js';
 
 const jwtTypes = {
@@ -260,6 +262,22 @@ test('jwt-decode-for-auth keeps a browser jwt-decode expiry check quiet but repo
   ]);
 });
 
+test('server actions and Remix loaders still require verified claims in JSX files', () => {
+  const server = "import jwt from 'jsonwebtoken';\nexport function loader(req) { req.user = jwt.decode(req.token); }";
+  const files = {
+    ...jwtTypes,
+    'route.tsx': "import React from 'react';\n" + server,
+    'actions.jsx': "'use server';\n" + server.replace('loader', 'authenticate'),
+    'client.tsx': "'use client';\n" + server.replace('loader', 'render'),
+  };
+  withProgram('', files, (program) => {
+    for (const file of ['route.tsx', 'actions.jsx', 'client.tsx']) {
+      const findings = analyzeFile(program, sourceFileNamed(program, file));
+      assert.equal(summary(findings, 'jwt-decode-for-auth').length, file === 'client.tsx' ? 0 : 1, file);
+    }
+  });
+});
+
 test('jwt-decode-for-auth ignores other libraries named decode and front-end files', () => {
   assert.deepEqual(
     lint(
@@ -337,6 +355,25 @@ test('jwt-verify-without-algorithms is silent when algorithms are pinned, option
   assert.deepEqual(summary(findings, 'jwt-verify-without-algorithms'), []);
 });
 
+test('jwt-none-algorithm follows signing options and jose headers but ignores unrelated algorithms', () => {
+  const source = [
+    "import jwt from 'jsonwebtoken';",
+    "import { SignJWT } from 'jose';",
+    "const options = { algorithm: 'none' };",
+    "jwt.sign({}, 'key', options);",
+    "new SignJWT({}).setProtectedHeader({ alg: 'none' }).sign(key);",
+    "other.sign({ algorithm: 'none' });",
+    "other.setProtectedHeader({ alg: 'none' });",
+  ].join('\n');
+  const findings = lintBothWays(source, jwtTypes);
+  for (const report of [findings.typed, findings.untyped])
+    assert.deepEqual(summary(report, 'jwt-none-algorithm'), [
+      [3, false],
+      [5, false],
+    ]);
+  assert.deepEqual(summary(lint("export const compression = { algorithms: ['none'] };"), 'jwt-none-algorithm'), []);
+});
+
 test('jwt-none-algorithm reports none in an algorithms list or a sign call, and nothing else', () => {
   const findings = lint(
     [
@@ -376,6 +413,24 @@ test('jwt-sign-without-expiry is default for literal payloads, contextual otherw
     [5, true],
   ]);
   assert.deepEqual(summary(untyped, 'jwt-sign-without-expiry'), summary(typed, 'jwt-sign-without-expiry'));
+});
+
+test('a missing or nullish exp does not establish a JWT expiry', () => {
+  const source = [
+    "import jwt from 'jsonwebtoken';",
+    'function issue(key: string, opts: { exp?: number }) {',
+    '  jwt.sign({ exp: undefined }, key);',
+    '  jwt.sign({ exp: null }, key);',
+    '  jwt.sign({ exp: opts.exp }, key);',
+    '  jwt.sign({ exp: opts.exp ?? 100 }, key);',
+    '}',
+  ].join('\n');
+  const { typed } = lintBothWays(source, jwtTypes);
+  assert.deepEqual(summary(typed, 'jwt-sign-without-expiry'), [
+    [3, false],
+    [4, false],
+    [5, false],
+  ]);
 });
 
 test('jwt-sign-without-expiry applies only the Nest registration of the signing provider', () => {

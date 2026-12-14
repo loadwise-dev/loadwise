@@ -1,7 +1,7 @@
 ---
 id: a11y-nested-interactive
 title: a11y-nested-interactive
-description: "A native button and link are nested, making their focus and activation ambiguous."
+description: "Nested buttons or links make focus and activation ambiguous."
 checker: accessibility
 group: "Rules"
 impact: high
@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A native button is inside a native link with a literal destination, or a native link is inside a button.
+A native button or link contains another button or link. The rule checks links with a literal destination.
 
 ## How to review or fix
 

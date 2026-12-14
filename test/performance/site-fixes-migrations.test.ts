@@ -309,6 +309,15 @@ describe('column changes', () => {
 });
 
 describe('constraints', () => {
+  test('NOT VALID is withheld when a previously reported CHECK becomes an index-backed constraint', () => {
+    const sql = withLockTimeout('ALTER TABLE orders ADD CONSTRAINT orders_id CHECK (id > 0);\n');
+    const finding = only(checkSql(sql), 'migration-constraint-not-valid');
+    assert.match(fixSql(sql, finding.ruleId).fixed, /CHECK \(id > 0\) NOT VALID;/);
+    for (const constraint of ['UNIQUE (id)', 'PRIMARY KEY (id)', 'EXCLUDE USING gist (id WITH =)']) {
+      assert.equal(build(finding, sql.replace('CHECK (id > 0)', constraint)), undefined, constraint);
+    }
+  });
+
   test('adds a foreign key NOT VALID', () => {
     const sql = withLockTimeout(
       'ALTER TABLE orders ADD CONSTRAINT orders_store_fk FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE;\n',

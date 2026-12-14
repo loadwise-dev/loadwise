@@ -51,6 +51,8 @@ type DriverAttempt = readonly [specifier: string, select: (module: DriverModule)
 
 const defaultUrlEnv = 'DATABASE_URL';
 const connectTimeoutMs = 10_000;
+// Allow the server's 30-second measurement limit to report first, but bound stalled sockets too.
+const queryTimeoutMs = 40_000;
 const applicationName = 'loadwise';
 const engineBySchemes = new Map<string, DbEngine>([
   ['postgres', 'postgres'],
@@ -124,7 +126,7 @@ function fromUrl(urlEnv: string, url: string, requestedEngine: DbEngine | undefi
       user: parsed.user,
       password: parsed.password,
       hosts: parsed.hosts,
-      extra: [parsed.rawUserInfo],
+      extra: [parsed.rawUserInfo, ...parsed.querySecrets],
     }),
   };
 }
@@ -219,7 +221,11 @@ async function connectPostgres(driver: PgDriver, connection: DbConnection): Prom
           database: connection.parts.database,
         }
       : { connectionString: connection.url };
-  const client = new driver.Client({ ...settings, connectionTimeoutMillis: connectTimeoutMs });
+  const client = new driver.Client({
+    ...settings,
+    connectionTimeoutMillis: connectTimeoutMs,
+    query_timeout: queryTimeoutMs,
+  });
   // An idle-socket error must not crash the process with an unredacted stack.
   client.on('error', () => {});
   await client.connect();
@@ -265,7 +271,8 @@ async function connectMysql(driver: MysqlDriver, connection: DbConnection): Prom
   client.on?.('error', () => {});
   return {
     engine: 'mysql',
-    query: async <Row>(text: string, params?: readonly unknown[]) => (await client.query<Row>(text, params))[0],
+    query: async <Row>(sql: string, params?: readonly unknown[]) =>
+      (await client.query<Row>({ sql, timeout: queryTimeoutMs }, params))[0],
     close: () => client.end(),
     destroy: async () => client.destroy(),
   };
@@ -282,6 +289,7 @@ async function connectMongo(driver: MongoDriver, connection: DbConnection): Prom
   const client = new driver.MongoClient(mongoUrl(connection), {
     readPreference: 'secondaryPreferred',
     serverSelectionTimeoutMS: connectTimeoutMs,
+    socketTimeoutMS: queryTimeoutMs,
     appName: applicationName,
   });
   await client.connect();
@@ -292,9 +300,15 @@ async function connectMongo(driver: MongoDriver, connection: DbConnection): Prom
     await client.close(true).catch(() => {});
     throw error;
   }
+  const database = client.db(databaseName);
+  const runCursorCommand = database.runCursorCommand?.bind(database);
   return {
     engine: 'mongo',
     databaseName,
+    cursor: runCursorCommand
+      ? <Item>(document: MongoCommand) =>
+          runCursorCommand<Item>(document, { readPreference: 'secondaryPreferred' }).toArray()
+      : undefined,
     command: <Result>(document: MongoCommand, databaseOverride?: string) =>
       client.db(databaseOverride ?? databaseName).command<Result>(document, { readPreference: 'secondaryPreferred' }),
     close: () => client.close(),

@@ -53,7 +53,7 @@ class OperationDocumentError extends Error {
 }
 
 const tokenPattern =
-  /"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*|\.\.\.|[!$&():=@[\]{|}]|[_A-Za-z][_0-9A-Za-z]*|-?\d[\d.eE+-]*|[,\s﻿]+|[\s\S]/y;
+  /"""(?:\\"""|(?!"""|\\""")[\s\S])*"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*|\.\.\.|[!$&():=@[\]{|}]|[_A-Za-z][_0-9A-Za-z]*|-?\d[\d.eE+-]*|[,\s﻿]+|[\s\S]/y;
 const definitionKeywords = new Set(['type', 'interface', 'input', 'enum', 'union', 'scalar', 'schema', 'directive']);
 const rootOperationNames = ['Query', 'Mutation', 'Subscription'];
 

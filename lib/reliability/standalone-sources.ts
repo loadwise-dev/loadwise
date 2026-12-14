@@ -43,7 +43,7 @@ function holdingFolders(files: readonly string[]): string[] {
   // Check path ancestors instead of comparing every pair of sibling directories.
   const kept = new Set<string>();
   return folders.filter((folder) => {
-    const key = fileKey(folder);
+    const key = standaloneKey(folder);
     let current = key;
     while (!kept.has(current)) {
       const parent = path.dirname(current);

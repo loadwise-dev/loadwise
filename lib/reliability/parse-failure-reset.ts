@@ -45,8 +45,8 @@ import type { Scan, Site } from './types/parse-failure.js';
 interface Fallback {
   readonly returns: boolean;
   readonly assigned: readonly Expression[];
-  // It sets something to `null`, `undefined` or another falsy value, which later code tells apart from data.
-  readonly clears: boolean;
+  // Targets set to a falsy value that later code can distinguish from data.
+  readonly cleared: readonly Expression[];
 }
 
 const transientWords = new Set(['cache', 'cached', 'caches', 'temp', 'temporary', 'tmp', 'tmpdir']);
@@ -135,12 +135,12 @@ function fallbackOf(
     if (staticFalsy(value, scan.checker) || isPromiseRejection(value, scan.checker)) return;
     const call = unwrapAwait(value);
     if (ts.isCallExpression(call) && (isProcessExit(call, scan.checker) || preservesInput(call, path, scan))) return;
-    return { returns: true, assigned: [], clears: false };
+    return { returns: true, assigned: [], cleared: [] };
   }
   let swallows = true;
   let returns = false;
   let defaulted = false;
-  let clears = false;
+  const cleared: Expression[] = [];
   const assigned: Expression[] = [];
   const first = body.statements.at(0);
   forEachExecutedNode(body, (node) => {
@@ -165,13 +165,13 @@ function fallbackOf(
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const value = unwrapExpression(node.right);
       const target = unwrapExpression(node.left);
-      if (value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword) return;
-      if (staticFalsy(value, scan.checker)) clears = true;
+      if (value.kind === ts.SyntaxKind.TrueKeyword) return;
+      if (staticFalsy(value, scan.checker)) cleared.push(target);
       else assigned.push(target);
     }
   });
   if (!swallows || (returns && !defaulted)) return;
-  return { returns, assigned, clears };
+  return { returns, assigned, cleared };
 }
 
 function booleanValue(value: Expression): boolean | undefined {
@@ -356,7 +356,7 @@ function trySite(statement: TryStatement, scan: Scan): Site | undefined {
   const names = [...pathTexts(path, scan), functionName(owner)];
   const catchReplacement = clause.block.statements.some((action) => {
     if (!ts.isExpressionStatement(action)) return false;
-    const candidate = unwrapExpression(action.expression);
+    const candidate = unwrapAwait(action.expression);
     if (!ts.isCallExpression(candidate) || !isCopy(candidate, scan.checker)) return false;
     const keys = pathKeys(path, scan, false);
     return pathKeys(candidate.arguments.at(1), scan, false).some((key) => keys.includes(key));
@@ -373,8 +373,12 @@ function trySite(statement: TryStatement, scan: Scan): Site | undefined {
   }
   const target = assignedTarget(statement.tryBlock, parse);
   if (!target) return catchOnly;
-  const assignsDefault = fallback.assigned.some((assignment) => sameAssignmentTarget(assignment, target, scan.checker));
-  if (!assignsDefault && (fallback.clears || !hasDefaultInitializer(target, scan.checker))) return catchOnly;
+  const writesTarget = (assignment: Expression) => sameAssignmentTarget(assignment, target, scan.checker);
+  if (
+    !fallback.assigned.some(writesTarget) &&
+    (fallback.cleared.some(writesTarget) || !hasDefaultInitializer(target, scan.checker))
+  )
+    return catchOnly;
   return flowSite(base, target, statement.end, scan);
 }
 

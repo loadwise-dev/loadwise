@@ -27,12 +27,14 @@ export function writeManagedConfig(
   }
   const existing = fs.lstatSync(file);
   if (!existing.isFile() || existing.nlink !== 1) return 'conflict';
-  const previous = fs.readFileSync(file, 'utf8');
+  const original = fs.readFileSync(file, 'utf8');
+  // Editors can convert generated files to CRLF without changing their signed content.
+  const previous = original.replaceAll('\r\n', '\n');
   if (previous === generated) return 'unchanged';
   const newline = previous.indexOf('\n');
   const verified = newline >= 0 && previous.slice(0, newline) === signature + digest(previous.slice(newline + 1));
   // Early Vim setup wrote an unsigned header. Migrate only an exact copy of the generated plugin.
   if (!verified && previous !== header + '\n' + content) return 'conflict';
-  writeResolvedFileAtomic(file, generated);
+  writeResolvedFileAtomic(file, original.includes('\r\n') ? generated.replaceAll('\n', '\r\n') : generated);
   return 'updated';
 }

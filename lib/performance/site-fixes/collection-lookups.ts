@@ -71,6 +71,7 @@ export function knownReadsFix({ node }: SiteFixInput): FixResult | undefined {
     previous.modifiers ||
     statement.modifiers ||
     previous.declarationList.declarations.length !== 1 ||
+    statement.declarationList.declarations.length !== 1 ||
     !(previous.declarationList.flags & ts.NodeFlags.Const) ||
     !(statement.declarationList.flags & ts.NodeFlags.Const) ||
     !ts.isIdentifier(first.name) ||

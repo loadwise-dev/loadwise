@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { allDefined, createTable, createColumn, createIndex } from './model.js';
 import { direntFolder } from './project-indexes.js';
+import { schemaInventory } from './context.js';
 import type { Finding } from '../../shared/types.js';
 import type { PrismaSchema } from '../types/prisma-schema.js';
 import type { SchemaIndex, SchemaIndexKey, SchemaTable } from '../types/schema-model.js';
@@ -56,13 +57,6 @@ interface SourceLocation {
   line: number;
 }
 
-interface CachedSchema {
-  files: string[];
-  times: string;
-  schema: PrismaSchema | undefined;
-  checkedAt: number;
-}
-
 interface PackageManifest {
   prisma?: { schema?: unknown };
 }
@@ -99,12 +93,8 @@ const scalarTypes = new Set([
   'Bytes',
   'Unsupported',
 ]);
-// Re-reading a schema on every query site would dominate an editor scan; file times are checked at
-// most this often.
-const revalidateAfterMilliseconds = 2000;
 const PRISMA_CONFIG_FILES = ['prisma.config.ts', 'prisma.config.mts', 'prisma.config.js', 'prisma.config.mjs'];
 const CONFIGURED_SCHEMA_PATH = /\bschema\s*:\s*['"`]([^'"`]+)['"`]/;
-const cache = new Map<string, CachedSchema>();
 
 function stripComment(line: string): string {
   let quoted = false;
@@ -253,31 +243,38 @@ function readBlocks(source: SchemaSource): SchemaBlock[] {
   for (const entry of logicalLines(source.text)) {
     const trimmed = entry.text.trim();
     if (!current) {
-      const opening = /^(model|view|enum|type|datasource|generator)\s+(\w+)\s*\{\s*$/.exec(trimmed);
-      if (opening) {
-        const column = entry.raw.indexOf(opening[2]) + 1;
-        current = { kind: opening[1], name: opening[2], file: source.file, line: entry.line, column, entries: [] };
-      }
-    } else if (trimmed === '}') {
-      blocks.push(current);
-      current = undefined;
-    } else if (trimmed) {
-      current.entries.push({ ...entry, text: trimmed });
+      const opening = /^(model|view|enum|type|datasource|generator)\s+(\w+)\s*\{(?:(.*)\})?$/.exec(trimmed);
+      if (!opening) continue;
+      const column = entry.raw.indexOf(opening[2]) + 1;
+      current = { kind: opening[1], name: opening[2], file: source.file, line: entry.line, column, entries: [] };
+      if (opening[3] === undefined) continue;
+      const text = opening[3].trim();
+      if (text) current.entries.push({ ...entry, text });
+    } else if (trimmed !== '}') {
+      if (trimmed) current.entries.push({ ...entry, text: trimmed });
+      continue;
     }
+    blocks.push(current);
+    current = undefined;
   }
   return blocks;
 }
 
 function readField(entry: LogicalLine): PrismaField | undefined {
-  const match = /^(\w+)\s+(\w+)(?:\([^)]*\))?(\?|\[\])?/.exec(entry.text);
+  const match = /^(\w+)\s+(\w+)/.exec(entry.text);
   if (!match) return;
+  let end = match[0].length;
+  if (entry.text[end] === '(') end = closingParenthesis(entry.text, end) + 1;
+  const list = entry.text.startsWith('[]', end);
+  if (list) end += 2;
+  else if (entry.text[end] === '?') end++;
   return {
     name: match[1],
     type: match[2],
-    list: match[3] === '[]',
-    attributes: readAttributes(entry.text.slice(match[0].length)),
+    list,
+    attributes: readAttributes(entry.text.slice(end)),
     line: entry.line,
-    column: entry.raw.indexOf(match[1]) + 1,
+    column: entry.raw.indexOf(entry.text) + 1 || entry.raw.indexOf(match[1]) + 1,
   };
 }
 
@@ -303,9 +300,13 @@ function blockIndex(attribute: PrismaAttribute, location: SourceLocation): Schem
   });
 }
 
+function mappedName(attribute: PrismaAttribute | undefined): string | undefined {
+  const { named, positional } = readArguments(attribute?.args);
+  return unquote(named.name ?? positional[0]);
+}
+
 function fieldColumnName(field: PrismaField): string {
-  const mapped = field.attributes.find((attribute) => attribute.name === 'map');
-  return unquote(readArguments(mapped?.args).positional[0]) ?? field.name;
+  return mappedName(field.attributes.find((attribute) => attribute.name === 'map')) ?? field.name;
 }
 
 function buildModel(block: SchemaBlock, schema: PrismaSchema): SchemaTable | undefined {
@@ -316,7 +317,7 @@ function buildModel(block: SchemaBlock, schema: PrismaSchema): SchemaTable | und
   const blockAttributes = block.entries.filter((entry) => entry.text.startsWith('@@'));
   if (blockAttributes.some((entry) => /^@@ignore\b/.test(entry.text))) return;
   const mapped = blockAttributes.find((entry) => /^@@map\b/.test(entry.text));
-  const tableName = mapped && unquote(readArguments(readAttributes(mapped.text)[0].args).positional[0]);
+  const tableName = mapped && mappedName(readAttributes(mapped.text)[0]);
   const table = createTable({
     name: block.name,
     dbName: tableName ?? block.name,
@@ -465,34 +466,32 @@ function findPrismaSchemaFiles(root: string): string[] {
     path.join(root, 'schema.prisma'),
   ];
   for (const candidate of candidates) {
-    const stat = fs.statSync(candidate, { throwIfNoEntry: false });
-    if (stat?.isFile()) return [candidate];
-    if (stat?.isDirectory()) {
-      const files = prismaFilesIn(candidate);
-      if (files.length) return files;
+    try {
+      const stat = fs.statSync(candidate, { throwIfNoEntry: false });
+      if (stat?.isFile()) return [candidate];
+      if (stat?.isDirectory()) {
+        const files = prismaFilesIn(candidate);
+        if (files.length) return files;
+      }
+    } catch {
+      continue;
     }
   }
   return [];
 }
 
-function fileTimes(files: readonly string[]): string {
-  return files.map((filename: string) => fs.statSync(filename, { throwIfNoEntry: false })?.mtimeMs ?? -1).join(',');
-}
-
 function loadPrismaSchema(root: string): PrismaSchema | undefined {
-  const cached = cache.get(root);
-  const now = Date.now();
-  if (cached && now - cached.checkedAt < revalidateAfterMilliseconds) return cached.schema;
-  const files = findPrismaSchemaFiles(root);
-  const times = fileTimes(files);
-  if (cached && cached.files.join('\n') === files.join('\n') && cached.times === times) {
-    cached.checkedAt = now;
-    return cached.schema;
-  }
-  const schema = files.length
-    ? parsePrismaSchema(files.map((file) => ({ file, text: fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '') })))
-    : undefined;
-  cache.set(root, { files, times, schema, checkedAt: now });
+  const cache = schemaInventory()?.schemas;
+  if (cache?.has(root)) return cache.get(root);
+  const sources = findPrismaSchemaFiles(root).flatMap((file) => {
+    try {
+      return [{ file, text: fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '') }];
+    } catch {
+      return [];
+    }
+  });
+  const schema = sources.length ? parsePrismaSchema(sources) : undefined;
+  cache?.set(root, schema);
   return schema;
 }
 

@@ -17,7 +17,7 @@ import { walkNodes } from './walk.js';
 import { isAccess, withoutParentheses } from './source-helpers.js';
 import type { CallExpression, Expression, Identifier, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
-import { isLoopStatement } from '../shared/analysis/ast-helpers.js';
+import { isAsyncFunction, isLoopStatement } from '../shared/analysis/ast-helpers.js';
 
 export interface StateSetter {
   initialValue: Expression | undefined;
@@ -352,7 +352,20 @@ function isReboundByLocalReset(
   if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent) || statement.parent.statements.length !== 1)
     return false;
   const reset = statement.parent.parent;
-  if (!ts.isFunctionDeclaration(reset) || !reset.name || isAsync(reset) || reset.asteriskToken) return false;
+  if (!ts.isFunctionDeclaration(reset) || !reset.name || reset.asteriskToken) return false;
+  // Even an async reset runs synchronously up to its first await, which may be inside the assigned literal.
+  if (isAsyncFunction(reset)) {
+    let suspended = false;
+    walkNodes(
+      value,
+      (node) => {
+        suspended = ts.isAwaitExpression(node);
+        return suspended;
+      },
+      ts.isFunctionLike,
+    );
+    if (suspended) return false;
+  }
   if (!isStableBinding(reset.name, checker)) return false;
   const setter = outermostWrapper(call).parent;
   if (!ts.isExpressionStatement(setter) || !ts.isBlock(setter.parent)) return false;

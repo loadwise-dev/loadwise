@@ -4,7 +4,8 @@
 import { ts } from '../shared/analysis/compiler.js';
 import { calleeName, modulePathOf } from '../performance/analysis/call-syntax.js';
 import { walkNodes } from './walk.js';
-import { findingAt } from './source-helpers.js';
+import { findingAt, inspectsOnly, isAccess } from './source-helpers.js';
+import { outermostExpression, staticMemberName } from '../shared/analysis/ast-semantics.js';
 import type { CallExpression, Expression, Identifier, NewExpression, Node, SourceFile } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
@@ -149,6 +150,13 @@ function sequelizeTransaction(call: CallExpression, checker: CheckerAdapter): Se
   };
 }
 
+function transactionExecution(call: Node): CallExpression | undefined {
+  if (!ts.isCallExpression(call) || !transactionEnd.has(calleeName(call) ?? '')) return;
+  const execute = outerReference(call).parent;
+  if (!ts.isPropertyAccessExpression(execute) || execute.name.text !== 'execute') return;
+  if (ts.isCallExpression(execute.parent) && execute.parent.expression === execute) return execute.parent;
+}
+
 // Kysely's `trx.commit()` and `trx.rollback()` only build the statement; without `.execute()` nothing ends the
 // transaction, so such a call is an ordinary use rather than a release.
 function unexecutedEnd(reference: Identifier): boolean {
@@ -156,10 +164,7 @@ function unexecutedEnd(reference: Identifier): boolean {
   if (!ts.isPropertyAccessExpression(access) || !transactionEnd.has(access.name.text)) return false;
   const call = access.parent;
   if (!ts.isCallExpression(call) || call.expression !== access) return false;
-  const execute = outerReference(call).parent;
-  return (
-    !ts.isPropertyAccessExpression(execute) || execute.name.text !== 'execute' || !ts.isCallExpression(execute.parent)
-  );
+  return !transactionExecution(call);
 }
 
 // `await db.startTransaction().execute()` is a Kysely controlled transaction.
@@ -220,8 +225,25 @@ function sessionCheckout(initializer: Expression, checker: CheckerAdapter): Sess
 const callbackPools = ['mysql2', 'mysql', '@types/mysql'];
 const callbackReleases: ReadonlySet<string> = new Set(['release', 'destroy']);
 
+function releasesOrTransfers(reference: Identifier): boolean {
+  const outer = outermostExpression(reference);
+  const access = outer.parent;
+  if (inspectsOnly(outer) || ts.isVoidExpression(access)) return false;
+  if (
+    ts.isBinaryExpression(access) &&
+    access.left === outer &&
+    access.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+  )
+    return false;
+  if (!isAccess(access) || access.expression !== outer) return true;
+  const method = outermostExpression(access);
+  const call = method.parent;
+  const name = staticMemberName(access);
+  return ts.isCallExpression(call) && call.expression === method && (name === undefined || callbackReleases.has(name));
+}
+
 // Whether the callback gives the connection back or passes it on. A release anywhere counts, even in a nested query
-// callback, and so does any use other than calling a method on it, since the connection may be released there.
+// callback. Reading a property or checking for a missing connection keeps ownership here.
 function connectionKept(connection: Identifier, body: Node, checker: CheckerAdapter): boolean {
   const symbol = checker.getSymbolAtLocation(connection);
   let kept = false;
@@ -231,10 +253,7 @@ function connectionKept(connection: Identifier, body: Node, checker: CheckerAdap
       ? checker.getShorthandAssignmentValueSymbol(node.parent)
       : checker.getSymbolAtLocation(node);
     if (!symbol || referenced !== symbol) return;
-    const outer = outerReference(node);
-    const access = outer.parent;
-    kept =
-      !ts.isPropertyAccessExpression(access) || access.expression !== outer || callbackReleases.has(access.name.text);
+    kept = releasesOrTransfers(node);
     return kept;
   });
   return kept;
@@ -276,4 +295,4 @@ function checkCallbackCheckouts(
   });
 }
 
-export { checkCallbackCheckouts, declaredIn, sessionCheckout };
+export { checkCallbackCheckouts, declaredIn, sessionCheckout, transactionExecution };

@@ -1,4 +1,5 @@
 import { ts, enclosingStatement, indentationAt, nameTaken, textOf } from './helpers.js';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import type {
   Node,
   ParameterDeclaration,
@@ -91,16 +92,7 @@ function pipelineImport(sourceFile: SourceFile): TextEdit {
     ? "const { pipeline } = require('node:stream/promises');"
     : "import { pipeline } from 'node:stream/promises';";
   const isImport = commonJs ? isRequireStatement : ts.isImportDeclaration;
-  const statements = sourceFile.statements;
-  let anchor = statements.filter(isImport).at(-1);
-  if (!anchor) {
-    for (const statement of statements) {
-      if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
-      anchor = statement;
-    }
-  }
-  if (!anchor) return { start: 0, end: 0, text: line + '\n' };
-  return { start: anchor.end, end: anchor.end, text: '\n' + line };
+  return newImportInsertion(sourceFile.text, sourceFile, sourceFile.statements.filter(isImport), [line]);
 }
 
 function pipelineFix({ node, sourceFile }: SiteFixInput): FixResult | undefined {
@@ -109,7 +101,11 @@ function pipelineFix({ node, sourceFile }: SiteFixInput): FixResult | undefined 
   if (!statement || !ts.isExpressionStatement(statement)) return;
   const call = ts.skipOuterExpressions(statement.expression);
   if (!isPipeCall(call) || call.getStart() !== node.getStart()) return;
-  if (!isAsyncFunction(ts.findAncestor(statement.parent, ts.isFunctionLike))) return;
+  const owner = ts.findAncestor(
+    statement.parent,
+    (parent) => ts.isFunctionLike(parent) || ts.isClassStaticBlockDeclaration(parent),
+  );
+  if (!owner || !ts.isFunctionLike(owner) || !isAsyncFunction(owner)) return;
   const streams = pipeChain(call).map(textOf);
   const edits: TextEdit[] = [
     { start: statement.getStart(), end: statement.end, text: `await pipeline(${streams.join(', ')});` },

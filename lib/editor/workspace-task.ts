@@ -197,7 +197,13 @@ function linkNewTaskFile(file: string, after: string): void {
   const temporary = temporarySibling(file);
   try {
     fs.writeFileSync(temporary, after, { flag: 'wx' });
-    fs.linkSync(temporary, file);
+    try {
+      fs.linkSync(temporary, file);
+    } catch (error) {
+      if (!['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'].includes(errorCode(error) ?? '')) throw error;
+      // A rename could overwrite a task created by the editor while setup was staging ours.
+      fs.copyFileSync(temporary, file, fs.constants.COPYFILE_EXCL);
+    }
   } catch (error) {
     if (errorCode(error) === 'EEXIST') throw new TaskFileChanged(file);
     throw error;

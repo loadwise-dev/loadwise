@@ -38,7 +38,7 @@ const sources = {
   ].join('\n'),
 };
 
-function scanBothEngines(context: TestContext, configs: FileMap) {
+function scanBothEngines(context: TestContext, configs: FileMap, expectedLines = [5, 9]) {
   const directory = tempDirectory(context, 'loadwise-native-base-url-');
   for (const [name, contents] of Object.entries({ ...sources, ...configs })) {
     fs.mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
@@ -54,13 +54,20 @@ function scanBothEngines(context: TestContext, configs: FileMap) {
   const findings = JSON.parse(native.stdout).findings;
   assert.deepEqual(
     findings.map((finding: Finding) => [finding.ruleId, finding.line]),
-    [
-      ['array-repeated-membership', 5],
-      ['array-repeated-membership', 9],
-    ],
+    expectedLines.map((line) => ['array-repeated-membership', line]),
   );
   assert.deepEqual(findings, JSON.parse(run('js').stdout).findings);
 }
+
+test('an explicit wildcard takes precedence over the implicit baseUrl lookup', { skip }, (context) => {
+  const compilerOptions = {
+    baseUrl: './src',
+    paths: { '*': ['missing/*', 'vendor/*'], '@app/*': ['app/*'] },
+    target: 'es2022',
+    module: 'commonjs',
+  };
+  scanBothEngines(context, { 'tsconfig.json': JSON.stringify({ compilerOptions, include: ['src'] }) }, [9]);
+});
 
 test('native scan resolves baseUrl imports and paths without falling back', { skip }, (context) => {
   const compilerOptions = { baseUrl: './src', paths: { '@app/*': ['app/*'] }, target: 'es2022', module: 'commonjs' };

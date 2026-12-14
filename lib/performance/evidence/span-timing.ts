@@ -6,14 +6,17 @@ interface TimedSpan {
   endTimeUnixNano?: unknown;
 }
 
-type Interval = [start: number, end: number];
+type Interval = [start: bigint, end: bigint];
 
 const NANOSECONDS_PER_MILLISECOND = 1e6;
-const UNSIGNED_INTEGER = /^\d+$/;
+const MAX_OTLP_TIMESTAMP = (1n << 64n) - 1n;
 
-function nanoseconds(value: unknown): number {
-  if (typeof value === 'string') return UNSIGNED_INTEGER.test(value) ? Number(value) : Number.NaN;
-  return typeof value === 'number' && value >= 0 ? value : Number.NaN;
+function nanoseconds(value: unknown): bigint | undefined {
+  if (typeof value === 'string') {
+    if (!/^\d{1,20}$/.test(value)) return;
+  } else if (typeof value !== 'number' || !Number.isInteger(value)) return;
+  const timestamp = BigInt(value);
+  return timestamp >= 0n && timestamp <= MAX_OTLP_TIMESTAMP ? timestamp : undefined;
 }
 
 // Collects the start/end times of one group of spans. A single missing or invalid timestamp
@@ -26,7 +29,7 @@ class SpanTiming {
     if (!this.valid || !this.intervals) return;
     const start = nanoseconds(span.startTimeUnixNano);
     const end = nanoseconds(span.endTimeUnixNano);
-    if (!(end >= start)) {
+    if (start === undefined || end === undefined || end < start) {
       this.valid = false;
       this.intervals = null;
       return;
@@ -36,12 +39,12 @@ class SpanTiming {
 
   impact(): LoopImpact | undefined {
     if (!this.valid || !this.intervals?.length) return;
-    const sorted = this.intervals.slice().sort((left, right) => left[0] - right[0]);
-    let union = 0;
-    let slowest = 0;
+    const sorted = this.intervals.slice().sort((left, right) => Number(left[0] - right[0]));
+    let union = 0n;
+    let slowest = 0n;
     let [currentStart, currentEnd] = sorted[0];
     for (const [start, end] of sorted) {
-      slowest = Math.max(slowest, end - start);
+      if (end - start > slowest) slowest = end - start;
       if (start > currentEnd) {
         union += currentEnd - currentStart;
         currentStart = start;
@@ -54,8 +57,8 @@ class SpanTiming {
     return {
       kind: 'estimated',
       measured: ['before'],
-      before: union / NANOSECONDS_PER_MILLISECOND,
-      after: slowest / NANOSECONDS_PER_MILLISECOND,
+      before: Number(union) / NANOSECONDS_PER_MILLISECOND,
+      after: Number(slowest) / NANOSECONDS_PER_MILLISECOND,
       unit: 'ms',
       method: 'OTLP start/end times; after assumes one batched operation costs as much as the slowest span',
     };

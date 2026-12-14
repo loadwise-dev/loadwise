@@ -75,7 +75,9 @@ async function analyzeInParallel(
     });
   }
   try {
-    for (let index = 0; index < workerCount; index += 1) {
+    // Each resolver needs the project inventory, so avoid copying it into idle workers.
+    const activeWorkers = Math.min(workerCount, Math.ceil(jsFiles.length / BATCH_SIZE));
+    for (let index = 0; index < activeWorkers; index += 1) {
       const workerData: ScanWorkerData = { root, jsFiles, analysisOptions: workerOptions };
       // The CLI's unbundled scanner and the editor's checker bundle are both one directory below lib/.
       workers.push(new Worker(new URL('../maintainability/scan-worker.js', import.meta.url), { workerData }));
@@ -94,7 +96,7 @@ async function analyzeSequentially(
   jsFiles: readonly string[],
   analysisOptions: ScanAnalysisOptions,
 ): Promise<SourceAnalysis[]> {
-  const resolve = createResolver(root, new Set(jsFiles));
+  const resolve = createResolver(root, jsFiles);
   const entries = await readSourceFiles(root, jsFiles);
   return jsFiles.map((file, index) =>
     analyzeSource(root, file, entries[index].text, resolve, {
@@ -105,7 +107,7 @@ async function analyzeSequentially(
   );
 }
 
-function analyzeFiles(
+async function analyzeFiles(
   root: string,
   jsFiles: readonly string[],
   parallelFrom: number,
@@ -228,13 +230,14 @@ async function analyzeWithPolyglot(
     files: otherSources,
     parameterLimit: (file) => (options.limitsFor?.(file) ?? options.limits ?? defaultLimits).longParameterCount,
   });
-  try {
-    const analyses = await analyzeFiles(root, jsFiles, parallelFrom, options);
-    return { analyses, polyglot: await polyglotPromise };
-  } catch (error) {
-    await polyglotPromise.catch(() => {});
-    throw error;
-  }
+  // Observe both rejections immediately, but let worker cleanup finish before propagating either error.
+  const [analyses, polyglot] = await Promise.allSettled([
+    analyzeFiles(root, jsFiles, parallelFrom, options),
+    polyglotPromise,
+  ]);
+  if (analyses.status === 'rejected') throw analyses.reason;
+  if (polyglot.status === 'rejected') throw polyglot.reason;
+  return { analyses: analyses.value, polyglot: polyglot.value };
 }
 
 function detectIgnoredAllSources(
@@ -278,9 +281,10 @@ async function scan(
   policy: MaintainabilityPolicy,
   { parallelFrom = PARALLEL_FROM_FILES, inScope, indexIdentifiers }: ScanOptions = {},
 ): Promise<SourceScan> {
-  const coverage = { skippedLink: false };
+  const skippedFiles: SkippedFile[] = [];
+  const coverage = { skippedLink: false, skippedFiles };
   const inventory = listFiles(root, policy.exclude, policy.isIgnored, undefined, coverage);
-  const completeScope = completeRootScope(coverage.skippedLink, inScope, policy);
+  const completeScope = !skippedFiles.length && completeRootScope(coverage.skippedLink, inScope, policy);
   const snapshotIsCurrent = exerciseSnapshot(root, inventory, completeScope);
   const jsFiles = inventory.filter(isAnalyzableSource);
   const otherSources = inventory.filter(isOtherSource);
@@ -291,7 +295,6 @@ async function scan(
   const usages: ModuleUsage[] = [];
   const findings: Finding[] = checkPlacement(inventory, policy.placement);
   const generated = new Set<string>();
-  const skippedFiles: SkippedFile[] = [];
   const identifierIndex = createIdentifierIndex(root, indexIdentifiers);
   const fileFacts = new Map<string, SourceFacts>();
   const { analyses, polyglot } = await analyzeWithPolyglot(root, jsFiles, otherSources, parallelFrom, {

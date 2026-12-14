@@ -141,7 +141,7 @@ function propertyNameText(name: Node): string | undefined {
 // (`{ name }`, `{ debugName }`) keep it, while `equals: false`, a custom `equal`, a spread or a variable may not.
 function keepsDefaultEquality(
   call: CallExpression,
-  equalityKey: 'equal' | 'equals',
+  equalityKey: 'equal' | 'equals' | 'hasChanged',
   checker: CheckerAdapter,
   optionsIndex = 1,
 ): boolean {

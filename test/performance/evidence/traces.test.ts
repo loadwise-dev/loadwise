@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inspectTraces } from '../../../lib/performance/evidence/traces.js';
+import { SpanTiming } from '../../../lib/performance/evidence/span-timing.js';
 import type { OtlpValue } from '../../../lib/performance/types/otlp-attributes.js';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -127,6 +128,14 @@ test('Jaeger and Zipkin exports produce the same redacted evidence as OTLP', () 
   assert.deepEqual(inspectTraces(jaeger), expected);
   assert.deepEqual(inspectTraces(zipkin), expected);
   assert.doesNotMatch(JSON.stringify(expected), /private/);
+});
+
+test('Zipkin treats null parent, endpoint and tags like omitted optional fields', () => {
+  const root = { traceId: TRACE_ID, id: PARENT_ID, name: 'root' };
+  assert.deepEqual(
+    inspectTraces([{ ...root, parentId: null, localEndpoint: null, tags: null }]),
+    inspectTraces([root]),
+  );
 });
 
 test('legacy formats do not accept malformed tag or time values', () => {
@@ -692,6 +701,21 @@ test('cache candidates retain arbitrary application context and require resolved
   assert.deepEqual(cacheFindings(complex), []);
 });
 
+test('canonical protobuf enum names behave like numeric OTLP kinds and status codes', () => {
+  const reads = [span(1, redisKeyRead), span(2, redisKeyRead)];
+  const named = reads.map((read) =>
+    Object.freeze({ ...read, kind: 'SPAN_KIND_CLIENT', status: Object.freeze({ code: 'STATUS_CODE_OK' }) }),
+  );
+  const inspect = (spans: unknown[]) => inspectTraces({ resourceSpans: [resource(spans)] }, { threshold: 2 });
+  assert.deepEqual(inspect(named), inspect(reads));
+  assert.deepEqual(inspect([{ ...named[0], kind: 'SPAN_KIND_SERVER' }]), inspect([{ ...reads[0], kind: 2 }]));
+  const failed = inspect([named[0], { ...named[1], status: { code: 'STATUS_CODE_ERROR' } }]);
+  assert.deepEqual(failed, inspect([reads[0], { ...reads[1], status: { code: 2 } }]));
+  assert.ok(!failed.findings.some(({ ruleId }) => ruleId === 'duplicate-key-read'));
+  assert.throws(() => inspect([{ ...named[0], kind: 'SPAN_KIND_UNKNOWN' }]), TypeError);
+  assert.throws(() => inspect([{ ...named[0], status: { code: 'STATUS_CODE_UNKNOWN' } }]), TypeError);
+});
+
 test('reused non-database layouts still check all values, span IDs, status and layout changes', () => {
   const first = span(1, { 'http.request.method': 'GET' });
   const next = span(2, { 'http.request.method': 'POST' });
@@ -871,6 +895,25 @@ test('repeated-span impact is the union of overlapping and disjoint intervals ag
     unit: 'ms',
     method: 'OTLP start/end times; after assumes one batched operation costs as much as the slowest span',
   });
+});
+
+test('OTLP timing keeps nanosecond offsets at modern dates and rejects invalid numeric values', () => {
+  const origin = 1_717_000_000_000_000_000n;
+  const timing = new SpanTiming();
+  for (const [start, end] of [
+    [5n, 11n],
+    [0n, 8n],
+    [20n, 21n],
+  ]) {
+    timing.add({ startTimeUnixNano: String(origin + start), endTimeUnixNano: String(origin + end) });
+  }
+  assert.equal(timing.impact()?.before, 12 / MILLISECOND_NANOSECONDS);
+  assert.equal(timing.impact()?.after, 8 / MILLISECOND_NANOSECONDS);
+  for (const invalid of [Infinity, NaN, '9'.repeat(400)]) {
+    const broken = new SpanTiming();
+    broken.add({ startTimeUnixNano: 0, endTimeUnixNano: invalid });
+    assert.equal(broken.impact(), undefined);
+  }
 });
 
 test('groups with missing or invalid timestamps get no impact', () => {

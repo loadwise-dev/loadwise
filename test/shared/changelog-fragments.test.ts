@@ -92,6 +92,27 @@ test('folds into an existing heading after its entries and deletes the fragment'
   assert.deepEqual(fs.readdirSync(path.join(root, 'changes')), []);
 });
 
+test('unreleased fragments stay above both plain and generated release-link footers', (context) => {
+  const link = '[Unreleased]: https://example.org/compare/v1.0.0...main';
+  for (const footer of [
+    link,
+    `<!-- loadwise:release-links:start -->\n\n${link}\n\n<!-- loadwise:release-links:end -->`,
+  ]) {
+    const root = project(context, {
+      'fix.md': fragmentText('Fixed', 'Additional fix.'),
+      'security.md': fragmentText('Security', 'Security note.'),
+    });
+    const file = path.join(root, 'CHANGELOG.md');
+    const original = '## [Unreleased]\n\n### Fixed\n\n- Existing fix.';
+    fs.writeFileSync(file, `${original}\n\n${footer}\n`);
+    foldFragments(root);
+    assert.equal(
+      fs.readFileSync(file, 'utf8'),
+      `${original}\n- Additional fix.\n\n### Security\n\n- Security note.\n\n${footer}\n`,
+    );
+  }
+});
+
 test('uses the first matching heading and keeps several bullets', (context) => {
   const root = project(context, { 'two.md': fragmentText('Added', '- One.\n- Two.') });
   foldFragments(root);

@@ -63,7 +63,7 @@ const dataTableMissingHeaders: ElementRule = (table, { document, ancestors, incl
   )
     return [];
   const rows = table.children.flatMap((child) => {
-    if (child.tagName === 'caption') return [];
+    if (child.tagName === 'caption' || child.tagName === 'colgroup') return [];
     return tableSections.has(child.tagName) ? child.children : [child];
   });
   const width = rows[0]?.children.length ?? 0;

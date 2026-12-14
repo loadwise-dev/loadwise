@@ -1100,6 +1100,15 @@ test('signal mutation rules require a notification to run, not only to end the p
   ]);
 });
 
+test('signal switch paths retain conditional fallthrough and the target of a labeled break', () => {
+  const update = 'setItems([...previous]);';
+  const choose = `switch (flag) { case true: if (flag) { ${update} break; } default: ${update} }`;
+  assert.deepEqual(scanUpdater(`${choose} return previous;`), []);
+  const loop = `outer: do { switch (flag) { case true: break outer; } ${update} } while (false);`;
+  assert.deepEqual(scanUpdater(`${loop} return previous;`), ['solid-signal-mutated-in-place']);
+  assert.deepEqual(scanUpdater(`${loop} ${update} return previous;`), []);
+});
+
 test('signal mutation rules follow mandatory loop expressions and switch fallthrough', () => {
   // A `for` initializer runs before the body can be skipped, so it already notifies readers.
   assert.deepEqual(scanUpdater(`for (setItems([...previous]); false; ) {} return previous;`), []);

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import { withProgram } from '../helpers.js';
 import { check } from '../../../lib/performance/request/backend-mastery.js';
+import { topLevelSelectStar } from '../../../lib/performance/request/sql-select-star.js';
 import { typeFromPackage } from '../../../lib/performance/analysis/package-types.js';
 import fixes from '../../../lib/performance/site-fixes/backend-mastery-fixes.js';
 import type { Node, SourceFile } from 'typescript';
@@ -54,6 +55,25 @@ const pgFiles = {
   `,
 };
 const selectStarRule = 'sql-select-star-in-query';
+
+test('SELECT star recognizes dialect modifiers, quoted aliases and materialized CTEs', () => {
+  for (const sql of [
+    'SELECT DISTINCT ON (lower(name), id) * FROM users',
+    'SELECT TOP 25 * FROM users',
+    'SELECT TOP (5) PERCENT WITH TIES [u].* FROM users u',
+    'WITH users AS MATERIALIZED (SELECT id FROM people) SELECT "u".* FROM users u',
+    'WITH users AS NOT MATERIALIZED (SELECT id FROM people) SELECT * FROM users',
+    'SELECT `u`.* FROM users u',
+  ])
+    assert.equal(topLevelSelectStar(sql)?.isSelectStar, true, sql);
+  for (const sql of [
+    'SELECT DISTINCT ON (id) count(*) FROM users',
+    'WITH users AS MATERIALIZED (SELECT * FROM people) SELECT id FROM users',
+    'SELECT TOP 3 amount * price FROM orders',
+    'SELECT "u.*" FROM users',
+  ])
+    assert.equal(topLevelSelectStar(sql), undefined, sql);
+});
 
 test('SELECT * through a typed pg pool is reported', () => {
   const source = `import { Pool } from 'pg';
@@ -986,6 +1006,23 @@ app.get('/webhooks/ping', async (req, res) => {
 });`;
   assert.deepEqual(
     findings(source, expressFiles, webhookRule).map(({ line }) => line),
+    [6],
+  );
+});
+
+test('pg conflict handling needs an event ID that survives webhook retries', () => {
+  const source = `import express from 'express';
+import { Pool } from 'pg';
+const app = express();
+const pool = new Pool();
+app.post('/webhooks/generated', async (req, res) => {
+  await pool.query('INSERT INTO events (event_id) VALUES (gen_random_uuid()) ON CONFLICT (event_id) DO NOTHING');
+});
+app.post('/webhooks/provided', async (req, res) => {
+  await pool.query('INSERT INTO events (event_id) VALUES ($1) ON CONFLICT (event_id) DO NOTHING', [req.body.id]);
+});`;
+  assert.deepEqual(
+    findings(source, { ...expressFiles, ...pgFiles }, webhookRule).map(({ line }) => line),
     [6],
   );
 });

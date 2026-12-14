@@ -283,6 +283,17 @@ test('prisma-count-for-existence uses findFirst selecting the id for each compar
   }
 });
 
+test('prisma-count-for-existence keeps commented empty options manual', (context) => {
+  const findings = fixesFor(
+    context,
+    `${prismaHeader}export async function exists() { return (await prisma.store.count({ /* all stores */ })) > 0; }`,
+    'prisma-count-for-existence',
+    prismaFiles,
+  );
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].fix, undefined);
+});
+
 test('prisma-count-for-existence keeps parentheses inside a larger expression', (context) => {
   const findings = fixesFor(
     context,

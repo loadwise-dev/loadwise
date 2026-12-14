@@ -10,6 +10,7 @@ export interface AstGrepMatch {
   message: string;
   file: string;
   text: string;
+  metaVariables?: { single?: Record<string, { text: string }> };
   language?: string;
   range: {
     start: AstGrepPosition;

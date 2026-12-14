@@ -39,6 +39,7 @@ import type { CheckerAdapter, Finding } from '../shared/types.js';
 type EffectCallback = ArrowFunction | FunctionDeclaration | FunctionExpression;
 
 interface Effect {
+  call: CallExpression;
   framework: SignalFramework;
   name: string;
   callback: EffectCallback & { body: Node };
@@ -116,13 +117,13 @@ function effectOf(call: CallExpression, checker: CheckerAdapter, runes: boolean)
   const argument = call.arguments[0] && effectCallback(call.arguments[0], checker);
   if (!argument) return;
   const solid = solidEffectName(call, checker);
-  if (solid) return { framework: 'solid', name: solid, callback: argument };
+  if (solid) return { call, framework: 'solid', name: solid, callback: argument };
   if (importedName(call.expression, checker, ANGULAR_MODULES) === 'effect')
-    return { framework: 'angular', name: 'effect', callback: argument };
+    return { call, framework: 'angular', name: 'effect', callback: argument };
   const vue = [...vueEffects].find((name) => isVueImport(call.expression, checker, name));
-  if (vue) return { framework: 'vue', name: vue, callback: argument };
+  if (vue) return { call, framework: 'vue', name: vue, callback: argument };
   const rune = runes ? runeName(call.expression, checker) : undefined;
-  if (rune && svelteEffects.has(rune)) return { framework: 'svelte', name: rune, callback: argument };
+  if (rune && svelteEffects.has(rune)) return { call, framework: 'svelte', name: rune, callback: argument };
 }
 
 // Whether `node` runs every time `root` does: no branch, loop body, `catch`, `case` or right side of `&&`, `||` or `??`
@@ -293,11 +294,11 @@ function checkAsyncEffect(effect: Effect, sourceFile: SourceFile, file: string, 
   if (!isAsyncFunction(effect.callback)) return;
   const read = untrackedRead(effect, checker);
   if (!read) return;
-  const text = read.getText(sourceFile);
+  const text = read.getText();
   return findingAt(
     sourceFile,
     file,
-    read,
+    read.getSourceFile() === sourceFile ? read : effect.call,
     asyncRuleIds[effect.framework],
     `\`${text}\` is read after an \`await\` in an async \`${effect.name}\` callback, and the effect tracks only what it reads before the first await, so it does not re-run when this value changes. ${asyncAdvice[effect.framework]}`,
   );
@@ -615,7 +616,7 @@ function checkSelfTriggeringEffect(effect: Effect, sourceFile: SourceFile, file:
   return findingAt(
     sourceFile,
     file,
-    write,
+    write.getSourceFile() === sourceFile ? write : effect.call,
     'solid-effect-writes-read-signal',
     `\`${effect.name}\` reads a signal and then sets it to a new value on every run, so the write schedules the effect again and it loops until Solid stops it with "Potential Infinite Loop". Derive the value with \`createMemo\`, read it with \`untrack\`, or guard the write.`,
   );

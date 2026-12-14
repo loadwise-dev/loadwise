@@ -8,6 +8,8 @@ import {
   replaceNode,
   addOptionsArgument,
   addProperty,
+  lineStart,
+  indentationAt,
   mentionsIdentifier,
 } from './helpers.js';
 import { listenerCapture } from '../frontend/effect-cleanup.js';
@@ -17,6 +19,7 @@ import { angularTrackingFix, vueTrackingFix } from './template-tracking-fixes.js
 import { isRecord } from '../../shared/system/is-record.js';
 import type {
   ArrowFunction,
+  Block,
   CallExpression,
   ConstructorDeclaration,
   Expression,
@@ -290,6 +293,16 @@ function hasEffectExitSince(root: Node, targetStart: number): boolean {
   return exits;
 }
 
+function effectCleanup(body: Block, cleanup: string): TextEdit {
+  const { text } = body.getSourceFile();
+  const close = body.end - 1;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const inline = text.slice(lineStart(text, close), close).trim();
+  const indent = indentationAt(text, close);
+  const prefix = inline ? eol + indent : '';
+  return { start: close, end: close, text: `${prefix}  return () => ${cleanup};${eol}${indent}` };
+}
+
 function reactFetchAbortFix({ node, sourceFile, text }: SiteFixInput): FixResult | undefined {
   if (!node || !sourceFile || text === undefined) return;
   const fetchCall = calleeCall(node);
@@ -321,11 +334,20 @@ function reactFetchAbortFix({ node, sourceFile, text }: SiteFixInput): FixResult
     edits.push(addOptionsArgument(fetchCall, signal, text));
   } else {
     const opts = ts.skipOuterExpressions(fetchCall.arguments[1]);
-    if (!ts.isObjectLiteralExpression(opts)) return;
+    if (
+      !ts.isObjectLiteralExpression(opts) ||
+      opts.properties.some(
+        (property) =>
+          ts.isSpreadAssignment(property) ||
+          ts.isComputedPropertyName(property.name) ||
+          ((ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) &&
+            property.name.text === 'signal'),
+      )
+    )
+      return;
     edits.push(addProperty(opts, signal, text));
   }
-  const closeBrace = callback.body.end - 1;
-  edits.push({ start: closeBrace, end: closeBrace, text: `  return () => ${controller}.abort();\n` });
+  edits.push(effectCleanup(callback.body, `${controller}.abort()`));
   const cancellationAware = hasCancellationAwareHandler(fetchCall, callback, sourceFile);
   return {
     edits,
@@ -376,14 +398,12 @@ function domListenerCleanupFix({ node, sourceFile }: SiteFixInput): FixResult | 
   )
     return;
   const receiver = call.expression.expression.getText(sourceFile);
-  const closeBrace = callback.body.end - 1;
   return {
     edits: [
-      {
-        start: closeBrace,
-        end: closeBrace,
-        text: `  return () => ${receiver}.removeEventListener(${eventArg.getText(sourceFile)}, ${handlerArg.text}${capture ? ', true' : ''});\n`,
-      },
+      effectCleanup(
+        callback.body,
+        `${receiver}.removeEventListener(${eventArg.getText(sourceFile)}, ${handlerArg.text}${capture ? ', true' : ''})`,
+      ),
     ],
     note: 'Adds a cleanup function that calls `removeEventListener` on unmount.',
   };
@@ -537,6 +557,7 @@ function angularSubscribeCleanupFix({ node, sourceFile }: SiteFixInput): FixResu
   const operatorCall = `${localTakeUntilDestroyed}(${destroyRefArg})`;
   const receiver = call.expression.expression;
   if (
+    !call.expression.questionDotToken &&
     ts.isCallExpression(receiver) &&
     ts.isPropertyAccessExpression(receiver.expression) &&
     receiver.expression.name.text === 'pipe'
@@ -557,7 +578,12 @@ function angularSubscribeCleanupFix({ node, sourceFile }: SiteFixInput): FixResu
     };
   }
   return {
-    edits: [replaceNode(receiver, `${receiver.getText(sourceFile)}.pipe(${operatorCall})`)],
+    edits: [
+      replaceNode(
+        receiver,
+        `${receiver.getText(sourceFile)}${call.expression.questionDotToken ? '?.' : '.'}pipe(${operatorCall})`,
+      ),
+    ],
     note: `Pipes through \`${operatorCall}\` so the subscription completes when the component is destroyed.`,
   };
 }

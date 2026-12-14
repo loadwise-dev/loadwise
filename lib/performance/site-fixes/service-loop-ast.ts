@@ -1,6 +1,6 @@
 // Syntax-tree helpers shared by the service-loop fix modules: reference and scope checks,
 // loop-bound names, parameter and property lookups.
-import { ts } from './helpers.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { bindingNames } from '../../shared/analysis/binding-names.js';
 import { isMethodCall } from './method-calls.js';

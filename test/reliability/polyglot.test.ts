@@ -24,6 +24,138 @@ async function reliabilityIds(directory: string): Promise<string[]> {
 
 const rulesDirectory = packagePath('polyglot/reliability/rules');
 
+test('request timeout evidence uses the exact module in a multi-module import', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'requests_client.py': `import os, requests
+requests.get(url)
+os.get(url)
+requests.get(url, timeout=1)
+`,
+    'other.py': `import os, vendor.requests
+requests.get(url)
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), ['requests_client.py:2:python-requests-without-timeout']);
+});
+
+test('C# Task waits recognize global and namespace imports and blocking overloads', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'Global.cs': `global using System.Threading.Tasks;
+class Reader {
+    async Task Read(Task task) {
+        task.Wait(100);
+        task.GetAwaiter().GetResult();
+        task.Wait(0);
+        task.Wait(TimeSpan.Zero);
+        await task;
+        task.GetAwaiter().GetResult();
+    }
+}
+`,
+    'Scoped.cs': `namespace Scoped {
+  using System.Threading.Tasks;
+  class Reader {
+    async Task Read(Task task) {
+        task.Wait();
+        await task;
+    }
+  }
+}
+namespace Other {
+  class Reader {
+    async System.Threading.Tasks.Task Read(Task task) {
+        task.Wait();
+        await System.Threading.Tasks.Task.Yield();
+    }
+  }
+}
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'Global.cs:4:csharp-sync-task-wait-in-async',
+    'Global.cs:5:csharp-sync-task-wait-in-async',
+    'Scoped.cs:5:csharp-sync-task-wait-in-async',
+  ]);
+});
+
+test('Python defaults follow nested control flow and broad catches ignore comments', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'service.py': `def collect(values=[], entries={}):
+    if active:
+        values.append(1)
+    for item in items:
+        entries[item] = 1
+    try:
+        values.clear()
+    except Exception:
+        pass  # intentionally empty
+    with lock:
+        values.pop()
+    try:
+        run()
+    except Exception:
+        log()
+        pass
+    def nested(values):
+        values.clear()
+    entries = {}
+    if enabled:
+        entries.clear()
+    for values in groups:
+        values.append(2)
+    with store as values:
+        values.clear()
+    try:
+        run()
+    except Exception as values:
+        values.clear()
+values = []
+def independent(values=[]):
+    if active:
+        values.append(3)
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'service.py:3:python-mutated-mutable-default',
+    'service.py:5:python-mutated-mutable-default',
+    'service.py:7:python-mutated-mutable-default',
+    'service.py:8:python-swallowed-exception',
+    'service.py:11:python-mutated-mutable-default',
+    'service.py:33:python-mutated-mutable-default',
+  ]);
+});
+
+test('derived return values do not transfer resource ownership', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'Read.java': `class Read {
+  String read(String file) throws Exception {
+    BufferedReader reader = new BufferedReader(new FileReader(file));
+    return reader.readLine();
+  }
+  FileReader open(String file) throws Exception {
+    FileReader reader = new FileReader(file);
+    return (reader);
+  }
+}
+`,
+    'Read.cs': `class Read {
+  long ReadSize(string path) {
+    var stream = new FileStream(path, FileMode.Open);
+    return stream.Length;
+  }
+  FileStream Open(string path) {
+    var stream = new FileStream(path, FileMode.Open);
+    return (stream);
+  }
+}
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'Read.cs:3:csharp-disposable-without-using',
+    'Read.java:3:java-resource-without-try',
+  ]);
+});
+
 test('every reliability polyglot rule id is registered and every registered id has a rule', () => {
   const declared = fs
     .readdirSync(rulesDirectory)
@@ -732,6 +864,33 @@ class ReaderTest {
   assert.deepEqual((await checkPolyglot([directory])).findings, []);
 });
 
+test('Java monitor coverage stops at a deferred formatter callback', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'Deferred.java': `import java.text.SimpleDateFormat;
+class Deferred {
+  static final SimpleDateFormat FORMAT = new SimpleDateFormat("yyyy");
+  static synchronized Runnable later() {
+    return () -> FORMAT.format(new java.util.Date());
+  }
+  static Runnable worker() {
+    synchronized (FORMAT) {
+      return new Runnable() {
+        public void run() { FORMAT.format(new java.util.Date()); }
+      };
+    }
+  }
+  static Runnable guarded() {
+    return () -> { synchronized (FORMAT) { FORMAT.format(new java.util.Date()); } };
+  }
+}
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'Deferred.java:5:java-shared-date-format',
+    'Deferred.java:10:java-shared-date-format',
+  ]);
+});
+
 test('Java reports an unsynchronized static SimpleDateFormat use only', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'Dates.java': `import java.text.SimpleDateFormat;
@@ -1022,6 +1181,12 @@ test(
     let not_used = async { std::fs::read(path) };
     let not_used = async { () };
     not_used.await;
+    let delayed = async { std::fs::read(path) };
+    setup();
+    delayed.await;
+    let scheduled_later = async { std::fs::read(path) };
+    setup();
+    tokio::spawn(scheduled_later);
 }
 `,
     });
@@ -1033,11 +1198,52 @@ test(
       'async-blocks.rs:11:rust-blocking-std-in-async',
       'async-blocks.rs:12:rust-blocking-std-in-async',
       'async-blocks.rs:14:rust-blocking-std-in-async',
+      'async-blocks.rs:19:rust-blocking-std-in-async',
+      'async-blocks.rs:22:rust-blocking-std-in-async',
     ]);
   },
 );
 
-test('Rust reports a proven standard MutexGuard spanning an adjacent await', nativeOnly, async (context) => {
+test(
+  'Go database and HTTP rules check method and closure parameters in their own scope',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'cases.go': `package demo
+import "database/sql"
+import "net/http"
+func (store Store) exists(db *sql.DB) (bool, error) {
+  rows, err := db.Query("SELECT 1")
+  if err != nil { return false, err }
+  for rows.Next() { return true, nil }
+  return false, rows.Err()
+}
+var countRows = func(db *sql.DB) (int, error) {
+  rows, err := db.Query("SELECT 1")
+  if err != nil { return 0, err }
+  defer rows.Close()
+  count := 0
+  for rows.Next() { count++ }
+  return count, nil
+}
+func (service Service) handle(request *http.Request) {
+  http.Get(url)
+  func() { http.Get(url) }()
+}
+var handler = func(request *http.Request) { http.Get(url) }
+func (http Service) shadowed(request *http.Request) { http.Get(url) }
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'cases.go:5:go-sql-rows-leaked',
+      'cases.go:11:go-sql-rows-unchecked-err',
+      'cases.go:19:go-http-call-without-deadline',
+      'cases.go:22:go-http-call-without-deadline',
+    ]);
+  },
+);
+
+test('Rust reports a proven standard MutexGuard spanning a later await', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'lock.rs': `async fn held(lock: &std::sync::Mutex<i32>) {
     let guard: std::sync::MutexGuard<'_, i32> = lock.lock().unwrap();
@@ -1061,9 +1267,63 @@ async fn async_lock(lock: &tokio::sync::Mutex<i32>) {
     refresh().await;
     use_value(*guard);
 }
+async fn inferred(lock: &std::sync::Mutex<i32>) {
+    let guard = lock.lock().unwrap();
+    let result = refresh().await;
+    use_value(*guard);
+}
+async fn released(lock: &std::sync::Mutex<i32>) {
+    let guard = lock.lock().unwrap();
+    drop(guard);
+    let result = refresh().await;
+}
+async fn other(lock: &AnotherLock) {
+    let guard = lock.lock().unwrap();
+    let result = refresh().await;
+}
+async fn returning(lock: &std::sync::Mutex<i32>) {
+    let guard: std::sync::MutexGuard<'_, i32> = lock.lock().unwrap();
+    return refresh().await;
+}
+use std::sync::Mutex;
+async fn imported(lock: &Mutex<i32>) {
+    let guard = lock.lock().expect("poisoned");
+    refresh().await
+}
+async fn deferred(lock: &Mutex<i32>) {
+    let guard = lock.lock().unwrap();
+    let later = async { refresh().await };
+}
+async fn shadowed(lock: &Mutex<i32>) {
+    let lock = AnotherLock::new();
+    let guard = lock.lock().unwrap();
+    refresh().await;
+}
+async fn borrowed(lock: &Mutex<i32>) {
+    let guard = lock.lock().unwrap();
+    work(&guard);
+    refresh().await;
+}
+async fn moved(lock: &Mutex<i32>) {
+    let guard = lock.lock().unwrap();
+    take(guard);
+    refresh().await;
+}
+async fn discarded(lock: &Mutex<i32>) {
+    let guard = lock.lock().unwrap();
+    work(&guard);
+    std::mem::drop(guard);
+    refresh().await;
+}
 `,
   });
-  assert.deepEqual(await reliabilityIds(directory), ['lock.rs:2:rust-mutex-guard-across-await']);
+  assert.deepEqual(await reliabilityIds(directory), [
+    'lock.rs:2:rust-mutex-guard-across-await',
+    'lock.rs:24:rust-mutex-guard-across-await',
+    'lock.rs:38:rust-mutex-guard-across-await',
+    'lock.rs:43:rust-mutex-guard-across-await',
+    'lock.rs:56:rust-mutex-guard-across-await',
+  ]);
 });
 
 test('Rust rule flags unwrap in production code only', nativeOnly, async (context) => {
@@ -1734,6 +1994,14 @@ fn timing() { "1".parse::<i32>().unwrap(); }
 fn prop() { "1".parse::<i32>().unwrap(); }
 #[cfg(test)]
 impl Helper { fn build() { "1".parse::<i32>().unwrap(); } }
+#[test]
+/// A documented test
+fn documented() { "1".parse::<i32>().unwrap(); }
+#[cfg(test)]
+/* A comment on this module */
+mod fixtures { fn setup() { "1".parse::<i32>().unwrap(); } }
+// This item has no test attribute.
+fn production() { "1".parse::<i32>().unwrap(); }
 `,
     'tests.rs': `fn check() { "1".parse::<i32>().unwrap(); }
 `,
@@ -1743,7 +2011,10 @@ impl Helper { fn build() { "1".parse::<i32>().unwrap(); } }
 fn check() { "1".parse::<i32>().unwrap(); }
 `,
   });
-  assert.deepEqual(await reliabilityIds(directory), ['lib.rs:1:rust-unwrap-in-production']);
+  assert.deepEqual(await reliabilityIds(directory), [
+    'lib.rs:1:rust-unwrap-in-production',
+    'lib.rs:25:rust-unwrap-in-production',
+  ]);
 });
 
 test(
@@ -1961,6 +2232,21 @@ class Service {
         await Task.WhenAll(first);
         return second.Result;
     }
+    async Task<int> Completed(Task<int> task) {
+        await task;
+        status = Done;
+        return task.Result;
+    }
+    async Task<int> Replaced(Task<int> task) {
+        await task;
+        Reset(ref task);
+        return task.Result;
+    }
+    async Task<int> ReplacedAfterAll(Task<int> task, Task<int> other) {
+        await Task.WhenAll(task);
+        task = other;
+        return task.Result;
+    }
 }
 `,
     'Alias.cs': `using System.Threading.Tasks;
@@ -1986,6 +2272,8 @@ class BlockingTests {
     'Service.cs:9:csharp-sync-task-wait-in-async',
     'Service.cs:27:csharp-sync-task-wait-in-async',
     'Service.cs:40:csharp-sync-task-wait-in-async',
+    'Service.cs:50:csharp-sync-task-wait-in-async',
+    'Service.cs:55:csharp-sync-task-wait-in-async',
   ]);
 });
 
@@ -2069,6 +2357,38 @@ class GenericReader<Task> where Task : CustomOperation {
   assert.deepEqual(await reliabilityIds(directory), [
     'Shadowed.cs:8:csharp-sync-task-wait-in-async',
     'Shadowed.cs:18:csharp-sync-task-wait-in-async',
+  ]);
+});
+
+test('Kotlin imports resolve runBlocking in simple member suspend functions', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'members.kt': `import kotlinx.coroutines.runBlocking
+class Loader {
+    suspend fun load() { runBlocking { Unit } }
+}
+object Factory {
+    suspend fun create() { runBlocking { Unit } }
+}
+interface Source {
+    suspend fun read() { runBlocking { Unit } }
+}
+`,
+    'star.kt': `import kotlinx.coroutines.*
+suspend fun load() {
+    runBlocking { Unit }
+    coroutineScope { Unit }
+}
+`,
+    'other.kt': `import kotlinx.coroutines.*
+import vendor.runBlocking
+suspend fun other() { runBlocking { Unit } }
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'members.kt:3:kotlin-run-blocking-in-suspend',
+    'members.kt:6:kotlin-run-blocking-in-suspend',
+    'members.kt:9:kotlin-run-blocking-in-suspend',
+    'star.kt:3:kotlin-run-blocking-in-suspend',
   ]);
 });
 

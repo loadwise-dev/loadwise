@@ -1,5 +1,6 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { skipParentheses } from '../analysis/call-syntax.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import { operationFamily, signatureDeclaration } from '../query-loops/service-loops.js';
@@ -95,7 +96,11 @@ function hasNoMethodOption(options: Expression | undefined): boolean {
   const literal = skipParentheses(options);
   return (
     ts.isObjectLiteralExpression(literal) &&
-    literal.properties.every((property) => ts.isPropertyAssignment(property) && property.name.getText() !== 'method')
+    literal.properties.every((property) => {
+      if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return false;
+      const name = staticPropertyName(property.name);
+      return name !== undefined && name !== 'method';
+    })
   );
 }
 

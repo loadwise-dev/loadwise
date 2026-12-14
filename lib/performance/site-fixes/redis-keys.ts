@@ -93,6 +93,7 @@ function collectLines(
   const declaration = `${keyword} ${keys}${typed} = [];`;
   if (message.includes('.scanStream(')) {
     const batch = freshName(sourceFile, 'batch');
+    if (!batch) return;
     return [
       declaration,
       `for await (const ${batch} of ${client}.scanStream({ match: ${textOf(pattern)}, count: ${SCAN_BATCH_SIZE} })) ${keys}.push(...${batch});`,
@@ -100,6 +101,7 @@ function collectLines(
   }
   if (message.includes('(yields one key per step)')) {
     const key = freshName(sourceFile, 'key');
+    if (!key) return;
     return [
       declaration,
       `for await (const ${key} of ${client}.scanIterator({ MATCH: ${textOf(pattern)}, COUNT: ${SCAN_BATCH_SIZE} })) ${keys}.push(${key});`,
@@ -234,8 +236,10 @@ function buildScan({ finding, node, sourceFile, text }: SiteFixInput): FixResult
   }
   if (found.call !== call) return;
   const { declaration, name: keys } = found;
+  const isConst = hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const);
+  if (!isConst && !hasBitFlag(declaration.parent.flags, ts.NodeFlags.Let)) return;
   const indentation = indentationAt(sourceFile.text, found.statement.getStart());
-  const keyword = hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const) ? 'const' : 'let';
+  const keyword = isConst ? 'const' : 'let';
   const collected = collectLines(context, parts, keys, keyword);
   if (!collected) return;
   return {

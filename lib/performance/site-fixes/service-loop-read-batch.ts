@@ -178,8 +178,9 @@ function selectKeyEdit(shape: ReadShape): KeyEdit | undefined {
     if (keyNames.includes(shape.key)) return { edits: [] };
     const quote = select.elements[0] && textOf(select.elements[0]).startsWith('"') ? '"' : "'";
     const separator = select.elements.length ? ', ' : '';
+    const insertAt = select.elements.at(-1)?.end ?? select.end - 1;
     return {
-      edits: [{ start: select.end - 1, end: select.end - 1, text: `${separator}${quote}${shape.key}${quote}` }],
+      edits: [{ start: insertAt, end: insertAt, text: `${separator}${quote}${shape.key}${quote}` }],
       added: true,
     };
   }

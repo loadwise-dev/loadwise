@@ -20,11 +20,11 @@ function templateLiteral(options: Node): StringLiteralLike | undefined {
   if (!ts.isObjectLiteralExpression(options)) return undefined;
   for (const property of options.properties) {
     if (!ts.isPropertyAssignment(property)) continue;
-    const isTemplate = ts.isIdentifier(property.name) && property.name.text === 'template';
-    if (!isTemplate) continue;
+    const { name } = property;
+    if (!(ts.isIdentifier(name) || ts.isStringLiteral(name)) || name.text !== 'template') continue;
     // A template with `${}` substitutions is not static markup.
-    const { initializer } = property;
-    return ts.isStringLiteral(initializer) || ts.isNoSubstitutionTemplateLiteral(initializer) ? initializer : undefined;
+    const initializer = ts.skipOuterExpressions(property.initializer);
+    return ts.isStringLiteralLike(initializer) ? initializer : undefined;
   }
   return undefined;
 }

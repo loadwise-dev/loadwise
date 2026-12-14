@@ -181,6 +181,18 @@ test('scaffolding refuses an id that already exists in another checker and non-k
   assert.deepEqual(snapshot(root, edited), before);
 });
 
+test('standalone ID collisions are checked in the target registry, independent of the host package', (context) => {
+  const root = fixture(context, 'maint');
+  const registry = path.join(root, 'lib/performance/rule-ids.ts');
+  fs.mkdirSync(path.dirname(registry), { recursive: true });
+  fs.writeFileSync(registry, "const impactByRule = { 'target-only-rule': 'low' };");
+  const collision = scaffold(root, 'maint', [], 'target-only-rule');
+  assert.equal(collision.status, 2);
+  assert.match(collision.stderr, /Rule ID already exists: target-only-rule/);
+  const allowed = scaffold(root, 'maint', [], 'pg-sequential-scan');
+  assert.equal(allowed.status, 0, allowed.stderr);
+});
+
 test('scaffolding writes nothing when a registry list cannot be found', (context) => {
   const root = fixture(context, 'sec');
   const descriptions = path.join(root, 'lib/security/rule-descriptions.ts');

@@ -94,9 +94,17 @@ function isMongooseFind(call: CallExpression, sourceFile: SourceFile): boolean {
 
 // The ORM is read from the method and the file: the rule reports Prisma, TypeORM, Sequelize and
 // Mongoose lists alike.
-function rowCapEdit({ call, access }: ReportedCall, sourceFile: SourceFile, text: string): TextEdit | undefined {
+function rowCapEdit(
+  { call, access }: ReportedCall,
+  sourceFile: SourceFile,
+  text: string,
+  rowLimitKey: unknown,
+): TextEdit | undefined {
   const method = access.name.text;
-  if (method === 'findMany') return optionEdit(call, `take: ${pageSizeCap}`, text);
+  if (method === 'findMany') {
+    if (rowLimitKey !== 'take' && rowLimitKey !== 'limit') return;
+    return optionEdit(call, `${rowLimitKey}: ${pageSizeCap}`, text);
+  }
   if (method === 'findAll' || method === 'findAndCountAll') return optionEdit(call, `limit: ${pageSizeCap}`, text);
   if (method !== 'find') return;
   if (isTypeormFind(call, sourceFile)) return optionEdit(call, `take: ${pageSizeCap}`, text);
@@ -109,7 +117,7 @@ function unboundedListFix({ finding, node, sourceFile, text }: SiteFixInput): Fi
   if (!unboundedListMessage.test(finding.message)) return;
   const reported = reportedCall(node);
   if (!reported || !sourceFile || text === undefined) return;
-  const edit = rowCapEdit(reported, sourceFile, text);
+  const edit = rowCapEdit(reported, sourceFile, text, finding.rowLimitKey);
   return edit && { edits: [edit] };
 }
 

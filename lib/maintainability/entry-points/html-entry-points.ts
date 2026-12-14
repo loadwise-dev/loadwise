@@ -22,7 +22,7 @@ const scriptTypes = new Set([
 ]);
 // A trailing slash closes the tag only after whitespace, a closing quote or the tag name; in `a=b/` it belongs to the unquoted value.
 const selfClosingDelimiter = /(?:^|[\s"'])\/$/;
-const localSource = /^(?!\/)[\w./-]+\.[cm]?[jt]sx?$/i;
+const localSource = /^(?!\/\/)[\w./-]+\.[cm]?[jt]sx?$/i;
 
 function parseAttributes(text: string): Map<string, string> {
   const attributes = new Map<string, string>();
@@ -34,6 +34,21 @@ function parseAttributes(text: string): Map<string, string> {
   return attributes;
 }
 
+function xmlSectionEnd(text: string, start: number): number | undefined {
+  const delimiter = text.startsWith('<?', start) ? '?>' : text.startsWith('<![CDATA[', start) ? ']]>' : undefined;
+  if (!delimiter) return;
+  const end = text.indexOf(delimiter, start + 2);
+  return end === -1 ? text.length : end + delimiter.length;
+}
+
+// Markup inside raw text such as inline JavaScript or a textarea is not parsed as HTML.
+function skipRawText(text: string, name: string, offset: number): number {
+  if (!rawTextTags.has(name)) return offset;
+  const endTag = new RegExp('</' + name + '\\s*>', 'gi');
+  endTag.lastIndex = offset;
+  return endTag.exec(text) ? endTag.lastIndex : text.length;
+}
+
 function htmlScriptEntries(text = ''): string[] {
   const entries: string[] = [];
   const markup = /<(?:\/?[a-z]|[!?])/gi;
@@ -41,6 +56,11 @@ function htmlScriptEntries(text = ''): string[] {
     /<(\/)?([a-z][a-z0-9:-]*)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>|<!--(?:[\s\S]*?--!?>|[\s\S]*$)|<!doctype(?:\s[^<>]*)?>/iy;
   const inert: string[] = [];
   for (let start = markup.exec(text); start; start = markup.exec(text)) {
+    const sectionEnd = xmlSectionEnd(text, start.index);
+    if (sectionEnd !== undefined) {
+      markup.lastIndex = sectionEnd;
+      continue;
+    }
     element.lastIndex = start.index;
     const tag = element.exec(text);
     if (!tag) return [];
@@ -64,12 +84,7 @@ function htmlScriptEntries(text = ''): string[] {
       if (name === 'script' && src && scriptTypes.has(type) && localSource.test(src)) entries.push(src);
     }
 
-    // Markup inside raw text such as inline JavaScript or a textarea is not parsed as HTML.
-    if (rawTextTags.has(name)) {
-      const endTag = new RegExp('</' + name + '\\s*>', 'gi');
-      endTag.lastIndex = markup.lastIndex;
-      markup.lastIndex = endTag.exec(text) ? endTag.lastIndex : text.length;
-    }
+    markup.lastIndex = skipRawText(text, name, markup.lastIndex);
   }
   return entries;
 }

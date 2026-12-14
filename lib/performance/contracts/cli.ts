@@ -121,7 +121,9 @@ function comparison(context: ContractContext, file: string, compare: ContractCom
   const oldText = readAtBase(context.base, file, context.cwd);
   if (oldText === null) return [];
   try {
-    return compare(oldText, fs.readFileSync(path.join(context.cwd, file), 'utf8')).map((finding) => ({
+    const text = readProjectFile(context, 'new', file);
+    if (text === null) throw new Error('Working tree source is unavailable.');
+    return compare(oldText, text).map((finding) => ({
       ...finding,
       file,
     }));
@@ -205,10 +207,13 @@ function openApiFindings(context: ContractContext, projectFiles: Set<string>, in
   return { findings, compared, incomplete };
 }
 
-function resolveDtoFile(controllerFile: string, specifier: string | null, cwd: string) {
-  if (!specifier?.startsWith('.')) return null;
-  const base = path.posix.join(path.posix.dirname(controllerFile), specifier);
-  return [`${base}.ts`, `${base}/index.ts`].find((candidate) => fs.existsSync(path.join(cwd, candidate))) ?? null;
+function readDtoSource(context: ContractContext, file: string): string | null {
+  const text = readProjectFile(context, 'new', file);
+  if (text === null) {
+    context.incomplete = true;
+    console.error(terminalSafe(`Skipped ${file}: TypeScript source is unavailable for DTO comparison.`));
+  }
+  return text;
 }
 
 // The module a relative import names, from the working tree or from the base commit.
@@ -221,11 +226,8 @@ function readModule(
   if (!specifier.startsWith('.')) return null;
   const base = path.posix.join(path.posix.dirname(fromFile), specifier);
   for (const file of [`${base}.ts`, `${base}/index.ts`]) {
-    const text =
-      side === 'old'
-        ? readAtBase(context.base, file, context.cwd)
-        : fs.existsSync(path.join(context.cwd, file)) && fs.readFileSync(path.join(context.cwd, file), 'utf8');
-    if (typeof text === 'string') return { file, text };
+    const text = readProjectFile(context, side, file);
+    if (text !== null) return { file, text };
   }
   return null;
 }
@@ -237,29 +239,31 @@ function projectForbidsUnknownInput(context: ContractContext, files: readonly st
   const pattern = /new ValidationPipe\(\s*\{[\s\S]{0,600}?forbidNonWhitelisted\s*:\s*true/;
   return files.some((file) => {
     if (!file.endsWith('.ts') || file.endsWith('.spec.ts')) return false;
-    const text = fs.readFileSync(path.join(context.cwd, file), 'utf8');
-    return text.includes('forbidNonWhitelisted') && pattern.test(text);
+    const text = readDtoSource(context, file);
+    return text !== null && text.includes('forbidNonWhitelisted') && pattern.test(text);
   });
 }
 
 // A DTO file is worth comparing when it, or a relative module it imports (a base class), changed.
-function isOrImportsChanged(context: ContractContext, file: string) {
+function isOrImportsChanged(context: ContractContext, { file, text }: ModuleSource) {
   if (context.changed.has(file)) return true;
-  const text = fs.readFileSync(path.join(context.cwd, file), 'utf8');
   return [...text.matchAll(/\bfrom\s+(['"])(\.[^'"\r\n]*)\1/g)].some(({ 2: specifier }) => {
-    const imported = resolveDtoFile(file, specifier, context.cwd);
-    return imported !== null && context.changed.has(imported);
+    const imported = readModule(context, 'new', file, specifier);
+    return imported !== null && context.changed.has(imported.file);
   });
 }
 
 // Each class is judged once per file, with every role (input, output) any controller gives it.
 function dtoClassUsages(context: ContractContext, controllerFile: string) {
   const usages = new Map<string, DtoUsage>();
-  const text = fs.readFileSync(path.join(context.cwd, controllerFile), 'utf8');
+  const text = readDtoSource(context, controllerFile);
+  if (text === null) return [];
   for (const { name, role, specifier } of controllerTypeUsages(text)) {
-    const file = specifier === null ? controllerFile : resolveDtoFile(controllerFile, specifier, context.cwd);
-    if (!file || !context.includesFile(file)) continue;
-    if (!(context.changed.has(controllerFile) || isOrImportsChanged(context, file))) continue;
+    const source =
+      specifier === null ? { file: controllerFile, text } : readModule(context, 'new', controllerFile, specifier);
+    if (!source || !context.includesFile(source.file)) continue;
+    if (!(context.changed.has(controllerFile) || isOrImportsChanged(context, source))) continue;
+    const { file } = source;
     const key = `${file}\0${name}`;
     const usage = usages.get(key) ?? { file, name, roles: new Set<ContractRole>() };
     usage.roles.add(role);

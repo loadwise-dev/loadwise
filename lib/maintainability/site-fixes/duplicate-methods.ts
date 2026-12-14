@@ -1,8 +1,12 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
+import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { crossesBoundary } from '../architecture/graph.js';
 import { ts, lineEnd, indentationAt, newlineOf, nameUsed, hasMultilineLiteral, dedentLines } from './helpers.js';
 import { canonicalKey } from '../quality/duplicates.js';
+import { contains } from './extract-block-ast.js';
 import { moduleKey, importedBinding } from './duplicate-bindings.js';
 import { claimedModuleNames, occupiedModuleName, moduleStem, sharedLicense } from './duplicate-module-style.js';
 import {
@@ -26,6 +30,7 @@ import {
 import type { ImportDeclaration, Node, ParameterDeclaration, SourceFile, TypeChecker } from 'typescript';
 import type { FileTarget, TextEdit } from '../../shared/types.js';
 import type { ModuleCreatingFix } from '../types/created-module.js';
+import type { ProjectLoad } from '../types/site-fix-loader.js';
 import type { DuplicateSite, FunctionInFile, StringLiteralImport } from '../types/duplicate-sites.js';
 import type {
   ImportBinding,
@@ -87,7 +92,7 @@ function methodReferences({ fn }: MethodSite, checker: TypeChecker): MethodRefer
       const declaration = symbol?.declarations?.[0];
       const imported = declaration && importDeclarationOf(declaration);
       if (!declaration) references.push({ key: 'global:' + node.text, name: node.text });
-      else if (declaration.pos >= fn.pos && declaration.end <= fn.end) references.push({ key: 'local' });
+      else if (contains(fn, declaration)) references.push({ key: 'local' });
       else if (imported && isStringImport(imported)) {
         const source = moduleKey(fn.getSourceFile().fileName, imported.moduleSpecifier.text);
         references.push({ key: `import:${source}#${node.text}`, name: node.text, imported, binding: declaration });
@@ -187,7 +192,10 @@ function largestSharedMethodGroup(
 
 function folderEntries(folder: string): string[] {
   try {
-    return fs.readdirSync(folder);
+    return fs
+      .readdirSync(folder, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name);
   } catch {
     // An unreadable folder offers no candidates.
     return [];
@@ -199,8 +207,8 @@ function isHelperCandidateFile(name: string, file: string, excludedFiles: Readon
 }
 
 function* exportedFunctionsIn(file: string): Generator<FunctionInFile> {
-  const text = fs.readFileSync(file, 'utf8');
-  if (!text.includes('export function')) return;
+  const text = ts.sys.readFile(file);
+  if (!text?.includes('export function')) return;
   const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   for (const statement of sourceFile.statements)
     if (isNamedFunctionDeclaration(statement) && exported(statement)) yield { fn: statement, sourceFile };
@@ -213,14 +221,15 @@ function* exportedFunctionsAbove(
   excludedFiles: ReadonlySet<string>,
 ): Generator<FunctionInFile> {
   let scanned = 0;
-  for (let current = folderPath; current.startsWith(rootPath); current = path.dirname(current)) {
-    for (const name of folderEntries(current)) {
+  for (let current = folderPath; isPathInsideOrEqual(rootPath, current); current = path.dirname(current)) {
+    const names = folderEntries(current);
+    for (const name of names) {
       const file = path.join(current, name);
       if (!isHelperCandidateFile(name, file, excludedFiles)) continue;
       if (++scanned > maximumHelperSearchFiles) return;
       yield* exportedFunctionsIn(file);
     }
-    if (current === rootPath) return;
+    if (!path.relative(rootPath, current) || names.includes('package.json') || names.includes('tsconfig.json')) return;
   }
 }
 
@@ -275,13 +284,14 @@ function findExistingHelper(group: readonly MethodCandidate[], projectRoot: stri
 // A call belongs to the class that declares the method only when no function between them rebinds
 // `this`.
 function boundToClass(node: Node, classNode: Node): boolean {
-  for (let current: Node | undefined = node.parent; current && current !== classNode; current = current.parent) {
+  for (let current: Node | undefined = node.parent; current; current = current.parent) {
+    if (current === classNode) return true;
     if (ts.isFunctionDeclaration(current) || ts.isFunctionExpression(current) || ts.isClassLike(current)) return false;
     if (ts.isObjectLiteralExpression(current)) return false;
     if (ts.isClassElement(current) && ts.canHaveModifiers(current) && ts.getModifiers(current)?.some(isStaticModifier))
       return false;
   }
-  return true;
+  return false;
 }
 
 function isStaticModifier(modifier: Node): boolean {
@@ -379,7 +389,7 @@ function addNewModuleImport(
 function newHelperModule(
   group: readonly MethodCandidate[],
   helper: string,
-  claimedModules: ReadonlySet<string> | undefined,
+  load: ProjectLoad,
 ): NewHelperModule | undefined {
   const { references, shape } = group[0];
   const sites = group.map((member) => member.site);
@@ -397,21 +407,49 @@ function newHelperModule(
   if (header === undefined) return;
   // A numbered name never shadows the project's own module of the plain name, or a file another fix
   // creates.
-  const occupiedNames = [...neighbors, ...claimedModuleNames(folder, claimedModules)];
+  const occupiedNames = [...neighbors, ...claimedModuleNames(folder, load.createdModules)];
   const plainCollision = occupiedModuleName(plainStem, occupiedNames);
   let stem = plainStem;
   for (let number = 2; occupiedModuleName(stem, occupiedNames); number++) {
     if (number > maximumModuleNumber) return;
     stem = plainStem + numberedSeparator + number;
   }
+  const file = folder + '/' + stem + '.ts';
+  for (const { imported } of references) {
+    const specifier = imported?.moduleSpecifier.text;
+    if (!specifier?.startsWith('.')) continue;
+    const target = path.posix.join(path.posix.dirname(first.file), specifier);
+    if (crossesBoundary(load.boundaries, file, target)) return;
+  }
   const imports = helperImports(first, references, folder);
   const keyword = (isAsync(first.fn) ? 'export async function ' : 'export function ') + helper;
   const moduleText = (imports.length ? imports.join('\n') + '\n\n' : '') + keyword + shape + '\n';
   return {
-    file: folder + '/' + stem + '.ts',
+    file,
     text: header + moduleText.replaceAll('\n', newlineOf(first.sourceFile.text)),
     ...(plainCollision && { sharesNameWith: folder + '/' + plainCollision }),
   };
+}
+
+function sharedMethodTargets(
+  group: readonly MethodCandidate[],
+  sharedName: string,
+  existing: FunctionInFile | undefined,
+  created: NewHelperModule | undefined,
+): FileTarget[] | undefined {
+  const targets: FileTarget[] = [];
+  for (const { site } of group) {
+    const local = localNameFor(site.sourceFile, sharedName, site.fn);
+    if (!local) return;
+    const edits = siteEdits(site, local);
+    if (!edits) return;
+    const withImport = existing
+      ? addExistingImport(site, existing, edits)
+      : created && addNewModuleImport(site, created.file, sharedName, local, edits);
+    if (!withImport) return;
+    targets.push({ file: site.file, edits: withImport });
+  }
+  return targets;
 }
 
 // Identical private methods in classes of different files: calls reach one exported function, found
@@ -421,7 +459,7 @@ function newHelperModule(
 export function shareClassMethods(
   sites: readonly MethodSite[],
   checker: TypeChecker,
-  claimedModules: ReadonlySet<string> | undefined,
+  load: ProjectLoad,
 ): ModuleCreatingFix | undefined {
   if (new Set(sites.map((site) => site.file)).size !== sites.length) return;
   const helper = ts.isIdentifier(sites[0].fn.name) ? sites[0].fn.name.text : '';
@@ -430,25 +468,18 @@ export function shareClassMethods(
   // The exported function's own name would shadow an outer name the body reads.
   if (!group || group[0].references.some(({ name }) => name === helper)) return;
   const [{ site: first }] = group;
-  const projectRoot = path.resolve(first.sourceFile.fileName, ...first.file.split('/').map(() => '..'));
+  const projectRoot =
+    load.projectRoot ?? path.resolve(first.sourceFile.fileName, ...first.file.split('/').map(() => '..'));
   const existing = findExistingHelper(group, projectRoot);
-  const created = existing ? undefined : newHelperModule(group, helper, claimedModules);
-  if (!existing && !created) return;
+  const created = existing ? undefined : newHelperModule(group, helper, load);
+  const targetFile = existing
+    ? normalizeSlashes(path.relative(projectRoot, existing.sourceFile.fileName))
+    : created?.file;
+  if (!targetFile || group.some(({ site }) => crossesBoundary(load.boundaries, site.file, targetFile))) return;
   const sharedName = existing ? existing.fn.name.text : helper;
 
-  const targets: FileTarget[] = [];
-  for (const { site } of group) {
-    const local = localNameFor(site.sourceFile, sharedName, site.fn);
-    if (!local) return;
-    const edits = siteEdits(site, local);
-    const withImport =
-      edits &&
-      (existing
-        ? addExistingImport(site, existing, edits)
-        : created && addNewModuleImport(site, created.file, sharedName, local, edits));
-    if (!withImport) return;
-    targets.push({ file: site.file, edits: withImport });
-  }
+  const targets = sharedMethodTargets(group, sharedName, existing, created);
+  if (!targets) return;
   return {
     targets,
     ...(created && { createdModule: { file: created.file, text: created.text }, requiresExplicitSelection: true }),

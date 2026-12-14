@@ -1,6 +1,6 @@
 // Memory that grows with traffic or payload size: caches that never evict, and whole files or
 // bodies held in memory only to be written out again.
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
@@ -38,7 +38,7 @@ const READ_METHODS = new Set(['get', 'has']);
 // Any use of these shows the collection is trimmed or reset, so it may be bounded elsewhere.
 const EVICTION_MEMBERS = new Set(['delete', 'clear', 'shift', 'pop', 'splice', 'unshift']);
 const SIZE_MEMBERS = new Set(['size', 'length']);
-const COMPARISON_TOKENS = new Set([
+const COMPARISON_TOKENS = syntaxKindSet(() => [
   ts.SyntaxKind.LessThanToken,
   ts.SyntaxKind.LessThanEqualsToken,
   ts.SyntaxKind.GreaterThanToken,

@@ -154,6 +154,11 @@ function isSingleRowSelect(groups: SqliteGroup, outer: string[]): boolean {
   return items.some((item) => item.length > 0 && hasScalarAggregate(item));
 }
 
+export function isSqliteSelect(sql: string): boolean {
+  if (!/^WITH\b/i.test(sql)) return /^SELECT\b/i.test(sql);
+  return sqliteGroups(sql)?.find((token) => typeof token === 'string' && sqliteResultCommand.test(token)) === 'SELECT';
+}
+
 export function sqliteSelectMayReadMultipleRows(sql: string): boolean {
   const tokens = sqliteGroups(sql);
   if (!tokens) return false;

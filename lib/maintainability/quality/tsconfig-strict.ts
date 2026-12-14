@@ -31,7 +31,7 @@ function objectProperties(object: ts.ObjectLiteralExpression, name: string): ts.
 }
 
 function objectProperty(object: ts.ObjectLiteralExpression, name: string): ts.PropertyAssignment | undefined {
-  return objectProperties(object, name)[0];
+  return objectProperties(object, name).at(-1);
 }
 
 function isFalse(property: ts.PropertyAssignment | undefined): property is ts.PropertyAssignment {
@@ -47,7 +47,7 @@ function compilerOptionsOf(
   if (!root || !ts.isObjectLiteralExpression(root)) return;
   const properties = objectProperties(root, 'compilerOptions');
   if (requireUnique && properties.length !== 1) return;
-  const initializer = properties[0]?.initializer;
+  const initializer = properties.at(-1)?.initializer;
   return initializer && ts.isObjectLiteralExpression(initializer) ? initializer : undefined;
 }
 
@@ -67,6 +67,7 @@ interface ConfigSource {
 
 interface ScanContext {
   root: string;
+  checkedConfigs: ReadonlySet<string>;
   // Relative `extends` may leave the scanned folder (a workspace package) but not the repository.
   repositoryRoot: string;
   configs: Map<string, ConfigSource | undefined>;
@@ -262,14 +263,23 @@ function isEmptyArray(property: ts.PropertyAssignment | undefined): boolean {
   return Boolean(value && ts.isArrayLiteralExpression(value) && value.elements.length === 0);
 }
 
+function selectsNoFiles(config: ConfigSource): boolean {
+  const files = objectProperty(config.root, 'files');
+  const include = objectProperty(config.root, 'include');
+  return Boolean((files || include) && (!files || isEmptyArray(files)) && (!include || isEmptyArray(include)));
+}
+
 // A config that compiles nothing itself (a solution config) or that another config extends without
 // selecting files of its own (a shared base) leaves strictness to the configs that use it. A config named
 // `tsconfig.json` without `include` or `files` is not a shared base: tsc and editors compile its folder with it.
 function leavesStrictnessToOthers(context: ScanContext, configFile: string, config: ConfigSource): boolean {
-  const files = objectProperty(config.root, 'files');
-  const include = objectProperty(config.root, 'include');
-  if ((files || include) && (!files || isEmptyArray(files)) && (!include || isEmptyArray(include))) return true;
-  if (files || include || path.basename(configFile).toLowerCase() === 'tsconfig.json') return false;
+  if (selectsNoFiles(config)) return true;
+  if (
+    objectProperty(config.root, 'files') ||
+    objectProperty(config.root, 'include') ||
+    path.basename(configFile).toLowerCase() === 'tsconfig.json'
+  )
+    return false;
   return extendedConfigs(context).has(caseKey(configFile));
 }
 
@@ -313,16 +323,14 @@ function missingStrictProblem(
   };
 }
 
-// A scanned parent with strict mode on and the same flag off reports the opt-out itself.
+// The main checks report explicit opt-outs even when strict mode is off.
 function parentReportsOptOut(context: ScanContext, configFile: string, config: ConfigSource, name: string): boolean {
   return parentsOf(config).some((parent) => {
     const target = typeof parent === 'string' ? extendedConfigPath(context, configFile, parent) : undefined;
-    return Boolean(
-      target &&
-      isScannedProductionTsconfig(context, target) &&
-      strictIsOn(context, target) &&
-      resolvedOption(context, target, name) === false,
-    );
+    if (!target || !context.checkedConfigs.has(caseKey(target))) return false;
+    const base = readConfig(context, target);
+    if (!base || selectsNoFiles(base) || resolvedOption(context, target, name) !== false) return false;
+    return name === 'strict' || LOOSENED_CHECKS.includes(name) || strictIsOn(context, target);
   });
 }
 
@@ -352,21 +360,37 @@ function strictFamilyProblem(
 function disabledProblem(context: ScanContext, configFile: string, node: ts.Node): StrictnessProblem | undefined {
   const effect = offChecksEffect(context, configFile);
   if (!effect) return;
+  const overrides = LOOSENED_CHECKS.filter((name) => resolvedOption(context, configFile, name) === false);
+  let advice = `Enable \`"strict": true\`, ${STEPWISE_ADVICE}`;
+  if (overrides.length) {
+    if (!strictIsOn(context, configFile)) overrides.unshift('strict');
+    const settings = overrides.map((name) => `\`"${name}": true\``).join(' and ');
+    advice = `Set ${settings} in \`compilerOptions\`.`;
+  }
   return {
     node,
-    message: `This tsconfig turns off strict type checking, so ${effect}. Enable \`"strict": true\`, ${STEPWISE_ADVICE}`,
+    message: `This tsconfig turns off strict type checking, so ${effect}. ${advice}`,
   };
 }
 
 function strictnessProblem(context: ScanContext, configFile: string): StrictnessProblem | undefined {
   const config = readConfig(context, configFile);
-  if (!config) return;
+  if (!config || selectsNoFiles(config)) return;
   const { options } = config;
   const strict = options && objectProperty(options, 'strict');
   if (isFalse(strict)) return disabledProblem(context, configFile, strict);
   // An explicit opt-out of the two checks that matter most is the same decision, with or without `strict: true`.
   const loosened = options && LOOSENED_CHECKS.map((name) => objectProperty(options, name)).find(isFalse);
   if (loosened) return disabledProblem(context, configFile, loosened);
+  const inherited = objectProperty(config.root, 'extends');
+  if (
+    inherited &&
+    ['strict', ...LOOSENED_CHECKS].some(
+      (name) =>
+        resolvedOption(context, configFile, name) === false && !parentReportsOptOut(context, configFile, config, name),
+    )
+  )
+    return disabledProblem(context, configFile, inherited);
   return strictFamilyProblem(context, configFile, config) || missingStrictProblem(context, configFile, config);
 }
 
@@ -403,22 +427,22 @@ function isProductionTsconfig(root: string, file: string): boolean {
 }
 
 function checkTsconfigStrictness(root: string, inventory: readonly string[]): Finding[] {
+  const entries = inventory.filter((file) => isProductionTsconfig(root, file));
   const context: ScanContext = {
     root,
+    checkedConfigs: new Set(entries.map((file) => caseKey(path.resolve(root, file)))),
     repositoryRoot: repositoryRootOf(root),
     configs: new Map(),
     typescriptMajors: new Map(),
   };
-  return inventory
-    .filter((file) => isProductionTsconfig(root, file))
-    .flatMap((file) => {
-      try {
-        return checkTsconfig(context, file);
-      } catch {
-        // An unreadable config is not this rule's finding.
-        return [];
-      }
-    });
+  return entries.flatMap((file) => {
+    try {
+      return checkTsconfig(context, file);
+    } catch {
+      // An unreadable config is not this rule's finding.
+      return [];
+    }
+  });
 }
 
 function samePath(left: string, right: string): boolean {

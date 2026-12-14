@@ -196,7 +196,7 @@ function readExtra(table: SchemaTable, expression: Expression, parameter: string
     if (name === 'on' || name === 'onOnly') keyExpressions = [...step.arguments];
     else if (name === 'using') {
       method = stringValue(step.arguments[0])?.toLowerCase();
-      keyExpressions = step.arguments.slice(1);
+      if (step.arguments.length > 1) keyExpressions = step.arguments.slice(1);
     } else if (name === 'where') predicate = step.arguments[0]?.getText() ?? '';
     else if (name === undefined || !['concurrently', 'nullsNotDistinct', 'with'].includes(name)) return false;
   }

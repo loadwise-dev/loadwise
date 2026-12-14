@@ -12,10 +12,16 @@ import {
 import { stableConstValue } from '../../shared/analysis/stable-const-value.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { importedFrom } from '../bindings.js';
-import { checkBody, checkDatabaseBody, checkStackReads, underNonProductionGuard } from './error-responses.js';
+import {
+  checkBody,
+  checkDatabaseBody,
+  checkStackReads,
+  underNonProductionGuard,
+  isServerErrorOrUnset,
+} from './error-responses.js';
 import { checkCreateError } from './h3-create-error.js';
 import { isHonoErrorHandler } from './hono-apps.js';
-import { unwrap, unwrapAwaited, findProperty, isFullyLiteral } from './literals.js';
+import { unwrap, unwrapAwaited } from './literals.js';
 import { isSuppressedPayloadNode, localResponseContext } from './local-response-payload.js';
 import type {
   ArrowFunction,
@@ -31,7 +37,6 @@ import type {
 } from 'typescript';
 import type { ModuleBinding, SecurityRuleContext } from '../../shared/types.js';
 
-const serverErrorStatusMinimum = 500;
 const honoWriters = new Set(['json', 'text', 'html', 'body']);
 const svelteKitModule = '@sveltejs/kit';
 const remixModule = /^(?:@remix-run\/(?:node|cloudflare|deno|server-runtime)|react-router)$/;
@@ -43,17 +48,6 @@ const nuxtServerFile = /(?:^|[\\/])server[\\/]/;
 // Nuxt writes global declarations for its auto-imports under `.nuxt/`.
 const nuxtGeneratedFile = /(?:^|\/)\.nuxt\//;
 const maxPayloadDepth = 6;
-
-// A literal 5xx or no status (the 200 default) keeps the database check; a 4xx or a computed status
-// is a mapped error.
-function isServerErrorOrUnset(status: Expression | undefined): boolean {
-  const node = unwrap(status);
-  if (!node) return true;
-  if (ts.isNumericLiteral(node)) return Number(node.text) >= serverErrorStatusMinimum;
-  if (!ts.isObjectLiteralExpression(node)) return false;
-  const found = findProperty(node, 'status');
-  return found ? isServerErrorOrUnset(found.value) : isFullyLiteral(node);
-}
 
 function checkResponse(body: Expression | undefined, status: Expression | undefined, context: SecurityRuleContext) {
   if (!body) return;

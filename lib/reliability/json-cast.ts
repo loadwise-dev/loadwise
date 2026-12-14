@@ -1,6 +1,6 @@
 import { isBuiltin } from 'node:module';
 import { memberAccess } from '../shared/analysis/ast-semantics.js';
-import { ts } from '../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { constInitializerOf, findingAt, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
 import type {
@@ -54,7 +54,7 @@ const BUILTIN_GLOBAL_PREDICATES = new Set(['isNaN', 'isFinite']);
 const BUILTIN_GLOBAL_RECEIVERS = new Set(['JSON', 'Number', 'Date', 'Object', 'Array', 'Reflect', 'Math', 'String']);
 const NARROWING_CHECK = /\btypeof\b|\binstanceof\b|\bisArray\(|\bisBuffer\(/;
 // Targets that claim nothing beyond what the parser already guarantees.
-const UNCLAIMED_TARGETS = new Set([
+const UNCLAIMED_TARGETS = syntaxKindSet(() => [
   ts.SyntaxKind.UnknownKeyword,
   ts.SyntaxKind.AnyKeyword,
   ts.SyntaxKind.StringKeyword,
@@ -250,18 +250,58 @@ function isValidatingCall(call: CallExpression, checker?: CheckerAdapter): boole
   return declaration ? !isBuiltinImport(declaration) : !BUILTIN_GLOBAL_PREDICATES.has(callee.text);
 }
 
-const validatedScopes = new WeakMap<Node, boolean>();
+function validationArguments(scope: Node, checker: CheckerAdapter): Expression[] {
+  const inputs: Expression[] = [];
+  walkNodes(
+    scope,
+    (node) => {
+      if (ts.isCallExpression(node) && isValidatingCall(node, checker)) {
+        for (const argument of node.arguments) inputs.push(ts.skipOuterExpressions(argument));
+      }
+    },
+    (node) => node !== scope && ts.isFunctionLike(node),
+  );
+  return inputs;
+}
 
-function scopeValidates(scope: Node): boolean {
-  const cached = validatedScopes.get(scope);
-  if (cached !== undefined) return cached;
-  let validates = false;
-  walkNodes(scope, (node) => {
-    validates = ts.isCallExpression(node) && isValidatingCall(node);
-    return validates;
-  });
-  validatedScopes.set(scope, validates);
-  return validates;
+// Repeated reads of req.body can name the same input. Separate parse calls produce distinct objects.
+function sameInput(input: Expression, value: Expression, checker: CheckerAdapter): boolean {
+  if (input === value) return true;
+  if (ts.isIdentifier(input) && ts.isIdentifier(value)) {
+    const binding = checker.getSymbolAtLocation(input);
+    return !!binding && binding === checker.getSymbolAtLocation(value);
+  }
+  const left = memberAccess(input);
+  const right = memberAccess(value);
+  return (
+    !!left &&
+    !!right &&
+    left.name === right.name &&
+    sameInput(ts.skipOuterExpressions(left.receiver), ts.skipOuterExpressions(right.receiver), checker)
+  );
+}
+
+function validatesCast(
+  inputs: Expression[],
+  cast: AsExpression | TypeAssertion,
+  checker: CheckerAdapter,
+  alias?: Expression,
+): boolean {
+  const value = ts.skipOuterExpressions(cast.expression);
+  let owner: Node = cast;
+  while (ts.isParenthesizedExpression(owner.parent)) owner = owner.parent;
+  const declaration = owner.parent;
+  const named =
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer === owner &&
+    ts.isIdentifier(declaration.name) &&
+    declaration.name;
+  return inputs.some(
+    (input) =>
+      sameInput(input, value, checker) ||
+      (alias && sameInput(input, ts.skipOuterExpressions(alias), checker)) ||
+      (named && sameInput(input, named, checker)),
+  );
 }
 
 // The value of a static property `name: value`, `'name': value` or shorthand `{ name }`.
@@ -411,6 +451,7 @@ function hasRejectionGuardBefore(parent: Node, child: Node, castText: string): b
   if (!ts.isBlock(parent) && !ts.isSourceFile(parent) && !ts.isCaseOrDefaultClause(parent)) return false;
   const statements: readonly Statement[] = parent.statements;
   const index = statements.findIndex((statement) => statement === child);
+  if (index <= 0) return false;
   return statements
     .slice(0, index)
     .some(
@@ -436,17 +477,23 @@ function isNarrowedBranch(cast: AsExpression | TypeAssertion): boolean {
   return false;
 }
 
-function checkJsonCasts(sourceFile: SourceFile, file: string): Finding[] {
+function checkJsonCasts(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   if (!TYPESCRIPT_FILE.test(file) || isIgnoredSource(sourceFile, file)) return [];
   if (!/\bJSON\.parse\b|\.json\(\)|\.body\b/.test(sourceFile.text)) return [];
   const findings: Finding[] = [];
+  const inputsByScope = new Map<Node, Expression[]>();
   walkNodes(sourceFile, (node) => {
     if (!ts.isAsExpression(node) && !ts.isTypeAssertionExpression(node)) return;
     if (claimsNothing(node.type)) return;
-    const origin = jsonSourceOf(node.expression, node.type);
+    const value = ts.skipOuterExpressions(node.expression);
+    const alias = ts.isIdentifier(value) ? constInitializerOf(bindingOf(value, checker)) : undefined;
+    const origin = jsonSourceOf(alias ?? value, node.type);
     if (!origin || isNarrowedBranch(node)) return;
     const scope = ts.findAncestor(node.parent, ts.isFunctionLike) ?? sourceFile;
-    if (scopeValidates(scope) || routeValidates(scope)) return;
+    if (routeValidates(scope)) return;
+    const inputs = inputsByScope.get(scope) ?? validationArguments(scope, checker);
+    inputsByScope.set(scope, inputs);
+    if (validatesCast(inputs, node, checker, alias)) return;
     const finding = findingAt(
       sourceFile,
       file,

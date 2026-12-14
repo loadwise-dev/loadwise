@@ -42,22 +42,26 @@ test('large-module counts a data module whose one array holds hundreds of thousa
   assert.match(findings[0].message, new RegExp(`${entryCount + 2} lines of code`));
 });
 
-test('a Node worker started from a path beside the current file references that file', async () => {
+test('a Node worker started from a path beside the current file references that file without consuming its exports', async () => {
   const findings = await unusedModuleFindings({
     'package.json': '{"main":"src/app/index.js"}',
     'src/app/index.js': [
       "const path = require('node:path');",
       "const { Worker } = require('node:worker_threads');",
       "new Worker(path.join(import.meta.dirname, 'job.js'));",
-      "new Worker(path.resolve(import.meta.dirname, 'workers', 'nested.js'), { workerData: 1 });",
+      "new Worker(path.resolve(import.meta.dirname, 'workers', 'nested.mjs'), { workerData: 1 });",
       "new Worker(path.join(import.meta.dirname, '..', 'outside.js'));",
       "new Worker(path.join(configuredFolder, 'elsewhere.js'));",
       'new Worker(path.join(import.meta.dirname, name));',
     ].join('\n'),
     'src/app/job.js': "module.exports.unused = 1;\nconsole.log('job');",
-    'src/app/workers/nested.js': "console.log('nested');",
+    'src/app/workers/nested.mjs': "export const unused = 1;\nconsole.log('nested');",
     'src/outside.js': "console.log('outside');",
     'src/app/elsewhere.js': "console.log('elsewhere');",
   });
-  assert.deepEqual(findings, ['unreferenced-file src/app/elsewhere.js']);
+  assert.deepEqual(findings, [
+    'unreferenced-file src/app/elsewhere.js',
+    'unused-export src/app/job.js',
+    'unused-export src/app/workers/nested.mjs',
+  ]);
 });

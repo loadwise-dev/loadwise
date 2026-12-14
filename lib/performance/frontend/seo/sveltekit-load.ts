@@ -1,14 +1,12 @@
 // svelte-load-fetch-waterfall: a SvelteKit `load` function awaits one GET before starting another with an
 // independent URL, so every navigation to the route pays both round trips in a row.
-import fs from 'node:fs';
 import path from 'node:path';
-import * as bundled from 'typescript';
-import { ts, withSyntax } from '../../../shared/analysis/compiler.js';
+import { ts } from '../../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../../shared/types.js';
 import type { Block, Declaration, Expression, FunctionLikeDeclaration, Node, SourceFile } from 'typescript';
 import { checkSequentialFetches } from '../next-fetch-waterfall.js';
-import { packageDependsOn, readText } from './component-pages.js';
+import { packageDependsOn } from './component-pages.js';
 import { packagePath, topLevelFunction } from './next-routes.js';
 
 const LOAD_FILE = /^src\/routes\/(?:.*\/)?\+(?:page|layout)(?:\.server)?\.[cm]?[jt]s$/i;
@@ -63,28 +61,13 @@ function exportedLoadName(sourceFile: SourceFile, includeReexports = false, expo
 function resolveReexportSource(fromFile: string, specifier: string, program: ProgramAdapter): SourceFile | undefined {
   if (!specifier.startsWith('.')) return;
   const base = path.resolve(path.dirname(fromFile), specifier);
-  const candidates = [
-    base,
-    ...['.ts', '.mts', '.js', '.mjs', '/index.ts', '/index.js'].map((suffix) => `${base}${suffix}`),
-  ];
-  const target = candidates.find((candidate) => {
-    try {
-      return fs.statSync(candidate).isFile();
-    } catch {
-      return false;
-    }
-  });
-  if (!target) return;
-  const targetKey = process.platform === 'win32' ? target.toLowerCase() : target;
-  const sourceFiles = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
-  const programMatch = sourceFiles.find((file) => {
-    const resolved = path.resolve(file.fileName);
-    return (process.platform === 'win32' ? resolved.toLowerCase() : resolved) === targetKey;
-  });
-  if (programMatch) return programMatch;
-  const text = readText(target);
-  if (text === undefined) return;
-  return withSyntax(bundled, () => bundled.createSourceFile(target, text, bundled.ScriptTarget.Latest, true));
+  // Event and fetch symbols can only be resolved on nodes bound to this program.
+  const typed = base.replace(/\.([cm]?)js$/, '.$1ts');
+  if (typed !== base) return program.getSourceFile?.(typed) ?? program.getSourceFile?.(base);
+  for (const suffix of ['', '.ts', '.mts', '.js', '.mjs', '/index.ts', '/index.js']) {
+    const target = program.getSourceFile?.(path.normalize(base + suffix));
+    if (target) return target;
+  }
 }
 
 function exportedLoadFunction(

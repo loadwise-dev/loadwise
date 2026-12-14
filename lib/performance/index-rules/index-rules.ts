@@ -24,7 +24,7 @@ import {
   sizeCaveat,
 } from './index-rules-table.js';
 import type { TableInfo } from './index-rules-table.js';
-import { checkDecoratorForeignKey, checkDrizzleForeignKeys, foreignKeyFinding } from './index-rules-foreign-keys.js';
+import { checkColumnForeignKeys, checkDecoratorForeignKey, foreignKeyFinding } from './index-rules-foreign-keys.js';
 import { orderGap, reportOrder } from './index-rules-order.js';
 import type { OrderGap } from './index-rules-order.js';
 import { reportExpression, reportPattern } from './index-rules-pattern.js';
@@ -126,7 +126,7 @@ function checkIndexUsage(node: Node, context: PerformanceRuleContext): void {
     checkDecoratorForeignKey(node, context);
     return;
   }
-  checkDrizzleForeignKeys(node, context);
+  checkColumnForeignKeys(node, context);
   // A query only tests run needs no production index, and the suggested one may undo a deliberate
   // drop.
   if (isCachedTestSource(node.getSourceFile())) return;

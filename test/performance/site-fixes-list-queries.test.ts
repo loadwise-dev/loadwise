@@ -149,6 +149,23 @@ export declare class PgDatabase<TSchema = {}> { query: { [K in keyof TSchema]: R
 export declare function drizzle<TSchema>(client: unknown, config?: { schema?: TSchema }): PgDatabase<TSchema>;`,
 };
 
+test('a Drizzle findMany uses limit even when its receiver is aliased beside Prisma', (context) => {
+  const { findings } = scanWithFixes(context, {
+    ...prismaClient,
+    ...drizzleRelational,
+    'src/route.ts': `import type { PrismaClient } from '@prisma/client';
+import { drizzle } from 'drizzle-orm/node-postgres';
+${response}declare const prisma: PrismaClient;
+const posts = drizzle(undefined, { schema: { posts: {} } }).query.posts;
+export async function a(req: unknown, res: Response) { res.json(await posts.findMany({ offset: 5 })); }
+export async function b(req: unknown, res: Response) { res.json(await prisma.user.findMany()); }
+`,
+  });
+  const [drizzle, prisma] = findings.filter((finding) => finding.ruleId === 'unbounded-list-query');
+  assert.match(requireOnlyChange(drizzle).after, /posts\.findMany\(\{ offset: 5, limit: 100 \}\)/);
+  assert.match(requireOnlyChange(prisma).after, /prisma\.user\.findMany\(\{ take: 100 \}\)/);
+});
+
 test('a Drizzle findMany gets no Prisma omit fix, even beside Prisma 6.2', (context) => {
   const { findings } = scanWithFixes(context, {
     ...prismaClient,

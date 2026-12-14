@@ -3,7 +3,7 @@
 // branches, or a variable declared without a value is read after the switch. Elsewhere a missing case may be meant.
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { isIgnoredSource } from './source-helpers.js';
+import { isIgnoredSource, within as isWithin } from './source-helpers.js';
 import { forEachExecutedNode, staticPropertyName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import type {
   ArrowFunction,
@@ -26,7 +26,6 @@ import type {
 import type { CheckerAdapter, Finding, TypeAdapter } from '../shared/types.js';
 
 const minimumLiteralMembers = 2;
-const emptinessFlags = ts.TypeFlags.Undefined | ts.TypeFlags.Null;
 const literalFlags = ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral;
 const emptyValueFlags = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Never;
 
@@ -43,6 +42,8 @@ function enumMemberLabel(type: TypeAdapter): string | undefined {
 }
 
 function literalMember(type: TypeAdapter): LiteralMember | undefined {
+  if (type.flags & ts.TypeFlags.Null) return { key: 'null', label: 'null' };
+  if (type.flags & ts.TypeFlags.Undefined) return { key: 'undefined', label: 'undefined' };
   if (!(type.flags & literalFlags) || (typeof type.value !== 'string' && typeof type.value !== 'number')) return;
   return {
     key: `${typeof type.value}:${type.value}`,
@@ -56,7 +57,6 @@ function literalMembers(type: TypeAdapter): LiteralMember[] | undefined {
   if (!type.isUnion() || !type.types) return;
   const members: LiteralMember[] = [];
   for (const member of type.types) {
-    if (member.flags & emptinessFlags) continue;
     const literal = literalMember(member);
     if (!literal) return;
     members.push(literal);
@@ -69,8 +69,6 @@ function coveredKeys(statement: SwitchStatement, checker: CheckerAdapter): Set<s
   for (const clause of statement.caseBlock.clauses) {
     if (!ts.isCaseClause(clause)) return;
     const caseType = checker.getTypeAtLocation(clause.expression);
-    // `case null` and `case undefined` name no string or number member, so they cover none of them.
-    if (caseType.flags & emptinessFlags) continue;
     const literal = literalMember(caseType);
     // A case that is not a literal (a variable, a call) could cover anything.
     if (!literal) return;
@@ -153,9 +151,18 @@ function endsFunctionBody(statement: Node, body: Block): boolean {
   return true;
 }
 
-function isEmptyTypeNode(node: TypeNode): boolean {
+function isEmptyTypeNode(node: TypeNode, unwrapPromise: boolean): boolean {
   if (node.kind === ts.SyntaxKind.UndefinedKeyword || node.kind === ts.SyntaxKind.VoidKeyword) return true;
-  return ts.isUnionTypeNode(node) && node.types.some(isEmptyTypeNode);
+  if (ts.isParenthesizedTypeNode(node)) return isEmptyTypeNode(node.type, unwrapPromise);
+  if (ts.isUnionTypeNode(node)) return node.types.some((member) => isEmptyTypeNode(member, unwrapPromise));
+  return (
+    unwrapPromise &&
+    ts.isTypeReferenceNode(node) &&
+    ts.isIdentifier(node.typeName) &&
+    node.typeName.text === 'Promise' &&
+    node.typeArguments?.length === 1 &&
+    isEmptyTypeNode(node.typeArguments[0], true)
+  );
 }
 
 // A declared return type such as `Label | undefined` says falling off the end is the intended "no value" result.
@@ -163,7 +170,7 @@ function isEmptyTypeNode(node: TypeNode): boolean {
 function declaredReturnAdmitsUndefined(statement: SwitchStatement, checker: CheckerAdapter): boolean {
   const owner = ts.findAncestor(statement.parent, ts.isFunctionLike);
   if (!owner?.type) return false;
-  if (isEmptyTypeNode(owner.type)) return true;
+  if (isEmptyTypeNode(owner.type, hasAsyncModifier(owner))) return true;
   const declared = checker.getTypeAtLocation(owner.type);
   const returned = hasAsyncModifier(owner) ? (checker.getAwaitedType(declared) ?? declared) : declared;
   const admitsEmpty = (type: TypeAdapter): boolean => (type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) !== 0;
@@ -207,10 +214,6 @@ function assignedDeclarations(written: Node, checker: CheckerAdapter): Node[] {
   if (ts.isArrayLiteralExpression(target))
     return target.elements.flatMap((element) => assignedDeclarations(element, checker));
   return [];
-}
-
-function isWithin(node: Node, container: Node): boolean {
-  return node.pos >= container.pos && node.end <= container.end;
 }
 
 function assignedWithin(statement: SwitchStatement, checker: CheckerAdapter): Set<Node> {

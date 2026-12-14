@@ -322,6 +322,21 @@ test('components before a native summary can occupy the first summary position',
   );
 });
 
+test('presentational roles do not remove the name requirement for focusable buttons', () => {
+  for (const role of ['none', 'presentation']) {
+    assert.equal(jsxFindings(`const view = <button role="${role}" />;`, missingName).length, 1);
+    assert.equal(jsxFindings(`const view = <button role="${role}" disabled />;`, missingName).length, 0);
+  }
+});
+
+test('nested native controls of the same kind are actionable in JSX', () => {
+  for (const source of [
+    '<button><button>Submit</button></button>',
+    '<a href="/items"><a href="/items/new">Add</a></a>',
+  ])
+    assert.equal(jsxFindings(`const view = ${source};`, nestedControls).length, 1);
+});
+
 test('native anchor and button nesting reports the inner tag and relates the outer tag', () => {
   for (const [source, column] of [
     ['<a href="/details"><button>Buy</button></a>', 20],
@@ -403,6 +418,19 @@ const slotted = <Card.Content slot={unrelated()} />;`;
   assert.deepEqual(
     jsxFindings(source, missingName).map(({ line }) => line),
     [7, 8, 9],
+  );
+});
+
+test('JSX attributes do not supply the text of native buttons', () => {
+  const source = `const view = <main>
+    <button data-tooltip={<span>Delete</span>}><svg aria-hidden="true" /></button>
+    <button data-tooltip={<span>Delete</span>}>Delete</button>
+    <button children={<span>Delete</span>} />
+    <button aria-label="Delete" data-tooltip={<span>Delete</span>} />
+  </main>;`;
+  assert.deepEqual(
+    jsxFindings(source, missingName).map(({ line }) => line),
+    [2],
   );
 });
 

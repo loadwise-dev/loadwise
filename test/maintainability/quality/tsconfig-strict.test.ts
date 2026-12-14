@@ -28,6 +28,19 @@ function findings(context: TestContext, files: Record<string, string>, scanRoot 
   return scan(context, files, scanRoot).map((finding) => `${finding.file}:${finding.line}`);
 }
 
+test('the final duplicate key sets strictness and empty solution configs delegate opt-outs', (context) => {
+  const found = findings(context, {
+    'a/tsconfig.json': '{"compilerOptions":{"strict":false,"strict":true}}',
+    'b/tsconfig.json': '{"compilerOptions":{"strict":true},\n"compilerOptions":{"strict":false}}',
+    'c/tsconfig.json': '{"compilerOptions":{"strict":false},"files":[],"references":[{"path":"./app"}]}',
+    'd/tsconfig.json':
+      '{"compilerOptions":{"strict":true,"noImplicitThis":false},"files":[],"references":[{"path":"./app"}]}',
+    'e/tsconfig.json': '{"compilerOptions":{"strict":true,\n"strict":false}}',
+    'd/app/tsconfig.json': '{"extends":"../tsconfig.json","include":["src"]}',
+  });
+  assert.deepEqual(found.sort(), ['b/tsconfig.json:2', 'd/app/tsconfig.json:1', 'e/tsconfig.json:2']);
+});
+
 function messages(context: TestContext, files: Record<string, string>, scanRoot = ''): string[] {
   return scan(context, files, scanRoot).map((finding) => `${finding.file}: ${finding.message}`);
 }
@@ -66,8 +79,32 @@ test('tsconfig-strict-disabled leaves decorator and emit-only strict flags and u
     'd/tsconfig.json':
       '{ "extends": ["./strict.json", "./loose.json"], "compilerOptions": { "noImplicitThis": false } }',
   });
-  // The later base turns strict off, so the child's opt-out loosens nothing further.
-  assert.deepEqual(found, []);
+  // The later unscanned base disables strict itself. The child's noImplicitThis adds no second finding.
+  assert.deepEqual(found, ['d/tsconfig.json:1']);
+});
+
+test('inherited primary strictness opt-outs are reported once in the selected scope', (context) => {
+  const configs = {
+    'tsconfig.base.json': '{"compilerOptions":{"strict":false}}',
+    'app/tsconfig.json': '{\n "extends":"../tsconfig.base.json"}',
+    'app/tsconfig.build.json': '{"extends":"./tsconfig.json"}',
+    'app/tsconfig.strict.json': '{"extends":"../tsconfig.base.json","compilerOptions":{"strict":true}}',
+    'app/nulls.json': '{"compilerOptions":{"strict":true,"strictNullChecks":false}}',
+    'app/tsconfig.nulls.json': '{"extends":"./nulls.json"}',
+    'app/any.json': '{"compilerOptions":{"noImplicitAny":false}}',
+    'app/tsconfig.any.json': '{"extends":"./any.json"}',
+    'app/tsconfig.restored.json': '{"extends":"./any.json","compilerOptions":{"strict":true,"noImplicitAny":true}}',
+  };
+  assert.deepEqual(findings(context, configs).sort(), [
+    'app/tsconfig.any.json:1',
+    'app/tsconfig.nulls.json:1',
+    'tsconfig.base.json:1',
+  ]);
+  assert.deepEqual(findings(context, configs, 'app').sort(), [
+    'tsconfig.any.json:1',
+    'tsconfig.json:2',
+    'tsconfig.nulls.json:1',
+  ]);
 });
 
 test('tsconfig-strict-disabled flags a missing strict when the project uses TypeScript before 6.0', (context) => {
@@ -167,9 +204,21 @@ test('tsconfig-strict-disabled explains only the checks that are actually off', 
       advice,
     'missing/tsconfig.json: This tsconfig never sets `strict`, and TypeScript before 6.0 leaves it off by default, so null and undefined values pass the compiler and fail at runtime. Add `"strict": true`, ' +
       advice,
-    'nulls/tsconfig.json: This tsconfig turns off strict type checking, so null and undefined values pass the compiler and fail at runtime. Enable `"strict": true`, ' +
-      advice,
+    'nulls/tsconfig.json: This tsconfig turns off strict type checking, so null and undefined values pass the compiler and fail at runtime. Set `"strictNullChecks": true` in `compilerOptions`.',
   ]);
+});
+
+test('tsconfig-strict-disabled recommends overriding inherited flags that strict alone cannot enable', (context) => {
+  const [finding] = scan(context, {
+    '_tsconfig.base.json': '{"compilerOptions":{"strict":false,"noImplicitAny":false,"strictNullChecks":true}}',
+    'app/tsconfig.json': '{\n  "extends":"../_tsconfig.base.json"}',
+  });
+  assert.equal(finding.file, 'app/tsconfig.json');
+  assert.equal(finding.line, 2);
+  assert.equal(
+    finding.message,
+    'This tsconfig turns off strict type checking, so implicit `any` types pass the compiler unchecked. Set `"strict": true` and `"noImplicitAny": true` in `compilerOptions`.',
+  );
 });
 
 test('tsconfig-strict-disabled reports a strict-family opt-out inherited from a base it does not scan', (context) => {

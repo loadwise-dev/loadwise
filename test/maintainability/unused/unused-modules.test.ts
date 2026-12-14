@@ -245,6 +245,44 @@ test('an export nothing imports and a file nothing imports are reported', async 
   assert.match(unused.message, /`unused`/);
 });
 
+test('destructured CommonJS imports consume only the requested keys and default imports keep all keys', async () => {
+  for (const source of [
+    'module.exports = { kept: 1, spare: 2 };',
+    'exports.kept = 1; exports.spare = 2;',
+    'module.exports.kept = 1; module.exports.spare = 2;',
+  ]) {
+    const project = { 'src/items.cjs': source };
+    const findings = await scanProject({
+      ...project,
+      'src/index.js': "const { kept: first } = require('./items.cjs');",
+    });
+    assert.deepEqual(
+      findings.map(({ exportName }) => exportName),
+      ['spare'],
+    );
+    assert.deepEqual(await scanProject({ ...project, 'src/index.js': "import items from './items.cjs';" }), []);
+    assert.deepEqual(
+      await scanProject({ ...project, 'src/index.js': "const { kept, ...rest } = require('./items.cjs');" }),
+      [],
+    );
+  }
+});
+
+test('shadowed require does not load files or add uncertainty, while Node factories do load files', async () => {
+  const target = { 'src/items.js': 'export const first = 1;' };
+  const shadow = "function local(require, name) { require(name); require('./items'); }";
+  const findings = await scanProject({ ...target, 'src/index.js': shadow });
+  assert.deepEqual(summary(findings), ['unreferenced-file src/items.js']);
+  assert.equal(findings[0].contextualReason, undefined);
+  for (const factory of [
+    "import * as nodeModule from 'node:module'; const load = nodeModule.createRequire(import.meta.url);",
+    "const { createRequire: make } = require('module'); const load = make(__filename);",
+    "const nodeModule = require('node:module'); const load = nodeModule.createRequire(__filename);",
+  ]) {
+    assert.deepEqual(await scanProject({ ...target, 'src/index.js': factory + " load('./items');" }), []);
+  }
+});
+
 test('type imports, namespace imports, require and literal dynamic imports count as use', async () => {
   const findings = await scanProject({
     'package.json': '{"main":"src/index.ts"}',
@@ -439,6 +477,56 @@ test('entry points and framework conventions are never reported', async () => {
     'src/orphan.service.ts': 'export class Orphan {}',
   });
   assert.deepEqual(summary(findings), ['unreferenced-file src/orphan.service.ts']);
+});
+
+test('workflow Node steps allow literal flags and script arguments but exclude expression mode', async () => {
+  const { workflowNodeEntries } = await import('../../../lib/maintainability/entry-points/workflow-entry-points.js');
+  const workflow = [
+    'jobs:',
+    '  build:',
+    '    steps:',
+    '      - run: node --experimental-strip-types scripts/build.ts --prod',
+    "      - run: node -r ts-node/register 'src/check.ts' --level 2",
+    '      - run: node --import=tsx src/validate.ts --ci',
+    "      - run: node -e 'check' fake.js",
+    '      - run: node --print fake.js',
+    '      - run: node --unknown fake.js',
+  ].join('\n');
+  assert.deepEqual([...workflowNodeEntries(workflow)], ['scripts/build.ts', 'src/check.ts', 'src/validate.ts']);
+});
+
+test('HTML application scripts resolve at the package root after XML and CDATA', async () => {
+  const findings = await scanProject({
+    'site/package.json': '{}',
+    'site/docs/page.html': [
+      '<?xml version="1.0"?>',
+      '<![CDATA[<script src="/src/dead.ts"></script>]]>',
+      '<script src="//src/other.ts"></script>',
+      '<script type="module" src="/src/start.ts"></script>',
+    ].join('\n'),
+    'site/src/start.ts': 'run();',
+    'site/src/dead.ts': 'run();',
+    'site/src/other.ts': 'run();',
+  });
+  assert.deepEqual(summary(findings), ['unreferenced-file site/src/dead.ts', 'unreferenced-file site/src/other.ts']);
+});
+
+test('forwarded types and private exports cannot both remove the last module marker', async () => {
+  const findings = await scanProject({
+    'package.json': '{"private":true}',
+    'src/index.ts': "import './helpers';",
+    'src/schema.ts': 'export type Pending = string;',
+    'src/helpers.ts': [
+      "import type { Pending } from './schema';",
+      'export type { Pending };',
+      '',
+      'export const limit = 10;',
+      'consume(limit);',
+    ].join('\n'),
+  });
+  const helperFindings = findings.filter(({ file }) => file === 'src/helpers.ts');
+  assert.ok(helperFindings.find(({ exportName }) => exportName === 'Pending')?.fix);
+  assert.equal(helperFindings.find(({ exportName }) => exportName === 'limit')?.fix, undefined);
 });
 
 test('literal Node entries in GitHub workflow steps count as entry points', async () => {

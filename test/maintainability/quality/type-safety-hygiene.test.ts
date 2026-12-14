@@ -294,6 +294,8 @@ test('focused-test-committed recognizes more test file names and folders', () =>
 
 test('ts-suppression-without-reason flags a trailing directive on a code line', () => {
   assert.deepEqual(lines('src/a.ts', 'setup(); // @ts-ignore\nbroken();', 'ts-suppression-without-reason'), [1]);
+  const nested = ['function run() {', '  setup(); // @ts-ignore', '} // @ts-expect-error', 'broken();'].join('\n');
+  assert.deepEqual(lines('src/a.ts', nested, 'ts-suppression-without-reason'), [2, 3]);
 });
 
 test('double-type-assertion flags a comment between as and unknown', () => {

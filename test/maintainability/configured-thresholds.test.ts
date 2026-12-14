@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { parseReport } from '../types/cli-report.js';
 import { tempDirectory } from '../shared/temp-project.js';
+import { nativeOnly } from '../shared/optional-ast-grep.js';
 import { loadPolicy } from '../../lib/maintainability/project.js';
 import { scan } from '../../lib/maintainability/scan.js';
 import { scanChangedFiles } from '../../lib/maintainability/scan-changed.js';
@@ -109,6 +110,23 @@ test('maint applies config-relative thresholds, inclusive maxima and legacy fall
   fs.writeFileSync(filename, '{}');
   assert.deepEqual(ruleIds(runCli(), 'strict.js'), []);
 });
+
+test(
+  'a polyglot failure during worker startup rejects the scan without an unhandled rejection',
+  nativeOnly,
+  async (context) => {
+    const root = tempDirectory(context, 'maint-worker-polyglot-');
+    context.mock.method(os, 'availableParallelism', () => 3);
+    fs.writeFileSync(path.join(root, 'entry.js'), 'export {};');
+    fs.writeFileSync(path.join(root, 'worker.py'), 'def worker(a, b, c, d, e, f): return a\n');
+    const policy = loadPolicy();
+    policy.limitsFor = (file) => {
+      if (file === 'worker.py') throw new Error('Fixture polyglot threshold failure.');
+      return policy.limits;
+    };
+    await assert.rejects(scan(root, policy, { parallelFrom: 1 }), /Fixture polyglot threshold failure/);
+  },
+);
 
 test('a limit error on a later worker batch rejects the scan', async (context) => {
   const root = tempDirectory(context, 'maint-worker-limits-');

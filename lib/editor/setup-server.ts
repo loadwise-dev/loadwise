@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import semver from 'semver';
 import { packageManifest, packageRoot } from '../shared/package-root.js';
+import { renameWithRetry } from '../shared/system/atomic-write.js';
+import { fileKey } from '../shared/system/file-key.js';
 
 const execute = promisify(execFile);
 const installTimeoutMs = 300_000;
@@ -81,7 +83,8 @@ export function editorServerVersion(cli: string): string | null {
   const servers = path.dirname(editorServerDestination());
   const [install] = path.relative(servers, cli).split(path.sep);
   const suffix = `-${process.platform}-${process.arch}`;
-  if (!install.endsWith(suffix) || cli !== path.join(servers, install, serverCli)) return null;
+  const platformFolder = process.platform === 'win32' ? install.toLowerCase() : install;
+  if (!platformFolder.endsWith(suffix) || fileKey(cli) !== fileKey(path.join(servers, install, serverCli))) return null;
   return semver.valid(install.slice(0, -suffix.length));
 }
 
@@ -124,7 +127,7 @@ export async function ensureEditorServer(): Promise<EditorServerCommand> {
     );
     await access(path.join(stage, cli));
     try {
-      await rename(stage, destination);
+      renameWithRetry(stage, destination);
     } catch (error) {
       // Concurrent setups may finish the same immutable version while this one is preparing it.
       if (!(await isFile(command.args[0]))) throw error;

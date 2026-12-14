@@ -21,6 +21,8 @@ test('reports independent GETs in known Next Server Component pages', (context) 
     'tsconfig.json': config,
     'package.json': '{"dependencies":{"next":"*"}}',
     'app/products/page.tsx': waterfall,
+    'globals.tsx': ' '.repeat(100) + 'declare const sharedHeaders: Record<string, string>;',
+    'app/headers/page.tsx': waterfall.replace("method: 'GET'", 'headers: sharedHeaders'),
     'app/client/page.tsx': "'use client';\n" + waterfall,
     'app/dependent/page.tsx': waterfall.replace("'https://example.test/reviews'", 'products.url'),
     'app/duplicate/page.tsx': waterfall.replace("'https://example.test/reviews'", "'https://example.test/products'"),
@@ -40,7 +42,10 @@ test('reports independent GETs in known Next Server Component pages', (context) 
   const matching = output.findings.filter(({ ruleId }) => ruleId === 'next-server-fetch-waterfall');
   assert.deepEqual(
     matching.map(({ file, line, column }) => [path.relative(root, file ?? '').replaceAll('\\', '/'), line, column]),
-    [['app/products/page.tsx', 4, 29]],
+    [
+      ['app/headers/page.tsx', 4, 29],
+      ['app/products/page.tsx', 4, 29],
+    ],
   );
   assert.ok(matching.every(({ contextualReason, fix }) => contextualReason && !fix));
   const unrelatedRoot = tempProject(context, {

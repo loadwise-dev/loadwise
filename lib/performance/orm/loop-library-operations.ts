@@ -6,6 +6,7 @@ import { findRepeatOwner } from '../collections/repeated.js';
 import { iteratedCollection } from '../query-loops/service-loop-collections.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
 import { packageOf } from '../schema/ts-helpers.js';
+import { methodOwner } from './orm-owners.js';
 import type { CallExpression, Expression, Node, PropertyName, TaggedTemplateExpression } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
@@ -262,6 +263,20 @@ function sequelizeWrite(call: CallExpression, name: string, checker: CheckerAdap
   return { executes: !sequelizeWhereHasKeys(call, checker), write: true };
 }
 
+function batchedMongooseWrite(call: CallExpression, name: string, checker: CheckerAdapter): boolean {
+  // `updateOne` and `deleteOne` change one document even with a `$in` filter; only `*Many` batches.
+  return name.endsWith('Many') && !!call.arguments[0] && hasKeyList(call.arguments[0], false, checker);
+}
+
+function chainedMongooseWrite(call: CallExpression, checker: CheckerAdapter) {
+  for (const step of chainCalls(call)) {
+    const name = stepName(step);
+    if (!name || !mongooseQueryWrites.has(name) || !ts.isPropertyAccessExpression(step.expression)) continue;
+    if (methodOwner(step.expression.name, checker) === 'Mongoose Model')
+      return { name, writeCall: step, executes: !batchedMongooseWrite(step, name, checker) };
+  }
+}
+
 function mongooseWrite(
   call: CallExpression,
   name: string,
@@ -271,8 +286,7 @@ function mongooseWrite(
   if (mongooseSaves.has(name) && (owner === 'Mongoose Document' || (owner === 'Mongoose Model' && name === 'create')))
     return { executes: true, write: true, reason: SAVE_MIDDLEWARE_REASON };
   if (owner !== 'Mongoose Model' || !mongooseQueryWrites.has(name)) return;
-  // `updateOne` and `deleteOne` change one document even with a `$in` filter; only `*Many` batches.
-  const batched = name.endsWith('Many') && !!call.arguments[0] && hasKeyList(call.arguments[0], false, checker);
+  const batched = batchedMongooseWrite(call, name, checker);
   return { executes: !batched && consumesLazyQuery(call, checker), write: true };
 }
 
@@ -417,7 +431,12 @@ function taggedLoopQuery(node: TaggedTemplateExpression, context: PerformanceRul
   const head = ts.isTemplateExpression(template) ? template.head.text : '';
   const batched = spans.some(({ expression }, index) => {
     const value = ts.skipOuterExpressions(expression);
-    const helperArgument = ts.isCallExpression(value) ? value.arguments[0] : undefined;
+    const helperArgument =
+      owner === 'postgres.js' &&
+      ts.isCallExpression(value) &&
+      ts.skipOuterExpressions(value.expression).getText() === tag.getText()
+        ? value.arguments[0]
+        : undefined;
     if (helperArgument) return isArrayType(helperArgument, context.checker);
     const before = index === 0 ? head : spans[index - 1].literal.text;
     return listOperand.test(before) && isArrayType(value, context.checker);
@@ -427,6 +446,7 @@ function taggedLoopQuery(node: TaggedTemplateExpression, context: PerformanceRul
 }
 
 export {
+  chainedMongooseWrite,
   hasKeyList,
   isArrayType,
   libraryLoopOperation,

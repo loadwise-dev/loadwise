@@ -549,6 +549,15 @@ test('module-loading setup only counts when it runs at startup through the real 
     assertReports(source(loader), setup);
   }
   assertReports(source(`require('./cls-setup');`).replace(' // report', ''), setup);
+  for (const [runtime, typed] of [
+    ['js', 'ts'],
+    ['mjs', 'mts'],
+    ['cjs', 'cts'],
+  ]) {
+    assertReports(source(`require('./cls-setup.${runtime}');`).replace(' // report', ''), {
+      [`cls-setup.${typed}`]: setup['cls-setup.ts'],
+    });
+  }
 });
 
 test('a test entry adds no runtime path that has to load routing setup', (context: TestContext) => {
@@ -680,6 +689,24 @@ test('keeps the outer transaction of a named callback declared before the transa
     }`);
 });
 
+test('reanchors nested named transaction callbacks at each invocation', () => {
+  assertReports(`import { knex as connect, Knex } from 'knex';
+    const knex = connect({});
+    declare const row: object;
+    let trx: Knex.Transaction;
+    async function work(savepoint: Knex.Transaction) {
+      await savepoint.transaction(async (nested) => {
+        await trx('audit').insert(row);
+        await knex('audit').insert(row); // report
+      });
+    }
+    export async function run() {
+      trx = await knex.transaction();
+      await trx.transaction(work);
+      await trx.commit();
+    }`);
+});
+
 test('does not treat a transaction binding used as a computed element-access key as bound', () => {
   assertReports(`import { knex as connect } from 'knex';
     const knex = connect({});
@@ -760,6 +787,15 @@ test('imports used only in type positions do not count as startup loads', () => 
   // An interface is erased at emit; a class used only as a type is erased with it.
   assertReports(source, loading('export interface Config { value: number }'));
   assertReports(source, loading('export class Config { value = 1 }'));
+  const namespace = source.replace('{ Config }', '* as settings').replace(': Config', ': settings.nested.Config');
+  const nested = loading('export namespace nested { export class Config { value = 1 } }');
+  assertReports(namespace, nested);
+  assertReports(
+    namespace
+      .replace('declare const config: settings.nested.Config;', 'const config = new settings.nested.Config();')
+      .replace(' // report', ''),
+    nested,
+  );
 });
 
 test('awaited startup dynamic imports count as startup loads', () => {

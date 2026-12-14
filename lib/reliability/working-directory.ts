@@ -67,12 +67,23 @@ function completedModuleSetup(change: Node): boolean {
 }
 
 // Prove that an operation has finished in an earlier sibling statement of this execution scope.
-function precedes(first: Node, second: Node): boolean {
+function precedes(first: Node, second: Node, otherOperation: Node): boolean {
   const block = ts.findAncestor(
     first,
     (node) => (ts.isBlock(node) || ts.isSourceFile(node)) && node.pos <= second.pos && node.end >= second.end,
   );
   if (!block) return false;
+  // A change after the write can precede the next write when the read lives outside the loop, and vice versa.
+  const repeats = ts.findAncestor(block, (parent) => {
+    if (ts.isFunctionLike(parent)) return 'quit';
+    return (
+      ts.isIterationStatement(parent, false) &&
+      (otherOperation.pos < parent.pos ||
+        otherOperation.end > parent.end ||
+        otherOperation.getSourceFile() !== parent.getSourceFile())
+    );
+  });
+  if (repeats) return false;
   const firstStep = statementIn(block, first);
   const secondStep = statementIn(block, second);
   return !!firstStep && !!secondStep && firstStep.end <= secondStep.pos;
@@ -86,9 +97,9 @@ export function stableDirectoryBetween(read: Node, write: Node, changes: readonl
     const owner = executedOwner(change);
     // The reader's body is checked at the read itself. Its projected call can include work done before that read.
     if (change === readCall) return false;
-    if (owner === readOwner && precedes(change, read)) return false;
-    if (owner === writeOwner && precedes(write, change)) return false;
-    if (readCall && owner === writeOwner && precedes(change, readCall)) return false;
+    if (owner === readOwner && precedes(change, read, write)) return false;
+    if (owner === writeOwner && precedes(write, change, readCall ?? read)) return false;
+    if (readCall && owner === writeOwner && precedes(change, readCall, write)) return false;
     return owner === readOwner || owner === writeOwner || owner === undefined;
   });
 }

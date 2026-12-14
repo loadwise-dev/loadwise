@@ -24,6 +24,11 @@ test('default numeric sort reports contextual advice only for proven arrays with
       scores.toSorted((left, right) => right - left);
       typedScores.toSorted();
       scores.sort?.();
+      const maybeScores: number[] | undefined = Math.random() ? scores : undefined;
+      maybeScores?.sort();
+      maybeScores?.toSorted();
+      maybeScores?.sort((left, right) => left - right);
+      labels?.sort();
     }
   `).filter(({ ruleId }) => ruleId === 'numeric-array-default-sort');
 
@@ -32,6 +37,9 @@ test('default numeric sort reports contextual advice only for proven arrays with
     [
       [4, 14],
       [5, 22],
+      [14, 14],
+      [16, 20],
+      [17, 20],
     ],
   );
   assert.ok(findings.every(({ contextualReason, fix }) => contextualReason && !fix));

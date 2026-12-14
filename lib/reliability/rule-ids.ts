@@ -311,7 +311,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'csharp-async-void': 'An async void method cannot be awaited and can crash the process on unhandled exceptions.',
   'csharp-disposable-without-using':
     'A C# stream, connection or other IDisposable is created without using, so an exception leaks it.',
-  'csharp-sync-task-wait-in-async': 'A C# async method uses Result or Wait() on a recognized Task parameter.',
+  'csharp-sync-task-wait-in-async': 'A C# async method waits synchronously on a recognized Task parameter.',
   'db-pool-client-not-released':
     'A locally held database connection, transaction or session can leave its scope without being released.',
   'discarded-error-result': 'A call discards a typed Either or Result that can carry a failure as a value.',

@@ -129,6 +129,20 @@ export async function run(ids: string[]) {
   assert.deepEqual(findingsFor(context, 'floating-promise', fixed), []);
 });
 
+test('forEach rewrites skip optional calls, rest callbacks and Map values', (context) => {
+  const source = `declare function save(id: string): Promise<void>;
+export async function run(ids: string[], optional: string[] | undefined, lookup: Map<number, string>) {
+  optional?.forEach(async (id) => await save(id));
+  ids.forEach?.(async (id) => await save(id));
+  ids.forEach(async (...args) => await save(args[0]));
+  lookup.forEach(async (id) => await save(id));
+}
+`;
+  const findings = findingsFor(context, 'floating-promise', source);
+  assert.equal(findings.length, 3);
+  for (const finding of findings) assert.equal(finding.fix, undefined);
+});
+
 test('no forEach rewrite when the callback returns, uses this or arguments, reassigns its item or the owner is sync', (context) => {
   const source = `declare function save(id: string): Promise<void>;
 export async function run(ids: string[]) {

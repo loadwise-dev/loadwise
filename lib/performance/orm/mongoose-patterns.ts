@@ -2,12 +2,12 @@
 // $match stages. mongoose-hydrate-for-to-object: Hydrating a Mongoose Document only to immediately
 // convert it via .toObject()/.toJSON().
 import { ts } from '../../shared/analysis/compiler.js';
-import { declaredInPackage, propertyName } from '../schema/ts-helpers.js';
+import { referencesOf } from '../../shared/analysis/ast-semantics.js';
+import { declaredInPackage, initializerOf, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
 import type {
   CallExpression,
   Expression,
-  Identifier,
   NewExpression,
   Node,
   ObjectLiteralElementLike,
@@ -54,6 +54,62 @@ function programSourceMatches(program: ProgramAdapter, pattern: RegExp): boolean
   );
   scans.set(pattern, matches);
   return matches;
+}
+
+function sourceValue(node: Expression, checker: CheckerAdapter): Node {
+  const value = ts.skipOuterExpressions(node);
+  if (!ts.isIdentifier(value) && !ts.isPropertyAccessExpression(value)) return value;
+  const initializer = initializerOf(value, checker);
+  if (initializer) return initializer;
+  const declaration = resolvedSymbol(value, checker)?.valueDeclaration;
+  if (!declaration || !ts.isExportAssignment(declaration)) return value;
+  const exported = ts.skipOuterExpressions(declaration.expression);
+  return initializerOf(exported, checker) ?? exported;
+}
+
+function overrideReceiver(expression: Expression): Expression | undefined {
+  if (ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression)) {
+    const [option] = expression.arguments;
+    if (
+      expression.expression.name.text === 'set' &&
+      option &&
+      ts.isStringLiteralLike(option) &&
+      TO_PLAIN_METHODS.has(option.text)
+    )
+      return expression.expression.expression;
+  }
+  if (!ts.isBinaryExpression(expression) || expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  const target = expression.left;
+  if (!ts.isPropertyAccessExpression(target) || !TO_PLAIN_METHODS.has(target.name.text)) return;
+  const methods = target.expression;
+  if (ts.isPropertyAccessExpression(methods) && methods.name.text === 'methods') return methods.expression;
+}
+
+// Overrides can be registered after construction, alongside entirely unrelated schemas.
+function hasConversionOverride(schema: Node, checker: CheckerAdapter): boolean {
+  const source = schema.getSourceFile();
+  if (!PLAIN_OUTPUT_CUSTOMIZATION.test(source.text)) return false;
+  for (const statement of source.statements) {
+    if (!ts.isExpressionStatement(statement)) continue;
+    const receiver = overrideReceiver(statement.expression);
+    if (receiver && sourceValue(receiver, checker) === schema) return true;
+  }
+  return false;
+}
+
+function modelSchemaMatches(call: CallExpression, checker: CheckerAdapter, pattern: RegExp): boolean {
+  const method = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(method)) return false;
+  const model = sourceValue(method.expression, checker);
+  if (!ts.isCallExpression(model) || !model.arguments[1]) return false;
+  const schema = sourceValue(model.arguments[1], checker);
+  if (pattern.test(schema.getText())) return true;
+  if (
+    (ts.isNewExpression(schema) || ts.isCallExpression(schema)) &&
+    schema.arguments?.some((argument) => pattern.test(sourceValue(argument, checker).getText()))
+  )
+    return true;
+  return pattern === PLAIN_OUTPUT_CUSTOMIZATION && hasConversionOverride(schema, checker);
 }
 
 // Mongoose only: Sequelize and other ORMs also name their base class `Model` and offer
@@ -109,7 +165,7 @@ function isUncastStringId(value: Expression, checker: CheckerAdapter): boolean {
 function checkAggregateUncastId(call: CallExpression, context: PerformanceRuleContext): void {
   const pipeline = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!pipeline || !ts.isArrayLiteralExpression(pipeline)) return;
-  if (programSourceMatches(context.program, STRING_ID_SCHEMA)) return;
+  if (modelSchemaMatches(call, context.checker, STRING_ID_SCHEMA)) return;
   for (const element of pipeline.elements) {
     const filter = matchFilter(element);
     if (!filter) continue;
@@ -193,18 +249,6 @@ function isPresenceCheck(reference: Node): boolean {
   return false;
 }
 
-function referencesOf(declarationName: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
-  const symbol = checker.getSymbolAtLocation(declarationName);
-  const references: Identifier[] = [];
-  (function visit(node: Node): void {
-    if (ts.isIdentifier(node) && node !== declarationName && checker.getSymbolAtLocation(node) === symbol) {
-      references.push(node);
-    }
-    ts.forEachChild(node, visit);
-  })(scope);
-  return references;
-}
-
 // True when the stored result is only null-checked and converted: any other use (save, instance
 // methods, virtuals, passing it on) needs the hydrated Document.
 function variableOnlyConvertedToPlain(declaration: Node, checker: CheckerAdapter): boolean {
@@ -235,7 +279,7 @@ function hydratesOnlyToConvert(call: CallExpression, checker: CheckerAdapter): b
 
 function checkHydrateForToObject(call: CallExpression, context: PerformanceRuleContext): void {
   if (!hydratesOnlyToConvert(call, context.checker)) return;
-  if (programSourceMatches(context.program, PLAIN_OUTPUT_CUSTOMIZATION)) return;
+  if (modelSchemaMatches(call, context.checker, PLAIN_OUTPUT_CUSTOMIZATION)) return;
   context.report(
     call,
     HYDRATE_RULE,

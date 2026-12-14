@@ -143,12 +143,12 @@ function leadingText(pieces: UrlPiece[] | undefined): string | undefined {
   return text;
 }
 
-function isUrlConstructor(callee: Node, checker: CheckerAdapter): boolean {
+function isUrlConstructor(callee: Node, checker: CheckerAdapter, name: 'URL' | 'URLSearchParams' = 'URL'): boolean {
   if (!ts.isIdentifier(callee)) return false;
   const imported = importedFrom(callee, checker);
-  if (imported) return imported.module === 'url' && imported.exported === 'URL';
+  if (imported) return imported.module === 'url' && imported.exported === name;
   const declaration = checker.getSymbolAtLocation(callee)?.valueDeclaration;
-  return callee.text === 'URL' && (!declaration || declaration.getSourceFile().isDeclarationFile);
+  return callee.text === name && (!declaration || declaration.getSourceFile().isDeclarationFile);
 }
 
 // A direct call to a const formatter can prove the prefix despite dynamic substitutions in its

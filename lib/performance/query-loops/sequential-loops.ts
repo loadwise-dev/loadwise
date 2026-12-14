@@ -1,6 +1,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { breaksOutOf, catchesItemFailure, isBreakTarget, isolatesEachItem } from './query-loop-item-failure.js';
 import { findRepeatOwner, outerExpression, promiseCombinatorOf } from '../collections/repeated.js';
+import { sameBinding } from './query-loop-helpers.js';
 import {
   assignmentTargetNames,
   bindingNames,
@@ -90,6 +91,34 @@ function rootIdentifier(expression: Expression): Identifier | undefined {
 
 function loopCondition(owner: ConditionalLoop): Expression | undefined {
   return ts.isForStatement(owner) ? owner.condition : owner.expression;
+}
+
+// An awaited boolean controls another pass directly. For other result types a stationary read
+// remains reportable unless the incrementor walks the previous result.
+export function advancesLoopCondition(call: Node, owner: RepeatOwner, checker: CheckerAdapter): boolean {
+  if (!ts.isWhileStatement(owner) && !ts.isDoStatement(owner) && !ts.isForStatement(owner)) return false;
+  const condition = loopCondition(owner);
+  const awaited = outerExpression(call).parent;
+  if (!condition || !ts.isAwaitExpression(awaited)) return false;
+  const value = outerExpression(awaited);
+  const assignment = value.parent;
+  if (
+    !ts.isBinaryExpression(assignment) ||
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    assignment.right !== value
+  )
+    return false;
+  const target = ts.skipOuterExpressions(assignment.left);
+  if (!ts.isIdentifier(target) || !sameBinding(target, ts.skipOuterExpressions(condition), checker)) return false;
+  if (
+    ts.isForStatement(owner) &&
+    owner.incrementor === outerExpression(assignment) &&
+    readsMemberPath(call, target.text)
+  )
+    return true;
+  return (
+    !usesLoopCounter(call, owner) && hasBitFlag(checker.getTypeAtLocation(awaited).flags, ts.TypeFlags.BooleanLike)
+  );
 }
 
 function conditionNamesOf(owner: ConditionalLoop): Set<string> {

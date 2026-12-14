@@ -88,6 +88,18 @@ language: Go
 severity: warning
 message: Concatenating strings inside a loop allocates a new string on every iteration. Use strings.Builder instead.
 utils:
+  function:
+    any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
+  string-binding:
+    any:
+      - pattern: var $ACC string
+      - pattern: var $ACC string = $VALUE
+      - all:
+          - pattern: $ACC := $INIT
+          - has: { field: right, has: { matches: string-operand } }
+      - all:
+          - pattern: var $ACC = $INIT
+          - has: { kind: var_spec, has: { field: value, has: { matches: string-operand } } }
   string-operand:
     any:
       - kind: interpreted_string_literal
@@ -118,14 +130,42 @@ rule:
                   has:
                     field: right
                     matches: string-operand
-        - inside:
-            any:
-              - kind: function_declaration
-              - kind: method_declaration
-              - kind: func_literal
-            stopBy: end
-            has:
-              stopBy: end
-              any:
-                - pattern: $ACC := ""
-                - pattern: var $ACC string
+        - all:
+            - any:
+                - inside:
+                    matches: function
+                    stopBy: { matches: function }
+                    has:
+                      field: parameters
+                      has:
+                        kind: parameter_declaration
+                        all:
+                          - has: { field: name, pattern: $ACC }
+                          - has: { field: type, regex: '^string$' }
+                - inside:
+                    stopBy: { matches: function }
+                    follows:
+                      stopBy: end
+                      matches: string-binding
+            - not:
+                inside:
+                  stopBy: { matches: function }
+                  any:
+                    - follows:
+                        stopBy: end
+                        any:
+                          - kind: short_var_declaration
+                            has: { field: left, has: { kind: identifier, pattern: $ACC } }
+                          - kind: var_declaration
+                            has: { kind: var_spec, has: { field: name, pattern: $ACC } }
+                        not: { matches: string-binding }
+                    - kind: for_statement
+                      has:
+                        any:
+                          - kind: range_clause
+                            has: { field: left, has: { kind: identifier, pattern: $ACC } }
+                          - kind: for_clause
+                            has:
+                              field: initializer
+                              kind: short_var_declaration
+                              has: { field: left, has: { kind: identifier, pattern: $ACC } }

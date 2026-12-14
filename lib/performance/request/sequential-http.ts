@@ -218,7 +218,11 @@ function freshPerIterationReceiver(target: MemberWrite, loop: LoopStatement, che
   const symbol = checker.getSymbolAtLocation(target.root);
   const declaration = symbol?.valueDeclaration;
   if (!symbol || !declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
-  if (declaration.getStart() < loop.statement.getStart() || declaration.getEnd() > loop.statement.getEnd())
+  if (
+    declaration.getSourceFile() !== loop.getSourceFile() ||
+    declaration.getStart() < loop.statement.getStart() ||
+    declaration.getEnd() > loop.statement.getEnd()
+  )
     return false;
   let value: Expression | undefined = ts.skipOuterExpressions(declaration.initializer);
   if (!isFreshAllocation(value)) return false;

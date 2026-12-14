@@ -28,20 +28,39 @@ rule:
             - inside:
                 kind: function_declaration
                 stopBy: { kind: function_declaration }
-                inside: { kind: source_file }
+                inside:
+                  any:
+                    - kind: source_file
+                    - kind: class_body
+                      inside:
+                        any: [{ kind: class_declaration }, { kind: object_declaration }]
+                        not: { has: { kind: delegation_specifier } }
                 not:
                   has: { field: receiver, kind: receiver_type }
+            - any:
+                - inside:
+                    kind: source_file
+                    stopBy: end
+                    has:
+                      kind: import_list
+                      has:
+                        any:
+                          - all:
+                              - pattern: import kotlinx.coroutines.$CALLEE
+                              - regex: '^import\s+kotlinx\.coroutines\.runBlocking$'
+                          - pattern: import kotlinx.coroutines.runBlocking as $CALLEE
+                - all:
+                    - has: { kind: simple_identifier, regex: '^runBlocking$' }
+                    - inside:
+                        kind: source_file
+                        stopBy: end
+                        has:
+                          kind: import_list
+                          has: { pattern: import kotlinx.coroutines.* }
+                          not: { has: { kind: import_header, regex: '(\.|\bas\s+)runBlocking$' } }
             - inside:
                 kind: source_file
                 stopBy: end
-                has:
-                  kind: import_list
-                  has:
-                    any:
-                      - all:
-                          - pattern: import kotlinx.coroutines.$CALLEE
-                          - regex: '^import\s+kotlinx\.coroutines\.runBlocking$'
-                      - pattern: import kotlinx.coroutines.runBlocking as $CALLEE
                 not:
                   has:
                     stopBy: end

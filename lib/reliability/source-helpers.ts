@@ -36,6 +36,20 @@ function isAccess(node: Node): node is AccessExpression {
   return ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
 }
 
+function within(node: Node, container: Node): boolean {
+  return node.pos >= container.pos && node.end <= container.end && node.getSourceFile() === container.getSourceFile();
+}
+
+// A truth test or comparison observes a resource without giving it to another owner.
+function inspectsOnly(node: Node): boolean {
+  const parent = node.parent;
+  if (ts.isIfStatement(parent)) return parent.expression === node;
+  if (ts.isConditionalExpression(parent)) return parent.condition === node;
+  if (ts.isPrefixUnaryExpression(parent)) return parent.operator === ts.SyntaxKind.ExclamationToken;
+  if (ts.isTypeOfExpression(parent)) return true;
+  return ts.isBinaryExpression(parent) && isEqualityOperator(parent.operatorToken.kind);
+}
+
 function isAssignmentOperator(kind: number): boolean {
   return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
 }
@@ -71,6 +85,7 @@ export {
   constInitializer,
   constInitializerOf,
   findingAt,
+  inspectsOnly,
   isAccess,
   isAssignmentOperator,
   isEqualityOperator,
@@ -78,5 +93,6 @@ export {
   isNegatedEquality,
   isVendoredOrGenerated,
   vendoredFolder,
+  within,
   withoutParentheses,
 };

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { tempDirectory } from '../shared/temp-project.js';
 import { codeActions, fixAllKind } from '../../lib/editor/actions.js';
 import { buildDiagnostics, hoverFor } from '../../lib/editor/diagnostics.js';
@@ -10,7 +12,7 @@ import { createDismissals, dismissalsPath } from '../../lib/editor/dismissals.js
 import { createEditorDocument, readDiskDocument } from '../../lib/editor/editor-document.js';
 import { fixAllEdit, fixEdit, missingFolders, targetError } from '../../lib/editor/fix-edits.js';
 import { classifyChange, watchedGlobs, watchPatternsFor } from '../../lib/editor/workspace-files.js';
-import { samePathSpelling } from '../../lib/editor/workspace-paths.js';
+import { filenameOf, readEditorSnapshotText, samePathSpelling } from '../../lib/editor/workspace-paths.js';
 import type { FixWorkspace } from '../../lib/editor/fix-edits.js';
 import type { WorkspaceFix } from '../../lib/editor/diagnostics.js';
 
@@ -33,6 +35,20 @@ function diskWorkspace(root: string): FixWorkspace {
 
 const problems: string[] = [];
 const options = { onProblem: (message: string) => problems.push(message) };
+
+test('editor file URIs ignore scheme casing and open and saved text share the UTF-8 byte cap', (context) => {
+  const root = tempDirectory(context, 'loadwise-paths-');
+  const filename = path.join(root, 'orders.ts');
+  const url = pathToFileURL(filename).href;
+  assert.equal(filenameOf(url.replace(/^file:/, 'FiLe:')), filename);
+  assert.equal(filenameOf(url.replace(/^file:/, 'other:')), undefined);
+  const text = 'é';
+  fs.writeFileSync(filename, text);
+  for (const open of [text, undefined]) {
+    assert.equal(readEditorSnapshotText(open, filename, 1), undefined);
+    assert.equal(readEditorSnapshotText(open, filename, 2), text);
+  }
+});
 
 test('an in-memory report snapshot supports a large dirty source only in its workspace', (context) => {
   const root = tempDirectory(context, 'loadwise-snapshot-');
@@ -219,6 +235,39 @@ test('a deleted project config spelled like the dismissals store stays a config'
   const root = tempDirectory(context, 'loadwise-writes-');
   const projectFile = path.join(root, dismissalsPath.toUpperCase());
   assert.equal(classifyChange(root, projectFile, path.relative(root, projectFile)), 'config');
+});
+
+test('dismissals wait out brief contention and recover a dead writer claim', async (context) => {
+  const root = tempDirectory(context, 'loadwise-dismiss-retry-');
+  const file = path.join(root, 'a.ts');
+  const store = createDismissals(root, options);
+  const stored = path.join(root, dismissalsPath);
+  fs.mkdirSync(path.dirname(stored));
+  const claim = (pid: number) => stored + '.reversal-' + pid + '-' + randomUUID() + '.lock';
+  const active = claim(process.pid);
+  fs.writeFileSync(active, '');
+  const competingWrite = setTimeout(() => {
+    fs.writeFileSync(stored, JSON.stringify([{ file: 'a.ts', ruleId: 'first' }]));
+    fs.unlinkSync(active);
+  }, 5);
+  try {
+    await store.add({ file, ruleId: 'second' });
+  } finally {
+    clearTimeout(competingWrite);
+  }
+  assert.equal(store.has({ file, ruleId: 'first' }), true);
+  const exited = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });
+  assert.equal(exited.status, 0);
+  const abandoned = claim(exited.pid);
+  fs.writeFileSync(abandoned, '');
+  await store.add({ file, ruleId: 'third' });
+  assert.equal(fs.existsSync(abandoned), false);
+  assert.equal(store.entries().length, 3);
+  const legacy = stored + '.lock';
+  fs.writeFileSync(legacy, '');
+  await assert.rejects(store.add({ file, ruleId: 'fourth' }), /old dismissal lock/);
+  assert.equal(fs.existsSync(legacy), true);
+  assert.equal(store.entries().length, 3);
 });
 
 test('independent dismissal writers preserve unrelated entries when add and remove overlap', async (context) => {
@@ -486,6 +535,47 @@ test('a fix whose own changes touch the same lines is refused', (context) => {
   const fix: WorkspaceFix = { changes: [change('ONE();'), change('UNO();')], note: undefined, requiresReview: false };
   assert.match(String(fixEdit(fix, diskWorkspace(root)).error), /same lines twice/);
   assert.equal(fixAllEdit([fix], diskWorkspace(root)).applied, 0);
+});
+
+test('first-line fixes follow the client view of a UTF-8 BOM without adding or deleting the mark', (context) => {
+  const root = tempDirectory(context, 'loadwise-bom-fix-');
+  const file = 'orders.ts';
+  const filename = path.join(root, file);
+  const mark = '\uFEFF';
+  const before = 'load();';
+  const after = 'batch();';
+  fs.writeFileSync(filename, mark + before + '\r\nnext();');
+  const workspace = diskWorkspace(root);
+  assert.equal(workspace.documentFor(filename)?.lineAt(0).text, before);
+  for (const reportedMark of ['', mark]) {
+    const fix: WorkspaceFix = {
+      changes: [{ file, filename, line: 1, before: reportedMark + before, after: reportedMark + after }],
+      note: undefined,
+      requiresReview: false,
+    };
+    const dirtyFix = (text: string) => {
+      const document = createEditorDocument(filename, text, { version: 2, isDirty: true });
+      return fixEdit(fix, { ...workspace, documentFor: () => document });
+    };
+    for (const visibleMark of ['', mark]) {
+      const result = dirtyFix(visibleMark + before + '\r\nchanged();');
+      const change = result.edit?.documentChanges?.[0];
+      assert.ok(change && 'edits' in change);
+      assert.deepEqual(change.edits, [
+        {
+          range: {
+            start: { line: 0, character: visibleMark.length },
+            end: { line: 0, character: visibleMark.length + before.length },
+          },
+          newText: after,
+        },
+      ]);
+    }
+    const shifted = dirtyFix('// header\r\n' + before + '\r\nnext();').edit?.documentChanges?.[0];
+    assert.ok(shifted && 'edits' in shifted);
+    assert.equal(shifted.edits[0].range.start.line, 1);
+    assert.match(String(dirtyFix('edited();\r\nnext();').error), /changed since the last scan/);
+  }
 });
 
 test('fix all combines only compatible import additions and keeps each statement fix atomic', (context) => {
@@ -896,6 +986,23 @@ test('editor quick fix and fix-all reject dirty buffers where the flagged line c
   const shiftedResult = fixEdit(fix, { ...workspace, documentFor: () => shifted });
   assert.equal(shiftedResult.error, undefined);
   assert.ok(shiftedResult.edit);
+  const report = [{ file: 'loop.ts', line: 3, column: 5, ruleId: 'batch', message: 'Batch.', fix }];
+  const original = createEditorDocument(filename, saved, { version: 1 });
+  const published = buildDiagnostics(root, 'loadwise perf', report, { documentFor: () => original });
+  const position = { line: 3, character: 4 };
+  const actions = codeActions(
+    published,
+    {
+      textDocument: { uri: published[0].uri },
+      range: { start: position, end: position },
+      context: { diagnostics: [] },
+    },
+    { ...workspace, documentFor: () => shifted },
+    root,
+  );
+  const action = actions.find(({ title }) => title === 'Apply fix: batch');
+  assert.ok(action?.edit);
+  assert.deepEqual(action.edit, shiftedResult.edit);
 
   // A duplicate inserted right before the target plus a separate later edit must be rejected as ambiguous.
   const dupPlusLaterEdit = [

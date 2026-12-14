@@ -92,6 +92,22 @@ test('builds the jobs first when the body has setup statements and a counter', (
   assert.match(requireFix(finding).note ?? '', /addBulk/);
 });
 
+test('keeps a multi-statement queue rewrite manual inside an unbraced branch', (context) => {
+  const [finding] = scan(
+    context,
+    `${queueImport}export async function run(queue: Queue, ids: string[], ready: boolean) {
+  let queued = 0;
+  if (ready) for (const id of ids) {
+    await queue.add('render', { id });
+    queued++;
+  }
+  return queued;
+}`,
+  );
+  assert.ok(finding);
+  assert.equal(finding.fix, undefined);
+});
+
 test('keeps the loop when the body skips items, awaits, or writes outside state before the add', (context) => {
   const findings = scan(
     context,

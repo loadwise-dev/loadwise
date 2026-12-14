@@ -138,6 +138,19 @@ test('without database code to put a helper beside, the lookup stays inline', (c
   assert.ok(requireFix(finding).changes.some((change: FixChange) => change.after.includes('LAST_INSERT_ID')));
 });
 
+test('a comment containing equals survives wrapping an inline insert ID fallback', (context) => {
+  const { 'src/database/schema.ts': _schema, ...withoutDatabase } = stubs;
+  const { findings } = scanWithFixes(context, {
+    ...withoutDatabase,
+    'src/orders/orders.service.ts': service('orders').replace('insertedId = ', 'insertedId = /* id = key */ '),
+  });
+  const finding = findings.find(({ ruleId }) => ruleId === 'drizzle-last-insert-id');
+  const after = requireFix(finding)
+    .changes.map((change) => change.after)
+    .join('\n');
+  assert.match(after, /insertedId = \/\* id = key \*\/\n\s+lastIdResult\?\.\[0\]\?\.insertId/);
+});
+
 test('the upload size fix names its limit and is review-only', (context) => {
   const { findings } = scanWithFixes(context, {
     'node_modules/@nestjs/platform-express/index.d.ts':

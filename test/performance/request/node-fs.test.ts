@@ -8,6 +8,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { analyzeFile } from '../../../lib/performance/analyze.js';
+import { rootRelativePath } from '../../../lib/performance/request/node-fs-context.js';
+
+test('root-relative paths follow changes to the working directory', (context) => {
+  const directory = tempDirectory(context);
+  const nested = path.join(directory, 'scripts');
+  fs.mkdirSync(nested);
+  const source = path.join(nested, 'file.ts');
+  const cwd = context.mock.method(process, 'cwd', () => directory);
+  assert.equal(rootRelativePath(source), 'scripts/file.ts');
+  cwd.mock.mockImplementation(() => nested);
+  assert.equal(rootRelativePath(source), 'file.ts');
+});
 
 function fsLines(source: string) {
   return lint(source)

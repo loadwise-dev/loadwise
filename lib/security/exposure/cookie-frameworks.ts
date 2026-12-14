@@ -223,6 +223,15 @@ function remixWrite(
 
 function frameworkCookieWrite(call: CallExpression, context: SecurityRuleContext): CookieWrite | undefined {
   const callee = unwrap(call.expression);
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.name) &&
+    (callee.name.text === 'setCookie' || callee.name.text === 'setSignedCookie')
+  ) {
+    const namespace = importedFrom(unwrap(callee.expression), context.checker);
+    if (namespace?.exported === '*')
+      return setCookieWrite(call, callee.name, callee.name.text, namespace.module, context);
+  }
   if (!ts.isIdentifier(callee)) return objectFormWrite(call, context);
   const binding = importedFrom(callee, context.checker);
   const exported = binding?.exported ?? callee.text;

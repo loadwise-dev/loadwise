@@ -706,6 +706,26 @@ test('a competing setup cannot publish between the final task check and rename',
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['tasks.json']);
 });
 
+test('task creation falls back without overwriting concurrent edits on filesystems without hard links', (context) => {
+  const root = tempDirectory(context, 'loadwise-task-copy-');
+  const codes = ['EXDEV', 'ENOTSUP', 'EPERM'];
+  const competing = path.join(root, 'competing');
+  const competingFile = path.join(competing, '.vscode', 'tasks.json');
+  const userTask = '{"tasks":[{"label":"Build"}]}';
+  context.mock.method(fs, 'linkSync', (_from: string, to: string) => {
+    if (to === competingFile) fs.writeFileSync(to, userTask, { flag: 'wx' });
+    throw Object.assign(new Error('hard links unsupported'), { code: codes.shift() ?? 'ENOTSUP' });
+  });
+  for (const directory of ['network', 'container', 'fat']) {
+    const project = path.join(root, directory);
+    const file = setupWorkspaceTask(project);
+    assert.ok(hasWorkspaceTask(project));
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['tasks.json']);
+  }
+  assert.throws(() => setupWorkspaceTask(competing), /changed during setup/);
+  assert.equal(fs.readFileSync(competingFile, 'utf8'), userTask);
+});
+
 test('a second setup succeeds after another invocation installs the same task', (context) => {
   const directory = tempDirectory(context, 'loadwise-task-competing-');
   const expectedFile = path.join(directory, '.vscode', 'tasks.json');

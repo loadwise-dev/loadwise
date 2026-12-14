@@ -152,7 +152,7 @@ rule:
     - not:
         inside:
           kind: synchronized_statement
-          stopBy: { kind: class_declaration }
+          stopBy: { matches: synchronous-scope-boundary }
           has:
             kind: parenthesized_expression
             has:
@@ -204,14 +204,17 @@ rule:
     - not:
         inside:
           kind: method_declaration
+          stopBy: { matches: synchronous-scope-boundary }
+          has:
+            kind: modifiers
+            all: [{ regex: '\bstatic\b' }, { regex: '\bsynchronized\b' }]
+    - not:
+        inside:
+          kind: method_declaration
           stopBy: { kind: class_declaration }
-          any:
-            - has:
-                kind: modifiers
-                all: [{ regex: '\bstatic\b' }, { regex: '\bsynchronized\b' }]
-            - has:
-                stopBy: end
-                matches: local-formatter-declaration
+          has:
+            stopBy: end
+            matches: local-formatter-declaration
 constraints:
   FORMAT: { kind: identifier }
 
@@ -263,7 +266,7 @@ rule:
                         kind: resource_specification
                         has: { stopBy: end, pattern: $VAR }
                     - kind: return_statement
-                      has: { stopBy: end, pattern: $VAR }
+                      has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
                     - has:
                         stopBy: end
                         kind: assignment_expression
@@ -273,7 +276,7 @@ rule:
                 kind: resource_specification
                 has: { stopBy: end, pattern: $VAR }
             - kind: return_statement
-              has: { stopBy: end, pattern: $VAR }
+              has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
             - has:
                 stopBy: end
                 kind: assignment_expression

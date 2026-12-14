@@ -1447,11 +1447,14 @@ test('editing ordinary YAML can add and remove the first Kubernetes input', asyn
 // Reusing polyglot reports needs the selection probe to finish, so tests that prove reuse lengthen
 // its deadline instead of depending on runner I/O latency. The stalled-probe test keeps the
 // production deadline and covers the fallback behavior.
-function polyglotProbeDeadline(workspace: Workspace): string[] {
+function polyglotFixtureArgs(workspace: Workspace): string[] {
   const probeDeadline = path.join(workspace.base, 'polyglot-probe-deadline.cjs');
   fs.writeFileSync(
     probeDeadline,
-    `const timeout = AbortSignal.timeout;
+    `// The server is already profiled. Its fake children must start without coverage:
+// stopCoverage() otherwise adds a V8 warning to their intentionally empty stderr.
+delete process.env.NODE_V8_COVERAGE;
+const timeout = AbortSignal.timeout;
 const productionProbeMs = 600;
 const fixtureProbeMs = 5_000;
 AbortSignal.timeout = (delay) => timeout(delay === productionProbeMs ? fixtureProbeMs : delay);`,
@@ -1470,7 +1473,7 @@ test('edits known to affect only existing JS or TS files keep completed polyglot
   const pythonRule = 'python-copy-growing-list';
   writeReport(workspace, 'perf-polyglot.json', [finding('queue.py', pythonRule)]);
   writeReport(workspace, 'watch.json', [finding('orders.ts', 'array-repeated-find')]);
-  const client = await startServer(context, workspace, { nodeArgs: polyglotProbeDeadline(workspace) });
+  const client = await startServer(context, workspace, { nodeArgs: polyglotFixtureArgs(workspace) });
   const finishes = () =>
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;
@@ -1539,7 +1542,7 @@ test('incomplete standalone polyglot scans retry after TypeScript-only edits', a
   const pythonUri = fileUri(workspace, 'queue.py');
   const pythonRule = 'python-copy-growing-list';
   writeReport(workspace, 'perf-polyglot.json', [finding('queue.py', pythonRule)]);
-  const client = await startServer(context, workspace, { nodeArgs: polyglotProbeDeadline(workspace) });
+  const client = await startServer(context, workspace, { nodeArgs: polyglotFixtureArgs(workspace) });
   const finishes = () =>
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;
@@ -2101,8 +2104,42 @@ async function startNestedFolders(context: TestContext, nestedFiles: Record<stri
   const client = await startServer(context, shop);
   const uri = pathToFileURL(path.join(nestedRoot, 'orders.ts')).href;
   await until(() => client.diagnostics.get(uri)?.length === 1, 'the parent folder to report the nested file');
-  return { client, nested, uri, otherUri: fileUri(shop, 'other.ts') };
+  return { client, nested, shop, uri, otherUri: fileUri(shop, 'other.ts') };
 }
+
+test('an editor snapshot may use a shared workspace ancestor but not an unrelated open folder', async (context) => {
+  const { client, nested, shop } = await startNestedFolders(context);
+  const unrelated = createWorkspace(shop.base, 'unrelated', { 'other.ts': 'other();\n' });
+  const configured = new Set<unknown>();
+  client.onRequest('workspace/configuration', (params) => {
+    const [item] = list(record(params).items).map(record);
+    configured.add(item.scopeUri);
+    return [null];
+  });
+  client.notify('workspace/didChangeWorkspaceFolders', {
+    event: { added: [nested, { uri: unrelated.uri, name: 'unrelated' }], removed: [] },
+  });
+  await until(() => configured.has(nested.uri) && configured.has(unrelated.uri), 'both added workspace folders');
+  const filename = path.join(shop.root, 'pkg', 'orders.ts');
+  const hash = sourceHash([ordersText, 'other();\n']);
+  const apply = (root: string) =>
+    client.request('workspace/executeCommand', {
+      command: 'loadwise.applyFix',
+      arguments: [
+        {
+          changes: [{ file: 'pkg/orders.ts', filename, line: 1, before: 'one();', after: 'ONE();' }],
+          sourceSnapshot: { files: [filename, path.join(root, 'other.ts')], hash },
+        },
+      ],
+    });
+  const edits = () => client.serverRequests.filter(({ method }) => method === 'workspace/applyEdit').length;
+  await apply(shop.root);
+  assert.equal(edits(), 1);
+  await apply(unrelated.root);
+  assert.equal(edits(), 1);
+  const warning = client.serverRequests.findLast(({ method }) => method === 'window/showMessageRequest');
+  assert.match(String(record(warning?.params).message), /could not read this fix/);
+});
 
 test('a nested folder with loadwise disabled hides what the parent reports for its files', async (context) => {
   const { client, nested, uri, otherUri } = await startNestedFolders(context);

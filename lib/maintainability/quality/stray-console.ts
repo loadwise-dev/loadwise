@@ -58,6 +58,7 @@ function bindingHasName(name: ts.BindingName, target: string): boolean {
 }
 
 function statementDeclaresName(statement: ts.Statement, target: string): boolean {
+  if (BROWSER_GLOBALS.has(target) && hasModifier(statement, ts.SyntaxKind.DeclareKeyword)) return false;
   if (ts.isVariableStatement(statement)) {
     return statement.declarationList.declarations.some((declaration) => bindingHasName(declaration.name, target));
   }
@@ -70,49 +71,55 @@ function statementDeclaresName(statement: ts.Statement, target: string): boolean
   return false;
 }
 
-// The answer depends only on the scope's own subtree, so it holds for every console call inside it.
-const hoistedConsoleByScope = new WeakMap<Node, boolean>();
+// Each hoisted name is visible throughout the scope.
+const hoistedBindings = new WeakMap<Node, Map<string, boolean>>();
 
 // `var` is hoisted to the enclosing function or file, even from a nested block. The walk keeps an
 // explicit stack, since a function body can hold an operator chain thousands deep.
-function declaresHoistedConsole(scope: Node): boolean {
-  const cached = hoistedConsoleByScope.get(scope);
+function declaresHoistedBinding(scope: Node, target: string): boolean {
+  const bindings = hoistedBindings.get(scope) ?? new Map<string, boolean>();
+  const cached = bindings.get(target);
   if (cached !== undefined) return cached;
   const declares = searchNodes(scope, (node): WalkStep => {
     if (node === scope) return undefined;
     if (ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node)) return 'skip-children';
-    const hoistsConsole =
+    const hoistsTarget =
       ts.isVariableDeclaration(node) &&
       ts.isVariableDeclarationList(node.parent) &&
       !hasBitFlag(node.parent.flags, ts.NodeFlags.BlockScoped) &&
-      bindingHasName(node.name, 'console');
-    return hoistsConsole ? 'stop' : undefined;
+      !(BROWSER_GLOBALS.has(target) && hasModifier(node.parent.parent, ts.SyntaxKind.DeclareKeyword)) &&
+      bindingHasName(node.name, target);
+    return hoistsTarget ? 'stop' : undefined;
   });
-  hoistedConsoleByScope.set(scope, declares);
+  bindings.set(target, declares);
+  hoistedBindings.set(scope, bindings);
   return declares;
 }
 
-function hasLocalConsoleBinding(node: Node): boolean {
-  for (let current: Node | undefined = node.parent; current; current = current.parent) {
+function hasLocalBinding(node: Node, target: string, stopAt?: Node): boolean {
+  const declares = (statement: ts.Statement) => statementDeclaresName(statement, target);
+  for (let current: Node | undefined = node.parent; current && current !== stopAt; current = current.parent) {
+    if ((ts.isFunctionExpression(current) || ts.isClassExpression(current)) && current.name?.text === target)
+      return true;
     if (
       (ts.isFunctionLike(current) || ts.isClassStaticBlockDeclaration(current) || ts.isSourceFile(current)) &&
-      declaresHoistedConsole(current)
+      declaresHoistedBinding(current, target)
     ) {
       return true;
     }
     if (
-      (ts.isBlock(current) || ts.isSourceFile(current)) &&
-      current.statements.some((s) => statementDeclaresName(s, 'console'))
-    ) {
+      (ts.isBlock(current) || ts.isModuleBlock(current) || ts.isSourceFile(current)) &&
+      current.statements.some(declares)
+    )
       return true;
-    }
-    if (ts.isFunctionLike(current) && current.parameters.some((p) => bindingHasName(p.name, 'console'))) {
+    if (ts.isCaseBlock(current) && current.clauses.some((clause) => clause.statements.some(declares))) return true;
+    if (ts.isFunctionLike(current) && current.parameters.some((parameter) => bindingHasName(parameter.name, target))) {
       return true;
     }
     if (
       ts.isCatchClause(current) &&
       current.variableDeclaration &&
-      bindingHasName(current.variableDeclaration.name, 'console')
+      bindingHasName(current.variableDeclaration.name, target)
     ) {
       return true;
     }
@@ -120,7 +127,7 @@ function hasLocalConsoleBinding(node: Node): boolean {
       (ts.isForStatement(current) || ts.isForOfStatement(current) || ts.isForInStatement(current)) &&
       current.initializer &&
       ts.isVariableDeclarationList(current.initializer) &&
-      current.initializer.declarations.some((d) => bindingHasName(d.name, 'console'))
+      current.initializer.declarations.some((declaration) => bindingHasName(declaration.name, target))
     ) {
       return true;
     }
@@ -132,7 +139,7 @@ function consoleMethodOf(node: Node): string | undefined {
   if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
   const { expression, name } = node.expression;
   if (!ts.isIdentifier(expression) || expression.text !== 'console') return;
-  if (!CONSOLE_METHODS.has(name.text) || hasLocalConsoleBinding(node)) return undefined;
+  if (!CONSOLE_METHODS.has(name.text) || hasLocalBinding(node, 'console')) return undefined;
   return name.text;
 }
 
@@ -189,6 +196,8 @@ function devPolarity(condition: Expression, sourceFile: SourceFile): DevPolarity
     const sides = [devPolarity(expression.left, sourceFile), devPolarity(expression.right, sourceFile)];
     if (operator === ts.SyntaxKind.AmpersandAmpersandToken && sides.includes('dev-when-true')) return 'dev-when-true';
     if (operator === ts.SyntaxKind.BarBarToken && sides.includes('dev-when-false')) return 'dev-when-false';
+    if (operator === ts.SyntaxKind.BarBarToken && sides.every((side) => side === 'dev-when-true'))
+      return 'dev-when-true';
   }
   const text = expression.getText(sourceFile).replaceAll(/\s+/g, '');
   if (DEV_WHEN_TRUE.test(text)) return 'dev-when-true';
@@ -206,8 +215,10 @@ function isInDevGuard(node: Node, sourceFile: SourceFile): boolean {
     } else if (
       ts.isBinaryExpression(parent) &&
       child === parent.right &&
-      parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
-      devPolarity(parent.left, sourceFile) === 'dev-when-true'
+      ((parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+        devPolarity(parent.left, sourceFile) === 'dev-when-true') ||
+        (parent.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
+          devPolarity(parent.left, sourceFile) === 'dev-when-false'))
     ) {
       return true;
     }
@@ -284,7 +295,8 @@ function isBrowserGlobalUse(node: Node): boolean {
     ts.isIdentifier(node) &&
     BROWSER_GLOBALS.has(node.text) &&
     ts.isPropertyAccessExpression(node.parent) &&
-    node.parent.expression === node
+    node.parent.expression === node &&
+    !hasLocalBinding(node, node.text)
   );
 }
 
@@ -342,12 +354,13 @@ function importedBindingNames(sourceFile: SourceFile): Set<string> {
   return names;
 }
 
-function moduleLevelNames(sourceFile: SourceFile): Set<string> {
+function moduleLevelNames(sourceFile: SourceFile, call: Node): Set<string> {
   const names = importedBindingNames(sourceFile);
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
-      if (ts.isIdentifier(declaration.name)) names.add(declaration.name.text);
+      if (declaration.initializer && declaration.end <= call.pos && ts.isIdentifier(declaration.name))
+        names.add(declaration.name.text);
     }
   }
   return names;
@@ -361,7 +374,8 @@ function usesMethodOn(sourceFile: SourceFile, objectName: string, methods: Reado
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&
       node.expression.text === objectName &&
-      methods.has(node.name.text)
+      methods.has(node.name.text) &&
+      !hasLocalBinding(node, objectName, sourceFile)
     ) {
       found = true;
     }
@@ -369,11 +383,12 @@ function usesMethodOn(sourceFile: SourceFile, objectName: string, methods: Reado
   return found;
 }
 
-function plainLoggerName(sourceFile: SourceFile, mappedMethod: string): string | undefined {
-  const names = moduleLevelNames(sourceFile);
-  if (names.has('logger')) return 'logger';
+function plainLoggerName(sourceFile: SourceFile, call: Node, mappedMethod: string): string | undefined {
+  const names = moduleLevelNames(sourceFile, call);
+  const visible = (name: string) => names.has(name) && !hasLocalBinding(call, name, sourceFile);
+  if (visible('logger')) return 'logger';
   // `log` may be a plain function, so it only counts when the file already calls the same method on it.
-  const hasLog = names.has('log') && usesMethodOn(sourceFile, 'log', new Set([mappedMethod]));
+  const hasLog = visible('log') && usesMethodOn(sourceFile, 'log', new Set([mappedMethod]));
   return hasLog ? 'log' : undefined;
 }
 
@@ -390,10 +405,6 @@ function isNestLoggerField(member: Node): boolean {
   );
 }
 
-function isStaticMethod(node: Node): boolean {
-  return ts.isMethodDeclaration(node) && hasModifier(node, ts.SyntaxKind.StaticKeyword);
-}
-
 // A method or accessor of an object literal binds `this` to that object, not to a surrounding class.
 function isObjectLiteralMember(node: Node): boolean {
   return (
@@ -408,7 +419,10 @@ function enclosingNestClassHasLogger(callNode: Node): boolean {
   for (let current = callNode.parent; current; current = current.parent) {
     if (ts.isFunctionDeclaration(current) || ts.isFunctionExpression(current)) return false;
     if (ts.isClassStaticBlockDeclaration(current)) return false;
-    if (isStaticMethod(current) || isObjectLiteralMember(current)) return false;
+    if (ts.isClassElement(current) && hasModifier(current, ts.SyntaxKind.StaticKeyword)) return false;
+    if (isObjectLiteralMember(current)) return false;
+    if (ts.isPropertyDeclaration(current))
+      return current.parent.members.some((member) => member.end <= current.pos && isNestLoggerField(member));
     if (ts.isClassLike(current)) return current.members.some(isNestLoggerField);
   }
   return false;
@@ -429,7 +443,7 @@ function loggerReplacement(sourceFile: SourceFile, callNode: Node): LoggerReplac
   const plainMethod = FIXABLE_METHODS[method];
   if (!plainMethod) return;
   if (enclosingNestClassHasLogger(callNode)) return { replacement: `this.logger.${NEST_METHODS[method]}` };
-  const loggerName = plainLoggerName(sourceFile, plainMethod);
+  const loggerName = plainLoggerName(sourceFile, callNode, plainMethod);
   return loggerName ? { replacement: `${loggerName}.${plainMethod}` } : undefined;
 }
 

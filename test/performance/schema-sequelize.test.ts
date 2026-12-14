@@ -29,7 +29,7 @@ import { Model as PlainModel, DataTypes, Sequelize } from 'sequelize';
 })
 export class Category extends Model<Category> {
   @PrimaryKey
-  @Column(DataType.UUID)
+  @Column({ type: DataType.UUID, unique: true })
   id!: string;
 
   @ForeignKey(() => Organization)
@@ -44,8 +44,13 @@ export class Category extends Model<Category> {
   @Column(DataType.STRING)
   name!: string;
 
+  @Index({ name: 'only_defaults', where: { isDefault: true } })
   @Column(DataType.BOOLEAN)
   isDefault!: boolean;
+
+  @Index({ using: 'GIN' })
+  @Column(DataType.STRING)
+  keywords!: string;
 
   @Index('category_code_branch')
   @Column({ type: DataType.STRING, field: 'category_code' })
@@ -69,8 +74,10 @@ export class Organization extends Model<Organization> {
 export class Invoice extends PlainModel {}
 Invoice.init(
   {
-    id: { type: DataTypes.INTEGER, primaryKey: true },
+    id: { type: DataTypes.INTEGER, primaryKey: true, unique: true },
     customerId: { type: DataTypes.UUID, references: { model: 'Customers', key: 'id' } },
+    storeId: { type: DataTypes.INTEGER, unique: 'store_reference' },
+    reference: { type: DataTypes.STRING, unique: 'store_reference' },
     status: { type: DataTypes.ENUM('open', 'paid') },
   },
   { sequelize: undefined as never, tableName: 'invoices', underscored: true, indexes: [{ fields: [{ name: 'status', order: 'DESC' }] }] },
@@ -110,6 +117,7 @@ test('reads @Table options, property decorators and named composite @Index group
     assert.equal(category.dbName, 'Categories');
     assert.equal(category.complete, true);
     assert.equal(coverage(category, 'id'), 'leading');
+    assert.ok(category.indexes.some((index) => index.constraint && index.keys[0].column === 'id'));
     assert.equal(coverage(category, 'organizationId'), 'leading', 'bare @Index');
     assert.equal(coverage(category, 'marketId'), 'leading', 'indexes option');
     assert.equal(coverage(category, 'name'), 'none', 'partial unique and gin indexes do not count');
@@ -118,6 +126,8 @@ test('reads @Table options, property decorators and named composite @Index group
     assert.equal(coverage(category, 'slug'), 'leading');
     assert.equal(requireColumn(category, 'code').dbName, 'category_code');
     assert.equal(requireColumn(category, 'isDefault').type, 'boolean');
+    assert.equal(coverage(category, 'isDefault'), 'none');
+    assert.equal(coverage(category, 'keywords'), 'none');
     assert.equal(category.columns.has('deletedAt'), true, 'paranoid adds deletedAt');
     assert.deepEqual(requireColumn(category, 'organizationId').foreignKey, { table: 'Organization', column: 'id' });
     assert.equal(requireIndex(category, (index) => index.method === 'gin').keys[0].opclass, 'gin_trgm_ops');
@@ -135,6 +145,13 @@ test('pluralizes default table names and adds the implicit id key', () => {
 test('reads Model.init and sequelize.define models', () => {
   withModels((table) => {
     const invoice = table('Invoice');
+    const idIndexes = invoice.indexes.filter(({ keys }) => keys[0].column === 'id');
+    assert.equal(idIndexes.length, 2);
+    assert.ok(idIndexes.some((index) => index.primary));
+    assert.ok(idIndexes.some((index) => index.unique && index.constraint));
+    const grouped = invoice.indexes.find(({ name }) => name === 'store_reference');
+    assert.ok(grouped?.unique);
+    assert.deepEqual(grouped.keys, [{ column: 'storeId' }, { column: 'reference' }]);
     assert.equal(invoice.dbName, 'invoices');
     assert.equal(requireColumn(invoice, 'customerId').dbName, 'customer_id', 'underscored');
     assert.deepEqual(requireColumn(invoice, 'customerId').foreignKey, { table: 'Customers', column: 'id' });

@@ -2,6 +2,7 @@
 // must be a stable id of the order or attempt, which no rewrite can invent without defeating the
 // purpose of the key.
 import { requireReview, hasCommentBetween, ts, indentationAt, freshName, mentionsIdentifier } from './helpers.js';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import type {
   CallExpression,
   Expression,
@@ -310,10 +311,8 @@ function importEdit(
   appStatement: Statement,
 ): TextEdit {
   const imports = sourceFile.statements.filter(ts.isImportDeclaration);
-  if (imports.length) {
-    const pos = imports[imports.length - 1].end;
-    return { start: pos, end: pos, text: `${eol}import ${bindingName} from 'compression';` };
-  }
+  const importLine = `import ${bindingName} from 'compression';`;
+  if (imports.length) return newImportInsertion(text, sourceFile, imports, [importLine]);
   const appStart = appStatement.getStart(sourceFile);
   const allRequires = sourceFile.statements.filter(
     (statement) =>
@@ -338,7 +337,7 @@ function importEdit(
       text: `${eol}${indent}const ${bindingName} = require('compression');`,
     };
   }
-  return { start: 0, end: 0, text: `import ${bindingName} from 'compression';${eol}` };
+  return newImportInsertion(text, sourceFile, imports, [importLine]);
 }
 
 function expressMissingCompressionFix({ node, sourceFile, text }: SiteFixInput): FixResult | undefined {
@@ -366,10 +365,11 @@ function expressMissingCompressionFix({ node, sourceFile, text }: SiteFixInput):
   const lineBreak = text.indexOf('\n', statement.end);
   const nextStart = statements[index + 1]?.getStart(sourceFile);
   const insertOnNextLine = lineBreak !== -1 && (nextStart === undefined || lineBreak < nextStart);
+  const separator = text[statement.end - 1] === ';' ? ' ' : '; ';
   const edits: TextEdit[] = [
     insertOnNextLine
       ? { start: lineBreak + 1, end: lineBreak + 1, text: `${indent}${appName}.use(${compressionName}());${eol}` }
-      : { start: statement.end, end: statement.end, text: ` ${appName}.use(${compressionName}());` },
+      : { start: statement.end, end: statement.end, text: `${separator}${appName}.use(${compressionName}());` },
   ];
   if (!compressionState.callableDefault) {
     edits.push(importEdit(sourceFile, text, compressionName, eol, statement));

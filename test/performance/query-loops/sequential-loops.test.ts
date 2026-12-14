@@ -9,7 +9,7 @@ const onNativeEngine = process.env.PERF_CHECK_TEST_NATIVE === '1';
 
 const files = {
   'node_modules/typeorm/index.d.ts':
-    'export class Repository<T> { findOne(options: object): Promise<T | null>; findOneBy(where: object): Promise<T | null>; }',
+    'export class Repository<T> { findOne(options: object): Promise<T | null>; findOneBy(where: object): Promise<T | null>; existsBy(where: object): Promise<boolean>; }',
 };
 const header = `import { Repository } from 'typeorm';
 declare const repo: Repository<{ id: number; prevId: number; parentId: number }>;
@@ -45,6 +45,19 @@ test('an assignment that never reads its target is still a per-iteration query',
   }
 }`),
     [4],
+  );
+});
+
+test('a boolean continuation flag or a cursor advanced in the incrementor controls the next pass', () => {
+  assert.deepEqual(
+    reportedLines(`async function drain() {
+  let hasMore = true;
+  while (hasMore) { hasMore = await repo.existsBy({ ready: true }); }
+  for (; hasMore; hasMore = await repo.existsBy({ ready: true })) {}
+  for (let cursor = await repo.findOneBy({ id: 1 }); cursor; cursor = await repo.findOneBy({ id: cursor.prevId })) {}
+  for (let i = 0; i < ids.length; i++) hasMore = await repo.existsBy({ id: ids[i] });
+}`),
+    [6],
   );
 });
 

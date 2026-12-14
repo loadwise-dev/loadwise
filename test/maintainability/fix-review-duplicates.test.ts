@@ -80,6 +80,29 @@ function finding(files: FileMap, helper = 'detectLanguage'): LocatedFinding {
   };
 }
 
+test('a global declared at matching offsets in another file cannot be shadowed by a shared method', (context) => {
+  const service = (name: string, declaration = '') => `import type { Request } from './http';
+${declaration}
+export class ${name} {
+  private detectLanguage(request: Request): string {
+    const selected = detectLanguage(request);
+    return selected;
+  }
+  greet(request: Request) { return this.detectLanguage(request); }
+}`;
+  const files = {
+    'src/orders.ts': service('Orders'),
+    'src/users.ts': service('Users'),
+    'src/defaults.ts': service(
+      'Defaults',
+      `// Provided at runtime by the host.
+declare global { const detectLanguage: (request: Request) => string; }`,
+    ),
+  };
+  const root = writeProject(context, { ...support, ...files });
+  assert.equal(buildFix(finding(files), createFileCache(root)), undefined);
+});
+
 function fixFor(root: string, files: FileMap): FindingFix {
   const fix = buildFix(finding(files), createFileCache(root));
   assert.ok(fix, 'expected a fix');
@@ -169,6 +192,15 @@ test('method extraction stays manual when only some source files have a license 
   assert.equal(buildFix(finding(controllers), createFileCache(root)), undefined);
 });
 
+test('an unrelated top-level this call stays untouched by method extraction', (context) => {
+  const controllers = controllersWith(directUse);
+  const file = 'src/orders/orders.controller.ts';
+  controllers[file] += 'this.detectLanguage(otherRequest);\n';
+  const root = writeProject(context, { ...support, ...controllers });
+  applyTo(root, fixFor(root, controllers));
+  assert.match(read(root, file), /this\.detectLanguage\(otherRequest\);/);
+});
+
 test('a method used as a value keeps a delegating wrapper', (context) => {
   const controllers = controllersWith(['    const resolve = this.detectLanguage;', '    return resolve(request);']);
   const root = writeProject(context, { ...support, ...controllers });
@@ -194,6 +226,57 @@ test('a function the project already exports with the same implementation is imp
 test('an exported function with a different body is not reused', (context) => {
   const controllers = controllersWith(directUse);
   const root = writeProject(context, { ...support, ...controllers, 'src/language-of.ts': existingHelper('ar') });
+  assert.equal(createsFile(fixFor(root, controllers)), true);
+});
+
+test('duplicate imports respect folder boundaries and avoid variable initializers with side effects', (context) => {
+  const body = 'function format(request: Request) {\n  return request.url.trim().toLowerCase();\n}\n';
+  const files = {
+    'api/shared.ts': 'export ' + body,
+    'ui/entry.ts': body + 'export const label = format(new Request("https://example.org"));\n',
+  };
+  const root = writeProject(context, files);
+  function proposed(disallow: string[]) {
+    const duplicate = finding(files, 'format');
+    attachSiteFixes([duplicate], root, { boundaries: [{ from: 'ui/', disallow }] });
+    return duplicate.fix;
+  }
+  assert.ok(proposed(['api-other']));
+  assert.equal(proposed(['api']), undefined);
+  for (const initializer of ['settings.locale', 'counter++', 'globalThis.state = 1', 'class { static { init(); } }']) {
+    fs.writeFileSync(path.join(root, 'api/shared.ts'), files['api/shared.ts'] + 'const state = ' + initializer + ';');
+    assert.equal(proposed([]), undefined, initializer);
+  }
+  files['ui/entry.ts'] = "import { type Options } from '../api/shared';\n" + files['ui/entry.ts'];
+  fs.writeFileSync(path.join(root, 'ui/entry.ts'), files['ui/entry.ts']);
+  fs.writeFileSync(path.join(root, 'api/shared.ts'), files['api/shared.ts'] + 'export type Options = string;\ninit();');
+  assert.equal(proposed([]), undefined);
+});
+
+test('method extraction respects boundaries for new and existing helpers', (context) => {
+  const controllers = controllersWith(directUse);
+  const root = writeProject(context, { ...support, ...controllers });
+  const boundaries = [{ from: 'src/users', disallow: ['src'] }];
+  for (const file of ['src/detect-language.ts', 'src/language-of.ts']) {
+    if (file === 'src/language-of.ts') fs.writeFileSync(path.join(root, file), existingHelper('en'));
+    const duplicate = finding(controllers);
+    attachSiteFixes([duplicate], root, { boundaries });
+    assert.equal(duplicate.fix, undefined, file);
+  }
+});
+
+test('existing helpers use the scanner encoding and stay inside the nearest project', (context) => {
+  const controllers = controllersWith(directUse);
+  const root = writeProject(context, { ...support, ...controllers });
+  const helper = path.join(root, 'src/language-of.ts');
+  const encoded = Buffer.from('\uFEFF' + existingHelper('en'), 'utf16le');
+  fs.writeFileSync(helper, encoded);
+  assert.equal(createsFile(fixFor(root, controllers)), false);
+  fs.writeFileSync(helper, encoded.swap16());
+  assert.equal(createsFile(fixFor(root, controllers)), false);
+  fs.writeFileSync(helper, existingHelper('ar'));
+  fs.writeFileSync(path.join(root, 'src/tsconfig.json'), '{}');
+  fs.writeFileSync(path.join(root, 'language-of.ts'), existingHelper('en').replaceAll("from './", "from './src/"));
   assert.equal(createsFile(fixFor(root, controllers)), true);
 });
 

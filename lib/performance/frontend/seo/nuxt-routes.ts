@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
-import { componentOfScript } from '../../../shared/analysis/component-scripts.js';
+import { componentOfScript, extractComponentScript } from '../../../shared/analysis/component-scripts.js';
 import { normalizeSlashes } from '../../../shared/system/posix-path.js';
 import { ts, withSyntax } from '../../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, staticPropertyName, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
@@ -106,7 +106,6 @@ function nuxtPage(sourceFile: SourceFile): NuxtPage | undefined {
   const match = pattern.exec(relativeTarget);
   if (!match) return undefined;
   const segments = match[1].split('/');
-  if (hasPrivateSegment(segments) || inPrivatePackage(page.component)) return undefined;
   const pagesDirectory = page.component.slice(0, page.component.length - match[1].length - '.vue'.length - 1);
   return { component: page.component, root, configFile, sourceDirectory, pagesDirectory, segments };
 }
@@ -345,9 +344,15 @@ function writesHead(file: string, { checker, program }: PerformanceRuleContext):
   // A targeted scan may omit the shell's script. Parse syntax to avoid matching comments or titleless calls.
   const outcome = readTextOutcome(file);
   if (outcome.status !== 'ok') return outcome.status === 'unreadable';
-  const sourceText = outcome.text;
+  let script;
+  try {
+    script = vue ? extractComponentScript(file, outcome.text) : { text: outcome.text, extension: '' };
+  } catch {
+    return true;
+  }
+  if (!script) return false;
   return withSyntax(bundled, () => {
-    const parsed = bundled.createSourceFile(file, sourceText, bundled.ScriptTarget.Latest, true);
+    const parsed = bundled.createSourceFile(file + script.extension, script.text, bundled.ScriptTarget.Latest, true);
     return setsPageTitleSyntax(parsed);
   });
 }
@@ -512,15 +517,16 @@ function emptyRefKind(expression: Expression | undefined, checker: CheckerAdapte
 // Top-level `const items = ref([])` names of the page script.
 function refNames(sourceFile: SourceFile, checker: CheckerAdapter) {
   const refs = new Map<string, 'value' | 'array'>();
-  const symbols = new Map<string, SymbolAdapter | undefined>();
+  const symbols = new Map<string, SymbolAdapter>();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || isCredentialName(declaration.name.text)) continue;
       const kind = emptyRefKind(declaration.initializer, checker);
-      if (kind) {
+      const symbol = kind && checker.getSymbolAtLocation(declaration.name);
+      if (kind && symbol) {
         refs.set(declaration.name.text, kind);
-        symbols.set(declaration.name.text, checker.getSymbolAtLocation(declaration.name));
+        symbols.set(declaration.name.text, symbol);
       }
     }
   }
@@ -583,7 +589,7 @@ function checkNuxtClientFetch(sourceFile: SourceFile, page: NuxtPage, { checker,
 
 function checkNuxtPage(sourceFile: SourceFile, context: PerformanceRuleContext): void {
   const page = nuxtPage(sourceFile);
-  if (!page) return;
+  if (!page || hasPrivateSegment(page.segments) || inPrivatePackage(page.component)) return;
   checkNuxtRouteMetadata(sourceFile, page, context);
   checkNuxtClientFetch(sourceFile, page, context);
 }

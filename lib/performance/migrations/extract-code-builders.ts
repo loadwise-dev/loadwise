@@ -63,9 +63,7 @@ function typeormColumnFields(columnNode: Node | undefined, sourceFile: SourceFil
   const generated = isGenerated !== undefined && isGenerated.kind === ts.SyntaxKind.TrueKeyword;
   return {
     columnName: stringArgument(read('name')),
-    notNull:
-      !(isNullable && isNullable.kind === ts.SyntaxKind.TrueKeyword) &&
-      !(isPrimary && isPrimary.kind === ts.SyntaxKind.TrueKeyword),
+    notNull: isPrimary?.kind === ts.SyntaxKind.TrueKeyword || isNullable?.kind !== ts.SyntaxKind.TrueKeyword,
     hasDefault: Boolean(defaultNode) || generated,
     defaultExpression:
       defaultText !== null && dialect === 'postgres'
@@ -76,11 +74,15 @@ function typeormColumnFields(columnNode: Node | undefined, sourceFile: SourceFil
   };
 }
 
+function typeormIndexes(indexNode: Node | undefined): readonly Node[] {
+  const node = unwrapExpression(indexNode);
+  return node && ts.isArrayLiteralExpression(node) ? node.elements : node ? [node] : [];
+}
+
 // `new TableIndex({ isConcurrent: true })`, or an array of them for `createIndices`; every index in
 // the call must be concurrent for the call to be.
 function typeormIndexesConcurrent(indexNode: Node | undefined) {
-  const node = unwrapExpression(indexNode);
-  const indexes: readonly Node[] = node && ts.isArrayLiteralExpression(node) ? node.elements : node ? [node] : [];
+  const indexes = typeormIndexes(indexNode);
   return (
     indexes.length > 0 &&
     indexes.every((index) => {
@@ -107,6 +109,11 @@ function typeormBuilderOperations(
     case 'createIndex':
     case 'createIndices':
       return [make({ kind: 'create-index', concurrent: typeormIndexesConcurrent(second) })];
+    case 'dropIndex':
+    case 'dropIndices':
+      return typeormIndexes(second).map((index) =>
+        make({ kind: 'drop-index', index: tableArgument(index), concurrent: typeormIndexesConcurrent(index) }),
+      );
     case 'addColumn':
       return [make({ kind: 'add-column', ...typeormColumnFields(second, sourceFile, dialect) })];
     case 'addColumns': {
@@ -228,6 +235,24 @@ function callChain(call: CallExpression) {
   return { chain, root: current };
 }
 
+function knexInlineConstraints(chain: ChainCall[], table: string | null, sourceFile: SourceFile) {
+  const operations: CodeOperation[] = [];
+  for (const call of chain.slice(1)) {
+    const method = call.expression.name.text;
+    if (method === 'index') operations.push(builderOperation(call, sourceFile, { table, kind: 'create-index' }));
+    if (method === 'unique' || method === 'references') {
+      operations.push(
+        builderOperation(call, sourceFile, {
+          table,
+          kind: 'add-constraint',
+          constraintType: method === 'unique' ? 'unique' : 'foreign',
+        }),
+      );
+    }
+  }
+  return operations;
+}
+
 function knexColumnOperations(
   chain: ChainCall[],
   table: string | null,
@@ -268,7 +293,7 @@ function knexColumnOperations(
   if (methods.includes('alter')) {
     const operations = [make({ kind: 'alter-column-type', columnName, type: null })];
     if (methods.includes('notNullable')) operations.push(make({ kind: 'set-not-null', columnName }));
-    return operations;
+    return operations.concat(knexInlineConstraints(chain, table, sourceFile));
   }
   const defaultCall = chain.find((call) => call.expression.name.text === 'defaultTo');
   const described: BuilderDefault = defaultCall
@@ -282,6 +307,7 @@ function knexColumnOperations(
       serial: KNEX_SERIAL_TYPES.has(rootMethod),
       ...described,
     }),
+    ...knexInlineConstraints(chain, table, sourceFile),
   ];
 }
 
@@ -347,6 +373,7 @@ export function isRawSqlCall(
 }
 
 export function rawSqlOperations(call: CallExpression, context: UnitContext): CodeOperation[] {
+  if (!call.arguments.length) return [];
   const built = sqlFromExpression(call.arguments[0], context.sourceFile, 0, context.bindings);
   if (!built) return [];
   const { operations } = extractSqlText(built.sql, {

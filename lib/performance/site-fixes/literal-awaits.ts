@@ -143,6 +143,13 @@ function promiseAllLines(
   return lines;
 }
 
+function promiseOperand(awaited: AwaitExpression): Node {
+  const operand = skipParentheses(awaited.expression);
+  return ts.isBinaryExpression(operand) && operand.operatorToken.kind === ts.SyntaxKind.CommaToken
+    ? awaited.expression
+    : operand;
+}
+
 function arrayFix(literal: ArrayLiteralExpression): FixResult | undefined {
   const awaits = directAwaits(literal);
   if (awaits.length !== literal.elements.length || assertedConst(literal)) return;
@@ -151,7 +158,7 @@ function arrayFix(literal: ArrayLiteralExpression): FixResult | undefined {
   const parenthesized = !needsNoParentheses(literal);
   const lines = promiseAllLines(
     `${parenthesized ? '(' : ''}await Promise.all([`,
-    awaits.map((awaited) => skipParentheses(awaited.expression)),
+    awaits.map(promiseOperand),
     parenthesized ? ']))' : '])',
     {
       unit: indentUnitOf(text, indentation),
@@ -331,7 +338,7 @@ function hoistFix(literal: ValueLiteral, sourceFile: SourceFile): FixResult | un
   const unit = indentUnitOf(text, indentation);
   const lines = promiseAllLines(
     `const [${awaiting.map((slot) => slot.name).join(', ')}] = await Promise.all([`,
-    awaiting.map((slot) => skipParentheses(slot.awaited.expression)),
+    awaiting.map((slot) => promiseOperand(slot.awaited)),
     ']);',
     {
       unit,

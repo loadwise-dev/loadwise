@@ -138,16 +138,16 @@ export function isCovering(info: TableInfo, condition: IndexProbe): boolean {
   // A migration builder whose unique and index options are unread leaves the table's index set
   // unknown.
   if (info.migration?.opaque) return true;
+  if (kind === 'pattern' || (kind === 'expression' && condition.operator === 'insensitive')) {
+    return hasPatternIndex(info, column) || (info.dialect !== 'postgres' && migrationMentions(info, column));
+  }
   if (migrationMentions(info, column)) return true;
   if (kind === 'eq' || kind === 'in' || kind === 'null' || kind === 'range') {
     if (coverage(table, column) === 'leading' || migrationLeads(info, column)) return true;
     if (partialLeads(table, column)) return true;
     return kind !== 'range' && hashLeads(table, column);
   }
-  if (kind === 'pattern') return hasPatternIndex(info, column);
-  if (kind === 'expression') {
-    return condition.operator === 'insensitive' ? hasPatternIndex(info, column) : hasExpressionIndex(info, condition);
-  }
+  if (kind === 'expression') return hasExpressionIndex(info, condition);
   if (kind === 'other') {
     const names = lowerNames(table, column);
     return table.indexes.some(

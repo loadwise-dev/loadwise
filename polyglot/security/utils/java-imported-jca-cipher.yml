@@ -16,7 +16,12 @@ rule:
   inside:
     kind: program
     stopBy: end
-    has: { pattern: 'import javax.crypto.Cipher;', stopBy: end }
+    any:
+      - has: { pattern: 'import javax.crypto.Cipher;' }
+      - all:
+          - has: { pattern: 'import javax.crypto.*;' }
+          - not:
+              has: { kind: import_declaration, regex: '\.\s*Cipher\s*;$' }
     not:
       has:
         stopBy: end

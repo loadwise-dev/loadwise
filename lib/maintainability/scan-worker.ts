@@ -8,7 +8,7 @@ import type { BatchReply, BatchRequest, ScanWorkerData } from './types/scan-work
 const { root, jsFiles, analysisOptions }: ScanWorkerData = workerData;
 if (!parentPort) throw new Error('scan-worker must run as a worker thread.');
 const port = parentPort;
-const resolve = createResolver(root, new Set(jsFiles));
+const resolve = createResolver(root, jsFiles);
 
 // Each request is a batch of project-relative files; the reply keeps their order. A failure is
 // reported per file so the caller can raise the first one in file order, as a single-threaded scan

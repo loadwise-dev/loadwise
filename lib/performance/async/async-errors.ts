@@ -50,7 +50,7 @@ const TIMER_FUNCTIONS = new Set(['setTimeout', 'setInterval', 'setImmediate']);
 const CRON_RECEIVER = /^(?:cron|nodeCron)$/;
 const REQUEST_PARAMETER = /^_?req(?:uest)?$/;
 const RESPONSE_PARAMETER = /^_?res(?:ponse)?$/;
-const ASYNC_ERROR_PACKAGES = /['"]express-async-(?:errors|handler)['"]/;
+const ASYNC_ERROR_PATCH = /['"]express-async-errors['"]/;
 const FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS = 5;
 const EXPRESS_MODULE = 'express';
 // Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
@@ -65,9 +65,13 @@ function isAsyncFunctionArgument(node: Node): node is CallbackFunction {
 }
 
 // A catch handles failures in its try block. Its own handler and finally block can still fail.
-function isCaught(awaitNode: Node, owner: Node, acceptRouteCatch = false): boolean {
-  // `await promise.catch(handler)` settles even when the promise rejects.
-  if (ts.isAwaitExpression(awaitNode) && catchCall(awaitNode.expression)) return true;
+function isCaught(awaitNode: Node, owner: Node, checker: CheckerAdapter, acceptRouteCatch = false): boolean {
+  // A catch that rethrows or returns a rejected promise still needs an outer guard.
+  const handler = ts.isAwaitExpression(awaitNode) && catchCall(awaitNode.expression)?.arguments[0];
+  return (!!handler && handlesRejection(handler, checker)) || insideTry(awaitNode, owner, acceptRouteCatch);
+}
+
+function insideTry(awaitNode: Node, owner: Node, acceptRouteCatch = false): boolean {
   for (let child = awaitNode, parent: Node | undefined = awaitNode.parent; parent && parent !== owner;) {
     if (
       ts.isTryStatement(parent) &&
@@ -79,6 +83,48 @@ function isCaught(awaitNode: Node, owner: Node, acceptRouteCatch = false): boole
     parent = parent.parent;
   }
   return false;
+}
+
+function handlesRejection(handler: Expression, checker: CheckerAdapter, seen = new Set<LocalHelper>()): boolean {
+  const value = ts.skipOuterExpressions(handler);
+  if (ts.isVoidExpression(value) || isLiteralPrimitive(value, checker)) return false;
+  const type = checker.getTypeAtLocation(value);
+  if (!(type.flags & ts.TypeFlags.Any) && !type.getCallSignatures().length) return false;
+  const helper =
+    ts.isArrowFunction(value) || ts.isFunctionExpression(value) ? value : stableLocalHelper(value, checker);
+  if (!helper?.body || helper.asteriskToken) return true;
+  if (seen.has(helper)) return false;
+  const active = new Set(seen).add(helper);
+  const body = helper.body;
+  const escapes = (node: Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isThrowStatement(node)) return !insideTry(node, helper);
+    if (ts.isAwaitExpression(node)) {
+      if (!insideTry(node, helper) && rejectionPossible(node.expression, checker, active)) return true;
+    } else if (ts.isReturnStatement(node) || (node === body && ts.isExpression(node))) {
+      const result = ts.isReturnStatement(node) ? node.expression : node;
+      if (result && rejectionPossible(result, checker, active)) return true;
+    }
+    return !!ts.forEachChild(node, escapes);
+  };
+  return !escapes(body);
+}
+
+function rejectionPossible(expression: Expression, checker: CheckerAdapter, seen: Set<LocalHelper>): boolean {
+  const value = ts.skipOuterExpressions(expression);
+  if (ts.isAwaitExpression(value)) return false;
+  const handler = catchCall(value)?.arguments[0];
+  if (handler) return !handlesRejection(handler, checker, seen);
+  if (
+    ts.isCallExpression(value) &&
+    ts.isPropertyAccessExpression(value.expression) &&
+    value.expression.name.text === 'resolve' &&
+    isUnshadowedGlobal(value.expression.expression, 'Promise', checker) &&
+    (!value.arguments.length || isLiteralPrimitive(value.arguments[0], checker))
+  )
+    return false;
+  const type = checker.getTypeAtLocation(value);
+  return !!type.getProperty('then') || !!(type.isUnion() && type.types?.some((member) => member.getProperty('then')));
 }
 
 function catchCall(expression: Expression): CallExpression | undefined {
@@ -147,7 +193,7 @@ function assignedBindings(sourceFile: SourceFile, checker: CheckerAdapter): Weak
     // A const alias annotated as any can hide the instance type of its initializer.
     while (type.flags & ts.TypeFlags.Any && ts.isIdentifier(target)) {
       const initializer = constInitializer(target, checker);
-      if (!initializer || initializer.end > target.pos) break;
+      if (!initializer || initializer.getSourceFile() !== target.getSourceFile() || initializer.end > target.pos) break;
       target = initializer;
       type = checker.getTypeAtLocation(target);
     }
@@ -199,17 +245,18 @@ function assignedBindings(sourceFile: SourceFile, checker: CheckerAdapter): Weak
 }
 
 // Only follow a private member when the file never assigns another implementation.
-function stableLocalHelper(call: CallExpression, checker: CheckerAdapter): LocalHelper | undefined {
-  const target = ts.skipOuterExpressions(call.expression);
+function stableLocalHelper(expression: Expression, checker: CheckerAdapter): LocalHelper | undefined {
+  const target = ts.skipOuterExpressions(expression);
   const member = ts.isPropertyAccessExpression(target) && target.expression.kind === ts.SyntaxKind.ThisKeyword;
   if (!member && !ts.isIdentifier(target)) return;
   const symbol = checker.getSymbolAtLocation(member ? target.name : target);
   const declarations = symbol?.declarations;
   if (!symbol || declarations?.length !== 1) return;
   const [declaration] = declarations;
-  if (declaration.getSourceFile() !== call.getSourceFile()) return;
+  const source = expression.getSourceFile();
+  if (declaration.getSourceFile() !== source) return;
   if (!member && ts.isFunctionDeclaration(declaration)) {
-    return assignedBindings(call.getSourceFile(), checker).has(symbol) ? undefined : declaration;
+    return assignedBindings(source, checker).has(symbol) ? undefined : declaration;
   }
   if (member) {
     if (
@@ -219,11 +266,11 @@ function stableLocalHelper(call: CallExpression, checker: CheckerAdapter): Local
         ts.isPrivateIdentifier(declaration.name) ||
         declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.PrivateKeyword)
       ) ||
-      assignedBindings(call.getSourceFile(), checker).has(symbol)
+      assignedBindings(source, checker).has(symbol)
     )
       return;
     const owner = checker.getTypeAtLocation(declaration.parent).getSymbol();
-    if (!owner || assignedBindings(call.getSourceFile(), checker).has(owner)) return;
+    if (!owner || assignedBindings(source, checker).has(owner)) return;
     if (ts.isMethodDeclaration(declaration)) {
       if (
         !declaration.asteriskToken &&
@@ -285,7 +332,7 @@ function returnedValueMayAdoptRejection(value: Expression, type: TypeAdapter, ch
   while (ts.isIdentifier(value)) {
     if (!(type.flags & ts.TypeFlags.NonPrimitive) && mayAdoptRejection(type)) return true;
     const initializer = constInitializer(value, checker);
-    if (!initializer || initializer.end > value.pos) break;
+    if (!initializer || initializer.getSourceFile() !== value.getSourceFile() || initializer.end > value.pos) break;
     value = initializer;
     type = checker.getTypeAtLocation(value);
   }
@@ -415,7 +462,7 @@ function localHelperContainment(expression: Expression, checker: CheckerAdapter)
     if (!(root.kind === ts.SyntaxKind.ThisKeyword || isInertArgument(root, checker))) return 'unproven';
     if (root !== argument) propertyArgument = true;
   }
-  const helper = stableLocalHelper(call, checker);
+  const helper = stableLocalHelper(call.expression, checker);
   if (!helper) return 'unproven';
   let byHelper = helperContainmentByChecker.get(checker);
   if (!byHelper) helperContainmentByChecker.set(checker, (byHelper = new WeakMap()));
@@ -428,18 +475,18 @@ function localHelperContainment(expression: Expression, checker: CheckerAdapter)
 }
 
 // Awaits of `fn` itself (nested functions handle their own) that a try/catch does not cover.
-function callbackAwaitContainment(fn: CallbackFunction, checker?: CheckerAdapter): HelperContainment {
+function callbackAwaitContainment(fn: CallbackFunction, checker: CheckerAdapter, route = false): HelperContainment {
   let found: HelperContainment = 'contained';
   let sawHelper = false;
   const exits: Node[] = [];
   function visit(node: Node): void {
     if (found === 'unproven' || (node !== fn && ts.isFunctionLike(node))) return;
-    if (checker && (ts.isThrowStatement(node) || (ts.isReturnStatement(node) && node.expression))) exits.push(node);
+    if (!route && (ts.isThrowStatement(node) || (ts.isReturnStatement(node) && node.expression))) exits.push(node);
     const awaits = ts.isAwaitExpression(node) || (ts.isForOfStatement(node) && node.awaitModifier);
     // The route rule deliberately credits an explicit error handler; callback helpers need stricter containment.
-    if (awaits && !isCaught(node, fn, !checker)) {
+    if (awaits && !isCaught(node, fn, checker, route)) {
       const containment =
-        checker && ts.isAwaitExpression(node) ? localHelperContainment(node.expression, checker) : 'unproven';
+        !route && ts.isAwaitExpression(node) ? localHelperContainment(node.expression, checker) : 'unproven';
       sawHelper = true;
       if (containment === 'unproven' || containment === 'declared' || found === 'contained') found = containment;
     }
@@ -448,10 +495,10 @@ function callbackAwaitContainment(fn: CallbackFunction, checker?: CheckerAdapter
   visit(fn.body);
   // A handled await cannot cover a separate throw or a returned promise that the caller ignores.
   if (
-    checker &&
+    !route &&
     sawHelper &&
     exits.some((exit) => {
-      if (ts.isThrowStatement(exit)) return !isCaught(exit, fn);
+      if (ts.isThrowStatement(exit)) return !isCaught(exit, fn, checker);
       if (!ts.isReturnStatement(exit) || !exit.expression) return false;
       const value = ts.skipOuterExpressions(exit.expression);
       if (ts.isAwaitExpression(value)) return false;
@@ -481,14 +528,14 @@ const asyncErrorPackagePrograms = new WeakMap<ProgramAdapter, boolean>();
 // express-async-errors patches Express globally, so one import anywhere covers every handler.
 function programPatchesAsyncErrors(program: ProgramAdapter, sourceFile: SourceFile): boolean {
   const files = program?.getSourceFiles?.() ?? program?.getToolingSourceFiles?.();
-  if (!files) return ASYNC_ERROR_PACKAGES.test(sourceFile.text);
+  if (!files) return ASYNC_ERROR_PATCH.test(sourceFile.text);
   const known = asyncErrorPackagePrograms.get(program);
   if (known !== undefined) return known;
   const patched = files.some(
     (source) =>
       !source.isDeclarationFile &&
       !normalizeSlashes(source.fileName).includes('/node_modules/') &&
-      ASYNC_ERROR_PACKAGES.test(source.text),
+      ASYNC_ERROR_PATCH.test(source.text),
   );
   asyncErrorPackagePrograms.set(program, patched);
   return patched;
@@ -539,7 +586,7 @@ function checkRoute(node: CallExpression, context: PerformanceRuleContext): void
     (argument): argument is CallbackFunction =>
       isAsyncFunctionArgument(argument) &&
       looksLikeExpressHandler(argument) &&
-      callbackAwaitContainment(argument) === 'unproven',
+      callbackAwaitContainment(argument, context.checker, true) === 'unproven',
   );
   if (handlers.length === 0) return;
   const sourceFile = node.getSourceFile();

@@ -69,6 +69,56 @@ function fakeMongo({ profileLevel = 0, indexAgeDays = 30, docsExamined = [52000,
   return { adapter, sent };
 }
 
+test('legacy Mongo commands refuse incomplete results instead of sending an unaffiliated getMore', async () => {
+  const { adapter, sent } = fakeMongo();
+  const id = { toString: () => '123' };
+  const replies = [
+    { cursor: { id, ns: 'shop.system.profile', firstBatch: [1] } },
+    { cursor: { id: { toString: () => '0' }, ns: 'shop.system.profile', firstBatch: [2] } },
+  ];
+  function reply<Result>(): Result;
+  function reply() {
+    return replies.shift();
+  }
+  adapter.command = async <Result>(document: MongoCommand) => {
+    sent.push(document);
+    return reply<Result>();
+  };
+  const gateway = createMongoGateway(adapter);
+  await assert.rejects(gateway.cursor({ find: 'system.profile' }), /runCursorCommand/);
+  assert.deepEqual(sent, [{ find: 'system.profile' }]);
+  assert.deepEqual(await gateway.cursor({ find: 'system.profile' }), [2]);
+  await assert.rejects(gateway.command({ getMore: id, collection: 'system.profile' }), MongoRefusal);
+  await assert.rejects(gateway.cursor({ find: 'orders' }), MongoRefusal);
+  assert.equal(sent.length, 2);
+});
+
+test('Mongo delegates continuation to the native cursor only after validating the command', async () => {
+  const { adapter, sent } = fakeMongo();
+  const commands: MongoCommand[] = [];
+  function batches<Item>(): Item[];
+  function batches() {
+    return [1, 2];
+  }
+  adapter.cursor = async <Item>(document: MongoCommand) => {
+    commands.push(document);
+    return batches<Item>();
+  };
+  const gateway = createMongoGateway(adapter);
+  await assert.rejects(gateway.cursor({ getMore: 123, collection: 'system.profile' }), MongoRefusal);
+  assert.deepEqual(await gateway.cursor({ find: 'system.profile' }), [1, 2]);
+  assert.deepEqual(commands, [{ find: 'system.profile' }]);
+  assert.deepEqual(sent, []);
+});
+
+test('invalid Mongo index dates keep the finding contextual and never print NaN', async () => {
+  const { adapter } = fakeMongo({ indexAgeDays: NaN });
+  const result = await inspectMongo(createMongoGateway(adapter), { now });
+  const unused = result.findings.find(({ ruleId }) => ruleId === 'db-unused-index');
+  assert.ok(unused?.contextualReason);
+  assert.doesNotMatch(unused.message, /NaN/);
+});
+
 test('only allowlisted, read-level MongoDB commands pass', () => {
   for (const allowed of [
     { ping: 1 },

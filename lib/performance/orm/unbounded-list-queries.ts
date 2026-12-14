@@ -5,7 +5,7 @@ import { constInitializer, unwrapExpression as unwrap } from '../../shared/analy
 import { prismaModelName } from './prisma.js';
 import { MONGOOSE_CHAIN_STEPS } from './unbounded-list-chain.js';
 import { supabaseRead } from '../datastores/supabase.js';
-import { methodOwner } from './orm-owners.js';
+import { listOptionsArgument, methodOwner } from './orm-owners.js';
 import { isDrizzleRelationalList } from './drizzle.js';
 import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
 import { cacheWithin } from './scoped-caches.js';
@@ -62,6 +62,8 @@ interface ListQuery {
   label: string;
   top: CallExpression;
   reportNode: Node;
+  // The site fixer has no checker to distinguish Prisma and Drizzle findMany calls.
+  rowLimitKey?: 'take' | 'limit';
   idList?: Expression;
   intersectingIdLists?: readonly Expression[];
   alternativeIdLists?: readonly Expression[];
@@ -136,15 +138,19 @@ const prismaList: ListRecogniser = (call, access, context) => {
   const table = querySite(call, context.checker)?.table;
   const where = objectProperty(unwrap(options), 'where');
   if (pinsUniqueRow(where, table, context.checker)) return;
-  return { label: 'findMany()', top: call, reportNode: access.name, idList: idListOf(where, table) };
+  return {
+    label: 'findMany()',
+    top: call,
+    reportNode: access.name,
+    rowLimitKey: 'take',
+    idList: idListOf(where, table),
+  };
 };
 
 const typeormFind: ListRecogniser = (call, access, context) => {
   const method = access.name.text;
   if (!TYPEORM_LIST_METHODS.has(method) || !declaredInPackage(access, context.checker, ['typeorm'])) return;
-  // `manager.find(Item, options)` names the entity before the options.
-  const manager = methodOwner(access.name, context.checker) === 'TypeORM EntityManager';
-  const first = call.arguments[manager ? 1 : 0];
+  const first = listOptionsArgument(call, access.name, context.checker);
   const site = querySite(call, context.checker);
   if (!site) return;
   const byFilter = TYPEORM_FILTER_METHODS.has(method);
@@ -209,7 +215,7 @@ const mikroOrmList: ListRecogniser = (call, access, context) => {
 
 const drizzleRelationalList: ListRecogniser = (call, access, context) => {
   if (!isDrizzleRelationalList(access.name, context.checker) || !lacksLimit(call.arguments[0], 'limit')) return;
-  return { label: 'findMany()', top: call, reportNode: access.name };
+  return { label: 'findMany()', top: call, reportNode: access.name, rowLimitKey: 'limit' };
 };
 
 function pinsDocumentId(filter: Expression | undefined, checker: CheckerAdapter): boolean {
@@ -415,6 +421,10 @@ const serviceQueriesByChecker = new WeakMap<CheckerAdapter, WeakMap<FunctionWith
 // (the editor rescanning a file) reports it again.
 const serviceQueryReporters = new WeakMap<ProgramAdapter, WeakMap<Node, CallExpression>>();
 
+function listReachesResponse(list: ListQuery, handler: RequestHandlerFunction): boolean {
+  return list.reaches ? list.reaches(handler) : reachesResponse(list.top, handler);
+}
+
 function claimsServiceQuery(node: Node, call: CallExpression, program: ProgramAdapter): boolean {
   const reporters = cacheWithin(serviceQueryReporters, program);
   const reporter = reporters.get(node) ?? call;
@@ -430,7 +440,7 @@ function serviceQueries(method: FunctionWithBody, context: PerformanceRuleContex
   const queries: ServiceQuery[] = [];
   (function visit(node: Node): void {
     const list = ts.isCallExpression(node) ? recognised(node, context) : undefined;
-    if (ts.isCallExpression(node) && list && reachesResponse(list.top, method)) queries.push({ node, list });
+    if (ts.isCallExpression(node) && list && listReachesResponse(list, method)) queries.push({ node, list });
     // Callbacks inside the method do not return to the handler.
     if (!ts.isFunctionLike(node)) ts.forEachChild(node, visit);
   })(method.body);
@@ -457,6 +467,7 @@ function reportServiceQuery({ node, list, call, handler, context }: ServiceQuery
     file: file.fileName,
     line: line + 1,
     column: character + 1,
+    ...(list.rowLimitKey && { rowLimitKey: list.rowLimitKey }),
   });
 }
 
@@ -586,6 +597,7 @@ function reportHandlerListQuery(
       RULE_ID,
       message(list.label, 'a request handler'),
       list.reason ?? (isUserScopedQuery(call) ? USER_SCOPED_REASON : undefined),
+      list.rowLimitKey && { rowLimitKey: list.rowLimitKey },
     );
     return;
   }
@@ -606,7 +618,7 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   if (checkLimitOneHop(call, handler, context)) return;
   const list = recognised(call, context);
   if (!list) return checkOneHop(call, handler, context);
-  if (!(list.reaches ? list.reaches(handler) : reachesResponse(list.top, handler))) return;
+  if (!listReachesResponse(list, handler)) return;
   reportHandlerListQuery(call, list, handler, context);
 }
 

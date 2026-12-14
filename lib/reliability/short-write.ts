@@ -1,5 +1,11 @@
 import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
-import { constInitializer, staticMemberName, symbolOf, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  staticFalsy,
+  staticMemberName,
+  symbolOf,
+  unwrapExpression,
+} from '../shared/analysis/ast-semantics.js';
 import { exportOf, maxDepth, outermost } from './parse-failure-paths.js';
 import { findingAt, isAccess, isIgnoredSource } from './source-helpers.js';
 import { walkNodes } from './walk.js';
@@ -114,19 +120,44 @@ function isStraightLine(block: Block, scan: WriteDispatch, checked: WeakMap<Bloc
   return result;
 }
 
-function loopItem(
+function assignedInCondition(condition: Expression, chunk: Identifier, checker: CheckerAdapter): boolean {
+  const test = unwrapExpression(condition);
+  if (!ts.isBinaryExpression(test)) return false;
+  const assignment = test.operatorToken.kind === ts.SyntaxKind.EqualsToken ? test : unwrapExpression(test.left);
+  if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+  const symbol = checker.getSymbolAtLocation(chunk);
+  return !!symbol && checker.getSymbolAtLocation(assignment.left) === symbol;
+}
+
+function isLoopChunk(
   statement: ExpressionStatement,
+  chunk: Expression,
   scan: WriteDispatch,
   checked: WeakMap<Block, boolean>,
-): Identifier | undefined {
+): boolean {
   const body = statement.parent;
   const loop = ts.isBlock(body) ? body.parent : body;
-  const initializer = ts.isForOfStatement(loop) ? loop.initializer : undefined;
-  if (!initializer || !ts.isVariableDeclarationList(initializer)) return;
-  if ((initializer.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return;
-  if (ts.isBlock(body) && !isStraightLine(body, scan, checked)) return;
+  if (!ts.isForOfStatement(loop) && !ts.isForStatement(loop) && !ts.isWhileStatement(loop)) return false;
+  if (ts.isBlock(body) && !isStraightLine(body, scan, checked)) return false;
+  if (!ts.isForOfStatement(loop)) {
+    const condition = ts.isForStatement(loop) ? loop.condition : loop.expression;
+    if (condition && staticFalsy(condition, scan.checker)) return false;
+    if (condition && ts.isIdentifier(chunk) && assignedInCondition(condition, chunk, scan.checker)) return true;
+    // A constant outside the loop may be a fixed buffer rather than the next chunk.
+    const value = ts.isIdentifier(chunk) ? constInitializer(chunk, scan.checker) : chunk;
+    if (!value || value.pos < loop.statement.pos || value.end > loop.statement.end) return false;
+    return (
+      ts.isCallExpression(value) ||
+      (ts.isElementAccessExpression(value) && !ts.isNumericLiteral(value.argumentExpression))
+    );
+  }
+  const initializer = loop.initializer;
+  if (!ts.isVariableDeclarationList(initializer) || !ts.isIdentifier(chunk)) return false;
+  if ((initializer.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
   const [binding] = initializer.declarations;
-  return binding && ts.isIdentifier(binding.name) ? binding.name : undefined;
+  if (!binding || !ts.isIdentifier(binding.name)) return false;
+  const symbol = scan.checker.getSymbolAtLocation(binding.name);
+  return !!symbol && scan.checker.getSymbolAtLocation(chunk) === symbol;
 }
 
 function isDirectHandleUse(reference: Identifier): boolean {
@@ -189,22 +220,38 @@ function hasLocalHandleDispatch(expression: Expression, scan: WriteDispatch): bo
   return !scan.otherHandleUses().has(declaration);
 }
 
+function isByteRange(args: readonly Expression[], checker: CheckerAdapter): boolean {
+  const [offset, length, position, extra] = args;
+  if (extra || args.some((argument) => ts.isSpreadElement(argument))) return false;
+  const numeric = (value: Expression | undefined): boolean => {
+    if (!value) return true;
+    const argument = unwrapExpression(value);
+    if (ts.isNumericLiteral(argument)) {
+      const number = Number(argument.text);
+      return Number.isSafeInteger(number) && (value !== length || number > 0);
+    }
+    if (ts.isPrefixUnaryExpression(argument) && argument.operator === ts.SyntaxKind.MinusToken) return false;
+    return Boolean(checker.getTypeAtLocation(value).flags & ts.TypeFlags.NumberLike);
+  };
+  return numeric(offset) && numeric(length) && (position?.kind === ts.SyntaxKind.NullKeyword || numeric(position));
+}
+
 function isNodeWrite(call: CallExpression, awaited: boolean, scan: WriteDispatch): boolean {
   if (awaited) {
     const member = unwrapExpression(call.expression);
     return (
-      call.arguments.length === 1 &&
       isAccess(member) &&
       staticMemberName(member) === 'write' &&
+      isByteRange(call.arguments.slice(1), scan.checker) &&
       hasLocalHandleDispatch(member.expression, scan)
     );
   }
   const callee = unwrapExpression(call.expression);
   const target = exportOf(callee, scan.checker);
   return (
-    call.arguments.length === 2 &&
     target?.module === 'fs' &&
     target.name === 'writeSync' &&
+    isByteRange(call.arguments.slice(2), scan.checker) &&
     writableNodeFile(call.arguments[0], scan, 'descriptor') &&
     (!isAccess(callee) || !scan.changedWriteSync())
   );
@@ -216,21 +263,13 @@ function discardedChunk(
   checked: WeakMap<Block, boolean>,
 ): boolean {
   const { checker } = scan;
-  const item = loopItem(statement, scan, checked);
-  if (!item) return false;
   const value = unwrapExpression(statement.expression);
   const awaited = ts.isAwaitExpression(value);
   const call = awaited ? unwrapExpression(value.expression) : value;
   if (!ts.isCallExpression(call)) return false;
   const chunk = unwrapExpression(call.arguments[awaited ? 0 : 1]);
-  if (!chunk || !ts.isIdentifier(chunk)) return false;
-  const binding = checker.getSymbolAtLocation(item);
-  return (
-    !!binding &&
-    checker.getSymbolAtLocation(chunk) === binding &&
-    isNodeWrite(call, awaited, scan) &&
-    byteBuffer(checker.getTypeAtLocation(chunk), checker)
-  );
+  if (!chunk || !isLoopChunk(statement, chunk, scan, checked)) return false;
+  return isNodeWrite(call, awaited, scan) && byteBuffer(checker.getTypeAtLocation(chunk), checker);
 }
 
 function checkDiscardedWriteCounts(

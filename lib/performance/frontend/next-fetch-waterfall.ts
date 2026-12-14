@@ -107,7 +107,11 @@ function writeTarget(node: Node): Node | undefined {
 }
 
 function declaredOutside(declaration: Node, callback: Node): boolean {
-  return declaration.pos < callback.pos || declaration.end > callback.end;
+  return (
+    declaration.getSourceFile() !== callback.getSourceFile() ||
+    declaration.pos < callback.pos ||
+    declaration.end > callback.end
+  );
 }
 
 // Bounds how far a chain of callback-local aliases is followed; a longer one counts as reaching outer state.
@@ -261,7 +265,7 @@ function readsPageLocal(call: CallExpression, body: Block, checker: CheckerAdapt
       (ts.isPropertyAssignment(parent) || ts.isPropertyAccessExpression(parent)) && parent.name === node;
     if (ts.isIdentifier(node) && !isPropertyName) {
       const declarations = checker.getSymbolAtLocation(node)?.declarations ?? [];
-      reads = declarations.some((declaration) => declaration.pos >= body.pos && declaration.end <= body.end);
+      reads = declarations.some((declaration) => !declaredOutside(declaration, body));
     }
     ts.forEachChild(node, visit);
   };

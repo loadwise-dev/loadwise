@@ -282,6 +282,16 @@ function parseStatements(rawText: string): PgStatement[] {
   return splitStatements(text).map((range) => {
     const chunk = text.slice(range.start, range.end);
     const { result, failure } = parseChunk(chunk);
+    // A splitter disagreement must never authorize the whole chunk based on its first statement.
+    if (result && result.stmts?.length !== 1) {
+      return buildStatement({
+        range,
+        fileIndex,
+        chunk,
+        node: null,
+        failure: new Error(`Expected one statement, found ${result.stmts?.length ?? 0}.`),
+      });
+    }
     const node = result?.stmts?.[0]?.stmt ?? null;
     return buildStatement({ range, fileIndex, chunk, node, failure });
   });

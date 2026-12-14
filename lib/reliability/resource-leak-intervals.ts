@@ -15,7 +15,7 @@ import {
   sameMembers,
 } from './resource-leak-acquisitions.js';
 import { findingAt } from './source-helpers.js';
-import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
+import { enclosingFunction, isGlobalIdentifier } from '../shared/analysis/ast-helpers.js';
 import { frameworkMountHook, svelteEffectRune } from '../performance/frontend/lifecycle-frameworks.js';
 import { ANGULAR_MODULES, importedName } from '../performance/frontend/frontend-helpers.js';
 
@@ -251,22 +251,20 @@ function collectHandledNames(sourceFile: SourceFile, checker: CheckerAdapter): H
   return handled;
 }
 
+const timerGlobals = new Set(['window', 'globalThis', 'global', 'self']);
+
 function isIntervalCall(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
-  if (ts.isPropertyAccessExpression(callee)) {
-    const receiver = ts.skipOuterExpressions(callee.expression);
-    return (
-      callee.name.text === 'setInterval' &&
-      ts.isIdentifier(receiver) &&
-      ['window', 'globalThis'].includes(receiver.text)
-    );
-  }
-  if (!ts.isIdentifier(callee) || callee.text !== 'setInterval') return false;
+  const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
+  if (!ts.isIdentifier(name) || name.text !== 'setInterval') return false;
   const origin = importedReference(callee, checker);
   if (origin) return origin.moduleName === 'timers' && sameMembers(origin.members, ['setInterval']);
+  if (ts.isPropertyAccessExpression(callee)) {
+    const receiver = ts.skipOuterExpressions(callee.expression);
+    return ts.isIdentifier(receiver) && timerGlobals.has(receiver.text) && isGlobalIdentifier(receiver, checker);
+  }
   // A local function that happens to be named setInterval is not the timer.
-  const declarations = checker.getSymbolAtLocation(callee)?.declarations ?? [];
-  return declarations.every((declaration) => declaration.getSourceFile().isDeclarationFile);
+  return isGlobalIdentifier(name, checker);
 }
 
 function isDiscarded(node: Node): boolean {

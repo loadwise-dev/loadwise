@@ -16,6 +16,23 @@ function contract(request: unknown, response: unknown) {
   });
 }
 
+test('allOf intersects JSON enums by value, preserving array order and ignoring object key order', () => {
+  const object = { nested: { left: 1, right: 2 } };
+  const reordered = { nested: { right: 2, left: 1 } };
+  const item = [1, object];
+  const schema = (...groups: unknown[][]) =>
+    contract({ allOf: groups.map((values) => ({ properties: { choice: { enum: values } } })) }, {});
+  const original = schema([object, item, 'excluded'], [reordered, [1, reordered]]);
+  assert.deepEqual(compareOpenApi(original, schema([reordered, item])), []);
+  assert.deepEqual(compareOpenApi(schema([object, item]), original), []);
+  const removed = compareOpenApi(original, schema([reordered, [object, 1]]));
+  assert.deepEqual(
+    removed.map(({ ruleId }) => ruleId),
+    ['api-enum-value-removed'],
+  );
+  assert.ok(removed[0].message.includes(JSON.stringify(item)));
+});
+
 test('reports new required fields in existing array items', () => {
   const previous = { type: 'array', items: { type: 'object' } };
   const updated = {
@@ -269,6 +286,35 @@ test('inline and referenced Path Item members retain their operations and source
       ['api-required-input', 'path.json', 4, 5],
     ],
   );
+});
+
+test('compares webhook schemas and reports narrowing even when an input also becomes required', () => {
+  const describe = (section: 'paths' | 'webhooks', required: boolean, type: string) => {
+    const schema = { type: 'object', required: required ? ['id'] : [], properties: { id: { type } } };
+    const post = {
+      parameters: [{ in: 'query', name: 'source', required, schema: { type } }],
+      requestBody: { content: { 'application/json': { schema } } },
+      responses: { 200: { content: { 'application/json': { schema: { type } } } } },
+    };
+    return JSON.stringify({ openapi: '3.1.0', [section]: { [section === 'paths' ? '/orders' : 'created']: { post } } });
+  };
+  for (const section of ['paths', 'webhooks'] as const) {
+    const before = describe(section, false, 'string');
+    const after = describe(section, true, 'integer');
+    assert.deepEqual(compareOpenApi(before, before), []);
+    const findings = compareOpenApi(before, after);
+    assert.equal(findings.filter(({ ruleId }) => ruleId === 'api-type-changed').length, 3);
+    assert.equal(findings.filter(({ ruleId }) => ruleId === 'api-required-input').length, 2);
+    if (section === 'webhooks') assert.ok(findings.every(({ message }) => message.includes('Webhook POST created')));
+  }
+});
+
+test('matches only unambiguous template renames after exact path matches', () => {
+  const routes = (...names: string[]) =>
+    JSON.stringify({ paths: Object.fromEntries(names.map((name) => [`/users/{${name}}`, { get: {} }])) });
+  assert.deepEqual(compareOpenApi(routes('id', 'key'), routes('id', 'uuid')), []);
+  assert.equal(compareOpenApi(routes('id', 'key'), routes('uuid')).length, 2);
+  assert.equal(compareOpenApi(routes('id'), routes('uuid', 'key')).length, 1);
 });
 
 test('path parameter renames match by template position and report type changes', () => {

@@ -104,7 +104,9 @@ function fixedLiteral(node: Node) {
 }
 
 function valueDeclaration(identifier: Identifier, checker: CheckerAdapter) {
-  const symbol = checker.getSymbolAtLocation(identifier);
+  const symbol = ts.isShorthandPropertyAssignment(identifier.parent)
+    ? checker.getShorthandAssignmentValueSymbol(identifier.parent)
+    : checker.getSymbolAtLocation(identifier);
   if (!symbol) return;
   return (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol)?.valueDeclaration;
 }

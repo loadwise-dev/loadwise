@@ -39,6 +39,30 @@ test('Object.groupBy and Map.groupBy finish the grouping callback, but do not aw
 const reactFixture = {
   'node_modules/react/index.d.ts': 'export declare function useState<T>(value: T): [T, (value: T) => void];',
 };
+
+test('unresolved list references cannot prove a mapped callback is awaited', () => {
+  const source = `async function run() {
+    const tasks = [1].map(async (item) => item);
+    await Promise.all(tasks);
+  }`;
+  withProgram(source, {}, (program, file) => {
+    const checker = program.getTypeChecker();
+    function findCallback(node: ts.Node): ts.ArrowFunction | undefined {
+      return ts.isArrowFunction(node) ? node : ts.forEachChild(node, findCallback);
+    }
+    const callback = findCallback(file);
+    assert.ok(callback);
+    assert.equal(finishesBeforeCallerContinues(callback, checker), true);
+    const partial = new Proxy(checker, {
+      get(target, key) {
+        if (key !== 'getSymbolAtLocation') return Reflect.get(target, key);
+        return (node: ts.Node) =>
+          ts.isIdentifier(node) && node.text === 'tasks' ? undefined : target.getSymbolAtLocation(node);
+      },
+    });
+    assert.equal(finishesBeforeCallerContinues(callback, partial), false);
+  });
+});
 type GroupingScan = (source: string, inspect: (program: ProgramAdapter, file: SourceFile) => void) => void;
 const mutationRule = 'react-state-mutated-in-place';
 

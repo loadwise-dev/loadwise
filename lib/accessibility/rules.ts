@@ -22,10 +22,10 @@ import {
 } from './media-rules.js';
 import {
   clickableNonInteractive,
-  hasNonnegativeTabindex,
-  nonInteractiveTags,
+  isKnownTabStop,
   placeholderLinkAction,
   roleMissingChecked,
+  tabbableControls,
 } from './interaction-semantics.js';
 import {
   indexCompleteDocumentIds,
@@ -45,6 +45,7 @@ import {
   isPossiblyHidden,
   isPresentationalRole,
   isStaticValue,
+  mayBePresentationalControl,
   mayPreventTabFocus,
   maySupplyName,
 } from './rule-utilities.js';
@@ -110,27 +111,14 @@ const linkDestinationAttributes: readonly string[] = ['href', 'routerlink', 'to'
 const linkTextTrailingPunctuation = /[\s.,;:!?>→»…-]/;
 const htmlScript = /<script(?=[\s/>])/i;
 
-const tabbableControls = new Set(['button', 'select', 'textarea', 'input']);
-
-function isKnownTabStop(element: MarkupElement): boolean {
-  const tabindex = attributeNamed(element, 'tabindex');
-  if (tabindex && (tabindex.value.kind !== 'static' || !hasNonnegativeTabindex(tabindex.value.text))) return false;
-  if (nonInteractiveTags.has(element.tagName) || element.tagName === 'canvas') return tabindex !== undefined;
-  if (element.tagName === 'a') return tabindex !== undefined || staticAttributeText(element, 'href') !== undefined;
-  if (!tabbableControls.has(element.tagName) || hasAttribute(element, 'disabled')) return false;
-  if (element.tagName !== 'input') return true;
-  const type = attributeNamed(element, 'type');
-  return !type || (type.value.kind === 'static' && !['hidden', 'radio'].includes(type.value.text.trim().toLowerCase()));
-}
-
 function hasStaticAriaHidden(element: MarkupElement): boolean {
   return isStaticValue(element, 'aria-hidden', 'true');
 }
 
 function ariaHiddenFocus(element: MarkupElement, { document, ancestors }: RuleContext): Finding[] {
-  if (!isKnownTabStop(element) || mayPreventTabFocus(element)) return [];
+  if (!isKnownTabStop(element, ancestors) || mayPreventTabFocus(element)) return [];
   if (!hasStaticAriaHidden(element) && !ancestors.some(hasStaticAriaHidden)) return [];
-  if (ancestors.some(mayPreventTabFocus)) return [];
+  if (ancestors.some((ancestor, index) => mayPreventTabFocus(ancestor, ancestors[index + 1] ?? element))) return [];
   return [
     finding(
       document,
@@ -152,10 +140,6 @@ function isHiddenByOwnMarkup(element: MarkupElement, { ancestors, hasStylesheet 
   );
 }
 
-function hasAccessibleNameAttribute(element: MarkupElement): boolean {
-  return hasAttribute(element, 'aria-label') || hasAttribute(element, 'aria-labelledby');
-}
-
 function isImageWithoutAlt(element: MarkupElement): boolean {
   if (element.tagName === 'input' && isStaticValue(element, 'type', 'image')) {
     const alt = attributeNamed(element, 'alt');
@@ -170,23 +154,30 @@ function hiddenControl(element: MarkupElement, context: RuleContext): boolean {
   return !!hidden && (!context.hasStylesheet || hidden.value.kind === 'dynamic');
 }
 
+function hiddenImageAncestor(element: MarkupElement, context: RuleContext): boolean {
+  const { ancestors, hasStylesheet } = context;
+  // A linked area or focusable image can still receive keyboard focus under aria-hidden.
+  const isImageInput = element.tagName === 'input';
+  const skipAriaHidden = isImageInput || !isKnownTabStop(element, ancestors);
+  return ancestors.some((ancestor) => {
+    if (hasAttribute(ancestor, 'v-show') || (skipAriaHidden && isHiddenFromAssistiveTechnology(ancestor))) return true;
+    if (isImageInput) return hiddenControl(ancestor, context);
+    return (
+      attributeNamed(ancestor, 'hidden')?.value.kind === 'dynamic' ||
+      (!hasStylesheet && isVisuallyHiddenInStaticHtml(ancestor))
+    );
+  });
+}
+
 const imgMissingAlt: ElementRule = (element, context) => {
   const { document, ancestors, mediaDocumentIds } = context;
   if (!element.isIntrinsic || element.hasSpreadAttributes || !isImageWithoutAlt(element)) return [];
   if (isHiddenFromAssistiveTechnology(element) || isHiddenByOwnMarkup(element, context)) return [];
   if (maySupplyName(element, 'aria-label') || labelledByMaySupplyName(element, mediaDocumentIds)) return [];
   if (element.tagName === 'img' && maySupplyName(element, 'title')) return [];
+  if (hiddenImageAncestor(element, context)) return [];
   if (element.tagName === 'input') {
-    if (
-      hiddenControl(element, context) ||
-      ancestors.some(
-        (ancestor) =>
-          hiddenControl(ancestor, context) ||
-          hasAttribute(ancestor, 'v-show') ||
-          isHiddenFromAssistiveTechnology(ancestor),
-      )
-    )
-      return [];
+    if (hiddenControl(element, context)) return [];
     const id = attributeNamed(element, 'id');
     if (
       maySupplyName(element, 'title') ||
@@ -309,12 +300,12 @@ function hasLabelFromContext(element: MarkupElement, context: RuleContext): bool
 }
 
 const missingFormLabel: ElementRule = (element, context) => {
-  if (!needsFormLabel(element) || element.hasSpreadAttributes || context.hasDynamicLabelFor) return [];
+  if (!needsFormLabel(element) || element.hasSpreadAttributes) return [];
   // A control the user and assistive technology never reach needs no label: a honeypot, a file input behind a button.
   if (
     hiddenControl(element, context) ||
     isHiddenFromAssistiveTechnology(element) ||
-    isPresentationalRole(element) ||
+    mayBePresentationalControl(element, context.ancestors) ||
     isHiddenByOwnMarkup(element, context)
   )
     return [];
@@ -491,9 +482,14 @@ function normalizedLinkText(text: string): string {
   return normalized.slice(0, end);
 }
 
-const linkTextNotDescriptive: ElementRule = (element, { document, ancestors }) => {
+const linkTextNotDescriptive: ElementRule = (element, { document, ancestors, documentIds }) => {
   if (element.tagName !== 'a' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
-  if (element.staticText === undefined || hasAccessibleNameAttribute(element)) return [];
+  if (
+    element.staticText === undefined ||
+    maySupplyName(element, 'aria-label') ||
+    labelledByMaySupplyName(element, documentIds)
+  )
+    return [];
   if (contentSettingAttributes.some((name) => hasAttribute(element, name))) return [];
   if (!linkDestinationAttributes.some((name) => hasAttribute(element, name))) return [];
   if (isPossiblyHidden(element) || ancestors.some(isPossiblyHidden)) return [];

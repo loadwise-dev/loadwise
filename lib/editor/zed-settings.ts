@@ -76,7 +76,7 @@ function insertMember(source: string, masked: string, objectStart: number, membe
 }
 
 function parseSettings(file: string, source: string): { masked: string; settings: unknown } {
-  const masked = maskJsonComments(file, source);
+  const masked = maskJsonComments(file, source.replace(/^\uFEFF/, ' '));
   // Zed accepts trailing commas; blank them with the same width so offsets still match the source.
   const strict = masked.replaceAll(/"(?:\\[\s\S]|[^"\\])*"|,(?=\s*[}\]])/g, (token) => (token === ',' ? ' ' : token));
   return { masked, settings: JSON.parse(strict) };

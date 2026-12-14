@@ -12,6 +12,10 @@ const languageExtensions: Record<string, string[]> = {
   html: ['html', 'htm'],
   vue: ['vue'],
   svelte: ['svelte'],
+  astro: ['astro'],
+  sql: ['sql'],
+  prisma: ['prisma'],
+  yaml: ['yaml', 'yml'],
   python: ['py'],
   go: ['go'],
   java: ['java'],
@@ -35,10 +39,16 @@ export function writeJetBrainsTemplate(directory: string, node: string, cli: str
     id: 'loadwise',
     name: 'Loadwise',
     programArgs: { default: `${quotePath(node)} ${quotePath(cli)} lsp --stdio` },
-    fileTypeMappings: Object.entries(languageExtensions).map(([languageId, extensions]) => ({
-      fileType: { patterns: extensions.map((extension) => '*.' + extension) },
-      languageId,
-    })),
+    fileTypeMappings: [
+      ...Object.entries(languageExtensions).map(([languageId, extensions]) => ({
+        fileType: { patterns: extensions.map((extension) => '*.' + extension) },
+        languageId,
+      })),
+      {
+        fileType: { patterns: ['Dockerfile', 'Dockerfile.*', '*.dockerfile', 'dockerfile'] },
+        languageId: 'dockerfile',
+      },
+    ],
   };
   fs.mkdirSync(directory, { recursive: true });
   writeResolvedFileAtomic(path.join(directory, 'template.json'), JSON.stringify(template, null, 2) + '\n');

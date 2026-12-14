@@ -4,6 +4,7 @@ import {
   identifiersByName,
   memberAccess,
   outermostExpression,
+  referencesOf,
   symbolOf,
 } from '../../shared/analysis/ast-semantics.js';
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
@@ -12,17 +13,39 @@ import { isTimerGlobal } from './lifecycle-frameworks.js';
 import type { CaseOrDefaultClause, Expression, Node, ReturnStatement, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
+// A const object can still change. Only follow one when the listener calls are its only uses.
+export function listenerOptions(argument: Expression | undefined, checker: CheckerAdapter): Expression | undefined {
+  const value = argument && ts.skipOuterExpressions(argument);
+  if (!value || !ts.isIdentifier(value)) return value;
+  const initializer = constInitializer(value, checker);
+  if (!initializer || initializer.getSourceFile() !== value.getSourceFile()) return value;
+  const isolated = referencesOf(value, value.getSourceFile(), checker).every((reference) => {
+    if (ts.isVariableDeclaration(reference.parent) && reference.parent.name === reference) return true;
+    const options = outermostExpression(reference);
+    const call = options.parent;
+    return (
+      ts.isCallExpression(call) &&
+      call.arguments[2] === options &&
+      ts.isPropertyAccessExpression(call.expression) &&
+      ['addEventListener', 'removeEventListener'].includes(call.expression.name.text)
+    );
+  });
+  return isolated ? initializer : value;
+}
+
 // Unknown options can run getters or change between registration and removal.
 export function listenerCapture(options?: Expression): boolean | undefined {
-  if (!options || options.kind === ts.SyntaxKind.FalseKeyword) return false;
-  if (options.kind === ts.SyntaxKind.TrueKeyword) return true;
-  if (!ts.isObjectLiteralExpression(options)) return;
+  const value = options && ts.skipOuterExpressions(options);
+  if (!value || value.kind === ts.SyntaxKind.FalseKeyword) return false;
+  if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (!ts.isObjectLiteralExpression(value)) return;
   let capture = false;
-  for (const property of options.properties) {
+  for (const property of value.properties) {
     if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return;
     if (property.name.text !== 'capture') continue;
-    if (property.initializer.kind === ts.SyntaxKind.TrueKeyword) capture = true;
-    else if (property.initializer.kind === ts.SyntaxKind.FalseKeyword) capture = false;
+    const flag = ts.skipOuterExpressions(property.initializer);
+    if (flag.kind === ts.SyntaxKind.TrueKeyword) capture = true;
+    else if (flag.kind === ts.SyntaxKind.FalseKeyword) capture = false;
     else return;
   }
   return capture;
@@ -149,10 +172,10 @@ export function releases(acquisition: Node, method: string, release: Expression,
       release.expression.name.text !== method
     )
       return false;
-    const capture = listenerCapture(acquisition.arguments[2]);
+    const capture = listenerCapture(listenerOptions(acquisition.arguments[2], checker));
     return (
       capture !== undefined &&
-      capture === listenerCapture(release.arguments[2]) &&
+      capture === listenerCapture(listenerOptions(release.arguments[2], checker)) &&
       sameValue(acquisition.expression.expression, release.expression.expression, checker) &&
       sameValue(acquisition.arguments[0], release.arguments[0], checker) &&
       sameSnapshot(acquisition.arguments[1], release.arguments[1], checker)

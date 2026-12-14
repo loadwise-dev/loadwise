@@ -188,6 +188,7 @@ function checkFileRoutes(source: Node, context: SecurityRuleContext) {
 export {
   checkFileRoutes,
   defaultExport,
+  hasUseServer,
   namedExports,
   nextPagesApi,
   nextRoute,

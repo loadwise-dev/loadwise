@@ -15,7 +15,7 @@ import { resolveConstAlias } from '../request/node-event-listener-leak.js';
 import { outermostWrapper } from '../../reliability/resource-leaks.js';
 import { memberAccess } from '../../shared/analysis/ast-semantics.js';
 import { walkAll, walkSkippingFunctions } from './frontend-helpers.js';
-import { sameValue } from './effect-cleanup.js';
+import { listenerCapture, listenerOptions, sameValue } from './effect-cleanup.js';
 import { leakOfNode, type Leak } from './lifecycle-leaks.js';
 import {
   LIT_SETUP_METHODS,
@@ -155,11 +155,24 @@ function frameworkLeakOf(node: Node, framework: CleanupFramework, checker: Check
 function globalListenerLeaks(call: CallExpression, scopes: readonly Node[], checker: CheckerAdapter): boolean {
   const handler = call.arguments[1] && ts.skipOuterExpressions(call.arguments[1]);
   const event = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
-  const options = call.arguments[2] && ts.skipOuterExpressions(call.arguments[2]);
   if (!handler || ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) return false;
   if (!event || !ts.isStringLiteralLike(event) || !ts.isPropertyAccessExpression(call.expression)) return false;
-  // An options object can carry an AbortSignal or `once`.
-  if (options && options.kind !== ts.SyntaxKind.TrueKeyword && options.kind !== ts.SyntaxKind.FalseKeyword)
+  const options = listenerOptions(call.arguments[2], checker);
+  const capture = listenerCapture(options);
+  if (capture === undefined) return false;
+  // A signal or once-only registration can release itself.
+  if (
+    options &&
+    ts.isObjectLiteralExpression(options) &&
+    options.properties.some((property) => {
+      if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return true;
+      return (
+        property.name.text === 'signal' ||
+        (property.name.text === 'once' &&
+          ts.skipOuterExpressions(property.initializer).kind !== ts.SyntaxKind.FalseKeyword)
+      );
+    })
+  )
     return false;
   // `const target = window; target.removeEventListener(...)` removes from the same target.
   const target = resolveConstAlias(call.expression.expression, checker).getText();
@@ -171,7 +184,7 @@ function globalListenerLeaks(call: CallExpression, scopes: readonly Node[], chec
         ts.isPropertyAccessExpression(node.expression) &&
         node.expression.name.text === 'removeEventListener' &&
         resolveConstAlias(node.expression.expression, checker).getText() === target &&
-        mayRemoveListener(node, event.text, handler, checker)
+        mayRemoveListener(node, event.text, handler, capture, checker)
       )
         removed = true;
     });
@@ -179,11 +192,19 @@ function globalListenerLeaks(call: CallExpression, scopes: readonly Node[], chec
 }
 
 // A computed event name or handler expression could still name this listener.
-function mayRemoveListener(removal: CallExpression, event: string, handler: Expression, checker: CheckerAdapter) {
+function mayRemoveListener(
+  removal: CallExpression,
+  event: string,
+  handler: Expression,
+  capture: boolean,
+  checker: CheckerAdapter,
+) {
   const removedEvent = removal.arguments[0] && ts.skipOuterExpressions(removal.arguments[0]);
   const removedHandler = removal.arguments[1] && ts.skipOuterExpressions(removal.arguments[1]);
   if (removedEvent && ts.isStringLiteralLike(removedEvent) && removedEvent.text !== event) return false;
   if (!removedHandler) return !!removedEvent && ts.isSpreadElement(removedEvent);
+  const removedCapture = listenerCapture(listenerOptions(removal.arguments[2], checker));
+  if (removedCapture !== undefined && removedCapture !== capture) return false;
   if (!isNamedReference(handler) || !isNamedReference(removedHandler)) return true;
   return sameValue(handler, removedHandler, checker);
 }

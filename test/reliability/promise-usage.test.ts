@@ -101,6 +101,19 @@ test('native array predicates report definite asynchronous return types', () => 
   assert.ok(findings.every(({ message, fix }) => /truthy/.test(message) && !fix));
 });
 
+test('ES2023 array predicates also require synchronous results', () => {
+  const findings = scan(`/// <reference lib="es2023.array" />
+    const rows: readonly number[] = [1, 2];
+    rows.findLast(async (row) => row > 0);
+    rows.findLastIndex(async (row) => row > 0);
+    rows.findLastIndex((row) => row > 0);
+  `).filter(({ ruleId }) => ruleId === 'async-array-predicate');
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [3, 4],
+  );
+});
+
 test('without strictNullChecks only async functions prove a promise predicate', () => {
   const source = `
     interface Task { pending?: Promise<void>; inflight?: Promise<boolean> }

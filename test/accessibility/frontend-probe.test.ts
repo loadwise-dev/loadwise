@@ -3,10 +3,44 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { hasFrontendSourcesInWorkspaces } from '../../lib/accessibility/frontend-detect.js';
+import {
+  hasFrontendSources,
+  hasFrontendSourcesInWorkspaces,
+  mayHavePerfMarkup,
+  withFrontendListings,
+} from '../../lib/accessibility/frontend-detect.js';
+import { scanMarkupFiles } from '../../lib/accessibility/markup-files.js';
 import { listFiles, someProjectFile } from '../../lib/shared/system/project-files.js';
 import { runPillars, selectPillars } from '../../lib/shared/reporting/pillars.js';
 import { tempProject } from '../shared/temp-project.js';
+
+test('frontend discovery keeps inaccessible folders in the cached markup coverage and scans readable siblings', (context) => {
+  const root = tempProject(context, { 'blocked/index.html': '<img>', 'src/main.ts': 'export {};' });
+  const blocked = path.join(root, 'blocked');
+  const read = fs.readdirSync;
+  context.mock.method(console, 'error', () => undefined);
+  context.mock.method(fs, 'readdirSync', (directory: string, ...args: unknown[]) => {
+    if (directory === blocked) throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
+    return Reflect.apply(read, fs, [directory, ...args]);
+  });
+  assert.equal(hasFrontendSourcesInWorkspaces(root, []), true);
+  const skipped = {
+    file: path.relative(process.cwd(), blocked).split(path.sep).join('/'),
+    reason: 'Could not list directory (EACCES)',
+  };
+  withFrontendListings(() => {
+    assert.equal(hasFrontendSources(root), true);
+    assert.equal(mayHavePerfMarkup(root), true);
+    const result = scanMarkupFiles({ roots: [root], explicitFiles: [] });
+    assert.equal(result.scannedFiles, 0);
+    assert.deepEqual(result.skippedFiles, [skipped]);
+  });
+  fs.writeFileSync(path.join(root, 'src', 'page.html'), '<img src="visible.png">');
+  const result = scanMarkupFiles({ roots: [root], explicitFiles: [] });
+  assert.equal(result.scannedFiles, 1);
+  assert.ok(result.findings.some(({ ruleId }) => ruleId === 'a11y-img-missing-alt'));
+  assert.deepEqual(result.skippedFiles, [skipped]);
+});
 
 test('a frontend probe stops at the first visible candidate without shortening a full inventory', (context) => {
   const root = tempProject(context, {

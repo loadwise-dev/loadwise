@@ -46,6 +46,36 @@ function expoRead(
   return ruleIdsIn(context, { 'package.json': expo, [fileName]: header + source, ...extra }, fileName);
 }
 
+test('unknown build configuration does not imply the default environment policy', (context) => {
+  const oversized = ' '.repeat(256 * 1024 + 1);
+  assert.deepEqual(
+    viteRead(context, 'export const url = import.meta.env.API_URL;', { 'vite.config.ts': oversized }),
+    [],
+  );
+  assert.deepEqual(expoRead(context, 'export const url = process.env.API_URL;', { 'babel.config.js': oversized }), []);
+});
+
+test('only a workspace containing the app can supply a shared environment config', (context) => {
+  const root = JSON.stringify({ workspaces: ['apps/*'] });
+  const files = {
+    'package.json': root,
+    'apps/web/package.json': vite,
+    'apps/mobile/package.json': expo,
+    'vite.config.ts': "export default { envPrefix: 'APP_' };",
+    'babel.config.js': "module.exports = { plugins: ['transform-inline-environment-variables'] };",
+  };
+  const read = 'export const url = import.meta.env.APP_URL;';
+  assert.deepEqual(viteRead(context, read, files, 'apps/web/src/index.ts'), []);
+  assert.deepEqual(viteRead(context, read.replace('APP_URL', 'VITE_URL'), files, 'apps/web/src/index.ts'), []);
+  assert.deepEqual(
+    expoRead(context, 'export const url = process.env.API_URL;', files, 'apps/mobile/app/index.tsx'),
+    [],
+  );
+  assert.deepEqual(viteRead(context, read, { ...files, 'package.json': '{}' }, 'apps/web/src/index.ts'), [
+    'vite-env-missing-prefix',
+  ]);
+});
+
 test('vite-env-missing-prefix reports import.meta.env names Vite never publishes', (context) => {
   const flagged = ['vite-env-missing-prefix'];
   assert.deepEqual(viteRead(context, 'export const url = import.meta.env.API_URL;'), flagged);

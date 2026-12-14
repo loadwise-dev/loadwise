@@ -109,11 +109,18 @@ function isAssignmentTo(node: Node, name: string): boolean {
 function forEachToForOf(node: Node | undefined): FixResult | undefined {
   const access = node?.parent && ts.isPropertyAccessExpression(node.parent) ? node.parent : undefined;
   const call = access && ts.isCallExpression(access.parent) ? access.parent : undefined;
-  if (!access || !call || access.name.text !== 'forEach' || call.arguments.length !== 1) return;
+  if (!access || !call || access.name.text !== 'forEach' || ts.isOptionalChain(call) || call.arguments.length !== 1)
+    return;
   const callback = call.arguments[0];
   if (!(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) || !isAsync(callback)) return;
   const [parameter] = callback.parameters;
-  if (callback.parameters.length !== 1 || !ts.isIdentifier(parameter.name) || parameter.initializer) return;
+  if (
+    callback.parameters.length !== 1 ||
+    !ts.isIdentifier(parameter.name) ||
+    parameter.initializer ||
+    parameter.dotDotDotToken
+  )
+    return;
   if (!ts.isExpressionStatement(call.parent)) return;
   const owner = ts.findAncestor(call.parent, ts.isFunctionLike);
   if (!owner || !isAsync(owner) || isGenerator(owner) || isListenerCallback(owner)) return;

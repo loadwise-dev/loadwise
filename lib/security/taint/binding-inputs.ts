@@ -57,30 +57,65 @@ function selectedBindingDefault(element: BindingElement, checker: CheckerAdapter
   return element.initializer;
 }
 
-interface BindingWrite {
+export interface BindingWrite {
   assignment: BinaryExpression;
-  field?: string;
+  path: BindingSegment[];
 }
 
-function* assignmentTargets(assignment: BinaryExpression, checker: CheckerAdapter): Generator<[Node, string?]> {
-  if (ts.isIdentifier(assignment.left)) {
-    const declaration = checker.getSymbolAtLocation(assignment.left)?.valueDeclaration;
-    if (declaration) yield [declaration];
+function* assignmentTargets(
+  expression: Expression,
+  checker: CheckerAdapter,
+  path: BindingSegment[] = [],
+): Generator<[Node, BindingSegment[]]> {
+  const target = ts.skipOuterExpressions(expression);
+  if (ts.isIdentifier(target)) {
+    const symbol = ts.isShorthandPropertyAssignment(target.parent)
+      ? checker.getShorthandAssignmentValueSymbol(target.parent)
+      : checker.getSymbolAtLocation(target);
+    if (symbol?.valueDeclaration) yield [symbol.valueDeclaration, path];
     return;
   }
-  if (!ts.isObjectLiteralExpression(assignment.left)) return;
-  for (const property of assignment.left.properties) {
+  if (ts.isBinaryExpression(target) && target.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+    return yield* assignmentTargets(target.left, checker, path);
+  if (ts.isArrayLiteralExpression(target)) {
+    for (const [index, element] of target.elements.entries()) {
+      if (ts.isSpreadElement(element)) yield* assignmentTargets(element.expression, checker, [...path, index]);
+      else yield* assignmentTargets(element, checker, [...path, String(index)]);
+    }
+    return;
+  }
+  if (!ts.isObjectLiteralExpression(target)) return;
+  const omitted = new Set<string>();
+  for (const property of target.properties) {
     const field = staticPropertyName(property.name);
-    const symbol = ts.isShorthandPropertyAssignment(property)
-      ? checker.getShorthandAssignmentValueSymbol(property)
-      : ts.isPropertyAssignment(property) && ts.isIdentifier(property.initializer)
-        ? checker.getSymbolAtLocation(property.initializer)
-        : undefined;
-    if (symbol?.valueDeclaration && field !== undefined) yield [symbol.valueDeclaration, field];
+    if (field !== undefined) omitted.add(field);
+    if (ts.isSpreadAssignment(property)) yield* assignmentTargets(property.expression, checker, [...path, omitted]);
+    if (ts.isShorthandPropertyAssignment(property)) yield* assignmentTargets(property.name, checker, [...path, field]);
+    if (ts.isPropertyAssignment(property)) yield* assignmentTargets(property.initializer, checker, [...path, field]);
   }
 }
 
 const writesByChecker = new WeakMap<CheckerAdapter, WeakMap<Node, Map<Node, BindingWrite[]>>>();
+
+// Select literal elements before array taint is merged across siblings.
+export function assignmentInput({ assignment, path }: BindingWrite) {
+  let value = ts.skipOuterExpressions(assignment.right);
+  let index = 0;
+  for (const name of path) {
+    if (typeof name !== 'string') break;
+    if (ts.isArrayLiteralExpression(value) && /^\d+$/.test(name)) {
+      const position = Number(name);
+      if (!value.elements[position] || value.elements.slice(0, position + 1).some(ts.isSpreadElement)) break;
+      value = ts.skipOuterExpressions(value.elements[position]);
+    } else if (ts.isObjectLiteralExpression(value)) {
+      const property = effectiveProperty(value, name, { guardSpreadGetters: true });
+      if (!property || property === 'unknown' || !ts.isPropertyAssignment(property)) break;
+      value = ts.skipOuterExpressions(property.initializer);
+    } else break;
+    index++;
+  }
+  return { value, names: path.slice(index) };
+}
 
 function jumpBefore(body: Node, initializer: Node): boolean {
   function scan(node: Node): boolean | undefined {
@@ -142,64 +177,80 @@ function writtenOutside(declaration: VariableDeclaration, owner: Node | undefine
   );
 }
 
-// Index direct object destructuring writes in this block once. A sibling branch, callback or
-// later statement cannot establish the value used at this site.
-function bindingWritesBefore(declaration: Declaration, use: Node, checker: CheckerAdapter) {
-  const block = ts.findAncestor(use, (node) => ts.isBlock(node) || ts.isSourceFile(node));
-  if (!block) return;
+function assignmentStatements(block: Node, checker: CheckerAdapter) {
   let scopes = writesByChecker.get(checker);
   if (!scopes) writesByChecker.set(checker, (scopes = new WeakMap()));
-  let writes = scopes.get(block);
-  if (!writes) {
-    writes = new Map();
-    for (const statement of block.statements) {
-      if (!ts.isExpressionStatement(statement)) continue;
+  const cached = scopes.get(block);
+  if (cached) return cached;
+  const writes = new Map<Node, BindingWrite[]>();
+  (function visit(statement: Node): void {
+    if (ts.isFunctionLike(statement)) return;
+    if (ts.isExpressionStatement(statement)) {
       const assignment = ts.skipOuterExpressions(statement.expression);
-      if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) continue;
-      for (const [target, field] of assignmentTargets(assignment, checker)) {
+      if (!ts.isBinaryExpression(assignment) || assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+      for (const [target, path] of assignmentTargets(assignment.left, checker)) {
         const entries = writes.get(target) ?? [];
-        entries.push({ assignment, field });
+        entries.push({ assignment, path });
         writes.set(target, entries);
       }
+      return;
     }
-    scopes.set(block, writes);
+    ts.forEachChild(statement, visit);
+  })(block);
+  scopes.set(block, writes);
+  return writes;
+}
+
+// A nested write may supply the value after a branch but cannot erase the original value.
+function reachesUse(assignment: BinaryExpression, use: Node, block: Node) {
+  for (let child: Node = assignment; child !== block; child = child.parent) {
+    const parent = child.parent;
+    if (ts.isIfStatement(parent) && parent.pos <= use.pos && use.end <= parent.end && child.end <= use.pos)
+      return false;
+    if (branchExecution(parent, child, assignment) === false) return false;
   }
+  return true;
+}
+
+function bindingWritesBefore(declaration: BindingElement | VariableDeclaration, use: Node, checker: CheckerAdapter) {
+  const block = ts.findAncestor(
+    use,
+    (node) => ts.isSourceFile(node) || (ts.isBlock(node) && ts.isFunctionLike(node.parent)),
+  );
+  if (!block) return;
+  const writes = assignmentStatements(block, checker);
   const initialization = bindingInitialization(declaration, use, block);
   const start = initialization && !initialization.possible ? initialization.end : -1;
   const preceding = (writes.get(declaration) ?? []).filter(
-    ({ assignment }) => assignment.pos >= start && assignment.end <= use.pos,
+    ({ assignment }) => assignment.pos >= start && assignment.end <= use.pos && reachesUse(assignment, use, block),
   );
-  const last = preceding.at(-1);
-  if (!last) return;
+  const last = preceding.findLast(({ assignment }) => {
+    const parent = ts.findAncestor(assignment, ts.isExpressionStatement)?.parent;
+    return parent && (ts.isBlock(parent) || ts.isSourceFile(parent)) && parent.pos <= use.pos && use.end <= parent.end;
+  });
+  if (!last && !preceding.some((write) => write.path.length)) return;
   const owner = ts.findAncestor(use, ts.isFunctionLike);
   // A plain `let id = …; id = parseInt(id, 10);` takes the value of its last `=` statement before
   // the use in the same function. A callback beside the write may run after a later write, so other
   // plain variable uses, and any variable also written from another function, keep the engine's
   // existing variable analysis.
   const overwritesVariable =
-    ts.isVariableDeclaration(declaration) &&
-    ts.findAncestor(last.assignment, ts.isFunctionLike) === owner &&
-    !writtenOutside(declaration, owner, checker);
-  if (!(ts.isBindingElement(declaration) || overwritesVariable || preceding.some((write) => write.field !== undefined)))
-    return;
+    ts.isVariableDeclaration(declaration) && last && !writtenOutside(declaration, owner, checker);
+  if (!(ts.isBindingElement(declaration) || overwritesVariable || preceding.some((write) => write.path.length))) return;
   // A conditional or compound write after the last definite value can still supply input.
   const possible = assignmentsTo(declaration, block, checker).filter(
     (assignment) =>
-      assignment.pos >= last.assignment.end &&
+      assignment.pos >= (last?.assignment.end ?? start) &&
       assignment.end <= use.pos &&
       ts.findAncestor(assignment, ts.isFunctionLike) === owner,
   );
   const inputs: (BindingWrite | BindingElement | VariableDeclaration)[] = [
-    last,
-    ...possible.map((assignment): BindingWrite => ({ assignment })),
+    last ?? declaration,
+    ...preceding.filter((write) => write.path.length && (!last || write.assignment.pos >= last.assignment.end)),
+    ...possible.map((assignment): BindingWrite => ({ assignment, path: [] })),
   ];
-  if (
-    initialization?.possible &&
-    last.assignment.end < initialization.end &&
-    (ts.isBindingElement(declaration) || ts.isVariableDeclaration(declaration))
-  )
-    inputs.push(declaration);
-  return { inputs, last: last.assignment };
+  if (initialization?.possible && last && last.assignment.end < initialization.end) inputs.push(declaration);
+  return { inputs, last: last?.assignment };
 }
 
 // Whether a field write changes the value bound by `last`. A function nested beside the use may run
@@ -247,12 +298,20 @@ function restProjection(result: TaintResult, selector: RestSelector) {
       if (/^\d+$/.test(name) && Number(name) >= selector) fields.set(String(Number(name) - selector), field);
     } else if (!selector.has(name)) fields.set(name, field);
   }
-  const first = fields.values().next().value;
+  const unknownObjectField = result.unknownObjectField;
+  const first = fields.values().next().value ?? unknownObjectField;
+  const cleanObjectFields = new Set<string>();
+  if (typeof selector !== 'number') {
+    for (const name of selector) cleanObjectFields.add(name);
+    for (const name of result.cleanObjectFields ?? []) cleanObjectFields.add(name);
+  }
   return (
     first && {
       ...first,
       steps: [...first.steps, ...result.steps.slice(result.objectSteps)],
       objectFields: fields,
+      unknownObjectField,
+      cleanObjectFields,
       objectSteps: first.steps.length,
     }
   );

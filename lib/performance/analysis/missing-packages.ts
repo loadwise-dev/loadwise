@@ -157,7 +157,10 @@ function missingPackageNotes(
 }
 
 // Without the inherited JSX setting, TypeScript can parse JSX roots but drops their JSX imports.
-function optionsWithFallbackJsx(parsed: ParsedCommandLine, missingBase: boolean): CompilerOptions {
+function optionsWithFallbackJsx(
+  parsed: Pick<ParsedCommandLine, 'fileNames' | 'options'>,
+  missingBase: boolean,
+): CompilerOptions {
   if (!missingBase || parsed.options.jsx !== undefined || !parsed.fileNames.some((file) => /\.[jt]sx$/i.test(file))) {
     return parsed.options;
   }

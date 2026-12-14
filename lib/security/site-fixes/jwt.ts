@@ -48,7 +48,7 @@ function expiryFix({ node, text }: SiteFixInput): FixResult | undefined {
   if (ts.isObjectLiteralExpression(options) && isPlainLiteral(options))
     return { ...result, edits: [addProperty(options, expiryPlaceholder, text)] };
   if (optionsIndex === jsonwebtokenOptionsIndex && (ts.isArrowFunction(options) || ts.isFunctionExpression(options))) {
-    const at = options.getStart();
+    const at = call.arguments[optionsIndex].getStart();
     return { ...result, edits: [{ start: at, end: at, text: `{ ${expiryPlaceholder} }, ` }] };
   }
 }

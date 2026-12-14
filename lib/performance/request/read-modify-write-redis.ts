@@ -123,9 +123,11 @@ function sameExpression(left: Expression, right: Expression, checker: CheckerAda
   if (leftValue.getText() !== rightValue.getText()) return false;
   const leftVariables = referencedVariables(leftValue);
   const rightVariables = referencedVariables(rightValue);
-  return leftVariables.every(
-    (variable, index) => checker.getSymbolAtLocation(variable) === checker.getSymbolAtLocation(rightVariables[index]),
-  );
+  if (leftVariables.length !== rightVariables.length) return false;
+  return leftVariables.every((variable, index) => {
+    const symbol = checker.getSymbolAtLocation(variable);
+    return !!symbol && symbol === checker.getSymbolAtLocation(rightVariables[index]);
+  });
 }
 
 function sameKeys(

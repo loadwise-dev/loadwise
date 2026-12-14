@@ -308,7 +308,7 @@ function checkEffectLoops(
       findingAt(
         sourceFile,
         file,
-        setterCall,
+        setterCall.getSourceFile() === sourceFile ? setterCall : effect,
         'react-effect-sets-state-every-render',
         'This effect has no dependency array and sets state to a new value on every run, so each render schedules another render without end. Add a dependency array or move the update into an event handler.',
       ),
@@ -365,7 +365,7 @@ function mayBeArray(receiver: Expression, checker: CheckerAdapter): boolean {
   const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
   if (type.flags & ts.TypeFlags.Any) return true;
   const members = type.isUnion() && type.types ? type.types : [type];
-  return members.every((member) => checker.isArrayType(member));
+  return members.every((member) => checker.isArrayType(member) || checker.isTupleType?.(member));
 }
 
 function checkListKeys(sourceFile: SourceFile, file: string, checker: CheckerAdapter, findings: Finding[]) {

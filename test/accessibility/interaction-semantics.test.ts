@@ -42,12 +42,16 @@ test('native onclick handlers that are empty or only stop propagation do not mak
   ])
     assert.deepEqual(htmlFindings(source, clickable), [], source);
   assert.equal(htmlFindings('<div class="card" onclick="open()">Card</div>', clickable).length, 1);
+  assert.deepEqual(htmlFindings('<section hidden><div onclick="open()">Card</div></section>', clickable), []);
+  assert.deepEqual(htmlFindings('<div aria-hidden="true"><span onclick="open()">Card</span></div>', clickable), []);
 });
 
 test('explicit checkbox and switch roles need a checked state on custom widgets', () => {
   for (const role of ['checkbox', 'switch']) {
     const [finding] = htmlFindings(`<div role="${role}" tabindex="0" aria-label="Select"></div>`, missingChecked);
     assert.match(finding?.message ?? '', new RegExp(role));
+    assert.equal(htmlFindings(`<div role="${role}" aria-checked=""></div>`, missingChecked).length, 1);
+    assert.equal(htmlFindings(`<div role="${role}" aria-checked="   "></div>`, missingChecked).length, 1);
     for (const source of [
       `<div role="${role}" aria-checked="false"></div>`,
       `<input type="checkbox" role="${role}">`,

@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { introducesBinding, bindingScope } from '../architecture/architecture.js';
 import { hasModifier } from '../quality/modifiers.js';
 import { walkNodes } from '../analysis/walk.js';
+import { isImportMetaUrl } from '../analysis/node-require.js';
 import type {
   BindingName,
   CallExpression,
@@ -89,18 +90,8 @@ export function specifierHead(argument: Expression): string {
   return isAbsoluteSpecifierHead(head) ? head : '';
 }
 
-const loaderBindingNames = new Set(['URL', 'require']);
+const loaderBindingNames = new Set(['URL', 'require', 'module', 'exports', '__filename']);
 const bindingsBySource = new WeakMap<SourceFile, Map<string, Set<Node | undefined>>>();
-
-export function isImportMetaUrl(expression: Expression): boolean {
-  return (
-    ts.isPropertyAccessExpression(expression) &&
-    expression.name.text === 'url' &&
-    ts.isMetaProperty(expression.expression) &&
-    expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
-    expression.expression.name.text === 'meta'
-  );
-}
 
 // A relative literal, or a const or conditional choosing between relative literals.
 function relativeLiterals(expression: Expression, followConstant = true): StringLiteralLike[] | undefined {

@@ -196,6 +196,17 @@ test('reviewed parser exclusions cannot hide newly skipped files or newly missin
   assert.equal(scoreUnits([unit], labels).labelResults.length, 2);
 });
 
+test('baseline comparisons retain standalone coverage independently of parser exclusions', () => {
+  const standalone = { ...item(1), ruleId: 'swallowed-error' };
+  const restored = { ...item(2), ruleId: 'interval-not-cleared' };
+  const current = [{ repo: 'demo', pillar: 'rel', findings: [standalone, restored] }];
+  const baseline = { partialStandalone: ['demo.rel'], rules: {} };
+  const matched = onBaselineCoverage(current, baseline);
+  assert.equal(matched[0].unparsedFiles, undefined);
+  assert.deepEqual(Object.keys(scoreUnits(matched, {}).rules), ['rel/swallowed-error']);
+  assert.equal(Object.keys(scoreUnits(current, {}).rules).length, 2);
+});
+
 test('producer fingerprints the compiled CLI and rule packs across checkout paths and Git line endings', (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-runtime-'));
   context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -320,6 +331,26 @@ test('strict checks reject missing checkouts, legacy and empty replay without wr
   assert.ok(!report.strictFailures.join(' ').includes('no labelled TP or FP samples'));
   assert.deepEqual(report.deltas, []);
   assert.equal(fs.readFileSync(scores, 'utf8'), original);
+});
+
+test('sampling keeps distinct unreviewed rules and checkers on a reviewed line', () => {
+  const other = { ...item(1), ruleId: 'reduce-copy-accumulator' };
+  const sample = sampleWarnings(
+    [
+      { ...unit, findings: [item(1), other, other] },
+      { ...unit, pillar: 'rel', findings: [{ ...item(1), ruleId: 'swallowed-error' }] },
+    ],
+    { demo: [label(1)] },
+    10,
+  );
+  assert.deepEqual(
+    sample.perf.map(({ ruleId }) => ruleId),
+    ['reduce-copy-accumulator'],
+  );
+  assert.deepEqual(
+    sample.rel.map(({ ruleId }) => ruleId),
+    ['swallowed-error'],
+  );
 });
 
 test('sampling is deterministic, spans repositories and leaves verdicts and usefulness for independent review', () => {

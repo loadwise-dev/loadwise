@@ -67,11 +67,15 @@ test('MySQL EXPLAIN is one plain SELECT with FORMAT=JSON and never ANALYZE', asy
   assert.ok(plan && !Array.isArray(plan));
   assert.equal(asJsonObject(asJsonObject(plan.query_block).cost_info).query_cost, '12.5');
   assert.ok(adapter.sent.some(({ text }) => text === 'EXPLAIN FORMAT=JSON SELECT * FROM orders WHERE customer_id = 7'));
+  await gateway.explain('/* sample */ WITH x AS (SELECT 1) SELECT * FROM x');
   const before = adapter.sent.length;
   for (const sql of [
     'DELETE FROM orders',
     'SELECT 1; DROP TABLE orders',
     'SELECT 1 /*!50000 , SLEEP(10) */',
+    'SELECT 1 /*M! , 2 */',
+    'SELECT 1 /*m! , 2 */',
+    "WITH x AS (SELECT ') SELECT') UPDATE orders SET state = 1",
     'WITH x AS (SELECT 1) DELETE FROM orders',
   ]) {
     await assert.rejects(gateway.explain(sql), GatewayRefusal, sql);
@@ -202,7 +206,7 @@ test('MySQL counts sampled top statements it could not explain without printing 
     topStatements: [
       {
         digest_text: 'SELECT * FROM `orders` WHERE `id` = ?',
-        sample_text: 'SELECT * FROM orders WHERE id = 7',
+        sample_text: '/* query sample */ SELECT * FROM orders WHERE id = 7',
         calls: 3,
         mean_ms: 2,
       },

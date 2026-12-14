@@ -11,6 +11,68 @@ import { tempProject } from '../shared/temp-project.js';
 const nativeOnly = { skip: !(await resolveAstGrepBinary()) && 'optional ast-grep binary is absent' };
 
 test(
+  'a wildcard JCA import resolves Cipher unless an explicit import takes precedence',
+  nativeOnly,
+  async (context) => {
+    const root = tempProject(context, {
+      'Imported.java': `import javax.crypto.*;
+class Imported {
+  void read() throws Exception {
+    Cipher selected = Cipher.getInstance("DES");
+    selected.init(Cipher.DECRYPT_MODE, key);
+  }
+}
+`,
+      'Local.java': `import javax.crypto.*;
+import vendor.Cipher;
+class Local {
+  void read() throws Exception { Cipher.getInstance("DES"); }
+}
+`,
+    });
+    const result = await checkSecurityPolyglot([root]);
+    assert.deepEqual(
+      result.findings.map(({ file, contextualReason }) => [path.basename(file), Boolean(contextualReason)]),
+      [['Imported.java', true]],
+    );
+  },
+);
+
+test(
+  'Java DES mode evidence survives unrelated work but stops at a new binding or prior use',
+  nativeOnly,
+  async (context) => {
+    const root = tempProject(context, {
+      'DelayedMode.java': `import javax.crypto.Cipher;
+class DelayedMode {
+  void read() throws Exception {
+    Cipher same = Cipher.getInstance("DES");
+    var key = loadKey();
+    same.init(Cipher.DECRYPT_MODE, key);
+    Cipher replaced = Cipher.getInstance("DES");
+    replaced = Cipher.getInstance("AES");
+    replaced.init(Cipher.DECRYPT_MODE, key);
+    Cipher used = Cipher.getInstance("DES");
+    process(used);
+    used.init(Cipher.DECRYPT_MODE, key);
+  }
+}
+`,
+    });
+    const report = await checkSecurityPolyglot([root]);
+    const findings = report.findings.filter(({ ruleId }) => ruleId === 'java-des-cipher');
+    assert.deepEqual(
+      findings.map(({ line, contextualReason }) => [line, Boolean(contextualReason)]),
+      [
+        [4, true],
+        [7, false],
+        [10, false],
+      ],
+    );
+  },
+);
+
+test(
   'Java DES review requires a JCA Cipher factory and distinguishes a known encryption mode',
   nativeOnly,
   async (context) => {
