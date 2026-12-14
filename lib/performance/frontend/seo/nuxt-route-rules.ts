@@ -24,11 +24,14 @@ function routeRuleMatches(pattern: string, routePath: string): boolean {
   if (pattern === '/**' || pattern === routePath) return true;
   if (pattern === '/*')
     return routePath === '/' || (!routePath.slice(1).includes('/') && routePath !== `/${MULTI_SEGMENT}`);
-  if (pattern.endsWith('/**')) {
-    const prefix = pattern.slice(0, -3);
-    return routePath === prefix || routePath.startsWith(`${prefix}/`);
-  }
-  return false;
+  const segments = pattern.split('/');
+  const route = routePath.split('/');
+  const prefix = segments.at(-1) === MULTI_SEGMENT;
+  if (prefix) segments.pop();
+  if (!prefix && segments.length !== route.length) return false;
+  return segments.every((segment, index) =>
+    segment === '*' ? Boolean(route[index]) && route[index] !== MULTI_SEGMENT : segment === route[index],
+  );
 }
 
 // Nitro resolves route rules through a radix tree and applies the most specific match last, so an exact route beats a
@@ -39,7 +42,7 @@ function routeRuleSpecificity(pattern: string, routePath: string): number | unde
   if (pattern === '/*') return 1;
   if (pattern === routePath) return 100_000 + routePath.length;
   if (pattern.endsWith('/**')) return 1_000 + pattern.length;
-  return 100_000 + pattern.length;
+  return 50_000 + pattern.length;
 }
 
 function collectMatchingRouteRules(

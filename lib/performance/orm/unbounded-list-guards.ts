@@ -117,7 +117,7 @@ function contains(outer: Node, inner: Node): boolean {
 // `if (ids.length > 100) throw ...` before the use, `if (ids.length <= 100) { ...use... }`, or
 // `if (ids.length <= 100) {...} else return ...` before the use.
 function guardsUse(statement: IfStatement, names: readonly string[], use: Node, checker: CheckerAdapter): boolean {
-  const precedes = statement.end <= use.getStart();
+  const precedes = statement.end <= use.getStart() && ts.isBlock(statement.parent) && contains(statement.parent, use);
   if (precedes && exitsEarly(statement.thenStatement) && !statement.elseStatement)
     return guaranteesCap(statement.expression, 'above', names, checker);
   if (contains(statement.thenStatement, use) || (precedes && exitsEarly(statement.elseStatement)))
@@ -137,7 +137,7 @@ function hasLengthCheck(
   const useStart = use.getStart();
   let guarded = false;
   (function visit(node: Node): void {
-    if (guarded || node.pos >= useStart) return;
+    if (guarded || node.pos >= useStart || ts.isFunctionLike(node)) return;
     if (ts.isIfStatement(node) && guardsUse(node, names, use, checker)) guarded = true;
     else ts.forEachChild(node, visit);
   })(scope.body);

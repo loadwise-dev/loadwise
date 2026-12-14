@@ -271,6 +271,35 @@ test('inline and referenced Path Item members retain their operations and source
   );
 });
 
+test('compares webhook schemas and reports narrowing even when an input also becomes required', () => {
+  const describe = (section: 'paths' | 'webhooks', required: boolean, type: string) => {
+    const schema = { type: 'object', required: required ? ['id'] : [], properties: { id: { type } } };
+    const post = {
+      parameters: [{ in: 'query', name: 'source', required, schema: { type } }],
+      requestBody: { content: { 'application/json': { schema } } },
+      responses: { 200: { content: { 'application/json': { schema: { type } } } } },
+    };
+    return JSON.stringify({ openapi: '3.1.0', [section]: { [section === 'paths' ? '/orders' : 'created']: { post } } });
+  };
+  for (const section of ['paths', 'webhooks'] as const) {
+    const before = describe(section, false, 'string');
+    const after = describe(section, true, 'integer');
+    assert.deepEqual(compareOpenApi(before, before), []);
+    const findings = compareOpenApi(before, after);
+    assert.equal(findings.filter(({ ruleId }) => ruleId === 'api-type-changed').length, 3);
+    assert.equal(findings.filter(({ ruleId }) => ruleId === 'api-required-input').length, 2);
+    if (section === 'webhooks') assert.ok(findings.every(({ message }) => message.includes('Webhook POST created')));
+  }
+});
+
+test('matches only unambiguous template renames after exact path matches', () => {
+  const routes = (...names: string[]) =>
+    JSON.stringify({ paths: Object.fromEntries(names.map((name) => [`/users/{${name}}`, { get: {} }])) });
+  assert.deepEqual(compareOpenApi(routes('id', 'key'), routes('id', 'uuid')), []);
+  assert.equal(compareOpenApi(routes('id', 'key'), routes('uuid')).length, 2);
+  assert.equal(compareOpenApi(routes('id'), routes('uuid', 'key')).length, 1);
+});
+
 test('path parameter renames match by template position and report type changes', () => {
   const doc = (pathKey: string, paramName: string, paramType: string) =>
     JSON.stringify({

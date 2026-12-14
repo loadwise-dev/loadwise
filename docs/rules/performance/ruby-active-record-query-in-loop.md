@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-The standalone `loadwise perf polyglot` command detects a `find` or `find_by` call to a visible Active Record model inside an `each` block where the lookup uses its loop key.
+The standalone `loadwise perf polyglot` command detects `find` and `find_by` calls using the loop variable in `each`, `map`, `flat_map` and `for` loops. It recognizes subclasses of `ActiveRecord::Base` and `ApplicationRecord`. Cross-file lookups require a top-level model in the same directory or the same Rails application's `app/models` directory, included in the scan.
 
 ## How to review or fix
 

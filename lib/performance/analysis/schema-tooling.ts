@@ -2,7 +2,7 @@ import path from 'node:path';
 import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot, schemaInventory } from '../schema/context.js';
 import type {
   CallExpression,
   ExportDeclaration,
@@ -250,7 +250,8 @@ function runsOnlyInSchemaTooling(owner: Node, program: ProgramAdapter, checker: 
   const modes = configuredModes(root, state);
   const result = modes.size > 0 && findToolingUse({ owner, root, modes, program, checker, state });
   state.entryUses.set(owner, result);
-  if (result) {
+  const toolingFunctionsByFile = schemaInventory()?.toolingFunctions;
+  if (result && toolingFunctionsByFile) {
     const names = toolingFunctionsByFile.get(owner.parent.fileName) ?? new Set<string>();
     names.add(owner.name.text);
     toolingFunctionsByFile.set(owner.parent.fileName, names);
@@ -264,8 +265,6 @@ const schemaToolingReason = 'Only called from the project’s configured schema-
 type ProgramUses = Map<string, Map<string, number>>;
 
 const anyExport = '*';
-// Functions classified as tooling-only, by the source file that declares them.
-const toolingFunctionsByFile = new Map<string, Set<string>>();
 
 function importedNames(statement: Statement): string[] {
   if (ts.isImportDeclaration(statement)) {
@@ -379,8 +378,7 @@ function clearMultiProgramSchemaToolingReason(
   resolveKey: (file: string) => string,
 ): void {
   const toolingFunctions = new Map<string, Set<string>>();
-  for (const [file, names] of toolingFunctionsByFile) toolingFunctions.set(resolveKey(file), names);
-  toolingFunctionsByFile.clear();
+  for (const [file, names] of schemaInventory()?.toolingFunctions ?? []) toolingFunctions.set(resolveKey(file), names);
   for (const finding of findings) {
     if (finding.contextualReason !== schemaToolingReason || !finding.file) continue;
     const key = resolveKey(finding.file);

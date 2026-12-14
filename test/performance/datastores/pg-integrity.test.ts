@@ -151,6 +151,23 @@ test('a pool cannot own a transaction even when the complete command is assemble
   );
 });
 
+test('pg shorthand query text resolves the variable and respects later overrides', () => {
+  const findings = lint(
+    `import type { Pool } from 'pg';
+async function run(pool: Pool) {
+  const text = 'BEGIN';
+  await pool.query({ text });
+  await pool.query({ text, ['text']: 'SELECT 1' });
+  await pool.query({ text, ...options });
+}`,
+    files,
+  );
+  assert.deepEqual(
+    findings.map((item) => [item.ruleId, item.line]),
+    [['pg-transaction-on-pool', 4]],
+  );
+});
+
 test('query configuration follows last-property precedence and custom query implementations stay clean', () => {
   const findings = lint(
     `import type {Pool} from 'pg';

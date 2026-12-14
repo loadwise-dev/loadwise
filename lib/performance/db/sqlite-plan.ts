@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { localStatements } from '../sql/local-statements.js';
+import { isSqliteSelect } from '../sql/sqlite-tokens.js';
 import { createPositionIndex } from '../sql/locations.js';
 import type { DbFinding } from '../types/db-model.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -58,7 +59,7 @@ export async function inspectSqlite(directory: string, databaseFile: string, que
     const knownLarge = new Map<string, boolean>();
     for (const statement of localStatements(text)) {
       const { line, column } = position.fromCharOffset(statement.offset);
-      if (!/^SELECT\b/i.test(statement.text)) {
+      if (!isSqliteSelect(statement.text)) {
         notes.push(`${queryFile}:${line} is not a SELECT and was skipped.`);
         continue;
       }

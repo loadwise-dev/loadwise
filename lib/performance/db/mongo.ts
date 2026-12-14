@@ -35,13 +35,14 @@ interface MongoCollectionStats {
 }
 
 interface MongoCursorResult<Item> {
-  cursor?: { firstBatch?: Item[] };
+  cursor?: { id?: unknown; ns?: string; firstBatch?: Item[]; nextBatch?: Item[] };
 }
 
 interface MongoGateway {
   engine: 'mongo';
   databaseName: string;
   command<Result>(document: MongoCommand): Promise<Result>;
+  cursor<Item>(document: MongoCommand): Promise<Item[]>;
   close(): Promise<void>;
   destroy(): Promise<void>;
 }
@@ -115,13 +116,33 @@ function createMongoGateway(adapter: MongoAdapter): MongoGateway {
       validateCommand(document);
       return adapter.command<Result>(document);
     },
+    async cursor<Item>(document: MongoCommand) {
+      validateCommand(document);
+      // Native cursors keep the original session and server for every getMore.
+      return adapter.cursor ? adapter.cursor<Item>(document) : readCursor<Item>(adapter, document);
+    },
     close: () => adapter.close(),
     destroy: () => adapter.destroy(),
   };
 }
 
-function firstBatch<Item>(result: MongoCursorResult<Item> | undefined): Item[] {
-  return result?.cursor?.firstBatch ?? [];
+// Older drivers lack runCursorCommand. Only continue cursors returned by an allowed command.
+async function readCursor<Item>(adapter: MongoAdapter, document: MongoCommand): Promise<Item[]> {
+  let { cursor } = await adapter.command<MongoCursorResult<Item>>(document);
+  const items = [...(cursor?.firstBatch ?? [])];
+  const prefix = adapter.databaseName + '.';
+  while (cursor?.id && String(cursor.id) !== '0') {
+    if (!cursor.ns?.startsWith(prefix)) throw new MongoRefusal('Unexpected database in MongoDB cursor.');
+    const result = await adapter.command<MongoCursorResult<Item>>({
+      getMore: cursor.id,
+      collection: cursor.ns.slice(prefix.length),
+      batchSize: cursorBatchSize,
+    });
+    cursor = result.cursor;
+    if (!cursor?.nextBatch) throw new MongoRefusal('Missing MongoDB cursor batch.');
+    items.push(...cursor.nextBatch);
+  }
+  return items;
 }
 
 function keyEntries(index: Pick<MongoIndexSpec, 'key'>) {
@@ -174,8 +195,9 @@ function unusedIndexFindings(
   for (const stat of indexStats) {
     const spec = specByName.get(stat.name);
     if (!spec || !isRemovable(spec) || Number(stat.accesses?.ops) !== 0) continue;
-    const since = stat.accesses?.since ? new Date(stat.accesses.since) : undefined;
-    const days = since ? Math.max(0, (now - since.getTime()) / millisecondsPerDay) : undefined;
+    const since = stat.accesses?.since;
+    const started = since === undefined ? NaN : new Date(since).getTime();
+    const days = Number.isFinite(started) ? Math.max(0, (now - started) / millisecondsPerDay) : undefined;
     const fix = dropIndexFix(collection, spec);
     const finding: DbFinding = {
       target,
@@ -271,7 +293,7 @@ async function profiledCollectionScans(gateway: MongoGateway, notes: string[]) {
     notes.push('The MongoDB profiler is off; `db` never enables it, so observed collection scans are not reported.');
     return [];
   }
-  const result = await gateway.command<MongoCursorResult<MongoProfiledOperation>>({
+  return gateway.cursor<MongoProfiledOperation>({
     find: 'system.profile',
     filter: { planSummary: 'COLLSCAN' },
     projection: { ns: 1, docsExamined: 1, nreturned: 1 },
@@ -279,20 +301,19 @@ async function profiledCollectionScans(gateway: MongoGateway, notes: string[]) {
     limit: profiledOperationLimit,
     maxTimeMS: maxTimeMs,
   });
-  return firstBatch(result);
 }
 
 async function collectionInfo(gateway: MongoGateway, collection: string) {
   const cursor = { batchSize: cursorBatchSize };
   const [stats, specs, indexStats] = await Promise.all([
-    gateway.command<MongoCursorResult<MongoCollectionStats>>({
+    gateway.cursor<MongoCollectionStats>({
       aggregate: collection,
       pipeline: [{ $collStats: { storageStats: {} } }],
       cursor,
       maxTimeMS: maxTimeMs,
     }),
-    gateway.command<MongoCursorResult<MongoIndexSpec>>({ listIndexes: collection, cursor }),
-    gateway.command<MongoCursorResult<MongoIndexStat>>({
+    gateway.cursor<MongoIndexSpec>({ listIndexes: collection, cursor }),
+    gateway.cursor<MongoIndexStat>({
       aggregate: collection,
       pipeline: [{ $indexStats: {} }],
       cursor,
@@ -300,9 +321,9 @@ async function collectionInfo(gateway: MongoGateway, collection: string) {
     }),
   ]);
   return {
-    storage: firstBatch(stats)[0]?.storageStats ?? {},
-    specs: firstBatch(specs),
-    indexStats: firstBatch(indexStats),
+    storage: stats[0]?.storageStats ?? {},
+    specs,
+    indexStats,
   };
 }
 
@@ -329,13 +350,13 @@ async function inspectMongo(gateway: MongoGateway, { now = Date.now() }: { now?:
   ];
   const databaseName = gateway.databaseName;
   const build = await gateway.command<{ version?: string } | undefined>({ buildInfo: 1 });
-  const listed = await gateway.command<MongoCursorResult<MongoCollectionEntry>>({
+  const listed = await gateway.cursor<MongoCollectionEntry>({
     listCollections: 1,
     nameOnly: true,
     filter: { type: 'collection' },
     cursor: { batchSize: cursorBatchSize },
   });
-  const collections = firstBatch(listed)
+  const collections = listed
     .map((entry) => entry.name)
     .filter((name) => !name.startsWith('system.'))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

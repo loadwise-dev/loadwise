@@ -10,6 +10,8 @@ import { executable, requireNative } from '../../../lib/performance/engine/nativ
 import { withSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { adaptProgram } from '../../../lib/performance/engine/native-checker.js';
 import { checkReactBugs } from '../../../lib/reliability/react-bugs.js';
+import { checkSignalMutations } from '../../../lib/reliability/signal-mutation.js';
+import { ts as builderSyntax } from '../../../lib/performance/site-fixes/helpers.js';
 import { packageRoot } from '../../../lib/shared/package-root.js';
 import { requireNativeSourceFile } from '../../types/native-program.js';
 import { withProgram } from '../helpers.js';
@@ -108,6 +110,53 @@ test('findAncestor treats false, true and quit as TypeScript does', { skip }, as
     };
     assert.deepEqual(walk(nativeSyntax.findAncestor), walk(ts.findAncestor), `verdict ${verdict}`);
   }
+});
+
+test('site-fix token tables use bundled syntax even when loaded during native analysis', { skip }, async () => {
+  const { default: nativeSyntax } = await import('../../../lib/performance/engine/native-syntax.js');
+  withSyntax(nativeSyntax, () => {
+    assert.equal(builderSyntax.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanToken);
+    assert.equal(builderSyntax.SyntaxKind.FalseKeyword, ts.SyntaxKind.FalseKeyword);
+  });
+});
+
+test('short-circuited signal notifications remain conditional across compiler switches', { skip }, async () => {
+  const { withNativeFixture } = await import('../native-fixture.js');
+  const source = `import { createSignal } from 'solid-js';
+    export function List(ready: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      const conditional = () => setItems(previous => { previous.push('x'); ready && setItems([...previous]); return previous; });
+      const definite = () => setItems(previous => { previous.push('x'); setItems([...previous]); return previous; });
+      return { conditional, definite };
+    }`;
+  const files = {
+    'node_modules/solid-js/index.d.ts':
+      'export declare function createSignal<T>(value: T): [() => T, (value: T | ((previous: T) => T)) => void];',
+  };
+  const bundledLines = () =>
+    withProgram(source, files, (program, file) =>
+      checkSignalMutations(file, 'main.ts', program.getTypeChecker()).map(({ line }) => line),
+    );
+  assert.deepEqual(bundledLines(), [4]);
+  const nativeLines = withNativeFixture('main.ts', { ...files, 'main.ts': source }, (program, file) =>
+    checkSignalMutations(file, 'main.ts', program.getTypeChecker()).map(({ line }) => line),
+  );
+  assert.deepEqual(nativeLines, [4]);
+  assert.deepEqual(bundledLines(), [4]);
+});
+
+test('native literal await analysis distinguishes increment operators from adjacent tokens', { skip }, async () => {
+  const { lint } = await import('../native-fixture.js');
+  const source = `declare function read(): Promise<number>;
+    async function load(count: number) {
+      const first = [await read(), ++count, await read()];
+      return [await read(), count, await read()];
+    }`;
+  const findings = lint(source, {}).filter(({ ruleId }) => ruleId === 'serial-awaits-in-literal');
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [4],
+  );
 });
 
 test('react-state-mutated-in-place judges joined writes and empty lists alike on both engines', { skip }, async () => {

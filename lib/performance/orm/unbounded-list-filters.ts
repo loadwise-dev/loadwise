@@ -14,7 +14,10 @@ const DRIZZLE_PACKAGES = ['drizzle-orm'];
 
 function isUniqueColumn(table: SchemaTable | undefined, name: string): boolean {
   if (!table) return name === 'id';
-  return table.indexes.some((index) => index.unique && index.keys.length === 1 && index.keys[0].column === name);
+  return table.indexes.some(
+    (index) =>
+      index.unique && index.predicate === undefined && index.keys.length === 1 && index.keys[0].column === name,
+  );
 }
 
 // A fixed-size literal list or a single value; an `in` over a variable can hold any number of ids.

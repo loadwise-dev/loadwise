@@ -192,7 +192,7 @@ export async function c() {
 });
 
 test('wide projection on a multi-line options object adds select on its own line', (context) => {
-  const [noComma, trailingComma] = fixesFor(
+  const [noComma, trailingComma, commentedComma] = fixesFor(
     context,
     `import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
 @Entity() class Row {
@@ -211,6 +211,12 @@ export async function b() {
     where: { id: 'x' },
   });
   return rows.map((row) => ({ id: row.id }));
+}
+export async function c() {
+  const rows = await repo.find({
+    where: { id: 'x' } /* keep, please */,
+  });
+  return rows.map((row) => ({ id: row.id }));
 }`,
     'typeorm-wide-projection',
   );
@@ -221,6 +227,10 @@ export async function b() {
   assert.deepEqual(onlyChange(trailingComma), {
     before: "where: { id: 'x' },",
     after: "where: { id: 'x' },\nselect: { id: true },",
+  });
+  assert.deepEqual(onlyChange(commentedComma), {
+    before: "where: { id: 'x' } /* keep, please */,",
+    after: "where: { id: 'x' } /* keep, please */,\nselect: { id: true },",
   });
 });
 

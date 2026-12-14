@@ -71,6 +71,18 @@ export const sessionKeys = await redis.keys('session:*');
   assert.match(requireOnlyChange(finding).after, /^export const sessionKeys: string\[\] = \[\];\nfor await/);
 });
 
+test('redis keys skips var declarations and exhausted loop names', (context) => {
+  const batchNames = Array.from({ length: 99 }, (_, index) => (index ? 'batch' + (index + 1) : 'batch'));
+  const header = "import { Redis } from 'ioredis';\ndeclare const redis: Redis;\n";
+  const { findings } = scanWithFixes(context, {
+    'node_modules/ioredis/index.d.ts': ioredisStub,
+    'src/var.ts': header + "if (redis) { var keys = await redis.keys('*'); }\nexport { keys };",
+    'src/exhausted.ts': header + `let ${batchNames.join(', ')};\nexport const keys = await redis.keys('*');`,
+  });
+  assert.equal(findings.filter((finding) => finding.ruleId === 'redis-keys-command').length, 2);
+  assertNoFix(findings, 'redis-keys-command');
+});
+
 // A fix that is withheld leaves the finding reported, with nothing to apply.
 function assertNoFix(findings: Finding[], ruleId: string) {
   const reported = findings.filter((entry) => entry.ruleId === ruleId);

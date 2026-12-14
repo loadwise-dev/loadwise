@@ -2,7 +2,8 @@
 import * as checks from './checks.js';
 import * as planEstimates from './plan-estimates.js';
 import * as snapshot from './snapshot.js';
-import { dmlStart, formatMs, roundTripInUnit } from './cli-format.js';
+import { formatMs, roundTripInUnit } from './cli-format.js';
+import { isMysqlSelect } from './mysql-catalog.js';
 import { DbUsageError } from './drivers.js';
 import { describeError } from './redact.js';
 import type { RelationalGateway } from '../types/db-connection.js';
@@ -162,7 +163,7 @@ export async function inspectMysql(
     // EXPLAIN only.
     const digestText = row.digest_text ?? '';
     const sampleText = row.sample_text ?? '';
-    if (!dmlStart.test(digestText) || !/^\s*SELECT\b/i.test(sampleText)) continue;
+    if (!isMysqlSelect(digestText) || !isMysqlSelect(sampleText)) continue;
     const subject =
       `\`${planEstimates.describeQuery(digestText)}\` (${checks.formatCount(Number(row.calls))} calls, mean ` +
       `${formatMs(row.mean_ms)} ms measured by performance_schema)`;

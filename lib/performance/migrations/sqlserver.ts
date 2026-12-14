@@ -9,10 +9,26 @@ const tableName = `${identifier}(?:\\s*\\.\\s*${identifier}){0,2}`;
 const key = `${identifier}(?:\\s+(?:ASC|DESC))?`;
 const createTable = new RegExp(`^CREATE\\s+TABLE\\s+(${tableName})\\s*\\(`, 'iu');
 const createIndex = new RegExp(
-  `^CREATE\\s+(?:UNIQUE\\s+)?(?:(?:NON)?CLUSTERED\\s+)?INDEX\\s+(${identifier})\\s+ON\\s+(${tableName})\\s*\\(${key}(?:\\s*,\\s*${key})*\\s*\\)(?:\\s+WITH\\s*\\(\\s*ONLINE\\s*=\\s*(ON|OFF)\\s*\\))?$`,
+  `^CREATE\\s+(?:UNIQUE\\s+)?(?:(?:NON)?CLUSTERED\\s+)?INDEX\\s+(${identifier})\\s+ON\\s+(${tableName})\\s*\\(\\s*${key}(?:\\s*,\\s*${key})*\\s*\\)(?=\\s*(?:$|(?:INCLUDE|WHERE|WITH|ON)\\b))`,
   'iu',
 );
 const moduleDefinition = /^(?:CREATE(?:\s+OR\s+ALTER)?|ALTER)\s+(?:PROC(?:EDURE)?|FUNCTION|TRIGGER|VIEW)\b/i;
+
+function isOnlineIndex(suffix: string): boolean {
+  // A filtered predicate or quoted identifier can contain text resembling an option.
+  const clauses = suffix.replaceAll(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\[(?:[^\]]|\]\])*\]/g, ' ');
+  const options = /\bWITH\s*\(/i.exec(clauses);
+  if (!options) return false;
+  const start = options.index + options[0].length;
+  let depth = 1;
+  for (const token of clauses.slice(start).matchAll(/[()]|\bONLINE\s*=\s*ON\b/gi)) {
+    if (token[0] === '(') depth++;
+    else if (token[0] === ')') {
+      if (--depth === 0) break;
+    } else if (depth === 1) return true;
+  }
+  return false;
+}
 
 function creationControl(code: string): SqlServerControl | undefined {
   const control = sqlServerControl(code);
@@ -46,7 +62,7 @@ export function extractSqlServer(
         kind: 'create-index',
         index: index[1],
         table: JSON.stringify(sqlServerNames(index[2])),
-        online: index[3]?.toUpperCase() === 'ON',
+        online: isOnlineIndex(code.slice(index[0].length)),
       }),
     ];
   });

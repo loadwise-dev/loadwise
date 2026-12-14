@@ -107,8 +107,19 @@ function migrationLeads(info: TableInfo, column: string): boolean {
   );
 }
 
-function migrationMentions(info: TableInfo, column: string): boolean {
+function migrationMentions(info: TableInfo, column: string, pattern = false): boolean {
   const names = lowerNames(info.table, column);
+  // A partial btree still cannot narrow a leading wildcard or ILIKE. Check known
+  // operator classes in hasPatternIndex and keep unknown non-btree methods conservative.
+  if (pattern) {
+    return (
+      info.migration?.others.some(
+        (index) =>
+          index.method.toLowerCase() !== 'btree' &&
+          index.keys.some((key) => key.column !== undefined && names.has(key.column)),
+      ) ?? false
+    );
+  }
   return [...names].some((name) => info.migration?.mentioned.has(name));
 }
 
@@ -138,16 +149,16 @@ export function isCovering(info: TableInfo, condition: IndexProbe): boolean {
   // A migration builder whose unique and index options are unread leaves the table's index set
   // unknown.
   if (info.migration?.opaque) return true;
+  if (kind === 'pattern' || (kind === 'expression' && condition.operator === 'insensitive')) {
+    return hasPatternIndex(info, column) || migrationMentions(info, column, info.dialect === 'postgres');
+  }
   if (migrationMentions(info, column)) return true;
   if (kind === 'eq' || kind === 'in' || kind === 'null' || kind === 'range') {
     if (coverage(table, column) === 'leading' || migrationLeads(info, column)) return true;
     if (partialLeads(table, column)) return true;
     return kind !== 'range' && hashLeads(table, column);
   }
-  if (kind === 'pattern') return hasPatternIndex(info, column);
-  if (kind === 'expression') {
-    return condition.operator === 'insensitive' ? hasPatternIndex(info, column) : hasExpressionIndex(info, condition);
-  }
+  if (kind === 'expression') return hasExpressionIndex(info, condition);
   if (kind === 'other') {
     const names = lowerNames(table, column);
     return table.indexes.some(

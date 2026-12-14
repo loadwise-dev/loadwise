@@ -127,6 +127,18 @@ test('nested framework scans observe catalog changes without changing the outer 
   assert.equal(findingsFromRepeatedScan(root, rule), 0);
 });
 
+test('Nuxt reads only script blocks in a Vue shell omitted from the program', (context) => {
+  const rule = 'nuxt-missing-route-metadata';
+  const files = {
+    'tsconfig.json': JSON.stringify({ ...JSON.parse(config), include: ['pages/**/*.vue'] }),
+    'pages/index.vue': vuePage("const greeting = 'Hello';"),
+  };
+  const template = '<template><div>useHead({ title: "Example" })</div></template>';
+  const script = '<script setup lang="ts">useHead({ title: "Site" });</script>';
+  assert.deepEqual(findings(context, nuxtPackage, { ...files, 'app.vue': template }, rule), [['pages/index.vue', 2]]);
+  assert.deepEqual(findings(context, nuxtPackage, { ...files, 'app.vue': template + script }, rule), []);
+});
+
 test('nuxt-missing-route-metadata reports pages with no title anywhere', (context) => {
   const files = {
     'pages/index.vue': vuePage("const greeting = 'Hello';", '<h1>{{ greeting }}</h1>'),
@@ -867,6 +879,28 @@ test('nuxt client fetch scopes routeRules SSR, supports expression hooks, and ig
     ),
   };
   assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-client-fetched-page-content'), [['pages/about.vue', 2]]);
+});
+
+test('SvelteKit load re-exports use program bindings behind JavaScript specifiers', (context) => {
+  const files = {
+    'src/routes/blog/helper.ts': `export async function load({ fetch }: any) {
+      const first = await fetch('/api/a');
+      const second = await fetch('/api/b');
+      return { first, second };
+    }`,
+    'src/routes/blog/+page.ts': "export { load } from './helper.js';",
+    'src/routes/news/helper.mts': `export async function load(event: any) {
+      const first = await event.fetch('/api/a');
+      const second = await event.fetch('/api/b');
+      return { first, second };
+    }`,
+    'src/routes/news/+page.ts': "export { load } from './helper.mjs';",
+    'src/routes/other/+page.ts': "export { load } from './absent.js';",
+  };
+  assert.deepEqual(findings(context, kitPackage, files, 'svelte-load-fetch-waterfall'), [
+    ['src/routes/blog/+page.ts', 1],
+    ['src/routes/news/+page.ts', 1],
+  ]);
 });
 
 test('sveltekit ignores commented app.html title and follows re-exported load functions', (context) => {
@@ -1667,6 +1701,24 @@ test('Nuxt inline route rules require an effective experimental opt-in', (contex
     const config = { ...files, 'nuxt.config.ts': `export default defineNuxtConfig({ ${options} });` };
     assert.deepEqual(findings(context, nuxtPackage, config, rule), expected, options);
   }
+});
+
+test('Nuxt prefixed wildcards match one segment and defer to exact routes', (context) => {
+  const waterfall = vuePage("const a = await useFetch('/api/a');\nconst b = await useFetch('/api/b');");
+  const files = {
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      routeRules: { '/admin/*': { ssr: false }, '/admin/x': { ssr: true }, '/admin/**': { ssr: true } },
+    });`,
+    'pages/admin/users.vue': waterfall,
+    'pages/admin/x.vue': waterfall,
+    'pages/admin/nested/list.vue': waterfall,
+    'pages/admin/[...slug].vue': waterfall,
+  };
+  assert.deepEqual(findings(context, nuxtPackage, files, 'nuxt-fetch-waterfall'), [
+    ['pages/admin/[...slug].vue', 3],
+    ['pages/admin/nested/list.vue', 3],
+    ['pages/admin/x.vue', 3],
+  ]);
 });
 
 test('Nuxt route rules match dynamic pages, route groups and catch-all routes the same way in both rules', (context) => {

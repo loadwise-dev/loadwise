@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { requireReview, ts, calleeCall, replaceNode, textOf, freshName, indentationAt } from './helpers.js';
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot, schemaInventory } from '../schema/context.js';
 import { distinctFields, optionProperty, propertyKey, propertyValue } from '../orm/prisma-aggregates.js';
 import { prismaField } from './prisma-fields.js';
 import type {
@@ -198,11 +198,10 @@ function distinctFix({ node }: SiteFixInput): FixResult | undefined {
 
 // --- prisma-relation-count-in-list ---
 
-const schemaCache = new Map<string, string>();
-
 function schemaText(fileName: string): string {
   const root = findProjectRoot(path.dirname(fileName));
-  const cachedText = schemaCache.get(root);
+  const schemaCache = schemaInventory()?.schemaTexts;
+  const cachedText = schemaCache?.get(root);
   if (cachedText !== undefined) return cachedText;
   const texts: string[] = [];
   for (const location of SCHEMA_FILES) {
@@ -220,7 +219,7 @@ function schemaText(fileName: string): string {
     // Single-file schemas have no schema folder.
   }
   const text = texts.join('\n');
-  schemaCache.set(root, text);
+  schemaCache?.set(root, text);
   return text;
 }
 
@@ -375,7 +374,7 @@ interface PagedCall {
 interface CountProjection {
   projectionKey: string;
   projection: ObjectLiteralExpression;
-  countProperty: ObjectLiteralElementLike;
+  propertyToRemove: ObjectLiteralElementLike;
   countedValue: ObjectLiteralExpression;
 }
 
@@ -444,13 +443,16 @@ function countProjection(call: CallExpression): CountProjection | undefined {
   const projectionKey = projectionKeyOf(options);
   if (!projectionKey) return;
   const projectionProperty = optionProperty(options, projectionKey);
-  const projection = projectionProperty && propertyValue(projectionProperty);
+  if (!projectionProperty) return;
+  const projection = propertyValue(projectionProperty);
   if (!projection || !ts.isObjectLiteralExpression(projection)) return;
   const countProperty = optionProperty(projection, '_count');
   if (!countProperty) return;
   const countedValue = countedSelection(countProperty);
   if (!countedValue) return;
-  return { projectionKey, projection, countProperty, countedValue };
+  const propertyToRemove =
+    projectionKey === 'include' && projection.properties.length === 1 ? projectionProperty : countProperty;
+  return { projectionKey, projection, propertyToRemove, countedValue };
 }
 
 function countedRelations(
@@ -476,12 +478,12 @@ function countedRelations(
 }
 
 function countRemoval(
-  { projectionKey, projection, countProperty }: CountProjection,
+  { projectionKey, projection, propertyToRemove }: CountProjection,
   reference: string,
   sourceFile: SourceFile,
   text: string,
 ): CountRemoval {
-  const edits: TextEdit[] = [removeProperty(countProperty, text)];
+  const edits: TextEdit[] = [removeProperty(propertyToRemove, text)];
   const selectsReference = projectionKey === 'include' || optionProperty(projection, reference);
   if (!selectsReference) {
     const opening = projection.getStart(sourceFile) + 1;

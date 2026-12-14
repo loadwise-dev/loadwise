@@ -40,6 +40,7 @@ export const cases = pgTable(
     unique('cases_organization_request_key').on(table.organizationId, table.requestKey),
     index('cases_organization_updated').on(table.organizationId, table.updatedAt.desc().nullsFirst(), table.id.desc()),
     index('cases_name_trgm').using('gin', table.name.op('gin_trgm_ops')),
+    index('cases_status').on(table.status).using('gin'),
     uniqueIndex('cases_email_lower').on(sql\`lower(\${table.email})\`),
     index('cases_open').on(table.head).where(sql\`\${table.status} = 'open'\`),
   ],
@@ -106,6 +107,9 @@ test('reads columns, chained constraints and the extras array', () => {
     assert.equal(coverage(cases, 'updatedAt'), 'non-leading');
     assert.equal(coverage(cases, 'head'), 'none', 'the partial index does not count');
     assert.equal(patternIndex(cases, 'name'), true);
+    const statusIndex = requireIndex(cases, (index) => index.name === 'cases_status');
+    assert.equal(statusIndex.method, 'gin');
+    assert.equal(statusIndex.keys[0].column, 'status');
     assert.equal(expressionIndex(cases, 'lower(email)'), true);
     const sorted = requireIndex(cases, (index) => index.name === 'cases_organization_updated');
     assert.deepEqual(sorted.keys, [

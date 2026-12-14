@@ -273,6 +273,11 @@ function methodOwner(name: Node, checker: CheckerAdapter) {
   return symbolOwner(checker.getSymbolAtLocation(name));
 }
 
+// TypeORM `manager.find(Item, options)` names the entity before the options.
+function listOptionsArgument(call: CallExpression, member: Node, checker: CheckerAdapter): Expression | undefined {
+  return call.arguments[methodOwner(member, checker) === 'TypeORM EntityManager' ? 1 : 0];
+}
+
 // Whether the receiver is declared as a MikroORM EntityManager rather than a repository, without MikroORM's types.
 function declaredMikroOrmManager(receiver: Expression, checker: CheckerAdapter): boolean {
   return declaredMikroOrmOwner(receiver, checker, mikroOrmManagers) === 'MikroORM';
@@ -284,6 +289,7 @@ export {
   declaredMikroOrmReceiverName,
   declaredTypeormOwner,
   isTypeormPackage,
+  listOptionsArgument,
   methodOwner,
   symbolOwner,
   typeormImportOf,

@@ -130,7 +130,7 @@ function skipBalancedParens(sql: string, openIndex: number): number {
 function endOfWithClause(sql: string): number | undefined {
   let cursor = /^with\s+recursive\b/i.test(sql) ? sql.search(/\brecursive\b/i) + 'recursive'.length : 'with'.length;
   for (;;) {
-    const asMatch = /\bas\s*\(/i.exec(sql.slice(cursor));
+    const asMatch = /\bas(?:\s+(?:not\s+)?materialized)?\s*\(/i.exec(sql.slice(cursor));
     if (!asMatch) return undefined;
     cursor = skipBalancedParens(sql, cursor + asMatch.index + asMatch[0].length - 1);
     while (cursor < sql.length && /\s/.test(sql[cursor])) cursor++;
@@ -174,18 +174,29 @@ export function topLevelInsertValues(rawSql: string): { columns: string[]; value
   return columns.length === values.length ? { columns, values } : undefined;
 }
 
+function selectProjectionStart(sql: string): number | undefined {
+  const distinctOn = /^select\s+distinct\s+on\s*\(/i.exec(sql);
+  if (distinctOn) return skipBalancedParens(sql, distinctOn[0].length - 1);
+  const select = /^select\s+(?:(?:distinct|all)\s+)?/i.exec(sql);
+  if (!select) return;
+  const top = /^top\s*(?:\d+|\(\s*(?:\d+|@\w+)\s*\))\s+(?:percent\s+)?(?:with\s+ties\s+)?/i.exec(
+    sql.slice(select[0].length),
+  );
+  return select[0].length + (top?.[0].length ?? 0);
+}
+
 export function topLevelSelectStar(rawSql: string): { isSelectStar: boolean; fromClause: string } | undefined {
-  const sql = stripSqlCommentsAndLiterals(rawSql).trimStart();
+  const sql = stripSqlCommentsAndLiterals(rawSql, false, false, true).trimStart();
   const cursor = /^with\b/i.test(sql) ? endOfWithClause(sql) : 0;
   if (cursor === undefined) return undefined;
   const rest = sql.slice(cursor).trimStart();
-  const selectMatch = /^select\s+(?:(?:distinct|all)\s+)?/i.exec(rest);
-  if (!selectMatch) return undefined;
-  const fromIndex = indexOfTopLevelFrom(rest, selectMatch[0].length);
+  const projectionStart = selectProjectionStart(rest);
+  if (projectionStart === undefined) return;
+  const fromIndex = indexOfTopLevelFrom(rest, projectionStart);
   if (fromIndex === -1) return undefined;
   const fromClause = rest.slice(fromIndex + 4).trimStart();
   if (/^(?:\(|information_schema\b|pg_)/i.test(fromClause)) return undefined;
-  const projectionItems = splitTopLevelCommas(rest.slice(selectMatch[0].length, fromIndex));
-  const hasStar = projectionItems.some((item) => /^(?:[\w$]+\.)?\*$/.test(item.trim()));
+  const projectionItems = splitTopLevelCommas(rest.slice(projectionStart, fromIndex));
+  const hasStar = projectionItems.some((item) => /^(?:(?:[\w$]+|""|\[[^\]]+\])\s*\.\s*)?\*$/.test(item.trim()));
   return hasStar ? { isSelectStar: true, fromClause } : undefined;
 }

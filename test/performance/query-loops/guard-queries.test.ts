@@ -51,6 +51,18 @@ test('reports ORM, Prisma and pg lookups inside a globally registered guard', ()
   assert.match(findings[0].message, /SessionGuard.*registered globally/s);
 });
 
+test('global registration ends at the matching parenthesis even without semicolons', () => {
+  const body = `
+    class SessionGuard implements CanActivate {
+      async canActivate() { await users.findOneBy({ id: 1 }); return true; }
+    }
+    declare const app: any;
+    declare const OtherGuard: any;`;
+  assert.deepEqual(guardFindings(body, '\napp.useGlobalGuards(new OtherGuard())\napp.get(SessionGuard)'), []);
+  assert.deepEqual(guardFindings(body, '\napp.useGlobalGuards(new OtherGuard()).get(SessionGuard)'), []);
+  assert.equal(guardFindings(body, '\napp.useGlobalGuards(app.get(SessionGuard))').length, 1);
+});
+
 test('covers interceptors, middleware, global use calls and helper methods one level deep', () => {
   const findings = guardFindings(
     `

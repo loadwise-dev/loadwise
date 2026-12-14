@@ -144,6 +144,20 @@ function declaredTypes(schema: OpenApiNode): string[] | undefined {
   return typeof schema.type === 'string' ? [schema.type] : schema.type;
 }
 
+// A metadata-only allOf member does not relax constraints imposed by its siblings.
+function combinedType(previous: SchemaType, next: SchemaType): SchemaType {
+  if (next === 'any' || next === 'unrestricted') return previous;
+  if (acceptsAll(previous, next)) return next;
+  if (acceptsAll(next, previous)) return previous;
+  return 'any';
+}
+
+function combinedEnums(previous: unknown[] | undefined, next: unknown[] | undefined): unknown[] | undefined {
+  if (!previous || !next) return previous ?? next;
+  const allowed = new Set(next);
+  return previous.filter((value) => allowed.has(value));
+}
+
 // Flattens object and array fields without conflating an item's path with a literal property name.
 // oneOf and anyOf are not walked.
 function flattenSchema(
@@ -209,13 +223,16 @@ function flattenSchema(
           `schema expands to more than ${MAX_FLATTENED_FIELDS} fields through shared references, too large to compare.`,
         );
       }
-      flattened.fields.set(JSON.stringify(fieldPath), {
+      const key = JSON.stringify(fieldPath);
+      const previous = flattened.fields.get(key);
+      const type = schemaType(document, resolved.schema, resolved.segments);
+      flattened.fields.set(key, {
         label: displayFieldPath(fieldPath),
         parentKey: prefix.length ? prefixKey : undefined,
-        type: schemaType(document, resolved.schema, resolved.segments),
-        required: required.has(name),
-        readOnly,
-        enumValues: resolved.schema?.enum,
+        type: previous ? combinedType(previous.type, type) : type,
+        required: required.has(name) || previous?.required === true,
+        readOnly: readOnly || previous?.readOnly === true,
+        enumValues: combinedEnums(previous?.enumValues, resolved.schema?.enum),
         segments: resolved.segments[0] === propertySegments[0] ? propertySegments : resolved.segments,
         branches: objectBranches,
       });

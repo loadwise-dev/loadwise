@@ -12,7 +12,6 @@ rule:
           - pattern: $LOOKUP
           - regex: '^find(_by)?$'
     - inside:
-        any: [{ kind: do_block }, { kind: block }]
         stopBy:
           any:
             - kind: method
@@ -20,12 +19,18 @@ rule:
             - kind: class
             - kind: lambda
             - matches: deferred-constructor
-        inside:
-          kind: call
-          has: { field: method, regex: '^each$' }
-        has:
-          field: parameters
-          has: { kind: identifier, pattern: $ITEM }
+        any:
+          - any: [{ kind: do_block }, { kind: block }]
+            inside:
+              kind: call
+              has: { field: method, regex: '^(each|map|flat_map)$' }
+            has:
+              field: parameters
+              has: { kind: identifier, pattern: $ITEM }
+          - kind: do
+            inside:
+              kind: for
+              has: { field: pattern, kind: identifier, pattern: $ITEM }
     - has:
         field: arguments
         has:
@@ -34,16 +39,31 @@ rule:
               pattern: $ITEM
             - kind: pair
               has: { field: value, kind: identifier, pattern: $ITEM }
-    - inside:
-        stopBy:
-          any: [{ kind: module }, { kind: class }, { kind: singleton_class }]
-        any:
-          - kind: program
-            has: { matches: active-record-model }
-          - any: [{ kind: module }, { kind: class }]
-            has:
-              field: body
-              has: { matches: active-record-model }
+    - any:
+        - inside:
+            stopBy:
+              any: [{ kind: module }, { kind: class }, { kind: singleton_class }]
+            any:
+              - kind: program
+                has: { matches: active-record-model }
+              - any: [{ kind: module }, { kind: class }]
+                has:
+                  field: body
+                  has: { matches: active-record-model }
+        # The runner requires matching model evidence from the same scan for external constants.
+        - all:
+            - has: { field: receiver, pattern: $EXTERNAL }
+            - inside:
+                kind: program
+                stopBy: end
+                not:
+                  has:
+                    stopBy: end
+                    any:
+                      - any: [{ kind: class }, { kind: module }]
+                        has: { field: name, pattern: $MODEL }
+                      - kind: assignment
+                        has: { field: left, pattern: $MODEL }
 utils:
   deferred-constructor:
     kind: call
@@ -61,7 +81,7 @@ utils:
     kind: class
     all:
       - has: { field: name, pattern: $MODEL }
-      - has: { field: superclass, regex: '^<\s*(?:::)?ActiveRecord::Base$' }
+      - has: { field: superclass, regex: '^<\s*(?:::)?(ActiveRecord::Base|ApplicationRecord)$' }
       - not:
           has:
             field: body
@@ -79,3 +99,24 @@ utils:
                         has:
                           kind: method
                           has: { field: name, pattern: $LOOKUP }
+
+---
+id: ruby-active-record-model-evidence
+language: Ruby
+severity: hint
+message: Top-level Active Record model with inherited lookups.
+rule:
+  kind: constant
+  inside:
+    kind: class
+    field: name
+    inside: { kind: program }
+    has: { field: superclass, regex: '^<\s*(?:::)?(ActiveRecord::Base|ApplicationRecord)$' }
+    not:
+      has:
+        field: body
+        has:
+          any:
+            - kind: singleton_class
+            - kind: singleton_method
+              has: { field: name, regex: '^find(_by)?$' }

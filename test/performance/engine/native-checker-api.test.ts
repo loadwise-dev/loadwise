@@ -92,6 +92,7 @@ test('measure the native property and index lookup calls across separate program
     ['absent', undefined],
   ] as const) {
     assert.equal(checker.getPropertyOfType(type, name)?.name, expected);
+    assert.equal(type.getProperty(name)?.name, expected);
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     const [index] = checker.getIndexInfosOfType(type);

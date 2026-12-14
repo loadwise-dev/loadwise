@@ -121,6 +121,36 @@ export async function mongoCheckedIds(req: Request, res: typeof response) { if (
   ]);
 });
 
+test('only exact ID predicates pin a builder and a broad OR restores a list', () => {
+  const body = `
+export async function pinned(req: Request, res: typeof response) { res.json(await db('users').andWhere('id', req.query.id)); }
+export async function twoIds(req: Request, res: typeof response) { res.json(await db('users').where('id', 1).orWhere('id', 2)); }
+export async function broad(req: Request, res: typeof response) { res.json(await db('users').where('id', 1).orWhere('active', true)); }
+export async function range(req: Request, res: typeof response) { res.json(await db('users').whereBetween('id', [1, 50000])); }
+export async function pattern(req: Request, res: typeof response) { res.json(await db('users').whereLike('id', 'a%')); }
+export async function nullable(req: Request, res: typeof response) { res.json(await db('users').whereNull('id')); }
+export async function raw(req: Request, res: typeof response) { res.json(await db('users').whereRaw('id > 1')); }
+export async function ref(req: Request, res: typeof response) { res.json(await kysely.selectFrom('users').selectAll().whereRef('id', '=', 'owner').execute()); }`;
+  assert.deepEqual(reportedHandlers(body), ['broad', 'range', 'pattern', 'nullable', 'raw', 'ref']);
+});
+
+test('only dominating request length checks cap builder ID lists', () => {
+  const body = `
+export async function sibling(req: Request, res: typeof response) { if (req.query.strict) { if (req.query.ids.length > 100) return; } res.json(await db('users').whereIn('id', req.query.ids)); }
+export async function nested(req: Request, res: typeof response) { function check() { if (req.query.ids.length > 100) return; } res.json(await db('users').whereIn('id', req.query.ids)); }
+export async function capped(req: Request, res: typeof response) { if (req.query.ids.length > 100) return; res.json(await db('users').whereIn('id', req.query.ids)); }`;
+  assert.deepEqual(reportedHandlers(body), ['sibling', 'nested']);
+});
+
+test('mysql2 destructured rows returned through a service reach the response', () => {
+  const body = `
+async function rowsList() { const [rows] = await mysql.query('SELECT * FROM users'); return rows; }
+async function rowsCount() { const [rows] = await mysql.query('SELECT * FROM users'); return rows.length; }
+export async function list(req: Request, res: typeof response) { res.json(await rowsList()); }
+export async function count(req: Request, res: typeof response) { res.json(await rowsCount()); }`;
+  assert.deepEqual(reportedHandlers(body), ['rowsList']);
+});
+
 test('intersecting builder ID lists require all request lists to be uncapped', () => {
   const body = `
 export async function knexTwo(req: Request, res: typeof response) { res.json(await db('users').whereIn('id', req.query.ids).whereIn('id', req.query.otherIds)); }

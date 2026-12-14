@@ -7,9 +7,23 @@ import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { checkPolyglot } from '../../lib/performance/polyglot.js';
-import { retryCompatibility } from '../../lib/shared/analysis/polyglot-compatibility.js';
+import { parseAstGrepMatch, retryCompatibility } from '../../lib/shared/analysis/polyglot-compatibility.js';
 import { fileOf } from '../types/finding-fix.js';
 import { nativeAvailable, nativeOnly } from '../shared/optional-ast-grep.js';
+
+test('ast-grep stdout tolerates blank lines and warnings without hiding damaged matches', () => {
+  const match = {
+    file: 'app.py',
+    ruleId: 'example',
+    message: 'example',
+    text: 'f()',
+    range: { start: { line: 0, column: 0 }, byteOffset: { start: 0, end: 3 } },
+  };
+  const lines = ['', '  ', 'warning: unsupported option', JSON.stringify(match), '  '];
+  assert.deepEqual(lines.map(parseAstGrepMatch).filter(Boolean), [match]);
+  assert.throws(() => parseAstGrepMatch('{"file":'), /malformed match JSON/);
+  assert.throws(() => parseAstGrepMatch('{}'), /incomplete match/);
+});
 
 function fixture(context: TestContext, files: Record<string, string | Buffer>) {
   const directory = tempDirectory(context, 'perfcheck polyglot ');
@@ -277,6 +291,18 @@ test('polyglot reports parser error nodes as invalid inputs', nativeOnly, async 
   for (const filename of fs.readdirSync(directory)) {
     await assert.rejects(checkPolyglot([path.join(directory, filename)]), /invalid or unsupported syntax/);
   }
+});
+
+test('C# retry keeps candidates exposed by earlier conditional writes', nativeOnly, async (context) => {
+  const source = `class Probe {
+void Run() { first?.Name = name; if (ok) second?.Value = value; third?.Value = value; }
+}`;
+  const directory = fixture(context, { 'Probe.cs': source });
+  const report = await checkPolyglot([directory]);
+  assert.equal(report.scannedFiles, 1);
+  assert.equal(report.skippedFiles, 0);
+  assert.deepEqual(report.findings, []);
+  assert.equal(fs.readFileSync(path.join(directory, 'Probe.cs'), 'utf8'), source);
 });
 
 test(

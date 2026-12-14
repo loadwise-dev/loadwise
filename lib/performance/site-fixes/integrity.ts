@@ -13,7 +13,11 @@ import {
 } from './helpers.js';
 import { drizzleScopeUnverified, drizzleUnfilteredWrite } from './integrity-drizzle.js';
 import { eolOf, formatterNote, unitFor, wrapStatements } from './integrity-wrap.js';
-import { isSessionIndependentCheckoutQuery } from '../datastores/pg-integrity.js';
+import {
+  isSessionIndependentCheckoutQuery,
+  poolTransactionBoundary,
+  textArgument,
+} from '../datastores/pg-integrity.js';
 import type {
   BindingName,
   Block,
@@ -44,9 +48,6 @@ interface LineRange {
 
 type ScopedProperty = PropertyAssignment | ShorthandPropertyAssignment;
 
-const transactionStart = /^\s*(?:begin|start\s+transaction)\b/i;
-const transactionEnd = /^\s*(?:commit|rollback|end|abort)\b/i;
-
 // ---- pg-unreleased-checkout ----
 
 function unreleasedCheckout({ node }: SiteFixInput): FixResult | undefined {
@@ -75,18 +76,6 @@ function unreleasedCheckout({ node }: SiteFixInput): FixResult | undefined {
 }
 
 // ---- pg-transaction-on-pool ----
-
-function queryText(call: CallExpression): string | undefined {
-  const [argument] = call.arguments;
-  if (!argument) return;
-  if (ts.isStringLiteralLike(argument)) return argument.text;
-  if (!ts.isObjectLiteralExpression(argument)) return;
-  const property = argument.properties.find(
-    (candidate): candidate is PropertyAssignment =>
-      ts.isPropertyAssignment(candidate) && candidate.name.getText() === 'text',
-  );
-  return property && ts.isStringLiteralLike(property.initializer) ? property.initializer.text : undefined;
-}
 
 function isQueryAccess(access: Node): access is PropertyAccessExpression | ElementAccessExpression {
   if (ts.isPropertyAccessExpression(access)) return access.name.text === 'query';
@@ -141,13 +130,14 @@ interface TransactionRegion {
   statements: Statement[];
   start: number;
   receivers: Node[];
-  queries: CallExpression[];
+  rollsBack: boolean;
 }
 
 interface TransactionRange {
   first: number;
   last: number;
   begin: CallExpression;
+  rollsBack: boolean;
 }
 
 function poolQueryCalls(receivers: readonly Node[]): CallExpression[] {
@@ -179,17 +169,35 @@ function topLevelIndex(body: Block, inner: Node): number {
   return top ? body.statements.findIndex((statement) => statement === top) : -1;
 }
 
-// The first and last top-level statements between the BEGIN and the last COMMIT, when the finding
-// sits inside them.
+// Alternative COMMIT/ROLLBACK branches may end one transaction. Separate transactions must
+// never be wrapped together with the unrelated work between them.
 function transactionRange({ body, access, queries }: PoolUsage): TransactionRange | undefined {
-  const begin = queries.find((call) => transactionStart.test(queryText(call) ?? ''));
-  const ends = queries.filter((call) => transactionEnd.test(queryText(call) ?? ''));
-  if (!begin || !ends.length) return;
+  let begin: CallExpression | undefined;
+  let commit: CallExpression | undefined;
+  let rollsBack = false;
+  for (const query of queries) {
+    const sql = query.arguments[0] && textArgument(query.arguments[0]);
+    if (!sql || !ts.isStringLiteralLike(sql)) return;
+    const boundary = poolTransactionBoundary(sql.text);
+    if (boundary === 'ambiguous') return;
+    if (boundary === 'begin') {
+      if (begin) return;
+      begin = query;
+    } else if (boundary === 'commit') {
+      if (!begin || commit) return;
+      commit = query;
+    } else if (boundary === 'rollback') {
+      const guarded = ts.findAncestor(query, ts.isCatchClause)?.parent.tryBlock;
+      if (!commit || rollsBack || !guarded || commit.pos < guarded.pos || commit.end > guarded.end) return;
+      rollsBack = true;
+    }
+  }
+  if (!begin || !commit) return;
   const first = topLevelIndex(body, begin);
-  const last = topLevelIndex(body, ends[ends.length - 1]);
+  const last = topLevelIndex(body, commit);
   const findingIndex = topLevelIndex(body, access);
   if (first < 0 || findingIndex < first || findingIndex > last) return;
-  return { first, last, begin };
+  return { first, last, begin, rollsBack };
 }
 
 // Wrapping the range in try would hide its declarations from the statements after it.
@@ -218,14 +226,17 @@ function transactionRegion(usage: PoolUsage, sourceFile: SourceFile): Transactio
     ts.isAwaitExpression(call.parent) && ancestor(call, ts.isFunctionLike) === owner;
   if (!regionQueries.every(settled)) return;
   if (declarationsUsedLater(statements, body.statements.slice(range.last + 1))) return;
-  return { statements, start, receivers: regionReceivers, queries: regionQueries };
+  return { statements, start, receivers: regionReceivers, rollsBack: range.rollsBack };
 }
 
-function transactionFooter(client: string, unit: string, rollsBack: boolean): string[] {
+function transactionFooter(client: string, unit: string, discard: string | undefined): string[] {
+  if (!discard) return ['} finally {', `${unit}${client}.release();`, '}'];
   return [
-    ...(rollsBack ? [] : ['} catch (error) {', `${unit}await ${client}.query('ROLLBACK');`, `${unit}throw error;`]),
+    '} catch (error) {',
+    `${unit}try { await ${client}.query('ROLLBACK'); } catch { ${discard} = true; }`,
+    `${unit}throw error;`,
     '} finally {',
-    `${unit}${client}.release();`,
+    `${unit}${client}.release(${discard});`,
     '}',
   ];
 }
@@ -238,14 +249,20 @@ function wrapPoolTransaction(
   text: string,
 ): FixResult | undefined {
   const unit = unitFor(indentationAt(text, region.start));
-  const rollsBack = region.queries.some((call) => /^\s*(?:rollback|abort)\b/i.test(queryText(call) ?? ''));
+  const { rollsBack } = region;
+  const discard = rollsBack ? undefined : freshName(sourceFile, 'discardClient');
+  if (!rollsBack && !discard) return;
   const wrapped = wrapStatements({
     text,
     sourceFile,
     first: region.statements[0],
     last: region.statements[region.statements.length - 1],
-    header: [`const ${client} = await ${poolText}.connect();`, 'try {'],
-    footer: transactionFooter(client, unit, rollsBack),
+    header: [
+      `const ${client} = await ${poolText}.connect();`,
+      ...(discard ? [`let ${discard} = false;`] : []),
+      'try {',
+    ],
+    footer: transactionFooter(client, unit, discard),
     replacements: region.receivers.map((receiver) => ({
       start: receiver.getStart(sourceFile),
       end: receiver.end,
@@ -257,7 +274,7 @@ function wrapPoolTransaction(
     edits: wrapped.edits,
     note:
       `BEGIN through COMMIT now run on one checked-out connection, released in \`finally\`.` +
-      (rollsBack ? '' : ' A failure now rolls back before the connection returns to the pool.') +
+      (rollsBack ? '' : ' A failed rollback discards the connection and preserves the original error.') +
       (wrapped.reindented ? '' : formatterNote),
   };
 }

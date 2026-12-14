@@ -6,6 +6,7 @@ import test from 'node:test';
 import { loadConfig, loadSettings } from '../../lib/shared/config.js';
 import { GlobPattern } from '../../lib/shared/system/glob.js';
 import { createProjectCheckerReader } from '../../lib/editor/project-policy.js';
+import { rubyModelEvidenceRule } from '../../lib/performance/polyglot.js';
 import { javaDesModeEvidenceRule } from '../../lib/security/polyglot.js';
 import { configuredRuleIds, pillarNames } from '../../lib/shared/reporting/pillar-rules.js';
 import type { Finding } from '../../lib/shared/types.js';
@@ -568,7 +569,8 @@ test('the bundled standalone polyglot rules are configurable', () => {
     for (const name of fs.readdirSync(directory).filter((entry) => entry.endsWith('.yml'))) {
       const rules = fs.readFileSync(path.join(directory, name), 'utf8');
       for (const [, id] of rules.matchAll(/^id:[ \t]+([\w-]+)[ \t]*\r?$/gm)) {
-        if (id.startsWith('polyglot-parse-error-') || id === javaDesModeEvidenceRule) continue;
+        if (id.startsWith('polyglot-parse-error-') || id === javaDesModeEvidenceRule || id === rubyModelEvidenceRule)
+          continue;
         assert.ok(configurable.has(id), `${pillar}/${name} rule ${id} is missing from config`);
       }
     }

@@ -185,8 +185,9 @@ function insertIdOrLookup(
   if (prefix.length + insertId.length + fallback.length + ' ?? ;'.length <= printWidth)
     return replaceNode(initializer, insertId + ' ?? ' + fallback);
   const indent = (/^\s*/.exec(prefix) ?? [''])[0] + '  ';
+  const trivia = source.slice(initializer.pos, initializer.getStart());
   return {
-    start: source.lastIndexOf('=', initializer.getStart()) + 1,
+    start: initializer.pos + trivia.trimEnd().length,
     end: initializer.end,
     text: '\n' + indent + insertId + ' ??\n' + indent + fallback,
   };

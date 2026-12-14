@@ -1,4 +1,12 @@
-import { ts, calleeCall, addProperty, addOptionsArgument, replaceNode, indentationAt } from './helpers.js';
+import {
+  ts,
+  calleeCall,
+  addProperty,
+  addOptionsArgument,
+  replaceNode,
+  indentationAt,
+  isStatementList,
+} from './helpers.js';
 import { describeCall, skipParentheses } from '../request/http-timeouts.js';
 import { describeTimeoutCall, importedBindingInFile } from '../request/http-client-timeouts.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
@@ -110,7 +118,7 @@ function nodeHttpFix(call: CallExpression, target: HttpCallDescription, text: st
   const statement = declaration.parent.parent;
   if (!ts.isVariableStatement(statement) || statement.declarationList.declarations.length !== 1) return;
   const name = declaration.name.text;
-  if (!hasErrorListener(statement.parent, name)) return;
+  if (!isStatementList(statement.parent) || !hasErrorListener(statement.parent, name)) return;
   const indentation = indentationAt(text, statement.getStart());
   const line = `${name}.setTimeout(${nodeHttpTimeoutMs}, () => ${name}.destroy(new Error('Request timed out')));`;
   return withReview({ start: statement.end, end: statement.end, text: `\n${indentation}${line}` }, call, target);

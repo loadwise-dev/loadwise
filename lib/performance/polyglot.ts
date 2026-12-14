@@ -8,7 +8,9 @@ import {
   syntaxError,
   compatibilityMatch,
   retryCompatibility,
+  csharpCandidate,
   grammarGapCandidate,
+  parseAstGrepMatch,
 } from '../shared/analysis/polyglot-compatibility.js';
 import {
   performanceExtensions,
@@ -22,6 +24,7 @@ import type { AstGrepMatch } from './types/ast-grep-match.js';
 import { toPosixPath } from '../shared/system/posix-path.js';
 import { createGlobMatcher } from '../shared/system/glob.js';
 import { isRecord } from '../shared/system/is-record.js';
+import { relativeInside } from '../shared/system/path-inside.js';
 
 interface PolyglotFinding extends Finding {
   file: string;
@@ -104,16 +107,14 @@ async function collectNonIgnoredDirectory(
 // spelling (macOS /var -> /private/var) must be compared through its real path.
 function relativeToCwd(filePath: string): string {
   const cwd = process.cwd();
-  const relative = path.relative(cwd, filePath);
-  const normalized = relative.startsWith('..') ? (realRelativeToCwd(cwd, filePath) ?? relative) : relative;
+  const normalized = relativeInside(cwd, filePath) ?? realRelativeToCwd(cwd, filePath) ?? path.relative(cwd, filePath);
   return toPosixPath(normalized);
 }
 
 // Best effort: a file deleted after the scanner reported it keeps its original spelling instead of failing the scan.
 function realRelativeToCwd(cwd: string, filePath: string): string | undefined {
   try {
-    const real = path.relative(cwd, fs.realpathSync(filePath));
-    return real.startsWith('..') ? undefined : real;
+    return relativeInside(cwd, fs.realpathSync(filePath));
   } catch {
     return undefined;
   }
@@ -170,7 +171,7 @@ async function retryRules(configPath: string, language: string, disabledRules: r
     return !createGlobMatcher(metadata.ignores.filter((value): value is string => typeof value === 'string'))(filename);
   });
   // A retry can expose a second candidate hidden inside a previous parser error.
-  const candidate = grammarGapCandidate(language);
+  const candidate = language === 'CSharp' ? csharpCandidate : grammarGapCandidate(language);
   if (candidate) enabled.push(JSON.stringify(candidate));
   return [...enabled, JSON.stringify(error)].join('\n---\n');
 }
@@ -253,6 +254,42 @@ async function resolveInputs(
   return { inputs, explicitFiles };
 }
 
+const rubyModelEvidenceRule = 'ruby-active-record-model-evidence';
+const rubyLookupRule = 'ruby-active-record-query-in-loop';
+
+function externalRubyModel(match: AstGrepMatch): string | undefined {
+  return match.ruleId === rubyLookupRule ? match.metaVariables?.single?.EXTERNAL?.text : undefined;
+}
+
+function registerRubyModel(models: Set<string>, directory: string, name: string): void {
+  models.add(directory + '/' + name);
+  if (directory.endsWith('/app/models')) models.add(directory.slice(0, -'/models'.length) + '/' + name);
+}
+
+// Restrict cross-file constants to siblings or the same Rails app. Never read beyond
+// the scanner's inputs or let a skipped model file provide evidence.
+function rubyLookups(
+  evidence: ReadonlyMap<string, AstGrepMatch[]>,
+  replacedFiles: ReadonlySet<string>,
+): PolyglotFinding[] {
+  const models = new Set<string>();
+  const candidates: { file: string; match: AstGrepMatch; model: string }[] = [];
+  for (const [file, matches] of evidence) {
+    if (replacedFiles.has(file)) continue;
+    const directory = toPosixPath(path.dirname(path.resolve(file)));
+    for (const match of matches) {
+      if (match.ruleId === rubyModelEvidenceRule) registerRubyModel(models, directory, match.text);
+      const model = externalRubyModel(match);
+      if (model) candidates.push({ file, match, model });
+    }
+  }
+  return candidates.flatMap(({ file, match, model }) => {
+    const directory = toPosixPath(path.dirname(path.resolve(file)));
+    const app = directory.replace(/^(.*\/app)\/.*$/, '$1');
+    return models.has(directory + '/' + model) || models.has(app + '/' + model) ? [finding(file, match)] : [];
+  });
+}
+
 async function finalizePolyglotFindings(
   binary: string,
   configPath: string,
@@ -287,6 +324,7 @@ async function finalizePolyglotFindings(
   const completeFindings = replacedFiles.size
     ? findings.filter((match) => !replacedFiles.has(match.file)).concat(recoveredFindings)
     : findings;
+  for (const lookup of rubyLookups(evidence, replacedFiles)) completeFindings.push(lookup);
   completeFindings.sort(
     (left, right) =>
       left.file.localeCompare(right.file) ||
@@ -387,10 +425,12 @@ async function runPolyglotBatch({
   let failure: string | undefined;
   async function readMatches() {
     for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
-      const match: AstGrepMatch = JSON.parse(line);
+      const match = parseAstGrepMatch(line);
+      if (!match) continue;
       const file = relativeToCwd(match.file);
-      if (!compatibilityMatch(match)) findings.push(finding(file, match));
-      else {
+      if (!compatibilityMatch(match) && match.ruleId !== rubyModelEvidenceRule && !externalRubyModel(match)) {
+        findings.push(finding(file, match));
+      } else {
         if (!evidence.has(file)) evidence.set(file, []);
         evidence.get(file)?.push(match);
       }
@@ -518,5 +558,5 @@ async function checkPolyglot(
   );
 }
 
-export { checkPolyglot, scanPolyglot };
+export { checkPolyglot, rubyModelEvidenceRule, scanPolyglot };
 export type { PolyglotFinding, PolyglotScan };

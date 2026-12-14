@@ -75,6 +75,25 @@ test('reports find relations with two collections as array and object', () => {
   );
 });
 
+test('TypeORM disabled relation flags add no collection joins', () => {
+  assert.deepEqual(
+    findings(`export const a = () => users.find({ relations: { posts: true, tags: false } });
+    export const c = () => users.find({ relations: { posts: null, tags: true } });
+    export const d = () => users.find({ relations: { posts: undefined, tags: true } });
+    export const b = () => users.find({ relations: { posts: { comments: (false as const) } } });`),
+    [],
+  );
+});
+
+test('TypeORM handles relation path segments that also exist on Object.prototype', () => {
+  assert.equal(
+    findings(`class Article { toString!: Post[]; tags!: Tag[]; }
+    declare const articles: Repository<Article>;
+    export const run = () => articles.find({ relations: ['toString', 'tags'] });`).length,
+    1,
+  );
+});
+
 test('accepts the query load strategy, one collection and unrelated find options', () => {
   assert.deepEqual(
     findings(`export const a = () => users.find({ relations: ['posts', 'tags'], relationLoadStrategy: 'query' });

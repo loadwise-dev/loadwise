@@ -46,6 +46,14 @@ test('reads equality columns before range columns from a plan filter, skipping f
   assert.deepEqual(filterColumns('("customerId" = ANY ($1))'), { equality: ['customerId'], range: [] });
   assert.deepEqual(filterColumns("(lower(email) = 'a'::text)"), { equality: [], range: [] });
   assert.deepEqual(filterColumns('(total <> 0)'), { equality: [], range: [] });
+  assert.deepEqual(filterColumns("('quoted = 7'::public.status_code = status)"), { equality: [], range: [] });
+  assert.deepEqual(
+    filterColumns("((status)::public.order_status = 'fake = 7 and ''other > 1''') AND (id::int4 >= 1)"),
+    {
+      equality: ['status'],
+      range: ['id'],
+    },
+  );
 });
 
 test('columns joined by OR are no index candidates, while AND terms beside them still are', () => {

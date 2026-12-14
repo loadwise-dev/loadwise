@@ -41,12 +41,16 @@ export class School extends BaseEntity {
 
 @Entity('academic_departments')
 @Index(['schoolId', 'code'], { unique: true, where: '"deleted_at" IS NULL' })
+@Index(['code'], { fulltext: true })
 @Unique('department_name', ['name', 'schoolId'])
 export class AcademicDepartment extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 32 })
   code!: string;
   @Column({ type: 'varchar', length: 128 })
   name!: string;
+  @Index({ spatial: true })
+  @Column({ type: 'geometry' })
+  region!: string;
   @Column({ type: 'boolean', default: true })
   active!: boolean;
   @Column({ type: 'enum', enum: ['a', 'b'] })
@@ -115,6 +119,9 @@ test('reads entity names, inherited columns and property indexes', () => {
     assert.equal(requireColumn(department, 'kind').type, 'enum');
     assert.equal(coverage(department, 'name'), 'leading', '@Unique on the class');
     assert.equal(coverage(department, 'code'), 'none', 'the partial unique index does not count');
+    assert.equal(coverage(department, 'region'), 'none');
+    assert.equal(requireIndex(department, (index) => index.method === 'spatial').keys[0].column, 'region');
+    assert.equal(requireIndex(department, (index) => index.method === 'fulltext').keys[0].column, 'code');
     assert.equal(requireIndex(department, (index) => Boolean(index.predicate)).predicate, '"deleted_at" IS NULL');
     assert.equal(requireColumn(table('School'), 'slug').dbName, 'slug');
     assert.equal(coverage(table('School'), 'slug'), 'leading', '@Column({ unique: true })');

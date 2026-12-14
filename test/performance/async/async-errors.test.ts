@@ -49,6 +49,20 @@ function callbackFindings(source: string) {
   return lint(header + source).filter((finding: Finding) => finding.ruleId === CALLBACK_RULE);
 }
 
+test('empty, nullish and non-callable catch arguments leave awaited rejections unhandled', () => {
+  const source = `
+    setTimeout(async () => { await load().catch(); }, 0);
+    setTimeout(async () => { await load().catch(undefined); }, 0);
+    setTimeout(async () => { await load().catch(null); }, 0);
+    setTimeout(async () => { await load().catch(42); }, 0);
+    setTimeout(async () => { await load().catch(() => undefined); }, 0);
+    setTimeout(async () => { try { await load().catch(); } catch {} }, 0);`;
+  assert.deepEqual(
+    callbackFindings(source).map(({ line }) => line),
+    [4, 5, 6, 7],
+  );
+});
+
 test('async callbacks distinguish a local helper fallback from reachable rejection paths', () => {
   const source = (helper: string, actual = '') =>
     helper + '\nsetTimeout(async () => { await recover(' + actual + '); }, 0);';
@@ -257,6 +271,22 @@ test('follows local recovery wrappers without crediting other callbacks or rejec
         prelude.replace('window.alert("Invalid data");', 'console.error(describeError(error));'),
     ).length,
     0,
+  );
+});
+
+test('callback return analysis does not order initializers in another file by offset', onBundledEngine, (context) => {
+  const source = `${header}
+const recover = async () => { try { await load(); } catch { return undefined; } };
+setTimeout(async () => { await recover(); return shared; });
+setTimeout(async () => { await recover(); return text; });`;
+  const { findings } = fixHelpers().scanWithFixes(
+    context,
+    { 'globals.ts': "const shared: object = {}; const text = 'ready';", 'app.ts': source },
+    { tsconfig: { compilerOptions: { moduleDetection: 'legacy', target: 'ES2022' } } },
+  );
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === CALLBACK_RULE).map(({ line }) => line),
+    [5],
   );
 });
 
@@ -476,6 +506,23 @@ app.get('/g', async (req, res) => {
   assert.deepEqual(findings, []);
 });
 
+test('express-async-handler protects only the wrapped route', onBundledEngine, (context) => {
+  const source = `import asyncHandler from 'express-async-handler';
+app.get('/safe', asyncHandler(async (req, res) => { res.json(await load()); }));
+${unguardedRoute}`;
+  assert.deepEqual(
+    routeFindings(context, source).map(({ line }) => line),
+    [5],
+  );
+});
+
+test('prerelease Express dependencies use their declared major', onBundledEngine, (context) => {
+  assert.deepEqual(routeFindings(context, unguardedRoute, { express: '^5.0.0-beta.3' }), []);
+  const express4 = routeFindings(context, unguardedRoute, { express: '^4.18.0-beta.1' });
+  assert.equal(express4.length, 1);
+  assert.equal(express4[0].contextualReason, undefined);
+});
+
 test('stays silent when express-async-errors is imported anywhere in the program', onBundledEngine, (context) => {
   const findings = routeFindings(context, unguardedRoute, {
     extra: { 'server.ts': "import 'express-async-errors';\nexport {};\n" },
@@ -500,6 +547,16 @@ test('the route fix adds next and forwards the error', onBundledEngine, (context
       '  }',
     ].join('\n'),
   );
+});
+
+test('route edits skip unusual parameters and existing next bindings', onBundledEngine, (context) => {
+  const routes = ['req, ...res', 'req, res?', 'req, res = {}'].map((parameters) =>
+    unguardedRoute.replace('req, res', parameters),
+  );
+  routes.push(unguardedRoute.replace('const users', 'const next = 1;\n  const users'));
+  const findings = routeFindings(context, routes.join('\n'));
+  assert.equal(findings.length, routes.length);
+  for (const finding of findings) assert.equal(finding.fix, undefined);
 });
 
 test('reports async callbacks given to emitters, timers, nextTick and cron', () => {

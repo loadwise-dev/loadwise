@@ -4,6 +4,7 @@ import { onFailurePath, probesUntilFree, retriesUntilSuccess, runsAtMostOnce } f
 import { readProperty } from './query-loop-helpers.js';
 import { isMemoised } from './query-loop-memo.js';
 import { advancesPageCursor } from './query-loop-pagination.js';
+import { advancesLoopCondition } from './sequential-loops.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import type { CheckerAdapter } from '../../shared/types.js';
@@ -16,6 +17,7 @@ function shouldReportLoopQuery(
 ): boolean {
   if (
     !owner ||
+    advancesLoopCondition(call, owner, checker) ||
     runsAtMostOnce(call, owner, checker) ||
     probesUntilFree(call, owner, checker) ||
     retriesUntilSuccess(call, owner, checker)

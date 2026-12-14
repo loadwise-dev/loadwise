@@ -67,12 +67,25 @@ test('reports a file pipe that passes Node pipe options, but not a two-operator 
   );
 });
 
-test('stays silent with error handlers, pipeline, finished or unknown receivers', () => {
-  const quiet = [
+test('one listener or an unrelated completion helper cannot cover all piped streams', () => {
+  const incomplete = [
     'export function a(res: any) { const file = fs.createReadStream("a"); file.on("error", () => {}); file.pipe(res); }',
     'export function b(res: any) { fs.createReadStream("a").on("error", () => {}).pipe(res); }',
     'export function c(res: any) { fs.createReadStream("a").pipe(res).on("error", () => {}); }',
     'declare function finished(s: any, cb: any): void;\nexport function d(res: any) { const s = fs.createReadStream("a").pipe(res); finished(s, () => {}); }',
+    'export function e(req: any, res: any) { req.pipe(res); pipeline(other, another); }',
+    'export function f(req: any, res: any) { req.on("error", log); req.pipe(zlib.createGzip()).pipe(res).on("error", log); }',
+    'export function g(req: any, res: any) { req.pipe(res); { const req = other; pipeline(req, res); } }',
+  ];
+  for (const source of incomplete) assert.equal(pipe(source).length, 1, source);
+});
+
+test('stays silent with error handlers, pipeline, finished or unknown receivers', () => {
+  const quiet = [
+    'export function a(req: any, res: any) { req.on("error", log).pipe(res).on("error", log); }',
+    'export function b(req: any, res: any) { req.pipe(res); pipeline(req, res); }',
+    'export function c(req: any, res: any) { const out = req.pipe(res); finished(req, log); finished(out, log); }',
+    'export function d(req: any, res: any, gzip: any) { req.pipe(gzip).pipe(res); req.on("error", log); gzip.once("error", log); res.on("error", log); }',
     'export function e(thing: any, other: any) { thing.pipe(other); }',
   ];
   for (const source of quiet) assert.deepEqual(pipe(source), [], source);

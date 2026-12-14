@@ -113,6 +113,41 @@ test('migration UNIQUE constraints and indexes count as coverage, and the fix ne
   for (const finding of findings) assert.doesNotMatch(finding.message, /bdropb/i);
 });
 
+test('a partial btree migration cannot serve contains on a mapped Prisma table', (context) => {
+  const root = createProject(context);
+  fs.writeFileSync(
+    path.join(root, 'prisma', 'schema.prisma'),
+    `datasource db {
+  provider = "postgresql"
+}
+model Account {
+  id String @id
+  username String
+  displayName String
+  active Boolean
+  @@map(name: "accounts")
+}`,
+  );
+  fs.writeFileSync(
+    path.join(root, 'prisma', 'migrations', '005_search.sql'),
+    [
+      'CREATE INDEX account_username ON accounts (username) WHERE active = true;',
+      'CREATE INDEX account_name ON accounts USING gin ("displayName" gin_trgm_ops);',
+    ].join('\n'),
+  );
+  const findings = findingsFor(
+    root,
+    `  await prisma.account.findMany({ where: { username: { contains: value } } });
+  await prisma.account.findMany({ where: { displayName: { contains: value } } });
+  await prisma.account.findMany({ where: { username: value } });`,
+  );
+  assert.deepEqual(
+    findings.map((finding) => finding.ruleId),
+    ['index-unusable-pattern'],
+  );
+  assert.match(findings[0].message, /Account\.username/);
+});
+
 test('a column filtered only behind a covered conjunct is not reported', (context) => {
   const root = createProject(context);
   const findings = findingsFor(

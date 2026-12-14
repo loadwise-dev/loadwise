@@ -7,6 +7,11 @@ export const paginationStubs = {
       column(...columns: unknown[]): QueryBuilder<T>;
       from(table: string): QueryBuilder<T>;
       where(...conditions: unknown[]): QueryBuilder<T>;
+      andWhere(...conditions: unknown[]): QueryBuilder<T>;
+      whereBetween(column: string, values: unknown[]): QueryBuilder<T>;
+      whereLike(column: string, pattern: string): QueryBuilder<T>;
+      whereNull(column: string): QueryBuilder<T>;
+      whereRaw(sql: string): QueryBuilder<T>;
       whereIn(column: string, values: unknown[]): QueryBuilder<T>;
       orWhere(...conditions: unknown[]): QueryBuilder<T>;
       orWhereIn(column: string, values: unknown[]): QueryBuilder<T>;
@@ -40,6 +45,7 @@ export const paginationStubs = {
       select(...selection: unknown[]): this;
       selectAll(): this;
       where(...conditions: unknown[]): this;
+      whereRef(...conditions: unknown[]): this;
       orderBy(column: string): this;
       limit(count: number): this;
       offset(count: number): this;

@@ -1,13 +1,4 @@
-import {
-  ts,
-  ancestor,
-  calleeCall,
-  freshName,
-  indentationAt,
-  isPlainReference,
-  requireReview,
-  textOf,
-} from './helpers.js';
+import { ts, calleeCall, freshName, indentationAt, isPlainReference, requireReview, textOf } from './helpers.js';
 import type { CallExpression, Node, PropertyAccessExpression, PropertyAssignment } from 'typescript';
 import type { FixResult, SiteFixInput } from '../../shared/types.js';
 
@@ -141,13 +132,23 @@ function helperLines(names: LookupNames, typed: boolean): string[] {
   ];
 }
 
+function instanceMethodClass(call: CallExpression) {
+  for (let child: Node = call, parent = call.parent; parent; child = parent, parent = parent.parent) {
+    if (ts.isClassLike(parent) || ts.isClassStaticBlockDeclaration(parent) || ts.isPropertyDeclaration(parent)) return;
+    if (!ts.isFunctionLike(parent) || ts.isArrowFunction(parent)) continue;
+    if (!ts.isMethodDeclaration(parent) || parent.body !== child || !ts.isClassDeclaration(parent.parent)) return;
+    if (ts.getModifiers(parent)?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
+    return parent.parent;
+  }
+}
+
 function guardQueryFix({ node, sourceFile, text }: SiteFixInput): FixResult | undefined {
   if (!node || !sourceFile || text === undefined) return;
   const call = calleeCall(node);
   if (!call || !ts.isPropertyAccessExpression(call.expression)) return;
   const parts = lookupKey(call, call.expression);
   const label = receiverLabel(call.expression);
-  const classNode = ancestor(call, ts.isClassDeclaration);
+  const classNode = instanceMethodClass(call);
   if (!parts || !label || !classNode || accessStateWords.test(classNode.getText(sourceFile))) return;
   const cache = freshName(sourceFile, `${label}LookupCache`);
   const ttl = freshName(sourceFile, `${label}LookupTtlMs`);

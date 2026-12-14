@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { CompilerOptions } from 'typescript';
 import type { SchemaSnapshot } from '../types/db-snapshot.js';
+import type { PrismaSchema } from '../types/prisma-schema.js';
+import type { MigrationScan } from './project-indexes.js';
 import { isRecord } from '../../shared/system/is-record.js';
 import { realDirectory } from '../../shared/project-root.js';
 
@@ -87,6 +90,40 @@ function useSnapshot(snapshot: SchemaSnapshot | undefined): void {
 
 function currentSnapshot(): SchemaSnapshot | undefined {
   return activeSnapshot;
+}
+
+interface SchemaInventory {
+  migrations: Map<string, MigrationScan>;
+  schemas: Map<string, PrismaSchema | undefined>;
+  schemaTexts: Map<string, string>;
+  compilerOptions: Map<string, CompilerOptions>;
+  toolingFunctions: Map<string, Set<string>>;
+}
+
+let inventory: SchemaInventory | undefined;
+
+export function schemaInventory(): SchemaInventory | undefined {
+  return inventory;
+}
+
+// Share filesystem reads within one synchronous scan. Each watch refresh starts over,
+// including when a previously missing file appears or a config's inherited options change.
+export function withSchemaInventory<Result>(scan: () => Result): Result {
+  if (inventory) return scan();
+  resetProjectRootCache();
+  inventory = {
+    migrations: new Map(),
+    schemas: new Map(),
+    schemaTexts: new Map(),
+    compilerOptions: new Map(),
+    toolingFunctions: new Map(),
+  };
+  try {
+    return scan();
+  } finally {
+    inventory = undefined;
+    resetProjectRootCache();
+  }
 }
 
 // Rules ask for the project of every source file, so the answers are shared for the length of one

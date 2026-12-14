@@ -140,6 +140,29 @@ test('4.2 (d): SIGINT during a transaction sends ROLLBACK, destroys the session 
   assert.equal(signals.listenerCount('SIGINT'), 0);
 });
 
+test('SIGINT bounds stalled rollback and a second interrupt forces immediate exit', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const rollbackGraceMs = 500;
+  for (const force of [false, true]) {
+    const { gateway, adapter, signals } = setup({}, { [control.rollback]: () => new Promise(() => {}) });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const pending = gateway.unit(() => {
+      entered.resolve();
+      return release.promise;
+    });
+    await entered.promise;
+    signals.emit('SIGINT');
+    assert.equal(adapter.destroyed, false);
+    if (force) signals.emit('SIGINT');
+    else context.mock.timers.tick(rollbackGraceMs);
+    assert.equal(adapter.destroyed, true);
+    assert.deepEqual(signals.exitCodes, [130]);
+    release.resolve();
+    await pending;
+  }
+});
+
 test('a measure transaction builds the index, turns read-only, and always rolls back', async () => {
   const { gateway, adapter, texts } = setup({ allowAnalyze: true, allowMeasure: true });
   await gateway.measureTransaction(async (transaction) => {

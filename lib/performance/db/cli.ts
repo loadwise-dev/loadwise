@@ -29,6 +29,7 @@ import type { HypotheticalResult, Measurement, SeqScanCandidate, SourceLocation 
 import type { RoundTrip } from '../types/db-snapshot.js';
 import * as parser from '../sql/pg-parser.js';
 import { parseMysqlStatements } from '../sql/mysql-tokens.js';
+import { isMysqlSelect } from './mysql-catalog.js';
 import { minimumGenericPlanVersion } from './pg-catalog.js';
 import { inspectPlan } from '../evidence/plans.js';
 import { createMongoGateway, inspectMongo } from './mongo.js';
@@ -210,7 +211,7 @@ async function readQueries(filename: string, engine: DbEngine): Promise<QueryLoa
     }
   } else {
     for (const statement of parseMysqlStatements(text)) {
-      if (/^\s*SELECT\b/i.test(statement.text)) {
+      if (isMysqlSelect(statement.text)) {
         queries.push({ sql: statement.text, file: filename, line: statement.line, column: statement.column });
       } else notes.push(`${filename}:${statement.line} is not a SELECT and was skipped.`);
     }
@@ -422,6 +423,14 @@ function findingLocation(finding: Finding) {
   return finding.target ? `db:${finding.target}` : `${finding.file}:${finding.line}:${finding.column}`;
 }
 
+function redactFinding(finding: Finding, redact: Redactor): Finding {
+  const safe: Finding = { ...finding, message: redact(finding.message) };
+  for (const field of ['target', 'file', 'suggestion', 'measurement', 'contextualReason'] as const) {
+    if (typeof finding[field] === 'string') safe[field] = redact(finding[field]);
+  }
+  return safe;
+}
+
 function printText(write: (line: string) => unknown, result: DbResult, options: DbOptions) {
   for (const finding of result.findings) {
     const reason = finding.contextualReason ? ` (${finding.contextualReason})` : '';
@@ -567,10 +576,10 @@ async function executeWithConnection(
   const shown = options['include-contextual'] ? all : all.filter((finding: Finding) => !finding.contextualReason);
   const result: DbResult = {
     engine: connection.engine,
-    serverVersion: inspected.serverVersion,
+    serverVersion: connection.redact(inspected.serverVersion),
     roundTrip: inspected.roundTrip,
     statsAgeDays: inspected.statsAgeDays,
-    findings: shown,
+    findings: shown.map((finding) => redactFinding(finding, connection.redact)),
     contextualCount: all.length - all.filter((finding: Finding) => !finding.contextualReason).length,
     notes: [...loaded.notes, ...inspected.notes].map(connection.redact),
   };

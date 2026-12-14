@@ -1,6 +1,6 @@
 import { requireReview, ts } from './helpers.js';
 import { guardAfterAwait } from '../async/await-before-early-exit.js';
-import type { BindingName, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
+import type { AwaitExpression, BindingName, FunctionLikeDeclaration, Identifier, Node } from 'typescript';
 import type { FixResult, SiteFixInput } from '../../shared/types.js';
 
 const errorTypeName = /(?:Error|Exception)$/;
@@ -85,22 +85,44 @@ function isReference(identifier: Identifier): boolean {
   return !(ts.isBindingElement(parent) || ts.isParameter(parent) || ts.isVariableDeclaration(parent));
 }
 
-// Every name the guard reads must be a parameter, a const declared before the await, or not local
-// at all.
-function readsOnlyEarlierValues(guard: Node, awaitStatement: Node): boolean {
-  const owner = ts.findAncestor(awaitStatement, ts.isFunctionLike);
+function referenceName(node: Node): string | undefined {
+  if (node.kind === ts.SyntaxKind.ThisKeyword) return 'this';
+  return ts.isIdentifier(node) && isReference(node) ? node.text : undefined;
+}
+
+function referencedObjects(awaited: AwaitExpression): Set<string> {
+  const names = new Set<string>();
+  (function visit(node: Node): void {
+    const name = referenceName(node);
+    if (name) names.add(name);
+    ts.forEachChild(node, visit);
+  })(awaited.expression);
+  return names;
+}
+
+// A const binding is stable, but an awaited call can still mutate its properties.
+function readsOnlyEarlierValues(guard: Node, awaited: AwaitExpression): boolean {
+  const owner = ts.findAncestor(awaited, ts.isFunctionLike);
   if (!owner || !('body' in owner) || !owner.body) return false;
   const declarations = declarationsByName(owner);
+  const objects = referencedObjects(awaited);
   let earlier = true;
   (function visit(node: Node): void {
     if (!earlier) return;
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const receiver = referenceName(ts.skipOuterExpressions(node.expression));
+      if (receiver && objects.has(receiver)) {
+        earlier = false;
+        return;
+      }
+    }
     if (ts.isIdentifier(node) && isReference(node)) {
       const local = declarations.get(node.text);
       earlier =
         !local ||
         local.every(
           ({ kind, declaration }) =>
-            kind === 'parameter' || (kind === 'const' && declaration.end <= awaitStatement.getStart()),
+            kind === 'parameter' || (kind === 'const' && declaration.end <= awaited.getStart()),
         );
     }
     ts.forEachChild(node, visit);
@@ -114,7 +136,7 @@ function awaitBeforeEarlyExitFix({ node, sourceFile, text }: SiteFixInput): FixR
   if (!match) return;
   const { awaitStatement, guard } = match;
   const between = text.slice(awaitStatement.end, guard.getStart(sourceFile));
-  if (/\S/.test(between) || !isInert(guard) || !readsOnlyEarlierValues(guard, awaitStatement)) return;
+  if (/\S/.test(between) || !isInert(guard) || !readsOnlyEarlierValues(guard, node)) return;
   const awaitText = text.slice(awaitStatement.getStart(sourceFile), awaitStatement.end);
   const guardText = text.slice(guard.getStart(sourceFile), guard.end);
   return {

@@ -69,6 +69,38 @@ function fakeMongo({ profileLevel = 0, indexAgeDays = 30, docsExamined = [52000,
   return { adapter, sent };
 }
 
+test('continues Mongo cursors without allowing arbitrary getMore commands', async () => {
+  const { adapter, sent } = fakeMongo();
+  const id = { toString: () => '123' };
+  const replies = [
+    { cursor: { id, ns: 'shop.system.profile', firstBatch: [1] } },
+    { cursor: { id: 0, ns: 'shop.system.profile', nextBatch: [2] } },
+  ];
+  function reply<Result>(): Result;
+  function reply() {
+    return replies.shift();
+  }
+  adapter.command = async <Result>(document: MongoCommand) => {
+    sent.push(document);
+    return reply<Result>();
+  };
+  const gateway = createMongoGateway(adapter);
+  assert.deepEqual(await gateway.cursor({ find: 'system.profile' }), [1, 2]);
+  assert.equal(sent[1].getMore, id);
+  assert.equal(sent[1].collection, 'system.profile');
+  await assert.rejects(gateway.command({ getMore: id, collection: 'system.profile' }), MongoRefusal);
+  await assert.rejects(gateway.cursor({ find: 'orders' }), MongoRefusal);
+  assert.equal(sent.length, 2);
+});
+
+test('invalid Mongo index dates keep the finding contextual and never print NaN', async () => {
+  const { adapter } = fakeMongo({ indexAgeDays: NaN });
+  const result = await inspectMongo(createMongoGateway(adapter), { now });
+  const unused = result.findings.find(({ ruleId }) => ruleId === 'db-unused-index');
+  assert.ok(unused?.contextualReason);
+  assert.doesNotMatch(unused.message, /NaN/);
+});
+
 test('only allowlisted, read-level MongoDB commands pass', () => {
   for (const allowed of [
     { ping: 1 },

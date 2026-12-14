@@ -11,7 +11,7 @@ import {
   isFunctionLikeDeclaration,
   parameterName,
 } from '../request/request-handlers.js';
-import { traceInputs, requestInputOf, chainRoot } from '../request/request-inputs.js';
+import { traceInputs, requestInputOf } from '../request/request-inputs.js';
 import {
   createJsonInputOrigin,
   hasRequestDecorator,
@@ -23,7 +23,12 @@ import {
 import type { OutsideInputKind } from './json-input-origin.js';
 import { createJsonParseContext } from '../collections/json-parse-context.js';
 import { isTestSource, isToolingSource } from '../analysis/review-context.js';
-import { isUnshadowedGlobal, staticMemberName, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  isUnshadowedGlobal,
+  memberAccess,
+  staticMemberName,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import type {
   BindingElement,
@@ -38,7 +43,7 @@ import type {
   SourceFile,
   VariableDeclaration,
 } from 'typescript';
-import type { PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import type { MethodCall } from '../types/method-call.js';
 import type { RequestHandlerFunction } from '../types/request-handler.js';
@@ -212,44 +217,72 @@ function looksLikeOperatorPipe(call: MethodCall, context: PerformanceRuleContext
   return ts.isCallExpression(value) && ts.isIdentifier(value.expression) && !isStreamFactoryCall(value);
 }
 
-function streamNames(nodes: readonly Expression[]): Set<string> {
-  const names = new Set<string>();
-  for (const node of nodes) {
-    const root = chainRoot(node);
-    if (ts.isIdentifier(root)) names.add(root.text);
+// Listener registration returns the emitter, but pipe returns the destination.
+function streamValue(expression: Expression): Expression {
+  let current = ts.skipOuterExpressions(expression);
+  while (ts.isCallExpression(current)) {
+    if (isMethodCall(current, ERROR_LISTENER_METHODS)) current = ts.skipOuterExpressions(current.expression.expression);
+    else if (isMethodCall(current, 'pipe') && current.arguments[0])
+      current = ts.skipOuterExpressions(current.arguments[0]);
+    else break;
   }
-  return names;
+  return current;
+}
+
+function sameStream(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
+  if (left === right) return true;
+  if (ts.isIdentifier(left) && ts.isIdentifier(right))
+    return left.text === right.text && checker.getSymbolAtLocation(left) === checker.getSymbolAtLocation(right);
+  if (left.kind === ts.SyntaxKind.ThisKeyword) return right.kind === ts.SyntaxKind.ThisKeyword;
+  const first = memberAccess(left);
+  const second = memberAccess(right);
+  return (
+    !!first &&
+    !!second &&
+    first.name === second.name &&
+    sameStream(ts.skipOuterExpressions(first.receiver), ts.skipOuterExpressions(second.receiver), checker)
+  );
 }
 
 function isErrorListener(call: CallExpression): call is MethodCall {
   if (!isMethodCall(call, ERROR_LISTENER_METHODS)) return false;
-  const [event] = call.arguments;
-  return !!event && ts.isStringLiteralLike(event) && event.text === 'error';
+  const [event, handler] = call.arguments;
+  return !!event && !!handler && ts.isStringLiteralLike(event) && event.text === 'error';
 }
 
-function hasErrorHandling(call: MethodCall, source: Expression, stages: readonly Expression[]): boolean {
-  // `src.on('error', h).pipe(dst)` or `src.pipe(dst).on('error', h)`.
-  for (let node: Expression = source; ts.isCallExpression(node) || ts.isPropertyAccessExpression(node);) {
-    if (ts.isCallExpression(node) && isErrorListener(node)) return true;
-    node = ts.skipOuterExpressions(node.expression);
-    if (ts.isPropertyAccessExpression(node)) node = ts.skipOuterExpressions(node.expression);
-  }
-  const chained = call.parent;
-  if (ts.isPropertyAccessExpression(chained) && ts.isCallExpression(chained.parent) && isErrorListener(chained.parent))
-    return true;
-  const names = streamNames([source, ...stages]);
-  const declared = ts.isVariableDeclaration(call.parent) && ts.isIdentifier(call.parent.name);
-  if (declared) names.add(call.parent.name.text);
-  let handled = false;
-  forEachInScope(functionBody(call), (node: Node) => {
-    if (handled || !ts.isCallExpression(node)) return;
-    if (COMPLETION_HELPERS.has(calleeName(node) ?? '')) handled = true;
-    else if (isErrorListener(node)) {
-      const root = chainRoot(node.expression.expression);
-      handled = ts.isIdentifier(root) && names.has(root.text);
+function hasErrorHandling(call: MethodCall, streams: readonly Expression[], checker: CheckerAdapter): boolean {
+  const unhandled = new Set(streams);
+  const alias =
+    ts.isVariableDeclaration(call.parent) && ts.isIdentifier(call.parent.name) ? call.parent.name : undefined;
+  function handled(expression: Expression): void {
+    const receiver = streamValue(expression);
+    if (alias && sameStream(alias, receiver, checker)) unhandled.delete(streams[streams.length - 1]);
+    for (const stream of unhandled) {
+      if (sameStream(stream, receiver, checker)) unhandled.delete(stream);
     }
-  });
-  return handled;
+  }
+  function checkHandler(node: CallExpression): void {
+    const helper = calleeName(node) ?? '';
+    if (!COMPLETION_HELPERS.has(helper)) {
+      if (isErrorListener(node)) handled(node.expression.expression);
+      return;
+    }
+    if (helper !== 'pipeline' && helper !== 'pump') {
+      if (node.arguments[0]) handled(node.arguments[0]);
+      return;
+    }
+    for (const argument of node.arguments) {
+      if (ts.isArrayLiteralExpression(argument)) argument.elements.forEach(handled);
+      else handled(argument);
+    }
+  }
+  function visit(node: Node): void {
+    if (!unhandled.size || ts.isFunctionLike(node)) return;
+    if (ts.isCallExpression(node)) checkHandler(node);
+    ts.forEachChild(node, visit);
+  }
+  visit(functionBody(call));
+  return unhandled.size === 0;
 }
 
 function completionReason(source: Expression): string | undefined {
@@ -304,9 +337,10 @@ function checkPipe(node: CallExpression, context: PerformanceRuleContext): void 
   if (looksLikeOperatorPipe(node, context)) return;
   const { source, stages } = pipeStages(node);
   if (stages.some((stage) => !stage)) return;
-  const evidence = [source, ...stages].map((stream) => streamEvidence(stream, context));
+  const streams = [source, ...stages].map(streamValue);
+  const evidence = streams.map((stream) => streamEvidence(stream, context));
   if (!evidence.some(Boolean)) return;
-  if (hasErrorHandling(node, source, stages)) return;
+  if (hasErrorHandling(node, streams, context.checker)) return;
   const reason = evidence.includes('clear')
     ? completionReason(source)
     : 'Only the names suggest these are Node streams; skip this if `.pipe()` belongs to another library.';

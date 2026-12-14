@@ -464,7 +464,7 @@ function containedByCatchHandler(callee: CalleeImplementation, checker: CheckerA
   );
 }
 
-export function calleeImplementation(call: CallExpression, checker: CheckerAdapter): CalleeImplementation | undefined {
+function calleeImplementation(call: CallExpression, checker: CheckerAdapter): CalleeImplementation | undefined {
   let symbol = checker.getSymbolAtLocation(skipParentheses(call.expression));
   if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
   const declarations = symbol?.declarations;

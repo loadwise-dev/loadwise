@@ -24,6 +24,57 @@ describe('TypeORM extraction', () => {
   });
   before(() => prepareDialect('postgres'));
 
+  test('empty raw SQL calls do not prevent extraction of later statements', () => {
+    for (const source of [
+      "export function up(queryRunner) { queryRunner.query(); queryRunner.query('DROP TABLE old'); }",
+      "exports.up = knex => { knex.raw(); knex.raw('DROP TABLE old'); };",
+      "import { Migration } from '@mikro-orm/migrations'; class Demo extends Migration { up() { this.addSql(); this.addSql('DROP TABLE old'); } }",
+    ]) {
+      assert.deepEqual(
+        extract(source).units[0].operations.map(({ kind }) => kind),
+        ['drop-table'],
+      );
+    }
+  });
+
+  test('preserves names and concurrency per dropped TypeORM index', () => {
+    const [unit] = extract(`export function up(queryRunner) {
+      queryRunner.dropIndex('orders', 'single');
+      queryRunner.dropIndices('orders', [new TableIndex({ name: 'fast', isConcurrent: true }), 'plain']);
+    }`).units;
+    assert.deepEqual(
+      unit.operations.map(({ kind, table, index, concurrent }) => [kind, table, index, concurrent]),
+      [
+        ['drop-index', 'orders', 'single', false],
+        ['drop-index', 'orders', 'fast', true],
+        ['drop-index', 'orders', 'plain', false],
+      ],
+    );
+  });
+
+  test('TypeORM primary keys are non-null while generated keys retain their default', () => {
+    const [unit] = extract(`
+      import { QueryRunner, TableColumn } from 'typeorm';
+      export class AddKeys {
+        async up(queryRunner: QueryRunner) {
+          await queryRunner.addColumns('users', [
+            new TableColumn({ name: 'external', type: 'int', isPrimary: true }),
+            new TableColumn({ name: 'id', type: 'int', isPrimary: true, isGenerated: true }),
+            new TableColumn({ name: 'age', type: 'int', isNullable: true })
+          ]);
+        }
+      }
+    `).units;
+    assert.deepEqual(
+      unit.operations.map(({ notNull, hasDefault }) => [notNull, hasDefault]),
+      [
+        [true, false],
+        [true, true],
+        [false, false],
+      ],
+    );
+  });
+
   test('nested helpers receive runner and SQL bindings at each call', () => {
     const result = extract(
       [
@@ -158,6 +209,38 @@ describe('TypeORM extraction', () => {
 
 describe('Knex extraction', () => {
   before(() => prepareDialect('postgres'));
+
+  test('reads transaction config only from exports, including object and const assertions', () => {
+    const up = 'export function up(knex) { const config = { transaction: false }; }';
+    assert.equal(extract(up).units[0].inTransaction, true);
+    assert.equal(extract('const config = { transaction: false }; ' + up).units[0].inTransaction, true);
+    assert.equal(extract('export const config = { transaction: false } as const; ' + up).units[0].inTransaction, false);
+    assert.equal(
+      extract('module.exports = { config: {transaction: false}, up(knex) {} };').units[0].inTransaction,
+      false,
+    );
+    assert.equal(
+      extract('const config = { transaction: false }; module.exports = { config, up(knex) {} };').units[0]
+        .inTransaction,
+      false,
+    );
+    assert.equal(
+      extract('const config = { transaction: false }; export { config }; ' + up).units[0].inTransaction,
+      false,
+    );
+  });
+
+  test('reads inline indexes and constraints without repeating table-level foreign keys', () => {
+    const [unit] = extract(`exports.up = knex => knex.schema.alterTable('orders', table => {
+      table.string('code').unique();
+      table.integer('user_id').index().references('id').inTable('users');
+      table.foreign('created_by').references('id').inTable('users');
+    });`).units;
+    assert.deepEqual(
+      unit.operations.map(({ kind, constraintType }) => constraintType ?? kind),
+      ['add-column', 'unique', 'add-column', 'create-index', 'foreign', 'foreign'],
+    );
+  });
 
   test('reads alterTable builders, schema calls and raw SQL; config disables the transaction', () => {
     const result = extract(

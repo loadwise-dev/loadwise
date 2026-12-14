@@ -111,7 +111,8 @@ function readsEarlierResponse(call: CallExpression, previous: Statement, checker
     if (visited.has(node)) return false;
     visited.add(node);
     const initializer = ts.isIdentifier(node) ? constInitializer(node, checker) : undefined;
-    if (initializer && initializer.end <= node.pos) return derives(initializer);
+    if (initializer && initializer.getSourceFile() === node.getSourceFile() && initializer.end <= node.pos)
+      return derives(initializer);
     let found = false;
     ts.forEachChild(node, (child) => {
       if (!found) found = derives(child);

@@ -86,6 +86,7 @@ function runsLoopItemAsSql(call: CallExpression, checker: CheckerAdapter) {
     ts.isVariableDeclaration(declaration) &&
     ts.isVariableDeclarationList(declaration.parent) &&
     ts.isForOfStatement(declaration.parent.parent) &&
+    declaration.getSourceFile() === call.getSourceFile() &&
     declaration.parent.parent.statement.pos <= call.pos &&
     call.end <= declaration.parent.parent.statement.end
   );

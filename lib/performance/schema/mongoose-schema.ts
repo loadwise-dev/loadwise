@@ -58,7 +58,8 @@ function fieldIndex(name: string, options: ObjectLiteralExpression, line: number
   // `index: 1` / `index: -1` name a direction, and `expires` makes a TTL index: both index the field.
   const expires = objectProperty(options, 'expires') !== undefined;
   if (unique || isTrue(index) || isIndexDirection(index) || expires || (index && ts.isObjectLiteralExpression(index))) {
-    return createIndex({ keys: [{ column: name }], unique, line });
+    const partial = objectProperty(index, 'partialFilterExpression');
+    return createIndex({ keys: [{ column: name }], unique, predicate: partial?.getText(), line });
   }
   if (isTrue(objectProperty(options, 'text'))) return createIndex({ keys: [{ column: name }], method: 'text', line });
 }

@@ -179,14 +179,14 @@ function readEnd(sortCall: CallExpression): ExtremeEnd | undefined {
     return { value: lookup, last: true };
 }
 
-export function sortExtremeFix({ node }: SiteFixInput): FixResult | undefined {
+export function sortExtremeFix({ node, finding }: SiteFixInput): FixResult | undefined {
   if (!node) return;
   const call = calleeCall(node);
   if (!call || !ts.isPropertyAccessExpression(call.expression) || call.arguments.length !== 1) return;
   const method = call.expression.name.text;
   if (method !== 'sort' && method !== 'toSorted') return;
   const source = sortedArraySource(method, skipParentheses(call.expression.expression));
-  if (!source || !ts.isIdentifier(source)) return;
+  if (!source || !ts.isIdentifier(source) || finding.verifiedArraySource !== source.text) return;
   const order = comparatorDirection(call.arguments[0]);
   const end = readEnd(call);
   if (!order || !end) return;

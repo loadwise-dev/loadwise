@@ -71,12 +71,13 @@ export interface PgDriver {
     password?: string;
     database?: string;
     connectionTimeoutMillis: number;
+    query_timeout: number;
   }) => PgClient;
 }
 
 interface MysqlConnectionLike {
   on?(event: string, listener: () => void): unknown;
-  query<Row>(text: string, params?: readonly unknown[]): Promise<[Row[], unknown]>;
+  query<Row>(options: { sql: string; timeout: number }, params?: readonly unknown[]): Promise<[Row[], unknown]>;
   end(): Promise<void>;
   destroy(): void;
 }
@@ -98,6 +99,7 @@ export interface MysqlDriver {
 interface MongoDatabaseLike {
   databaseName: string;
   command<Result>(document: MongoCommand, options: { readPreference: string }): Promise<Result>;
+  runCursorCommand?<Item>(document: MongoCommand, options: { readPreference: string }): { toArray(): Promise<Item[]> };
 }
 
 interface MongoClientLike {
@@ -109,7 +111,7 @@ interface MongoClientLike {
 export interface MongoDriver {
   MongoClient: new (
     url: string,
-    options: { readPreference: string; serverSelectionTimeoutMS: number; appName: string },
+    options: { readPreference: string; serverSelectionTimeoutMS: number; socketTimeoutMS: number; appName: string },
   ) => MongoClientLike;
 }
 
@@ -126,6 +128,7 @@ export interface MongoAdapter {
   engine: 'mongo';
   databaseName: string;
   command<Result>(document: MongoCommand, databaseOverride?: string): Promise<Result>;
+  cursor?<Item>(document: MongoCommand): Promise<Item[]>;
   close(): Promise<void>;
   destroy(): Promise<void>;
 }

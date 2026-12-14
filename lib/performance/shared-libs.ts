@@ -15,6 +15,7 @@ import type {
 const maxLiveRegistryKeys = 2;
 
 interface AcquiredDocument {
+  filename: string;
   scriptKind: ScriptKind;
   impliedNodeFormat?: ReturnType<typeof ts.getImpliedNodeFormatForFile>;
   count: number;
@@ -55,10 +56,11 @@ function createSharedLibs(docMode: JSDocParsingMode): SharedLibs {
       const oldest = liveBuckets.entries().next().value;
       if (!oldest) break;
       const [oldestKey, bucket] = oldest;
-      for (const [docPath, meta] of bucket.docs) {
+      for (const meta of bucket.docs.values()) {
         for (let i = 0; i < meta.count; i++) {
-          registry.releaseDocument(docPath, bucket.settings, meta.scriptKind, meta.impliedNodeFormat);
+          registry.releaseDocument(meta.filename, bucket.settings, meta.scriptKind, meta.impliedNodeFormat);
         }
+        snapshots.delete(meta.filename);
       }
       liveBuckets.delete(oldestKey);
     }
@@ -73,13 +75,13 @@ function createSharedLibs(docMode: JSDocParsingMode): SharedLibs {
       const key = registry.getKeyForCompilationSettings(settings);
       const bucket = evictOldestBucketIfNeeded(key, settings);
       const impliedNodeFormat = typeof languageOptions === 'object' ? languageOptions.impliedNodeFormat : undefined;
-      const prior = bucket.docs.get(filename);
-      bucket.docs.set(filename, {
-        scriptKind: ts.ScriptKind.TS,
-        impliedNodeFormat,
-        count: (prior?.count ?? 0) + 1,
-      });
-      return registry.acquireDocument(filename, settings, snapshot, ts.version, ts.ScriptKind.TS, languageOptions);
+      const scriptKind = ts.ScriptKind.TS;
+      const source = registry.acquireDocument(filename, settings, snapshot, ts.version, scriptKind, languageOptions);
+      const documentKey = `${filename}\0${scriptKind}\0${impliedNodeFormat ?? ''}`;
+      const prior = bucket.docs.get(documentKey);
+      if (prior) prior.count++;
+      else bucket.docs.set(documentKey, { filename, scriptKind, impliedNodeFormat, count: 1 });
+      return source;
     },
   };
 }

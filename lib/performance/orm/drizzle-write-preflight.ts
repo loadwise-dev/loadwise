@@ -1,7 +1,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { executedQuery } from './drizzle.js';
 import { drizzleTable, drizzleColumn } from '../schema/drizzle-schema.js';
-import { declaredInPackage, resolvedSymbol } from '../schema/ts-helpers.js';
+import { declaredInPackage, propertyName, resolvedSymbol } from '../schema/ts-helpers.js';
 import { typeFromPackage } from '../analysis/package-types.js';
 import { createHash } from 'node:crypto';
 import type { Block, CallExpression, Expression, Node, Statement } from 'typescript';
@@ -83,14 +83,29 @@ function predicateFields(
   return fields.size ? fields : undefined;
 }
 
-function insertedFields(object: Expression | undefined): FieldValues | undefined {
+function insertedFields(object: Expression | undefined, key: FieldValues): FieldValues | undefined {
   if (!object || !ts.isObjectLiteralExpression(object)) return;
   const fields: FieldValues = new Map();
   for (const property of object.properties) {
     if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
-    const value = ts.isPropertyAssignment(property) ? property.initializer : property.name;
-    if (!ts.isIdentifier(property.name) || !ts.isIdentifier(value) || fields.has(property.name.text)) return;
-    fields.set(property.name.text, value.text);
+    const name = propertyName(property);
+    if (name === undefined || fields.has(name)) return;
+    const value = ts.isPropertyAssignment(property) ? ts.skipOuterExpressions(property.initializer) : property.name;
+    // Computing another column can reassign a key before the insert reads it.
+    if (!key.has(name)) {
+      if (
+        fields.size === key.size ||
+        ts.isIdentifier(value) ||
+        ts.isLiteralExpression(value) ||
+        value.kind === ts.SyntaxKind.TrueKeyword ||
+        value.kind === ts.SyntaxKind.FalseKeyword ||
+        value.kind === ts.SyntaxKind.NullKeyword
+      )
+        continue;
+      return;
+    }
+    if (!ts.isIdentifier(value)) return;
+    fields.set(name, value.text);
   }
   return fields;
 }
@@ -239,7 +254,8 @@ function checkWritePreflight(call: CallExpression, context: PerformanceRuleConte
   const readFields = predicateFields(read.steps[1].call.arguments[0], table, checker);
   if (!readFields || !hasExactUniqueIndex(table, readFields)) return;
   const argument = write.steps[0].call.arguments[0];
-  const writeFields = operation === 'insert' ? insertedFields(argument) : predicateFields(argument, table, checker);
+  const writeFields =
+    operation === 'insert' ? insertedFields(argument, readFields) : predicateFields(argument, table, checker);
   if (!writeFields || !sameFieldValues(readFields, writeFields) || !unusedAfterWrite(site)) return;
   const advice =
     operation === 'insert'

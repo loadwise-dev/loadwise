@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A terminal operation on an Entity Framework Core DbSet query inside a `foreach` loop where the query uses the current iteration value.
+A terminal operation on an Entity Framework Core DbSet query inside a `foreach` loop where the query uses the current iteration value. In files importing Entity Framework Core, the rule recognizes declared `DbSet<T>` members and queries on fields or parameters whose type name ends in `DbContext`.
 
 ## How to review or fix
 

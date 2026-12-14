@@ -286,7 +286,8 @@ function compareRequestBody(context: ComparisonContext, oldPart: OperationPart, 
         newField.segments,
         `Request field "${newField.label}" of ${label} is now required. Clients that do not send it get a 400 response.`,
       );
-    } else if (oldField && requestTypeBreaks(oldField.type, newField.type)) {
+    }
+    if (oldField && requestTypeBreaks(oldField.type, newField.type)) {
       report(
         'api-type-changed',
         'new',
@@ -316,7 +317,8 @@ function compareParameters({ report, label }: ComparisonContext, oldPart: Operat
         newParameter.segments,
         `The ${newParameter.label} of ${label} is now required. Clients that omit it get a 400 response.`,
       );
-    } else if (oldParameter && requestTypeBreaks(oldParameter.type, newParameter.type)) {
+    }
+    if (oldParameter && requestTypeBreaks(oldParameter.type, newParameter.type)) {
       report(
         'api-type-changed',
         'new',
@@ -365,20 +367,25 @@ function pathParamPositions(pathName: string) {
   return positions;
 }
 
-function matchRenamedPath(
-  pathName: string,
-  oldPaths: Record<string, OpenApiNode>,
-  newPaths: Record<string, OpenApiNode>,
-): string {
-  if (Object.hasOwn(newPaths, pathName)) return pathName;
-  const target = normalizePathTemplate(pathName);
-  const oldUnmatched = Object.keys(oldPaths).filter(
-    (candidate) => !Object.hasOwn(newPaths, candidate) && normalizePathTemplate(candidate) === target,
-  );
-  const newUnmatched = Object.keys(newPaths).filter(
-    (candidate) => !Object.hasOwn(oldPaths, candidate) && normalizePathTemplate(candidate) === target,
-  );
-  return oldUnmatched.length === 1 && newUnmatched.length === 1 ? newUnmatched[0] : pathName;
+function unmatchedTemplates(paths: Record<string, PathItem>, otherPaths: Record<string, PathItem>) {
+  const templates = new Map<string, string | undefined>();
+  for (const name of Object.keys(paths)) {
+    if (Object.hasOwn(otherPaths, name)) continue;
+    const template = normalizePathTemplate(name);
+    // Ambiguous templates on either side cannot prove a rename.
+    templates.set(template, templates.has(template) ? undefined : name);
+  }
+  return templates;
+}
+
+function renamedPaths(oldPaths: Record<string, PathItem>, newPaths: Record<string, PathItem>) {
+  const matches = new Map<string, string>();
+  const added = unmatchedTemplates(newPaths, oldPaths);
+  for (const [template, previous] of unmatchedTemplates(oldPaths, newPaths)) {
+    const next = added.get(template);
+    if (previous !== undefined && next !== undefined) matches.set(previous, next);
+  }
+  return matches;
 }
 
 function operationParts(source: OperationSource, pathName: string): OperationPart {
@@ -391,22 +398,29 @@ function operationParts(source: OperationSource, pathName: string): OperationPar
   };
 }
 
-function comparePaths(oldDocument: OpenApiSources, newDocument: OpenApiSources, report: OpenApiReport) {
-  const oldPaths = oldDocument.entry.value.paths ?? {};
-  const newPaths = newDocument.entry.value.paths ?? {};
+function comparePaths(
+  oldDocument: OpenApiSources,
+  newDocument: OpenApiSources,
+  report: OpenApiReport,
+  section: 'paths' | 'webhooks',
+) {
+  const webhook = section === 'webhooks';
+  const oldPaths = oldDocument.entry.value[section] ?? {};
+  const newPaths = webhook && !newDocument.jsonSchema31 ? {} : (newDocument.entry.value[section] ?? {});
+  const renames = webhook ? undefined : renamedPaths(oldPaths, newPaths);
   for (const [pathName, rawOldItem] of Object.entries(oldPaths)) {
-    const pathSegments = [oldDocument.entryFile, 'paths', pathName];
+    const pathSegments = [oldDocument.entryFile, section, pathName];
     const oldPath = resolvePathItem(oldDocument, rawOldItem, pathSegments);
     if (!oldPath) continue;
-    const matchedPathName = matchRenamedPath(pathName, oldPaths, newPaths);
-    const newPathSegments = [newDocument.entryFile, 'paths', matchedPathName];
+    const matchedPathName = renames?.get(pathName) ?? pathName;
+    const newPathSegments = [newDocument.entryFile, section, matchedPathName];
     const rawNewItem = newPaths[matchedPathName];
     const newPath = resolvePathItem(newDocument, rawNewItem, newPathSegments);
     if (rawNewItem && !newPath) continue;
     for (const method of httpMethods) {
       const oldOperation = oldPath.item[method];
       if (!oldOperation) continue;
-      const label = `${method.toUpperCase()} ${pathName}`;
+      const label = `${webhook ? 'Webhook ' : ''}${method.toUpperCase()} ${pathName}`;
       const operationSegments = [...oldPath.segmentsFor(method), method];
       const newOperation = newPath?.item[method];
       if (!newPath || !newOperation) {
@@ -414,7 +428,9 @@ function comparePaths(oldDocument: OpenApiSources, newDocument: OpenApiSources, 
           'api-removed-operation',
           'old',
           operationSegments,
-          `Operation ${label} was removed. Clients that call it get 404 or 405.`,
+          webhook
+            ? `${label} was removed. Clients that rely on it stop receiving events.`
+            : `Operation ${label} was removed. Clients that call it get 404 or 405.`,
         );
         continue;
       }
@@ -445,33 +461,12 @@ function comparePaths(oldDocument: OpenApiSources, newDocument: OpenApiSources, 
   }
 }
 
-function compareWebhooks(oldDocument: OpenApiSources, newDocument: OpenApiSources, report: OpenApiReport) {
-  if (!oldDocument.jsonSchema31) return;
-  const newWebhooks = newDocument.jsonSchema31 ? newDocument.entry.value.webhooks : undefined;
-  for (const [name, rawOldItem] of Object.entries(oldDocument.entry.value.webhooks ?? {})) {
-    const oldPath = resolvePathItem(oldDocument, rawOldItem, [oldDocument.entryFile, 'webhooks', name]);
-    if (!oldPath) continue;
-    const rawNewItem = newWebhooks?.[name];
-    const newPath = resolvePathItem(newDocument, rawNewItem, [newDocument.entryFile, 'webhooks', name]);
-    if (rawNewItem && !newPath) continue;
-    for (const method of httpMethods) {
-      if (!oldPath.item[method] || newPath?.item[method]) continue;
-      report(
-        'api-removed-operation',
-        'old',
-        [...oldPath.segmentsFor(method), method],
-        `Webhook ${method.toUpperCase()} ${name} was removed. Clients that rely on it stop receiving events.`,
-      );
-    }
-  }
-}
-
 function compareOpenApi(oldText: string, newText: string, options?: OpenApiReferenceOptions): ContractFinding[] {
   const oldDocument = createSources(oldText, 'old', options);
   const newDocument = createSources(newText, 'new', options);
   const { report, locateFindings } = createOpenApiReporter({ old: oldDocument, new: newDocument }, options);
-  comparePaths(oldDocument, newDocument, report);
-  compareWebhooks(oldDocument, newDocument, report);
+  comparePaths(oldDocument, newDocument, report, 'paths');
+  if (oldDocument.jsonSchema31) comparePaths(oldDocument, newDocument, report, 'webhooks');
   return locateFindings();
 }
 

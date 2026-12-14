@@ -143,7 +143,8 @@ function checkDefaultNumericSort(
 ): void {
   const method = call.expression;
   if (call.arguments.length || !ts.isPropertyAccessExpression(method) || !isStandardArrayCall(call, checker)) return;
-  const receiver = checker.getTypeAtLocation(method.expression);
+  const receiverType = checker.getTypeAtLocation(method.expression);
+  const receiver = ts.isOptionalChain(method) ? checker.getNonNullableType(receiverType) : receiverType;
   const arrays = receiver.isUnion() ? (receiver.types ?? []) : [receiver];
   if (
     !arrays.length ||
@@ -203,6 +204,7 @@ function checkSortExtreme(call: CallExpression, { checker, report }: Performance
     'numeric-sort-for-extreme',
     `Sorting the whole array to read one end costs O(n log n). For dense numbers without NaN, track a running ${extreme} in one pass; empty input must still yield undefined and signed-zero ties must keep the element the sort picked.`,
     reason,
+    { verifiedArraySource: input.text },
   );
 }
 

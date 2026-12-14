@@ -292,12 +292,8 @@ function postgresOperations(statement: PgStatement, base: OperationBase): Unplac
         ...relationFields(relation.RangeVar),
       }));
     }
-    case 'VacuumStmt': {
-      const body = node.VacuumStmt ?? {};
-      return (body.options ?? []).some((option: PgStatementNode) => option.DefElem?.defname === 'full')
-        ? [{ ...base, kind: 'table-rewrite-command', command: 'VACUUM FULL', ...relationFields(vacuumTable(body)) }]
-        : [{ ...base, kind: 'other' }];
-    }
+    case 'VacuumStmt':
+      return vacuumOperations(node.VacuumStmt ?? {}, base);
     case 'ClusterStmt':
       return [
         {
@@ -315,9 +311,7 @@ function postgresOperations(statement: PgStatement, base: OperationBase): Unplac
           kind: 'table-rewrite-command',
           command: 'REINDEX',
           ...relationFields(body.relation),
-          concurrent: (body.params ?? []).some(
-            (parameter: PgStatementNode) => parameter.DefElem?.defname === 'concurrently',
-          ),
+          concurrent: enabledOption(body.params, 'concurrently'),
         },
       ];
     }
@@ -335,9 +329,25 @@ function postgresOperations(statement: PgStatement, base: OperationBase): Unplac
   }
 }
 
-function vacuumTable(body: VacuumStmt) {
-  const [first]: PgStatementNode[] = body.rels ?? [];
-  return first?.VacuumRelation?.relation;
+function enabledOption(options: readonly PgStatementNode[] | undefined, name: string) {
+  const option = options?.find((entry) => entry.DefElem?.defname === name)?.DefElem;
+  if (!option) return false;
+  const value: PgStatementNode | undefined = option.arg;
+  if (!value) return true;
+  if (value.Integer) return value.Integer.ival === 1;
+  return /^(?:true|on|yes|1)$/i.test(value.String?.sval ?? '');
+}
+
+function vacuumOperations(body: VacuumStmt, base: OperationBase): UnplacedOperation[] {
+  if (!enabledOption(body.options, 'full')) return [{ ...base, kind: 'other' }];
+  // No explicit relations means a single database-wide VACUUM.
+  const targets: PgStatementNode[] = body.rels?.length ? body.rels : [{}];
+  return targets.map((target) => ({
+    ...base,
+    kind: 'table-rewrite-command',
+    command: 'VACUUM FULL',
+    ...relationFields(target.VacuumRelation?.relation),
+  }));
 }
 
 function dropOperations(body: DropStmt, base: OperationBase): UnplacedOperation[] {
@@ -491,7 +501,13 @@ function mysqlActionFields(action: AlterAction): OperationFields[] {
   switch (action.type) {
     case 'add-column':
       return [
-        { kind: 'add-column', columnName: action.column, notNull: action.notNull, hasDefault: action.hasDefault },
+        {
+          kind: 'add-column',
+          columnName: action.column,
+          notNull: action.notNull,
+          hasDefault: action.hasDefault,
+          serial: action.autoIncrement,
+        },
       ];
     case 'drop-column':
       return [{ kind: 'drop-column', columnName: action.column }];

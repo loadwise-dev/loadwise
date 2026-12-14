@@ -477,9 +477,9 @@ function trpcMiddlewarePreservesInput(
   if (ts.isIdentifier(parameter)) {
     if (ts.isBlock(handler.body)) return false;
     const call = memberCall(handler.body, 'next');
-    return (
-      !!call && call.args.length === 0 && resolvedSymbol(call.receiver, checker) === resolvedSymbol(parameter, checker)
-    );
+    if (!call || call.args.length) return false;
+    const symbol = resolvedSymbol(parameter, checker);
+    return !!symbol && resolvedSymbol(call.receiver, checker) === symbol;
   }
   if (!ts.isObjectBindingPattern(parameter)) return false;
   const next = parameter.elements.find((element) => bindingFieldName(element) === 'next');

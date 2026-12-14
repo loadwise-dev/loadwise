@@ -8,8 +8,44 @@ const postgres = (sql: string) => extractSqlText(sql, { dialect: 'postgres', fil
 const mysql = (sql: string) => extractSqlText(sql, { dialect: 'mysql', file: 'm.sql' }).operations;
 const kinds = (operations: readonly MigrationOperation[]) => operations.map((operation) => operation.kind);
 
+test('SQL Server rowstore indexes distinguish ONLINE options from filtered text and identifiers', () => {
+  const sql = [
+    'CREATE INDEX a ON dbo.orders (id) INCLUDE (amount) WHERE active = 1 ON [PRIMARY];',
+    "CREATE INDEX b ON dbo.orders (id) WHERE note = 'WITH (ONLINE = ON)' WITH (FILLFACTOR=80,ONLINE=OFF);",
+    'CREATE INDEX c ON dbo.orders (id) INCLUDE ([ONLINE = ON]) WITH (FILLFACTOR=80, ONLINE=ON) ON data;',
+    'CREATE INDEX d ON dbo.orders (id) WITH (ONLINE = ON (WAIT_AT_LOW_PRIORITY (MAX_DURATION=1 MINUTES, ABORT_AFTER_WAIT=SELF)));',
+    'CREATE SPATIAL INDEX e ON dbo.orders (geo);',
+  ].join('\n');
+  const { operations } = extractSqlText(sql, { dialect: 'sqlserver', file: 'm.sql' });
+  assert.deepEqual(
+    operations.map(({ index, online }) => [index, online]),
+    [
+      ['a', false],
+      ['b', false],
+      ['c', true],
+      ['d', true],
+    ],
+  );
+});
+
 describe('Postgres SQL extraction', () => {
   before(() => prepareDialect('postgres'));
+
+  test('honours explicit maintenance option values and emits every VACUUM FULL target', () => {
+    for (const value of ['false', 'off', '0']) {
+      assert.equal(postgres(`VACUUM (FULL ${value}) a;`)[0].kind, 'other');
+      assert.equal(postgres(`REINDEX (CONCURRENTLY ${value}) TABLE a;`)[0].concurrent, false);
+    }
+    assert.equal(postgres('REINDEX (CONCURRENTLY on) TABLE a;')[0].concurrent, true);
+    assert.deepEqual(
+      postgres('VACUUM (FULL 1) a, b; VACUUM FULL;').map(({ command, table }) => [command, table]),
+      [
+        ['VACUUM FULL', 'a'],
+        ['VACUUM FULL', 'b'],
+        ['VACUUM FULL', null],
+      ],
+    );
+  });
 
   test('maps DDL statements to operations with statement positions', () => {
     const operations = postgres(

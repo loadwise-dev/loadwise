@@ -1,5 +1,6 @@
 // Whether a project has anything the accessibility checker reads. A backend-only repository skips it, so the default
 // checker set costs nothing there.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { listFiles, someProjectFile } from '../shared/system/project-files.js';
 import { isRecord } from '../shared/system/is-record.js';
@@ -67,15 +68,20 @@ function isGeneratedPath(relativePath: string, subtree = false): boolean {
   return folders.some((segment) => generatedFolders.has(segment));
 }
 
-const listingByRoot = new Map<string, readonly string[]>();
+const listings = new AsyncLocalStorage<Map<string, readonly string[]>>();
 
-/** The files under a folder, relative to it, walked once per process: detection and the markup scan share the listing. */
+/** Detection and markup analysis share one inventory per scan, including when checks overlap in an editor. */
+function withFrontendListings<Result>(scan: () => Result): Result {
+  return listings.run(new Map(), scan);
+}
+
 function listFrontendCandidateFiles(root: string): readonly string[] {
   const resolved = path.resolve(root);
-  const known = listingByRoot.get(resolved);
+  const listingByRoot = listings.getStore();
+  const known = listingByRoot?.get(resolved);
   if (known) return known;
   const files = listFiles(resolved, [], isGeneratedPath);
-  listingByRoot.set(resolved, files);
+  listingByRoot?.set(resolved, files);
   return files;
 }
 
@@ -96,8 +102,6 @@ function mayHavePerfMarkup(root: string): boolean {
   }
 }
 
-const frontendByDirectory = new Map<string, boolean>();
-
 function isFrontendCandidate(root: string, file: string): boolean {
   return (
     /\.[jt]sx$/i.test(file) ||
@@ -109,11 +113,7 @@ function isFrontendCandidate(root: string, file: string): boolean {
 /** True when the folder, or any workspace package under it, has JSX, HTML, Vue or Svelte files or a frontend dependency. */
 function hasFrontendSources(directory: string): boolean {
   const resolved = path.resolve(directory);
-  const known = frontendByDirectory.get(resolved);
-  if (known !== undefined) return known;
-  const found = listFrontendCandidateFiles(resolved).some((file) => isFrontendCandidate(resolved, file));
-  frontendByDirectory.set(resolved, found);
-  return found;
+  return listFrontendCandidateFiles(resolved).some((file) => isFrontendCandidate(resolved, file));
 }
 
 // The parent only decides whether to launch a checker. The child builds its own full markup
@@ -141,4 +141,5 @@ export {
   isPerfMarkupFile,
   mayHavePerfMarkup,
   listFrontendCandidateFiles,
+  withFrontendListings,
 };

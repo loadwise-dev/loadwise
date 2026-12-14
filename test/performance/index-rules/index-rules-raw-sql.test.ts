@@ -108,6 +108,37 @@ test('raw SQL matches a snapshot table outside public when no other schema has t
   }
 });
 
+test('unique indexes allow several NULL rows but equality still limits the sort to one', () => {
+  try {
+    useSnapshot(
+      asSnapshot({
+        version: 1,
+        dialect: 'postgres',
+        tables: {
+          'public.customers': {
+            rowEstimate: 50_000,
+            indexes: [
+              { unique: true, keys: [{ column: 'email' }] },
+              { unique: true, keys: [] },
+            ],
+          },
+        },
+      }),
+    );
+    const findings = pg(`export async function raw(email: string) {
+  await pool.query('SELECT * FROM customers WHERE email IS NULL ORDER BY created DESC LIMIT 5');
+  await pool.query('SELECT * FROM customers WHERE email = $1 ORDER BY created DESC LIMIT 5', [email]);
+  await pool.query('SELECT * FROM customers ORDER BY created DESC LIMIT 5');
+}`);
+    assert.deepEqual(lines(findings), [
+      [4, 'index-missing-order'],
+      [6, 'index-missing-order'],
+    ]);
+  } finally {
+    useSnapshot(undefined);
+  }
+});
+
 test('raw SQL against a snapshot table uses its indexes and row estimate', () => {
   try {
     useSnapshot(

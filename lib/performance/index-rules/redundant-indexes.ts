@@ -35,6 +35,7 @@ const namedEntityLimit = 3;
 const sequelizeRemovals: Record<string, string> = {
   indexes: "Remove its entry from the model's `indexes`",
   'unique: true': 'Remove `unique: true` from the column',
+  unique: 'Remove the named `unique` option from the participating columns',
 };
 
 // One index key as the comparison reads it, whether it comes from a schema or from a migration.
