@@ -4,10 +4,21 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import { editorServerCli, editorServerVersion } from '../../lib/editor/setup-server.js';
+import { packageManifest } from '../../lib/shared/package-root.js';
 import { tempDirectory } from '../shared/temp-project.js';
 
 const execute = promisify(execFile);
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
+
+test('registered server recognition follows platform path casing without accepting a sibling CLI', () => {
+  const server = editorServerCli();
+  const alternate = server.replace('node_modules', 'NODE_MODULES');
+  assert.equal(editorServerVersion(server), packageManifest.version);
+  assert.equal(editorServerVersion(alternate), process.platform === 'win32' ? packageManifest.version : null);
+  if (process.platform === 'win32') assert.equal(editorServerVersion(server.toLowerCase()), packageManifest.version);
+  assert.equal(editorServerVersion(server + '.old'), null);
+});
 
 test('stdio setup retries failed installs, atomically shares a version, and writes only launch JSON', async (context) => {
   const scratch = tempDirectory(context, 'loadwise-stdio-setup-');

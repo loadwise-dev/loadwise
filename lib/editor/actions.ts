@@ -1,7 +1,6 @@
 // Code actions and code lenses for the published findings of one file.
 import { CodeActionKind } from 'vscode-languageserver';
 import type { CodeAction, CodeActionParams, CodeLens, Command, Diagnostic, Range } from 'vscode-languageserver';
-import { locateChange } from './apply-fix.js';
 import { samePosition } from './editor-document.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders } from './fix-edits.js';
 import type { FixWorkspace } from './fix-edits.js';
@@ -20,6 +19,7 @@ const commands = {
 
 const fixAllKind = CodeActionKind.SourceFixAll + '.loadwise';
 const applyAllTitle = 'Apply all Loadwise fixes in this file';
+const movedFixMessage = 'Save and rescan to verify the edit target for this moved finding.';
 
 // `only` asks for a kind and everything below it, except that Loadwise fix-all answers only when it is
 // named: a generic source.fixAll on save, often set up for a linter, must not apply Loadwise rewrites.
@@ -53,25 +53,24 @@ function applyFixAction(entry: PublishedFinding, fix: WorkspaceFix, workspace: F
   // Snapshot-bearing fixes read the project only when the user invokes the command.
   if (fix.sourceSnapshot) return { ...action, command: command(title, commands.applyFix, fix) };
   const shiftedLine = entry.diagnostic.range.start.line;
+  let expectedRow: number | undefined;
   if (shiftedLine !== entry.anchor.line - 1) {
     const [change] = fix.changes;
-    const document = workspace.documentFor(entry.filename);
     const relativeLine = change ? entry.anchor.line - change.line : -1;
-    const lines = document?.getText().split(/\r?\n/);
     if (
       fix.changes.length !== 1 ||
       change.create ||
       workspace.keyOf(change.filename) !== workspace.keyOf(entry.filename) ||
       relativeLine < 0 ||
-      relativeLine >= change.before.split(/\r?\n/).length ||
-      !lines ||
-      locateChange(lines, change) !== shiftedLine - relativeLine
+      relativeLine >= change.before.split(/\r?\n/).length
     ) {
-      return { ...action, disabled: { reason: 'Save and rescan to verify the edit target for this moved finding.' } };
+      return { ...action, disabled: { reason: movedFixMessage } };
     }
+    expectedRow = shiftedLine - relativeLine;
   }
-  const result = fixEdit(fix, workspace);
-  if (result.edit === undefined) action.disabled = { reason: result.error };
+  const result = fixEdit(fix, workspace, expectedRow);
+  if (result.edit === undefined)
+    action.disabled = { reason: expectedRow === undefined ? result.error : movedFixMessage };
   // The command handles individual confirmation and creates any missing parent folders.
   else if (fix.requiresExplicitSelection || missingFolders(result.createdFiles).length)
     action.command = command(title, commands.applyFix, fix);

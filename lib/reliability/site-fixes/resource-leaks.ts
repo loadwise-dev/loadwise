@@ -2,6 +2,7 @@
 // after the acquisition keep their indentation so the change stays a small, reviewable hunk; the
 // project's formatter re-indents them.
 import { ts, ancestor, indentationAt } from '../../performance/site-fixes/helpers.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { walkNodes } from '../walk.js';
 import type { CallExpression, ExpressionStatement, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
@@ -62,7 +63,7 @@ function unsafeToRelease(statements: readonly Statement[], resourceName: string)
     if (found || ts.isFunctionLike(node)) return;
     // A stale finding can outlive a reassignment. The finally block must still own the same resource.
     if (ts.isIdentifier(node) && node.text === resourceName && ts.isAssignmentTarget(node)) found = true;
-    if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped)) found = true;
+    if (ts.isVariableDeclarationList(node) && !hasBitFlag(node.flags, ts.NodeFlags.BlockScoped)) found = true;
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       if (containsUnawaitedCall(node.initializer, pending)) pending.add(node.name.text);
     }

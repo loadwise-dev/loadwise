@@ -3,9 +3,12 @@
 // stays hidden across rescans and line shifts and returns once that line changes. An entry without
 // line text hides the rule for the whole file. Paths are stored relative to the folder, so the file
 // can be shared through version control.
+import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { unlinkWithRetry, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { ReversalLockBusy, withReversalLock } from '../shared/fix/reversal-lock.js';
+import { writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { realTarget } from '../shared/system/real-target.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
@@ -23,6 +26,7 @@ interface DismissalsOptions {
 }
 
 const dismissalsPath = path.join('.loadwise', 'dismissed.json');
+const retryDelaysMs = [10, 20, 40, 80, 160, 320];
 // The file is read synchronously on every change to it; a file this large is not a list of
 // dismissals anyone curates, and parsing it would stall the server.
 const maxDismissalBytes = 4 * 1024 * 1024;
@@ -100,6 +104,19 @@ function serialize(root: string, entries: readonly DismissalEntry[]): string {
   return JSON.stringify(stored, null, 2) + '\n';
 }
 
+async function retryContention(write: () => void): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return write();
+    } catch (error) {
+      if (!(error instanceof ReversalLockBusy)) throw error;
+      const wait = retryDelaysMs[attempt];
+      if (!wait) throw new Error('Retry after the other editor finishes. ' + error.message);
+      await delay(wait + randomInt(wait));
+    }
+  }
+}
+
 function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismissals {
   const filename = path.join(root, dismissalsPath);
   const describe = (problem: string) => toPosixPath(dismissalsPath) + ' in ' + root + ' ' + problem + '.';
@@ -120,41 +137,31 @@ function createDismissals(root: string, { onProblem }: DismissalsOptions): Dismi
   // Writes run one after another, each on the latest saved entries, so quick dismissals never lose
   // one. The shown state changes only once the file holds it.
   function update(transform: (entries: DismissalEntry[]) => DismissalEntry[]): Promise<void> {
+    function write(): void {
+      const target = realTarget(filename);
+      if (!isPathInsideOrEqual(realTarget(root), target)) {
+        throw new Error(describe('resolves outside the workspace folder') + ' Nothing was written.');
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      withReversalLock(path.dirname(target), path.basename(target), () => {
+        // Older editors left no PID, so an existing legacy lock cannot be safely reclaimed.
+        const legacyLock = target + '.lock';
+        if (fs.lstatSync(legacyLock, { throwIfNoEntry: false }))
+          throw new ReversalLockBusy('If all editors are closed, remove the old dismissal lock at ' + legacyLock + '.');
+        const stored = readEntries(target, root);
+        if (stored.entries === undefined) {
+          throw new Error(describe(stored.problem) + ' Fix or remove it, then try again; it was left unchanged.');
+        }
+        const entries = transform(stored.entries);
+        writeResolvedFileAtomic(target, serialize(root, entries));
+        replace(entries);
+      });
+    }
     const next = pendingWrite
       .catch(() => {
         // A failed earlier write already reported its error to its own caller; this one starts afresh.
       })
-      .then(() => {
-        const target = realTarget(filename);
-        if (!isPathInsideOrEqual(realTarget(root), target)) {
-          throw new Error(describe('resolves outside the workspace folder') + ' Nothing was written.');
-        }
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        const lock = target + '.lock';
-        let descriptor: number;
-        try {
-          descriptor = fs.openSync(lock, 'wx', 0o600);
-        } catch (error) {
-          if (errorCode(error) !== 'EEXIST') throw error;
-          throw new Error(
-            'A dismissal update is already locked. Retry after the other editor finishes. If all editors are closed, remove the stale lock at ' +
-              lock +
-              '.',
-          );
-        }
-        try {
-          const stored = readEntries(target, root);
-          if (stored.entries === undefined) {
-            throw new Error(describe(stored.problem) + ' Fix or remove it, then try again; it was left unchanged.');
-          }
-          const entries = transform(stored.entries);
-          writeResolvedFileAtomic(target, serialize(root, entries));
-          replace(entries);
-        } finally {
-          fs.closeSync(descriptor);
-          unlinkWithRetry(lock);
-        }
-      });
+      .then(() => retryContention(write));
     pendingWrite = next;
     return next;
   }

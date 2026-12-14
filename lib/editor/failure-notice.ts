@@ -4,7 +4,7 @@ import type { Connection } from 'vscode-languageserver/node';
 import { fileKey } from './workspace-paths.js';
 
 /** Sent when the user picks "Show Output"; the Loadwise extension reveals its output channel. */
-export const showOutputNotification = 'loadwise/showOutput';
+const showOutputNotification = 'loadwise/showOutput';
 const showOutput = { title: 'Show Output' };
 
 type NoticeConnection = Pick<Connection, 'sendNotification'> & {

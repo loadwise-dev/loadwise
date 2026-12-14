@@ -17,7 +17,8 @@ const markerFractionDigits = 9;
 function temporaryDirectory(t: test.TestContext): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-git-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  return directory;
+  // The Windows runner's TEMP can use an 8.3 alias, while Git lookup returns canonical paths.
+  return fs.realpathSync.native(directory);
 }
 
 function temporaryRepository(t: test.TestContext): string {

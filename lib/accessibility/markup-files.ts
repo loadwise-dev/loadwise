@@ -30,7 +30,11 @@ function listedMarkupFiles(
 ): string[] {
   let files: readonly string[];
   try {
-    files = listFrontendCandidateFiles(root);
+    const inventory = listFrontendCandidateFiles(root);
+    files = inventory.files;
+    for (const { file, reason } of inventory.skippedFiles) {
+      skippedFiles.push({ file: relativePosix(process.cwd(), file), reason });
+    }
   } catch (error) {
     const file = relativePosix(process.cwd(), root) || '.';
     const reason = `Could not list markup files: ${error instanceof Error ? error.message : String(error)}`;

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { packagePath } from '../../lib/shared/package-root.js';
 import type { Finding } from '../../lib/shared/types.js';
@@ -71,7 +71,8 @@ type Coverage =
 
 const manifestPath = packagePath('bench/holdout/manifest.json');
 const cliPath = packagePath('dist/bin/loadwise.js');
-const workRoot = join(tmpdir(), 'AI-Work');
+// POSIX temporary directories are commonly shared by multiple accounts. The cache survives separate invocations.
+const workRoot = process.platform === 'win32' ? join(tmpdir(), 'AI-Work') : join(homedir(), '.cache', 'loadwise');
 const cacheRoot = join(workRoot, 'loadwise-heldout-upstream');
 const allowedOptions = new Set(['--fetch', '--ci', '--strict', '--json']);
 const maxFileBytes = 512 * 1024;
@@ -126,9 +127,9 @@ async function loadEvidence(entry: Entry, useNetwork: boolean, cacheDirectory: s
     }
     bytes = await download(entry);
     verifyHash(bytes, entry);
-    await mkdir(cacheDirectory, { recursive: true });
+    await mkdir(cacheDirectory, { recursive: true, mode: 0o700 });
     const pending = join(cacheDirectory, `${entry.file}.${randomUUID()}.tmp`);
-    await writeFile(pending, bytes);
+    await writeFile(pending, bytes, { flag: 'wx' });
     await rename(pending, filePath);
   }
   verifyHash(bytes, entry);

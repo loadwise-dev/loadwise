@@ -14,7 +14,7 @@ import {
   sweepExitCode,
 } from '../../scripts/fix-sweep.js';
 import type { RepoSweep } from '../../scripts/fix-sweep.js';
-import { newTypeErrors, originalLine, parseHunks, rulesForLine } from '../../scripts/fix-sweep-types.js';
+import { nearestConfig, newTypeErrors, originalLine, parseHunks, rulesForLine } from '../../scripts/fix-sweep-types.js';
 import { createTempDirectory, removeTempDirectory } from './temp-project.js';
 
 const emptySweep: RepoSweep = {
@@ -186,6 +186,22 @@ test('newTypeErrors attributes an error in a file a fix created to that fix, not
   assert.equal(error.line, 2);
   assert.deepEqual(error.rules, ['perf/demo']);
   assert.equal(error.inChangedLine, false);
+});
+
+test('the sweep accepts double-dot filename prefixes but excludes the parent directory', (context) => {
+  const root = createTempDirectory('loadwise-fix-sweep-dots-');
+  context.after(() => removeTempDirectory(root));
+  writeFiles(root, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { types: [] }, files: ['..config.ts'] }),
+    '..config.ts': 'export const broken: number = "created";\n',
+  });
+  const file = path.join(root, '..config.ts');
+  const result = newTypeErrors(root, [{ rule: 'perf/demo', file, line: 1, lineCount: 0 }], () => undefined);
+  assert.deepEqual(
+    result.newErrors.map((error) => error.file),
+    ['..config.ts'],
+  );
+  assert.equal(nearestConfig(file, path.join(root, 'nested')), undefined);
 });
 
 test('newTypeErrors ignores imports the uninstalled copy cannot resolve but reports a missing relative module', (context) => {

@@ -76,7 +76,7 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp "editor/dist/$filename" "$RUNNER_TEMP/loadwise-vsix.zip"
             powershell.exe -NoProfile -NonInteractive -Command \
-              "Expand-Archive -LiteralPath '$RUNNER_TEMP/loadwise-vsix.zip' -DestinationPath '$RUNNER_TEMP/loadwise-vsix' -Force"
+              'Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP loadwise-vsix.zip) -DestinationPath (Join-Path $env:RUNNER_TEMP loadwise-vsix) -Force -ErrorAction Stop'
           else
             unzip -q "editor/dist/$filename" -d "$RUNNER_TEMP/loadwise-vsix"
           fi

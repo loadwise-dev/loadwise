@@ -77,7 +77,20 @@ test('Zed setup records the user-level server and installs or prepares the exten
   const manifest = fs.readFileSync(path.join(extension, 'extension.toml'), 'utf8');
   assert.match(manifest, /\[language_servers\.loadwise\]/);
   const languages = JSON.parse(/^languages = (\[.*\])$/m.exec(manifest)?.[1] ?? '[]');
-  for (const language of ['TypeScript', 'Ruby', 'PHP', 'Kotlin', 'C', 'C++']) assert.ok(languages.includes(language));
+  for (const language of [
+    'TypeScript',
+    'Ruby',
+    'PHP',
+    'Kotlin',
+    'C',
+    'C++',
+    'SQL',
+    'Prisma',
+    'Astro',
+    'YAML',
+    'Dockerfile',
+  ])
+    assert.ok(languages.includes(language));
   assert.equal(run('zed').status, 0);
 });
 
@@ -99,6 +112,11 @@ test('Sublime setup links a separate package and preserves existing registration
   const selectors = settings.selector.split(', ');
   for (const selector of [
     'source.ts',
+    'source.sql',
+    'source.prisma',
+    'source.astro',
+    'source.yaml',
+    'source.dockerfile',
     'source.ruby',
     'embedding.php',
     'source.kotlin',

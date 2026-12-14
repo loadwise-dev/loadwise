@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { packagePath } from '../lib/shared/package-root.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import { runPool, validCorpusName } from './score-corpus-runner.js';
@@ -23,7 +24,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
     cwd,
     windowsHide: true,
     timeout: GIT_TIMEOUT_MS,
-    env: { ...process.env, ...HTTP_STALL_LIMIT },
+    env: { ...process.env, ...HTTP_STALL_LIMIT, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
   });
   return stdout.trim();
 }
@@ -63,5 +64,5 @@ export async function prepareCorpus(root: string, manifest: unknown, run = git):
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   if (process.argv.length > 2) throw new Error('The corpus is always prepared in the temporary directory.');
   const root = path.join(tmpdir(), 'loadwise-corpus');
-  await prepareCorpus(root, parseJsonFile('bench/corpus/manifest.json'));
+  await prepareCorpus(root, parseJsonFile(packagePath('bench', 'corpus', 'manifest.json')));
 }

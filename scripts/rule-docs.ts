@@ -166,6 +166,7 @@ function parseFrontmatterValue(raw: string): string | string[] {
     return parsed;
   }
   if (raw.startsWith('[')) {
+    if (!raw.endsWith(']')) throw new Error(`Unterminated frontmatter list: ${raw}`);
     return raw
       .slice(1, -1)
       .split(',')
@@ -294,7 +295,7 @@ async function renderReadme(readmePath: string, readme: string, pages: readonly 
 }
 
 const sortById = (pages: readonly RulePage[]): RulePage[] =>
-  [...pages].sort((left, right) => (left.id < right.id ? -1 : 1));
+  [...pages].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 
 const groupPages = (checker: string, groupKey: string, pages: readonly RulePage[]): RulePage[] =>
   sortById(pages.filter((page) => page.checker === checker && groupSlug(page.group) === groupKey));

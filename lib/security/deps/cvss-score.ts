@@ -24,7 +24,7 @@ function v2BaseScore(vector: string): number | undefined {
   const impact =
     10.41 * (1 - (1 - weight('C', impactWeight)) * (1 - weight('I', impactWeight)) * (1 - weight('A', impactWeight)));
   if (!Number.isFinite(impact) || !Number.isFinite(exploitability)) return;
-  if (impact === 0) return 0;
+  if (metrics.get('C') === 'N' && metrics.get('I') === 'N' && metrics.get('A') === 'N') return 0;
   const score = (0.6 * impact + 0.4 * exploitability - 1.5) * 1.176;
   return Math.round(score * 10) / 10;
 }

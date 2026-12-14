@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import { isRecord } from '../shared/system/is-record.js';
 
 const repository = 'loadwise-dev/loadwise';
@@ -95,15 +95,20 @@ export async function downloadVsix(
   const file = await open(destination, 'wx', 0o600);
   let size = 0;
   try {
-    for await (const chunk of download.body) {
-      size += chunk.length;
-      if (size > asset.size) throw new Error(`Downloaded size exceeds the release size for ${filename}.`);
-      hash.update(chunk);
-      await file.writeFile(chunk);
+    try {
+      for await (const chunk of download.body) {
+        size += chunk.length;
+        if (size > asset.size) throw new Error(`Downloaded size exceeds the release size for ${filename}.`);
+        hash.update(chunk);
+        await file.writeFile(chunk);
+      }
+    } finally {
+      await file.close();
     }
-  } finally {
-    await file.close();
+    if (size !== asset.size || 'sha256:' + hash.digest('hex') !== asset.digest.toLowerCase())
+      throw new Error(`Release integrity check failed for ${filename}.`);
+  } catch (error) {
+    await rm(destination, { force: true });
+    throw error;
   }
-  if (size !== asset.size || 'sha256:' + hash.digest('hex') !== asset.digest.toLowerCase())
-    throw new Error(`Release integrity check failed for ${filename}.`);
 }

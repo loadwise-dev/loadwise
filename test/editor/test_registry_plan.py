@@ -4,7 +4,8 @@ import runpy
 import tempfile
 import unittest
 from pathlib import Path
-from zipfile import ZipFile
+from unittest.mock import MagicMock
+from zipfile import ZIP_BZIP2, ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,6 +52,31 @@ class RegistryPlanTest(unittest.TestCase):
         self.assertEqual(plan["extension"], "loadwise.loadwise")
         self.assertEqual([asset["target"] for asset in plan["assets"]], list(TARGETS))
         self.assertEqual(plan, planner["make_plan"](release, self.directory, EDITOR, "stable"))
+
+    def test_manifest_reads_are_bounded(self):
+        limit = planner["MAX_MANIFEST_BYTES"]
+        filename = self.directory / "manifest.vsix"
+        with ZipFile(filename, "w", ZIP_DEFLATED) as archive:
+            archive.writestr("valid", b"x" * limit)
+            archive.writestr("large", b"x" * (limit + 1))
+            archive.writestr("other", b"x", compress_type=ZIP_BZIP2)
+        with ZipFile(filename) as archive:
+            self.assertEqual(len(planner["read_manifest"](archive, "valid")), limit)
+            with self.assertRaisesRegex(ValueError, "exceeds"):
+                planner["read_manifest"](archive, "large")
+            with self.assertRaisesRegex(ValueError, "Unsupported"):
+                planner["read_manifest"](archive, "other")
+
+    def test_manifest_read_limits_the_stream_even_for_small_declared_sizes(self):
+        archive = MagicMock()
+        entry = archive.getinfo.return_value
+        entry.compress_type = ZIP_DEFLATED
+        entry.file_size = 1
+        stream = archive.open.return_value.__enter__.return_value
+        stream.read.return_value = b"xx"
+        with self.assertRaisesRegex(ValueError, "size does not match"):
+            planner["read_manifest"](archive, "manifest")
+        stream.read.assert_called_once_with(planner["MAX_MANIFEST_BYTES"] + 1)
 
     def test_missing_release_asset_and_wrong_digest(self):
         release = self.release()

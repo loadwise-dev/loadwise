@@ -74,7 +74,7 @@ interface CheckerReport {
   findings?: Finding[];
   scannedFiles?: number;
   sourceScannedFiles?: number;
-  skippedFiles?: 0 | unknown[];
+  skippedFiles?: number | unknown[];
 }
 
 type CombinedReport = Partial<Record<(typeof PILLAR_KEYS)[Pillar], CheckerReport | null>>;
@@ -106,26 +106,30 @@ function runCli(args: readonly string[], projectDir: string): Promise<CliRun> {
   });
 }
 
-async function scanProject(
-  projectDir: string,
-  pillar: Pillar,
-  expectedProjectFiles: number | undefined,
-  polyglotFiles?: readonly string[],
-): Promise<Finding[]> {
-  if (polyglotFiles && pillar !== 'perf' && pillar !== 'rel')
-    throw new Error(`Unsupported polyglot recall checker: ${pillar}.`);
-  const args = polyglotFiles
-    ? [pillar, 'polyglot', ...polyglotFiles, '--json']
-    : ['check', projectDir, '--only', pillar, '--json', '--include-contextual'];
-  const result = await runCli(args, projectDir);
-  const incomplete = `Incomplete scan for ${path.basename(projectDir)} (${pillar})`;
+function parseCliReport(result: CliRun, incomplete: string): (CheckerReport & CombinedReport) | null {
   if (result.launchError) throw new Error(`${incomplete}: ${result.launchError.message}`);
   if (result.status !== 0 && result.status !== 1) {
     const reason = result.signal ? `signal ${result.signal}` : `exit status ${result.status}`;
     const details = result.stderr.trim();
     throw new Error(`${incomplete}: ${reason}${details ? `\n${details}` : ''}`);
   }
-  const parsed: (CheckerReport & CombinedReport) | null = result.stdout.trim() ? JSON.parse(result.stdout) : null;
+  return result.stdout.trim() ? JSON.parse(result.stdout) : null;
+}
+
+async function scanProject(
+  projectDir: string,
+  pillar: Pillar,
+  expectedProjectFiles: number | undefined,
+  polyglotFiles?: readonly string[],
+): Promise<Finding[]> {
+  if (polyglotFiles && pillar !== 'perf' && pillar !== 'rel' && pillar !== 'sec')
+    throw new Error(`Unsupported polyglot recall checker: ${pillar}.`);
+  const args = polyglotFiles
+    ? [pillar, 'polyglot', ...polyglotFiles, '--json']
+    : ['check', projectDir, '--only', pillar, '--json', '--include-contextual'];
+  const result = await runCli(args, projectDir);
+  const incomplete = `Incomplete scan for ${path.basename(projectDir)} (${pillar})`;
+  const parsed = parseCliReport(result, incomplete);
   const report = polyglotFiles ? parsed : parsed?.[PILLAR_KEYS[pillar]];
   if (!report || !Array.isArray(report.findings)) throw new Error(`${incomplete}: missing checker findings.`);
   const expectedFiles = polyglotFiles?.length ?? expectedProjectFiles;
@@ -137,7 +141,8 @@ async function scanProject(
       `${incomplete}: expected ${expectedFiles} ${mode} source files; scanned ${scannedFiles ?? 'unknown'}.`,
     );
   }
-  if (expectedFiles !== undefined && report.skippedFiles && report.skippedFiles.length) {
+  const skipped = Array.isArray(report.skippedFiles) ? report.skippedFiles.length : report.skippedFiles;
+  if (skipped) {
     throw new Error(`${incomplete}: checker reported skipped ${mode} files.`);
   }
   return report.findings;

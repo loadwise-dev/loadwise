@@ -635,6 +635,14 @@ export async function upload(request: { body: { items: string[] } }, work: (item
   assert.match(bounded.message, /semaphore limits concurrent work.*one promise per item/i);
   assert.equal(bounded.contextualReason, undefined);
 
+  const diagnostic = 'console.error("Upload failed", error);';
+  const customLogger = source.replace(diagnostic, 'log.error("Upload failed", toError(error));');
+  const [uncertain] = findings(customLogger);
+  assert.match(uncertain.message, /acquires a shared semaphore.*catch.*one promise per item/i);
+  assert.equal(uncertain.contextualReason, undefined);
+  const [releasedEarly] = findings(customLogger.replace('await work(item);', 'semaphore.release(); await work(item);'));
+  assert.match(releasedEarly.message, /unbounded collection without a concurrency limit/);
+
   for (const replacement of [
     'await work(item);',
     'void work(item);',
@@ -646,7 +654,7 @@ export async function upload(request: { body: { items: string[] } }, work: (item
     'Gate.prototype.release = releaseTwice;',
     'console.error("Upload failed", (Gate.prototype.release = releaseTwice, error));',
   ]) {
-    const [warning] = findings(source.replace('console.error("Upload failed", error);', replacement));
+    const [warning] = findings(source.replace(diagnostic, replacement));
     assert.match(warning.message, /without a concurrency limit/, replacement);
   }
 });
