@@ -1,5 +1,6 @@
 // Weak ciphers through crypto-js and node-forge, and fixed IVs passed to WebCrypto `subtle.encrypt`.
 import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import {
   effectiveProperty,
   isUnshadowedGlobal,
@@ -99,7 +100,7 @@ function ecbBinding(value: Expression, checker: CheckerAdapter): boolean {
     name !== 'ECB' ||
     !ts.isVariableDeclaration(variable) ||
     !variable.initializer ||
-    !(variable.parent.flags & ts.NodeFlags.Const)
+    !hasBitFlag(variable.parent.flags, ts.NodeFlags.Const)
   )
     return false;
   const modes = resolveConstant(variable.initializer, checker);

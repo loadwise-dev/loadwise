@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import { writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { impactLevels } from '../lib/shared/reporting/impact-levels.js';
-import { escapeMdx, parsePage, readRegistry } from './rule-docs.js';
+import { escapeMdx, parsePage } from './rule-docs.js';
 import { checkerPlans, scaffoldCheckers } from './scaffold-rule-checkers.js';
 import type { CheckerPlan, RuleStarter, ScaffoldChecker } from './scaffold-rule-checkers.js';
 
@@ -30,39 +30,47 @@ function sortedOffset(source: ts.SourceFile, rows: readonly Row[], end: number, 
   return start;
 }
 
+function parseRegistry(registryFile: string, original: string): ts.SourceFile {
+  const source = ts.createSourceFile(registryFile, original, ts.ScriptTarget.Latest);
+  if (source.parseDiagnostics?.length)
+    throw new Error('Fix the syntax errors in ' + registryFile + ' before scaffolding.');
+  return source;
+}
+
+function registryTable(source: ts.SourceFile, name: string) {
+  const binding = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name);
+  const initializer = binding?.initializer;
+  const list = initializer && ts.isNewExpression(initializer) ? initializer.arguments?.[0] : initializer;
+  if (!list || (!ts.isObjectLiteralExpression(list) && !ts.isArrayLiteralExpression(list))) {
+    throw new Error('Could not find registry list ' + name + ' in ' + source.fileName);
+  }
+  const rows: Row[] = [];
+  for (const item of ts.isArrayLiteralExpression(list) ? list.elements : list.properties) {
+    const key = ts.isPropertyAssignment(item) ? item.name : item;
+    if (!ts.isStringLiteral(key) && !ts.isIdentifier(key)) throw new Error('Unrecognized registry entry in ' + name);
+    rows.push({ id: key.text, position: item.getStart(source) });
+  }
+  return { rows, end: list.end - 1 };
+}
+
 function registryWithRule(
   original: string,
   registryFile: string,
   tables: CheckerPlan['tables'],
   rule: RuleStarter,
 ): string {
-  const source = ts.createSourceFile(registryFile, original, ts.ScriptTarget.Latest);
-  if (source.parseDiagnostics?.length)
-    throw new Error('Fix the syntax errors in ' + registryFile + ' before scaffolding.');
-  const declarations = source.statements
-    .filter(ts.isVariableStatement)
-    .flatMap((statement) => [...statement.declarationList.declarations]);
+  const source = parseRegistry(registryFile, original);
   const newline = original.includes('\r\n') ? '\r\n' : '\n';
   const description = ts.factory.createStringLiteral(rule.description, !rule.description.includes("'"));
   const descriptionText = ts.createPrinter().printNode(ts.EmitHint.Expression, description, source);
   const edits = [];
   for (const { list: name, entry } of tables) {
     const text = entry(rule, descriptionText).replaceAll('\n', newline);
-    const binding = declarations.find(
-      (declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name,
-    );
-    const initializer = binding?.initializer;
-    const list = initializer && ts.isNewExpression(initializer) ? initializer.arguments?.[0] : initializer;
-    if (!list || (!ts.isObjectLiteralExpression(list) && !ts.isArrayLiteralExpression(list))) {
-      throw new Error('Could not find registry list ' + name + ' in ' + registryFile);
-    }
-    const rows: Row[] = [];
-    for (const item of ts.isArrayLiteralExpression(list) ? list.elements : list.properties) {
-      const key = ts.isPropertyAssignment(item) ? item.name : item;
-      if (!ts.isStringLiteral(key) && !ts.isIdentifier(key)) throw new Error('Unrecognized registry entry in ' + name);
-      rows.push({ id: key.text, position: item.getStart(source) });
-    }
-    edits.push({ offset: sortedOffset(source, rows, list.end - 1, rule.id, name), text: text + newline });
+    const { rows, end } = registryTable(source, name);
+    edits.push({ offset: sortedOffset(source, rows, end, rule.id, name), text: text + newline });
   }
   return edits
     .sort((left, right) => right.offset - left.offset)
@@ -160,6 +168,15 @@ function readMetadata(filename: string): string {
 }
 
 function registryUpdates(root: string, plan: CheckerPlan, rule: RuleStarter): [string, string, string][] {
+  // Standalone rules can be absent from the config schema. Read sibling tables without executing the target checkout.
+  for (const sibling of Object.values(checkerPlans)) {
+    if (sibling === plan) continue;
+    const relative = `lib/${sibling.name}/rule-ids.ts`;
+    if (!fs.existsSync(path.join(root, relative))) continue;
+    const source = parseRegistry(relative, readMetadata(withinRepository(root, relative)));
+    if (registryTable(source, 'impactByRule').rows.some(({ id }) => id === rule.id))
+      throw new Error('Rule ID already exists: ' + rule.id);
+  }
   const tablesByFile = Map.groupBy(plan.tables, (table) => table.file);
   return [...tablesByFile].map(([relative, tables]) => {
     const filename = withinRepository(root, relative);
@@ -175,7 +192,6 @@ function scaffoldRule(directory: string, checker: ScaffoldChecker, rule: RuleSta
   if (id.length > 80 || !idPattern.test(id)) throw new Error('--id must be lower-case hyphen-separated text.');
   if (!description.trim() || description.length > 240 || /[\r\n]/.test(description))
     throw new Error('--description must be a single line of at most 240 characters.');
-  if (readRegistry().some((record) => record.id === id)) throw new Error('Rule ID already exists: ' + id);
   const root = fs.realpathSync(directory);
   const pageRelative = 'docs/rules/' + plan.name + '/' + id + '.md';
   const testRelative = 'test/' + plan.name + '/' + id + '.test.ts';

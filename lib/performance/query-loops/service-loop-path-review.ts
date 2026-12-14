@@ -1,14 +1,20 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { isPredefinedMigrationSource } from '../analysis/review-context.js';
-import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  effectiveProperty,
+  isUnshadowedGlobal,
+  unwrapExpression,
+} from '../../shared/analysis/ast-semantics.js';
 import { returnStatements } from '../../shared/analysis/function-syntax.js';
 import {
   isProjectFunction,
   isSourcePayloadFindByID,
   operationFamily,
   serviceSignatureDeclaration,
+  sourceManifest,
 } from './service-call-resolution.js';
-import type { CallExpression, Statement } from 'typescript';
+import type { CallExpression, Expression, ReturnStatement, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 
@@ -62,6 +68,38 @@ function adapterRead(branch: Statement, method: 'findOne' | 'queryDrafts', check
   return false;
 }
 
+function payloadAccessResult(expression: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(expression)) return false;
+  const value = constInitializer(expression, checker);
+  if (!value) return false;
+  const check =
+    ts.isConditionalExpression(value) && value.whenFalse.kind === ts.SyntaxKind.TrueKeyword ? value.whenTrue : value;
+  if (!ts.isAwaitExpression(check) || !ts.isCallExpression(check.expression)) return false;
+  const target = serviceSignatureDeclaration(check.expression, checker);
+  if (!isProjectFunction(target)) return false;
+  const declaration = ts.isArrowFunction(target) ? target.parent : target;
+  return (
+    (ts.isVariableDeclaration(declaration) || ts.isFunctionDeclaration(declaration)) &&
+    declaration.name?.getText() === 'executeAccess' &&
+    sourceManifest(target.getSourceFile())?.name === 'payload'
+  );
+}
+
+// A denied read returns no row. It cannot satisfy the lookup from a cache or a supplied document.
+function deniedPayloadRead(exit: ReturnStatement, checker: CheckerAdapter): boolean {
+  if (unwrapExpression(exit.expression)?.kind !== ts.SyntaxKind.NullKeyword) return false;
+  const arm = ts.isBlock(exit.parent) ? exit.parent : exit;
+  const guard = arm.parent;
+  if (!ts.isIfStatement(guard) || guard.thenStatement !== arm || guard.elseStatement) return false;
+  const test = unwrapExpression(guard.expression);
+  return (
+    ts.isBinaryExpression(test) &&
+    test.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+    test.right.kind === ts.SyntaxKind.FalseKeyword &&
+    payloadAccessResult(test.left, checker)
+  );
+}
+
 function payloadReadBranches(fn: FunctionWithBody, checker: CheckerAdapter): boolean {
   return (
     ts.isBlock(fn.body) &&
@@ -71,7 +109,7 @@ function payloadReadBranches(fn: FunctionWithBody, checker: CheckerAdapter): boo
         !!statement.elseStatement &&
         adapterRead(statement.thenStatement, 'queryDrafts', checker) &&
         adapterRead(statement.elseStatement, 'findOne', checker) &&
-        !returnStatements(fn).some((exit) => exit.end <= statement.pos),
+        !returnStatements(fn).some((exit) => exit.end <= statement.pos && !deniedPayloadRead(exit, checker)),
     )
   );
 }

@@ -27,6 +27,11 @@ test('a passing run has no failing tests', () => {
   assert.deepEqual(failingTests('✔ a passing test (1.2ms)\nℹ fail 0\n'), []);
 });
 
+test('test names containing backticks stay within a single Markdown code span', () => {
+  const output = '✖ failing tests:\ntest at test.js:1:1\n✖ contains ``code`` (1ms)';
+  assert.deepEqual(failureSummary([output]), ['- ``` test.js › contains ``code`` ``` (failed in 1 of 1 runs)']);
+});
+
 test('the summary counts the repeated runs each test failed in', () => {
   assert.deepEqual(failureSummary([failedRun, 'ℹ fail 0\n']), [
     '- `dist/test/agent-hooks/edit-hook.test.js › two slow checks leave time for feedback` (failed in 1 of 2 runs)',

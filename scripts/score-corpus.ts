@@ -215,13 +215,6 @@ function readFloorExceptions(): { rule: string }[] {
   return fs.existsSync(FLOOR_EXCEPTIONS_PATH) ? parseJsonFile<{ rule: string }[]>(FLOOR_EXCEPTIONS_PATH) : [];
 }
 
-function parseHeavyConcurrency(raw: string | undefined): number | undefined {
-  if (raw === undefined) return;
-  const count = Number(raw);
-  if (!Number.isSafeInteger(count) || count <= 0) throw new Error('--heavy-concurrency must be a positive integer.');
-  return count;
-}
-
 function readBaseline(file: string): StoredScores {
   if (!fs.existsSync(file)) return { scanned: [], rules: {} };
   return parseJsonFile<StoredScores>(file);
@@ -234,7 +227,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   try {
     options = parseArgs(argv);
     minPrecision = parseMinPrecision(options['min-precision']);
-    heavyConcurrency = parseHeavyConcurrency(options['heavy-concurrency']);
+    if (options['heavy-concurrency'] !== undefined) heavyConcurrency = Number(options['heavy-concurrency']);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;

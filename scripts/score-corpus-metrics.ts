@@ -288,13 +288,13 @@ export function onBaselineCoverage(units: readonly ScanUnit[], baseline: StoredS
   return units.map((unit) => {
     const key = `${unit.repo}.${unit.pillar}`;
     const files = baseline.partial?.[key];
-    return files
-      ? {
-          ...unit,
-          unparsedFiles: new Set([...files, ...(unit.unparsedFiles ?? [])]),
-          standaloneOnly: unit.standaloneOnly || baseline.partialStandalone?.includes(key),
-        }
-      : unit;
+    const standaloneOnly = baseline.partialStandalone?.includes(key);
+    if (!files && !standaloneOnly) return unit;
+    return {
+      ...unit,
+      unparsedFiles: files ? new Set([...files, ...(unit.unparsedFiles ?? [])]) : unit.unparsedFiles,
+      standaloneOnly: unit.standaloneOnly || standaloneOnly,
+    };
   });
 }
 

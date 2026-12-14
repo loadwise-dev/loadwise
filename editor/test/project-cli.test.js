@@ -131,7 +131,8 @@ test('an exported workspace without Git only uses a hoisted package for a declar
   const hooks = registerHooks({
     resolve(specifier, options, next) {
       if (specifier !== workspaceModule) return next(specifier, options);
-      const source = `export const isWorkspaceMember = (root, folder) => root === ${JSON.stringify(root)} && folder === ${JSON.stringify(member)};`;
+      const source = `import path from 'node:path';
+        export const isWorkspaceMember = (root, folder) => folder === path.join(root, 'packages', 'member');`;
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
     },
   });

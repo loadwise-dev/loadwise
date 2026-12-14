@@ -22,7 +22,7 @@ test('the preparation CLI only uses a fresh loadwise-corpus in the runner tempor
     });
   const manifest = path.join(cwd, 'bench/corpus/manifest.json');
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
-  fs.writeFileSync(manifest, JSON.stringify({ repos: [pin] }));
+  fs.writeFileSync(manifest, 'invalid working-directory manifest');
   fs.mkdirSync(path.join(runnerTemp, 'loadwise-corpus'));
   assert.match(run('other').stderr, /always prepared in the temporary directory/);
   assert.equal(fs.existsSync(path.join(cwd, 'other')), false);

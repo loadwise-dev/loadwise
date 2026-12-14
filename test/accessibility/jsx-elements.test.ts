@@ -90,6 +90,20 @@ test('puts JSX passed as a prop among the children of the element', () => {
   assert.equal(icon, undefined);
 });
 
+test('native children are rendered content even with other JSX-valued props', () => {
+  const button = firstRoot(
+    'const view = <button data-icon={<i />} children={<span>Delete</span>} data-tooltip={<em>Hint</em>} />;',
+  );
+  assert.deepEqual(
+    button.children.map(({ tagName, isNativePropValue }) => [tagName, isNativePropValue]),
+    [
+      ['i', true],
+      ['span', undefined],
+      ['em', true],
+    ],
+  );
+});
+
 test('reports 1-based positions', () => {
   const source = 'const a = (\n  <button type="button" />\n);';
   const root = firstRoot(source);

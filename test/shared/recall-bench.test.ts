@@ -246,6 +246,19 @@ test('recall refuses partial checker output even when the target finding is pres
   assert.equal(JSON.parse(miss.stdout).missed, 1);
 });
 
+test('recall rejects skipped files even without a paired control or source count', (context) => {
+  const fixture = recallFixture(context, [selectedCase]);
+  const finding = { ruleId: selectedCase.ruleId, line: selectedCase.line, file: selectedCase.file, message: '' };
+  for (const skippedFiles of [1, [{ file: 'other.ts' }]]) {
+    fixture.setChecker({ performance: { skippedFiles, findings: [finding] } }, 1);
+    const result = fixture.run();
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /checker reported skipped project files/);
+  }
+  fixture.setChecker({ performance: { skippedFiles: 0, findings: [finding] } }, 1);
+  assert.equal(fixture.run().status, 0);
+});
+
 test('polyglot recall requires scan coverage for an explicitly paired clean control', (context) => {
   const entry: ManifestCase = {
     ...selectedCase,
@@ -266,6 +279,17 @@ test('polyglot recall requires scan coverage for an explicitly paired clean cont
   const report = JSON.parse(complete.stdout);
   assert.equal(report.hits, 1);
   assert.equal(report.controlFailures, 0);
+});
+
+test('security polyglot recall scores standalone reports against the paired fixture files', (context) => {
+  const entry = manifest.cases.find(({ mode, pillar }) => mode === 'polyglot' && pillar === 'sec');
+  assert.ok(entry?.controlFile);
+  const fixture = recallFixture(context, [entry]);
+  const finding = { ruleId: entry.ruleId, line: entry.line, file: entry.file, message: '' };
+  fixture.setChecker({ scannedFiles: 2, findings: [finding] }, 1);
+  const result = fixture.run('--case', entry.id);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).hits, 1);
 });
 
 test('project recall rejects a missed inventory file or a skipped control despite a positive hit', (context) => {

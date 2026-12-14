@@ -28,9 +28,12 @@ export function sampleWarnings(
   selectedRules?: ReadonlySet<string>,
 ) {
   const pools = new Map<string, Map<string, Site[]>>();
-  const siteKey = (repo: string, file: string, line: number) => JSON.stringify([repo, file, line]);
+  const siteKey = (repo: string, pillar: string, ruleId: string, file: string, line: number) =>
+    JSON.stringify([repo, pillar, ruleId, file, line]);
   const reviewed = new Set(
-    Object.entries(labels).flatMap(([repo, entries]) => entries.map(({ file, line }) => siteKey(repo, file, line))),
+    Object.entries(labels).flatMap(([repo, entries]) =>
+      entries.map(({ pillar, ruleId, file, line }) => siteKey(repo, pillar, ruleId, file, line)),
+    ),
   );
   for (const unit of units) {
     const { repo, pillar } = unit;
@@ -47,7 +50,7 @@ export function sampleWarnings(
       )
         continue;
       const file = unit.resolveFile ? unit.resolveFile(finding.file) : normalizeFile(finding.file, repo);
-      if (!file || unit.unparsedFiles?.has(file) || reviewed.has(siteKey(repo, file, line))) continue;
+      if (!file || unit.unparsedFiles?.has(file) || reviewed.has(siteKey(repo, pillar, ruleId, file, line))) continue;
       candidates.push({ repo, pillar, ruleId, file, line, verdict: null, useful: null });
     }
   }
@@ -68,7 +71,7 @@ export function sampleWarnings(
         const index = preferred ? queue.findIndex(({ site }) => site.ruleId === preferred) : queue.length - 1;
         if (index < 0) return false;
         const [{ site }] = queue.splice(index, 1);
-        const key = siteKey(site.repo, site.file, site.line);
+        const key = siteKey(site.repo, site.pillar, site.ruleId, site.file, site.line);
         if (reviewed.has(key)) continue;
         reviewed.add(key);
         picked.push(site);
