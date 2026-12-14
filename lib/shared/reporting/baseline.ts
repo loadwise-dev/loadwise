@@ -1,9 +1,13 @@
 // Baselines let a team adopt loadwise on existing code: --write-baseline records today's findings, --baseline hides
 // them so only new ones are reported. One file holds a section per pillar, so `loadwise check` and the single-pillar
 // commands share it. (The migrations baseline is a different, per-file hash format and stays in perf/migrations.)
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../system/atomic-write.js';
+import { FileClaimBusy, withFileClaim } from '../system/file-claim.js';
+import { fileKey } from '../system/file-key.js';
+import { realTarget } from '../system/real-target.js';
 import { impactRank } from './impact-levels.js';
 import { errorCode } from '../system/error-code.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
@@ -96,10 +100,10 @@ function isBaselineDocument(value: unknown): value is BaselineDocument {
   );
 }
 
-function readDocument(baselineFile: string): BaselineDocument | undefined {
+function readDocument(baselineFile: string, target = baselineFile): BaselineDocument | undefined {
   let raw: string;
   try {
-    raw = fs.readFileSync(baselineFile, 'utf8').replace(BOM_PATTERN, '');
+    raw = fs.readFileSync(target, 'utf8').replace(BOM_PATTERN, '');
   } catch (error) {
     if (errorCode(error) === 'ENOENT') return undefined;
     throw error;
@@ -219,17 +223,40 @@ function createOutsideScan(
     (scannedPaths !== undefined && !inAny(scannedPaths, file));
 }
 
+const lockRetryDelaysMs = [10, 20, 40, 80, 160, 320];
+const lockWait = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+
+// Use the same target claim as project edits. A competing pillar must read the latest snapshot
+// only after the previous writer has published its section.
+function refreshBaseline(file: string, update: (document: BaselineDocument | undefined) => BaselineDocument): void {
+  const target = realTarget(file);
+  const directory = path.dirname(target);
+  fs.mkdirSync(directory, { recursive: true });
+  const key = createHash('sha256').update(fileKey(target)).digest('hex');
+  const claim = `.loadwise-${key}.reversal-active.lock`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return withFileClaim(directory, claim, () => {
+        const updated = update(readDocument(file, target));
+        writeFileAtomic(target, JSON.stringify(updated, null, 2) + '\n');
+      });
+    } catch (error) {
+      if (!(error instanceof FileClaimBusy) || attempt >= lockRetryDelaysMs.length) throw error;
+      Atomics.wait(lockWait, 0, 0, lockRetryDelaysMs[attempt]);
+    }
+  }
+}
+
 // Replaces one pillar's section and keeps the others, so pillars can be baselined one at a time.
 // Entries outside a partial scan's scope are kept, so baselining one workspace or rule set leaves
 // the rest recorded.
-function writePillarBaseline(
-  baselineFile: string,
+function updatedPillarBaseline(
+  document: BaselineDocument | undefined,
   pillar: PillarName,
   findings: Finding[],
   findingKeys: FindingKeys,
   { isOutsideScan, skippedFiles }: { isOutsideScan: OutsideScan; skippedFiles: readonly SkippedFile[] },
-): number {
-  const document = readDocument(baselineFile);
+): BaselineDocument {
   if (document && skippedFiles.length && (document.pillars[pillar] || recordedEntries(document, pillar).length))
     throw new Error(
       `Cannot refresh the ${pillar} baseline because the scan skipped ${skippedFiles[0].file}. Resolve skipped files and retry.`,
@@ -240,13 +267,13 @@ function writePillarBaseline(
     entry.count++;
     counts.set(keyText(key), entry);
   }
-  for (const entry of document ? recordedEntries(document, pillar) : []) {
+  for (const entry of document ? recordedEntries(document, pillar, 'refresh') : []) {
     if (isOutsideScan(entry) && !counts.has(keyText(entry))) counts.set(keyText(entry), entry);
   }
-  // An old pillar may be refreshed before the new owner has ever written its section.
+  // Only the new owner can tell whether a moved entry was in scope for its refresh.
   for (const entry of document?.pillars[pillar]?.findings ?? []) {
     const owner = pillarOfRule(entry.ruleId);
-    if (owner && owner !== pillar && !document?.pillars[owner]) counts.set(keyText(entry), entry);
+    if (owner && owner !== pillar) counts.set(keyText(entry), entry);
   }
   const entries = [...counts.values()].sort(compareEntries);
   const pillars: BaselineDocument['pillars'] = { ...document?.pillars, [pillar]: { findings: entries } };
@@ -255,9 +282,7 @@ function writePillarBaseline(
     section.findings = section.findings.filter(({ ruleId }) => pillarOfRule(ruleId) !== pillar);
   }
   const sorted = Object.fromEntries(Object.entries(pillars).sort(([left], [right]) => compareText(left, right)));
-  fs.mkdirSync(path.dirname(baselineFile), { recursive: true });
-  writeFileAtomic(baselineFile, JSON.stringify({ version: BASELINE_VERSION, pillars: sorted }, null, 2) + '\n');
-  return findings.length;
+  return { version: BASELINE_VERSION, pillars: sorted };
 }
 
 function sectionEntries(document: BaselineDocument, section: string): BaselineCount[] {
@@ -268,9 +293,14 @@ function sectionEntries(document: BaselineDocument, section: string): BaselineCo
 // rules from performance and maintainability) was recorded under its old section, so those entries
 // count for the pillar that owns the rule now until that pillar writes a section of its own, and no
 // longer count, even as stale, for the old one.
-function recordedEntries(document: BaselineDocument, pillar: PillarName): BaselineCount[] {
+function recordedEntries(
+  document: BaselineDocument,
+  pillar: PillarName,
+  mode: 'filter' | 'refresh' = 'filter',
+): BaselineCount[] {
   const own = sectionEntries(document, pillar).filter(({ ruleId }) => (pillarOfRule(ruleId) ?? pillar) === pillar);
-  if (document.pillars[pillar] !== undefined) return own;
+  // A partial refresh migrates out-of-scope entries even when the new owner already has a section.
+  if (mode === 'filter' && document.pillars[pillar] !== undefined) return own;
   const moved = Object.keys(document.pillars)
     .filter((section) => section !== pillar)
     .flatMap((section) => sectionEntries(document, section))
@@ -326,7 +356,10 @@ function applyBaselineOptions({
   const findingKeys = createFindingKeys(file, absoluteFileOf, idRoot);
   if (options.writeBaseline) {
     const isOutsideScan = createOutsideScan(file, pillar, options.scope, projectRoot);
-    return { written: writePillarBaseline(file, pillar, findings, findingKeys, { isOutsideScan, skippedFiles }), file };
+    refreshBaseline(file, (document) =>
+      updatedPillarBaseline(document, pillar, findings, findingKeys, { isOutsideScan, skippedFiles }),
+    );
+    return { written: findings.length, file };
   }
   const partialScan = options.partialScan || skippedFiles.length > 0 || limitedToPaths(file, options.scope);
   return filterPillarBaseline(file, pillar, findings, findingKeys, partialScan);
