@@ -1447,11 +1447,14 @@ test('editing ordinary YAML can add and remove the first Kubernetes input', asyn
 // Reusing polyglot reports needs the selection probe to finish, so tests that prove reuse lengthen
 // its deadline instead of depending on runner I/O latency. The stalled-probe test keeps the
 // production deadline and covers the fallback behavior.
-function polyglotProbeDeadline(workspace: Workspace): string[] {
+function polyglotFixtureArgs(workspace: Workspace): string[] {
   const probeDeadline = path.join(workspace.base, 'polyglot-probe-deadline.cjs');
   fs.writeFileSync(
     probeDeadline,
-    `const timeout = AbortSignal.timeout;
+    `// The server is already profiled. Its fake children must start without coverage:
+// stopCoverage() otherwise adds a V8 warning to their intentionally empty stderr.
+delete process.env.NODE_V8_COVERAGE;
+const timeout = AbortSignal.timeout;
 const productionProbeMs = 600;
 const fixtureProbeMs = 5_000;
 AbortSignal.timeout = (delay) => timeout(delay === productionProbeMs ? fixtureProbeMs : delay);`,
@@ -1470,7 +1473,7 @@ test('edits known to affect only existing JS or TS files keep completed polyglot
   const pythonRule = 'python-copy-growing-list';
   writeReport(workspace, 'perf-polyglot.json', [finding('queue.py', pythonRule)]);
   writeReport(workspace, 'watch.json', [finding('orders.ts', 'array-repeated-find')]);
-  const client = await startServer(context, workspace, { nodeArgs: polyglotProbeDeadline(workspace) });
+  const client = await startServer(context, workspace, { nodeArgs: polyglotFixtureArgs(workspace) });
   const finishes = () =>
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;
@@ -1539,7 +1542,7 @@ test('incomplete standalone polyglot scans retry after TypeScript-only edits', a
   const pythonUri = fileUri(workspace, 'queue.py');
   const pythonRule = 'python-copy-growing-list';
   writeReport(workspace, 'perf-polyglot.json', [finding('queue.py', pythonRule)]);
-  const client = await startServer(context, workspace, { nodeArgs: polyglotProbeDeadline(workspace) });
+  const client = await startServer(context, workspace, { nodeArgs: polyglotFixtureArgs(workspace) });
   const finishes = () =>
     client.notifications.filter(({ method, params }) => method === '$/progress' && /"end"/.test(JSON.stringify(params)))
       .length;

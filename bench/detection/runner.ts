@@ -328,7 +328,7 @@ interface CheckerReport {
   findings?: Finding[];
   scannedFiles?: number;
   sourceScannedFiles?: number;
-  skippedFiles?: unknown[];
+  skippedFiles?: number | unknown[];
 }
 
 function pillarFindings(project: string, pillar: Pillar, output: Record<string, CheckerReport | undefined>): Finding[] {
@@ -341,8 +341,8 @@ function pillarFindings(project: string, pillar: Pillar, output: Record<string, 
   const scannedFiles = pillar === 'sec' ? (report.sourceScannedFiles ?? report.scannedFiles) : report.scannedFiles;
   if (scannedFiles !== expectedFiles)
     throw new Error(`${incomplete}: expected ${expectedFiles} source files; scanned ${scannedFiles}.`);
-  if (Array.isArray(report.skippedFiles) && report.skippedFiles.length)
-    throw new Error(`${incomplete}: checker reported skipped files.`);
+  const skipped = Array.isArray(report.skippedFiles) ? report.skippedFiles.length : report.skippedFiles;
+  if (skipped) throw new Error(`${incomplete}: checker reported skipped files.`);
   return report.findings;
 }
 
@@ -648,4 +648,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     },
   );
 }
-export { assertUniqueMarkers, detectionExitCode, inventoryChanges, main, markersInSource, parseArgs };
+export { assertUniqueMarkers, detectionExitCode, inventoryChanges, main, markersInSource, parseArgs, pillarFindings };
