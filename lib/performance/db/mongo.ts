@@ -35,7 +35,7 @@ interface MongoCollectionStats {
 }
 
 interface MongoCursorResult<Item> {
-  cursor?: { id?: unknown; ns?: string; firstBatch?: Item[]; nextBatch?: Item[] };
+  cursor?: { id?: unknown; firstBatch?: Item[] };
 }
 
 interface MongoGateway {
@@ -119,30 +119,20 @@ function createMongoGateway(adapter: MongoAdapter): MongoGateway {
     async cursor<Item>(document: MongoCommand) {
       validateCommand(document);
       // Native cursors keep the original session and server for every getMore.
-      return adapter.cursor ? adapter.cursor<Item>(document) : readCursor<Item>(adapter, document);
+      return adapter.cursor ? adapter.cursor<Item>(document) : readSingleBatch<Item>(adapter, document);
     },
     close: () => adapter.close(),
     destroy: () => adapter.destroy(),
   };
 }
 
-// Older drivers lack runCursorCommand. Only continue cursors returned by an allowed command.
-async function readCursor<Item>(adapter: MongoAdapter, document: MongoCommand): Promise<Item[]> {
-  let { cursor } = await adapter.command<MongoCursorResult<Item>>(document);
-  const items = [...(cursor?.firstBatch ?? [])];
-  const prefix = adapter.databaseName + '.';
-  while (cursor?.id && String(cursor.id) !== '0') {
-    if (!cursor.ns?.startsWith(prefix)) throw new MongoRefusal('Unexpected database in MongoDB cursor.');
-    const result = await adapter.command<MongoCursorResult<Item>>({
-      getMore: cursor.id,
-      collection: cursor.ns.slice(prefix.length),
-      batchSize: cursorBatchSize,
-    });
-    cursor = result.cursor;
-    if (!cursor?.nextBatch) throw new MongoRefusal('Missing MongoDB cursor batch.');
-    items.push(...cursor.nextBatch);
-  }
-  return items;
+// A second command on a legacy driver cannot guarantee the original server or session.
+async function readSingleBatch<Item>(adapter: MongoAdapter, document: MongoCommand): Promise<Item[]> {
+  const { cursor } = await adapter.command<MongoCursorResult<Item>>(document);
+  if (!Array.isArray(cursor?.firstBatch)) throw new MongoRefusal('Missing MongoDB cursor batch.');
+  if (String(cursor.id) !== '0')
+    throw new MongoRefusal('Reading more MongoDB results requires a driver with runCursorCommand.');
+  return cursor.firstBatch;
 }
 
 function keyEntries(index: Pick<MongoIndexSpec, 'key'>) {

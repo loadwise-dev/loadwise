@@ -80,10 +80,15 @@ function recordIndex(
   { table, keys, unique, method = 'btree', partial }: IndexCreation,
 ): void {
   const entry = entryFor(tables, table);
-  for (const key of keys) {
-    if (key.column && /_trgm_ops$|_pattern_ops$/.test(key.opclass ?? '')) entry.patternColumns.add(key.column);
+  // Leading wildcards need trigram support. The migration summary cannot prove
+  // that a query implies the predicate of a partial index.
+  const accessMethod = method.toLowerCase();
+  if (!partial && (accessMethod === 'gin' || accessMethod === 'gist')) {
+    for (const key of keys) {
+      if (key.column && key.opclass === `${accessMethod}_trgm_ops`) entry.patternColumns.add(key.column);
+    }
   }
-  if (method.toLowerCase() === 'btree' && !partial && keys.every((key) => key.column && !key.opclass)) {
+  if (accessMethod === 'btree' && !partial && keys.every((key) => key.column && !key.opclass)) {
     entry.indexes.push({ keys: keys.map((key) => ({ column: key.column })), unique, primary: false, method: 'btree' });
     return;
   }

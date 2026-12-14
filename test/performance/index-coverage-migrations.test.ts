@@ -113,7 +113,7 @@ test('migration UNIQUE constraints and indexes count as coverage, and the fix ne
   for (const finding of findings) assert.doesNotMatch(finding.message, /bdropb/i);
 });
 
-test('a partial btree migration cannot serve contains on a mapped Prisma table', (context) => {
+test('only proven trigram migrations cover contains on a mapped Prisma table', (context) => {
   const root = createProject(context);
   fs.writeFileSync(
     path.join(root, 'prisma', 'schema.prisma'),
@@ -124,6 +124,10 @@ model Account {
   id String @id
   username String
   displayName String
+  nickname String
+  alias String
+  email String
+  bio String
   active Boolean
   @@map(name: "accounts")
 }`,
@@ -133,19 +137,26 @@ model Account {
     [
       'CREATE INDEX account_username ON accounts (username) WHERE active = true;',
       'CREATE INDEX account_name ON accounts USING gin ("displayName" gin_trgm_ops);',
+      'CREATE INDEX account_nick ON accounts USING gist (nickname gist_trgm_ops);',
+      'CREATE INDEX account_alias ON accounts USING hash (alias);',
+      'CREATE INDEX account_email ON accounts USING gin (email gin_trgm_ops) WHERE active = true;',
+      'CREATE INDEX account_bio ON accounts (bio text_pattern_ops);',
     ].join('\n'),
   );
   const findings = findingsFor(
     root,
     `  await prisma.account.findMany({ where: { username: { contains: value } } });
   await prisma.account.findMany({ where: { displayName: { contains: value } } });
+  await prisma.account.findMany({ where: { nickname: { contains: value } } });
+  await prisma.account.findMany({ where: { alias: { contains: value } } });
+  await prisma.account.findMany({ where: { email: { contains: value } } });
+  await prisma.account.findMany({ where: { bio: { contains: value } } });
   await prisma.account.findMany({ where: { username: value } });`,
   );
   assert.deepEqual(
-    findings.map((finding) => finding.ruleId),
-    ['index-unusable-pattern'],
+    findings.map((finding) => [finding.ruleId, /Account\.(\w+)/.exec(finding.message)?.[1]]),
+    ['username', 'alias', 'email', 'bio'].map((column) => ['index-unusable-pattern', column]),
   );
-  assert.match(findings[0].message, /Account\.username/);
 });
 
 test('a column filtered only behind a covered conjunct is not reported', (context) => {

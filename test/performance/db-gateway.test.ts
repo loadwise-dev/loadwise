@@ -121,6 +121,42 @@ test('4.2 (d): a failed ROLLBACK destroys the connection instead of reusing it',
   await assert.rejects(gateway.catalog('roundTrip'), /closed after an error/);
 });
 
+test('failed teardown can be retried without reopening the gateway to queries', async () => {
+  const { gateway, adapter } = setup();
+  const first = Promise.withResolvers<void>();
+  let attempts = 0;
+  adapter.destroy = async () => {
+    attempts += 1;
+    if (attempts === 1) await first.promise;
+  };
+  const pending = gateway.destroy();
+  const concurrent = gateway.destroy();
+  await assert.rejects(gateway.catalog('roundTrip'), GatewayRefusal);
+  first.reject(new Error('teardown failed'));
+  await Promise.all([assert.rejects(pending, /teardown failed/), assert.rejects(concurrent, /teardown failed/)]);
+  assert.equal(attempts, 1);
+  await assert.rejects(gateway.catalog('roundTrip'), GatewayRefusal);
+  await gateway.destroy();
+  await gateway.destroy();
+  await gateway.close();
+  assert.equal(attempts, 2);
+  assert.equal(adapter.closed, false);
+  assert.deepEqual(adapter.sent, []);
+});
+
+test('closing after failed rollback and teardown retries the forced disconnect', async () => {
+  const { gateway, adapter } = setup({}, { ROLLBACK: () => Promise.reject(new Error('connection lost')) });
+  const destroy = adapter.destroy;
+  adapter.destroy = async () => {
+    throw new Error('teardown failed');
+  };
+  await assert.rejects(gateway.catalog('roundTrip'), /teardown failed/);
+  adapter.destroy = destroy;
+  await gateway.close();
+  assert.equal(adapter.destroyed, true);
+  assert.equal(adapter.closed, false);
+});
+
 test('4.2 (d): SIGINT during a transaction sends ROLLBACK, destroys the session and exits 130', async () => {
   let release: (value?: unknown) => void = () => {};
   const { gateway, adapter, signals, texts } = setup(

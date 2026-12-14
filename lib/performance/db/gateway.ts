@@ -83,6 +83,7 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
   const catalog: CatalogModule = mysqlCatalog ?? pgCatalog;
   let depth = 0;
   let broken = false;
+  let teardown: Promise<void> | undefined;
 
   async function send<Row = DbRow>(text: string, params?: readonly unknown[]) {
     if (broken) throw new GatewayRefusal('The connection was closed after an error.');
@@ -90,9 +91,13 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
   }
 
   async function destroy() {
-    if (broken) return;
     broken = true;
-    await adapter.destroy();
+    // Keep queries disabled even when teardown fails. Only teardown can retry.
+    teardown ??= adapter.destroy().catch((error: unknown) => {
+      teardown = undefined;
+      throw error;
+    });
+    return teardown;
   }
 
   async function rollbackOrDestroy(rollbackStatement: string) {
@@ -213,7 +218,7 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
     catalog: catalogQuery,
     explain,
     measureTransaction,
-    close: () => (broken ? undefined : adapter.close()),
+    close: () => (broken ? destroy() : adapter.close()),
     destroy,
   };
 }
