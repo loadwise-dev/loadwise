@@ -7,6 +7,23 @@ import { hasInfrastructureFiles, scanProjectFiles } from '../../lib/security/fil
 import { checkKubernetes } from '../../lib/security/files/kubernetes.js';
 import { tempProject } from '../shared/temp-project.js';
 
+test('legacy Kubernetes APIs are checked only for their supported workload kinds', () => {
+  const privileged = '{ containers: [{ name: main, securityContext: { privileged: true } }] }';
+  const podTemplate = `{ template: { spec: ${privileged} } }`;
+  for (const [version, kind, count] of [
+    ['apps/v1beta1', 'Deployment', 1],
+    ['apps/v1beta2', 'DaemonSet', 1],
+    ['extensions/v1beta1', 'ReplicaSet', 1],
+    ['batch/v1beta1', 'CronJob', 1],
+    ['extensions/v1beta1', 'StatefulSet', 0],
+    ['vendor/v1beta1', 'Deployment', 0],
+  ] as const) {
+    const spec = kind === 'CronJob' ? `{ jobTemplate: { spec: ${podTemplate} } }` : podTemplate;
+    const result = checkKubernetes(`apiVersion: ${version}\nkind: ${kind}\nspec: ${spec}`);
+    assert.equal(result.findings.length, count, `${version} ${kind}`);
+  }
+});
+
 test('an unreadable YAML file does not stop the infrastructure probe', (context) => {
   const root = tempProject(context, {
     'locked.yaml': 'apiVersion: v1\nkind: Pod\n',

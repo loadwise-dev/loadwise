@@ -187,7 +187,7 @@ function checkResponseInit(init: Expression | undefined, use: Node, context: Sec
   const originTexts = [unwrap(originValue).getText(), ...originAliases(use, context)];
   for (const site of [allowOrigin, use]) {
     if (underDevelopmentGuard(site, context)) return;
-    if (originTexts.some((originText) => isAllowlistedOrigin(site, originText))) return;
+    if (originTexts.some((originText) => isAllowlistedOrigin(site, originText, context.checker))) return;
   }
   context.report(allowOrigin, ruleId, message);
 }

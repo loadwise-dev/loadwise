@@ -452,6 +452,17 @@ test('a logical assignment to a local keeps the SQL text from counting as fixed'
   assert.deepEqual(sqlFindings(source), [['prisma-raw-unsafe-dynamic', 7, 'D']]);
 });
 
+test('partially filling an array leaves dynamic SQL fragments intact', () => {
+  const source = route(
+    [
+      "  prisma.$queryRawUnsafe(`SELECT ${req.body.ids.fill('?', 0, 1).join(',')}`);",
+      "  prisma.$queryRawUnsafe(`SELECT ${req.body.ids.fill('?').join(',')}`);",
+    ].join('\n'),
+    'declare const prisma: any;',
+  );
+  assert.deepEqual(sqlFindings(source), [['prisma-raw-unsafe-dynamic', 5, 'D']]);
+});
+
 test('a map method that is not Array.prototype.map is not a placeholder list', () => {
   const source = [
     'declare const prisma: any;',

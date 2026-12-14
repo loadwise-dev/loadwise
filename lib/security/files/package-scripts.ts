@@ -1,5 +1,6 @@
 // package.json script checks: install lifecycle scripts that download code and run it, and scripts
 // that turn off TLS certificate verification.
+import path from 'node:path';
 import { isUnquoted, printsArguments, quoteStates } from './ci-shared.js';
 import type { Substitution } from './ci-shared.js';
 import { member, parseJsonValue } from './json-nodes.js';
@@ -10,11 +11,11 @@ const tlsRule = 'package-script-tls-verification-disabled';
 // Scripts npm, pnpm, Yarn and Bun run on `install` in the project or on a git dependency install.
 const lifecycleScripts = ['preinstall', 'install', 'postinstall', 'preprepare', 'prepare', 'postprepare'];
 const downloader = /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b/i;
-const interpreter =
-  /^(?:(?:ba|z|da|k|fi)?sh|node|python[23]?|perl|ruby|pwsh|powershell|iex|Invoke-Expression)(?:\.exe)?$/i;
+const interpreter = /^(?:(?:ba|z|da|k|fi)?sh|node|python[23]?|perl|ruby|pwsh|powershell|iex|Invoke-Expression)$/i;
 // `sh -c "$(curl …)"`, `node -e "$(wget …)"`, `eval "$(curl …)"` and `bash <(curl …)`.
 const evaluatedDownload =
-  /(?:(?:^|\s)-[ce]\s+|\beval\s+)["']?(?:\$\(|`)\s*(?:curl|wget)\b|\b(?:(?:ba|z)?sh|source|\.)\s+<\(\s*(?:curl|wget)\b/i;
+  /(?:(?:(?:^|\s)-[ce]\s+|\beval\s+)["']?(?:\$\(|`)|\b(?:(?:ba|z)?sh|source|\.)\s+<\()\s*(?:[^\s()]*[\\/])?(?:curl|wget)(?:\.exe)?\b/i;
+const downloadExecutable = /(?:^|[\\/])(curl|wget)(?:\.exe)?$/i;
 const tlsDisabled = new RegExp(
   [
     String.raw`\bNODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0(?!\d)`,
@@ -39,13 +40,37 @@ function isPackageManifest(file: string): boolean {
   return (file.split(/[\\/]/).at(-1) ?? '') === 'package.json';
 }
 
+const wrapperValueFlags = new Set(['-u', '--user', '--unset', '-g', '--group', '-C', '--chdir']);
+
+function executableName(word: string): string {
+  return path.win32
+    .basename(word)
+    .replace(/\.exe$/i, '')
+    .toLowerCase();
+}
+
+function wrappedCommandIndex(words: string[]): number {
+  let index = 0;
+  while (index < words.length) {
+    const wrapper = executableName(words[index]);
+    if (wrapper !== 'sudo' && wrapper !== 'env') break;
+    index++;
+    while (words[index]?.startsWith('-')) {
+      const option = words[index++];
+      if (option === '--') break;
+      if (wrapperValueFlags.has(option)) index++;
+    }
+    while (/^[A-Za-z_]\w*=/.test(words[index] ?? '')) index++;
+  }
+  return index;
+}
+
 // True when the pipeline stage is an interpreter that reads its program from standard input: no
 // script file argument (`sh`, `sudo -E bash`), or an explicit `-s`, `-` or `--`.
 function readsProgramFromInput(stage: string): boolean {
   const words = stage.trim().split(/\s+/);
-  let index = 0;
-  if (words[index] === 'sudo') for (index++; words[index]?.startsWith('-'); index++);
-  if (!interpreter.test(words[index] ?? '')) return false;
+  const index = wrappedCommandIndex(words);
+  if (!interpreter.test(executableName(words[index] ?? ''))) return false;
   for (const word of words.slice(index + 1)) {
     if (word === '-s' || word === '-' || word === '--') return true;
     if (!word.startsWith('-')) return false;
@@ -58,7 +83,11 @@ function readsProgramFromInput(stage: string): boolean {
 function streamsDownload(stage: string): boolean {
   if (stdoutRedirect.test(stage)) return false;
   const words = stage.trim().split(/\s+/);
-  const tool = words.find((word) => /^(?:curl|wget)(?:\.exe)?$/i.test(word))?.toLowerCase();
+  const tool = words
+    .find((word) => downloadExecutable.test(word))
+    ?.split(/[\\/]/)
+    .at(-1)
+    ?.toLowerCase();
   const toStdout = (index: number) => words[index + 1] === '-' || words[index + 1] === '/dev/stdout';
   if (tool?.startsWith('wget'))
     return words.some(
@@ -92,7 +121,7 @@ function runsDownloadedCode(script: string): boolean {
 function runsInsecureCurl(script: string): boolean {
   for (const command of script.split(/[|;&\n]/)) {
     const words = command.trim().split(/\s+/);
-    const curl = words.indexOf('curl');
+    const curl = words.findIndex((word) => downloadExecutable.exec(word)?.[1].toLowerCase() === 'curl');
     if (curl >= 0 && words.slice(curl + 1).some((word) => word.includes('k') && curlShortFlags.test(word))) return true;
   }
   return false;
@@ -110,15 +139,17 @@ function withoutPrintedText(script: string): string {
   const substitutions: Substitution[] = [];
   const states = quoteStates(script, substitutions);
   let kept = '';
+  // Later checks split commands on shell operators. Quoted and escaped ones are data.
+  const masked = script.replaceAll(/[;&|\n>]/g, (separator, index) => (isUnquoted(states, index) ? separator : '_'));
   let commandStart = 0;
   let nextSubstitution = 0;
   for (let index = 0; index <= script.length; index++) {
     const atEnd = index === script.length;
-    if (!atEnd && !(commandSeparators.has(script[index]) && isUnquoted(states, index))) continue;
+    if (!atEnd && !commandSeparators.has(masked[index])) continue;
     let substitutes = false;
     for (; nextSubstitution < substitutions.length && substitutions[nextSubstitution].start < index; nextSubstitution++)
       substitutes = true;
-    const command = script.slice(commandStart, index);
+    const command = masked.slice(commandStart, index);
     const piped = script[index] === '|' && script[index + 1] !== '|';
     const printed =
       printsArguments.test(command) && !piped && !substitutes && !redirectsOutput(script, states, commandStart, index);

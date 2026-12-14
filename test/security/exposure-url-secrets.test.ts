@@ -178,6 +178,18 @@ test('outgoing URLs and axios params with credentials are reported', () => {
   assert.equal(defaultFindingsOf(ruleId, source).length, 3);
 });
 
+test('Axios body methods take query settings from the third argument only', () => {
+  const source = [
+    header,
+    'const config = { params: { api_key: apiKey } };',
+    ...['post', 'put', 'patch', 'postForm', 'putForm', 'patchForm'].map(
+      (method) => `axios.${method}(base, {}, config);`,
+    ),
+    'axios.post(base, config);',
+  ].join('\n');
+  assert.equal(defaultFindingsOf(ruleId, source).length, 6);
+});
+
 test('shorthand axios params named as credentials are reported', () => {
   const source = [
     header,

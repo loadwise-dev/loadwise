@@ -91,7 +91,7 @@ function leavesSchemeOpen(text: string) {
   const firstKept = [...text].findIndex((character) => (character.codePointAt(0) ?? 0) > URL_STRIPPED_CODE_POINT_LIMIT);
   if (firstKept === -1) return true;
   const start = [...text].slice(firstKept).join('').replaceAll(URL_REMOVED_CHARACTERS, '').toLowerCase();
-  return JAVASCRIPT_SCHEME.startsWith(start);
+  return JAVASCRIPT_SCHEME.startsWith(start) || start.startsWith(JAVASCRIPT_SCHEME);
 }
 
 // Only a value at the start of a URL picks its scheme: `/search?q=${query}` can never become

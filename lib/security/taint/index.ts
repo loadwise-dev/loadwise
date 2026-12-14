@@ -16,6 +16,7 @@ import {
   publicTrace,
 } from './trace-nodes.js';
 import { ts } from '../../shared/analysis/compiler.js';
+import { constInitializer, importedMember, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { parameterSource, h3SourceCall } from './sources.js';
 import { archiveParameter, archiveLoopEntry } from './archive-sources.js';
 import { propagation } from './propagate.js';
@@ -40,6 +41,8 @@ import { createUrlControl, isUrlConstructor } from './url-parts.js';
 import { hasFixedH3Url } from './h3-url-rewrite.js';
 import {
   argumentsRecord,
+  assignmentInput,
+  type BindingWrite,
   bindingPath,
   bindingWritesBefore,
   collectRestArguments,
@@ -158,6 +161,14 @@ function createTaint(program: ProgramAdapter): TaintApi {
     return expression && resolveCached(expression, state);
   }
 
+  function isEscapingTag(expression: Expression, kind: SinkKind) {
+    if (kind === 'ldap') return isLdapFilterTag(expression, checker);
+    if (kind !== 'html' && kind !== 'sql') return false;
+    const tag = importedMember(expression, checker);
+    if (kind === 'html') return tag?.module === 'hono/html' && tag.exported === 'html';
+    return tag?.exported === 'sql' && ['drizzle-orm', 'kysely', '@prisma/client'].includes(tag.module);
+  }
+
   function resolveExpression(expression: Expression, state: TaintState): TaintResult | undefined {
     const next: ResolveNext = (node) => resolve(node, state);
     if (ts.isTemplateExpression(expression)) {
@@ -168,7 +179,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
       );
     }
     if (ts.isTaggedTemplateExpression(expression)) {
-      if (state.sinkKind !== 'ldap' || isLdapFilterTag(expression.tag, checker)) return;
+      if (isEscapingTag(expression.tag, state.sinkKind)) return;
       return next(expression.template);
     }
     if (ts.isBinaryExpression(expression)) return resolveBinary(expression, next, first);
@@ -182,8 +193,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
     if (ts.isNewExpression(expression)) {
       const constructor = strip(expression.expression);
       if (isUrlConstructor(constructor, checker)) return first(expression.arguments ?? [], next);
-      if (ts.isIdentifier(constructor) && constructor.text === 'URLSearchParams')
-        return partOf(next(expression.arguments?.[0]));
+      if (isUrlConstructor(constructor, checker, 'URLSearchParams')) return partOf(next(expression.arguments?.[0]));
       return;
     }
     if (ts.isObjectLiteralExpression(expression)) return objectLiteralResult(expression, next);
@@ -248,10 +258,15 @@ function createTaint(program: ProgramAdapter): TaintApi {
       if (writes) {
         const bound = resolveBindingWrites(writes.inputs, state);
         if (ts.isBindingElement(declaration)) return bound;
-        const fields = withFieldWrites(bound, declaration, identifier, state, (write) =>
-          writesAfter(write, writes.last, identifier),
+        const { last } = writes;
+        const fields = withFieldWrites(
+          bound,
+          declaration,
+          identifier,
+          state,
+          (write) => !last || writesAfter(write, last, identifier),
         );
-        return shapes.withAppends(fields, declaration, identifier, state, writes.last.right);
+        return shapes.withAppends(fields, declaration, identifier, state, last?.right);
       }
     }
     if (ts.isBindingElement(declaration)) return resolveBinding(declaration, state);
@@ -273,15 +288,9 @@ function createTaint(program: ProgramAdapter): TaintApi {
       const { initializer } = declaration;
       return withStep(initializer ? resolve(initializer, state) : resolveLoopVariable(declaration, state), declaration);
     }
-    function traceWrite(write: { assignment: BinaryExpression; field?: string }) {
-      const value = resolve(write.assignment.right, state);
-      const projected =
-        value && write.field !== undefined
-          ? value.objectFields
-            ? objectField(value, write.field)
-            : boundField(value, write.field, state.sinkKind, program)
-          : value;
-      return withStep(projected, write.assignment);
+    function traceWrite(write: BindingWrite) {
+      const { value, names } = assignmentInput(write);
+      return projectBinding(resolve(value, state), names, write.assignment, state);
     }
   }
 
@@ -361,6 +370,15 @@ function createTaint(program: ProgramAdapter): TaintApi {
     if (ts.isParameter(current)) result = resolveParameter(current, state);
     else if (ts.isVariableDeclaration(current) && current.initializer) result = resolve(current.initializer, state);
     else if (ts.isVariableDeclaration(current)) result = resolveLoopVariable(current, state);
+    return projectBinding(result, names, element, state);
+  }
+
+  function projectBinding(
+    result: TaintResult | undefined,
+    names: BindingWrite['path'],
+    element: BindingElement | BinaryExpression,
+    state: TaintState,
+  ): TaintResult | undefined {
     for (const name of names) {
       if (!result) return;
       if (typeof name === 'number' || name instanceof Set) {
@@ -373,7 +391,12 @@ function createTaint(program: ProgramAdapter): TaintApi {
         if (!field) return;
         result = field.taint
           ? {
-              ...source(field.taint, element.name.getText(), element, result.hops),
+              ...source(
+                field.taint,
+                (ts.isBindingElement(element) ? element.name : element.left).getText(),
+                element,
+                result.hops,
+              ),
               sourceKind: result.sourceKind,
               steps: [...result.steps, step(element)],
             }
@@ -494,6 +517,19 @@ function createTaint(program: ProgramAdapter): TaintApi {
     return result;
   }
 
+  function isSearchParams(expression: Expression): boolean {
+    let value = strip(expression);
+    const seen = new Set<Expression>();
+    while (ts.isIdentifier(value) && !seen.has(value)) {
+      seen.add(value);
+      const initializer = constInitializer(value, checker);
+      if (!initializer) return false;
+      value = initializer;
+    }
+    if (ts.isNewExpression(value)) return isUrlConstructor(strip(value.expression), checker, 'URLSearchParams');
+    return staticMemberName(value) === 'searchParams';
+  }
+
   function resolveCall(call: CallExpression, state: TaintState): TaintResult | undefined {
     if (isNumericCall(call, checker)) return;
     if (state.sinkKind === 'regex' && isRegexEscape(call, checker)) return;
@@ -507,13 +543,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
           ...source(returned.taint, call.getText(), call, receiver.hops),
           steps: [...receiver.steps, step(call)],
         };
-      // `new URL(input).searchParams.get('next')`
-      const searched = strip(callee.expression);
-      if (
-        ['get', 'getAll'].includes(callee.name.text) &&
-        ts.isPropertyAccessExpression(searched) &&
-        searched.name.text === 'searchParams'
-      )
+      if (receiver && ['get', 'getAll'].includes(callee.name.text) && isSearchParams(callee.expression))
         return partOf(receiver);
     }
     const h3 = h3SourceCall(call, checker);
@@ -550,7 +580,8 @@ function createTaint(program: ProgramAdapter): TaintApi {
   ): TaintResult | undefined {
     const shape = schema && schemaShape(schema, checker, 0, state.sinkKind);
     if (shape?.kind === 'closed' || !input) return;
-    const result = partOf(resolve(input, state), true);
+    if (state.sinkKind === 'mass-assignment' && shape?.kind === 'object' && shape.keepsUnknownFields === false) return;
+    const result = partOf(resolve(input, state) ?? resolve(shape?.fallback, state), true);
     return result && withStep({ ...result, schema: shape, wrapper, dto: undefined }, call);
   }
 

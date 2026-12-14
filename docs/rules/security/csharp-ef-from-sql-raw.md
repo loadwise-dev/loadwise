@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-`FromSqlRaw` or `ExecuteSqlRaw` receives a concatenated or interpolated string.
+`FromSqlRaw` or `ExecuteSqlRaw` receives concatenated SQL or SQL containing an interpolation expression. The check examines the SQL argument separately from any values passed as parameters.
 
 ## How to review or fix
 

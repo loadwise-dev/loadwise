@@ -57,6 +57,15 @@ test('a reported Prisma unsafe raw query gets the tagged-template fix', () => {
   );
 });
 
+test('Prisma tagged templates keep explicit result types', () => {
+  const source = route(
+    'prisma.$queryRawUnsafe<Array<User>>(`SELECT id FROM users WHERE id = ${req.params.id}`);',
+    'declare const prisma: { $queryRawUnsafe<T>(text: string): Promise<T> };',
+  );
+  const edit = fixAtFinding(source, 'prisma-raw-unsafe-dynamic')?.edits?.[0];
+  assert.equal(edit?.text, 'prisma.$queryRaw<Array<User>>`SELECT id FROM users WHERE id = ${req.params.id}`');
+});
+
 test('parameterization replaces the entire parenthesized SQL argument', () => {
   const source = route(
     'pool.query((`SELECT id FROM users WHERE name = ${req.query.name}`));',

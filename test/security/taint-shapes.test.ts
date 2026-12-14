@@ -33,6 +33,24 @@ function assertTraced(source: string, hops = 0) {
   assert.equal(result.hops, hops);
 }
 
+test('a closure captures a factory argument even when its call overlaps the factory offsets in another file', () => {
+  const source = route(
+    'outer(req.query.id);',
+    [
+      "import { make } from './make.js';",
+      'function outer(input: string) { middle(input); }',
+      'function middle(input: string) { inner(input); }',
+      'function inner(input: string) { const read = make(input); sink(read()); }',
+    ].join('\n'),
+  );
+  const factory = 'export function make(value: string) { /*' + 'padding'.repeat(50) + '*/ return () => value; }';
+  const result = withContext(source, { ...stubs.express, 'make.ts': factory }, (context, file) =>
+    context.taint.trace(sinkArgument(file), 'shell'),
+  );
+  assert.equal(result?.label, 'req.query.id');
+  assert.equal(result?.hops, 3);
+});
+
 test('elements pushed in a loop taint the joined array', () => {
   assertTraced(
     route(
@@ -79,6 +97,18 @@ test('an object literal getter returns its captured request data', () => {
   );
   assert.equal(traced(sanitized), undefined);
   assert.equal(traced(route("const payload = { get value() { return 'ls'; } }; sink(payload.value);")), undefined);
+});
+
+test('instance fields ignore static initializers and uncertain constructor positions', () => {
+  assert.equal(
+    traced(route("class Box { static value = req.body.value; value = 'local'; } sink(new Box().value);")),
+    undefined,
+  );
+  const box = 'class Box { constructor(public key: string, public value: string, public extra: string) {} }';
+  assert.equal(
+    traced(route("const fixed = ['first', 'second']; sink(new Box(...fixed, req.body.value).value);", box)),
+    undefined,
+  );
 });
 
 test('a class getter and field read the constructor argument of an instance created in view', () => {

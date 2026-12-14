@@ -24,6 +24,16 @@ const retryBackoffMs = 250;
 const millisecondsPerSecond = 1000;
 const maxCacheLifetimeSeconds = 24 * 60 * 60;
 const retryStatuses = new Set([429, 500, 502, 503, 504]);
+const retryNetworkCodes = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'EPIPE',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
 const cacheFileName = 'osv-ecosystem-v2.json';
 const legacyCacheFileName = 'osv-npm-v1.json';
 const loopbackHosts = new Set(['127.0.0.1', '[::1]', 'localhost']);
@@ -165,12 +175,11 @@ function writeCache(cachePath: string, cache: OsvCache) {
   }
 }
 
-// The code of the system error behind a failed request, or the error's own message.
-function describeNetworkError(error: unknown) {
-  if (!(error instanceof Error)) return String(error);
-  const { cause } = error;
-  const code = typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined;
-  return String(code ?? error.message);
+// Node fetch wraps a system error in TypeError.cause.
+function networkErrorCode(error: unknown): string | undefined {
+  if (!isRecord(error)) return;
+  const code = isRecord(error.cause) ? error.cause.code : error.code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 interface OsvBatchBody {
@@ -231,21 +240,30 @@ class RetryBudget {
   }
 }
 
-function retryDelay(response: Response, attempt: number): number {
-  const header = response.headers.get('Retry-After')?.trim();
+function retryDelay(response: Response | undefined, attempt: number): number {
+  const header = response?.headers.get('Retry-After')?.trim();
   if (header && /^\d+$/.test(header)) return Number(header) * millisecondsPerSecond;
   const retryAt = header ? Date.parse(header) : Number.NaN;
   return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : retryBackoffMs * 2 ** attempt;
 }
 
-async function requestResponse(fetchImpl: typeof fetch, url: string, signal: AbortSignal, init?: RequestInit) {
+async function requestAttempt(fetchImpl: typeof fetch, url: string, signal: AbortSignal, init?: RequestInit) {
   try {
     signal.throwIfAborted();
-    return await fetchImpl(url, { ...init, signal, redirect: 'error' });
+    const response = await fetchImpl(url, { ...init, signal, redirect: 'error' });
+    // The connection can drop after the headers arrive while the body is still streaming.
+    const body: unknown = response.ok ? await response.json() : undefined;
+    return { response, body };
   } catch (error) {
-    throw new Error(
-      `Could not reach the OSV vulnerability database (${describeNetworkError(error)}). Check the network connection and retry.`,
+    if (error instanceof SyntaxError)
+      throw new Error(`The OSV vulnerability database returned an unexpected answer for ${url}. Retry later.`);
+    const code = networkErrorCode(error);
+    const detail = code ?? (error instanceof Error ? error.message : String(error));
+    const failure = new Error(
+      `Could not reach the OSV vulnerability database (${detail}). Check the network connection and retry.`,
     );
+    if (signal.aborted || !code || !retryNetworkCodes.has(code)) throw failure;
+    return { failure };
   }
 }
 
@@ -261,15 +279,16 @@ async function requestJson<Body>(
   let retryWindow: RetryWindow | undefined;
   try {
     for (let attempt = 0; ; attempt++) {
-      const response = await requestResponse(transport.fetchImpl, url, signal, init);
-      if (response.ok) {
-        const body: unknown = await response.json().catch(() => null);
+      const { response, failure, body } = await requestAttempt(transport.fetchImpl, url, signal, init);
+      if (response?.ok) {
         if (isBody(body)) return body;
         throw new Error(`The OSV vulnerability database returned an unexpected answer for ${url}. Retry later.`);
       }
-      await response.body?.cancel().catch(() => {});
-      const error = new Error(`The OSV vulnerability database answered HTTP ${response.status} for ${url}.`);
-      if (attempt + 1 >= maxAttempts || !retryStatuses.has(response.status)) throw error;
+      await response?.body?.cancel().catch(() => {});
+      const error = response
+        ? new Error(`The OSV vulnerability database answered HTTP ${response.status} for ${url}.`)
+        : failure;
+      if (attempt + 1 >= maxAttempts || (response && !retryStatuses.has(response.status))) throw error;
       retryWindow ??= transport.retries.enter();
       signal = retryWindow.signal;
       const wait = retryDelay(response, attempt);

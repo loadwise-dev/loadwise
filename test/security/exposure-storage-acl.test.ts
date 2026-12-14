@@ -24,6 +24,15 @@ test('public ACLs on S3 and GCS uploads are reported', () => {
   assert.equal(defaultFindingsOf(ruleId, source).length, 6);
 });
 
+test('namespace-qualified S3 commands check public ACLs', () => {
+  const source = [
+    "import * as S3 from '@aws-sdk/client-s3';",
+    "new S3.PutObjectCommand({ Bucket: 'b', Key: 'k', ACL: 'public-read' });",
+    "new S3.PutObjectCommand({ Bucket: 'b', Key: 'k', ACL: 'private' });",
+  ].join('\n');
+  assert.equal(defaultFindingsOf(ruleId, source).length, 1);
+});
+
 test('public asset locations are contextual, public-read-write never is', () => {
   const source = [
     header,

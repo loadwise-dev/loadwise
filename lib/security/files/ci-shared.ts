@@ -113,13 +113,46 @@ interface Substitution {
   end: number;
 }
 
+function backtickEnd(line: string, inner: number): number {
+  for (let index = inner; index < line.length; index++) {
+    if (line[index] === '\\') index++;
+    else if (line[index] === '`') return index;
+  }
+  return line.length;
+}
+
+function substitutionEnd(line: string, inner: number): number {
+  // A nested $(...) starts its own quoting context even inside double quotes.
+  const outerQuotes: number[] = [];
+  let state = unquoted;
+  for (let index = inner; index < line.length; index++) {
+    const character = line[index];
+    if (state === singleQuoted) {
+      if (character === "'") state = unquoted;
+    } else if (character === '\\') index++;
+    else if (character === '`') index = backtickEnd(line, index + 1);
+    else if (character === '"') state = state === doubleQuoted ? unquoted : doubleQuoted;
+    else if (character === '$' && line[index + 1] === '(') {
+      index++;
+      outerQuotes.push(state);
+      state = unquoted;
+    } else if (state === unquoted && character === '(') outerQuotes.push(state);
+    else if (state === unquoted && character === "'") state = singleQuoted;
+    else if (state === unquoted && character === ')') {
+      const outer = outerQuotes.pop();
+      if (outer === undefined) return index;
+      state = outer;
+    }
+  }
+  return line.length;
+}
+
 // Masks the command substitution opening at start, through its closing `)` or backtick or the end
 // of the line, and returns the index of its last character.
 function maskSubstitution(line: string, states: Uint8Array, start: number, substitutions?: Substitution[]): number {
   const backtick = line[start] === '`';
   const inner = start + (backtick ? 1 : 2);
-  const close = line.indexOf(backtick ? '`' : ')', inner);
-  const end = close < 0 ? line.length : close;
+  const end = backtick ? backtickEnd(line, inner) : substitutionEnd(line, inner);
   states.fill(masked, start, end + 1);
   substitutions?.push({ start: inner, end });
   return end;
@@ -153,19 +186,18 @@ function quoteStates(line: string, substitutions?: Substitution[]): Uint8Array {
   return states;
 }
 
-// `eval` re-parses all its arguments; `sh -c`, `python -c`, `node -e` and similar parse only the
-// next argument as code, while later arguments are data.
+// eval and PowerShell -Command re-parse all arguments. Other interpreters parse one code argument.
 const codeSink = new RegExp(
   [
-    String.raw`(?<![\w.-])(?:(eval)(?=\s)`,
-    String.raw`((?:ba|da|k|z|a)?sh\s+-[abd-z]*c[a-z]*|python[\d.]*\s+-c|node(?:js)?\s+(?:-e|--eval|-p|--print)|ruby\s+-e|perl\s+-[a-df-z]*e|php\s+-r|(?:pwsh|powershell)(?:\.exe)?\s+-(?:command|c))(?=\s))`,
+    String.raw`(?<![\w.-])(?:(eval|(?:pwsh|powershell)(?:\.exe)?\s+-(?:command|c))(?=\s)`,
+    String.raw`((?:ba|da|k|z|a)?sh\s+-[abd-z]*c[a-z]*(?:\s+--)?|python[\d.]*\s+-c|node(?:js)?\s+(?:-e|--eval|-p|--print)|ruby\s+-e|perl\s+-[a-df-z]*e|php\s+-r)(?=\s))`,
   ].join('|'),
   'gi',
 );
-const commandPosition = /(?:[;&|({]|\b(?:then|do|else|exec|sudo|time|command|builtin))\s*$/;
+const commandPrefix =
+  /^(?:!|if|then|do|else|elif|while|until|exec|sudo|time|command|builtin|env|--?[\w-]+|[A-Za-z_]\w*=.*)$/;
 const commandEnd = new Set([';', '&', '|', ')']);
 const wordEnd = new Set([' ', '\t', ';', '&', '|', '<', '>', '(', ')']);
-const lookBehind = 32;
 const printsArguments = /^\s*(?:echo|printf)(?=\s|$)/;
 const quotingPrintf = /^\s*printf\s+(?:-v\b|["']?[^"'\s]*%q)/;
 // The descriptor before `>`: 2> and other numbered streams leave standard output in place.
@@ -187,9 +219,22 @@ function printsTextOut(command: string, states: Uint8Array): boolean {
   return true;
 }
 
-// `eval` must start a command; inside an echo or a string it is just a word.
-function startsCommand(line: string, index: number, firstWord: number): boolean {
-  return index === firstWord || commandPosition.test(line.slice(Math.max(firstWord, index - lookBehind), index));
+// An interpreter may be invoked by path. Its entire word must start a command.
+function startsCommand(line: string, states: Uint8Array, index: number): boolean {
+  if (line[index - 1] === '/') {
+    const pathEnd = index;
+    while (index > 0 && !wordEnd.has(line[index - 1])) index--;
+    if (line.slice(index, pathEnd).includes('=')) return false;
+  }
+  if (index > 0 && !wordEnd.has(line[index - 1]) && line[index - 1] !== '{') return false;
+  while (index > 0) {
+    while (index > 0 && /\s/.test(line[index - 1])) index--;
+    if (!index || (isUnquoted(states, index - 1) && /[;&|({]/.test(line[index - 1]))) return true;
+    const end = index;
+    while (index > 0 && !(isUnquoted(states, index - 1) && wordEnd.has(line[index - 1]))) index--;
+    if (!commandPrefix.test(line.slice(index, end))) return false;
+  }
+  return true;
 }
 
 function endOfCommand(line: string, states: Uint8Array, from: number): number {
@@ -227,12 +272,11 @@ function expandedVariables(text: string, offset: number, untrustedVariable: RegE
 function shellInjections(line: string, untrustedVariable: RegExp): ShellInjection[] {
   const substitutions: Substitution[] = [];
   const states = quoteStates(line, substitutions);
-  const firstWord = line.length - line.trimStart().length;
   const injections: ShellInjection[] = [];
   const sinks = new RegExp(codeSink.source, codeSink.flags);
   let nextSubstitution = 0;
   for (let match = sinks.exec(line); match; match = sinks.exec(line)) {
-    if (!isUnquoted(states, match.index) || (match[1] && !startsCommand(line, match.index, firstWord))) continue;
+    if (!isUnquoted(states, match.index) || !startsCommand(line, states, match.index)) continue;
     const afterSink = match.index + match[0].length;
     const [start, end] = match[1]
       ? [afterSink, endOfCommand(line, states, afterSink)]

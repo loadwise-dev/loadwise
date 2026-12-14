@@ -1,13 +1,19 @@
 // express-cookie-auth-missing-csrf for Koa, Hono and NestJS: a state-changing route whose own handler
-// reads the cookie session identity or a credential cookie, in a project whose source shows no CSRF
-// defence. Express and Fastify middleware chains are followed in cookie-csrf.ts.
+// reads the cookie session identity or a credential cookie without a CSRF defence on the route.
+// Express and Fastify middleware chains are followed in cookie-csrf.ts.
 import { credentialCookiePattern, sessionIdentityPattern } from './cookie-credentials.js';
 import { importedFrom } from './bindings.js';
 import { constantText, memberKeyText } from './constant-text.js';
 import { isTestSource } from './file-context.js';
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
-import { staticPropertyName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
+import {
+  importedMember,
+  memberAccess,
+  staticPropertyName,
+  unwrapExpression,
+} from '../shared/analysis/ast-semantics.js';
+import { ownValue } from './cookie-csrf-middleware.js';
 import { constantDeclaration } from './request-forgery/shared.js';
 import { isProjectSource } from './taint/summaries.js';
 import type {
@@ -19,7 +25,7 @@ import type {
   ParameterDeclaration,
   SourceFile,
 } from 'typescript';
-import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../shared/types.js';
+import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext, SymbolAdapter } from '../shared/types.js';
 
 const RULE_ID = 'express-cookie-auth-missing-csrf';
 // `del` is Koa Router's alias for `delete`.
@@ -35,33 +41,15 @@ const HONO_COOKIE_KEY_INDEX: Record<string, number> = { getCookie: 1, getSignedC
 const KOA_SESSION_PATTERN = /['"](?:koa-session|koa-generic-session)['"]/;
 const NEST_COOKIE_MIDDLEWARE_PATTERN =
   /['"](?:cookie-parser|express-session|cookie-session|@fastify\/cookie|@fastify\/session|@fastify\/secure-session)['"]/;
-const SAME_SITE_KEY_PATTERN = /sameSite/i;
-// A CSRF package, token header or project guard named for it may verify requests anywhere in the app.
-const CSRF_DEFENCE_PATTERN = /csrf|xsrf|csurf/i;
 const MESSAGE =
-  'This state-changing route reads a cookie session or credential cookie and the project registers no CSRF check. Add CSRF protection or set the cookie to `sameSite: "strict"`.';
+  'This state-changing route reads a cookie session or credential cookie without a verified CSRF check. Add CSRF protection or set the cookie to `sameSite: "strict"`.';
 
 interface ProjectEvidence {
-  sources: SourceFile[];
   koaSession: boolean;
   nestCookies: boolean;
-  defended?: boolean;
 }
 
 const evidenceByProgram = new WeakMap<ProgramAdapter, ProjectEvidence>();
-
-// A `sameSite: 'strict'` property in code, not in a comment or string.
-function setsStrictSameSite(source: SourceFile) {
-  if (!SAME_SITE_KEY_PATTERN.test(source.text)) return false;
-  let found = false;
-  walkNodes(source, (node) => {
-    if (!ts.isPropertyAssignment(node) || staticPropertyName(node.name)?.toLowerCase() !== 'samesite') return;
-    const value = unwrapExpression(node.initializer);
-    found = ts.isStringLiteralLike(value) && value.text.toLowerCase() === 'strict';
-    return found;
-  });
-  return found;
-}
 
 function projectEvidence(program: ProgramAdapter): ProjectEvidence {
   const cached = evidenceByProgram.get(program);
@@ -69,7 +57,6 @@ function projectEvidence(program: ProgramAdapter): ProjectEvidence {
   const all = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? [];
   const sources = all.filter((source) => isProjectSource(source) && !isTestSource(source.fileName));
   const evidence: ProjectEvidence = {
-    sources,
     // A package reference only supplies context. The route itself still has to read a credential.
     koaSession: sources.some((source) => KOA_SESSION_PATTERN.test(source.text)),
     nestCookies: sources.some((source) => NEST_COOKIE_MIDDLEWARE_PATTERN.test(source.text)),
@@ -78,24 +65,58 @@ function projectEvidence(program: ProgramAdapter): ProjectEvidence {
   return evidence;
 }
 
-// Identifiers and strings only, so a comment that mentions CSRF does not count as a defence.
-function mentionsCsrfDefence(source: SourceFile) {
-  if (setsStrictSameSite(source)) return true;
-  if (!CSRF_DEFENCE_PATTERN.test(source.text)) return false;
-  let found = false;
-  walkNodes(source, (node) => {
-    if (!ts.isIdentifier(node) && !ts.isStringLiteralLike(node)) return;
-    found = CSRF_DEFENCE_PATTERN.test(node.text);
-    return found;
-  });
-  return found;
+function protectiveMiddleware(argument: Expression, checker: CheckerAdapter, session: boolean) {
+  const middleware = unwrapExpression(argument);
+  if (!ts.isCallExpression(middleware) && !ts.isNewExpression(middleware)) return false;
+  const binding = importedMember(middleware.expression, checker);
+  if (binding?.module === 'hono/csrf' && binding.exported === 'csrf') return true;
+  if (binding?.module === 'koa-csrf' && binding.exported === 'default') return true;
+  if (!session || binding?.module !== 'koa-session') return false;
+  const options = middleware.arguments?.[0];
+  const sameSite = options && ts.isObjectLiteralExpression(options) && ownValue(options, 'sameSite');
+  return !!sameSite && ts.isStringLiteralLike(sameSite) && sameSite.text.toLowerCase() === 'strict';
 }
 
-// Computed only once a route qualifies, since it walks every project file that mentions CSRF.
-function projectDefended(program: ProgramAdapter) {
-  const evidence = projectEvidence(program);
-  evidence.defended ??= evidence.sources.some(mentionsCsrfDefence);
-  return evidence.defended;
+function middlewareMount(statement: Node, checker: CheckerAdapter) {
+  if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return;
+  const call = statement.expression;
+  const method = memberAccess(call.expression);
+  if (method?.name !== 'use') return;
+  const owner = checker.getSymbolAtLocation(method.receiver);
+  const [first, second] = call.arguments;
+  if (!owner || !first) return;
+  if (ts.isStringLiteralLike(first)) return second && { owner, path: first.text, middleware: second };
+  return { owner, path: undefined, middleware: first };
+}
+
+function mountsRouter(middleware: Expression, target: SymbolAdapter, checker: CheckerAdapter) {
+  if (!ts.isCallExpression(middleware)) return false;
+  const routes = memberAccess(middleware.expression);
+  return routes?.name === 'routes' && checker.getSymbolAtLocation(routes.receiver) === target;
+}
+
+function routeDefended(call: CallExpression, router: Expression, checker: CheckerAdapter, session: boolean) {
+  const protects = (argument: Expression) => protectiveMiddleware(argument, checker, session);
+  if (call.arguments.slice(0, -1).some(protects)) return true;
+  const target = checker.getSymbolAtLocation(router);
+  const scope = ts.findAncestor(call, (node) => ts.isBlock(node) || ts.isSourceFile(node));
+  if (!target || !scope) return false;
+  const defended = new Set<SymbolAdapter>();
+  for (const statement of scope.statements) {
+    const mount = middlewareMount(statement, checker);
+    if (!mount) continue;
+    const { owner, path, middleware } = mount;
+    // A Koa app can protect the router before mounting router.routes().
+    if (path === undefined) {
+      if (defended.has(owner) && mountsRouter(middleware, target, checker)) return true;
+    } else {
+      if (owner !== target || !['*', '/*', constantText(call.arguments[0], checker)].includes(path)) continue;
+    }
+    if (!protects(middleware)) continue;
+    if (owner === target && statement.end <= call.pos) return true;
+    defended.add(owner);
+  }
+  return false;
 }
 
 function isWritten(access: Node) {
@@ -198,11 +219,9 @@ function credentialKey(key: Expression | undefined, checker: CheckerAdapter) {
 // `const` alias of `ctx.session` or `ctx.cookies`.
 function koaHandlerReadsCredential(context: ParameterDeclaration, body: Node, rule: SecurityRuleContext) {
   const { checker } = rule;
-  const koaSession = projectEvidence(rule.program).koaSession;
   const isContext = (expression: Expression) => refersTo(expression, context, checker);
   const isSession = (expression: Expression) => storeOf(expression, isContext, checker) === 'session';
-  return readsBody(body, (node) => {
-    if (koaSession && readsIdentity(node, isSession, checker)) return true;
+  const cookie = readsBody(body, (node) => {
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
     return (
       node.expression.name.text === 'get' &&
@@ -210,6 +229,9 @@ function koaHandlerReadsCredential(context: ParameterDeclaration, body: Node, ru
       credentialKey(node.arguments[0], checker)
     );
   });
+  if (cookie) return 'cookie';
+  if (projectEvidence(rule.program).koaSession && readsBody(body, (node) => readsIdentity(node, isSession, checker)))
+    return 'session';
 }
 
 // `getCookie` or `cookies.getCookie` with `import * as cookies from 'hono/cookie'`.
@@ -282,9 +304,11 @@ function routeReadsCredential(call: CallExpression, rule: SecurityRuleContext) {
   const handler = routeHandler(call, callee.name.text, framework, rule.checker);
   const context = handler?.parameters[0];
   if (!handler || !context) return false;
-  return framework === 'koa'
-    ? koaHandlerReadsCredential(context, handler.body, rule)
-    : honoHandlerReadsCredential(context, handler.body, rule.checker);
+  const credential =
+    framework === 'koa'
+      ? koaHandlerReadsCredential(context, handler.body, rule)
+      : honoHandlerReadsCredential(context, handler.body, rule.checker);
+  return !!credential && !routeDefended(call, callee.expression, rule.checker, credential === 'session');
 }
 
 function nestDecoratorName(node: Node, checker: CheckerAdapter) {
@@ -325,7 +349,21 @@ function nestRouteReadsCredential(method: MethodDeclaration, rule: SecurityRuleC
   const body = method.body;
   if (!body || !projectEvidence(rule.program).nestCookies) return false;
   if (!decoratorNames(method, rule.checker).some((name) => NEST_ROUTE_DECORATORS.has(name ?? ''))) return false;
+  if ([method, method.parent].some((target) => hasCsrfGuard(target, rule.checker))) return false;
   return method.parameters.some((parameter) => nestParameterReadsCredential(parameter, body, rule.checker));
+}
+
+function hasCsrfGuard(target: Node, checker: CheckerAdapter) {
+  return (
+    ts.canHaveDecorators(target) &&
+    ts.getDecorators(target)?.some((decorator) => {
+      if (nestDecoratorName(decorator, checker) !== 'UseGuards' || !ts.isCallExpression(decorator.expression))
+        return false;
+      return decorator.expression.arguments.some(
+        (guard) => ts.isIdentifier(guard) && /^(?:csrf|xsrf)guard$/i.test(guard.text),
+      );
+    })
+  );
 }
 
 function reportNode(node: Node, rule: SecurityRuleContext): Node | undefined {
@@ -338,6 +376,6 @@ export function checkFrameworkCookieAuthCsrf(sourceFile: SourceFile, rule: Secur
   if (isTestSource(sourceFile.fileName)) return;
   walkNodes(sourceFile, (node) => {
     const target = reportNode(node, rule);
-    if (target && !projectDefended(rule.program)) rule.report(target, RULE_ID, MESSAGE);
+    if (target) rule.report(target, RULE_ID, MESSAGE);
   });
 }

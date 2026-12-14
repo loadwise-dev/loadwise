@@ -150,7 +150,8 @@ function collectSvelteKitActions(
       if (nested.uncertainAnonymous.has(node)) collected.uncertainAnonymous.add(node);
       else collected.uncertainAnonymous.delete(node);
     }
-    for (const node of nested.unresolvedSpreads) collected.unresolvedSpreads.add(node);
+    for (const node of nested.unresolvedSpreads)
+      collected.unresolvedSpreads.add(node.getSourceFile() === property.getSourceFile() ? node : property);
   }
 
   function collect(object: ObjectLiteralExpression, depth: number): CollectedActions {
@@ -230,13 +231,24 @@ function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node
     if (budgetExhausted) context.report(sourceFile, RULE_ID, MESSAGE, BUDGET_REASON);
     return;
   }
+  const anchor = forwarded?.anchor ?? value;
   const actions = resolveRouteValue(value, context.checker, true, noteBudget);
   if (!ts.isObjectLiteralExpression(actions)) {
-    if (budgetExhausted) context.report(forwarded?.anchor ?? value, RULE_ID, MESSAGE, BUDGET_REASON);
+    if (budgetExhausted) context.report(anchor, RULE_ID, MESSAGE, BUDGET_REASON);
     return;
   }
   const reason = hooksMayGateRoutes(context.program) ? HOOKS_REASON : undefined;
   const collected = collectSvelteKitActions(actions, context.checker, noteBudget);
+  reportCollectedActions(collected, anchor, context, reason);
+  if (budgetExhausted) context.report(anchor, RULE_ID, MESSAGE, reason ?? BUDGET_REASON);
+}
+
+function reportCollectedActions(
+  collected: CollectedActions,
+  anchor: Node,
+  context: SecurityRuleContext,
+  reason?: string,
+) {
   const entries: Array<[Node, boolean]> = [
     ...[...collected.named.entries()].map(([name, written]): [Node, boolean] => [
       written,
@@ -250,16 +262,14 @@ function checkSvelteKitActions(sourceFile: SourceFile, exports: Map<string, Node
     const action = resolveRouteValue(written, context.checker, true, () => {
       entryBudgetExhausted = true;
     });
-    if (actionFunction(action)) report(action, forwarded?.anchor ?? value, context, entryReason);
+    if (actionFunction(action)) report(action, anchor, context, entryReason);
     else if (entryBudgetExhausted) {
-      context.report(forwarded?.anchor ?? value, RULE_ID, MESSAGE, entryReason ?? BUDGET_REASON);
+      context.report(anchor, RULE_ID, MESSAGE, entryReason ?? BUDGET_REASON);
     }
   }
   for (const spread of collected.unresolvedSpreads) {
-    context.report(forwarded?.anchor ?? spread, RULE_ID, MESSAGE, reason ?? UNRESOLVED_SPREAD_REASON);
-  }
-  if (budgetExhausted) {
-    context.report(forwarded?.anchor ?? value, RULE_ID, MESSAGE, reason ?? BUDGET_REASON);
+    const site = spread.getSourceFile() === context.sourceFile ? spread : anchor;
+    context.report(site, RULE_ID, MESSAGE, reason ?? UNRESOLVED_SPREAD_REASON);
   }
 }
 

@@ -193,15 +193,18 @@ rule:
                 has: { nthChild: 1, kind: argument, has: { kind: binary_expression, matches: constant-sql-text } },
               }
     - all:
-        - pattern: $SET.FromSqlRaw($INTERP)
+        - any:
+            - pattern: $SET.FromSqlRaw($$$ARGS)
+            - pattern: $CTX.Database.ExecuteSqlRaw($$$ARGS)
         - has:
-            kind: interpolated_string_expression
-            stopBy: end
-    - all:
-        - pattern: $CTX.Database.ExecuteSqlRaw($INTERP)
-        - has:
-            kind: interpolated_string_expression
-            stopBy: end
+            field: arguments
+            has:
+              nthChild: 1
+              kind: argument
+              has:
+                kind: interpolated_string_expression
+                has: { kind: interpolation }
+                stopBy: { not: { kind: parenthesized_expression } }
 ---
 id: csharp-binaryformatter-request-deserialization
 language: CSharp
@@ -226,11 +229,17 @@ rule:
   all:
     - pattern: $FORMATTER.Deserialize($REQUEST.Body)
     - inside:
-        any: [{ kind: expression_statement }, { kind: return_statement }]
+        stopBy:
+          any: [{ kind: block }, { kind: lambda_expression }, { kind: local_function_statement }]
+        any: [{ kind: expression_statement }, { kind: return_statement }, { kind: local_declaration_statement }]
         follows:
-          pattern:
-            context: 'class Example { void Read() { var $FORMATTER = new BinaryFormatter(); } }'
-            selector: local_declaration_statement
+          any:
+            - pattern:
+                context: 'class Example { void Read() { var $FORMATTER = new BinaryFormatter(); } }'
+                selector: local_declaration_statement
+            - pattern:
+                context: 'class Example { void Read() { BinaryFormatter $FORMATTER = new BinaryFormatter(); } }'
+                selector: local_declaration_statement
     - inside:
         kind: method_declaration
         stopBy: end

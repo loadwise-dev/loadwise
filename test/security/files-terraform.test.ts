@@ -317,6 +317,44 @@ test('literal credentials in providers, resources and modules are reported, refe
   );
 });
 
+test('mixed lists retain literal members without inspecting opaque expressions', () => {
+  const text = [
+    'resource "aws_security_group" "bastion" {',
+    '  ingress {',
+    '    from_port = 22',
+    '    to_port = 22',
+    '    protocol = "tcp"',
+    '    cidr_blocks = [var.office_cidr, "0.0.0.0/0"]',
+    '  }',
+    '}',
+    'resource "google_storage_bucket_iam_binding" "public" {',
+    '  members = [lookup(local.names, "x", "other"), "allUsers", sa.member]',
+    '}',
+    'resource "google_storage_bucket_iam_binding" "dynamic" {',
+    '  members = [lookup(var.names, "allUsers"), var.public ? "allUsers" : "other"]',
+    '}',
+  ].join('\n');
+  assert.deepEqual(rules(text), ['terraform-admin-port-open-to-world:6', 'terraform-storage-bucket-public:10']);
+});
+
+test('locals and credential variable defaults are checked and redacted', () => {
+  const value = 'fixture' + 'P4ssw0rd42';
+  const text = [
+    'locals {',
+    `  db_password = "${value}"`,
+    '  jwt_secret = var.secret',
+    '}',
+    'variable "api_token" {',
+    `  default = "${value}"`,
+    '  sensitive = true',
+    '}',
+    `variable "region" { default = "${value}" }`,
+    'variable "db_password" { default = "change-me" }',
+  ].join('\n');
+  assert.deepEqual(rules(text), ['terraform-hardcoded-credential:2', 'terraform-hardcoded-credential:6']);
+  assert.ok(!JSON.stringify(checkTerraform(text)).includes(value));
+});
+
 test('comments, strings with braces, interpolation and heredocs do not confuse the reader', () => {
   const text = [
     '/* resource "aws_db_instance" "old" {',

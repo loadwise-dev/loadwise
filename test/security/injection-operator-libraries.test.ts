@@ -27,6 +27,7 @@ const prisma = {
     'export interface UserDelegate { findFirst(args: object): Promise<unknown>; findMany(args: object): Promise<unknown[]>;',
     '  findUnique(args: object): Promise<unknown>; count(args: object): Promise<number>; deleteMany(args: object): Promise<unknown> }',
     'export declare class PrismaClient { user: UserDelegate }',
+    'export namespace Prisma { export interface UserDelegate { findMany(args: object): Promise<unknown[]> } }',
   ].join('\n'),
 };
 const mysql = {
@@ -60,6 +61,22 @@ function findings(source: string) {
     .typed.filter((finding: LocatedFinding) => ruleIds.has(finding.ruleId))
     .map((finding: LocatedFinding) => [finding.line, finding.ruleId]);
 }
+
+test('Prisma query options from a request can supply a filter unless where is overridden', () => {
+  const source = route(
+    ["import { PrismaClient, Prisma } from '@prisma/client';", 'const prisma = new PrismaClient();'],
+    'await prisma.user.findMany(req.body);',
+    'await prisma.user.findMany({ ...req.body });',
+    'function list(users: Prisma.UserDelegate) { return users.findMany({ where: { email: req.body.email } }); }',
+    'await prisma.user.findMany({ ...req.body, where: { active: true } });',
+    'const paging = { take: req.body.take }; await prisma.user.findMany({ ...paging });',
+    'function local(users: { findMany(options: object): void }) { users.findMany(req.body); }',
+  );
+  assert.deepEqual(
+    findings(source),
+    [6, 7, 8].map((line) => [line, 'prisma-operator-injection']),
+  );
+});
 
 test('MikroORM entity manager and repository filters with request values are reported, coerced values are not', () => {
   const source = route(
@@ -126,6 +143,23 @@ test('a Prisma-shaped call on an unknown client is silent', () => {
     'await prisma.user.findFirst({ where: { token: req.body.token } });',
   );
   assert.deepEqual(findings(source), []);
+});
+
+test('TypeORM Mongo spreads can override where unless the final predicate is explicit', () => {
+  const source = route(
+    ["import { MongoRepository } from 'typeorm';", 'declare const sessions: MongoRepository<unknown>;'],
+    'await sessions.find({ take: 10, ...req.body });',
+    "await sessions.find({ take: 10, ...req.body, where: { owner: 'fixed' } });",
+  );
+  assert.deepEqual(findings(source), [[6, 'nosql-operator-injection']]);
+});
+
+test('MySQL binding checks later alternatives after a fixed object literal', () => {
+  const source = route(
+    ["import * as mysql from 'mysql2/promise';", "const pool = mysql.createPool({ host: 'db' });"],
+    "await pool.query('SELECT id FROM users WHERE token = ?', [flag ? {} : req.body.token]);",
+  );
+  assert.deepEqual(findings(source), [[6, 'mysql-object-placeholder-injection']]);
 });
 
 test('mysql2 query() binding a request object to ? is reported; execute, SET, ?? and coerced values are not', () => {

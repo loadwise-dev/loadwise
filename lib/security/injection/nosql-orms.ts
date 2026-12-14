@@ -173,7 +173,21 @@ function whereOrFilter(argument: Expression, method: string, context: SecurityRu
     return [{ filter: argument, ignoredFields: ignored.size ? ignored : undefined }];
   }
   const where = effectiveProperty(value, 'where');
-  if (where === 'unknown') return [];
+  if (where === 'unknown') {
+    // Only spreads after the last explicit where can replace that filter.
+    const candidates: OrmFilterArgument[] = [];
+    for (const property of value.properties) {
+      if (ts.isSpreadAssignment(property)) candidates.push({ filter: property.expression });
+      else if (
+        optionKey(property) === 'where' &&
+        (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property))
+      ) {
+        candidates.length = 0;
+        candidates.push({ filter: ts.isPropertyAssignment(property) ? property.initializer : property.name });
+      }
+    }
+    return candidates;
+  }
   // The Mongo driver receives where as one filter document. Only its logical operators introduce branches.
   if (where && ts.isPropertyAssignment(where)) return [{ filter: where.initializer }];
   return where && ts.isShorthandPropertyAssignment(where) ? [{ filter: where.name }] : [];

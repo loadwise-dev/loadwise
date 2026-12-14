@@ -37,6 +37,26 @@ test('a request URL from the request is reported for fetch, axios and http clien
   );
 });
 
+test('client defaults and trailing request options can supply a destination', () => {
+  const imports = "import got from 'got'; import http from 'node:http';";
+  const cases: [string, number][] = [
+    ["await axios.get('/users', { baseURL: req.query.host });", 1],
+    ["await axios.post('/users', {}, { baseURL: req.query.host });", 1],
+    ["await axios.post('/users', { baseURL: req.query.host });", 0],
+    ["await axios.get('https://fixed.test/users', { baseURL: req.query.host });", 0],
+    ["await got('users', { prefixUrl: req.query.host });", 1],
+    ["const api = axios.create({ baseURL: req.query.host }); await api.get('/users');", 1],
+    [
+      "const api = axios.create({ baseURL: req.query.host }); await api.get('/users', { baseURL: 'https://fixed.test' });",
+      0,
+    ],
+    ["const api = got.extend({ prefixUrl: req.query.host }); await api('users');", 1],
+    ["http.request('http://fixed.test/', { hostname: req.query.host });", 1],
+    ["http.request('http://fixed.test/', { host: req.query.host });", 0],
+  ];
+  for (const [body, expected] of cases) assert.equal(findings(expressRoute(body, imports)).length, expected, body);
+});
+
 test('a host chosen inside a URL template is reported, a path after a fixed origin is not', () => {
   assert.equal(findings(expressRoute('await fetch(`https://${req.query.host}/status`);')).length, 1);
   assert.equal(findings(expressRoute('await fetch(`${req.protocol}://${req.query.host}/status`);')).length, 1);
@@ -203,6 +223,21 @@ test('server values, non-request calls and local fetch functions are not reporte
   );
 });
 
+test('an allowed URL does not validate other options spread from a request', () => {
+  const preamble = "const allowedHosts = new Set(['api.example.com']);";
+  const body = [
+    'const target = String(req.query.url);',
+    'if (!allowedHosts.has(new URL(target).hostname)) return;',
+    'const options = { ...req.body, url: target };',
+    'await axios.request(options);',
+    'const fixed = { ...{ timeout: 100 }, url: target };',
+    'await axios.request(fixed);',
+  ].join('\n');
+  const result = findings(expressRoute(body, preamble));
+  assert.equal(result.length, 1);
+  assert.match(result[0].message, /req\.body/);
+});
+
 test('the Host header is contextual and a second call hop is contextual', () => {
   const [host] = findings(expressRoute("await fetch(`http://${req.get('host')}/internal`);"));
   assert.match(host.contextualReason ?? '', /Host header/);
@@ -270,6 +305,7 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
       'const url = new URL(String(req.query.url));',
       "const hostname = url.pathname.startsWith('/static/') ? 'cdn.example.com' : 'api.example.com';",
       'const target = new URL(url);',
+      "if (target.protocol !== 'https:') return;",
       "target.protocol = 'https';",
       'target.hostname = hostname;',
       "target.port = '443';",
@@ -282,6 +318,7 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
   const missingPort = expressRoute(
     [
       'const target = new URL(String(req.query.url));',
+      "if (target.protocol !== 'https:') return;",
       "target.protocol = 'https';",
       "target.hostname = 'api.example.com';",
       'await fetch(target);',
@@ -292,6 +329,7 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
   const taintedHost = expressRoute(
     [
       'const target = new URL(String(req.query.url));',
+      "if (target.protocol !== 'https:') return;",
       "target.protocol = 'https';",
       'target.hostname = String(req.query.host);',
       "target.port = '443';",
@@ -303,6 +341,7 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
   const conditionalHost = expressRoute(
     [
       'const target = new URL(String(req.query.url));',
+      "if (target.protocol !== 'https:') return;",
       "target.protocol = 'https';",
       "if (req.query.cdn) target.hostname = 'cdn.example.com';",
       "target.port = '443';",
@@ -314,6 +353,7 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
   const overwrittenAgain = expressRoute(
     [
       'const target = new URL(String(req.query.url));',
+      "if (target.protocol !== 'https:') return;",
       "target.protocol = 'https';",
       "target.hostname = 'api.example.com';",
       "target.port = '443';",
@@ -326,10 +366,18 @@ test('a parsed URL whose protocol, host/hostname and port are overwritten with c
 
 test('bracket writes with a literal key count as origin writes; an unknown key keeps the finding', () => {
   const route = (...lines: string[]) =>
-    expressRoute(['const url = new URL(String(req.query.url));', ...lines, 'await fetch(url);'].join('\n'));
+    expressRoute(
+      [
+        'const url = new URL(String(req.query.url));',
+        "if (url.protocol !== 'https:') return;",
+        ...lines,
+        'await fetch(url);',
+      ].join('\n'),
+    );
   const fixedProtocol = "url.protocol = 'https:';";
-  const fixedHost = "url.host = 'api.example.com';";
-  assert.equal(findings(route(fixedProtocol, "url['host'] = 'api.example.com';")).length, 0);
+  const fixedHost = "url.host = 'api.example.com:443';";
+  assert.equal(findings(route(fixedProtocol, "url['host'] = 'api.example.com:443';")).length, 0);
+  assert.equal(findings(route(fixedProtocol, "url.host = 'api.example.com';")).length, 1);
   assert.equal(findings(route("url[`protocol`] = 'https:';", fixedHost)).length, 0);
   assert.equal(findings(route(fixedProtocol, fixedHost, "url['href'] = req.query.url as string;")).length, 1);
   assert.equal(findings(route(fixedProtocol, fixedHost, "url['hostname'] = String(req.query.host);")).length, 1);

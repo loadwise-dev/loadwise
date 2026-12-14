@@ -40,19 +40,8 @@ const credentialNames = new Set([
 ]);
 const linkTokenHandlerPattern = /reset|verif|confirm|invit|unsubscribe|activat|magic|redeem/i;
 const expiryNames = new Set(['expires', 'expiry', 'exp']);
-const requestFunctions = new Set([
-  'fetch',
-  'axios',
-  'got',
-  'ky',
-  'get',
-  'post',
-  'put',
-  'patch',
-  'delete',
-  'head',
-  'request',
-]);
+const bodyMethods = new Set(['post', 'put', 'patch', 'postForm', 'putForm', 'patchForm']);
+const requestFunctions = new Set(['fetch', 'axios', 'got', 'ky', 'get', ...bodyMethods, 'delete', 'head', 'request']);
 const thirdPartyHostPattern = /googleapis\.com|maps\.google|mapbox\.com|openweathermap\.org/i;
 const queryNamePattern = /[?&]([\w-]+)=$/;
 const searchParamsReaders = new Set(['get', 'getAll']);
@@ -204,7 +193,7 @@ function registeredQueryRequest(handler: RequestHandlerFunction, checker: Checke
 
 function queryAliasInitializer(identifier: Identifier, handler: RequestHandlerFunction, checker: CheckerAdapter) {
   const immutable = constInitializer(identifier, checker);
-  if (immutable) return immutable;
+  if (immutable) return immutable.getSourceFile() === identifier.getSourceFile() ? immutable : undefined;
   const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
   if (
     !declaration ||
@@ -212,6 +201,7 @@ function queryAliasInitializer(identifier: Identifier, handler: RequestHandlerFu
     !declaration.initializer ||
     !ts.isVariableDeclarationList(declaration.parent) ||
     !(declaration.parent.flags & ts.NodeFlags.Let) ||
+    declaration.getSourceFile() !== identifier.getSourceFile() ||
     declaration.end > identifier.pos ||
     !handler.body
   )
@@ -434,17 +424,19 @@ function hasCredentialInParams(optionsExpression: Expression, checker: CheckerAd
   });
 }
 
-function isRequestCall(call: CallExpression) {
+function requestFunctionName(call: CallExpression) {
   const callee = unwrap(call.expression);
   const name = ts.isIdentifier(callee) ? callee.text : methodName(call);
-  return name !== undefined && requestFunctions.has(name);
+  return name !== undefined && requestFunctions.has(name) ? name : undefined;
 }
 
 // `fetch(`${base}?api_key=${key}`)`, `axios.get(url, { params: { api_key: key } })`.
 function checkOutgoingRequest(call: CallExpression, context: SecurityRuleContext) {
-  if (!isRequestCall(call)) return;
-  const [target, options] = call.arguments;
+  const name = requestFunctionName(call);
+  if (!name) return;
+  const target = call.arguments[0];
   if (!target) return;
+  const options = call.arguments[bodyMethods.has(name) ? 2 : 1];
   const paramsCandidate = unwrap(options ?? target);
   const canHaveParams = ts.isObjectLiteralExpression(paramsCandidate) || ts.isIdentifier(paramsCandidate);
   if (!hasCredentialInUrl(target) && (!canHaveParams || !hasCredentialInParams(paramsCandidate, context.checker)))

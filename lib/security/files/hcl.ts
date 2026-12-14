@@ -181,12 +181,13 @@ function isPunct(token: Token | undefined, text: string): boolean {
 }
 
 // Index after an attribute expression: the line break or closing bracket at bracket depth zero.
-function expressionEnd(tokens: readonly Token[], start: number): number {
+function expressionEnd(tokens: readonly Token[], start: number, listItem = false): number {
   let depth = 0;
   for (let index = start; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.kind === 'newline' && depth === 0) return index;
     if (token.kind !== 'punct') continue;
+    if (listItem && token.text === ',' && depth === 0) return index;
     if (Object.hasOwn(openers, token.text)) depth++;
     else if (closers.has(token.text)) {
       if (depth === 0) return index;
@@ -227,9 +228,16 @@ function parseValue(tokens: readonly Token[], start: number, nesting = 0): Parse
   while (index < tokens.length) {
     if (isPunct(tokens[index], ']')) return { value: { kind: 'list', items }, end: index + 1 };
     const item = nesting < maxNesting ? parseValue(tokens, index, nesting + 1) : undefined;
-    if (!item) return undefined;
-    items.push(item.value);
-    index = item.end;
+    if (item && (isPunct(tokens[item.end], ',') || isPunct(tokens[item.end], ']'))) {
+      items.push(item.value);
+      index = item.end;
+    } else {
+      // A reference, function call or conditional is opaque only up to the next top-level comma.
+      const end = expressionEnd(tokens, index, true);
+      if (end === index || end === tokens.length) return undefined;
+      items.push(opaque);
+      index = end;
+    }
     if (isPunct(tokens[index], ',')) index++;
     else if (!isPunct(tokens[index], ']')) return undefined;
   }

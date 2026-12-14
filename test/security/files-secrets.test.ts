@@ -31,6 +31,13 @@ function ruleIds(findings: Finding[]) {
   return findings.map((finding: Finding) => finding.ruleId);
 }
 
+test('escaped quotes in env values do not hide the rest of the value', () => {
+  const findings = checkSecrets('.env', `JWT_SECRET="ab\\"${realPassword}" # trailing note`);
+  assert.equal(findings.length, 1);
+  assert.match(findings[0].message, /19 characters/);
+  assert.ok(!JSON.stringify(findings).includes(realPassword));
+});
+
 test('a tracked .env value for a secret-looking key is reported without any of its characters', () => {
   const findings = checkSecrets('.env', `NODE_ENV=production\nJWT_SECRET=${realPassword}\nPORT=3000\n`);
   assert.equal(findings.length, 1);

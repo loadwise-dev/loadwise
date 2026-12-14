@@ -73,6 +73,12 @@ test('Netlify redirect comments can contain quotes without changing the status o
   assert.deepEqual(rules('netlify.toml', text), ['hosting-redirect-external-wildcard:2']);
 });
 
+test('Netlify redirect fields cannot leak across unrelated table headers', () => {
+  const text = ['[[redirects]]', 'to = "https://:splat"', '[build]', 'status = 200'].join('\n');
+  assert.deepEqual(rules('netlify.toml', text), ['hosting-redirect-external-wildcard:2']);
+  assert.deepEqual(rules('netlify.toml', '[[redirects]]\n[headers]\nto = "https://:splat"'), []);
+});
+
 test('netlify.toml redirects and header values are checked', () => {
   const text = [
     '[build]',
@@ -147,10 +153,13 @@ test('_headers and _redirects files are checked', () => {
     '/blog/*   https://blog.example.com/:splat 301!',
     '/store id=:id  /items/:id  301',
     '/sub/:s   https://:s.example.com 301',
+    '/forward/* id=:id https://:splat/?ref=1 302',
+    '/proxy/* https://:splat/?ref=1 200',
   ].join('\n');
   assert.deepEqual(rules('_redirects', redirects), [
     'hosting-redirect-external-wildcard:2',
     'hosting-redirect-external-wildcard:3',
+    'hosting-redirect-external-wildcard:8',
   ]);
 });
 

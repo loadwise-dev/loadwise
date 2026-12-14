@@ -259,6 +259,7 @@ test('jsx-javascript-url: untrusted values that start a link, form action or fra
     `${reactHeader}export const View = () => <a href={(' ' + '\\t') + location.hash.slice(1)}>Go</a>;`,
     `${reactHeader}export const View = () => <a href={window.String(location.hash.slice(1))}>Go</a>;`,
     `${reactHeader}export const View = () => <a href={'java' + location.hash.slice(1)}>Go</a>;`,
+    `${reactHeader}export const View = () => <a href={\`javascript:openItem(\${location.hash.slice(1)})\`}>Go</a>;`,
     `${reactHeader}export const View = () => <a href={\` JaVa\\tScript\${location.hash.slice(1)}\`}>Go</a>;`,
     `${reactHeader}export const View = () => <a href={location.hash.slice(1).toLowerCase()}>Go</a>;`,
     `${reactHeader}const target = location.hash.slice(1);\nconst other = location.hash.slice(1);\nexport const View = () => <a href={new URL(other, location.origin).protocol === 'https:' ? target : '/'}>Go</a>;`,

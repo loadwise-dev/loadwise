@@ -127,11 +127,10 @@ function isSlicePartition(binary: BinaryExpression, root: SymbolAdapter, context
   if (!prefix || !suffix) return false;
   const [start, split] = prefix.arguments.map((argument) => unwrap(argument));
   const [suffixStart] = suffix.arguments.map((argument) => unwrap(argument));
-  const isSameSplit =
-    ts.isIdentifier(split) &&
-    ts.isIdentifier(suffixStart) &&
-    context.checker.getSymbolAtLocation(split) === context.checker.getSymbolAtLocation(suffixStart);
-  return ts.isNumericLiteral(start) && start.text === '0' && isSameSplit;
+  if (!ts.isNumericLiteral(start) || start.text !== '0' || !ts.isIdentifier(split) || !ts.isIdentifier(suffixStart))
+    return false;
+  const symbol = context.checker.getSymbolAtLocation(split);
+  return !!symbol && symbol === context.checker.getSymbolAtLocation(suffixStart);
 }
 
 // Whether `expression` is `root` with only trimming, a slice partition, concatenated backslash-free text or

@@ -2,6 +2,7 @@
 // selection, and the record's type still holds a password or hash field. The read may sit one hop
 // away, in a constructor-injected service method that returns it whole.
 import { ts } from '../../shared/analysis/compiler.js';
+import { constInitializer, importedMember } from '../../shared/analysis/ast-semantics.js';
 import { enclosingRequestHandler, isFunctionLikeDeclaration } from '../../performance/request/request-handlers.js';
 import {
   frameworkHandlerKind,
@@ -11,7 +12,7 @@ import {
   isKoaBodyWrite,
 } from '../../performance/request/framework-request-handlers.js';
 import { bodyOf } from '../declarations.js';
-import { unwrap, objectLiteralOf, findProperty, methodName, nameText } from './literals.js';
+import { unwrap, objectLiteralOf, findProperty, literalMemberValue, methodName, nameText } from './literals.js';
 import type {
   CallExpression,
   Decorator,
@@ -19,9 +20,8 @@ import type {
   Node,
   ObjectLiteralExpression,
   PropertyAccessExpression,
-  SourceFile,
 } from 'typescript';
-import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext, SymbolAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { InspectableType } from '../types/inspectable-type.js';
 
 const ruleId = 'password-hash-in-response';
@@ -55,32 +55,39 @@ const passThroughChainMethods = new Set(['exec', 'lean', 'populate', 'orFail']);
 const responseReceiver = /^(?:res|response|reply|ctx|c|NextResponse|Response)$/;
 const responseMethods = new Set(['json', 'send', 'jsonp']);
 const maxAliasDepth = 3;
-// A schema option, default scope or serializer transform anywhere in the project hides the field
-// from every read.
-const projectHidesPassword = [
-  /\b(?:password|passwordHash|hashedPassword|password_hash|hash)\s*:\s*\{[^{}]*\bselect\s*:\s*false/i,
-  /defaultScope[\s\S]{0,400}?\bexclude\b/,
-  /set\(\s*['"]toJSON['"]|toJSON\s*:\s*\{\s*transform/,
-];
 const hiddenFieldDecorators = new Set(['Exclude']);
-const projectCache = new WeakMap<ProgramAdapter, boolean>();
 
 function describe(field: string) {
   return `A user record read without a field selection is sent in the response with its \`${field}\` field, so the password hash reaches the client. Return only safe fields: select the fields you need or omit the password hash.`;
 }
 
-function fileHidesPassword(file: SourceFile) {
-  if (file.isDeclarationFile || /[\\/]node_modules[\\/]/.test(file.fileName)) return false;
-  return projectHidesPassword.some((pattern) => pattern.test(file.text));
-}
-
-function programHidesPassword(program: ProgramAdapter) {
-  if (!projectCache.has(program))
-    projectCache.set(
-      program,
-      (program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []).some(fileHidesPassword),
+function modelHidesField(read: CallExpression, field: string, context: SecurityRuleContext) {
+  const callee = unwrap(read.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) return false;
+  const { checker } = context;
+  const model = constInitializer(callee.expression, checker);
+  if (!model || !ts.isCallExpression(model)) return false;
+  const library = context.libraryCall(model);
+  if (library?.module === 'sequelize' && methodName(model) === 'define') {
+    const options = model.arguments[2];
+    const scope = options && literalMemberValue(options, 'defaultScope', checker);
+    const attributes = scope && literalMemberValue(scope, 'attributes', checker);
+    const excluded = attributes && literalMemberValue(attributes, 'exclude', checker);
+    return (
+      excluded &&
+      ts.isArrayLiteralExpression(excluded) &&
+      excluded.elements.some((item) => ts.isStringLiteralLike(item) && item.text === field)
     );
-  return projectCache.get(program);
+  }
+  if (library?.module !== 'mongoose' || (library.method ?? library.exported) !== 'model') return false;
+  const argument = unwrap(model.arguments[1]);
+  const schema = argument && ts.isIdentifier(argument) ? constInitializer(argument, checker) : argument;
+  if (!schema || !ts.isNewExpression(schema)) return false;
+  const constructor = importedMember(schema.expression, checker);
+  if (constructor?.module !== 'mongoose' || constructor.exported !== 'Schema') return false;
+  const fields = schema.arguments?.[0];
+  const options = fields && literalMemberValue(fields, field, checker);
+  return options && literalMemberValue(options, 'select', checker)?.kind === ts.SyntaxKind.FalseKeyword;
 }
 
 function isOrmCall(call: CallExpression, context: SecurityRuleContext) {
@@ -363,7 +370,7 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
   if (!handler || !reachesResponse(call, handler, context.checker)) return;
   const read = isDirectRead ? call : serviceReturnedRead(call, context);
   const field = read && exposedPasswordField(read, context.checker);
-  if (!field || programHidesPassword(context.program)) return;
+  if (!field || !read || modelHidesField(read, field, context)) return;
   context.report(call, ruleId, describe(field));
 }
 

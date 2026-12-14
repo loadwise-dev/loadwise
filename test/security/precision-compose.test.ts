@@ -4,6 +4,37 @@ import { checkCompose } from '../../lib/security/files/compose.js';
 
 const throwawayPassword = 'throwawaySecret42';
 
+test('multiline Compose values report the key once and keep literal contents private', () => {
+  const source = [
+    'services:',
+    '  api:',
+    '    environment:',
+    '      API_TOKEN: |-',
+    `        ${throwawayPassword}`,
+    '      JWT_SECRET: >',
+    '        aLonger',
+    '        foldedValue',
+    '      DB_PASSWORD: |',
+    '        ${DB_PASSWORD}',
+    '  worker:',
+    '    environment: {',
+    '      PUBLIC_NOTE: "API_TOKEN: not a setting",',
+    `      API_TOKEN: "${throwawayPassword}", # rotation`,
+    '      DB_PASSWORD: "${DB_PASSWORD}"',
+    '    }',
+    '  other:',
+    '    environment:',
+    '      - |-',
+    `        JWT_SECRET=${throwawayPassword}`,
+  ].join('\n');
+  const findings = checkCompose(source);
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [4, 6, 14, 19],
+  );
+  assert.ok(!JSON.stringify(findings).includes(throwawayPassword));
+});
+
 test('credentials of a stock datastore container are contextual, whichever side of environment the image is on', () => {
   const imageFirst = `services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: ${throwawayPassword}\n`;
   const imageLast = `services:\n  db:\n    environment:\n      POSTGRES_PASSWORD: ${throwawayPassword}\n    image: bitnami/postgresql:16\n`;

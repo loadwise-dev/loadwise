@@ -102,6 +102,7 @@ function valueCarryingParent(current: Node): Node | undefined {
   )
     return parent;
   if (ts.isBinaryExpression(parent) && carryingOperators().has(parent.operatorToken.kind)) return parent;
+  if (ts.isElementAccessExpression(parent) && parent.argumentExpression === current) return parent;
   if (ts.isPropertyAccessExpression(parent) && parent.expression === current) {
     const call = parent.parent;
     if (ts.isCallExpression(call) && call.expression === parent && valueCarryingStringMethods.has(parent.name.text))
@@ -109,6 +110,8 @@ function valueCarryingParent(current: Node): Node | undefined {
   }
   if (ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === current)) {
     const callee = ts.skipOuterExpressions(parent.expression);
+    if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'charAt' && parent.arguments[0] === current)
+      return parent;
     const carries = ts.isPropertyAccessExpression(callee)
       ? ts.isIdentifier(callee.expression) &&
         callee.expression.text === 'Math' &&
@@ -127,7 +130,8 @@ function landingNames(start: Node, context: SecurityRuleContext, depth = 0): (st
   if (!parent) return [];
   if (
     ts.isBinaryExpression(parent) &&
-    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    (parent.operatorToken.kind === ts.SyntaxKind.EqualsToken ||
+      parent.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) &&
     parent.right === current
   )
     return [lastSegment(parent.left)];

@@ -57,12 +57,12 @@ function isRequireStatement(statement: Statement) {
 
 // The import line in the file's own module style, placed after its last import; undefined when the
 // style is unclear.
-function importEdit(sourceFile: SourceFile, newline: string): TextEdit | undefined {
+function importEdit(sourceFile: SourceFile, newline: string, app: Statement): TextEdit | undefined {
   const statements = sourceFile.statements;
   const lastImport = statements.findLast(ts.isImportDeclaration);
   if (lastImport) return { start: lastImport.end, end: lastImport.end, text: `${newline}import helmet from 'helmet';` };
   if (statements.some(ts.isImportEqualsDeclaration)) return;
-  const lastRequire = statements.findLast(isRequireStatement);
+  const lastRequire = statements.findLast((statement) => statement.end <= app.pos && isRequireStatement(statement));
   if (!lastRequire) return;
   return { start: lastRequire.end, end: lastRequire.end, text: `${newline}const helmet = require('helmet');` };
 }
@@ -76,9 +76,10 @@ function expressHelmetFix({ node, sourceFile, text }: SiteFixInput): FixResult |
   // NestJS on Fastify registers @fastify/helmet instead of `app.use(helmet())`.
   if (importsModule(sourceFile, '@nestjs/platform-fastify')) return;
   const statement = appStatement(sourceFile, receiver.text);
+  if (!statement) return;
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
-  const importInsertion = importEdit(sourceFile, newline);
-  if (!statement || !importInsertion) return;
+  const importInsertion = importEdit(sourceFile, newline, statement);
+  if (!importInsertion) return;
   const indentation = indentationAt(text, statement.getStart(sourceFile));
   return {
     edits: [
