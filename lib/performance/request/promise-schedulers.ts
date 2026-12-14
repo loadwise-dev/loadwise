@@ -166,7 +166,7 @@ function isConsoleDiagnostic(expression: Expression, caught: Identifier, checker
   );
 }
 
-function usesSharedSemaphore(input: Expression, checker: CheckerAdapter): boolean {
+function sharedSemaphoreCoverage(input: Expression, checker: CheckerAdapter): false | 'try' | 'mapper' {
   if (!ts.isCallExpression(input) || !ts.isPropertyAccessExpression(input.expression)) return false;
   const mapper = mappingCallback(input);
   if (
@@ -211,18 +211,19 @@ function usesSharedSemaphore(input: Expression, checker: CheckerAdapter): boolea
         (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
         !ts.isAwaitExpression(node.parent) &&
         hasPromiseType(checker.getTypeAtLocation(node), checker),
-    ) ||
-    (guard.catchClause && !isSynchronousRethrow(guard.catchClause, checker))
+    )
   )
     return false;
   // Extra uses can release another permit, replace a method, or leak the receiver outside the proof.
-  return !(identifiersByName(semaphore.getSourceFile()).get(semaphore.text) ?? []).some(
+  const hasExtraUses = (identifiersByName(semaphore.getSourceFile()).get(semaphore.text) ?? []).some(
     (reference) =>
       reference !== semaphore &&
       reference !== released &&
       reference !== declaration.name &&
       valueSymbol(reference, checker) === binding,
   );
+  if (hasExtraUses) return false;
+  return guard.catchClause && !isSynchronousRethrow(guard.catchClause, checker) ? 'try' : 'mapper';
 }
 
-export { mappedTask, schedulesLimitedWork, usesSharedSemaphore };
+export { mappedTask, schedulesLimitedWork, sharedSemaphoreCoverage };
