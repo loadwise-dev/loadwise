@@ -97,6 +97,17 @@ function ownTomlTable(lines: TomlLine[], serverName: string): TextRange | undefi
 }
 
 const tableHeader = /^[ \t]*\[\[?/;
+
+// Only ASCII escapes can spell mcp_servers. Leave other keys and all values untouched.
+function escapedServersRoot(line: string): boolean {
+  const key = /^[ \t]*(?:\[\[?[ \t]*)?"([^"\r\n]*)"[ \t]*[.=\]]/.exec(line)?.[1];
+  if (!key?.includes('\\')) return false;
+  const name = key.replaceAll(/\\(?:u00|U000000|x)([\da-fA-F]{2})/g, (_, hex: string) =>
+    String.fromCharCode(Number.parseInt(hex, 16)),
+  );
+  return name === 'mcp_servers';
+}
+
 // `mcp_servers = { ... }` or `mcp_servers.other = ...` before the first table: a `[mcp_servers.*]` header would clash.
 const topLevelServersKey = /^[ \t]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*[.=]/;
 // A header whose first key, or the key under `mcp_servers`, is a quoted string with an escape such as `"load\u0077ise"`.
@@ -110,7 +121,9 @@ function hasUneditableServers(lines: TomlLine[], owned: TextRange | undefined): 
   let inServers = false;
   for (const line of lines) {
     if (!line.startsStatement) continue;
-    if (tableHeader.test(line.text)) {
+    const header = tableHeader.test(line.text);
+    if ((!inTable || header) && escapedServersRoot(line.text)) return true;
+    if (header) {
       inTable = true;
       if (escapedHeaderKey.test(line.text)) return true;
       const servers = /^\s*\[\[?\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*(.*)/.exec(line.text);

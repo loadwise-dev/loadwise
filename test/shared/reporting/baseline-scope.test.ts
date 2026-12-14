@@ -80,10 +80,37 @@ test('baseline keys for findings without a file are independent of the invoking 
   assert.deepEqual(recordedFiles(root, 'performance'), ['']);
 });
 
+test('overlapping baseline refreshes cannot silently overwrite a different pillar', (context) => {
+  const root = project(context, {});
+  const file = path.join(root, 'loadwise-baseline.json');
+  const write = (pillar: 'performance' | 'reliability') =>
+    applyBaselineOptions({
+      options: { writeBaseline: {} },
+      pillar,
+      projectRoot: root,
+      findings: [],
+      absoluteFileOf: () => root,
+    });
+  fs.writeFileSync(file, JSON.stringify({ version: 1, pillars: {} }));
+  const read = fs.readFileSync;
+  let attempted = false;
+  context.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const snapshot = read(...args);
+    if (args[0] === file && !attempted) {
+      attempted = true;
+      assert.throws(() => write('reliability'), /already in progress/);
+    }
+    return snapshot;
+  });
+  write('performance');
+  assert.ok(attempted);
+  write('reliability');
+  assert.deepEqual(Object.keys(readBaseline(root).pillars), ['performance', 'reliability']);
+});
+
 test('partial baseline writes retain moved rules across both pillar write orders', (context) => {
   const root = project(context, {});
   const moved = { ruleId: 'swallowed-error', file: 'other.ts', fingerprint: 'existing', count: 2 };
-  const previous = { version: 1, pillars: { performance: { findings: [moved] } } };
   const write = (pillar: 'performance' | 'reliability', paths: string[]) =>
     applyBaselineOptions({
       options: { writeBaseline: {}, scope: { paths, workspaces: [], ignoredRules: [] } },
@@ -93,13 +120,16 @@ test('partial baseline writes retain moved rules across both pillar write orders
       absoluteFileOf: () => root,
     });
   for (const oldFirst of [false, true]) {
-    fs.writeFileSync(path.join(root, 'loadwise-baseline.json'), JSON.stringify(previous));
-    if (oldFirst) write('performance', [root]);
-    write('reliability', [path.join(root, 'src')]);
-    assert.deepEqual(readBaseline(root).pillars.reliability.findings, [moved]);
-    assert.deepEqual(readBaseline(root).pillars.performance.findings, []);
-    write('reliability', [root]);
-    assert.deepEqual(readBaseline(root).pillars.reliability.findings, []);
+    for (const reliability of [undefined, { findings: [] }]) {
+      const previous = { version: 1, pillars: { performance: { findings: [moved] }, reliability } };
+      fs.writeFileSync(path.join(root, 'loadwise-baseline.json'), JSON.stringify(previous));
+      if (oldFirst) write('performance', [root]);
+      write('reliability', [path.join(root, 'src')]);
+      assert.deepEqual(readBaseline(root).pillars.reliability.findings, [moved]);
+      assert.deepEqual(readBaseline(root).pillars.performance.findings, []);
+      write('reliability', [root]);
+      assert.deepEqual(readBaseline(root).pillars.reliability.findings, []);
+    }
   }
 });
 
