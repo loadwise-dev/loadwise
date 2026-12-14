@@ -80,15 +80,13 @@ function attributeValue(attribute: JsxAttribute, name: string): MarkupAttributeV
     return { kind: 'static', text };
   }
   if (!ts.isJsxExpression(initializer) || !initializer.expression) return { kind: 'dynamic' };
-  const styleText = name === 'style' && staticStyleText(unwrapExpression(initializer.expression), staticExpressionText);
+  const value = unwrapExpression(initializer.expression);
+  const styleText = name === 'style' && staticStyleText(value, staticExpressionText);
   if (typeof styleText === 'string') return { kind: 'static', text: styleText };
   // Native boolean false is omitted below; ARIA booleans are serialized as explicit tokens.
-  if (unwrapExpression(initializer.expression).kind === ts.SyntaxKind.TrueKeyword) {
-    return { kind: 'static', text: 'true' };
-  }
-  if (name.startsWith('aria-') && unwrapExpression(initializer.expression).kind === ts.SyntaxKind.FalseKeyword)
-    return { kind: 'static', text: 'false' };
-  const text = staticExpressionText(initializer.expression);
+  if (value.kind === ts.SyntaxKind.TrueKeyword) return { kind: 'static', text: 'true' };
+  if (name.startsWith('aria-') && value.kind === ts.SyntaxKind.FalseKeyword) return { kind: 'static', text: 'false' };
+  const text = staticExpressionText(value);
   return text === undefined ? { kind: 'dynamic' } : { kind: 'static', text };
 }
 
@@ -520,12 +518,14 @@ function translateElement(
   const { attributes, hasSpreadAttributes } = translateAttributes(sourceFile, opening.attributes.properties, checker);
   const nested: MarkupElement[] = [];
   const nestedSink: ElementSink = { sourceFile, into: nested, checker, componentElements };
-  // A JSX element passed as a prop is rendered only if its recipient uses the prop.
-  for (const attribute of opening.attributes.properties) collectElements(nestedSink, attribute, true, true);
-  const firstChildIndex = nested.length;
-  if (firstChildIndex && intrinsicTagPattern.test(writtenName)) {
-    for (const prop of nested) prop.isNativePropValue = true;
+  for (const prop of opening.attributes.properties) {
+    const start = nested.length;
+    collectElements(nestedSink, prop, true, true);
+    if (start === nested.length || !intrinsicTagPattern.test(writtenName)) continue;
+    if (ts.isJsxAttribute(prop) && prop.name.getText(sourceFile) === 'children') continue;
+    for (let i = start; i < nested.length; i++) nested[i].isNativePropValue = true;
   }
+  const firstChildIndex = nested.length;
   for (const child of children) collectElements(nestedSink, child, false, false);
   const staticText = tagName === 'a' || tagName === 'title' ? staticChildText(children) : undefined;
   const repeatsState =
