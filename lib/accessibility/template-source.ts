@@ -12,6 +12,15 @@ function isWhitespace(character: string | undefined): boolean {
   return character === ' ' || character === '\n' || character === '\t' || character === '\r' || character === '\f';
 }
 
+/** Offset after a comment, including HTML's abrupt empty comments, or -1 if unclosed. */
+function htmlCommentEnd(text: string, start: number): number {
+  const body = start + '<!--'.length;
+  if (text[body] === '>') return body + 1;
+  if (text.startsWith('->', body)) return body + 2;
+  const end = text.indexOf('-->', body);
+  return end === -1 ? -1 : end + '-->'.length;
+}
+
 /**
  * The region `[0, end)` of one file. `text` is always the full text of the file, so every position refers to it and a
  * Vue `<template>` block or an inline Angular template is addressed by its region rather than sliced out.
@@ -61,4 +70,4 @@ class TemplateSource {
   }
 }
 
-export { isWhitespace, lineStartOffsets, TemplateSource };
+export { htmlCommentEnd, isWhitespace, lineStartOffsets, TemplateSource };

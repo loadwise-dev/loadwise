@@ -6,6 +6,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempProject } from '../temp-project.js';
 import {
+  ComponentScripts,
   extractComponentScript,
   isInComponentScript,
   recordSkippedComponent,
@@ -28,6 +29,24 @@ const config = JSON.stringify({
 
 // The native engine lists components only for projects that depend on a component framework.
 const manifest = JSON.stringify({ private: true, dependencies: { svelte: '^5.0.0', vue: '^3.5.0' } });
+
+test('virtual component readers use the same path casing policy as root selection', (context) => {
+  const root = tempProject(context, { 'Card.vue': '<script>const value = 1;</script>' });
+  const component = path.join(root, 'Card.vue');
+  const insensitive = new ComponentScripts([], (filename) => filename.toLowerCase());
+  const sensitive = new ComponentScripts([], (filename) => filename);
+  for (const scripts of [insensitive, sensitive]) {
+    const { roots } = scripts.select(
+      [component],
+      () => true,
+      () => true,
+    );
+    const [script] = roots;
+    assert.match(scripts.read(script) ?? '', /const value = 1;/);
+    const alternate = script.replace('Card.vue', 'card.vue');
+    assert.equal(scripts.read(alternate), scripts === insensitive ? scripts.read(script) : undefined);
+  }
+});
 
 const thrashing = `function equalize(cards: HTMLElement[]): void {
   for (const card of cards) {
@@ -94,6 +113,18 @@ test('blanking keeps every script offset and drops markup, external and foreign-
   );
   assert.equal(extractComponentScript('C.vue', '<template><p /></template>'), undefined);
   assert.equal(extractComponentScript('D.vue', '<script lang="coffee">\na = 1\n</script>'), undefined);
+});
+
+test('a commented duplicate script cannot take the active script offsets', () => {
+  const body = 'const count = 1;';
+  const block = '<script>' + body + '</script>';
+  const source = '<!-- ' + block + ' -->\r\n' + block;
+  for (const file of ['Page.vue', 'Page.svelte']) {
+    const extracted = extractComponentScript(file, source);
+    assert.equal(extracted?.text.indexOf(body), source.lastIndexOf(body));
+    assert.equal(isInComponentScript(file, source, source.indexOf(body)), false);
+    assert.equal(isInComponentScript(file, source, source.lastIndexOf(body)), true);
+  }
 });
 
 test('a script position is told apart from a template position', () => {

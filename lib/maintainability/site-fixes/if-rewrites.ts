@@ -157,14 +157,17 @@ function andOperands(expression: Expression): Expression[] {
   return [bare];
 }
 
+function hasLength(expression: Expression, checker: TypeChecker): boolean {
+  const receiver = checker.getNonNullableType(checker.getTypeAtLocation(expression));
+  // An unresolved import reads as `any`, which says nothing about what `.length` holds.
+  if (receiver.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return false;
+  return Boolean(receiver.flags & ts.TypeFlags.StringLike) || checker.isArrayLikeType(receiver);
+}
+
 // A `.length` read of a string or array, which is never negative or NaN.
 function lengthRead(expression: Expression, checker: TypeChecker): PropertyAccessExpression | undefined {
   if (!ts.isPropertyAccessExpression(expression) || expression.name.text !== 'length') return;
-  if (expression.questionDotToken) return;
-  const receiver = checker.getNonNullableType(checker.getTypeAtLocation(expression.expression));
-  // An unresolved import reads as `any`, which says nothing about what `.length` holds.
-  if (receiver.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return;
-  if (receiver.flags & ts.TypeFlags.StringLike || checker.isArrayLikeType(receiver)) return expression;
+  if (!expression.questionDotToken && hasLength(expression.expression, checker)) return expression;
 }
 
 const nonEmptyTests = new Set([ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.ExclamationEqualsEqualsToken]);
@@ -225,7 +228,13 @@ function negatedLengthTest(expression: Expression, sourceFile: SourceFile): stri
   for (let index = 0; index < operands.length; index++) {
     const operand = operands[index];
     const access = operands[index + 1] && nonEmptyTest(operands[index + 1], checker);
-    if (access && stableReference(operand) && access.expression.getText(sourceFile) === operand.getText(sourceFile)) {
+    // Optional chaining removes the truthiness guard, so check the type before it narrowed.
+    if (
+      access &&
+      stableReference(operand) &&
+      access.expression.getText(sourceFile) === operand.getText(sourceFile) &&
+      hasLength(operand, checker)
+    ) {
       negated.push('!' + operand.getText(sourceFile) + '?.length');
       improved = true;
       index++;

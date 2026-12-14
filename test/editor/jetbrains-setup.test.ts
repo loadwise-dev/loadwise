@@ -28,6 +28,11 @@ test('JetBrains setup writes an importable template with quoted paths and portab
   assert.equal(byPattern.get('*.tsx'), 'typescriptreact');
   assert.equal(byPattern.get('*.cs'), 'csharp');
   assert.equal(byPattern.get('*.rs'), 'rust');
+  assert.equal(byPattern.get('*.sql'), 'sql');
+  assert.equal(byPattern.get('*.prisma'), 'prisma');
+  assert.equal(byPattern.get('*.astro'), 'astro');
+  assert.equal(byPattern.get('*.yml'), 'yaml');
+  assert.equal(byPattern.get('Dockerfile'), 'dockerfile');
   writeJetBrainsTemplate(directory, exe, cli);
   assert.equal(fs.readFileSync(filename, 'utf8'), content);
 });

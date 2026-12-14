@@ -132,13 +132,13 @@ function isRegexEscape(call: CallExpression, checker: CheckerAdapter) {
 // Recognize RFC 4515 LDAP filter escaping: global .replace() covering \, *, (, ), and NUL (\0/\x00/\u0000),
 // or ldap-escape's `filter` helper (distinct from `dn` escaping).
 function isRfc4515CharClass(patternText: string): boolean {
-  const match = patternText.match(/^\/\[(.+)\]\/([a-z]*)$/);
+  const match = patternText.match(/^\/\[((?:\\.|[^\]\\])+)\]\/([dgimsu]*)$/);
   if (!match || !match[2].includes('g')) return false;
   const body = match[1];
   if (body.startsWith('^')) return false;
-  const hasNul = /\\(?:0|x00|u0000|u\{0+\})/.test(body);
-  if (!hasNul) return false;
   const unescaped = body.replaceAll('\\\\', '\u0001');
+  const hasNul = /\\(?:0(?!\d)|x00|u0000)/.test(unescaped) || (match[2].includes('u') && /\\u\{0+\}/.test(unescaped));
+  if (!hasNul) return false;
   return rfc4515RequiredEscapes.every((ch) => (ch === '\\' ? body.includes('\\\\') : unescaped.includes(ch)));
 }
 
@@ -164,11 +164,14 @@ function isLdapFilterEscape(call: CallExpression, checker: CheckerAdapter): bool
   if (isLdapEscapeModuleMember(callee, 'filter', checker)) return true;
   if (!ts.isPropertyAccessExpression(callee) || (callee.name.text !== 'replace' && callee.name.text !== 'replaceAll'))
     return false;
-  const [pattern] = call.arguments;
+  const [pattern, replacement] = call.arguments;
   return Boolean(
     pattern &&
     ts.isRegularExpressionLiteral(pattern) &&
     isRfc4515CharClass(pattern.text) &&
+    replacement &&
+    ts.isStringLiteralLike(replacement) &&
+    /^(?:\\[\da-fA-F]{2})*$/.test(replacement.text) &&
     couldBeString(callee.expression, checker),
   );
 }

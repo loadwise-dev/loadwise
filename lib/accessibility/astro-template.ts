@@ -96,8 +96,10 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
         hasSpreadAttributes = true;
         continue;
       }
+      // The compiler includes inner whitespace in the name and starts the column just after the opening brace.
+      const name = attribute.kind === 'shorthand' ? attribute.name.trim() : attribute.name;
       attributes.push({
-        name: attribute.name.toLowerCase(),
+        name: name.toLowerCase(),
         value:
           attribute.kind === 'quoted' || attribute.kind === 'empty'
             ? { kind: 'static', text: attribute.value }
@@ -107,7 +109,9 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
     }
     const directive = contentDirective(node.attributes);
     const staticText =
-      !directive && node.name === 'a' && node.children.every((child) => child.type === 'text')
+      !directive &&
+      (node.name === 'a' || node.name === 'title') &&
+      node.children.every((child) => child.type === 'text')
         ? node.children.map((child) => (child.type === 'text' ? child.value : '')).join('')
         : undefined;
     // Only element children are evidence of an icon-only button; an expression child stays an opaque element, which

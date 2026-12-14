@@ -70,7 +70,7 @@ function resolveAlias(callee: Expression, context: SecurityRuleContext, visited 
   if (!ts.isIdentifier(callee) || visited.has(callee)) return callee;
   visited.add(callee);
   const initializer = initializerOf(callee, context.checker);
-  return initializer && ts.isIdentifier(initializer) ? resolveAlias(initializer, context, visited) : callee;
+  return initializer ? resolveAlias(initializer, context, visited) : callee;
 }
 
 // The function a call invokes: `(0, eval)` calls `eval`.
@@ -140,7 +140,7 @@ function revivedInput(call: CallExpression, context: SecurityRuleContext) {
 function derivesFromParameter(expression: Expression, checker: CheckerAdapter) {
   let found = false;
   (function visit(node: Node): void {
-    if (found) return;
+    if (found || ts.isFunctionLike(node)) return;
     if (ts.isIdentifier(node)) {
       const declarations = checker.getSymbolAtLocation(node)?.declarations ?? [];
       found = declarations.some((declaration) => ts.isParameter(declaration));

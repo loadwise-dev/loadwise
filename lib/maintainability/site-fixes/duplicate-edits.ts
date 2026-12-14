@@ -170,9 +170,23 @@ function strandsImports(sourceFile: SourceFile, removed: Node): boolean {
   return strandedImports(sourceFile, removed).length > 0;
 }
 
-// Loading a module with no runtime imports and no top-level calls has no side effects and cannot
-// close a cycle. Imports of modules the importing file already loads add nothing, so they are
-// tolerated.
+// Loading a variable can execute accessors, assignments or class initialization even without a
+// call expression. Only accept declarations whose value is inert by construction.
+function inertVariable(declaration: ts.VariableDeclaration): boolean {
+  if (!ts.isIdentifier(declaration.name)) return false;
+  if (!declaration.initializer) return true;
+  const value = ts.skipOuterExpressions(declaration.initializer);
+  return (
+    ts.isLiteralExpression(value) ||
+    ts.isArrowFunction(value) ||
+    ts.isFunctionExpression(value) ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword ||
+    value.kind === ts.SyntaxKind.NullKeyword
+  );
+}
+
+// Imports the caller already loads add no new dependencies.
 function inertModule(sourceFile: SourceFile, loadedModules: ReadonlySet<string> = new Set()): boolean {
   return sourceFile.statements.every((statement: Statement) => {
     if (ts.isImportDeclaration(statement))
@@ -188,21 +202,7 @@ function inertModule(sourceFile: SourceFile, loadedModules: ReadonlySet<string> 
     )
       return true;
     if (ts.isExportDeclaration(statement)) return !statement.moduleSpecifier || statement.isTypeOnly;
-    if (!ts.isVariableStatement(statement)) return false;
-    let effect = false;
-    const owner: Node = statement;
-    (function visit(node: Node): void {
-      if (effect || (ts.isFunctionLike(node) && node !== owner)) return;
-      if (
-        ts.isCallExpression(node) ||
-        ts.isNewExpression(node) ||
-        ts.isTaggedTemplateExpression(node) ||
-        ts.isAwaitExpression(node)
-      )
-        effect = true;
-      else ts.forEachChild(node, visit);
-    })(statement);
-    return !effect;
+    return ts.isVariableStatement(statement) && statement.declarationList.declarations.every(inertVariable);
   });
 }
 
@@ -220,6 +220,16 @@ export function quoteOf(sourceFile: SourceFile): string {
   return first && first.moduleSpecifier.getText(sourceFile).startsWith('"') ? '"' : "'";
 }
 
+function runtimeImport(declaration: ImportDeclaration): boolean {
+  const clause = declaration.importClause;
+  if (!clause) return true;
+  if (clause.isTypeOnly) return false;
+  const named = clause.namedBindings;
+  return Boolean(
+    clause.name || (named && (ts.isNamespaceImport(named) || named.elements.some((item) => !item.isTypeOnly))),
+  );
+}
+
 // The edit that makes `localName` refer to the canonical function in the copy's file, or { local }
 // when it is already imported. Undefined when the import cannot be added without changing load
 // order.
@@ -232,10 +242,10 @@ export function importEdit(
   const text = sourceFile.text;
   const targetKey = stripExtension(path.resolve(canonical.sourceFile.fileName));
   const name = canonical.fn.name.text;
-  const existing = moduleImports(sourceFile).find(
-    (declaration) =>
-      !declaration.importClause?.isTypeOnly &&
-      moduleKey(sourceFile.fileName, declaration.moduleSpecifier.text) === targetKey,
+  const imports = moduleImports(sourceFile);
+  const runtimeImports = imports.filter(runtimeImport);
+  const existing = runtimeImports.find(
+    (declaration) => moduleKey(sourceFile.fileName, declaration.moduleSpecifier.text) === targetKey,
   );
   const named = existing?.importClause?.namedBindings;
   const already =
@@ -244,9 +254,7 @@ export function importEdit(
       : undefined;
   if (already) return { local: already.name.text };
   const loadedModules = new Set(
-    moduleImports(sourceFile)
-      .filter((declaration) => !declaration.importClause?.isTypeOnly)
-      .map((declaration) => moduleKey(sourceFile.fileName, declaration.moduleSpecifier.text)),
+    runtimeImports.map((declaration) => moduleKey(sourceFile.fileName, declaration.moduleSpecifier.text)),
   );
   if (!existing && !inertModule(canonical.sourceFile, loadedModules)) return;
   let local = name;
@@ -273,7 +281,6 @@ export function importEdit(
     }
     return { local, edit: { start: last.end, end: last.end, text: ', ' + specifier } };
   }
-  const imports = moduleImports(sourceFile);
   const quote = quoteOf(sourceFile);
   const line = `import { ${specifier} } from ${quote}${relativeSpecifier(sourceFile.fileName, canonical.sourceFile.fileName, sourceFile)}${quote};`;
   const lastImport = imports.at(-1);
@@ -383,7 +390,7 @@ export function rewriteCopy(copy: DuplicateSite, canonical: NamedFunctionSite): 
   const imported = importEdit(copy, canonical, removable ? fn : undefined);
   if (!imported) return;
   if (fn.parameters.some((parameter: ParameterDeclaration) => parameterName(parameter) === imported.local)) return;
-  const edits = removable ? [removal(fn, sourceFile)] : delegation(copy, imported.local);
+  const edits = removable && imported.local === name ? [removal(fn, sourceFile)] : delegation(copy, imported.local);
   return edits && (imported.edit ? withInsertion(edits, imported.edit) : edits);
 }
 

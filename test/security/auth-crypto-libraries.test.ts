@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import ts from 'typescript';
+import { withProgram } from '../performance/helpers.js';
+import { analyzeFile } from '../../lib/security/analyze.js';
 import { lint, lintBothWays } from './helpers.js';
 import type { Finding } from '../../lib/shared/types.js';
 
@@ -260,6 +263,17 @@ test('mutated crypto-js options and MongoDB bases overridden at every use stay q
   );
   assert.deepEqual(lines(findings, 'insecure-cipher'), []);
   assert.deepEqual(lines(findings, 'tls-verification-disabled'), [11]);
+});
+
+test('MongoDB option overrides require an object whose ownership is local to the client', () => {
+  const source =
+    "import { MongoClient } from 'mongodb'; new MongoClient('mongodb://db/app?tlsInsecure=true', options);";
+  const options = 'const options = { tlsInsecure: false };';
+  assert.deepEqual(lines(lint(options + source), 'tls-verification-disabled'), []);
+  const shared = withProgram(source, { 'options.ts': options }, analyzeFile, {
+    moduleDetection: ts.ModuleDetectionKind.Legacy,
+  });
+  assert.deepEqual(lines(shared, 'tls-verification-disabled'), [1]);
 });
 
 test('a MongoDB connection-string option overridden by the client options stays quiet', () => {

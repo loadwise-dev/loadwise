@@ -23,7 +23,7 @@ export function forOwnNodes(root: Node, visit: (node: Node) => boolean | void): 
 }
 
 export function contains(outer: Node, inner: Node): boolean {
-  return inner.pos >= outer.pos && inner.end <= outer.end;
+  return inner.pos >= outer.pos && inner.end <= outer.end && inner.getSourceFile() === outer.getSourceFile();
 }
 
 export function isAssignment(node: Node): node is BinaryExpression {

@@ -81,7 +81,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'a11y-link-text-not-descriptive': 'A link says only "click here" or "read more", so it means nothing out of context.',
   'a11y-media-autoplay': 'A video or audio element plays on its own with sound, so it talks over screen readers.',
   'a11y-missing-form-label': 'A form control has no label, so screen readers announce it without its purpose.',
-  'a11y-nested-interactive': 'A native button and link are nested, making their focus and activation ambiguous.',
+  'a11y-nested-interactive': 'Nested buttons or links make focus and activation ambiguous.',
   'a11y-placeholder-link-action': 'An anchor with an activation handler has no usable navigation destination.',
   'a11y-positive-tabindex': 'A positive tabindex reorders keyboard focus away from the visual order.',
   'a11y-svg-image-missing-name': 'A visible SVG exposed as an image has no accessible name.',

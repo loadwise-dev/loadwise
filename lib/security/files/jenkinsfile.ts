@@ -88,11 +88,12 @@ function interpolationEnd(text: string, start: number, nesting: number): number 
 function readGString(text: string, start: number, nesting: number) {
   const triple = text.startsWith('"""', start);
   const interpolations: Interpolation[] = [];
-  let index = start + (triple ? 3 : 1);
+  const contentStart = start + (triple ? 3 : 1);
+  let index = contentStart;
   while (index < text.length) {
     const char = text[index];
     if (triple ? text.startsWith('"""', index) : char === '"') {
-      return { end: index + (triple ? 3 : 1), value: text.slice(start, index), interpolations };
+      return { end: index + (triple ? 3 : 1), value: text.slice(contentStart, index), interpolations };
     }
     if (!triple && char === '\n') break;
     if (char === '\\') {
@@ -117,7 +118,7 @@ function readGString(text: string, start: number, nesting: number) {
     }
     index++;
   }
-  return { end: index, value: text.slice(start, index), interpolations };
+  return { end: index, value: text.slice(contentStart, index), interpolations };
 }
 
 // Index after whitespace or a comment at index, or undefined when neither starts there.
@@ -242,8 +243,7 @@ function bindWithCredentials(tokens: readonly Token[], index: number, closing: M
     const value = tokens[inner + 2];
     if (current.kind !== 'ident' || !isPunct(tokens[inner + 1], ':') || value?.kind !== 'string') continue;
     const isPathBinding = current.text === 'variable' && pathBindings.has(binding);
-    if (secretVariableKeys.has(current.text) && !isPathBinding && !value.interpolations?.length)
-      bind(body, value.text.replace(/^"/, ''));
+    if (secretVariableKeys.has(current.text) && !isPathBinding && !value.interpolations?.length) bind(body, value.text);
   }
 }
 
@@ -382,20 +382,46 @@ function quotedEnd(expression: string, start: number): number {
   return expression.length;
 }
 
-// The two results of a top-level `condition ? first : second`, or undefined when there is none.
+// Ignore literal text when looking for operators and references. Preserve quoted property
+// names in bracket access, for example params['TARGET'].
+function maskLiteralText(expression: string): string {
+  let masked = '';
+  let previous = '';
+  for (let index = 0; index < expression.length; index++) {
+    const char = expression[index];
+    if (char === "'" || char === '"') {
+      const end = quotedEnd(expression, index);
+      masked += previous === '[' ? expression.slice(index, end) : "''";
+      index = end - 1;
+    } else masked += char;
+    if (!/\s/.test(char)) previous = char;
+  }
+  return masked;
+}
+
+// The two results of a top-level `condition ? first : second`, or a nested conditional
+// and the rest of the expression when it is part of a larger value.
 // Strings and brackets are skipped, and `?.`, `?[` and the Elvis `?:` are not ternaries.
 function ternaryBranches(expression: string): [string, string] | undefined {
   let depth = 0;
   let question = -1;
   let open = 0;
   let cursor = 0;
+  let groupStart = -1;
+  let nested: [string, string] | undefined;
   while (cursor < expression.length) {
     const index = cursor++;
     const char = expression[index];
     if (char === "'" || char === '"') cursor = quotedEnd(expression, index);
-    else if ('([{'.includes(char)) depth++;
-    else if (')]}'.includes(char)) depth--;
-    else if (depth !== 0) continue;
+    else if ('([{'.includes(char)) {
+      if (!depth) groupStart = index;
+      depth++;
+    } else if (')]}'.includes(char)) {
+      depth--;
+      if (depth || nested || groupStart < 0) continue;
+      const group = expression.slice(groupStart + 1, index);
+      if (group.includes('?')) nested = [expression.slice(0, groupStart) + expression.slice(cursor), group];
+    } else if (depth !== 0) continue;
     else if (char === '?' && '.[:'.includes(expression[cursor] ?? '.')) cursor++;
     else if (char === '?') {
       if (question < 0) question = index;
@@ -403,7 +429,7 @@ function ternaryBranches(expression: string): [string, string] | undefined {
     } else if (char === ':' && question >= 0 && --open === 0)
       return [expression.slice(question + 1, index), expression.slice(index + 1)];
   }
-  return undefined;
+  return nested;
 }
 
 // The expression without parentheses around all of it, as in `(a ? b : c)`.
@@ -426,7 +452,7 @@ function withoutOuterParentheses(expression: string): string {
 // condition, which only picks one of them. Splitting stops after maxNesting results.
 function resultExpressions(expression: string): string[] {
   const results: string[] = [];
-  const pending = [expression];
+  const pending = [maskLiteralText(expression)];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const branches =
       results.length + pending.length < maxNesting ? ternaryBranches(withoutOuterParentheses(next)) : undefined;

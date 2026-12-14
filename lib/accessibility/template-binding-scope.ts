@@ -24,16 +24,20 @@ const legacyEntities: ReadonlySet<string> = new Set(['amp', 'gt', 'lt', 'nbsp', 
 
 function bindingNames(pattern: string | undefined): string[] {
   if (!pattern?.trim()) return [];
-  const script = ts.createSourceFile('bindings.ts', `const [${pattern}] = [];`, ts.ScriptTarget.Latest);
+  return parameterNames(`bindings(${pattern})`);
+}
+
+// Parameters accept annotated destructuring and defaults without turning type names into runtime bindings.
+function parameterNames(signature: string): string[] {
+  const script = ts.createSourceFile('bindings.ts', `function ${signature} {}`, ts.ScriptTarget.Latest);
   const [declaration] = script.statements;
-  if (!declaration || !ts.isVariableStatement(declaration)) return [];
-  const binding = declaration.declarationList.declarations[0]?.name;
+  if (!declaration || !ts.isFunctionDeclaration(declaration)) return [];
   const names: string[] = [];
   function collect(name: ts.BindingName): void {
     if (ts.isIdentifier(name)) names.push(name.text);
     else for (const element of name.elements) if (ts.isBindingElement(element)) collect(element.name);
   }
-  if (binding) collect(binding);
+  for (const parameter of declaration.parameters) collect(parameter.name);
   return names;
 }
 
@@ -43,33 +47,20 @@ function vueScopeNames(attribute: string, value: string | undefined): string[] {
   if ((!isLoop && !isSlot) || !value) return [];
   const expression = decodeVueExpression(value);
   if (expression === undefined) return [unknownVueBinding];
-  if (isLoop) {
-    const parameters = expression
-      .split(/\s(?:in|of)\s/, 1)[0]
-      .trim()
-      .replace(/^\(([\s\S]*)\)$/, '$1');
-    return bindingNames(parameters);
+  if (!isLoop) return bindingNames(expression);
+  for (const { token, start } of topLevelTokens(expression)) {
+    if (token !== ts.SyntaxKind.InKeyword && token !== ts.SyntaxKind.OfKeyword) continue;
+    const parameters = expression.slice(0, start).trim();
+    if (parameters) return bindingNames(parameters.replace(/^\(([\s\S]*)\)$/, '$1'));
   }
-  return bindingNames(expression);
+  return [unknownVueBinding];
 }
 
-function eachBindingPattern(expression: string): string | undefined {
+function* topLevelTokens(expression: string) {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, expression);
   let depth = 0;
-  let bindingStart = -1;
   for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    if (
-      depth === 0 &&
-      token === ts.SyntaxKind.AsKeyword &&
-      /\s/.test(expression[scanner.getTokenStart() - 1] ?? '') &&
-      /\s/.test(expression[scanner.getTokenEnd()] ?? '')
-    ) {
-      bindingStart = scanner.getTokenEnd();
-    }
-    if (depth === 0 && bindingStart !== -1 && token === ts.SyntaxKind.OpenParenToken) {
-      const bindings = expression.slice(bindingStart, scanner.getTokenStart()).trim();
-      if (bindings) return bindings;
-    }
+    if (depth === 0) yield { token, start: scanner.getTokenStart(), end: scanner.getTokenEnd() };
     if (
       token === ts.SyntaxKind.OpenParenToken ||
       token === ts.SyntaxKind.OpenBraceToken ||
@@ -83,12 +74,29 @@ function eachBindingPattern(expression: string): string | undefined {
     )
       depth--;
   }
+}
+
+function eachBindingPattern(expression: string): string | undefined {
+  let bindingStart = -1;
+  for (const { token, start, end } of topLevelTokens(expression)) {
+    if (
+      token === ts.SyntaxKind.AsKeyword &&
+      /\s/.test(expression[start - 1] ?? '') &&
+      /\s/.test(expression[end] ?? '')
+    ) {
+      bindingStart = end;
+    }
+    if (bindingStart !== -1 && token === ts.SyntaxKind.OpenParenToken) {
+      const bindings = expression.slice(bindingStart, start).trim();
+      if (bindings) return bindings;
+    }
+  }
   return bindingStart === -1 ? undefined : expression.slice(bindingStart);
 }
 
 function svelteScopeNames(block: string, expression: string): string[] {
   if (block === 'each') return bindingNames(eachBindingPattern(expression));
-  if (block === 'snippet') return bindingNames(/^[\w$]+\(([\s\S]*)\)$/.exec(expression.trim())?.[1]);
+  if (block === 'snippet') return parameterNames(expression.trim());
   if (block === 'await') return bindingNames(/\s(?:then|catch)\s([\s\S]+)/.exec(expression)?.[1]);
   if (block === 'then' || block === 'catch') return bindingNames(expression);
   return [];

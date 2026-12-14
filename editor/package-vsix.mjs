@@ -192,10 +192,8 @@ async function packageExtension(stage) {
 }
 
 if (!npmCli) throw new Error('Run npm run editor:package from the repository.');
-const scratch = path.join(os.tmpdir(), 'AI-Work');
-await fs.mkdir(scratch, { recursive: true });
 // npm lists dependencies by real path. Give vsce the same root when TMPDIR uses a symlink (e.g. macOS /var).
-const workspace = await fs.mkdtemp(path.join(await fs.realpath(scratch), 'loadwise-vsix-'));
+const workspace = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'loadwise-vsix-'));
 const stage = path.join(workspace, 'extension');
 await fs.mkdir(stage);
 try {

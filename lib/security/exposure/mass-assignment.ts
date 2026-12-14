@@ -40,8 +40,6 @@ const libraryDataMethods = new Set([
   ...Object.keys(sequelizeDataIndex),
 ]);
 const dtoInheritanceDepth = 4;
-const schemaParsePattern =
-  /(?<!JSON)\.(?:parse|safeParse|parseAsync|safeParseAsync|validateSync|validateAsync|attempt)\(/;
 
 function dataAt(call: CallExpression, index: number): Expression[] {
   const argument = call.arguments[index];
@@ -165,16 +163,9 @@ function isSchemaInput(traced: Trace) {
   return /^(?:opts\.)?input\b|^tRPC$/.test(traced.label);
 }
 
-// zod, joi, yup and valibot objects drop unknown keys by default, so a value that went through
-// `schema.parse(...)` on its way here holds only the declared fields. The trace step texts are the
-// only record of that call.
-function wasParsedBySchema(traced: Trace) {
-  return traced.steps.some((step) => schemaParsePattern.test(step.text));
-}
-
 function checkData(expression: Expression, context: SecurityRuleContext) {
   const traced = context.taint.trace(expression, 'mass-assignment');
-  if (!traced?.whole || isSchemaInput(traced) || wasParsedBySchema(traced)) return;
+  if (!traced?.whole || isSchemaInput(traced)) return;
   if (isValidatedDto(traced, context.checker)) return;
   const reason = traced.hops < 2 ? 'Confirm that request validation or middleware limits writable fields.' : undefined;
   reportTraced(context, expression, ruleId, message, traced, reason);

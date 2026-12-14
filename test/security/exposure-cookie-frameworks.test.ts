@@ -78,6 +78,24 @@ test('SvelteKit cookies.set defaults every flag on, so only an explicit false is
   assert.equal(finding.contextualReason, undefined);
 });
 
+test('namespace cookie setters use the Hono and h3 signatures', () => {
+  const source = [
+    "import * as cookie from 'hono/cookie';",
+    "import * as h3 from 'h3';",
+    "import * as other from 'another-module';",
+    'declare const context: any; declare const token: string;',
+    "cookie.setCookie(context, 'session', token);",
+    "cookie.setSignedCookie(context, 'session', token, 'secret');",
+    "h3.setCookie(context, 'session', token);",
+    "h3.setCookie(context, 'session', token, { httpOnly: true, secure: true, sameSite: 'lax' });",
+    "other.setCookie(context, 'session', token);",
+  ].join('\n');
+  assert.deepEqual(
+    defaultFindingsOf(ruleId, source).map(({ line }) => line),
+    [5, 6, 7],
+  );
+});
+
 test('Hono setCookie and setSignedCookie have no flag defaults', () => {
   const hono = `import { setCookie, setSignedCookie } from 'hono/cookie';\n${tokenDeclaration}declare const c: any;\n`;
   assert.equal(defaultFindingsOf(ruleId, `${hono}setCookie(c, 'session', token, { secure: true });`).length, 1);

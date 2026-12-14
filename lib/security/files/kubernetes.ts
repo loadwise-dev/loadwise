@@ -2,15 +2,17 @@ import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, visit as visitY
 import type { Document } from 'yaml';
 import type { FileFinding } from '../types/file-finding.js';
 
-const workloadPath: Readonly<Record<string, { group: string; path: string[] }>> = {
-  Pod: { group: '', path: ['spec'] },
-  ReplicationController: { group: '', path: ['spec', 'template', 'spec'] },
-  Deployment: { group: 'apps', path: ['spec', 'template', 'spec'] },
-  ReplicaSet: { group: 'apps', path: ['spec', 'template', 'spec'] },
-  DaemonSet: { group: 'apps', path: ['spec', 'template', 'spec'] },
-  StatefulSet: { group: 'apps', path: ['spec', 'template', 'spec'] },
-  Job: { group: 'batch', path: ['spec', 'template', 'spec'] },
-  CronJob: { group: 'batch', path: ['spec', 'jobTemplate', 'spec', 'template', 'spec'] },
+const podTemplate = ['spec', 'template', 'spec'];
+const appsVersions = ['apps/v1', 'apps/v1beta2', 'extensions/v1beta1'];
+const workloadPath: Readonly<Record<string, { versions: string[]; path: string[] }>> = {
+  Pod: { versions: ['v1'], path: ['spec'] },
+  ReplicationController: { versions: ['v1'], path: podTemplate },
+  Deployment: { versions: [...appsVersions, 'apps/v1beta1'], path: podTemplate },
+  ReplicaSet: { versions: [...appsVersions, 'apps/v1beta1'], path: podTemplate },
+  DaemonSet: { versions: appsVersions, path: podTemplate },
+  StatefulSet: { versions: ['apps/v1', 'apps/v1beta1', 'apps/v1beta2'], path: podTemplate },
+  Job: { versions: ['batch/v1'], path: podTemplate },
+  CronJob: { versions: ['batch/v1', 'batch/v1beta1'], path: ['spec', 'jobTemplate', ...podTemplate] },
 };
 const containers = ['containers', 'initContainers', 'ephemeralContainers'];
 const kubernetesRule = 'kubernetes-privileged-container';
@@ -113,7 +115,7 @@ function checkKubernetes(text: string): { findings: FileFinding[]; coverageNote?
     }
     if (!Object.hasOwn(workloadPath, kind)) return;
     const definition = workloadPath[kind];
-    if (version !== (definition.group ? definition.group + '/v1' : 'v1')) return;
+    if (!definition.versions.includes(version)) return;
     inspectPod(at(node, definition.path), kind);
   }
   for (const [index, document] of documents.entries()) {

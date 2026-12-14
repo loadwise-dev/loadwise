@@ -376,12 +376,14 @@ test('dependency cycles count as partly checked only while some source file is u
 
 test('many changed files fall back to the full scan, which keeps cross-file rules', async (context) => {
   const root = tempRepo(context);
+  fs.writeFileSync(path.join(root, 'package.json'), '{"private":true}');
   fs.writeFileSync(path.join(root, 'one.js'), deepFunction + '\n');
   fs.writeFileSync(path.join(root, 'two.js'), deepFunction + '\n');
   const policy = loadPolicy();
   const files = ['one.js', 'two.js'];
-  const perFile = await scanChangedFiles(root, policy, files, { parallelFrom: 3 });
-  const fullScan = await scanChangedFiles(root, policy, files, { parallelFrom: 2 });
+  const perFile = await scanChangedFiles(root, policy, [...files, 'one.js'], { parallelFrom: 3 });
+  const fullScan = await scanChangedFiles(root, policy, files, { parallelFrom: 2, indexIdentifiers: true });
+  assert.ok(fullScan.identifierIndex?.has('one.js'));
   assert.equal(perFile.scannedFiles, 2);
   assert.ok(!perFile.findings.some((finding) => finding.ruleId === 'duplicate-implementation'));
   assert.ok(fullScan.findings.some((finding) => finding.ruleId === 'duplicate-implementation'));

@@ -1,11 +1,11 @@
 import path from 'node:path';
 import ts from 'typescript';
 import { walkNodes } from '../analysis/walk.js';
+import { isImportMetaUrl, isRequireFactory, requireFactoryNames } from '../analysis/node-require.js';
 import { hasModifier } from '../quality/modifiers.js';
 import {
   isAbsoluteSpecifierHead,
   isLoaderShadowed,
-  isImportMetaUrl,
   metaUrlLoad,
   nodeWorkerModule,
   numericConstant,
@@ -19,7 +19,11 @@ import { fileMatchLoad, patternCallSite, tsconfigAliasPaths } from './module-usa
 import { resolveImportTarget } from './import-target.js';
 import { withAliasTargets } from './unresolved-project-paths.js';
 import { declaredExports, signatureExposure } from './module-usage-signatures.js';
-import { recordLocalNamedExportFixes, recordLocalNamedExports } from './module-usage-named-exports.js';
+import {
+  commonJsExportNames,
+  recordLocalNamedExportFixes,
+  recordLocalNamedExports,
+} from './module-usage-named-exports.js';
 import type {
   BindingName,
   CallExpression,
@@ -87,16 +91,16 @@ interface ModuleUsageDraft {
   thenReadsModule?: boolean;
 }
 
-// `const { a, b: c } = await import('./m')` reads only `a` and `b`. Any other shape, a rest
+// Destructuring a require or an awaited import reads only the named keys. Any other shape, a rest
 // element, a computed key or a `default` key (which can stand for a CommonJS module's whole
 // exports) uses the whole module. Awaiting the import also calls an exported `then`.
 function destructuredImportNames(call: CallExpression): ImportedNames {
-  if (call.expression.kind !== ts.SyntaxKind.ImportKeyword) return 'all';
-  const awaited = call.parent;
-  const declaration = ts.isAwaitExpression(awaited) ? awaited.parent : undefined;
+  const dynamic = call.expression.kind === ts.SyntaxKind.ImportKeyword;
+  if (dynamic && !ts.isAwaitExpression(call.parent)) return 'all';
+  const declaration = dynamic ? call.parent.parent : call.parent;
   if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isObjectBindingPattern(declaration.name))
     return 'all';
-  const names = ['then'];
+  const names = dynamic ? ['then'] : [];
   for (const element of declaration.name.elements) {
     const key = element.propertyName ?? element.name;
     if (element.dotDotDotToken || !(ts.isIdentifier(key) || ts.isStringLiteral(key)) || key.text === 'default')
@@ -159,14 +163,21 @@ function mayReflectModule(node: Node): boolean {
   return ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
 }
 
+// Binding imports and locally forwarded types may disappear together in a batch.
+function stableModuleMarker(statement: Statement): boolean {
+  if (ts.isImportDeclaration(statement)) return !statement.importClause;
+  if (!ts.isExportDeclaration(statement)) return ts.isExportAssignment(statement);
+  const clause = statement.exportClause;
+  if (statement.moduleSpecifier || !clause || !ts.isNamedExports(clause) || clause.elements.length !== 1) return true;
+  return !statement.isTypeOnly && !clause.elements[0].isTypeOnly;
+}
+
 // Keep at least one module marker after a batch removes several exports from the same file.
 function privateExportCandidates(sourceFile: SourceFile, file: string): Map<string, PrivateExportCandidate> {
   const candidates = new Map<string, PrivateExportCandidate>();
   if (sourceFile.isDeclarationFile || !/\.[cm]?tsx?$/i.test(file)) return candidates;
   const statements = sourceFile.statements;
-  const hasOtherMarker = statements.some(
-    (item) => ts.isImportDeclaration(item) || ts.isExportDeclaration(item) || ts.isExportAssignment(item),
-  );
+  const hasOtherMarker = statements.some(stableModuleMarker);
   const exports = statements.filter((item) => hasModifier(item, ts.SyntaxKind.ExportKeyword));
   const anchor =
     !hasOtherMarker && exports.findLast((item) => !ts.isInterfaceDeclaration(item) && !ts.isTypeAliasDeclaration(item));
@@ -244,15 +255,13 @@ function typeReexportRemoval(sourceFile: SourceFile, statement: ExportDeclaratio
     if (ts.isIdentifier(node) && node.text === name && !inside(node, declaration) && !inside(node, statement))
       usedElsewhere = true;
   });
-  // The file must stay a module once both statements are gone.
+  // Without a stable marker, privateExportCandidates always reserves a value export.
   const marker = statements.some(
     (item) =>
-      item !== declaration &&
-      item !== statement &&
-      (ts.isImportDeclaration(item) ||
-        ts.isExportDeclaration(item) ||
-        ts.isExportAssignment(item) ||
-        hasModifier(item, ts.SyntaxKind.ExportKeyword)),
+      stableModuleMarker(item) ||
+      (hasModifier(item, ts.SyntaxKind.ExportKeyword) &&
+        !ts.isInterfaceDeclaration(item) &&
+        !ts.isTypeAliasDeclaration(item)),
   );
   if (usedElsewhere || !marker) return;
   const lines = sourceFile.text.split(/\r?\n/);
@@ -363,22 +372,6 @@ function addReferencedFileImports(
   }
 }
 
-function requireFactoryNames(sourceFile: SourceFile): Set<string> {
-  const factories = new Set<string>();
-  if (!sourceFile.text.includes('createRequire')) return factories;
-  for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    if (!['node:module', 'module'].includes(statement.moduleSpecifier.text)) continue;
-    const clause = statement.importClause;
-    const bindings = clause?.namedBindings;
-    if (!clause || clause.isTypeOnly || !bindings || !ts.isNamedImports(bindings)) continue;
-    for (const item of bindings.elements) {
-      if (!item.isTypeOnly && (item.propertyName ?? item.name).text === 'createRequire') factories.add(item.name.text);
-    }
-  }
-  return factories;
-}
-
 function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: SpecifierResolver): ModuleUsage {
   const usage: ModuleUsageDraft = {
     executable: nodeShebang.test(sourceFile.text),
@@ -470,6 +463,10 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
   }
 
   function recordStatement(statement: Statement): void {
+    for (const name of commonJsExportNames(statement)) {
+      if (name.text !== '__esModule' && name.text !== '__proto__')
+        usage.exports.push({ name: name.text, ...position(name), exposedBy: ['default'] });
+    }
     if (ts.isExportAssignment(statement)) return recordExportAssignment(statement);
     if (ts.isExportDeclaration(statement)) return recordExportDeclaration(statement);
     if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier))
@@ -532,16 +529,11 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
     usage.dynamicUnresolved.push({ ...position(call), directory, absolute });
   }
 
-  const requireFactories = requireFactoryNames(sourceFile);
+  const requireFactories = requireFactoryNames(sourceFile, isLoaderShadowed);
   function createdRequire(callee: Expression): CallExpression | undefined {
     if (!requireFactories.size || !ts.isIdentifier(callee)) return;
     const initializer = resolvedPath(callee);
-    if (
-      ts.isCallExpression(initializer) &&
-      ts.isIdentifier(initializer.expression) &&
-      requireFactories.has(initializer.expression.text)
-    )
-      return initializer;
+    if (ts.isCallExpression(initializer) && isRequireFactory(initializer, requireFactories)) return initializer;
   }
   const urls: UrlModule[] = [];
   const aliasPaths = tsconfigAliasPaths(resolve, sourceFile.fileName, file);
@@ -564,8 +556,11 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
       return;
     }
     const callee = node.expression;
-    const factory = createdRequire(callee);
-    if (factory && (!factory.arguments[0] || !isImportMetaUrl(factory.arguments[0]))) {
+    const resolving = ts.isPropertyAccessExpression(callee) && callee.name.text === 'resolve';
+    const factory = createdRequire(resolving ? callee.expression : callee);
+    const base = factory?.arguments[0];
+    const localFilename = base && ts.isIdentifier(base) && base.text === '__filename' && !isLoaderShadowed(base);
+    if (factory && (!base || (!isImportMetaUrl(base) && !localFilename))) {
       if (node.arguments.length) usage.dynamicUnresolved.push(position(node));
       return;
     }
@@ -573,20 +568,22 @@ function collectModuleUsage(sourceFile: SourceFile, file: string, resolve: Speci
       ts.isPropertyAccessExpression(callee) &&
       callee.name.text === 'require' &&
       ts.isIdentifier(callee.expression) &&
-      callee.expression.text === 'module';
+      callee.expression.text === 'module' &&
+      !isLoaderShadowed(callee.expression);
     const loader =
       callee.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(callee) && callee.text === 'require') ||
+      (ts.isIdentifier(callee) && callee.text === 'require' && !isLoaderShadowed(callee)) ||
       moduleRequire ||
       factory;
     const resolver =
-      ts.isPropertyAccessExpression(callee) &&
+      resolving &&
       ts.isIdentifier(callee.expression) &&
       callee.expression.text === 'require' &&
-      callee.name.text === 'resolve';
+      !isLoaderShadowed(callee.expression);
     if (!loader && !resolver) return;
     const [argument] = node.arguments;
-    if (argument && ts.isStringLiteralLike(argument)) addImport(argument, destructuredImportNames(node), false, true);
+    if (argument && ts.isStringLiteralLike(argument))
+      addImport(argument, resolving ? 'all' : destructuredImportNames(node), false, true);
     else if (argument) recordDynamicLoad(argument, node);
   }
   function trackPrivateExportUse(node: Node): void {

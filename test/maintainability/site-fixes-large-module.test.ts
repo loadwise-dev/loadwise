@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { tempDirectory } from '../shared/temp-project.js';
+import { tempDirectory, tempProject } from '../shared/temp-project.js';
 import ts from 'typescript';
 import { buildFix, createFileCache } from '../../lib/maintainability/cli/site-fix.js';
 import { applyBulkFixes } from '../../lib/shared/fix.js';
@@ -65,6 +65,22 @@ test('extracts a substantial private record, preserving NodeNext JavaScript and 
   assert.match(rewritten['api.d.ts'], /import type \{ Packet \} from '.\/api.types.js'/);
   assert.match(rewritten['api.types.d.ts'], /export interface Packet/);
   assert.equal(buildFix(finding, createFileCache(directory)), undefined);
+});
+
+test('the companion import follows nested package and inherited compiler settings', (context) => {
+  const file = 'packages/lib/api.ts';
+  const projects: Record<string, string>[] = [
+    { 'packages/lib/package.json': '{"type":"module"}' },
+    {
+      'packages/lib/tsconfig.json': '{"extends":"../../base.json"}',
+      'base.json': '{"compilerOptions":{"module":"NodeNext"}}',
+    },
+  ];
+  for (const settings of projects) {
+    const root = tempProject(context, { ...settings, [file]: contents });
+    const fix = buildFix({ ...finding, file }, createFileCache(root));
+    assert.ok(fix?.changes.some(({ after }) => after.includes("'./api.types.js'")));
+  }
 });
 
 test('rejects dependent, merged, public, annotated, and small records and existing file collisions', (context) => {

@@ -70,7 +70,7 @@
         "loadwise.cli": {
           "type": "string",
           "default": "",
-          "scope": "machine-overridable",
+          "scope": "machine",
           "description": "Absolute path to a Loadwise CLI script. Leave empty to use a compatible project installation or the bundled checkers."
         },
         "loadwise.severity": {

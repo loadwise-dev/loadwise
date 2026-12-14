@@ -433,6 +433,19 @@ test('every weighted slow suite is a test file that a runner glob runs', () => {
   assert.deepEqual(missing, []);
 });
 
+test('CI shards hash the full name of explicit files without a .test.js suffix', (context) => {
+  const { directory, runTests } = runnerFixture(context);
+  const files = ['dist/test/shared/custom.js', 'dist/test/shared/cached.js'];
+  fs.mkdirSync(path.join(directory, 'dist/test/shared'), { recursive: true });
+  for (const file of files)
+    fs.writeFileSync(path.join(directory, file), `require('node:test')('${path.basename(file)}', () => {});`);
+  // Both paths used to hash as "shared/c". Their full names hash to different shards.
+  const result = runTests('--ci-shard=1/2', ...files);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /ok \d+ - custom\.js/);
+  assert.doesNotMatch(result.stdout, /ok \d+ - cached\.js/);
+});
+
 test('weighted CI shards keep each suite in one shard and spread the slow suites', (context) => {
   const { directory, runTests } = runnerFixture(context);
   const slowNames = Object.keys(slowSuiteWeights);

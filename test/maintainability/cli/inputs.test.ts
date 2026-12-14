@@ -179,6 +179,32 @@ test('a base config from an uninstalled package keeps local settings while a mis
   assert.throws(() => broken('./core/item', path.join(root, 'src/entry.ts')), /Invalid compiler configuration/);
 });
 
+test('a missing base is reported once per resolver and remains visible on a later scan', (context) => {
+  const root = fixture(context, {
+    'tsconfig.json': '{"extends":"@project/base-config/tsconfig.json"}',
+    'src/entry.ts': '',
+    'src/item.ts': '',
+  });
+  const notes = context.mock.method(console, 'error', () => {});
+  for (let index = 0; index < 2; index++) {
+    const resolve = createResolver(root, listFiles(root));
+    resolve('./item', path.join(root, 'src/entry.ts'));
+    resolve('./entry', path.join(root, 'src/item.ts'));
+  }
+  assert.equal(notes.mock.callCount(), 2);
+});
+
+test('an explicit JSONC base supplies inherited compiler aliases', (context) => {
+  const root = fixture(context, {
+    'tsconfig.json': '{"extends":"./base.jsonc"}',
+    'base.jsonc': '{// shared settings\n"compilerOptions":{"paths":{"@core/*":["./src/core/*"]}}}',
+    'src/entry.ts': '',
+    'src/core/item.ts': '',
+  });
+  const resolve = createResolver(root, listFiles(root));
+  assert.equal(resolve('@core/item', path.join(root, 'src/entry.ts')), 'src/core/item.ts');
+});
+
 test('conditional package imports respect the usage-site resolution mode', (context) => {
   const source = "import '#impl'; import value = require('#impl');";
   const root = fixture(context, {

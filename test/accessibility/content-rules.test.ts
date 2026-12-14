@@ -44,12 +44,15 @@ test('link-text-not-descriptive flags generic link text in JSX', () => {
       '<a href="/x"> read more... </a>',
       '<a href="/x">{"here"}</a>',
       '<a href="/x">More</a>',
+      '<a href="/x" aria-label="">Click here</a>',
+      '<a href="/x" aria-labelledby=" ">More</a>',
     ],
     [
       '<a href="/x">Learn more</a>',
       '<a href="/x">Pricing</a>',
       '<a href="/x" aria-label="Pricing">here</a>',
       '<a href="/x" aria-labelledby="t">here</a>',
+      '<a href="/x" aria-label={label}>here</a>',
       '<a href="/x">{label}</a>',
       '<a href="/x">click here <b>for pricing</b></a>',
       '<a href="/x">here <Icon /></a>',
@@ -196,6 +199,14 @@ test('input-missing-autocomplete flags personal-data inputs without autocomplete
   );
 });
 
+test('template forms and empty form references do not disable autocomplete', () => {
+  for (const source of [
+    '<template><form id="prefs" autocomplete="off"></form></template><form id="prefs"></form><input form="prefs" type="email" aria-label="Email">',
+    '<form autocomplete="off"><input form="" type="email" aria-label="Email"></form>',
+  ])
+    assert.ok(templateRuleIds('page.html', source).includes('a11y-input-missing-autocomplete'));
+});
+
 test('input-missing-autocomplete treats a controlled value as an empty field and other computed values as data', () => {
   const ruleId = 'a11y-input-missing-autocomplete';
   assertJsx(
@@ -283,6 +294,8 @@ test('heading-level-skipped flags a jump of more than one level within one root'
       '<main><h2>A</h2><h4>B</h4></main>',
       '<main><h1>A</h1><section><h3>B</h3></section></main>',
       '<main><h2>A</h2><div role="heading" aria-level="4">B</div></main>',
+      '<main><h2>A</h2><div role="future heading" aria-level="4">B</div></main>',
+      '<main><div role="heading">A</div><h4>B</h4></main>',
       '<main><h2>A</h2><h3 role="tab">B</h3><h4>C</h4></main>',
       '<main><h2>A</h2><h4 hidden>X</h4><h4>C</h4></main>',
     ],
@@ -297,6 +310,9 @@ test('heading-level-skipped flags a jump of more than one level within one root'
       '<main><h2>A</h2><h4 aria-hidden="true">B</h4><h3>C</h3></main>',
       '<main><h2>A</h2><div hidden><h5>B</h5></div></main>',
       '<main><h2>A</h2><div role="heading" aria-level="3">B</div><h4>C</h4></main>',
+      '<main><h2>A</h2><div role="future heading" aria-level="3">B</div><h4>C</h4></main>',
+      '<main><h1>A</h1><div role="button heading" aria-level="4">B</div></main>',
+      '<main><h3 role="heading">A</h3><h4>B</h4></main>',
       '<main><h2>A</h2><div role="heading" aria-level={level}>B</div><h5>C</h5></main>',
       '<main><h2>A</h2>{wide ? <h2>B</h2> : <h4>C</h4>}</main>',
       '<main><h2>A</h2>{wide && <h4>B</h4>}</main>',
@@ -319,6 +335,18 @@ test('heading-level-skipped flags a jump of more than one level within one root'
   assert.deepEqual(templateRuleIds('Page.vue', '<template><div><h2>A</h2><h5>B</h5></div></template>'), [
     'a11y-heading-level-skipped',
   ]);
+});
+
+test('inert and fallback content cannot introduce or bridge a heading gap', () => {
+  for (const tag of ['template', 'noscript', 'iframe']) {
+    const headings = (inner: number, last: number) =>
+      templateRuleIds(
+        'page.html',
+        `<main><h1>A</h1><${tag}><h${inner}>B</h${inner}></${tag}><h${last}>C</h${last}></main>`,
+      ).filter((rule) => rule === 'a11y-heading-level-skipped');
+    assert.equal(headings(4, 2).length, 0, tag);
+    assert.equal(headings(2, 3).length, 1, tag);
+  }
 });
 
 test('optional headings can bridge a gap only in a reachable sequence', () => {

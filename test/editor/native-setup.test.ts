@@ -39,7 +39,19 @@ test('native editor setup creates, repeats and upgrades generated files while pr
     assert.ok(before.includes(editor.expected), before);
     if (editor.name === 'nvim') {
       const filetypes = /filetypes = \{(.*?)\}/.exec(before)?.[1];
-      for (const language of ['typescript', 'ruby', 'php', 'kotlin', 'c', 'cpp'])
+      for (const language of [
+        'typescript',
+        'ruby',
+        'php',
+        'kotlin',
+        'c',
+        'cpp',
+        'sql',
+        'prisma',
+        'astro',
+        'yaml',
+        'dockerfile',
+      ])
         assert.ok(filetypes?.includes("'" + language + "'"), filetypes);
       assert.match(before, /root_dir = function\(bufnr, on_dir\)/);
       assert.match(before, /if file == '' then return end/);
@@ -48,6 +60,12 @@ test('native editor setup creates, repeats and upgrades generated files while pr
         /^ +local root = vim\.fs\.root\(bufnr, \{ 'loadwise\.config\.json', 'loadwise\.config\.jsonc', .*'Gemfile'.*'\.git'.*\}\)/m,
       );
       assert.match(before, /on_dir\(root or vim\.fs\.dirname\(file\)\)/);
+    }
+    if (editor.name === 'helix') {
+      assert.ok(before.includes('[language-server.astro-ls]'));
+      for (const language of ['sql', 'prisma', 'astro', 'yaml', 'dockerfile'])
+        assert.ok(before.includes(`name = "${language}"\nlanguage-servers = [`));
+      assert.ok(before.includes('["yaml-language-server", "ansible-language-server", "loadwise"]'));
     }
     assert.match(setup(editor.name, servers[0]), /Already configured/);
     assert.match(setup(editor.name, servers[1]), /Updated/);
@@ -77,6 +95,7 @@ test('native editor setup ignores relative config-home env values and preserves 
         cwd: project,
         env: { ...process.env, HOME: home, USERPROFILE: home, ...extraEnv },
         encoding: 'utf8',
+        stdio: 'pipe',
         windowsHide: true,
       },
     );
@@ -104,4 +123,8 @@ test('native editor setup ignores relative config-home env values and preserves 
   });
   assert.match(spacedOut, /Configured/);
   assert.ok(fs.existsSync(path.join(spacedConfig, 'nvim-spaced', 'plugin', 'loadwise.lua')));
+  for (const profile of ['../outside', '..\\outside', '.', '..']) {
+    assert.throws(() => runNvimSetup({ XDG_CONFIG_HOME: spacedConfig, NVIM_APPNAME: profile }), /NVIM_APPNAME/);
+  }
+  assert.equal(fs.existsSync(path.join(home, 'outside')), false);
 });

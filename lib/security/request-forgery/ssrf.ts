@@ -35,16 +35,7 @@ import type {
   VariableDeclaration,
 } from 'typescript';
 import type { SecurityRuleContext, UrlControl } from '../../shared/types.js';
-import { isGlobalIdentifier } from '../../shared/analysis/ast-helpers.js';
-
-/** How a client's calls take a URL: see `clients`. */
-type ClientStyle = 'url' | 'method-url' | 'options';
-
-/** A call to a known HTTP client; `method` is undefined when the client itself is called. */
-interface ClientCall {
-  module: string;
-  method: string | undefined;
-}
+import { clientCall, clients, verbMethods, type ClientCall } from './ssrf-client.js';
 
 /**
  * A URL-bearing expression of a client call; `hostOnly` marks an options object's `host` and
@@ -63,29 +54,6 @@ const message = (label: string) =>
 const hostHeaderReason =
   'The host comes from the Host header; a reverse proxy that accepts only known hosts makes this unreachable.';
 
-const verbMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'request', 'stream']);
-const clientPropertyMethods = new Set([...verbMethods, 'fetch', 'default']);
-// Module -> how its calls take a URL: 'url' (first argument, a URL or a config object),
-// 'method-url' (the method name first, as `needle('get', url)`), or 'options' (a URL or an
-// http.request options object).
-const clients: Record<string, ClientStyle> = {
-  axios: 'url',
-  got: 'url',
-  ky: 'url',
-  'node-fetch': 'url',
-  'cross-fetch': 'url',
-  'isomorphic-fetch': 'url',
-  undici: 'url',
-  superagent: 'url',
-  needle: 'method-url',
-  http: 'options',
-  https: 'options',
-  '@nestjs/axios': 'url',
-  request: 'url',
-  'request-promise': 'url',
-  'request-promise-native': 'url',
-  'postman-request': 'url',
-};
 // The `request` family also takes the URL as an options object's `uri`.
 const requestModules = new Set(['request', 'request-promise', 'request-promise-native', 'postman-request']);
 const fetchModules = new Set(['node-fetch', 'cross-fetch', 'isomorphic-fetch', 'undici']);
@@ -95,40 +63,6 @@ const filterModules = new Set(['ssrf-req-filter', 'request-filtering-agent']);
 
 type Transport = 'http' | 'https';
 const allTransports: readonly Transport[] = ['http', 'https'];
-
-// `const api = axios.create(...)`, so `api.get(url)` is recognised without installed types.
-function createdClient(receiver: Expression, context: SecurityRuleContext): string | undefined {
-  const node = strip(receiver);
-  if (!ts.isIdentifier(node)) return;
-  const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
-  const initializer = declaration && ts.isVariableDeclaration(declaration) ? strip(declaration.initializer) : undefined;
-  if (!initializer || !ts.isCallExpression(initializer)) return;
-  const callee = strip(initializer.expression);
-  if (!ts.isPropertyAccessExpression(callee) || !['create', 'extend'].includes(callee.name.text)) return;
-  const root = strip(callee.expression);
-  const binding = ts.isIdentifier(root) ? importedFrom(root, context.checker) : undefined;
-  return binding && clients[binding.module] === 'url' ? binding.module : undefined;
-}
-
-// { module, method } for a call to a known HTTP client, or undefined.
-function clientCall(call: CallExpression, context: SecurityRuleContext): ClientCall | undefined {
-  if (!call.arguments.length) return;
-  const callee = strip(call.expression);
-  if (ts.isIdentifier(callee) && callee.text === 'fetch' && isGlobalIdentifier(callee, context.checker))
-    return { module: 'fetch', method: undefined };
-  if (ts.isPropertyAccessExpression(callee)) {
-    if (!clientPropertyMethods.has(callee.name.text)) return;
-    const created = createdClient(callee.expression, context);
-    if (created) return { module: created, method: callee.name.text };
-  }
-  const library = context.libraryCall(call);
-  if (!library || library.module === undefined || !Object.hasOwn(clients, library.module)) return;
-  // A namespace call (`https.get`) names the export; a default or instance call names the method. A
-  // whole required module (`const got = require('got'); got(url)`) is the client itself.
-  const calledItself = library.exported === 'default' || library.exported === '*';
-  const method = library.method ?? (calledItself ? undefined : library.exported);
-  return { module: library.module, method };
-}
 
 // The options object a call passes inline, or through a const initialized with an object literal
 // that no code changes or hands elsewhere. A named object with a property write, spread, accessor
@@ -226,6 +160,50 @@ function helperWrites(call: CallExpression, options: Expression, context: Securi
   });
 }
 
+function addressOption(
+  client: ClientCall,
+  options: ObjectLiteralExpression | undefined,
+  name: string,
+  context: SecurityRuleContext,
+) {
+  const override = options && effectiveOption(options, name, context);
+  if (override || !client.defaults) return override;
+  const inherited = urlOptions(client.defaults, context);
+  return inherited && effectiveOption(inherited, name, context);
+}
+
+function configuredAddress(
+  call: CallExpression,
+  client: ClientCall,
+  firstOptions: ObjectLiteralExpression | undefined,
+  context: SecurityRuleContext,
+): UrlArgument | undefined {
+  const { module, method } = client;
+  const axios = module === 'axios' || module === '@nestjs/axios';
+  const nodeHttp = module === 'http' || module === 'https';
+  if (!axios && !nodeHttp && module !== 'got' && module !== 'ky') return;
+  const payload = axios && method && ['post', 'put', 'patch'].includes(method);
+  const config = call.arguments[payload ? 2 : 1];
+  const options = firstOptions ?? (config && urlOptions(config, context));
+  // Node derives hostname from the URL, and hostname takes precedence over host.
+  if (nodeHttp) {
+    const hostname = !firstOptions && options && effectiveOption(options, 'hostname', context);
+    return hostname ? { expression: hostname, hostOnly: true } : undefined;
+  }
+  const name = axios ? 'baseURL' : 'prefixUrl';
+  const address = addressOption(client, options, name, context);
+  if (!address) return;
+  const url = firstOptions ? effectiveOption(firstOptions, 'url', context) : call.arguments[0];
+  if (
+    axios &&
+    url &&
+    possibleTransports(url, context).size === 1 &&
+    addressOption(client, options, 'allowAbsoluteUrls', context)?.kind !== ts.SyntaxKind.FalseKeyword
+  )
+    return;
+  return { expression: address, hostOnly: false, overridable: axios };
+}
+
 // The URL-bearing expressions of a client call: [{ expression, hostOnly }].
 function urlArguments(call: CallExpression, client: ClientCall, context: SecurityRuleContext): UrlArgument[] {
   const { module, method } = client;
@@ -237,12 +215,13 @@ function urlArguments(call: CallExpression, client: ClientCall, context: Securit
   const first = call.arguments[methodFirst ? 1 : 0];
   if (!first) return [];
   const options = urlOptions(first, context);
-  if (!options) return [{ expression: first, hostOnly: false }, ...optionWrites(first, context)];
-  const urlNames = requestModules.has(module) ? ['url', 'uri'] : ['url', 'baseURL', 'prefixUrl', 'origin'];
-  const found: UrlArgument[] = [];
+  const configured = configuredAddress(call, client, options, context);
+  const found: UrlArgument[] = configured ? [configured] : [];
+  if (!options) return [{ expression: first, hostOnly: false }, ...optionWrites(first, context), ...found];
+  const urlNames = requestModules.has(module) ? ['url', 'uri'] : ['url', 'origin'];
   for (const name of urlNames) {
     const value = effectiveOption(options, name, context);
-    if (value) found.push({ expression: value, hostOnly: false, overridable: name === 'baseURL' });
+    if (value) found.push({ expression: value, hostOnly: false });
   }
   for (const name of ['hostname', 'host']) {
     const value = effectiveOption(options, name, context);
@@ -627,6 +606,12 @@ function checkRequestUrl(call: CallExpression, context: SecurityRuleContext) {
 function optionsUrl(expression: Expression, context: SecurityRuleContext): Expression {
   const options = ts.isIdentifier(unwrapExpression(expression)) && optionsObject(expression, context);
   if (!options || ['baseURL', 'prefixUrl', 'origin', 'hostname', 'host'].some((name) => propertyValue(options, name)))
+    return expression;
+  if (
+    options.properties.some(
+      (property) => ts.isSpreadAssignment(property) && context.taint.trace(property.expression, 'url'),
+    )
+  )
     return expression;
   return effectiveOption(options, 'url', context) ?? expression;
 }

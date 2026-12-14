@@ -109,11 +109,26 @@ test('img-missing-alt accepts alt, decorative markup, hidden images, spreads and
     '<img role="presentation" />',
     '<img role="none" />',
     '<img aria-hidden="true" />',
+    '<div aria-hidden="true"><img src="decorative.png" /></div>',
+    '<section hidden><img src="decorative.png" /></section>',
+    '<section hidden><area href="/rooms" /></section>',
+    '<div aria-hidden="true"><area href="/rooms" tabIndex={-1} /></div>',
     '<img {...props} />',
     '<Image src="a.png" />',
     '<input type="text" aria-label="Name" />',
     '<area alt="Map" href="/x" />',
   ]);
+});
+
+test('image alternatives remain necessary when an ancestor does not prevent exposure or keyboard access', () => {
+  for (const source of [
+    '<div aria-hidden="false"><img /></div>',
+    '<div aria-hidden="true"><img tabIndex={0} /></div>',
+    '<div aria-hidden="true"><area href="/rooms" /></div>',
+    '<div hidden="until-found"><img /></div>',
+    '<div hidden style={{ display: "block" }}><img /></div>',
+  ])
+    assert.ok(ruleIds(source).includes('a11y-img-missing-alt'), source);
 });
 
 test('button-missing-type flags a typeless button with a click handler inside a form only', () => {
@@ -421,6 +436,11 @@ test('missing-form-label flags unlabelled controls', () => {
     '<input type="text" />',
     '<input />',
     '<input placeholder="Name" />',
+    '<input role="presentation" />',
+    '<input role="none" />',
+    '<select role="presentation" />',
+    '<textarea role="none" tabIndex={-1} />',
+    '<fieldset disabled><legend><input role="none" /></legend></fieldset>',
     '<select />',
     '<textarea />',
     '<div><label htmlFor="other">Other</label><input id="name" /></div>',
@@ -432,6 +452,13 @@ test('missing-form-label says a placeholder is the only label instead of claimin
   assert.match(placeholderOnly.message, /relies on its placeholder as its only label/);
   assert.doesNotMatch(placeholderOnly.message, /without saying what to enter/);
   assert.match(check('<input placeholder="" />')[0].message, /without saying what to enter/);
+});
+
+test('a dynamic label target cannot point to a control without an id', () => {
+  assertFlags('a11y-missing-form-label', [
+    '<div><label htmlFor={id}>Name</label><input id="name" /><input /></div>',
+    '<div><label htmlFor={id}>Name</label><textarea /></div>',
+  ]);
 });
 
 test('missing-form-label accepts names, wrapping labels, label for ids and uncertain cases', () => {
@@ -450,8 +477,9 @@ test('missing-form-label accepts names, wrapping labels, label for ids and uncer
     '<input type="hidden" />',
     '<input type="file" hidden />',
     '<input type="text" aria-hidden="true" tabIndex={-1} />',
-    '<input role="presentation" />',
-    '<input role="none" />',
+    '<input role="presentation" disabled />',
+    '<input role="none" inert />',
+    '<fieldset disabled><input role="none" /></fieldset>',
     '<slot><input /></slot>',
     '<input type="submit" />',
     '<input type="button" />',
@@ -716,19 +744,31 @@ test('the JSX analyzer distinguishes the global undefined from a local binding',
     'export const globalImage = <img alt={undefined} />;',
     'export const globalFrame = <iframe title={undefined} />;',
     'export function localImage(undefined: string) { return <img alt={undefined} />; }',
+    'export const label = <img aria-label={undefined} />;',
+    'export const hidden = <button hidden={undefined} />;',
+    'export function localLabel(undefined: string) { return <img aria-label={undefined} />; }',
+    'export function localHidden(undefined: boolean) { return <button hidden={undefined} />; }',
   ]);
   assert.deepEqual(
     findings.map(({ ruleId, line }) => [ruleId, line]),
     [
       ['a11y-img-missing-alt', 1],
       ['a11y-iframe-missing-title', 2],
+      ['a11y-img-missing-alt', 4],
+      ['a11y-button-missing-name', 5],
     ],
   );
+});
+
+test('null JSX values omit native booleans and name attributes without discarding ARIA tokens', () => {
+  assertFlags('a11y-img-missing-alt', ['<img hidden={null} aria-label={null} />', '<img aria-labelledby={null} />']);
+  assertSilent(['<img hidden />', '<img hidden={true} />', '<img aria-label={false} />']);
 });
 
 test('positive-tabindex flags static values above zero', () => {
   assertFlags('a11y-positive-tabindex', [
     '<div tabIndex={1} />',
+    '<div tabIndex={+1} />',
     '<div tabIndex="3" />',
     '<button type="button" tabIndex={10}>Save</button>',
   ]);
@@ -839,6 +879,49 @@ test('aria-hidden-focus locates exposed native keyboard stops inside hidden subt
   ])
     assert.ok(!ruleIds('<div aria-hidden="true">' + control + '</div>').includes(target), control);
   assert.ok(!ruleIds('<button aria-hidden={state}>Save</button>').includes(target));
+});
+
+test('hidden focus includes first summaries, media controls, image maps and editing hosts', () => {
+  const target = 'a11y-aria-hidden-focus';
+  const count = (source: string) =>
+    ruleIds(`<section aria-hidden="true">${source}</section>`).filter((rule) => rule === target).length;
+  for (const source of [
+    '<details><summary>More</summary><summary>Other</summary><button>Hidden</button></details>',
+    '<details open><summary>More</summary><summary>Other</summary></details>',
+    '<fieldset disabled><legend><button>First</button></legend><legend><button>Other</button></legend></fieldset>',
+    '<map name="rooms"><area href="/rooms" alt="Rooms" /></map>',
+    '<video controls />',
+    '<audio controls />',
+    '<div contentEditable><span contentEditable>Nested</span></div>',
+    '<p contentEditable="plaintext-only" />',
+  ])
+    assert.equal(count(source), 1, source);
+  for (const source of [
+    '<summary>Orphan</summary>',
+    '<details inert><summary>More</summary></details>',
+    '<video controls={enabled} />',
+    '<audio controls tabIndex={-1} />',
+    '<area />',
+    '<div contentEditable="false" />',
+    '<p contentEditable={enabled} />',
+  ])
+    assert.equal(count(source), 0, source);
+});
+
+test('an explicit tab stop applies to other rendered intrinsic tags', () => {
+  assertFlags('a11y-aria-hidden-focus', [
+    '<svg aria-hidden tabIndex={0} />',
+    '<table aria-hidden tabIndex={0} />',
+    '<form aria-hidden tabIndex={0} />',
+    '<figure aria-hidden tabIndex={0} />',
+  ]);
+  assertSilent([
+    '<input type="hidden" aria-hidden tabIndex={0} />',
+    '<button disabled aria-hidden tabIndex={0}>Save</button>',
+    '<track aria-hidden tabIndex={0} />',
+    '<table aria-hidden tabIndex={-1} />',
+    '<Form aria-hidden tabIndex={0} />',
+  ]);
 });
 
 test('canvas only acts as a known tab stop with an explicit nonnegative tabindex', () => {

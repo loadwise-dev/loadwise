@@ -3,7 +3,7 @@ import { hasPromiseType } from '../async/awaits.js';
 import { declaredTypeNode, smallLiteralLimit, syncCallback } from '../collections/collection-bindings.js';
 import { hasSmallReadonlyTuple } from '../collections/collection-bounds.js';
 import { standardInterface } from '../collections/repeated.js';
-import { mappedTask, schedulesLimitedWork, usesSharedSemaphore } from './promise-schedulers.js';
+import { mappedTask, schedulesLimitedWork, sharedSemaphoreCoverage } from './promise-schedulers.js';
 import {
   effectiveProperty,
   isUnshadowedGlobal,
@@ -563,6 +563,17 @@ function transformsSmallCollection(source: Expression, checker: CheckerAdapter):
   );
 }
 
+function promiseAllMessage(input: Expression, checker: CheckerAdapter, settled: boolean): string {
+  if (settled)
+    return 'Promise.allSettled runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.';
+  const coverage = sharedSemaphoreCoverage(input, checker);
+  if (coverage === 'mapper')
+    return 'The semaphore limits concurrent work. Mapping the collection still creates one promise per item before awaiting Promise.all.';
+  if (coverage === 'try')
+    return 'The mapper acquires a shared semaphore before starting work. Check whether the catch handler starts additional work without a concurrency limit. Mapping still creates one promise per item.';
+  return 'Promise.all runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.';
+}
+
 function checkUnboundedPromiseAll(call: CallExpression, context: PerformanceRuleContext, cliReason?: string): void {
   const settled = isGlobalMethodCall(call, 'Promise', 'allSettled', context.checker);
   if ((!settled && !isGlobalMethodCall(call, 'Promise', 'all', context.checker)) || call.arguments.length === 0) return;
@@ -592,17 +603,7 @@ function checkUnboundedPromiseAll(call: CallExpression, context: PerformanceRule
   if (isDbQueryInMap(arg)) return;
   if (ts.isCallExpression(arg) && !isUnboundedCollection(arg, context.checker)) return;
   if (singleUseSource && transformsSmallCollection(singleUseSource, context.checker)) return;
-  const semaphore = !settled && usesSharedSemaphore(schedulerInput, context.checker);
-  context.report(
-    call,
-    'unbounded-promise-all',
-    semaphore
-      ? 'The semaphore limits concurrent work. Mapping the collection still creates one promise per item before awaiting Promise.all.'
-      : settled
-        ? 'Promise.allSettled runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.'
-        : 'Promise.all runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.',
-    cliReason,
-  );
+  context.report(call, 'unbounded-promise-all', promiseAllMessage(schedulerInput, context.checker, settled), cliReason);
 }
 
 export { checkUnboundedPromiseAll };

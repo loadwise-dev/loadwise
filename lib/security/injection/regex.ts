@@ -1,8 +1,16 @@
 // `regex-from-input`: request text compiled as a regular expression, by `RegExp`, by a string
 // method that converts its argument to a pattern, or as a MongoDB `$regex` operand.
 import { ts } from '../../shared/analysis/compiler.js';
+import { isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { reportTraced, isGlobalName } from './shared.js';
-import type { CallExpression, Expression, NewExpression, PropertyAssignment, PropertyName } from 'typescript';
+import type {
+  CallExpression,
+  Expression,
+  NewExpression,
+  PropertyAssignment,
+  PropertyName,
+  ShorthandPropertyAssignment,
+} from 'typescript';
 import type { SecurityRuleContext, TypeAdapter } from '../../shared/types.js';
 
 const ruleId = 'regex-from-input';
@@ -39,14 +47,25 @@ function canBeString(type: TypeAdapter): boolean {
 // `search` method other than the string ones, while a search client such as `index.search(q)` is
 // not request data.
 function isStringReceiver(receiver: Expression, context: SecurityRuleContext): boolean {
-  const flags = context.checker.getTypeAtLocation(receiver).flags;
-  if (flags & ts.TypeFlags.StringLike) return true;
+  const type = context.checker.getTypeAtLocation(receiver);
+  const flags = type.flags;
+  if (
+    flags & ts.TypeFlags.StringLike ||
+    (type.isUnion() && type.types?.some((member) => member.flags & ts.TypeFlags.StringLike))
+  )
+    return true;
   return !!(flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) && !!context.taint.trace(receiver, 'regex-subject');
 }
 
 function checkCall(node: CallExpression | NewExpression, context: SecurityRuleContext) {
   const callee = ts.skipOuterExpressions(node.expression);
-  if (isGlobalName(callee, regexConstructors, context.checker)) return reportPattern(node.arguments?.[0], context);
+  if (
+    isGlobalName(callee, regexConstructors, context.checker) ||
+    ((ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
+      staticMemberName(callee) === 'RegExp' &&
+      isUnshadowedGlobal(ts.skipOuterExpressions(callee.expression), 'globalThis', context.checker))
+  )
+    return reportPattern(node.arguments?.[0], context);
   if (!ts.isCallExpression(node)) return;
   const stringCall = stringMethodCall(node);
   if (stringCall === undefined || !patternMethods.has(stringCall.method)) return;
@@ -67,9 +86,9 @@ function staticKeyName(name: PropertyName) {
   return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
 }
 
-function checkRegexOperator(property: PropertyAssignment, context: SecurityRuleContext) {
+function checkRegexOperator(property: PropertyAssignment | ShorthandPropertyAssignment, context: SecurityRuleContext) {
   if (staticKeyName(property.name) !== '$regex') return;
-  reportPattern(property.initializer, context);
+  reportPattern(ts.isShorthandPropertyAssignment(property) ? property.name : property.initializer, context);
 }
 
 export { checkCall, checkRegexOperator };

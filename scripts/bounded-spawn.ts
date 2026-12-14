@@ -44,6 +44,7 @@ export function createBoundedCapture(requestedBytes: number): BoundedCapture {
         truncated = true;
         // Keep the raw prefix: a character split across chunks is trimmed once in text().
         chunks.push(buffer.subarray(0, maxBytes - bytes));
+        bytes = maxBytes;
         return;
       }
       chunks.push(buffer);
@@ -64,7 +65,7 @@ export function createBoundedCapture(requestedBytes: number): BoundedCapture {
 
 interface CapturedRun {
   stdout: string;
-  status: number | null;
+  status: number;
 }
 
 export function spawnCaptured(
@@ -88,7 +89,7 @@ export function spawnCaptured(
       clearTimeout(timer);
       reject(new Error(`${label}: ${error.message}`));
     });
-    child.on('close', (code: number | null) => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer);
       const errText = stderr.text().trim();
       const errSuffix = errText ? `: ${errText}${stderr.truncated ? ' (stderr truncated)' : ''}` : '';
@@ -96,7 +97,12 @@ export function spawnCaptured(
         reject(new Error(`${label}: stdout exceeded ${capturableBytes(maxOutputBytes)} bytes (truncated)${errSuffix}`));
         return;
       }
-      if (code !== 0 && code !== null) {
+      if (signal !== null || code === null) {
+        const reason = signal ? `terminated by ${signal}` : 'closed without an exit code';
+        reject(new Error(`${label}: ${reason}${errSuffix}`));
+        return;
+      }
+      if (code !== 0) {
         const outText = stdout.text();
         if (!outText.trim()) {
           reject(new Error(`${label}: exited with code ${code}${errSuffix}`));

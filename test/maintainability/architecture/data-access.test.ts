@@ -118,6 +118,32 @@ test('policy permits types, approved import sites, shadowed require and distinct
   assert.equal(findings("import 'pg';", { ...defaultRule, allowIn: ['main'] }).length, 1);
 });
 
+test('a file-local Node createRequire still loads restricted modules', () => {
+  const source = [
+    "import * as nodeModule from 'module';",
+    'const require = nodeModule.createRequire(import.meta.url);',
+    "require('pg');",
+    "function local(require) { require('pg'); }",
+  ].join('\n');
+  assert.deepEqual(
+    findings(source).map(({ line }) => line),
+    [3],
+  );
+  assert.deepEqual(findings(source.replace("'module'", "'custom-loader'")), []);
+});
+
+test('ambient module imports are erased while ordinary namespaces can load a driver', () => {
+  const source = [
+    "declare module 'kit' { import { Pool } from 'pg'; export const pool: Pool; }",
+    "declare namespace Types { export import driver = require('pg'); }",
+    "namespace Runtime { export const driver = require('pg'); }",
+  ].join('\n');
+  assert.deepEqual(
+    findings(source).map(({ line }) => line),
+    [3],
+  );
+});
+
 test('uses the resolved file for local restrictions and respects file-versus-directory precedence', () => {
   const modules = { 'store.ts': 'export const value = 1;', 'store/index.ts': 'export const value = 2;' };
   const source = ["import { value } from './store';", "export { value as nested } from './store/index.js';"].join('\n');

@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { tempDirectory } from './temp-project.js';
 
 const hookDirectory = 'hooks';
 const configuration = [
@@ -480,6 +481,67 @@ test(
     assert.notEqual(failed.status, 0);
     assert.equal(git(root, 'show', `:${file}`), unformatted);
     assert.equal(fs.existsSync(indexPath + '.lock'), false);
+  },
+);
+
+test('the pre-commit hook syncs staged files from an aliased checkout root', (context) => {
+  const file = 'data.json';
+  const root = repository(context, { [file]: '{}\n' });
+  const alias = path.join(tempDirectory(context), 'checkout');
+  fs.symlinkSync(root, alias, 'junction');
+  git(root, 'config', 'core.autocrlf', 'false');
+  fs.writeFileSync(path.join(root, file), '{"a":1}\n');
+  git(root, 'add', '--', file);
+  const result = spawnSync(process.execPath, [path.join(hookDirectory, 'pre-commit.mjs')], {
+    cwd: alias,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(root, 'show', ':' + file), '{ "a": 1 }\n');
+  assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), '{ "a": 1 }\n');
+});
+
+test(
+  'the pre-commit hook retries Windows working file locks and preserves late edits',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const root = repository(context, { 'data.json': '{}\n' });
+    git(root, 'config', 'core.autocrlf', 'false');
+    const probe = path.join(root, 'busy.cjs');
+    fs.writeFileSync(
+      probe,
+      `
+const fs = require('node:fs');
+const rename = fs.renameSync;
+let busy = true;
+fs.renameSync = (source, target) => {
+  if (busy && source.includes('.loadwise-format-')) {
+    busy = false;
+    if (process.env.LATE_EDIT) fs.writeFileSync(target, process.env.LATE_EDIT);
+    throw Object.assign(new Error('temporarily busy'), { code: 'EBUSY' });
+  }
+  return rename(source, target);
+};
+`,
+    );
+    for (const lateEdit of ['', '{"user":true}\n']) {
+      fs.writeFileSync(path.join(root, 'data.json'), '{"a":1}\n');
+      git(root, 'add', '--', 'data.json');
+      const hook = spawnSync(process.execPath, ['--require', probe, path.join(hookDirectory, 'pre-commit.mjs')], {
+        cwd: root,
+        env: { ...process.env, LATE_EDIT: lateEdit },
+        encoding: 'utf8',
+        windowsHide: true,
+      });
+      assert.equal(hook.status, 0, hook.stderr);
+      assert.equal(fs.readFileSync(path.join(root, 'data.json'), 'utf8'), lateEdit || '{ "a": 1 }\n');
+      assert.equal(git(root, 'show', ':data.json'), '{ "a": 1 }\n');
+      assert.equal(
+        fs.readdirSync(root).some((name) => name.startsWith('.loadwise-format-')),
+        false,
+      );
+    }
   },
 );
 

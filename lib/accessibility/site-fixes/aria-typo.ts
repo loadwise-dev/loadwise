@@ -37,7 +37,6 @@ const ariaTypo: SiteFixBuilder = ({ finding, node, sourceFile }) => {
   if (location.line + 1 !== finding.line || location.character + 1 !== finding.column) return;
 
   const attribute = node.parent;
-  if (!attribute.initializer || !ts.isStringLiteral(attribute.initializer)) return;
   const opening = attribute.parent.parent;
   if (!intrinsicTagPattern.test(opening.tagName.getText(sourceFile))) return;
 
@@ -50,7 +49,10 @@ const ariaTypo: SiteFixBuilder = ({ finding, node, sourceFile }) => {
   }
 
   const typo = node.getText(sourceFile);
-  if (typo === 'role') return roleTypo(attribute.initializer, sourceFile);
+  if (typo === 'role') {
+    if (!attribute.initializer || !ts.isStringLiteral(attribute.initializer)) return;
+    return roleTypo(attribute.initializer, sourceFile);
+  }
   if (!ordinaryAriaName.test(typo) || validAttributeNames.has(typo)) return;
   const replacement = closestAttributeName(typo);
   if (!replacement) return;

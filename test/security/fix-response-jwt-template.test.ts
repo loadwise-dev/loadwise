@@ -113,6 +113,13 @@ test('jwt expiry is a marked placeholder for review and withheld for non-literal
   assert.equal(requireFix(literal).requiresReview, true);
   assert.match(requireFix(literal).note ?? '', /placeholder/);
   assert.match(requireOnlyChange(literal).after, /\{ expiresIn: '15m' \}/);
+  const callback = findingFor(
+    context,
+    'jwt-sign-without-expiry',
+    `${header}jwt.sign({ id: 1 }, 'k', ((error, token) => done(error, token)));`,
+    jwtTypes,
+  );
+  assert.ok(requireOnlyChange(callback).after.includes("{ expiresIn: '15m' }, ((error, token) =>"));
   const opaque = findingFor(
     context,
     'jwt-sign-without-expiry',

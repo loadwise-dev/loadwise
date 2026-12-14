@@ -1,6 +1,11 @@
 // cors-credentials-any-origin: credentials are allowed for every origin.
 import { ts } from '../../shared/analysis/compiler.js';
-import { constInitializer, isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import {
+  constInitializer,
+  isUnshadowedGlobal,
+  staticMemberName,
+  staticPropertyName,
+} from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../bindings.js';
 import {
   unwrap,
@@ -13,7 +18,7 @@ import {
 } from './literals.js';
 import { checkOriginOption, checkTestCall } from './cors-origin-regex.js';
 import type { CallExpression, Expression, Node, PropertyAssignment } from 'typescript';
-import type { SecurityRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 const ruleId = 'cors-credentials-any-origin';
 const message =
@@ -153,31 +158,37 @@ function checkManualHeaders(call: CallExpression, context: SecurityRuleContext) 
   if (!setter || !headerSetters.has(setter) || call.arguments.length < 2) return;
   const [name, value] = call.arguments;
   if (!ts.isStringLiteralLike(name) || name.text.toLowerCase() !== 'access-control-allow-origin') return;
-  if (!originHeaderPattern.test(valueText(value, context))) return;
-  if (underDevelopmentGuard(call, context) || isAllowlistedOrigin(call, unwrap(value).getText())) return;
+  if (!isOriginHeader(value, context)) return;
+  if (underDevelopmentGuard(call, context) || isAllowlistedOrigin(call, unwrap(value).getText(), context.checker))
+    return;
   const scope = ts.findAncestor(call, ts.isFunctionLike);
   if (scope && allowsCredentials(scope)) context.report(call, ruleId, message);
 }
 
+interface OriginCheck {
+  text: string;
+  checker: CheckerAdapter;
+}
+
 // A negated membership test in an early-exit guard (`!allowed.includes(origin)`,
 // `allowed.indexOf(origin) === -1`).
-function rejectsNonMember(condition: Expression, originText: string): boolean {
+function rejectsNonMember(condition: Expression, origin: OriginCheck): boolean {
   const node = unwrap(condition);
   if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
-    return testsMembership(node.operand, originText);
+    return testsMembership(node.operand, origin);
   }
   if (ts.isBinaryExpression(node)) {
     const operator = node.operatorToken.kind;
     if (operator === ts.SyntaxKind.BarBarToken) {
-      return rejectsNonMember(node.left, originText) || rejectsNonMember(node.right, originText);
+      return rejectsNonMember(node.left, origin) || rejectsNonMember(node.right, origin);
     }
     if (operator === ts.SyntaxKind.AmpersandAmpersandToken) {
-      return rejectsNonMember(node.left, originText) && rejectsNonMember(node.right, originText);
+      return rejectsNonMember(node.left, origin) && rejectsNonMember(node.right, origin);
     }
     const left = unwrap(node.left);
     const comparison = `${node.operatorToken.getText()} ${node.right.getText()}`;
     return ts.isCallExpression(left) && methodName(left) === 'indexOf' && missingIndexTests.has(comparison)
-      ? passesOrigin(left, originText)
+      ? passesOrigin(left, origin)
       : false;
   }
   return false;
@@ -185,56 +196,99 @@ function rejectsNonMember(condition: Expression, originText: string): boolean {
 
 // The echoed origin sits in the true branch of a membership test, or after an early-exit guard
 // that rejects non-members.
-function isAllowlistedOrigin(node: Node, originText: string) {
+function isAllowlistedOrigin(node: Node, text: string, checker: CheckerAdapter) {
+  const origin = { text, checker };
   for (const { condition, branch } of enclosingBranches(node)) {
-    if (branch === 'true' && testsMembership(condition, originText)) return true;
+    if (branch === 'true' && testsMembership(condition, origin)) return true;
   }
   for (const condition of precedingExitGuards(node)) {
-    if (rejectsNonMember(condition, originText)) return true;
+    if (rejectsNonMember(condition, origin)) return true;
   }
   return false;
 }
 
 // A positive membership test in the condition, outside any negation.
-function testsMembership(condition: Expression, originText: string): boolean {
+function testsMembership(condition: Expression, origin: OriginCheck): boolean {
   const node = unwrap(condition);
   if (ts.isBinaryExpression(node)) {
     const operator = node.operatorToken.kind;
     if (operator === ts.SyntaxKind.AmpersandAmpersandToken)
-      return testsMembership(node.left, originText) || testsMembership(node.right, originText);
+      return testsMembership(node.left, origin) || testsMembership(node.right, origin);
     if (operator === ts.SyntaxKind.BarBarToken)
-      return testsMembership(node.left, originText) && testsMembership(node.right, originText);
+      return testsMembership(node.left, origin) && testsMembership(node.right, origin);
     const left = unwrap(node.left);
     const comparison = `${node.operatorToken.getText()} ${node.right.getText()}`;
     return ts.isCallExpression(left) && methodName(left) === 'indexOf' && foundIndexTests.has(comparison)
-      ? passesOrigin(left, originText)
+      ? passesOrigin(left, origin)
       : false;
   }
   if (!ts.isCallExpression(node)) return false;
   const method = methodName(node);
-  return method !== undefined && membershipMethods.has(method) && passesOrigin(node, originText);
+  return method !== undefined && membershipMethods.has(method) && passesOrigin(node, origin);
 }
 
-function passesOrigin(call: CallExpression, originText: string) {
+function passesOrigin(call: CallExpression, { text: originText, checker }: OriginCheck) {
   const [argument] = call.arguments;
   if (!argument) return false;
   const value = unwrap(argument);
-  if (!ts.isArrowFunction(value) && !ts.isFunctionExpression(value)) return value.getText() === originText;
-  let mentioned = false;
-  (function visit(node: Node): void {
-    mentioned ||= ts.isIdentifier(node) && node.text === originText;
-    if (!mentioned) ts.forEachChild(node, visit);
-  })(value.body);
-  return mentioned;
+  const method = methodName(call);
+  const callee = unwrap(call.expression);
+  if (
+    (method === 'includes' || method === 'indexOf') &&
+    (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))
+  ) {
+    const receiver = unwrap(callee.expression);
+    const list = ts.isIdentifier(receiver) ? unwrap(constInitializer(receiver, checker)) : receiver;
+    if (list && (ts.isStringLiteralLike(list) || ts.isTemplateExpression(list))) return false;
+  }
+  if (method !== 'some') return value.getText() === originText;
+  if (!ts.isArrowFunction(value) && !ts.isFunctionExpression(value)) return false;
+  // Promises and iterators are truthy regardless of the comparison in their bodies.
+  if (value.asteriskToken || value.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword))
+    return false;
+  const entry = value.parameters[0]?.name;
+  if (
+    !entry ||
+    !ts.isIdentifier(entry) ||
+    value.parameters.some((parameter) => parameter.name.getText() === originText)
+  )
+    return false;
+  let predicate: Expression;
+  if (ts.isBlock(value.body)) {
+    const [statement] = value.body.statements;
+    if (value.body.statements.length !== 1 || !ts.isReturnStatement(statement) || !statement.expression) return false;
+    predicate = unwrap(statement.expression);
+  } else predicate = unwrap(value.body);
+  if (ts.isBinaryExpression(predicate) && predicate.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken) {
+    const left = unwrap(predicate.left).getText();
+    const right = unwrap(predicate.right).getText();
+    return (left === entry.text && right === originText) || (right === entry.text && left === originText);
+  }
+  if (!ts.isCallExpression(predicate) || methodName(predicate) !== 'test') return false;
+  const predicateCallee = unwrap(predicate.expression);
+  return (
+    ts.isPropertyAccessExpression(predicateCallee) &&
+    unwrap(predicateCallee.expression).getText() === entry.text &&
+    unwrap(predicate.arguments[0])?.getText() === originText
+  );
 }
 
-function valueText(expression: Expression, context: SecurityRuleContext) {
+function isOriginHeader(expression: Expression, context: SecurityRuleContext) {
   const node = unwrap(expression);
-  if (!ts.isIdentifier(node)) return node.getText();
+  if (!ts.isIdentifier(node)) return originHeaderPattern.test(node.getText());
   const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
-  return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
-    ? declaration.initializer.getText()
-    : node.getText();
+  if (!declaration) return false;
+  if (ts.isVariableDeclaration(declaration) && declaration.initializer)
+    return originHeaderPattern.test(declaration.initializer.getText());
+  if (!ts.isBindingElement(declaration) || !ts.isObjectBindingPattern(declaration.parent)) return false;
+  const binding = declaration.parent.parent;
+  const key = declaration.propertyName ? staticPropertyName(declaration.propertyName) : node.text;
+  return (
+    key === 'origin' &&
+    ts.isVariableDeclaration(binding) &&
+    !!binding.initializer &&
+    staticMemberName(unwrap(binding.initializer)) === 'headers'
+  );
 }
 
 function allowsCredentials(scope: Node) {

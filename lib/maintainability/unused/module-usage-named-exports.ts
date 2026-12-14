@@ -1,16 +1,49 @@
 import ts from 'typescript';
-import type { ExportDeclaration, ExportSpecifier, SourceFile, Statement } from 'typescript';
+import type {
+  ExportDeclaration,
+  ExportSpecifier,
+  Expression,
+  Identifier,
+  SourceFile,
+  Statement,
+  StringLiteralLike,
+} from 'typescript';
 import type { FixChange } from '../../shared/types.js';
 import type { FixableFinding } from '../../shared/types/fix-run.js';
 import { hasModifier } from '../quality/modifiers.js';
 import type { ExportedName, NamedExportListEntry } from '../types/module-usage.js';
-import { bindingNames } from './module-usage-dynamic.js';
+import { bindingNames, isLoaderShadowed } from './module-usage-dynamic.js';
 
 type NamedExportList = ExportDeclaration & { exportClause: ts.NamedExports };
 
 interface NamedExports {
   lists: NamedExportList[];
   names: Set<string>;
+}
+
+function isModuleExports(node: Expression): boolean {
+  return (
+    ts.isPropertyAccessExpression(node) &&
+    node.name.text === 'exports' &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === 'module' &&
+    !isLoaderShadowed(node.expression)
+  );
+}
+
+// Keep dynamic exports opaque. A default import of a CommonJS module receives the whole object.
+export function commonJsExportNames(statement: Statement): (Identifier | StringLiteralLike)[] {
+  if (!ts.isExpressionStatement(statement) || !ts.isBinaryExpression(statement.expression)) return [];
+  const { left, right, operatorToken } = statement.expression;
+  if (operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isPropertyAccessExpression(left)) return [];
+  if (isModuleExports(left) && ts.isObjectLiteralExpression(right)) {
+    return right.properties.flatMap(({ name }) =>
+      name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) ? [name] : [],
+    );
+  }
+  const receiver = left.expression;
+  const namedExports = ts.isIdentifier(receiver) && receiver.text === 'exports' && !isLoaderShadowed(receiver);
+  return (namedExports || isModuleExports(receiver)) && ts.isIdentifier(left.name) ? [left.name] : [];
 }
 
 function isLocalNamedExportList(statement: Statement): statement is NamedExportList {
@@ -104,18 +137,25 @@ export function isExplicitExportRemoval({ ruleId, fix }: FixableFinding): boolea
 
 // Interactive approvals arrive after the scan, sometimes across a process boundary. Match
 // each approved edit to a single list entry before combining any removals.
-export function combineApprovedExports(approved: readonly FixableFinding[]): void {
-  const groups = new Map<string, FixChange[]>();
+export async function combineApprovedBindings(approved: readonly FixableFinding[]): Promise<void> {
+  const groups = new Map<string, { ruleId: string; changes: FixChange[] }>();
   for (const finding of approved) {
-    if (!isExplicitExportRemoval(finding) || finding.fix.changes.length !== 1) continue;
+    const { ruleId } = finding;
+    if (ruleId !== 'unused-import' && !isExplicitExportRemoval(finding)) continue;
+    if (finding.fix.changes.length !== 1) continue;
     const [change] = finding.fix.changes;
-    const key = JSON.stringify([change.file, change.line, change.before]);
-    const group = groups.get(key) ?? [];
-    group.push(change);
+    const key = JSON.stringify([ruleId, change.file, change.line, change.before]);
+    const group = groups.get(key) ?? { ruleId, changes: [] };
+    group.changes.push(change);
     groups.set(key, group);
   }
-  for (const group of groups.values()) {
+  for (const { ruleId, changes: group } of groups.values()) {
     if (group.length < 2) continue;
+    if (ruleId === 'unused-import') {
+      const { combineImportRemovals } = await import('../site-fixes/unused-bindings.js');
+      combineImportRemovals(group);
+      continue;
+    }
     const { before } = group[0];
     const source = ts.createSourceFile('exports.ts', before, ts.ScriptTarget.Latest, true);
     const lists = source.statements.filter(isLocalNamedExportList);

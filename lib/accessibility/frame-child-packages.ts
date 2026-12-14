@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Identifier } from 'typescript';
 import { importedFrom } from '../security/bindings.js';
+import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
+import { ts } from '../shared/analysis/compiler.js';
 import { isRecord } from '../shared/system/is-record.js';
 import type { CheckerAdapter, ProgramAdapter } from '../shared/types.js';
 import type { ProviderContract } from './frame-children.js';
@@ -15,7 +17,9 @@ const projectPackages = new WeakMap<ProgramAdapter, Map<string, boolean>>();
 function readPackageText(file: string, byteLimit: number): string | undefined {
   const entry = fs.lstatSync(file, { throwIfNoEntry: false, bigint: true });
   if (!entry?.isFile() || entry.size > BigInt(byteLimit)) return;
-  if (path.relative(file, fs.realpathSync.native(file))) return;
+  // A checkout can be reached through a junction. Keep rejecting links at the manifest or lockfile itself.
+  const expected = path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
+  if (path.relative(expected, fs.realpathSync.native(file))) return;
   const { O_RDONLY, O_NONBLOCK, O_NOFOLLOW } = fs.constants;
   const descriptor = fs.openSync(file, O_RDONLY | O_NONBLOCK | (O_NOFOLLOW ?? 0));
   try {
@@ -88,7 +92,7 @@ function hasUnpatchedPin(manifestPath: string): boolean {
 }
 
 function hasPinnedProviderOwner(declarationFile: string): boolean {
-  const owner = nearestManifest(declarationFile);
+  const owner = nearestManifest(fs.realpathSync.native(declarationFile));
   if (!owner || !/[/\\]node_modules[/\\]kbar[/\\]package\.json$/i.test(owner)) return false;
   const installed = readManifest(owner);
   return installed?.name === 'kbar' && installed.version === documentedKbarVersion;
@@ -120,8 +124,9 @@ function knownProvider(program: ProgramAdapter): ProviderContract {
     )
       return false;
     const tagSymbol = checker.getSymbolAtLocation(tag);
-    const resolved = tagSymbol && checker.getAliasedSymbol(tagSymbol);
-    const declaration = resolved && (resolved.valueDeclaration ?? resolved.declarations?.[0]);
+    if (!tagSymbol || !hasBitFlag(tagSymbol.flags, ts.SymbolFlags.Alias)) return false;
+    const resolved = checker.getAliasedSymbol(tagSymbol);
+    const declaration = resolved.valueDeclaration ?? resolved.declarations?.[0];
     try {
       if (declaration && !hasPinnedProviderOwner(declaration.getSourceFile().fileName)) return false;
       const owner = nearestManifest(tag.getSourceFile().fileName);

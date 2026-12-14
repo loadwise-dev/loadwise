@@ -8,6 +8,56 @@ import { tempProject } from '../shared/temp-project.js';
 
 const nativeOnly = { skip: !(await resolveAstGrepBinary()) && 'optional ast-grep binary is absent' };
 
+test('request reads include assigned and cast results and adjacent resource scopes', nativeOnly, async (context) => {
+  const root = tempProject(context, {
+    'Handler.java': `import java.io.ObjectInputStream;
+import javax.servlet.http.HttpServletRequest;
+class Handler {
+  String read(HttpServletRequest request) throws Exception {
+    ObjectInputStream reader = new ObjectInputStream(request.getInputStream());
+    String value = (String) reader.readObject();
+    return value;
+  }
+  Object resource(HttpServletRequest request) throws Exception {
+    try (ObjectInputStream reader = new ObjectInputStream(request.getInputStream())) {
+      return (String) reader.readObject();
+    }
+  }
+  Object filtered(HttpServletRequest request) throws Exception {
+    try (ObjectInputStream reader = new ObjectInputStream(request.getInputStream())) {
+      reader.setObjectInputFilter(filter);
+      return reader.readObject();
+    }
+  }
+}
+`,
+    'Handler.cs': `using Microsoft.AspNetCore.Http;
+using System.Runtime.Serialization.Formatters.Binary;
+class Handler {
+  string Read(HttpRequest request) {
+    BinaryFormatter formatter = new BinaryFormatter();
+    var value = (string)formatter.Deserialize(request.Body);
+    return value;
+  }
+  void Assign(HttpRequest request, out object value) {
+    var formatter = new BinaryFormatter();
+    value = formatter.Deserialize(request.Body);
+  }
+}
+`,
+  });
+  const report = await checkSecurityPolyglot([root]);
+  assert.deepEqual(
+    report.findings.map(({ ruleId, line }) => [ruleId, line]),
+    [
+      ['csharp-binaryformatter-request-deserialization', 6],
+      ['csharp-binaryformatter-request-deserialization', 11],
+      ['java-objectinputstream-request-deserialization', 6],
+      ['java-objectinputstream-request-deserialization', 11],
+    ],
+  );
+});
+
 test('legacy deserializers are identified only at explicit server request stream uses', nativeOnly, async (context) => {
   const root = tempProject(context, {
     'rules.json': JSON.stringify({

@@ -1,4 +1,4 @@
-import { attributeNamed, staticAttributeText, walkElements } from './markup.js';
+import { attributeNamed, staticAttributeText } from './markup.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 
 export interface FormContext {
@@ -26,7 +26,8 @@ function formAndLabelTargets(document: MarkupDocument) {
   let hasDynamicLabelFor = false;
   let hasOpaqueLabels = false;
   const mayIncludeThymeleafFragments = document.standaloneHtml && /(?:th:|data-th-)/i.test(document.text);
-  for (const element of walkElements(document.roots)) {
+  function visit(element: MarkupElement): void {
+    if (element.tagName === 'template') return;
     hasOpaqueLabels ||= element.mayContainLabels === true;
     if (mayIncludeThymeleafFragments)
       hasOpaqueLabels ||= element.attributes.some(({ name }) => thymeleafFragmentAttribute.test(name));
@@ -37,7 +38,9 @@ function formAndLabelTargets(document: MarkupDocument) {
     const target = isLabelLike(element) ? attributeNamed(element, 'for') : undefined;
     if (target?.value.kind === 'static') labelledIds.add(target.value.text);
     else if (target) hasDynamicLabelFor = true;
+    for (const child of element.children) visit(child);
   }
+  for (const root of document.roots) visit(root);
   return { labelledIds, hasDynamicLabelFor, hasOpaqueLabels, formsById };
 }
 
@@ -51,10 +54,11 @@ function labelMayTargetId(
 function formMayDisableAutocomplete(element: MarkupElement, { ancestors, formsById }: FormContext): boolean {
   const form = attributeNamed(element, 'form');
   if (form?.value.kind === 'dynamic') return true;
-  const owner =
-    form?.value.kind === 'static'
-      ? formsById.get(form.value.text)
-      : ancestors.findLast((ancestor) => ancestor.isIntrinsic && ancestor.tagName === 'form');
+  // A present, empty reference has no form owner, even inside a form.
+  if (form?.value.text === '') return false;
+  const owner = form
+    ? formsById.get(form.value.text)
+    : ancestors.findLast((ancestor) => ancestor.isIntrinsic && ancestor.tagName === 'form');
   if (!owner) return !!form;
   const policy = attributeNamed(owner, 'autocomplete');
   return (

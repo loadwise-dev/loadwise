@@ -1,6 +1,12 @@
 // Weak ciphers through crypto-js and node-forge, and fixed IVs passed to WebCrypto `subtle.encrypt`.
-import { ts } from '../../shared/analysis/compiler.js';
-import { effectiveProperty, isUnshadowedGlobal, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import {
+  effectiveProperty,
+  isUnshadowedGlobal,
+  staticMemberName,
+  staticPropertyName,
+} from '../../shared/analysis/ast-semantics.js';
 import { fileMentions, isWebCryptoObject, moduleBinding, resolveConstant, resolveStable } from './shared.js';
 import { isStaticInitializationVector } from './node-ciphers.js';
 import { hasRandomFill, mayChangeBeforeUse } from './value-changes.js';
@@ -31,7 +37,7 @@ const webCryptoNonceParameter = new Map([
   ['AES-GCM', 'iv'],
   ['AES-CTR', 'counter'],
 ]);
-const arithmeticOperators = new Set([
+const arithmeticOperators = syntaxKindSet(() => [
   ts.SyntaxKind.PlusToken,
   ts.SyntaxKind.MinusToken,
   ts.SyntaxKind.AsteriskToken,
@@ -82,6 +88,29 @@ function effectiveSetting(object: ObjectLiteralExpression, key: string) {
     return property;
 }
 
+function ecbBinding(value: Expression, checker: CheckerAdapter): boolean {
+  const direct = moduleBinding(value, checker);
+  if (direct?.module === 'crypto-js/mode-ecb') return isWholeModule(direct);
+  if (!ts.isIdentifier(value)) return false;
+  const binding = checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (!binding || !ts.isBindingElement(binding) || !ts.isObjectBindingPattern(binding.parent)) return false;
+  const name = binding.propertyName ? staticPropertyName(binding.propertyName) : value.text;
+  const variable = binding.parent.parent;
+  if (
+    name !== 'ECB' ||
+    !ts.isVariableDeclaration(variable) ||
+    !variable.initializer ||
+    !hasBitFlag(variable.parent.flags, ts.NodeFlags.Const)
+  )
+    return false;
+  const modes = resolveConstant(variable.initializer, checker);
+  const modeBinding = moduleBinding(modes, checker);
+  if (modeBinding?.module === 'crypto-js' && modeBinding.exported === 'mode') return true;
+  if (!ts.isPropertyAccessExpression(modes) || modes.name.text !== 'mode') return false;
+  const library = moduleBinding(ts.skipOuterExpressions(modes.expression), checker);
+  return library?.module === 'crypto-js' && isWholeModule(library);
+}
+
 // `mode: CryptoJS.mode.ECB` or `mode: mode.ECB` in the options of a crypto-js call, also through a
 // variable or a shorthand `{ mode }`.
 function cryptoJsEcbMode(options: Expression | undefined, context: SecurityRuleContext) {
@@ -90,6 +119,7 @@ function cryptoJsEcbMode(options: Expression | undefined, context: SecurityRuleC
   const mode = effectiveSetting(object, 'mode');
   if (!mode) return;
   const value = resolveStable(propertyValue(mode), context);
+  if (ecbBinding(value, context.checker)) return mode;
   if (!(ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value))) return;
   if (staticMemberName(value) !== 'ECB') return;
   const owner = ts.skipOuterExpressions(value.expression);

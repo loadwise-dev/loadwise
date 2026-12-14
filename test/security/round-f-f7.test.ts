@@ -10,6 +10,8 @@ const corsImport = "import cors from 'cors';\ndeclare const app: any;\n";
 test('credentialed CORS origin regexes that a look-alike host passes are reported', () => {
   const origins = [
     String.raw`/example\.com$/`,
+    String.raw`/(www\.)?example\.com$/`,
+    String.raw`/(?:[\w-]+\.)*example\.com$/`,
     String.raw`/https:\/\/app.example.com/`,
     String.raw`/^https:\/\/app\.example\.com/`,
     String.raw`/^https:\/\/.*example\.com$/`,
@@ -26,6 +28,8 @@ test('anchored, subdomain-bounded and host-free origin regexes are clean', () =>
   const origins = [
     String.raw`/^https:\/\/app\.example\.com$/`,
     String.raw`/\.example\.com$/`,
+    String.raw`/^(www\.)?example\.com$/`,
+    String.raw`/(^|\.)example\.com$/`,
     String.raw`/^https:\/\/(.*\.)?example\.com$/`,
     String.raw`/^https:\/\/([\w-]+\.)*example\.com(:\d+)?$/`,
     String.raw`/^http:\/\/localhost:\d+$/`,

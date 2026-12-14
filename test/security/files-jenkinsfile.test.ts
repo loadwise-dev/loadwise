@@ -98,6 +98,35 @@ test('credentials interpolated by Groovy inside withCredentials are reported', (
   assert.match(checkJenkinsfile(text)[0].message, /credential PASS/);
 });
 
+test('triple-double-quoted credential names bind inside the withCredentials block', () => {
+  const text = [
+    'withCredentials([string(credentialsId: "id", variable: """MY_TOKEN""")]) {',
+    '  sh "deploy $MY_TOKEN"',
+    '}',
+    'sh "deploy $MY_TOKEN"',
+  ].join('\n');
+  assert.deepEqual(rules(text), ['jenkinsfile-credential-interpolation:2']);
+});
+
+test('quoted comparisons and nested ternaries do not hide interpolated results', () => {
+  const text = [
+    "withCredentials([string(credentialsId: 'id', variable: 'TOKEN')]) {",
+    '  sh "echo ${\'arg==\' + params.VALUE}"',
+    '  sh "echo ${\'arg==\' + TOKEN}"',
+    "  sh \"echo ${'arg=' + (params.MODE == 'custom' ? params.VALUE : 'fixed')}\"",
+    "  sh \"echo ${'arg=' + (params.MODE == 'custom' ? TOKEN : 'fixed')}\"",
+    "  sh \"echo ${'arg=' + (params.MODE == 'custom' ? 'one' : 'two')}\"",
+    "  sh \"echo ${'TOKEN'} ${'params.VALUE'}\"",
+    '}',
+  ].join('\n');
+  assert.deepEqual(rules(text), [
+    'jenkinsfile-script-injection:2',
+    'jenkinsfile-credential-interpolation:3',
+    'jenkinsfile-script-injection:4',
+    'jenkinsfile-credential-interpolation:5',
+  ]);
+});
+
 test('each result of a ternary is checked, but not its condition', () => {
   const text = [
     'node {',

@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-Static HTML shows a video with controls and a media source but no track. This contextual finding asks for a review because source alone cannot determine whether the media contains speech or embedded captions.
+Static HTML shows a video with controls and a media source but no captions or subtitles track. A source can be on the video or a child `<source>` element. Chapters, descriptions and metadata tracks do not supply captions. This contextual finding asks for a review because source alone cannot determine whether the media contains speech or embedded captions.
 
 ## How to review or fix
 

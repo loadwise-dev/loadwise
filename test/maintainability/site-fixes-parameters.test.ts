@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { tempDirectory } from '../shared/temp-project.js';
+import { tempDirectory, tempProject } from '../shared/temp-project.js';
 import ts from 'typescript';
 import { checkSizeLimits } from '../../lib/maintainability/quality/size-limits.js';
+import parameters from '../../lib/maintainability/site-fixes/parameters.js';
 import { buildFix, createFileCache } from '../../lib/maintainability/cli/site-fix.js';
 import { applyFix } from '../../lib/maintainability/cli/apply-fix.js';
 import { recordWrite } from '../types/recorded-write.js';
@@ -88,6 +89,38 @@ test('private methods require direct, resolved calls and preserve optional argum
     assert.equal(methodFix(changed), undefined);
   fs.writeFileSync(path.join(root, 'consumer.ts'), "import {Drawing} from './render'; new Drawing()['line'](1,2,3,4);");
   assert.equal(methodFix(source), undefined);
+});
+
+test('the parameter builder excludes a TypeScript receiver before aligning arguments', () => {
+  const text = [
+    'export class Drawing {',
+    '  #line(this: Drawing, a: number, b: number, c: number, d: number, e: number, f: number) {',
+    '    return [a, b, c, d, e, f];',
+    '  }',
+    '  render() { return this.#line(1, 2, 3, 4, 5, 6); }',
+    '}',
+  ].join('\n');
+  const sourceFile = ts.createSourceFile('drawing.ts', text, ts.ScriptTarget.Latest, true);
+  const [drawing] = sourceFile.statements;
+  assert.ok(ts.isClassDeclaration(drawing));
+  const [finding] = checkSizeLimits(sourceFile, sourceFile.fileName);
+  const build = parameters['long-parameter-list'];
+  assert.equal(build({ finding, node: drawing.members[0], sourceFile, load: () => null }), undefined);
+});
+
+test('nested inherited JSONC compiler settings preserve explicit undefined in optional parameters', (context) => {
+  const file = 'packages/renderer/render.ts';
+  const root = tempProject(context, {
+    'base.json': '{/* shared */"compilerOptions":{"exactOptionalPropertyTypes":true,}}',
+    'packages/renderer/tsconfig.json': '{"extends":"../../base.json"}',
+    [file]: source,
+  });
+  const load = createFileCache(root);
+  const parsed = load(file)?.sourceFile;
+  assert.ok(parsed);
+  const [finding] = checkSizeLimits(parsed, file);
+  const fix = buildFix(finding, load);
+  assert.ok(fix?.changes.some(({ after }) => after.includes('scale?: number | undefined')));
 });
 
 test('names required arguments at every local call, preserves defaults, evaluation order and returned values', () => {

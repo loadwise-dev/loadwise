@@ -1,5 +1,6 @@
 // Blocks a release tag unless the tagged commit is on main and its main `check`, `codeql` and `scorecard` runs are green.
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 export const REQUIRED_WORKFLOWS = ['check', 'codeql', 'scorecard'];
 // A pull request from a fork's `main` also lists `main` as its head branch but runs its own copy of
@@ -63,7 +64,7 @@ function main() {
   console.log(`main CI is green for ${sha}.`);
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1].replaceAll('\\', '/')}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     main();
   } catch (error) {

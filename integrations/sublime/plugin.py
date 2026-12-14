@@ -11,7 +11,11 @@ class LoadwisePlugin(AbstractPlugin):
 
     @classmethod
     def additional_variables(cls):
-        return json.loads(sublime.load_resource("Packages/LSP-loadwise/runtime.json"))
+        try:
+            runtime = json.loads(sublime.load_resource("Packages/LSP-loadwise/runtime.json"))
+        except (OSError, ValueError):
+            return {}
+        return runtime if isinstance(runtime, dict) else {}
 
 
 def plugin_loaded():

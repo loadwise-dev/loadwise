@@ -78,8 +78,9 @@ const namespaceFunctions: Record<string, Record<string, PropagationSource>> = {
   Object: { assign: 'keep-any', fromEntries: 'first', entries: 'first', keys: 'first', values: 'first' },
   path: { join: 'any', resolve: 'any', normalize: 'first' },
   url: { parse: 'first' },
-  querystring: { parse: 'first' },
-  qs: { parse: 'first' },
+  querystring: { parse: 'keep' },
+  qs: { parse: 'keep' },
+  yaml: { parse: 'keep' },
   lodash: { get: 'first', pick: 'first', omit: 'keep', clone: 'keep', cloneDeep: 'keep' },
 };
 const globalNamespaces = new Set(['JSON', 'Buffer', 'Object', 'Promise', 'Array', 'globalThis']);

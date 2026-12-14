@@ -7,6 +7,8 @@ import type { ModuleCreatingFix } from '../types/created-module.js';
 import type { StringLiteralImport } from '../types/duplicate-sites.js';
 import type { ProjectSiteFixInput } from '../types/site-fix-loader.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import { isPathInside } from '../../shared/system/path-inside.js';
+import { projectOptions } from './project-options.js';
 
 // Move a substantial record rather than creating one companion per small type.
 const minimumRecordLines = 20;
@@ -79,21 +81,20 @@ function relativeImports(sourceFile: SourceFile): StringLiteralImport[] {
   );
 }
 
-function projectFile(projectRoot: string, name: string): string {
-  try {
-    return fs.readFileSync(path.join(projectRoot, name), 'utf8');
-  } catch {
-    return '';
-  }
-}
-
 // Node16 and NodeNext resolution, and Node's own ES module loader, require the extension on
 // relative imports.
-function extensionRequired(projectRoot: string | undefined): boolean {
+function extensionRequired(sourceFile: SourceFile, projectRoot: string | undefined): boolean {
   if (!projectRoot) return true;
-  const config = projectFile(projectRoot, 'tsconfig.json');
-  if (/"(?:module|moduleResolution)"\s*:\s*"node(?:16|next)"/i.test(config)) return true;
-  return /"type"\s*:\s*"module"/.test(projectFile(projectRoot, 'package.json'));
+  const { module, moduleResolution } = projectOptions(sourceFile, projectRoot);
+  if (moduleResolution === ts.ModuleResolutionKind.Node16 || moduleResolution === ts.ModuleResolutionKind.NodeNext)
+    return true;
+  if (module === ts.ModuleKind.Node16 || module === ts.ModuleKind.NodeNext) return true;
+  const manifest = ts.findConfigFile(path.dirname(sourceFile.fileName), ts.sys.fileExists, 'package.json');
+  return Boolean(
+    manifest &&
+    isPathInside(projectRoot, manifest) &&
+    ts.readConfigFile(manifest, ts.sys.readFile).config?.type === 'module',
+  );
 }
 
 // The companion's specifier written the way the module's other relative imports are written.
@@ -101,7 +102,7 @@ function companionSpecifier(stem: string, sourceFile: SourceFile, projectRoot: s
   const relative = relativeImports(sourceFile).map((statement) => statement.moduleSpecifier.text);
   const withExtension = relative.length
     ? relative.some((specifier: string) => /\.[cm]?js$/.test(specifier))
-    : extensionRequired(projectRoot);
+    : extensionRequired(sourceFile, projectRoot);
   return './' + stem + (withExtension ? '.js' : '');
 }
 

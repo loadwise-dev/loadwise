@@ -7,7 +7,16 @@ const runKey = /^run:\s+(\S.*)$/;
 const literalBlock = /^\|[+-]?\s*(?:#.*)?$/;
 const workflowDefaults = /^(?:['"]?defaults['"]?|<<)\s*:/;
 const stepOverrides = /^(?:['"]?(?:working-directory|shell|uses)['"]?|<<)\s*:/;
-const nodeCommand = /^node +(?:([\w./-]+)|'([\w./-]+)'|"([\w./-]+)")(?: +&)?(?: +#.*)?$/;
+const nodeCommand = /^node +([\w./='"@:-]+(?: +[\w./='"@:-]+)*)(?: +&)?(?: +#.*)?$/;
+const preloadFlags = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file']);
+const runtimeFlags = new Set([
+  '--experimental-strip-types',
+  '--experimental-transform-types',
+  '--no-warnings',
+  '--enable-source-maps',
+  '--trace-warnings',
+  '--test',
+]);
 const sourceExtension = /\.[cm]?[jt]sx?$/;
 
 interface WorkflowLine {
@@ -34,6 +43,24 @@ function* directBlocks(lines: readonly WorkflowLine[]): Generator<WorkflowBlock>
   }
 }
 
+function nodeScript(command: string): string | undefined {
+  const args = nodeCommand.exec(command)?.[1].split(/ +/);
+  if (!args) return;
+  for (let index = 0; index < args.length; index++) {
+    const token = args[index];
+    if (token === '--') return args[index + 1];
+    if (runtimeFlags.has(token)) continue;
+    if (preloadFlags.has(token)) {
+      index++;
+      continue;
+    }
+    if (token.includes('=') && preloadFlags.has(token.split('=')[0])) continue;
+    // In particular, -e and -p run expressions. A later filename is just an argument.
+    if (token.startsWith('-')) return;
+    return token;
+  }
+}
+
 function literalNodePath(step: WorkflowBlock): string | undefined {
   const firstField = { indentation: step.indentation + 2, text: step.header.slice(2) };
   const fields = [...directBlocks([firstField, ...step.children])];
@@ -47,8 +74,8 @@ function literalNodePath(step: WorkflowBlock): string | undefined {
   // runs.
   const command = literalBlock.test(value) && run.children.length === 1 ? run.children[0].text : undefined;
   if (!command && run.children.length) return;
-  const matched = nodeCommand.exec(command ?? value);
-  const target = matched?.slice(1).find(Boolean);
+  const script = nodeScript(command ?? value);
+  const target = script?.replace(/^(['"])(.*)\1$/, '$2');
   if (!target || target.startsWith('-') || !sourceExtension.test(target)) return;
   const relative = path.posix.normalize(target);
   if (!path.posix.isAbsolute(relative) && !relative.startsWith('../')) return relative;

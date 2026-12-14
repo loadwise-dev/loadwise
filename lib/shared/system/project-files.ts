@@ -70,8 +70,9 @@ export function someProjectFile(
   root: string,
   matches: (file: string) => boolean,
   isIgnored: InventoryOptions['isIgnored'],
+  coverage?: InventoryOptions['coverage'],
 ): boolean {
-  return visitFiles(root, { isIgnored }, matches);
+  return visitFiles(root, { isIgnored, coverage }, matches);
 }
 
 function visitFiles(

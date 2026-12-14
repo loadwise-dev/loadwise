@@ -4,7 +4,7 @@
 // modifiers) is skipped rather than guessed.
 import { ts } from '../../shared/analysis/compiler.js';
 import { reportTraced, isGlobalName, methodName, initializerOf } from './shared.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import type { CallExpression, Expression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 import { createParser, normalize, overlaps, maxCodePoint, Unsupported } from './regex-pattern.js';
 import type { CodePointRange, PatternNode } from './regex-pattern.js';
@@ -430,8 +430,9 @@ function isCatastrophicPattern(source: string, flags = '') {
 
 // ---- Rule ----
 
-function literalText(node: Node | undefined) {
-  if (node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))) return node.text;
+function literalText(expression: Expression | undefined) {
+  const node = expression && ts.skipOuterExpressions(expression);
+  if (node && ts.isStringLiteralLike(node)) return node.text;
 }
 
 // `{ source, flags }` for a regex literal, `RegExp('fixed')` / `new RegExp('fixed', 'flags')`, or a
@@ -469,8 +470,15 @@ function isTruncated(subject: Expression) {
   const method = ts.isCallExpression(node) ? methodName(node) : undefined;
   if (!ts.isCallExpression(node) || method === undefined || !truncatingMethods.has(method)) return false;
   const [start, end] = node.arguments;
-  if (node.arguments.length !== 2 || !isShortLimit(ts.skipOuterExpressions(end))) return false;
-  return method !== 'substring' || ts.isNumericLiteral(ts.skipOuterExpressions(start));
+  if (node.arguments.length !== 2) return false;
+  const last = ts.skipOuterExpressions(end);
+  if (method !== 'substring') return isShortLimit(last);
+  const first = ts.skipOuterExpressions(start);
+  return (
+    ts.isNumericLiteral(first) &&
+    ts.isNumericLiteral(last) &&
+    Math.abs(Number(first.text) - Number(last.text)) <= maxTruncationLength
+  );
 }
 
 const parameterReason =
