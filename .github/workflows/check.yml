@@ -325,7 +325,9 @@ jobs:
       matrix:
         include:
           # A bare major can select a cached runner version below engines.node.
-          - { os: ubuntu-latest, node: '^22.24.0', shard: 1 }
+          # The editor and CLI integration suites launch additional Node processes.
+          # Limit concurrent files here while retaining every test in the shard.
+          - { os: ubuntu-latest, node: '^22.24.0', shard: 1, testConcurrency: 4 }
           - { os: ubuntu-latest, node: '^22.24.0', shard: 2 }
           - { os: ubuntu-latest, node: '^22.24.0', shard: 3 }
           - { os: ubuntu-latest, node: '^22.24.0', shard: 4 }
@@ -350,6 +352,8 @@ jobs:
         if: matrix.os == 'windows-latest' && matrix.shard == 1 && needs.scope.outputs.package-smoke == 'true'
         run: node dist/scripts/pack-smoke.js
       - run: node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/4
+        env:
+          LOADWISE_TEST_CONCURRENCY: ${{ matrix.testConcurrency || '' }}
 
   # The Node 22 shards allow newer 22.x releases. Pin the exact engines.node minimum to catch newer runtime APIs.
   # It also runs the package and recall smoke tests, which kept the first Node 24 shard on the critical path.

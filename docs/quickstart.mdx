@@ -10,13 +10,15 @@ npx loadwise check
 npx loadwise fix
 ```
 
-To pin Loadwise in the project, run `npm install --save-dev loadwise`. Run `npx loadwise --version` to check the installed version. [Editor integration](/editor) is optional.
+To pin an exact version in the project, run `npm install --save-dev --save-exact loadwise`. Run `npx loadwise --version` to check the installed version. [Editor integration](/editor) is optional.
 
 The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved Loadwise 0.9.0 sample with no recorded engine. For a reproducible comparison, run `npx loadwise --version` and check `engine` in `npx loadwise perf --json` locally.
 
 For a smaller installation, `npm install --save-dev --omit=optional loadwise` keeps JavaScript and TypeScript checks but omits the native compiler and ast-grep polyglot checks. See [optional dependencies](/checkers/performance#optional-dependencies).
 
-By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [corpus rule scorecard](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/scorecard.md) for measured precision and recall across real-world open-source backends.
+By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [0.12.2 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md) for measured precision and recall across open-source projects.
+
+Run `npx loadwise check --include-contextual` to see lower-priority findings and their reasons. For example, copying an accumulator over a fixed table of settings may have little cost compared with doing the same work on a growing list of orders.
 
 Use `npx loadwise explain <rule-id>` to understand a finding and `npx loadwise fix` to preview automatic edits. To focus on local changes, pass `--uncommitted` to both `check` and `fix`.
 

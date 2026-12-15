@@ -7,7 +7,7 @@
 
 [![npm](https://img.shields.io/npm/v/loadwise)](https://www.npmjs.com/package/loadwise) [![check](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml/badge.svg)](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/loadwise-dev/loadwise/badge)](https://scorecard.dev/viewer/?uri=github.com/loadwise-dev/loadwise) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17450/badge)](https://www.bestpractices.dev/projects/17450) [![license](https://img.shields.io/npm/l/loadwise?cacheSeconds=3600)](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE)
 
-**[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy Scorecard](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/scorecard.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
+**[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
 
 Loadwise checks TypeScript and JavaScript projects for performance, reliability, maintainability, security and accessibility problems. It runs locally without a config file or an API key. Source scans keep your code on your machine by default.
 
@@ -35,9 +35,9 @@ npx loadwise explain --list --checker perf     # browse rule IDs
 npx loadwise fix                               # preview automatic edits
 ```
 
-To pin Loadwise to the project, run `npm install --save-dev loadwise`. A [smaller install](https://loadwise.mintlify.app/checkers/performance#optional-dependencies) with `--omit=optional` keeps JavaScript and TypeScript checks but omits the native compiler and ast-grep polyglot checks.
+To pin an exact version in the project, run `npm install --save-dev --save-exact loadwise`. A [smaller install](https://loadwise.mintlify.app/checkers/performance#optional-dependencies) with `--omit=optional` keeps JavaScript and TypeScript checks but omits the native compiler and ast-grep polyglot checks.
 
-Use `npx loadwise check --uncommitted` to scan only your local changes. Opt-in crash reporting stays off unless you run `npx loadwise --report-crashes check`, set `LOADWISE_CRASH_REPORTS=1` or configure a valid `LOADWISE_SENTRY_DSN`.
+Use `npx loadwise check --uncommitted` to limit findings to locally changed lines. Opt-in crash reporting stays off unless you run `npx loadwise --report-crashes check`, set `LOADWISE_CRASH_REPORTS=1` or configure a valid `LOADWISE_SENTRY_DSN`.
 
 The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved Loadwise 0.9.0 sample with no recorded engine. For a reproducible comparison, run `npx loadwise --version` and check `engine` in `npx loadwise perf --json` locally.
 
@@ -181,7 +181,7 @@ Loadwise is deepest on backend and database code, and also covers React, Next.js
 - **[Security](https://loadwise.mintlify.app/checkers/security)** (`loadwise sec`): request-to-sink injection, auth and crypto flaws, exposed secrets (including client bundles), unsafe HTML and URLs, Docker and Compose checks, row-scope verification, and optional `--online` advisories.
 - **[Accessibility](https://loadwise.mintlify.app/checkers/accessibility)** (`loadwise a11y`): missing alt text, unlabelled controls, non-interactive click handlers, invalid ARIA, and missing page language in JSX, HTML, Vue, Svelte and Angular templates.
 
-Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands; see the [rule reference](#full-rule--checker-reference). The [corpus rule scorecard](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/scorecard.md) lists measured precision and recall across 17 pinned open-source repositories, and [docs/rules](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules) documents each rule.
+Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands; see the [rule reference](#full-rule--checker-reference). The [0.12.2 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md) lists measured precision and recall across 17 pinned open-source repositories, and [docs/rules](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules) documents each rule.
 
 Every finding has an impact level (`critical`, `high`, `medium` or `low`). Filter with `--min-impact <level>`; the [impact levels](https://loadwise.mintlify.app/configuration#impact-levels) section defines them.
 
@@ -212,6 +212,8 @@ npx loadwise@latest editor setup
 ```
 
 Setup installs the extension or prepares a language client for VS Code, VS Code Insiders, VSCodium, Grok Build (formerly Cursor), Devin (formerly Windsurf), Antigravity IDE, Trae, Qoder, Kiro, Positron, Zed, Sublime Text, Neovim, Helix, Emacs, Vim and JetBrains IDEs. Choose one with `--editor <name>`, or use `--editor stdio` for any other LSP client. A client can also launch `loadwise lsp --stdio` directly. Zed installs from the npm package (`loadwise editor setup --editor zed`). Diagnostics carry the rule as their code, with hovers, quick fixes, **Apply all** and dismissals. Requirements per editor are in the [editor guide](https://loadwise.mintlify.app/editor).
+
+In Zed, automatic discovery of a project-local Loadwise CLI requires explicit opt-in. For a trusted project, set `LOADWISE_USE_PROJECT_CLI` to `"1"` in `lsp.loadwise.binary.env`.
 
 ## AI coding agents
 
@@ -311,7 +313,7 @@ See [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIB
 
 ## Full Rule & Checker Reference
 
-Browse offline with `loadwise explain --list` and `loadwise explain <rule-id>`. Each link below opens the canonical rule page.
+Browse offline with `loadwise explain --list` and `loadwise explain <rule-id>`. The CLI also lists `syntax-error`, a parser diagnostic excluded from the rule count below.
 
 <details>
 <summary><strong>Explore 488 rules across 5 checkers</strong></summary>
@@ -683,7 +685,7 @@ npx loadwise a11y --fix --only <id>   # apply one generated fix
 
 # Verification and development
 
-[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has the scan-time and memory measurements, and the [corpus rule scorecard](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/scorecard.md) the measured precision and recall per rule. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
+[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has the scan-time and memory measurements, and the [0.12.2 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md) the measured precision and recall for each checker. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
 
 # Sponsors
 

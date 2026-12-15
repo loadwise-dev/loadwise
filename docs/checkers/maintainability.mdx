@@ -57,6 +57,14 @@ The text report labels a rule's generic example "Example (generic, adapt it to t
 
 JS and TS use the TypeScript parser; the optional ast-grep executable supplies parsers for Python, Go, Java, C#, Rust, PHP, Ruby, Kotlin, C and C++ (a `.h` file uses the C grammar). Direct import extraction is provided for JS/TS: it resolves project-local modules and TypeScript paths and ignores type-only imports. Discovery uses tracked and nonignored untracked Git files where available and a directory walk elsewhere, skipping dependency directories and minified files; `build`, `dist`, `coverage`, `target` and `vendor` are skipped only at the scanned root or beside a project manifest such as `package.json`.
 
+### Native parser limits
+
+If ast-grep skips a Go file because of its size, Loadwise retries the entire file through standard input. All such retries in one scan share 45 seconds starting with the first retry. Each file can be up to 24 MiB, with lines up to 16 KiB.
+
+Loadwise discards partial results if the retry times out, reaches 65,535 parser matches or exceeds the output limits (64 MiB total, 1 MiB per matched snippet and 24 MiB of duplicate function bodies). Parser matches include intermediate evidence such as individual parameters. Check `skippedFiles` in the JSON report for files the parser could not verify.
+
+For Python, more than 128 debugger-related matches in one file cause Loadwise to skip the debugger check for that file and print a coverage note. Other checks still run.
+
 ## Project rules
 
 Save team decisions in the `maintainability` section of `loadwise.config.json` at the project root, or pass `--config path/to/policy.json`.
