@@ -1,10 +1,12 @@
 import type { Finding } from '../shared/types.js';
+import { validRoleNames } from './aria-tables.js';
 import { attributeNamed, isOpaqueWrapper } from './markup.js';
 import type { MarkupDocument, MarkupElement } from './markup.js';
 import { finding, isCertainlyHidden, isPossiblyHidden } from './rule-utilities.js';
 
 const headingTag = /^h([1-6])$/;
 const headingAriaLevel = /^[1-6]$/;
+const defaultHeadingLevel = 2;
 
 type HeadingLevel = number | 'unknown' | undefined;
 
@@ -13,11 +15,18 @@ type HeadingLevel = number | 'unknown' | undefined;
 function headingLevel(element: MarkupElement): HeadingLevel {
   const role = attributeNamed(element, 'role');
   if (role?.value.kind === 'dynamic') return 'unknown';
-  if (!role) return Number(headingTag.exec(element.tagName)?.[1]) || undefined;
-  if (role.value.text.trim().toLowerCase().split(/\s+/)[0] !== 'heading') return undefined;
+  const nativeLevel = Number(headingTag.exec(element.tagName)?.[1]) || undefined;
+  const activeRole = role?.value.text
+    .toLowerCase()
+    .split(/\s+/)
+    .find((token) => validRoleNames.has(token));
+  if (!activeRole) return nativeLevel;
+  if (activeRole !== 'heading') return undefined;
   const level = attributeNamed(element, 'aria-level');
-  const levelText = level?.value.kind === 'static' ? level.value.text.trim() : undefined;
-  return levelText !== undefined && headingAriaLevel.test(levelText) ? Number(levelText) : 'unknown';
+  if (!level) return nativeLevel ?? defaultHeadingLevel;
+  if (level.value.kind === 'dynamic') return 'unknown';
+  const levelText = level.value.text.trim();
+  return headingAriaLevel.test(levelText) ? Number(levelText) : 'unknown';
 }
 
 function describeHeading(element: MarkupElement): string {
@@ -77,6 +86,7 @@ function trackHeading(
 
 // A certainly hidden element and everything in it are outside the outline, so they are skipped altogether.
 function walkHeadings(walk: HeadingWalk, element: MarkupElement, isUncertain: boolean): void {
+  if (['template', 'noscript', 'iframe'].includes(element.tagName)) return;
   // Components decide whether to render their children. A spread can change an element's role or hide its subtree.
   if (isOpaqueWrapper(element) || element.hasSpreadAttributes) {
     walk.previousLevel = undefined;

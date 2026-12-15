@@ -87,7 +87,9 @@ function queueConstruction(receiver: Expression, context: PerformanceRuleContext
 function queueDefaultsVerdict(receiver: Expression, context: PerformanceRuleContext): Verdict | undefined {
   const construction = queueConstruction(ts.skipOuterExpressions(receiver), context);
   if (!construction) return { contextualReason: QUEUE_DEFAULTS_REASON };
-  const options = construction.arguments?.at(-1);
+  const args = construction.arguments;
+  if (args?.some(ts.isSpreadElement)) return;
+  const options = args?.[2] ?? args?.[1];
   // `new Queue(name)` and bull's `new Queue(name, redisUrl)` have no defaultJobOptions.
   if (!options || ts.isStringLiteralLike(options)) return {};
   const literal = optionsLiteral(options);

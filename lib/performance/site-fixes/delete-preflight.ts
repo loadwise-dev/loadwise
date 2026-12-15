@@ -63,6 +63,7 @@ function deletePreflight({ finding, node, sourceFile, text, load }: SiteFixInput
   if (incompatibleDeleteMock(sourceFile, load)) return;
   const read = enclosingStatement(node);
   if (!read || !ts.isVariableStatement(read) || !hasBitFlag(read.declarationList.flags, ts.NodeFlags.Const)) return;
+  if (read.declarationList.declarations.length !== 1) return;
   const declaration = read.declarationList.declarations[0];
   if (declaration.type || !ts.isArrayBindingPattern(declaration.name)) return;
   if (!ts.isBlock(read.parent) && !ts.isSourceFile(read.parent)) return;

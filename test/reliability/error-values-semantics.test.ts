@@ -707,6 +707,44 @@ try { work(); } catch (err) { console.error(err.message); proc.exitCode = 1; }`;
   assert.deepEqual(errorRules(local), logged);
 });
 
+test('a CLI catch can set its failure status in the same branch as the log and rethrow other errors', () => {
+  const source = `try { work(); } catch (err) {
+    if (err instanceof Error) {
+      console.error(err.message);
+      process.exitCode = 1;
+    } else { throw err; }
+  }`;
+  for (const useChecker of [true, false]) {
+    assert.deepEqual(errorRules(source, useChecker), []);
+    assert.deepEqual(errorRules(source.replace('process.exitCode', 'if (fatal) process.exitCode'), useChecker), logged);
+    const retry = source.replace('process.exitCode', 'if (retry) return; process.exitCode');
+    assert.deepEqual(errorRules(`function run() { ${retry} }`, useChecker), logged);
+    assert.deepEqual(errorRules(source.replace('1;', '1; process.exitCode = 0;'), useChecker), logged);
+    assert.deepEqual(
+      errorRules(source.replace('throw err; }', 'throw err; } process.exitCode = 0;'), useChecker),
+      logged,
+    );
+  }
+});
+
+test('a CLI catch can report multiple known errors and rethrow the rest', () => {
+  const source = `try { work(); } catch (error) {
+    if (error instanceof PublishError) {
+      console.error(error.message);
+      process.exitCode = 1;
+    } else if (error instanceof InstallError) {
+      console.error(error.message);
+      process.exitCode = 2;
+    } else { throw error; }
+  }`;
+  for (const useChecker of [true, false]) {
+    assert.deepEqual(errorRules(source, useChecker), []);
+    assert.deepEqual(errorRules(source.replace('= 2;', '= 0;'), useChecker), logged);
+    assert.deepEqual(errorRules(source.replace('else { throw error; }', ''), useChecker), logged);
+    assert.deepEqual(errorRules(source.replace('= 1;', '= 1; process.exitCode = 0;'), useChecker), logged);
+  }
+});
+
 test('error-logged-without-stack recognises Node process despite sibling JavaScript property writes', () => {
   const sibling = { 'startup.mjs': 'process.env.LOG_LEVEL = "fatal";' };
   const terminal = 'try { work(); } catch (err) { console.error(err.message); process.exitCode = 1; }';
@@ -887,6 +925,7 @@ test('error-logged-without-stack reports a pino error passed after a plain strin
   assert.deepEqual(libraryLoggerRules("optioned.error('payment failed', err);"), []);
   assert.deepEqual(libraryLoggerRules("either.error('payment failed', err);"), []);
   assert.deepEqual(libraryLoggerRules("appLog.error('payment failed', err); throw err;"), []);
+  assert.deepEqual(libraryLoggerRules("appLog.error('payment failed', err); if (fatal) throw err;"), logged);
   assert.deepEqual(libraryLoggerRules("trail.error('payment failed', err);"), []);
 });
 

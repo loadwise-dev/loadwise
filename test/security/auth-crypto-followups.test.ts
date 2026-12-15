@@ -324,6 +324,32 @@ test('crypto-js and node-forge reached through const aliases and require are rep
   assert.deepEqual(lines(lint(source), 'insecure-cipher'), [6, 7, 8, 10]);
 });
 
+test('random character choices flow through bracket access, charAt and token accumulation', () => {
+  const source = [
+    "const chars = 'abc';",
+    "let token = '';",
+    'token += chars[Math.floor(Math.random() * chars.length)];',
+    'token += chars.charAt(Math.floor(Math.random() * chars.length));',
+    'const password = chars[Math.floor(Math.random() * chars.length)];',
+    'const color = chars.charAt(Math.floor(Math.random() * chars.length));',
+  ].join('\n');
+  assertBothWays(source, 'insecure-random-for-secret', [3, 4, 5]);
+});
+
+test('crypto-js mode subpaths and destructured ECB aliases are recognized', () => {
+  const source = [
+    "import CryptoJS from 'crypto-js';",
+    "import ecbMode from 'crypto-js/mode-ecb';",
+    'const { ECB: blockMode, CTR } = CryptoJS.mode;',
+    'CryptoJS.AES.encrypt(text, key, { mode: ecbMode });',
+    'CryptoJS.AES.encrypt(text, key, { mode: blockMode });',
+    'CryptoJS.AES.encrypt(text, key, { mode: CTR });',
+    'const { ECB } = unrelated.mode;',
+    'CryptoJS.AES.encrypt(text, key, { mode: ECB });',
+  ].join('\n');
+  assertBothWays(source, 'insecure-cipher', [4, 5]);
+});
+
 test('Math.random choosing between fixed literals for a secret is reported as contextual', () => {
   const findings = lint(
     [
@@ -361,6 +387,16 @@ test('a local module loader does not identify a crypto dependency', () => {
     '}',
   ].join('\n');
   assertBothWays(source, 'insecure-cipher', [13]);
+});
+
+test('MongoDB URI TLS checks include sslValidate and stop before fragments', () => {
+  const source = [
+    "const legacy = 'mongodb://fixture.invalid/?sslValidate=false';",
+    "const modern = 'mongodb+srv://fixture.invalid/?tlsInsecure=true#fragment';",
+    "const secure = 'mongodb://fixture.invalid/?sslValidate=true';",
+    "const ignored = 'mongodb://fixture.invalid/#x?tlsInsecure=true';",
+  ].join('\n');
+  assertBothWays(source, 'tls-verification-disabled', [1, 2]);
 });
 
 test('MongoDB URI precedence requires a proven client and stable options', () => {

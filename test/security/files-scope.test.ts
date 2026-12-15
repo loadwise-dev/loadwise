@@ -109,6 +109,16 @@ test('a failed Git token prefilter falls back to tracked files', (context) => {
   assert.ok(!run.stdout.includes(syntheticToken));
 });
 
+test('coalescing ignored files stops at the project root even with a trailing separator', (context) => {
+  const root = repository(context, { 'nested/entry.ts': 'export {};' });
+  const result = listProjectFiles(root + path.sep, (filename) => {
+    assert.ok(filename === root || filename.startsWith(root + path.sep), filename);
+    return true;
+  });
+  assert.ok(result.tracked);
+  assert.deepEqual(result.files, []);
+});
+
 test('file checks leave ignored paths out of Git search, findings and scanned-file counts', (context) => {
   const root = repository(context, {
     'loadwise.config.json': JSON.stringify({ ignore: ['generated[old]'] }),

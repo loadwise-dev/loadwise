@@ -6,6 +6,26 @@ import { test } from 'node:test';
 import { testFiles, unitTestFiles } from '../../scripts/test-files.js';
 import { tempDirectory } from './temp-project.js';
 
+test('coverage merge rejects an empty shard even when the other report passes the gate', (context) => {
+  const directory = tempDirectory(context);
+  const merge = () =>
+    spawnSync(process.execPath, ['dist/scripts/merge-coverage.js', directory], {
+      env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+      encoding: 'utf8',
+    });
+  const lcov = 'SF:example.js\nDA:1,1\nend_of_record\n';
+  fs.writeFileSync(path.join(directory, 'first.info'), lcov);
+  const second = path.join(directory, 'second.info');
+  fs.writeFileSync(second, '');
+  const empty = merge();
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /No line coverage records in second\.info/);
+  fs.writeFileSync(second, lcov);
+  const result = merge();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 of 1 lines in 1 files, merged from 2 reports/);
+});
+
 test('every listed unit suite belongs to the full test inventory', () => {
   const fullInventory = new Set(fs.globSync(testFiles).map((file) => path.normalize(file)));
   assert.ok(unitTestFiles.length > 0);

@@ -386,6 +386,22 @@ test('a changed-line recipe that also edits an untouched line defers the whole f
   assert.equal(fs.readFileSync(file, 'utf8'), changed);
 });
 
+test('a copy inserted in a changed range cannot stand in for a modified untouched line', (context) => {
+  const root = tempProject(context, { 'app.txt': 'head\nfirst\nprotected\nlast\ntail\n' });
+  commitFixture(root);
+  const file = path.join(root, 'app.txt');
+  const before = 'head\nchanged first\nprotected\nchanged last\ntail\n';
+  fs.writeFileSync(file, before);
+  const guard = fixScopeGuard({ directory: root, workspace: [], ref: 'HEAD' });
+  assert.ok(guard);
+  const after = 'head\nprotected\nchanged first\nprotected\nchanged last\ntail\n';
+  guard.validateUpdates([{ file, before, after }]);
+  assert.throws(
+    () => guard.validateUpdates([{ file, before, after: after.replace('first\nprotected', 'first\nmodified') }]),
+    /outside the verified changed lines/,
+  );
+});
+
 test('final scope validation preserves untouched blocks between distant edits', (context) => {
   const middle = Array.from({ length: 2000 }, (_, index) => String(index)).join('\n');
   const root = tempProject(context, { 'large.txt': `first\n${middle}\nlast\n` });

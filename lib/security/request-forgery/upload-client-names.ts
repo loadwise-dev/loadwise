@@ -1,6 +1,6 @@
 // upload-client-filename beyond multer: busboy, formidable, @fastify/multipart, h3, express-fileupload,
 // Web `File` and AdonisJS uploads written to disk under the name the client sent.
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import { strip, nameText, constantDeclaration, propertyValue } from './shared.js';
 import { message, preservingMethods, ruleId } from './upload-filename.js';
 import { uncontainedPathTrace } from './path-traversal.js';
@@ -64,7 +64,7 @@ const formidableFactories = new Set(['default', 'formidable', 'IncomingForm', 'F
 const adonisMoves = new Set(['move', 'moveToDisk']);
 const separator = /[/\\]$/;
 const anySeparator = /[/\\]/;
-const fallbackOperators = new Set([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken]);
+const fallbackOperators = syntaxKindSet(() => [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken]);
 const maxDepth = 4;
 
 function parameterIndex(parameter: ParameterDeclaration): number {

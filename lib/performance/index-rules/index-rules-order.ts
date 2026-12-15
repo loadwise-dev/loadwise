@@ -131,10 +131,13 @@ export function orderGap(site: QuerySite, infos: ReadonlyMap<SchemaTable, TableI
   if (expressionMentions(info, sortColumns)) return;
   const equality = namesOf(info.table, equalityColumns);
   const indexes = orderableIndexes(info);
-  // A unique key fully matched by equality returns at most one row, so there is nothing to sort; a
-  // partial one might too, so it also silences.
+  // IS NULL still serves an ordering prefix, but a unique index may contain many null keys.
+  const equalValues = namesOf(
+    info.table,
+    site.conditions.filter((condition) => condition.kind === 'eq').map((condition) => condition.column),
+  );
   const fullyMatched = ({ index, keys }: OrderableIndex) =>
-    (index.unique || index.primary) && keys.every((key) => equality.has(key));
+    (index.unique || index.primary) && keys.length > 0 && keys.every((key) => equalValues.has(key));
   if (indexes.some(fullyMatched)) return;
   const sortNames = sortColumns.map((column) => lowerNames(info.table, column));
   if (indexes.some(({ keys }) => servesOrder(keys, equality, sortNames))) return;

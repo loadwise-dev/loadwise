@@ -123,14 +123,13 @@ function isConstructorChain(access: AccessExpression): boolean {
   return ts.isNewExpression(current.parent) && current.parent.expression === current;
 }
 
-function optionalEdit(access: AccessExpression, text: string): TextEdit | undefined {
+function optionalEdit(access: AccessExpression, sourceFile: SourceFile): TextEdit | undefined {
   if (isConstructorChain(access)) return;
   const isProperty = ts.isPropertyAccessExpression(access);
-  const operatorEnd = isProperty ? access.name.getStart() : access.argumentExpression.getStart();
-  const gap = text.slice(access.expression.end, operatorEnd);
-  const offset = gap.lastIndexOf(isProperty ? '.' : '[');
-  if (offset < 0) return;
-  const start = access.expression.end + offset;
+  const operatorKind = isProperty ? ts.SyntaxKind.DotToken : ts.SyntaxKind.OpenBracketToken;
+  const operator = access.getChildren(sourceFile).find((token) => token.kind === operatorKind);
+  if (!operator) return;
+  const start = operator.getStart(sourceFile);
   return { start, end: start + 1, text: isProperty ? '?.' : '?.[' };
 }
 
@@ -142,7 +141,7 @@ function optionalAccessFix({ node, sourceFile, text }: SiteFixInput): FixResult 
   if (!reads || reads.some(insideWriteTarget)) return;
   const edits: TextEdit[] = [];
   for (const read of reads) {
-    const edit = optionalEdit(read, text);
+    const edit = optionalEdit(read, sourceFile);
     if (!edit) return;
     edits.push(edit);
   }

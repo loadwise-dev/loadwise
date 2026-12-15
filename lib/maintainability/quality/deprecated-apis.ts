@@ -30,11 +30,11 @@ const fsPromisesModules = ['fs/promises', importedFsPromises];
 const cryptoModules = ['crypto', 'node:crypto'];
 const deprecatedModules = new Map([
   [
-    'node:punycode',
+    'punycode',
     'Built-in `node:punycode` is deprecated (DEP0040). Use a maintained userland package or appropriate WHATWG URL host conversion API.',
   ],
   [
-    'node:domain',
+    'domain',
     'Built-in `node:domain` is deprecated (DEP0032). Migrate error handling explicitly and use AsyncLocalStorage where context propagation is needed.',
   ],
 ]);
@@ -387,8 +387,7 @@ function runtimeModuleName(node: Node, unshadowedRequire: boolean): string | und
     const [module] = node.arguments;
     if (module && ts.isStringLiteralLike(module)) return module.text;
   }
-  const module = unshadowedRequire ? requiredModule(node) : undefined;
-  if (module) return module.startsWith('node:') ? module : 'node:' + module;
+  return unshadowedRequire ? requiredModule(node) : undefined;
 }
 
 function checkDeprecatedApis(sourceFile: SourceFile, file: string): Finding[] {
@@ -403,7 +402,7 @@ function checkDeprecatedApis(sourceFile: SourceFile, file: string): Finding[] {
   walkNodes(sourceFile, (node: Node) => {
     if (!bufferShadowed && isBufferConstruction(node)) findings.push(findingAt(sourceFile, file, node, bufferMessage));
     const module = runtimeModuleName(node, unshadowedRequire);
-    const moduleMessage = module && deprecatedModules.get(module);
+    const moduleMessage = module && deprecatedModules.get(canonicalModule(module));
     if (moduleMessage) findings.push(findingAt(sourceFile, file, node, moduleMessage));
     if (!ts.isCallExpression(node)) return;
     for (const { deprecated, bindings } of memberBindings) {

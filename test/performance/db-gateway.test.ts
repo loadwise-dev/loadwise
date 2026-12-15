@@ -121,6 +121,42 @@ test('4.2 (d): a failed ROLLBACK destroys the connection instead of reusing it',
   await assert.rejects(gateway.catalog('roundTrip'), /closed after an error/);
 });
 
+test('failed teardown can be retried without reopening the gateway to queries', async () => {
+  const { gateway, adapter } = setup();
+  const first = Promise.withResolvers<void>();
+  let attempts = 0;
+  adapter.destroy = async () => {
+    attempts += 1;
+    if (attempts === 1) await first.promise;
+  };
+  const pending = gateway.destroy();
+  const concurrent = gateway.destroy();
+  await assert.rejects(gateway.catalog('roundTrip'), GatewayRefusal);
+  first.reject(new Error('teardown failed'));
+  await Promise.all([assert.rejects(pending, /teardown failed/), assert.rejects(concurrent, /teardown failed/)]);
+  assert.equal(attempts, 1);
+  await assert.rejects(gateway.catalog('roundTrip'), GatewayRefusal);
+  await gateway.destroy();
+  await gateway.destroy();
+  await gateway.close();
+  assert.equal(attempts, 2);
+  assert.equal(adapter.closed, false);
+  assert.deepEqual(adapter.sent, []);
+});
+
+test('closing after failed rollback and teardown retries the forced disconnect', async () => {
+  const { gateway, adapter } = setup({}, { ROLLBACK: () => Promise.reject(new Error('connection lost')) });
+  const destroy = adapter.destroy;
+  adapter.destroy = async () => {
+    throw new Error('teardown failed');
+  };
+  await assert.rejects(gateway.catalog('roundTrip'), /teardown failed/);
+  adapter.destroy = destroy;
+  await gateway.close();
+  assert.equal(adapter.destroyed, true);
+  assert.equal(adapter.closed, false);
+});
+
 test('4.2 (d): SIGINT during a transaction sends ROLLBACK, destroys the session and exits 130', async () => {
   let release: (value?: unknown) => void = () => {};
   const { gateway, adapter, signals, texts } = setup(
@@ -138,6 +174,29 @@ test('4.2 (d): SIGINT during a transaction sends ROLLBACK, destroys the session 
   release([]);
   await pending;
   assert.equal(signals.listenerCount('SIGINT'), 0);
+});
+
+test('SIGINT bounds stalled rollback and a second interrupt forces immediate exit', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const rollbackGraceMs = 500;
+  for (const force of [false, true]) {
+    const { gateway, adapter, signals } = setup({}, { [control.rollback]: () => new Promise(() => {}) });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const pending = gateway.unit(() => {
+      entered.resolve();
+      return release.promise;
+    });
+    await entered.promise;
+    signals.emit('SIGINT');
+    assert.equal(adapter.destroyed, false);
+    if (force) signals.emit('SIGINT');
+    else context.mock.timers.tick(rollbackGraceMs);
+    assert.equal(adapter.destroyed, true);
+    assert.deepEqual(signals.exitCodes, [130]);
+    release.resolve();
+    await pending;
+  }
 });
 
 test('a measure transaction builds the index, turns read-only, and always rolls back', async () => {

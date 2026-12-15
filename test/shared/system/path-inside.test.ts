@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { isPathInside, isPathInsideOrEqual } from '../../../lib/shared/system/path-inside.js';
+import { isPathInside, isPathInsideOrEqual, relativeInside } from '../../../lib/shared/system/path-inside.js';
+
+test('relative paths retain double-dot name prefixes and exclude unrelated drives', () => {
+  assert.equal(relativeInside('/repo', '/repo/..api/scan.py', path.posix), '..api/scan.py');
+  assert.equal(relativeInside('C:/repo', 'C:/repo/..scan.py', path.win32), '..scan.py');
+  assert.equal(relativeInside('C:/repo', 'D:/repo/scan.py', path.win32), undefined);
+  assert.equal(relativeInside('/repo', '/other/scan.py', path.posix), undefined);
+});
 
 test('a path is inside or equal to itself but not strictly inside itself', () => {
   assert.equal(isPathInside('/repo', '/repo', path.posix), false);

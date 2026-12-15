@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-`filter`, `some`, `every`, `find` and `findIndex` test the result of each native array predicate immediately. A promise is truthy even if the operation later fulfills with `false`. Without `strictNullChecks` an optional promise field reads as always present, so only async function predicates are reported there.
+`filter`, `some`, `every`, `find`, `findIndex`, `findLast` and `findLastIndex` test the result of each native array predicate immediately. A promise is truthy even if the operation later fulfills with `false`. Without `strictNullChecks` an optional promise field reads as always present, so only async function predicates are reported there.
 
 ## How to review or fix
 

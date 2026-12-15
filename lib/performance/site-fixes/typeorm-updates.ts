@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { requireReview, ts, calleeCall, indentationAt, nameTaken } from './helpers.js';
 import { loadThenSaveShape, mentions } from '../orm/typeorm-updates.js';
+import { schemaInventory } from '../schema/context.js';
 import type {
   CallExpression,
   ClassDeclaration,
@@ -153,18 +154,18 @@ function typeormImport(sourceFile: SourceFile, name: string): TextEdit[] | undef
 // itself or a base class) needs `column: IsNull()` in the where to keep finding the same rows.
 
 const maxClassHops = 6;
-const compilerOptionsCache = new Map<string, CompilerOptions>();
 
 function compilerOptionsFor(fileName: string): CompilerOptions {
   const configPath = ts.findConfigFile(path.dirname(fileName), ts.sys.fileExists);
   if (!configPath) return {};
-  const cachedOptions = compilerOptionsCache.get(configPath);
+  const compilerOptionsCache = schemaInventory()?.compilerOptions;
+  const cachedOptions = compilerOptionsCache?.get(configPath);
   if (cachedOptions) return cachedOptions;
   const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
   // Only the options matter (paths, baseUrl), so the include globs are not expanded.
   const host = { ...ts.sys, readDirectory: () => [] };
   const { options } = ts.parseJsonConfigFileContent(config ?? {}, host, path.dirname(configPath));
-  compilerOptionsCache.set(configPath, options);
+  compilerOptionsCache?.set(configPath, options);
   return options;
 }
 
@@ -266,10 +267,23 @@ function liveRowsWhere(
   const edits = typeormImport(sourceFile, isNullName);
   if (!edits) return;
   const inner = where.getText().slice(1, -1).trim();
-  return { text: `{ ${inner}, ${column}: ${isNullName}() }`, edits, column };
+  const comma = where.properties.hasTrailingComma ? '' : ',';
+  return { text: `{ ${inner}${comma} ${column}: ${isNullName}() }`, edits, column };
 }
 
-// loadwise-reviewed high-branch-complexity -- a linear chain of independent safety bail-outs (shape, guards, orFail, comments) before one load-then-save rewrite; splitting scatters the proof from the edit
+function affectedGuard(shape: LoadThenSaveShape, sourceFile: SourceFile, orFail: boolean) {
+  const [guard] = shape.guards;
+  if (!orFail && !(shape.guards.length === 1 && guard.throws && guard.index === shape.loadIndex + 1)) return;
+  const result = freeResultName(shape);
+  if (!result) return;
+  if (!orFail) return { result, failure: guard.statement.thenStatement.getText(), importEdits: [] };
+  const entity = repositoryEntity(shape.repositoryText, sourceFile);
+  const importEdits = typeormImport(sourceFile, notFoundErrorName);
+  if (!entity || !importEdits) return;
+  const failure = `throw new ${notFoundErrorName}(${entity}, ${shape.where.getText()});`;
+  return { result, failure, importEdits };
+}
+
 function loadThenSaveFix({ node, text, sourceFile, load }: SiteFixInput): FixResult | undefined {
   if (!node || text === undefined || !sourceFile) return;
   const call = calleeCall(node);
@@ -283,14 +297,9 @@ function loadThenSaveFix({ node, text, sourceFile, load }: SiteFixInput): FixRes
   const firstStep = shape.steps[0].statement;
   const guardsFirst = shape.guards.every((guard) => guard.index < shape.statements.indexOf(firstStep));
   if (!guardsFirst) return;
-  const [guard] = shape.guards;
-  const entity = orFail ? repositoryEntity(shape.repositoryText, sourceFile) : undefined;
-  const importEdits = orFail ? typeormImport(sourceFile, notFoundErrorName) : undefined;
-  if (orFail && (!entity || !importEdits)) return;
-  const checksAffected = orFail
-    ? freeResultName(shape)
-    : shape.guards.length === 1 && guard.throws && guard.index === shape.loadIndex + 1 && freeResultName(shape);
-  const rewriteFrom = shape.guards.length && !checksAffected ? firstStep : shape.statement;
+  const guard = affectedGuard(shape, sourceFile, orFail);
+  if (orFail && !guard) return;
+  const rewriteFrom = shape.guards.length && !guard ? firstStep : shape.statement;
   // Once the lookup is gone, update() must skip the soft-deleted rows the lookup skipped.
   const updateWhere: LiveRowsWhere | undefined =
     rewriteFrom === shape.statement ? liveRowsWhere(shape, where, sourceFile, load) : { text: whereText, edits: [] };
@@ -299,20 +308,21 @@ function loadThenSaveFix({ node, text, sourceFile, load }: SiteFixInput): FixRes
   const end = shape.saveStatement.end;
   const replaced = text.slice(start, end);
   if (replaced.includes('//') || replaced.includes('/*')) return;
-  const lines = plannedStatements(shape, updateWhere.text);
+  const lines = plannedStatements(shape, updateWhere.text).map((statement) => `${statement};`);
   const split = lines.length > 1;
-  if (checksAffected) {
-    lines[0] = `const ${checksAffected} = ${lines[0]}`;
-    const failure = orFail
-      ? `throw new ${notFoundErrorName}(${entity}, ${whereText});`
-      : guard.statement.thenStatement.getText();
-    lines.push(`if (!${checksAffected}.affected) ${failure}`);
+  if (guard) {
+    lines[0] = `const ${guard.result} = ${lines[0]}`;
+    lines.splice(1, 0, `if (!${guard.result}.affected) ${guard.failure}`);
   }
   const indentation = indentationAt(text, start);
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  const edits: TextEdit[] = [{ start, end, text: lines.join(`;${eol}${indentation}`) + (checksAffected ? '' : ';') }];
-  const addedImports = [...(importEdits ?? []), ...updateWhere.edits];
+  const edits: TextEdit[] = [{ start, end, text: lines.join(`${eol}${indentation}`) }];
+  const addedImports = [...(guard?.importEdits ?? []), ...updateWhere.edits];
   if (addedImports.length) edits.push(mergedImportEdit(addedImports));
+  return updateFix(edits, split, !!guard, updateWhere.column);
+}
+
+function updateFix(edits: TextEdit[], split: boolean, checksAffected: boolean, column?: string): FixResult {
   const fix: FixResult = { edits };
   const notes: string[] = [];
   if (split) {
@@ -320,8 +330,7 @@ function loadThenSaveFix({ node, text, sourceFile, load }: SiteFixInput): FixRes
     notes.push(splitNote);
   }
   if (checksAffected) notes.push(affectedNote);
-  if (updateWhere.column)
-    notes.push(`\`${updateWhere.column}: ${isNullName}()\` keeps soft-deleted rows out, as the lookup did.`);
+  if (column) notes.push(`\`${column}: ${isNullName}()\` keeps soft-deleted rows out, as the lookup did.`);
   if (notes.length) fix.note = notes.join(' ');
   return fix;
 }

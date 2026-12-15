@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { median } from './measure.js';
 import type { IndexKey, IndexModel, SchemaModel } from '../types/db-model.js';
@@ -106,6 +107,7 @@ function buildSnapshot({
 }
 
 function writeSnapshot(filename: string, snapshot: SchemaSnapshot) {
+  fs.mkdirSync(path.dirname(filename), { recursive: true });
   fs.writeFileSync(filename, JSON.stringify(snapshot, null, 2) + '\n');
 }
 

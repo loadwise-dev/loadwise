@@ -34,7 +34,7 @@ function expressRange(manifest: PackageManifest | undefined): string | undefined
 // Major version from a plain range such as `4.18.2`, `^4.18.2`, `~4` or `4.x`; anything else is
 // unknown.
 function majorOf(range: string): number | undefined {
-  const match = /^[\^~=v]*\s*(\d+)(?:\.[\dxX*]+)*$/.exec(range.trim());
+  const match = /^[\^~=v]*\s*(\d+)(?:\.[\dxX*]+)*(?:-[\w-]+(?:\.[\w-]+)*)?$/.exec(range.trim());
   return match ? Number(match[1]) : undefined;
 }
 

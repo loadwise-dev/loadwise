@@ -289,10 +289,11 @@ function propertyReceiverOwner(
     return;
   const callback = call.parent;
   const item = callback.parameters[0].name;
+  const binding = ts.isIdentifier(item) && checker.getSymbolAtLocation(item);
   if (
-    !ts.isIdentifier(item) ||
+    !binding ||
     !ts.isIdentifier(call.arguments[0]) ||
-    checker.getSymbolAtLocation(item) !== checker.getSymbolAtLocation(call.arguments[0]) ||
+    binding !== checker.getSymbolAtLocation(call.arguments[0]) ||
     !externalBinding(receiver.expression, callback, checker)
   )
     return;

@@ -146,6 +146,23 @@ app.get('/unknown', async (req, res) => {
   );
 });
 
+test('a serialized rows binding does not hide writes through the original tuple', () => {
+  assert.deepEqual(
+    warnings(`app.get('/page', async (req, res) => {
+  const page = await em.findAndCount(Order, {});
+  const [orders] = page;
+  page[0][0].total = 2;
+  res.json(orders);
+});
+app.get('/indexed', async (req, res) => {
+  const page = await em.findAndCount(Order, {});
+  const orders = page[0];
+  res.json(orders);
+});`),
+    [13],
+  );
+});
+
 test('a stored findAndCount tuple is reported when serialized, while a mutated tuple keeps tracking', () => {
   assert.deepEqual(
     warnings(`app.get('/page', async (req, res) => {

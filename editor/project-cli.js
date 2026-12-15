@@ -91,7 +91,12 @@ async function enclosingRepository(folder) {
 }
 
 async function workspaceMember(root, folder) {
-  const { isWorkspaceMember } = await import('./server/dist/lib/shared/workspaces.js');
+  const bundled = new URL('./server/', import.meta.url);
+  const packaged = await stat(bundled).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  const server = packaged ? bundled : new URL('../', import.meta.url);
+  const { isWorkspaceMember } = await import(new URL('dist/lib/shared/workspaces.js', server).href);
   return isWorkspaceMember(root, folder);
 }
 

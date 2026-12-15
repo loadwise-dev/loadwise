@@ -1,15 +1,11 @@
 import * as ts from 'typescript';
-import type { Declaration, Node } from 'typescript';
+import type { Node } from 'typescript';
 import type { FileUpdate } from '../types/fix-run.js';
-import type { FindingFix } from '../types.js';
+export { needsFixReview } from './review-fix-mode.js';
 // Safety net for every generated fix: the new text of a JavaScript or TypeScript file must not parse worse than the
 // original did. A builder bug that leaves a stray token then refuses that file instead of breaking the project.
 
 const javaScriptFile = /\.[cm]?[jt]sx?$/i;
-
-export function needsFixReview(fix: FindingFix | undefined): boolean {
-  return Boolean(fix?.requiresReview || fix?.requiresExplicitSelection);
-}
 
 /** The file access a checker's applyFix is given. */
 interface FixFiles {
@@ -39,42 +35,51 @@ function introducedSyntaxError(
   before: string | undefined,
   after: string | undefined,
 ): string | undefined {
+  return firstNewMessage(syntaxMessages(file, before), syntaxMessages(file, after));
+}
+
+function firstNewMessage(before: readonly string[], after: readonly string[]): string | undefined {
   const remaining = new Map<string, number>();
-  for (const message of syntaxMessages(file, before)) {
+  for (const message of before) {
     const key = messageText(message);
     remaining.set(key, (remaining.get(key) ?? 0) + 1);
   }
-  for (const message of syntaxMessages(file, after)) {
+  for (const message of after) {
     const key = messageText(message);
     if (!remaining.get(key)) return message;
     remaining.set(key, (remaining.get(key) ?? 0) - 1);
   }
 }
 
-function bindingError(file: string, text: string): string | undefined {
-  if (!javaScriptFile.test(file)) return;
+function bindingMessages(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   ts.bindSourceFile(source, {});
-  const [diagnostic] = source.bindDiagnostics ?? [];
-  if (diagnostic) return ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
-  const hasBody = (declaration: Declaration): boolean =>
-    (ts.isFunctionDeclaration(declaration) ||
-      ts.isMethodDeclaration(declaration) ||
-      ts.isConstructorDeclaration(declaration)) &&
-    Boolean(declaration.body);
-  function duplicateImplementation(node: Node): string | undefined {
+  const messages = (source.bindDiagnostics ?? []).map((diagnostic) =>
+    ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
+  );
+  // The binder also merges overloads. Count each extra implementation, excluding signatures.
+  const implementations = new Map<ts.Symbol, ts.SyntaxKind>();
+  function visit(node: Node): void {
     if (
       (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isConstructorDeclaration(node)) &&
       node.body &&
-      (node.symbol?.declarations?.filter((declaration) => declaration.kind === node.kind && hasBody(declaration))
-        .length ?? 0) > 1
+      node.symbol
     ) {
-      return node.name?.getText(source) ?? 'constructor';
+      if (implementations.get(node.symbol) === node.kind)
+        messages.push(`duplicate implementation of ${node.name?.getText(source) ?? 'constructor'}`);
+      else implementations.set(node.symbol, node.kind);
     }
-    return ts.forEachChild(node, duplicateImplementation);
+    ts.forEachChild(node, visit);
   }
-  const duplicate = duplicateImplementation(source);
-  if (duplicate) return `duplicate implementation of ${duplicate}`;
+  visit(source);
+  return messages;
+}
+
+function bindingError(file: string, before: string | undefined, after: string): string | undefined {
+  if (!javaScriptFile.test(file)) return;
+  const messages = bindingMessages(file, after);
+  if (!messages.length) return;
+  return firstNewMessage(before === undefined ? [] : bindingMessages(file, before), messages);
 }
 
 function refusalReason(file: string, syntaxError: string): string {
@@ -101,17 +106,19 @@ function applyFixSafely<Fix, Options extends unknown[], Result extends { error?:
   ...options: Options
 ): Result | { error: string } {
   const originals = new Map<string, string>();
-  const pending: [string, string][] = [];
+  const pending = new Map<string, string>();
   const result = applyFix(
     fix,
     {
       readFile(file: string): string {
+        const staged = pending.get(file);
+        if (staged !== undefined) return staged;
         const text = readFile(file);
-        originals.set(file, text);
+        if (!originals.has(file)) originals.set(file, text);
         return text;
       },
       writeFile: (file: string, text: string) => {
-        pending.push([file, text]);
+        pending.set(file, text);
       },
     },
     ...options,
@@ -121,8 +128,8 @@ function applyFixSafely<Fix, Options extends unknown[], Result extends { error?:
     const syntaxError = introducedSyntaxError(file, originals.get(file), text);
     if (syntaxError) return { error: refusalReason(file, syntaxError) };
   }
-  if (pending.length) {
-    writeFiles(pending.map(([file, after]) => ({ file, before: originals.get(file), after })));
+  if (pending.size) {
+    writeFiles(Array.from(pending, ([file, after]) => ({ file, before: originals.get(file), after })));
   }
   return result;
 }

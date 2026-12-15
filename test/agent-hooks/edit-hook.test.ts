@@ -1180,6 +1180,64 @@ for (const [layout, rootMarker] of [
   });
 }
 
+test('the hoisted hook ignores a cross-drive edit', { skip: process.platform !== 'win32' }, (context) => {
+  const root = workspaceProject(context, { '.git/HEAD': 'ref: refs/heads/main\n' });
+  const directory = path.join(root, 'packages/app');
+  const file = path.join(directory, 'src/a.ts');
+  const drive = directory.toLowerCase().startsWith('c:') ? 'D:' : 'C:';
+  const redirect = path.join(root, 'redirect.cjs');
+  fs.writeFileSync(
+    redirect,
+    `const fs = require('node:fs');
+const original = fs.realpathSync.native;
+fs.realpathSync.native = file => file === ${JSON.stringify(file)} ? ${JSON.stringify(drive + '\\external\\a.ts')} : original(file);`,
+  );
+  const result = runHook(directory, file, {
+    NODE_OPTIONS: '--require ' + JSON.stringify(redirect.replaceAll('\\', '/')),
+    LOADWISE_HOOK_DEBUG: '1',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
+});
+
+test(
+  'a Windows package shell shim does not hide a hoisted Node launcher',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const root = workspaceProject(context, { '.git/HEAD': 'ref: refs/heads/main\n' });
+    const directory = path.join(root, 'packages/app');
+    const bin = path.join(directory, 'node_modules/.bin');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'loadwise'), '#!/bin/sh\nexit 1\n');
+    const result = runHook(directory, 'src/a.ts');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /#ws1/);
+  },
+);
+
+test(
+  'a Windows shell shim uses only a JavaScript entry inside the package',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const root = tempProject(context, {
+      'node_modules/.bin/loadwise': '#!/bin/sh\nexit 1\n',
+      'node_modules/loadwise/package.json': JSON.stringify({ name: 'loadwise', bin: { loadwise: 'cli.cjs' } }),
+      'node_modules/loadwise/cli.cjs': FAKE_ECHOING_FILE,
+      'outside.cjs': FAKE_ECHOING_FILE,
+      'src/a.ts': '',
+    });
+    assert.match(runHook(root, 'src/a.ts').stdout, /#ws1/);
+    fs.writeFileSync(
+      path.join(root, 'node_modules/loadwise/package.json'),
+      JSON.stringify({ name: 'loadwise', bin: { loadwise: '../../outside.cjs' } }),
+    );
+    const rejected = runHook(root, 'src/a.ts', { LOADWISE_HOOK_DEBUG: '1' });
+    assert.match(rejected.stderr, /no local launcher/);
+    assert.equal(rejected.stdout, '');
+  },
+);
+
 test('the hoisted-install search stops at the repository root and never uses an install outside it', (context) => {
   const outside = tempProject(
     context,
@@ -1252,10 +1310,24 @@ test('a second hook run for the same edit within the window is silent, a changed
   assert.match(runHook(root, 'src/a.ts', environment).stdout, /abc123/);
 });
 
-test('the stale-marker sweep removes only marker-named files from a shared marker folder', (context) => {
+test(
+  'the hook leaves non-private POSIX marker folders untouched',
+  { skip: process.platform === 'win32' },
+  (context) => {
+    const root = makeProject(context, FAKE_WITH_FINDINGS);
+    const markers = path.join(root, 'shared');
+    fs.mkdirSync(markers);
+    fs.chmodSync(markers, 0o770);
+    const environment = { LOADWISE_HOOK_DEDUPE_MS: '10000', LOADWISE_HOOK_MARKER_DIR: markers };
+    assert.match(runHook(root, 'src/a.ts', environment).stdout, /abc123/);
+    assert.deepEqual(fs.readdirSync(markers), []);
+  },
+);
+
+test('the stale-marker sweep removes only marker-named files from a private marker folder', (context) => {
   const root = makeProject(context, FAKE_WITH_FINDINGS);
   const markers = path.join(root, 'shared');
-  fs.mkdirSync(markers);
+  fs.mkdirSync(markers, { mode: 0o700 });
   const old = new Date(Date.now() - 10 * 60_000);
   const staleMarker = path.join(markers, 'a'.repeat(32));
   const userFiles = ['notes.txt', 'B'.repeat(32), 'b'.repeat(33)].map((name) => path.join(markers, name));

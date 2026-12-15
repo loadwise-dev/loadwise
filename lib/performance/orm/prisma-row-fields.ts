@@ -1,12 +1,12 @@
 // Which fields of a Prisma row a piece of code reads, for prisma-wide-projection. References are matched
 // by symbol, so a shadowing binding or a delegate with the same name is not taken for the row.
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import { identifierUses } from '../collections/list-overfetch.js';
 import type { BindingName, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 
 const ARGUMENTS = 'arguments';
-const EQUALITY_OPERATORS = new Set([
+const EQUALITY_OPERATORS = syntaxKindSet(() => [
   ts.SyntaxKind.EqualsEqualsToken,
   ts.SyntaxKind.EqualsEqualsEqualsToken,
   ts.SyntaxKind.ExclamationEqualsToken,

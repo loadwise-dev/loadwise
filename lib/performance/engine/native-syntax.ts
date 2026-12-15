@@ -270,12 +270,9 @@ function isTypeNodePosition(node: Node): boolean {
 
 // The qualified name or property access a reference names (`ns.Config`), or undefined for other nodes.
 function typeReferenceContainer(node: Node): Node | undefined {
-  if (guards.isIdentifier(node)) {
-    if (guards.isQualifiedName(node.parent) && node.parent.right === node) return node.parent;
-    if (guards.isPropertyAccessExpression(node.parent) && node.parent.name === node) return node.parent;
-    return node;
-  }
-  return guards.isQualifiedName(node) || guards.isPropertyAccessExpression(node) ? node : undefined;
+  if (!guards.isIdentifier(node) && !guards.isQualifiedName(node) && !guards.isPropertyAccessExpression(node)) return;
+  while (guards.isQualifiedName(node.parent) || guards.isPropertyAccessExpression(node.parent)) node = node.parent;
+  return node;
 }
 
 // TypeScript's `isPartOfTypeNode`: whether a reference occupies a type position, so the compiler

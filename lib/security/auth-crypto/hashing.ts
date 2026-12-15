@@ -1,5 +1,6 @@
 // Password storage: fast unsalted hashes and bcrypt work factors that are cheap to brute-force.
 import { ts } from '../../shared/analysis/compiler.js';
+import { isUnshadowedGlobal, memberAccess } from '../../shared/analysis/ast-semantics.js';
 import { relativeToBase } from '../../shared/project-root.js';
 import {
   fileMentions,
@@ -330,22 +331,26 @@ function literalCost(expression: Expression, checker: CheckerAdapter, seen = new
   const node = resolveConstant(expression, checker);
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (!ts.isConditionalExpression(node)) return;
-  const comparison = testEnvironmentComparison(node.condition);
+  const comparison = testEnvironmentComparison(node.condition, checker);
   if (comparison === 'equal') return literalCost(node.whenFalse, checker, seen);
   if (comparison === 'notEqual') return literalCost(node.whenTrue, checker, seen);
 }
 
-// Whether a condition is exactly `<value> === 'test'` or `<value> !== 'test'` (or their loose
+// Whether a condition is exactly `process.env.NODE_ENV === 'test'` or its negation (or their loose
 // forms). A compound condition such as `env === 'test' || flag` does not settle which branch
 // production takes.
-function testEnvironmentComparison(condition: Expression): 'equal' | 'notEqual' | undefined {
+function testEnvironmentComparison(condition: Expression, checker: CheckerAdapter): 'equal' | 'notEqual' | undefined {
   const node = ts.skipOuterExpressions(condition);
   if (!ts.isBinaryExpression(node)) return;
   const isTestLiteral = (side: Expression) => {
     const value = ts.skipOuterExpressions(side);
     return ts.isStringLiteralLike(value) && value.text === 'test';
   };
-  if (!isTestLiteral(node.left) && !isTestLiteral(node.right)) return;
+  const subject = isTestLiteral(node.left) ? node.right : isTestLiteral(node.right) ? node.left : undefined;
+  const variable = subject && memberAccess(ts.skipOuterExpressions(subject));
+  if (variable?.name !== 'NODE_ENV') return;
+  const env = memberAccess(ts.skipOuterExpressions(variable.receiver));
+  if (env?.name !== 'env' || !isUnshadowedGlobal(ts.skipOuterExpressions(env.receiver), 'process', checker)) return;
   const operator = node.operatorToken.kind;
   if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken)
     return 'equal';
@@ -353,13 +358,15 @@ function testEnvironmentComparison(condition: Expression): 'equal' | 'notEqual' 
     return 'notEqual';
 }
 
-function underTestEnvironmentBranch(node: Node) {
+function underTestEnvironmentBranch(node: Node, checker: CheckerAdapter) {
   for (let child: Node = node, parent: Node | undefined = node.parent; parent; child = parent, parent = parent.parent) {
+    if (ts.isFunctionLike(parent)) return false;
     if (!ts.isConditionalExpression(parent) && !ts.isIfStatement(parent)) continue;
     const condition = ts.isIfStatement(parent) ? parent.expression : parent.condition;
     const taken = ts.isIfStatement(parent) ? parent.thenStatement : parent.whenTrue;
-    if (child === taken && /NODE_ENV\s*===?\s*['"]test['"]/.test(condition.getText())) return true;
-    if (ts.isFunctionLike(parent)) return false;
+    const alternate = ts.isIfStatement(parent) ? parent.elseStatement : parent.whenFalse;
+    const comparison = testEnvironmentComparison(condition, checker);
+    if ((child === taken && comparison === 'equal') || (child === alternate && comparison === 'notEqual')) return true;
   }
   return false;
 }
@@ -393,7 +400,7 @@ function checkBcryptCost(call: CallExpression, context: SecurityRuleContext) {
   const argument = costArgument(call.arguments[costIndex], context.checker);
   if (!argument) return;
   const cost = literalCost(argument, context.checker);
-  if (cost === undefined || underTestEnvironmentBranch(call)) return;
+  if (cost === undefined || underTestEnvironmentBranch(call, context.checker)) return;
   const configuredMinimum = configuredBcryptMinimum(context);
   const minimumBcryptCost = configuredMinimum ?? defaultMinimumBcryptCost;
   if (cost >= minimumBcryptCost) return;

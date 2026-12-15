@@ -103,6 +103,7 @@ function resolvesLocalHelper(callee: Expression, hook: Node, checker: CheckerAda
   const decl = valueSymbol(id, checker)?.valueDeclaration;
   if (
     !decl ||
+    decl.getSourceFile() !== hook.getSourceFile() ||
     decl.pos < hook.pos ||
     decl.end > hook.end ||
     !ts.isVariableDeclaration(decl) ||
@@ -186,6 +187,7 @@ export function hasEffectDestroyedFreshNodeCleanup(
   const decl = receiverSymbol?.valueDeclaration;
   if (
     !decl ||
+    decl.getSourceFile() !== hook.getSourceFile() ||
     decl.pos < hook.pos ||
     decl.end > hook.end ||
     !ts.isVariableDeclaration(decl) ||
@@ -194,7 +196,13 @@ export function hasEffectDestroyedFreshNodeCleanup(
   ) {
     return false;
   }
-  if (loop && loop.pos >= hook.pos && loop.end <= hook.end && (decl.pos < loop.pos || decl.end > loop.end)) {
+  if (
+    loop &&
+    loop.getSourceFile() === hook.getSourceFile() &&
+    loop.pos >= hook.pos &&
+    loop.end <= hook.end &&
+    (decl.pos < loop.pos || decl.end > loop.end)
+  ) {
     return false;
   }
   const init = ts.skipOuterExpressions(decl.initializer);
@@ -365,6 +373,7 @@ export function isStoredReceiverAlias(
   const regDecl = regSymbol?.valueDeclaration;
   if (
     !regDecl ||
+    regDecl.getSourceFile() !== hook.getSourceFile() ||
     regDecl.pos < hook.pos ||
     regDecl.end > hook.end ||
     !ts.isVariableDeclaration(regDecl) ||

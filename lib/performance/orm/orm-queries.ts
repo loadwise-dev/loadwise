@@ -18,6 +18,7 @@ import {
   isArrayType,
   libraryLoopOperation,
   libraryMethodNames,
+  chainedMongooseWrite,
   mongooseReadHasKeys,
   sequelizeWhereHasKeys,
   taggedLoopQuery,
@@ -454,6 +455,8 @@ interface QueryShape {
 }
 
 interface QueryExecution {
+  readonly name?: string;
+  readonly writeCall?: CallExpression;
   readonly owner: string | undefined;
   readonly executes: boolean;
   readonly countMethod: string | undefined;
@@ -497,6 +500,10 @@ function classifyMongoose(call: CallExpression, shape: QueryShape, context: Perf
   let executes = owner === 'Mongoose Query' && mongoTerminals.has(name);
   if (!executes && (mongoReads.has(name) || (owner === 'Mongoose Query' && mongoModifiers.has(name)))) {
     executes = consumesLazyQuery(call, context.checker);
+  }
+  if (executes && owner === 'Mongoose Query') {
+    const write = chainedMongooseWrite(call, context.checker);
+    if (write) return { ...write, owner: 'Mongoose Model', countMethod: undefined, write: true };
   }
   if (executes) executes = !mongooseReadHasKeys(call, context.checker);
   const countable = length && propertyAccess && countsModelFind(call, propertyAccess, owner, context.checker);
@@ -575,13 +582,25 @@ function checkOrmQuery(call: CallExpression, context: PerformanceRuleContext) {
     }
   }
   const { owner: resolvedOwner, recognisedFromSource } = resolveOrmOwner(access, propertyAccess, member, context);
-  const { owner, executes, countMethod, write, reason } = classifyExecution(
+  const {
+    owner,
+    executes,
+    countMethod,
+    write,
+    reason,
+    name: operation = name,
+    writeCall,
+  } = classifyExecution(
     call,
     { propertyAccess, name, owner: resolvedOwner, length, callableTable, rowMap, exists, repeated },
     context,
   );
   if (repeated && executes && owner)
-    reportLoopQuery(call, { owner, name, write, recognisedFromSource: !!recognisedFromSource, reason }, context);
+    reportLoopQuery(
+      call,
+      { owner, name: operation, write, writeCall, recognisedFromSource: !!recognisedFromSource, reason },
+      context,
+    );
   if (countMethod && length) {
     context.report(
       length,

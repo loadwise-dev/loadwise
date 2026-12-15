@@ -74,3 +74,14 @@ test('unsafe-wide-type: a type parameter named Object or Function is not the glo
 test('unsafe-wide-type: a locally declared Function type is not the global one', () => {
   assert.deepEqual(findings("import type { Function } from './model';\nexport const run: Function = load();"), []);
 });
+
+test('unsafe-wide-type: semicolon-free imports shadow only their local names', () => {
+  const source = [
+    "import { Callback } from './model'",
+    'export const run: Function = load()',
+    "import type { Record as Object } from './other'",
+    'export const info: Object = read()',
+  ].join('\n');
+  assert.deepEqual(findings(source), [{ line: 2, level: 'default' }]);
+  assert.deepEqual(findings(source.replace('Callback', 'type Function as Callback')), [{ line: 2, level: 'default' }]);
+});

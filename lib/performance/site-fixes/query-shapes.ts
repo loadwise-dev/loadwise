@@ -567,7 +567,10 @@ function retryLoop(node: Node): RetryLoop | undefined {
     if (!tryStatement || !(ts.isForStatement(parent) || ts.isWhileStatement(parent) || ts.isDoStatement(parent)))
       continue;
     const counter = ts.isForStatement(parent) && loopCounter(parent);
-    const owner = ancestor(parent, (current) => ts.isFunctionLike(current));
+    const owner = ancestor(
+      parent,
+      (current) => ts.isFunctionLike(current) || ts.isClassStaticBlockDeclaration(current),
+    );
     if (!counter || !tryStatement.catchClause || !owner || !isAsyncFunction(owner)) return;
     return { catchClause: tryStatement.catchClause, counter };
   }
@@ -611,11 +614,14 @@ function insertWait({ block, before }: WaitPosition, line: string, text: string)
   if (last && text.slice(last.end, closing).includes('\n')) {
     return { start: last.end, end: last.end, text: `\n${indentationAt(text, last.getStart())}${line}` };
   }
-  if (!last && text.slice(block.getStart(), closing).includes('\n')) {
+  const start = last ? last.end : block.getStart() + 1;
+  const trailing = text.slice(start, closing);
+  if (!last && trailing.includes('\n')) {
     const indentation = indentationAt(text, closing);
-    return { start: block.getStart() + 1, end: closing, text: `\n${indentation}  ${line}\n${indentation}` };
+    return { start: closing, end: closing, text: `  ${line}\n${indentation}` };
   }
-  return { start: last ? last.end : block.getStart() + 1, end: closing, text: ` ${line} ` };
+  const separator = last && text[start - 1] !== ';' ? '; ' : ' ';
+  return { start, end: start, text: `${separator}${line}${trailing ? '' : ' '}` };
 }
 
 function loopBackoffFix(call: CallExpression, text: string): FixResult | undefined {

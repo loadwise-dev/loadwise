@@ -66,7 +66,8 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
     ? fs.realpathSync(requestedLoadwiseDir)
     : requestedLoadwiseDir;
   const corpusDir = path.resolve(options.corpus ?? path.join(loadwiseDir, '..', 'loadwise-corpus'));
-  const concurrency = Math.max(1, Number(options.concurrency) || Math.min(4, os.cpus().length || 2));
+  const concurrency =
+    options.concurrency === undefined ? Math.min(4, os.cpus().length || 2) : Number(options.concurrency);
   const recorded = options.from ? readEvidence(path.resolve(options.from)) : undefined;
   const schedule = recorded?.schedule ?? `concurrency ${concurrency}, heavy ${heavyConcurrency ?? 'after the others'}`;
   const saveReportsDir = options['save-reports'] ? path.resolve(options['save-reports']) : undefined;

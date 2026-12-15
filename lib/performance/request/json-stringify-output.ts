@@ -447,6 +447,7 @@ function isSavedForRecordOutput(call: CallExpression, loop: Node, checker: Check
     !symbol ||
     !declaration ||
     !ts.isVariableDeclaration(declaration) ||
+    declaration.getSourceFile() !== loop.getSourceFile() ||
     declaration.pos < loop.pos ||
     declaration.end > loop.end
   )

@@ -89,25 +89,6 @@ rule:
             field: arguments
             has: { kind: argument }
     - inside:
-        kind: class_declaration
-        stopBy: end
-        has:
-          kind: declaration_list
-          has:
-            any:
-              - kind: property_declaration
-                all:
-                  - has: { field: name, pattern: $SET }
-                  - has: { field: type, regex: '^DbSet\s*<' }
-              - kind: field_declaration
-                has:
-                  kind: variable_declaration
-                  all:
-                    - has: { field: type, regex: '^DbSet\s*<' }
-                    - has:
-                        kind: variable_declarator
-                        has: { field: name, pattern: $SET }
-    - inside:
         kind: compilation_unit
         stopBy: end
         has:
@@ -139,7 +120,64 @@ rule:
           stopBy: end
           has: { field: left, pattern: $SET }
 constraints:
-  SET: { kind: identifier }
+  SET:
+    any:
+      - kind: identifier
+        inside:
+          kind: class_declaration
+          stopBy: end
+          has:
+            kind: declaration_list
+            has:
+              any:
+                - kind: property_declaration
+                  all:
+                    - has: { field: name, pattern: $SET }
+                    - has: { field: type, regex: '^DbSet\s*<' }
+                - kind: field_declaration
+                  has:
+                    kind: variable_declaration
+                    all:
+                      - has: { field: type, regex: '^DbSet\s*<' }
+                      - has:
+                          kind: variable_declarator
+                          has: { field: name, pattern: $SET }
+      - kind: member_access_expression
+        has: { field: expression, kind: identifier, pattern: $CTX }
+        any:
+          - inside:
+              kind: method_declaration
+              stopBy: { kind: class_declaration }
+              has:
+                field: parameters
+                has:
+                  kind: parameter
+                  all:
+                    - has: { field: name, pattern: $CTX }
+                    - has: { field: type, regex: 'DbContext$' }
+          - all:
+              - inside:
+                  kind: class_declaration
+                  stopBy: { kind: class_declaration }
+                  has:
+                    kind: declaration_list
+                    has:
+                      kind: field_declaration
+                      has:
+                        kind: variable_declaration
+                        all:
+                          - has: { field: type, regex: 'DbContext$' }
+                          - has:
+                              kind: variable_declarator
+                              has: { field: name, pattern: $CTX }
+              - not:
+                  inside:
+                    stopBy: { kind: class_declaration }
+                    any: [{ kind: method_declaration }, { kind: local_function_statement }, { kind: lambda_expression }]
+                    has:
+                      stopBy: end
+                      any: [{ kind: parameter }, { kind: variable_declarator }]
+                      has: { field: name, pattern: $CTX }
 
 ---
 id: csharp-ef-query-in-loop
@@ -178,25 +216,6 @@ rule:
                     has: { field: function, regex: '^nameof$' }
             - inside: { kind: implicit_parameter }
     - inside:
-        kind: class_declaration
-        stopBy: end
-        has:
-          kind: declaration_list
-          has:
-            any:
-              - kind: property_declaration
-                all:
-                  - has: { field: name, pattern: $SET }
-                  - has: { field: type, regex: '^DbSet\s*<' }
-              - kind: field_declaration
-                has:
-                  kind: variable_declaration
-                  all:
-                    - has: { field: type, regex: '^DbSet\s*<' }
-                    - has:
-                        kind: variable_declarator
-                        has: { field: name, pattern: $SET }
-    - inside:
         kind: compilation_unit
         stopBy: end
         has:
@@ -228,7 +247,64 @@ rule:
           stopBy: end
           has: { field: left, pattern: $SET }
 constraints:
-  SET: { kind: identifier }
+  SET:
+    any:
+      - kind: identifier
+        inside:
+          kind: class_declaration
+          stopBy: end
+          has:
+            kind: declaration_list
+            has:
+              any:
+                - kind: property_declaration
+                  all:
+                    - has: { field: name, pattern: $SET }
+                    - has: { field: type, regex: '^DbSet\s*<' }
+                - kind: field_declaration
+                  has:
+                    kind: variable_declaration
+                    all:
+                      - has: { field: type, regex: '^DbSet\s*<' }
+                      - has:
+                          kind: variable_declarator
+                          has: { field: name, pattern: $SET }
+      - kind: member_access_expression
+        has: { field: expression, kind: identifier, pattern: $CTX }
+        any:
+          - inside:
+              kind: method_declaration
+              stopBy: { kind: class_declaration }
+              has:
+                field: parameters
+                has:
+                  kind: parameter
+                  all:
+                    - has: { field: name, pattern: $CTX }
+                    - has: { field: type, regex: 'DbContext$' }
+          - all:
+              - inside:
+                  kind: class_declaration
+                  stopBy: { kind: class_declaration }
+                  has:
+                    kind: declaration_list
+                    has:
+                      kind: field_declaration
+                      has:
+                        kind: variable_declaration
+                        all:
+                          - has: { field: type, regex: 'DbContext$' }
+                          - has:
+                              kind: variable_declarator
+                              has: { field: name, pattern: $CTX }
+              - not:
+                  inside:
+                    stopBy: { kind: class_declaration }
+                    any: [{ kind: method_declaration }, { kind: local_function_statement }, { kind: lambda_expression }]
+                    has:
+                      stopBy: end
+                      any: [{ kind: parameter }, { kind: variable_declarator }]
+                      has: { field: name, pattern: $CTX }
   METHOD:
     regex: '^(First|FirstOrDefault|Single|SingleOrDefault|ToList|ToArray|Any|Count)(Async)?$'
 
@@ -238,6 +314,12 @@ language: CSharp
 severity: warning
 message: Concatenating strings inside a loop allocates intermediate string instances on every iteration. Use StringBuilder instead.
 utils:
+  function:
+    any:
+      - kind: method_declaration
+      - kind: local_function_statement
+      - kind: lambda_expression
+      - kind: anonymous_method_expression
   string-operand:
     any:
       - kind: string_literal
@@ -283,14 +365,24 @@ rule:
                   field: right
                   matches: string-operand
         - inside:
-            kind: method_declaration
-            stopBy: end
+            matches: function
+            stopBy: { matches: function }
             has:
+              field: parameters
+              has:
+                kind: parameter
+                all:
+                  - has: { field: type, regex: '^string$' }
+                  - has: { field: name, pattern: $ACC }
+        - inside:
+            stopBy: { matches: function }
+            follows:
               stopBy: end
-              any:
-                - pattern:
-                    context: 'class C { void M() { string $ACC = $INIT; } }'
-                    selector: local_declaration_statement
-                - pattern:
-                    context: 'class C { void M() { string $ACC; } }'
-                    selector: local_declaration_statement
+              kind: local_declaration_statement
+              has:
+                kind: variable_declaration
+                all:
+                  - has: { field: type, regex: '^string$' }
+                  - has:
+                      kind: variable_declarator
+                      has: { field: name, pattern: $ACC }

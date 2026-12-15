@@ -1,7 +1,7 @@
 // Resolve filesystem imports, reads, path identities and callers for the parse-failure rule.
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { isAccess } from './source-helpers.js';
+import { isAccess, within } from './source-helpers.js';
 import {
   isUnshadowedGlobal,
   resolveImportedBinding,
@@ -63,10 +63,6 @@ function idOf(node: Node, scan: Scan): number {
     scan.ids.set(node, id);
   }
   return id;
-}
-
-function within(node: Node, container: Node): boolean {
-  return node.pos >= container.pos && node.end <= container.end;
 }
 
 function isFunctionNode(node: Node): node is FunctionLikeDeclaration {
@@ -217,6 +213,7 @@ function parsedReadPath(call: CallExpression, checker: CheckerAdapter): Expressi
     ts.isVariableDeclaration(declaration) &&
     isConstDeclaration(declaration) &&
     declaration.initializer &&
+    declaration.getSourceFile() === call.getSourceFile() &&
     declaration.end <= call.getStart() &&
     executedOwner(declaration) === executedOwner(call)
     ? textReadPath(declaration.initializer, checker)

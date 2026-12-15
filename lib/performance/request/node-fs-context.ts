@@ -26,7 +26,9 @@ const oneOffTaskDirectory = /(?:^|\/)(?:[\w.-]*(?:release|generator|scaffold)[\w
 const oneOffTaskFile = /(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$/;
 const applicationType = /^(?:Nest\w*Application|INestApplication\w*)$/;
 const projectRootMarkers = ['package.json', 'tsconfig.json', 'jsconfig.json'];
+const MAX_CACHED_PATHS = 4096;
 const rootRelativePaths = new Map<string, string | null>();
+let cachedWorkingDirectory: string | undefined;
 const unitRunners = new Set(['node:test', 'vitest', '@jest/globals', 'mocha']);
 const serialRegistrations = new Set(['it', 'test', 'before', 'after', 'beforeAll', 'afterAll']);
 const promiseCombinators = new Set(['all', 'allSettled', 'any', 'race']);
@@ -322,9 +324,15 @@ function computeRootRelativePath(fileName: string): string | null {
 // The file's path inside its repository (or the directory being scanned), so the folders above the
 // project never count.
 function scopedRelativePath(fileName: string): string | null {
+  const cwd = process.cwd();
+  if (cachedWorkingDirectory !== cwd) {
+    rootRelativePaths.clear();
+    cachedWorkingDirectory = cwd;
+  }
   const known = rootRelativePaths.get(fileName);
   if (known !== undefined) return known;
   const computed = computeRootRelativePath(fileName);
+  if (rootRelativePaths.size >= MAX_CACHED_PATHS) rootRelativePaths.clear();
   rootRelativePaths.set(fileName, computed);
   return computed;
 }

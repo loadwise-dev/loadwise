@@ -50,21 +50,25 @@ function pathImportEdit(sourceFile: SourceFile): TextEdit | false | undefined {
   if (lastDirective) {
     return { start: lastDirective.end, end: lastDirective.end, text: "\nimport path from 'node:path';" };
   }
-  const shebang = /^#![^\n]*\r?\n/.exec(sourceFile.text);
-  if (shebang) {
-    return { start: shebang[0].length, end: shebang[0].length, text: "import path from 'node:path';\n" };
-  }
-  return { start: 0, end: 0, text: "import path from 'node:path';\n" };
+  const prefix = /^\uFEFF?(?:#![^\n]*\n)?/.exec(sourceFile.text);
+  const start = prefix?.[0].length ?? 0;
+  return { start, end: start, text: "import path from 'node:path';\n" };
 }
 
 function uploadClientFilenameFix(input: SiteFixInput): FixResult | undefined {
   const { node, sourceFile } = input;
   if (!node || !sourceFile) return;
   const access = ancestor(node, ts.isPropertyAccessExpression);
-  if (!access || (access.name.text !== 'originalname' && access.name.text !== 'originalFilename')) return;
+  if (
+    !access ||
+    ts.isOptionalChain(access) ||
+    (access.name.text !== 'originalname' && access.name.text !== 'originalFilename')
+  )
+    return;
   const importEdit = pathImportEdit(sourceFile);
   if (importEdit === false) return;
-  const edits: TextEdit[] = [replaceNode(access, `path.basename(${access.getText(sourceFile)})`)];
+  const checked = `((filename) => typeof filename === 'string' ? path.basename(filename) : filename)(${access.getText(sourceFile)})`;
+  const edits: TextEdit[] = [replaceNode(access, checked)];
   if (importEdit) edits.push(importEdit);
   return {
     edits,
@@ -83,12 +87,13 @@ function openRedirectFix({ node, sourceFile }: SiteFixInput): FixResult | undefi
   if (!ts.isIdentifier(inner) && !ts.isPropertyAccessExpression(inner) && !ts.isElementAccessExpression(inner)) {
     return;
   }
+  // Evaluate once, so even a getter cannot return a different URL after validation.
   const expr = target.getText(sourceFile);
   return {
     edits: [
       replaceNode(
         target,
-        `(typeof ${expr} === 'string' && ${expr}.startsWith('/') && !${expr}.startsWith('//') && !/[\\\\\\t\\r\\n]/.test(${expr}) ? ${expr} : '/')`,
+        `((target) => typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !/[\\\\\\t\\r\\n]/.test(target) ? target : '/')(${expr})`,
       ),
     ],
     note: 'Restricts the redirect to a relative path starting with `/` (not `//`), falling back to `/`.',

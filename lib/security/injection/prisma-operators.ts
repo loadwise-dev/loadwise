@@ -104,6 +104,12 @@ function isPrismaDelegateCall(call: CallExpression, context: SecurityRuleContext
   if (ts.isIdentifier(delegate)) {
     const saved = initializerOf(delegate, context.checker);
     if (saved) delegate = ts.skipOuterExpressions(saved);
+    else {
+      const type = context.checker.getTypeAtLocation(delegate).getSymbol()?.name;
+      return (
+        !!type?.endsWith('Delegate') && context.isPackageType(delegate, ['@prisma/client', '.prisma/client'], [type])
+      );
+    }
   }
   if (!ts.isPropertyAccessExpression(delegate)) return false;
   if (isPrismaModule(context.libraryCall(call)?.module)) return true;
@@ -253,9 +259,19 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (!method || !filterMethods.has(method) || !call.arguments.length) return;
   if (!isPrismaDelegateCall(call, context)) return;
   const options = localLiteral(call.arguments[0], context);
-  if (!options) return;
-  const where = effectiveProperty(options, 'where');
-  if (!where || where === 'unknown') return;
+  if (!options) return reportWhole(call.arguments[0], context);
+  const where = effectiveProperty(options, 'where', {
+    resolveSpread: (expression) => localLiteral(expression, context),
+  });
+  if (!where) return;
+  if (where === 'unknown') {
+    for (const property of options.properties.toReversed()) {
+      if (staticPropertyName(property.name) === 'where') break;
+      if (ts.isSpreadAssignment(property) && !localLiteral(property.expression, context))
+        reportWhole(property.expression, context);
+    }
+    return;
+  }
   const traversal: WhereTraversal = { query: call, active: new Set() };
   if (ts.isPropertyAssignment(where)) checkWhere(where.initializer, context, traversal);
   else if (ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context, traversal);

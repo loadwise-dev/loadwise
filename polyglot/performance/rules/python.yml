@@ -110,18 +110,54 @@ id: python-blocking-sleep-in-async
 language: Python
 severity: warning
 message: time.sleep blocks the asyncio event loop inside an async function. Use await asyncio.sleep instead.
+utils:
+  module-import:
+    kind: import_statement
+    has:
+      any:
+        - kind: dotted_name
+          regex: '^time$'
+          has: { kind: identifier, pattern: $MODULE }
+        - kind: aliased_import
+          all:
+            - has: { field: name, regex: '^time$' }
+            - has: { field: alias, pattern: $MODULE }
 rule:
   all:
-    - pattern: time.sleep($$$ARGS)
+    - pattern: $MODULE.sleep($$$ARGS)
     - inside:
-        kind: module
         stopBy: end
+        any: [{ kind: module }, { kind: function_definition }]
         has:
-          kind: import_statement
+          stopBy: { any: [{ kind: function_definition }, { kind: class_definition }] }
+          matches: module-import
+    - not:
+        inside:
           stopBy: end
+          any: [{ kind: module }, { kind: function_definition }]
           has:
-            kind: dotted_name
-            regex: '^time$'
+            stopBy: { any: [{ kind: function_definition }, { kind: class_definition }] }
+            any:
+              - kind: parameters
+                has:
+                  any:
+                    - kind: identifier
+                      pattern: $MODULE
+                    - kind: typed_parameter
+                      has: { kind: identifier, pattern: $MODULE }
+                    - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
+                      has: { field: name, pattern: $MODULE }
+              - kind: aliased_import
+                has: { field: alias, pattern: $MODULE }
+                not: { has: { field: name, regex: '^time$' } }
+              - any: [{ kind: assignment }, { kind: for_statement }]
+                has:
+                  field: left
+                  any:
+                    - kind: identifier
+                      pattern: $MODULE
+                    - any: [{ kind: pattern_list }, { kind: tuple_pattern }, { kind: list_pattern }]
+                      has: { kind: identifier, pattern: $MODULE }
     - inside:
         kind: function_definition
         regex: '^async\s'
@@ -138,24 +174,60 @@ labels:
   PAT:
     style: primary
 message: This loop calls re.compile with a fixed pattern and flags. Python caches recently compiled patterns. Call re.compile outside the loop and reuse its result to avoid repeated cache lookups.
+utils:
+  module-import:
+    kind: import_statement
+    has:
+      any:
+        - kind: dotted_name
+          regex: '^re$'
+          has: { kind: identifier, pattern: $MODULE }
+        - kind: aliased_import
+          all:
+            - has: { field: name, regex: '^re$' }
+            - has: { field: alias, pattern: $MODULE }
 rule:
   all:
     - any:
-        - pattern: re.compile($PAT)
-        - pattern: re.compile($PAT, flags=$FLAGS)
+        - pattern: $MODULE.compile($PAT)
+        - pattern: $MODULE.compile($PAT, flags=$FLAGS)
         - all:
-            - pattern: re.compile($PAT, $FLAGS)
+            - pattern: $MODULE.compile($PAT, $FLAGS)
             - not:
-                pattern: re.compile($PAT, $K=$V)
+                pattern: $MODULE.compile($PAT, $K=$V)
     - inside:
-        kind: module
         stopBy: end
+        any: [{ kind: module }, { kind: function_definition }]
         has:
-          kind: import_statement
+          stopBy: { any: [{ kind: function_definition }, { kind: class_definition }] }
+          matches: module-import
+    - not:
+        inside:
           stopBy: end
+          any: [{ kind: module }, { kind: function_definition }]
           has:
-            kind: dotted_name
-            regex: '^re$'
+            stopBy: { any: [{ kind: function_definition }, { kind: class_definition }] }
+            any:
+              - kind: parameters
+                has:
+                  any:
+                    - kind: identifier
+                      pattern: $MODULE
+                    - kind: typed_parameter
+                      has: { kind: identifier, pattern: $MODULE }
+                    - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
+                      has: { field: name, pattern: $MODULE }
+              - kind: aliased_import
+                has: { field: alias, pattern: $MODULE }
+                not: { has: { field: name, regex: '^re$' } }
+              - any: [{ kind: assignment }, { kind: for_statement }]
+                has:
+                  field: left
+                  any:
+                    - kind: identifier
+                      pattern: $MODULE
+                    - any: [{ kind: pattern_list }, { kind: tuple_pattern }, { kind: list_pattern }]
+                      has: { kind: identifier, pattern: $MODULE }
     - inside:
         any:
           - kind: for_statement
@@ -188,7 +260,7 @@ constraints:
                 - inside:
                     kind: attribute
                     field: attribute
-                    has: { field: object, kind: identifier, regex: '^re$' }
+                    has: { field: object, kind: identifier, pattern: $MODULE }
 
 ---
 id: python-n-plus-one-orm-loop
@@ -230,6 +302,14 @@ rule:
     - pattern: all($COMP)
     - pattern: min($COMP)
     - pattern: max($COMP)
+    - pattern: min($COMP, key=$KEY)
+    - pattern: max($COMP, key=$KEY)
+    - pattern: min($COMP, default=$DEFAULT)
+    - pattern: max($COMP, default=$DEFAULT)
+    - pattern: min($COMP, default=$DEFAULT, key=$KEY)
+    - pattern: max($COMP, default=$DEFAULT, key=$KEY)
+    - pattern: min($COMP, key=$KEY, default=$DEFAULT)
+    - pattern: max($COMP, key=$KEY, default=$DEFAULT)
 constraints:
   COMP:
     kind: list_comprehension

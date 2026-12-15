@@ -331,27 +331,27 @@ function check(route: CallExpression, context: SecurityRuleContext) {
   )
     return;
 
-  for (const statement of last.body.statements) {
-    const expression = ts.isExpressionStatement(statement) ? stripExpression(statement.expression) : undefined;
-    if (expression && ts.isCallExpression(expression) && prismaWrite(expression, context)) {
-      const trace = expression.arguments.map((argument) => bodyTrace(argument, request, context)).find(Boolean);
-      if (trace) {
-        reportTraced(
-          context,
-          expression,
-          'webhook-body-without-verification',
-          `This ${provider} webhook writes request-body data to a database before a visible signature check. Verify the event before applying writes.`,
-          trace,
-          'Confirm whether a parent router or upstream gateway verifies the signature before this handler.',
-        );
-        return;
-      }
-    }
+  const visit = (node: Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    // The arguments of a call execute before the call itself.
+    if (ts.forEachChild(node, visit)) return true;
+    if (!ts.isCallExpression(node)) return false;
     // A verifier may be a provider SDK or project code. A prior call receiving the
     // request, body, or signature leaves verification unclassified.
-    if (contains(statement, (node) => ts.isCallExpression(node) && verifiesOrUsesRequest(node, request, context)))
-      return;
-  }
+    if (!prismaWrite(node, context)) return verifiesOrUsesRequest(node, request, context);
+    const trace = node.arguments.map((argument) => bodyTrace(argument, request, context)).find(Boolean);
+    if (!trace) return false;
+    reportTraced(
+      context,
+      node,
+      'webhook-body-without-verification',
+      `This ${provider} webhook writes request-body data to a database before a visible signature check. Verify the event before applying writes.`,
+      trace,
+      'Confirm whether a parent router or upstream gateway verifies the signature before this handler.',
+    );
+    return true;
+  };
+  visit(last.body);
 }
 
 export { check };

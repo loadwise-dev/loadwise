@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyFix } from '../../editor/apply-fix.js';
+import { fileKey } from '../system/file-key.js';
 import { realTarget } from '../system/real-target.js';
 import type { FixChange } from '../types.js';
 import type { FileUpdate, FixableFinding, UpdateHunk } from '../types/fix-run.js';
@@ -15,6 +16,7 @@ interface StagedFixes {
   updates: FileUpdate[];
   refusals: Map<string, string>;
   hunksByFile: Map<string, UpdateHunk[]>;
+  overlapFile?: string;
 }
 
 export function withoutByteOrderMark(text: string): string {
@@ -27,7 +29,7 @@ export function matchingChange(change: FixChange): FixChange {
 }
 
 export const changeKey = (file: string, change: FixChange): string =>
-  JSON.stringify([file, change.line, change.before, change.after, Boolean(change.create)]);
+  JSON.stringify([fileKey(file), change.line, change.before, change.after, Boolean(change.create)]);
 
 function collectChanges(findings: readonly FixableFinding[], directory: string): FixChange[] {
   const root = fs.realpathSync.native(directory);
@@ -43,7 +45,8 @@ function collectChanges(findings: readonly FixableFinding[], directory: string):
       // Check the original path before reading the resolved target, including in previews.
       access.assertCanFix(change.file);
       const matching = matchingChange(change);
-      changes.set(changeKey(file, matching), { ...matching, file });
+      const key = changeKey(file, matching);
+      if (!changes.has(key)) changes.set(key, { ...matching, file });
     }
   }
   return [...changes.values()];
@@ -91,7 +94,7 @@ export function stageFixes(
               refusals.set(file, refusalReason(file, syntaxError));
               return;
             }
-            const conflict = bindingError(file, after);
+            const conflict = bindingError(file, before, after);
             if (conflict) {
               refusals.set(
                 file,
@@ -105,6 +108,10 @@ export function stageFixes(
         { exactLocation: true, capture },
       )
     : undefined;
+  if (result?.error && result.overlapFile) {
+    refusals.set(result.overlapFile, result.error);
+    return { updates, refusals, hunksByFile, overlapFile: result.overlapFile };
+  }
   if (result?.error)
     throw new Error(result.error + '. No fixes applied. Run loadwise check to choose individual fixes.');
   return { updates, refusals, hunksByFile };

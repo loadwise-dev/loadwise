@@ -12,7 +12,8 @@ export { createClient };
 export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
-const TOTAL_BUDGET_MINUTES = 90;
+// Reserve five minutes of the 70-minute job for setup and recording the final outcome.
+export const TOTAL_BUDGET_MINUTES = 65;
 // Each poll makes four or more REST calls; a slower poll keeps several waiting PRs inside GITHUB_TOKEN's hourly limit.
 const POLL_INTERVAL_SECONDS = 60;
 // Wait before the first request so a quick follow-up push supersedes this run before it spends a reviewer's quota.
@@ -262,11 +263,42 @@ export function evaluateReviewer(reviewer, evidence, sinceMs, headSha, requested
   return 'pending';
 }
 
-export function parseState(commentBody) {
+const persistedStatuses = new Set(['running', 'reviewed', 'deferred', 'exhausted']);
+const attemptOutcomes = new Set(['success', ...Object.keys(OUTCOME_REASONS)]);
+const validTimestamp = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+function validAttempt(attempt, reviewerIds) {
+  return (
+    reviewerIds.has(attempt?.id) &&
+    validTimestamp(attempt.since) &&
+    (attempt.outcome === undefined || attemptOutcomes.has(attempt.outcome)) &&
+    (attempt.triggered === undefined || typeof attempt.triggered === 'boolean') &&
+    (attempt.triggerCommentId === undefined || Number.isSafeInteger(attempt.triggerCommentId))
+  );
+}
+
+export function parseState(commentBody, reviewers = REVIEWERS) {
   const start = commentBody.indexOf(MARKER_PREFIX);
   const end = commentBody.indexOf(MARKER_SUFFIX, start);
   if (start < 0 || end < 0) return undefined;
-  return JSON.parse(commentBody.slice(start + MARKER_PREFIX.length, end));
+  try {
+    const state = JSON.parse(commentBody.slice(start + MARKER_PREFIX.length, end));
+    if (!persistedStatuses.has(state?.status) || !validTimestamp(state.startedAt)) return undefined;
+    if (typeof state.sha !== 'string' || !/^[0-9a-f]{40}$/.test(state.sha)) return undefined;
+    if (state.evidenceSince !== undefined && !validTimestamp(state.evidenceSince)) return undefined;
+    const reviewerIds = new Set(reviewers.map((reviewer) => reviewer.id));
+    if (state.status === 'reviewed' && !reviewerIds.has(state.reviewedBy)) return undefined;
+    if (!Array.isArray(state.attempts) || !state.attempts.every((attempt) => validAttempt(attempt, reviewerIds)))
+      return undefined;
+    if (
+      state.askLast !== undefined &&
+      (!Array.isArray(state.askLast) || !state.askLast.every((id) => reviewerIds.has(id)))
+    )
+      return undefined;
+    return state;
+  } catch {
+    return undefined;
+  }
 }
 
 /** One line for the PR comment and the job summary. */
@@ -383,7 +415,12 @@ export async function runRotation({
   async function releaseLabel(reviewer) {
     if (reviewer?.trigger.kind !== 'label') return;
     await headPull();
-    await triggerClient.removeLabel(prNumber, reviewer.trigger.label);
+    try {
+      await triggerClient.removeLabel(prNumber, reviewer.trigger.label);
+    } catch (error) {
+      // A subsequent trigger removes any leftover label before adding it again.
+      log(`Removing the request label for ${reviewer.name} failed: ${error.message}`);
+    }
   }
   // Called once an attempt has settled: the reviewer has already read its request, and no verdict reads the request
   // comment, so deleting it only removes timeline noise. A failed delete is logged, never fatal.
@@ -413,7 +450,7 @@ export async function runRotation({
     const stateComment = comments.find(
       (comment) => comment.user?.login === GITHUB_ACTIONS_LOGIN && comment.body?.includes(MARKER_PREFIX),
     );
-    const stored = stateComment ? parseState(stateComment.body) : undefined;
+    const stored = stateComment ? parseState(stateComment.body, reviewers) : undefined;
     // A rotation for this commit that began longer ago than the budget (a PR flipped back to draft and made ready
     // much later, say) would only be marked deferred on resume; it starts again instead, still counting a review
     // completed since the old start that a stopped run did not record.
@@ -486,8 +523,10 @@ export async function runRotation({
       const currentReviewer = reviewerOf(current);
       if (!isEligible(pull)) {
         log(`PR ${prNumber} is no longer eligible; stopping.`);
-        // A label left behind would start the review on the next unrelated label event.
-        await releaseLabel(currentReviewer);
+        // Keep the attempt resumable if the PR becomes ready again, but remove its visible trigger.
+        const hadRequest = current?.triggerCommentId;
+        await releaseAttempt(current);
+        if (hadRequest && !current.triggerCommentId) await save();
         return state;
       }
       const evidence = {
@@ -580,6 +619,12 @@ export async function runRotation({
             await save();
             continue;
           }
+        } else if ((await headPull()).labels.some((label) => label.name === next.trigger.label)) {
+          // Removing an accepted label cannot cancel the review it already requested.
+          log(`Asking ${next.name} failed (${error.message}), but the request label is present.`);
+          attempt.triggered = true;
+          await save();
+          continue;
         }
         // The request is known not to have gone out, so the next pass asks the next reviewer without waiting.
         log(`Asking ${next.name} failed: ${error.message}`);

@@ -1301,6 +1301,17 @@ test('route action auth rejects unawaited any guards, optional auth calls, and u
   assert.equal(scanRoute(svelteTarget, unrelatedPayloadLocals).length, 1);
 });
 
+test('SvelteKit unresolved imported spreads stay anchored in the page module', () => {
+  const target = 'src/routes/notes/+page.server.ts';
+  const route = "import { sharedActions } from './shared.js';\nexport const actions = { ...sharedActions };";
+  const shared = '\n'.repeat(200) + 'declare const remote: any;\nexport const sharedActions = { ...remote };';
+  const findings = scanRoute(target, route, { 'src/routes/notes/shared.ts': shared });
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].line, 2);
+  assert.equal(findings[0].column, route.split('\n')[1].indexOf('...') + 1);
+  assert.match(findings[0].contextualReason ?? '', /spread/);
+});
+
 test('route action auth handles Remix middleware, SvelteKit spreads, compound routes, and budget exhaustion', () => {
   const remixWithMiddleware = [
     "import type { ActionFunctionArgs } from '@remix-run/node';",

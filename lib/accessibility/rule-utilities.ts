@@ -101,7 +101,41 @@ function isPresentationalRole(element: MarkupElement): boolean {
   return ['presentation', 'none'].includes(role.value.text.trim().toLowerCase());
 }
 
-function mayPreventTabFocus(element: MarkupElement): boolean {
+function isFirstSummary(parent: MarkupElement | undefined, branch: MarkupElement | undefined): boolean {
+  if (parent?.tagName !== 'details' || branch?.tagName !== 'summary') return false;
+  // A component may render a summary before the first native summary in the source.
+  return parent.children.find((child) => !child.isIntrinsic || child.tagName === 'summary') === branch;
+}
+
+function blocksFocusBranch(element: MarkupElement, branch?: MarkupElement): boolean {
+  if (element.tagName === 'fieldset' && hasAttribute(element, 'disabled')) {
+    return (
+      branch?.tagName !== 'legend' ||
+      element.children.find((child) => !child.isIntrinsic || child.tagName === 'legend') !== branch
+    );
+  }
+  return (
+    element.tagName === 'details' &&
+    staticAttributeText(element, 'open') === undefined &&
+    !isFirstSummary(element, branch)
+  );
+}
+
+// A native control retains its implicit role when focusable, including with tabindex="-1".
+function mayBePresentationalControl(element: MarkupElement, ancestors: readonly MarkupElement[]): boolean {
+  if (!isPresentationalRole(element)) return false;
+  return (
+    attributeNamed(element, 'role')?.value.kind === 'dynamic' ||
+    hasAttribute(element, 'disabled') ||
+    hasAttribute(element, 'inert') ||
+    ancestors.some(
+      (ancestor, index) =>
+        hasAttribute(ancestor, 'inert') || blocksFocusBranch(ancestor, ancestors[index + 1] ?? element),
+    )
+  );
+}
+
+function mayPreventTabFocus(element: MarkupElement, branch?: MarkupElement): boolean {
   return (
     !element.isIntrinsic ||
     element.hasSpreadAttributes ||
@@ -113,21 +147,24 @@ function mayPreventTabFocus(element: MarkupElement): boolean {
     element.tagName === 'template' ||
     element.tagName === 'datalist' ||
     element.tagName === 'iframe' ||
-    (element.tagName === 'fieldset' && hasAttribute(element, 'disabled')) ||
-    (['dialog', 'details'].includes(element.tagName) && staticAttributeText(element, 'open') === undefined)
+    blocksFocusBranch(element, branch) ||
+    (element.tagName === 'dialog' && staticAttributeText(element, 'open') === undefined)
   );
 }
 
 export {
+  blocksFocusBranch,
   contentSettingAttributes,
   finding,
   hasAttribute,
   hasHiddenInlineStyle,
   isCertainlyHidden,
+  isFirstSummary,
   isHiddenFromAssistiveTechnology,
   isPossiblyHidden,
   isPresentationalRole,
   isStaticValue,
+  mayBePresentationalControl,
   mayPreventTabFocus,
   maySupplyName,
 };

@@ -100,22 +100,21 @@ function runBatches(binary, args, files, cwd) {
   }
 }
 
-const TRANSIENT_INDEX_RENAME_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
-// Antivirus scanners and the search indexer can hold the index for seconds on Windows, so the retry is
+const TRANSIENT_FILE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
+// Antivirus scanners and the search indexer can hold files for seconds on Windows, so the retry is
 // bounded by elapsed time rather than by attempt count.
-const INDEX_RENAME_RETRY_BUDGET_MS = 4000;
-const INDEX_RENAME_FIRST_DELAY_MS = 10;
-const INDEX_RENAME_MAX_DELAY_MS = 500;
+const RETRY_BUDGET_MS = 4000;
+const FIRST_DELAY_MS = 10;
+const MAX_DELAY_MS = 500;
 
-async function renameIndexWithRetry(source, target) {
-  const deadline = performance.now() + INDEX_RENAME_RETRY_BUDGET_MS;
-  for (let delay = INDEX_RENAME_FIRST_DELAY_MS; ; delay = Math.min(delay * 2, INDEX_RENAME_MAX_DELAY_MS)) {
+async function retryWindowsFileOperation(operation) {
+  const deadline = performance.now() + RETRY_BUDGET_MS;
+  for (let delay = FIRST_DELAY_MS; ; delay = Math.min(delay * 2, MAX_DELAY_MS)) {
     try {
-      fs.renameSync(source, target);
-      return;
+      return await operation();
     } catch (error) {
       const remaining = deadline - performance.now();
-      if (process.platform !== 'win32' || !TRANSIENT_INDEX_RENAME_ERRORS.has(error?.code) || remaining <= 0) {
+      if (process.platform !== 'win32' || !TRANSIENT_FILE_ERRORS.has(error?.code) || remaining <= 0) {
         throw error;
       }
       await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)));
@@ -168,7 +167,7 @@ async function stageFormattedFiles(snapshot, changed, originalDiff) {
       git(['update-index', '--skip-worktree', '-z', '--stdin'], { ...options, input: nullSeparated(skipped) });
     fs.copyFileSync(privateIndex, lock);
     fs.chmodSync(lock, indexMode);
-    await renameIndexWithRetry(lock, index);
+    await retryWindowsFileOperation(() => fs.renameSync(lock, index));
     published = true;
   } finally {
     if (!published) {
@@ -185,8 +184,7 @@ function sameDirectoryIdentity(actual, lexical) {
   return process.platform === 'win32' ? actual.toLowerCase() === lexical.toLowerCase() : actual === lexical;
 }
 
-function syncWorkingFile(file, before, formatted, stagedExecutable) {
-  const target = path.resolve(file);
+async function syncWorkingFile(target, before, formatted, stagedExecutable) {
   const parent = path.dirname(target);
   let replacement;
   try {
@@ -226,11 +224,12 @@ function syncWorkingFile(file, before, formatted, stagedExecutable) {
   } catch (error) {
     if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) throw error;
   } finally {
-    if (replacement) fs.rmSync(replacement, { force: true });
+    if (replacement) await retryWindowsFileOperation(() => fs.rmSync(replacement, { force: true }));
   }
 }
 
 async function formatStaged() {
+  const workingRoot = fs.realpathSync.native(process.cwd());
   const stagedModes = new Map();
   const originalDiff = await readStagedDiff(stagedModes);
   if (!stagedModes.size) return;
@@ -275,9 +274,11 @@ async function formatStaged() {
       const formatted = fs.readFileSync(path.join(snapshot, file));
       const stagedExecutable = trackFileMode ? stagedModes.get(file) === '100755' : undefined;
       try {
-        syncWorkingFile(file, before.get(file), formatted, stagedExecutable);
+        // Retry the identity and content checks too, since an editor can write during the delay.
+        const target = path.resolve(workingRoot, file);
+        await retryWindowsFileOperation(() => syncWorkingFile(target, before.get(file), formatted, stagedExecutable));
       } catch (error) {
-        if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
+        if (!['EACCES', 'EPERM', 'EBUSY', 'EROFS'].includes(error.code)) throw error;
         console.warn(`Could not synchronize the working copy of ${JSON.stringify(file)} (${error.code}).`);
       }
     }

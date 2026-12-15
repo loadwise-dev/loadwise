@@ -502,8 +502,13 @@ function mapCallbackCall(node: Node): CallExpression | undefined {
 
 function mapCallbackOf(call: CallExpression): MapCallback | undefined {
   let callback: Node = call.parent;
-  while (callback && !ts.isFunctionLike(callback)) callback = callback.parent;
+  while (callback && !ts.isFunctionLike(callback)) {
+    if (ts.isPropertyDeclaration(callback) || ts.isClassStaticBlockDeclaration(callback) || ts.isDecorator(callback))
+      return;
+    callback = callback.parent;
+  }
   if (!callback || !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return;
+  if (callback.type) return;
   // `await` is not allowed in parameter defaults.
   if (call.pos < callback.body.pos) return;
   if (callback.asteriskToken || callback.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword))

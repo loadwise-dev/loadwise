@@ -22,7 +22,7 @@ export class Pool {
   end(): Promise<void>;
 }
 export class Client {query(statement: Input, values?: unknown[]): Promise<{ rows: unknown[] }>}
-export interface PoolClient extends Client {release(): void}`,
+export interface PoolClient extends Client {release(destroy?: boolean): void}`,
   'node_modules/@types/express/index.d.ts':
     'export interface Router { get(path: string, handle: (request: { query: object }) => unknown): void }',
 };

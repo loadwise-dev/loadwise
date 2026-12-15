@@ -71,7 +71,9 @@ function createToken(
   end: number,
   value = text.slice(start, end),
 ): MysqlToken {
-  return { type, value, upper: value.toUpperCase(), start, end };
+  // Keep backticks in keyword comparisons while exposing the decoded identifier as value.
+  const spelling = type === 'ident' ? text.slice(start, end) : value;
+  return { type, value, upper: spelling.toUpperCase(), start, end };
 }
 
 function readQuotedToken(text: string, index: number): MysqlToken {
@@ -148,7 +150,7 @@ function splitStatementRanges(text: string): StatementRange[] {
       continue;
     }
     const end = findStatementEnd(text, start, delimiter);
-    ranges.push({ start, end });
+    if (end > start) ranges.push({ start, end });
     index = end + delimiter.length;
   }
   return ranges;
@@ -217,13 +219,15 @@ function hasWordSequence(tokens: MysqlToken[], ...words: string[]): boolean {
 }
 
 function describeAddColumn(tokens: MysqlToken[], position: number): AlterAction {
-  const name = tokens[skipColumnKeywords(tokens, position)];
-  const rest = tokens.slice(position);
+  const namePosition = skipColumnKeywords(tokens, position);
+  const name = tokens[namePosition];
+  const rest = tokens.slice(namePosition + 1);
   return {
     type: 'add-column',
     column: name?.value ?? null,
     notNull: hasWordSequence(rest, 'NOT', 'NULL'),
     hasDefault: hasWordSequence(rest, 'DEFAULT'),
+    autoIncrement: rest.some((token) => token.type === 'word' && token.upper === 'AUTO_INCREMENT'),
   };
 }
 
@@ -369,13 +373,14 @@ function recognizeDrop(tokens: MysqlToken[]): DropTableStatement | DropIndexStat
     const onPosition = tokens.findIndex((token) => token.upper === 'ON');
     const name = onPosition === -1 ? null : readQualifiedName(tokens, onPosition + 1);
     if (!name) return null;
+    const options = tokens.slice(name.next);
     return {
       kind: 'drop-index',
       index: tokens[skipIfClause(tokens, target + 1)]?.value ?? null,
       table: name.table,
       schema: name.schema,
-      algorithm: readOptionValue(tokens, 'ALGORITHM'),
-      lock: readOptionValue(tokens, 'LOCK'),
+      algorithm: readOptionValue(options, 'ALGORITHM'),
+      lock: readOptionValue(options, 'LOCK'),
     };
   }
   return null;

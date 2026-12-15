@@ -8,7 +8,7 @@ import { applyBulkFixes } from '../../lib/shared/fix.js';
 import { introducedTypeErrors } from '../../lib/shared/fix/fix-typecheck.js';
 import { coalesceImportChanges } from '../../lib/shared/fix/fix-imports.js';
 import { importTextEdits, type ImportEdit } from '../../lib/shared/fix/import-text-edits.js';
-import { applyEdits } from '../../lib/shared/fix/fix-hunks.js';
+import { applyEdits, validFix } from '../../lib/shared/fix/fix-hunks.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { tempProject } from './temp-project.js';
 
@@ -19,6 +19,36 @@ function fixture(context: test.TestContext, files: Record<string, string>) {
 function applyImportEdits(text: string, edits: ImportEdit[]): string {
   return applyEdits(text, importTextEdits(text, edits, 'file.ts'));
 }
+
+test('import insertions preserve CRLF across headers and between imports', () => {
+  const edits = [
+    { moduleSpecifier: 'one', defaultName: 'one' },
+    { moduleSpecifier: 'two', defaultName: 'two' },
+  ];
+  const body = 'run();\r\n';
+  for (const header of ['', '#!/usr/bin/env node\r\n', "'use strict';\r\n", "import other from 'other';\r\n"]) {
+    assert.equal(
+      applyImportEdits(header + body, edits),
+      header + "import one from 'one';\r\nimport two from 'two';\r\n" + body,
+    );
+  }
+});
+
+test('insertions at a replacement boundary work in either order, but interior insertions conflict', () => {
+  const entry = { text: 'old()', filename: 'app.ts', absolute: 'app.ts', lineStarts: [0] };
+  const replacement = { start: 0, end: 3, text: 'run' };
+  const insertion = { start: 0, end: 0, text: 'await ' };
+  const inside = { ...insertion, start: 1, end: 1 };
+  for (const edits of [
+    [replacement, insertion],
+    [insertion, replacement],
+  ]) {
+    assert.equal(validFix(entry, edits), true);
+    assert.equal(applyEdits(entry.text, edits), 'await run()');
+  }
+  assert.equal(validFix(entry, [replacement, inside]), false);
+  assert.equal(validFix(entry, [inside, replacement]), false);
+});
 
 test('fix-imports: coalesces same-module imports in 1 pass without line-1 collisions', (context) => {
   const root = fixture(context, {
@@ -317,43 +347,63 @@ test('fix-imports: preserves shebang and directive prologues and merges single-c
     "'use strict';\nimport { join } from 'node:path';\nimport { a, b } from 'node:fs';\nexport const v = a;\n",
   );
 
-  // Conflicting same-range edit is refused.
-  assert.throws(
-    () =>
-      applyBulkFixes(
-        [
+  // The first import moves to line 3 during merging and conflicts with the replacement there.
+  const conflicting: Finding[] = [
+    {
+      id: 'cf1',
+      ruleId: 'r1',
+      checker: 'perf',
+      file: 'coalesce.ts',
+      line: 1,
+      message: 'add c',
+      fix: { changes: [{ file: multiFile, line: 1, before: '', after: "import { c } from 'node:fs';" }] },
+    },
+    {
+      id: 'cf2',
+      ruleId: 'r2',
+      checker: 'perf',
+      file: 'coalesce.ts',
+      line: 3,
+      message: 'replace fs',
+      fix: {
+        changes: [
           {
-            id: 'cf1',
-            ruleId: 'r1',
-            checker: 'perf',
-            file: 'coalesce.ts',
-            line: 1,
-            message: 'add c',
-            fix: { changes: [{ file: multiFile, line: 1, before: '', after: "import { c } from 'node:fs';" }] },
-          },
-          {
-            id: 'cf2',
-            ruleId: 'r2',
-            checker: 'perf',
-            file: 'coalesce.ts',
+            file: multiFile,
             line: 3,
-            message: 'replace fs',
-            fix: {
-              changes: [
-                {
-                  file: multiFile,
-                  line: 3,
-                  before: "import { a, b } from 'node:fs';",
-                  after: "import { d } from 'node:fs';",
-                },
-              ],
-            },
+            before: "import { a, b } from 'node:fs';",
+            after: "import { d } from 'node:fs';",
           },
         ],
-        multiRoot,
-        { verifyTypes: false },
-      ),
+      },
+    },
+    {
+      id: 'cf3',
+      ruleId: 'r3',
+      checker: 'perf',
+      file: 'coalesce.ts',
+      line: 4,
+      message: 'change value',
+      fix: { changes: [{ file: multiFile, line: 4, before: 'export const v = a;', after: 'export const v = b;' }] },
+    },
+  ];
+  const beforeConflict = fs.readFileSync(multiFile, 'utf8');
+  assert.throws(
+    () => applyBulkFixes(conflicting, multiRoot, { verifyTypes: false, requireAll: true }),
     /overlapping changes/,
+  );
+  assert.equal(fs.readFileSync(multiFile, 'utf8'), beforeConflict);
+  const resolved = applyBulkFixes(conflicting, multiRoot, { verifyTypes: false });
+  assert.deepEqual(
+    resolved.applied.map(({ id }) => id),
+    ['cf1', 'cf3'],
+  );
+  assert.deepEqual(
+    resolved.refused.map(({ finding }) => finding.id),
+    ['cf2'],
+  );
+  assert.equal(
+    fs.readFileSync(multiFile, 'utf8'),
+    "'use strict';\nimport { join } from 'node:path';\nimport { a, b, c } from 'node:fs';\nexport const v = b;\n",
   );
 
   // Appending an import after a directive without a trailing newline or before an edited statement succeeds.

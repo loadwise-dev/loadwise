@@ -1,15 +1,16 @@
 // How an applied fix reads in the project: a one-line comment above the fixed statement says why it changed, and the
 // project's own Prettier reformats only the changed lines. Prettier's API is asynchronous while the fix paths are
 // not, so formatting runs once per fix run in a child process started from this file.
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as ts from 'typescript';
 import { packagePath } from '../package-root.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { readFixText } from './read-fix-text.js';
-import { writeFileAtomic } from '../system/atomic-write.js';
-import { isPathInsideOrEqual } from '../system/path-inside.js';
+import { writeResolvedFileAtomic } from '../system/atomic-write.js';
+import { isPathInside, isPathInsideOrEqual } from '../system/path-inside.js';
+import { introducedSyntaxError } from './fix-safety.js';
 import { createWhyCommentTools, formatComment, withoutComment } from './fix-presentation-comments.js';
 import {
   formatInChild,
@@ -145,6 +146,38 @@ function formatUpdates(root: string, updates: readonly HunkedFileUpdate[]): Form
   return { texts, hunks };
 }
 
+// A formatter can run project code. Only publish its result to the same authorized, unchanged file.
+function trackedFormatFile(root: string, physicalRoot: string, file: string) {
+  if (!isPathInside(root, file) && !isPathInside(physicalRoot, file)) return;
+  function resolveTarget(): string | undefined {
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info?.isFile() || info.nlink !== 1) return;
+    const target = realpathSync.native(file);
+    if (isPathInside(physicalRoot, target)) return target;
+  }
+  const target = resolveTarget();
+  if (!target) return;
+  const text = readFixText(target);
+  const unchanged = () => resolveTarget() === target && readFixText(target) === text;
+  return {
+    file,
+    text,
+    writeFormatted(formatted: string): boolean {
+      if (formatted === text || introducedSyntaxError(file, text, formatted) || !unchanged()) return false;
+      const stale = new Error('File changed during formatting: ' + file);
+      try {
+        writeResolvedFileAtomic(target, formatted, () => {
+          if (!unchanged()) throw stale;
+        });
+      } catch (error) {
+        if (error === stale) return false;
+        throw error;
+      }
+      return true;
+    },
+  };
+}
+
 // For the per-checker `--fix`, which writes each fix as it is accepted. Records the rows each write
 // changed, so a later fix from the same scan is moved to where its lines are now, and the changed
 // rows are formatted once the run ends. Each recorded change's `owner`, such as its fix-history
@@ -194,27 +227,26 @@ function createWriteTracker(): WriteTracker {
       return { ...fix, changes };
     },
     format(root: string): void {
-      const files = [...segmentsByFile].map(([file, segments]) => ({
-        file,
-        segments,
-        text: readFixText(file),
-        ranges: rangesOf(segments).map(({ start, end }) => ({ start, end })),
-      }));
+      const physicalRoot = realpathSync.native(root);
+      const files = [...segmentsByFile].flatMap(([file, segments]) => {
+        const tracked = trackedFormatFile(root, physicalRoot, file);
+        if (!tracked) return [];
+        const ranges = rangesOf(segments).map(({ start, end }) => ({ start, end }));
+        return [{ ...tracked, segments, ranges }];
+      });
       const resultsByFile = formatRanges(
         presentationScript,
         root,
         files.map(({ file, text, ranges }) => ({ file, text, ranges })),
       );
-      for (const { file, segments, text } of files) {
+      for (const { file, segments, text, writeFormatted } of files) {
         const result = resultsByFile?.get(file);
         const beforeRowsOf = (segment: RowSegment): string[] =>
           [...(segment.owners ?? [])].flatMap((owner: Owner) => beforeRowsByOwner.get(owner) ?? []);
         const formattedText = result?.steps.length
           ? (result.steps.at(-1) ?? text)
           : matchFileStyle(loadTs, file, text, styleRegions(segments, beforeRowsOf));
-        if (formattedText === text) continue;
-        if (readFixText(file) !== text) continue;
-        writeFileAtomic(file, formattedText);
+        if (!writeFormatted(formattedText)) continue;
         const formatted = ownedHunks(
           result?.steps.length ? followSteps(segments, text, result) : segments,
           [],

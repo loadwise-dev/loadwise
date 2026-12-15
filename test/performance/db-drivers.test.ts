@@ -12,7 +12,7 @@ import {
   findProjectRoot,
   connect,
 } from '../../lib/performance/db/drivers.js';
-import type { MysqlDriver } from '../../lib/performance/types/db-connection.js';
+import type { MongoDriver, MysqlDriver, PgDriver } from '../../lib/performance/types/db-connection.js';
 
 type MysqlSettings = Parameters<MysqlDriver['createConnection']>[0];
 
@@ -51,6 +51,84 @@ test('takes the connection from DATABASE_URL and derives the engine from the sch
   assert.deepEqual(connection.envVarNames, ['DATABASE_URL']);
   assert.equal(connection.databaseName, 'shop');
   assert.equal(connection.redact(`failed ${sentinelUrl} sentinel_password`), 'failed [redacted] [redacted]');
+});
+
+test('client query timeouts leave room for the server measurement limit', async () => {
+  const timeouts: number[] = [];
+  const postgres: PgDriver = {
+    Client: class {
+      constructor(options: ConstructorParameters<PgDriver['Client']>[0]) {
+        timeouts.push(options.query_timeout);
+      }
+      on() {}
+      async connect() {}
+      async query() {
+        return { rows: [] };
+      }
+      async end() {}
+    },
+  };
+  await connect(postgres, resolveConnection({ env: { DATABASE_URL: sentinelUrl } }));
+  const mysql: MysqlDriver = {
+    createConnection: async () => ({
+      query: async ({ sql, timeout }, params) => {
+        timeouts.push(timeout);
+        assert.equal(sql, 'SELECT ?');
+        assert.deepEqual(params, [1]);
+        return [[], undefined];
+      },
+      end: async () => {},
+      destroy: () => {},
+    }),
+  };
+  const adapter = await connect(mysql, resolveConnection({ env: mysqlParts }));
+  assert.ok(adapter.engine === 'mysql');
+  await adapter.query('SELECT ?', [1]);
+  const mongo: MongoDriver = {
+    MongoClient: class {
+      constructor(_url: string, options: ConstructorParameters<MongoDriver['MongoClient']>[1]) {
+        timeouts.push(options.socketTimeoutMS);
+      }
+      async connect() {}
+      db() {
+        return {
+          databaseName: 'shop',
+          command: async () => assert.fail('Expected a native cursor'),
+          runCursorCommand: () => ({ toArray: async () => [] }),
+        };
+      }
+      async close() {}
+    },
+  };
+  const database = await connect(mongo, resolveConnection({ env: { DATABASE_URL: 'mongodb://localhost/shop' } }));
+  assert.ok(database.engine === 'mongo');
+  assert.deepEqual(await database.cursor?.({ listCollections: 1 }), []);
+  assert.equal(timeouts.length, 3);
+  assert.ok(timeouts.every((timeout) => timeout > 30_000 && Number.isFinite(timeout)));
+});
+
+test('redacts unescaped question marks in passwords and sensitive query options', () => {
+  const base = 'postgresql://tester:sentinel?secret@sentinel-host:5432/shop';
+  const options =
+    'ssl&password=secret%40one&token=second+secret&SSLPassword=secret%21three&token=last@token&awsSessionToken=sessionValue';
+  for (const address of [base, 'postgresql://sentinel-host:5432/shop']) {
+    const connection = resolveConnection({ env: { DATABASE_URL: `${address}?${options}` } });
+    assert.equal(connection.databaseName, 'shop');
+    for (const value of [
+      'sentinel-host',
+      'secret@one',
+      'secret%40one',
+      'second+secret',
+      'second secret',
+      'secret!three',
+      'secret%21three',
+      'last@token',
+      'sessionValue',
+    ]) {
+      assert.equal(connection.redact(value), '[redacted]');
+    }
+    if (address === base) assert.equal(connection.redact('sentinel?secret'), '[redacted]');
+  }
 });
 
 test('--url-env names another variable, and an unset named variable is a usage error', () => {

@@ -423,20 +423,12 @@ function updateTomlFile(filename: string, action: IntegrationAction, entry: Json
   const lineEnding = original.includes('\r\n') ? '\r\n' : '\n';
   const text = original.replaceAll('\r\n', '\n');
   const lines = tomlLines(text);
-  if (hasUneditableServers(lines)) {
+  const table = ownTomlTable(lines, serverName);
+  if (hasUneditableServers(lines, table)) {
     console.warn(`Skipped ${filename}: it defines mcp_servers in a form agent init does not edit.`);
     return undefined;
   }
-  const table = ownTomlTable(lines, serverName);
-  const outside = lines
-    .filter((line) => line.startsOutsideString && !(table && line.start >= table.start && line.start < table.end))
-    .map((line) => line.text)
-    .join('');
-  if (new RegExp(`\\b${serverName}\\b`).test(outside)) {
-    console.warn(`Skipped ${filename}: it defines ${serverName} in a form agent init does not edit.`);
-    return undefined;
-  }
-  const block = action === 'on' ? tomlBlock(entry, serverName) : '';
+  const block = action === 'on' ? tomlBlock(entry, serverName, table?.header) : '';
   const current = table ? text.slice(table.start, table.end) : '';
   if (current.trimEnd() === block.trimEnd()) return undefined;
   // Kept even when Loadwise's table was its only content, like the JSON MCP files: the file is the user's.

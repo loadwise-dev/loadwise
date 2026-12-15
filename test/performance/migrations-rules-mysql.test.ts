@@ -15,6 +15,15 @@ function check(sql: string) {
 const summary = (findings: Finding[]) => findings.map((finding: Finding) => [finding.ruleId, finding.line]);
 
 describe('MySQL migration rules', () => {
+  test('AUTO_INCREMENT exempts only the column carrying the attribute', () => {
+    const findings = check(
+      "ALTER TABLE orders\n ADD COLUMN id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n ADD COLUMN code INT NOT NULL COMMENT 'AUTO_INCREMENT';",
+    );
+    assert.deepEqual(summary(findings.filter(({ ruleId }) => ruleId === 'migration-not-null-without-default')), [
+      ['migration-not-null-without-default', 3],
+    ]);
+  });
+
   test('findings land on each ALTER TABLE sub-command line', () => {
     const findings = check(
       'ALTER TABLE orders\n  DROP COLUMN IF EXISTS legacy,\n  ADD COLUMN IF NOT EXISTS note INT NOT NULL,\n  MODIFY total BIGINT;',

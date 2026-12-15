@@ -107,6 +107,18 @@ test('Prisma: the create may sit in the if, after a guard that exits or behind a
   );
 });
 
+test('Prisma: an early return in a sibling branch does not guard the create', () => {
+  const run = (guard: string) =>
+    withSchema(`export async function run(name: string, preview: boolean) {
+    const found = await prisma.user.findFirst({ where: { name } });
+    ${guard}
+    if (!preview) await prisma.user.create({ data: { name } });
+  }`);
+  assert.deepEqual(run('if (preview) { if (found) return; }'), []);
+  assert.deepEqual(run('if (preview) if (found) return;'), []);
+  assert.equal(run('if (found) return;').length, 1);
+});
+
 test('Prisma: unrelated lookups and creates are quiet', () => {
   const guarded = (statements: string) => `export async function run(name: string, other: string) {\n${statements}\n}`;
   const quiet = [
@@ -259,13 +271,24 @@ test('TypeORM: a saved variable the rule cannot read is quiet', () => {
   );
 });
 
-test('TypeORM: a unique expression index added by a migration silences the rule', (context) => {
+test('TypeORM: partial unique indexes do not protect an unfiltered find and create', (context) => {
   const entity = `${typeormHeader}export async function claim(handle: string) {
   const found = await accounts.findOneBy({ handle });
   if (!found) await accounts.save({ handle });
 }`;
-  const migration =
-    'export const up = `CREATE UNIQUE INDEX "ux_account_handle" ON "account" (lower("handle")) WHERE "deleted_at" IS NULL`;';
+  const indexed = (predicate: string) =>
+    lint(
+      entity.replace(
+        '@Entity()',
+        `import { Index } from 'typeorm'; @Entity() @Index(['handle'], { unique: true ${predicate} })`,
+      ),
+      {
+        'node_modules/typeorm/index.d.ts':
+          typeormStub + 'export declare function Index(...args: any[]): ClassDecorator;',
+      },
+    ).filter((finding) => finding.ruleId === rule);
+  assert.equal(indexed(", where: 'deleted_at IS NULL'").length, 1);
+  assert.deepEqual(indexed(''), []);
   const findingsFor = (extra: FileMap) => {
     const { findings } = scanWithFixes(context, {
       'package.json': '{"name":"fixture"}',
@@ -276,7 +299,13 @@ test('TypeORM: a unique expression index added by a migration silences the rule'
     return findings.filter((finding) => finding.ruleId === rule);
   };
   assert.equal(findingsFor({}).length, 1);
-  assert.deepEqual(findingsFor({ 'src/migrations/1700-add-handle.ts': migration }), []);
+  for (const key of ['"handle"', 'lower("handle")']) {
+    const index = `CREATE UNIQUE INDEX "ux_account_handle" ON "account" (${key})`;
+    const migrated = (predicate: string) =>
+      findingsFor({ 'src/migrations/1700-add-handle.ts': 'export const up = `' + index + predicate + '`;' });
+    assert.deepEqual(migrated(''), []);
+    assert.equal(migrated(' WHERE "deleted_at" IS NULL').length, 1);
+  }
 });
 
 test('Prisma: a create that runs only when the lookup found a row is quiet, one that runs on a miss is reported', () => {

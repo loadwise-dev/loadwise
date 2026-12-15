@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import ts from 'typescript';
 import * as helpers from '../helpers.js';
+import { analyzeFile } from '../../../lib/performance/analyze.js';
 import { checkPostgresCall } from '../../../lib/performance/datastores/postgres.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
@@ -345,6 +346,21 @@ async function migrate(client: PoolClient, migrations: { sql: string[]; hash: st
     pgFiles,
   );
   assert.deepEqual(findings, []);
+});
+
+test('a shared script loop cannot own a query in a different file at the same offsets', () => {
+  const source = `import type { PoolClient } from 'pg';
+async function run(client: PoolClient, entries: string[]) {
+  for (const entry of entries) await client.query(statement);
+}`;
+  const shared = `for (var statement of statements) { ${' '.repeat(source.length)} }`;
+  const findings = helpers.withProgram(source, { ...pgFiles, 'shared.ts': shared }, analyzeFile, {
+    moduleDetection: ts.ModuleDetectionKind.Legacy,
+  });
+  assert.deepEqual(
+    findings.map(({ ruleId }) => ruleId),
+    ['pg-query-in-loop'],
+  );
 });
 
 test('queries that merely use loop values as parameters stay reported next to raw SQL items', () => {

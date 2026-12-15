@@ -1,5 +1,5 @@
 import { calleeName, skipParentheses } from '../analysis/call-syntax.js';
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import type {
   ArrayLiteralExpression,
   AwaitExpression,
@@ -34,7 +34,7 @@ function directAwaits(literal: ValueLiteral): AwaitExpression[] {
     .filter((value): value is AwaitExpression => ts.isAwaitExpression(value));
 }
 
-const writeOperators = new Set([ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken]);
+const writeOperators = syntaxKindSet(() => [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken]);
 
 function writesSomething(literal: Node): boolean {
   let writes = false;

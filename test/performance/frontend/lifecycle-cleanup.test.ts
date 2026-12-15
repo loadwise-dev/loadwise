@@ -306,6 +306,32 @@ export class Panel extends LitElement {
   assert.deepEqual(linesOf('lit-missing-cleanup', source('...this.args')), []);
 });
 
+test('global listener cleanup matches the capture phase while respecting once and signal', () => {
+  const source = `import { Component } from '@angular/core';
+import { LitElement } from 'lit';
+@Component({ selector: 'app-a', template: '' })
+export class Page {
+  ngOnInit() { window.addEventListener('scroll', this.listen, true); }
+  ngOnDestroy() { window.removeEventListener('scroll', this.listen); }
+  listen = () => {};
+}
+export class Panel extends LitElement {
+  connectedCallback() {
+    window.addEventListener('resize', this.listen, { capture: true });
+    window.addEventListener('focus', this.listen, { capture: true } as const);
+    window.addEventListener('scroll', this.listen, { once: true });
+    window.addEventListener('keydown', this.listen, { signal: this.controller.signal });
+  }
+  disconnectedCallback() {
+    window.removeEventListener('resize', this.listen, false);
+    window.removeEventListener('focus', this.listen, true);
+  }
+  listen = () => {};
+}`;
+  assert.deepEqual(linesOf('angular-missing-cleanup', source), [5]);
+  assert.deepEqual(linesOf('lit-missing-cleanup', source), [11]);
+});
+
 test('a global listener counts as removed only for its own event and handler', () => {
   const source = `import { Component } from '@angular/core';
 import { LitElement } from 'lit';

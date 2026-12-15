@@ -7,7 +7,8 @@ interface Grammar {
   nested: string[];
   controls: string[];
   writes: string[];
-  returns: string;
+  // Rust functions can return their final expression without an explicit return.
+  returns?: string;
 }
 
 interface KindMatcher {
@@ -76,7 +77,6 @@ const grammars: Record<string, Grammar> = {
     nested: ['function_item', 'closure_expression'],
     controls: ['if_expression', 'for_expression', 'loop_expression', 'while_expression'],
     writes: ['let_declaration', 'assignment_expression'],
-    returns: 'return_expression',
   },
 };
 
@@ -101,7 +101,7 @@ function duplicateRule(language: string): DuplicateBodyRule | undefined {
         { regex: '(?:[^\\n]*\\n){4}' },
         contains(grammar.controls),
         contains(grammar.writes),
-        contains([grammar.returns]),
+        ...(grammar.returns ? [contains([grammar.returns])] : []),
         { not: contains(grammar.nested) },
       ],
     },

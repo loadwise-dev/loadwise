@@ -99,8 +99,38 @@ function hasPackageFolderSegment(comparableEntry: string): boolean {
   return comparableEntry.split(/[\\/]/).includes(packageFolderSegment);
 }
 
-function firstGitIn(entries: readonly string[]): string | undefined {
-  return entries.map((entry) => path.join(entry, windowsGitFile)).find((candidate) => fs.existsSync(candidate));
+function projectFolderKeys(directory: string): Set<string> {
+  const folders = new Set([fileKey(process.cwd()), fileKey(directory)]);
+  for (const folder of folders) {
+    try {
+      folders.add(fileKey(fs.realpathSync.native(folder)));
+    } catch {
+      // Git reports missing working directories itself.
+    }
+  }
+  return folders;
+}
+
+function findWindowsGit(directory: string, searchPath: string): string | undefined {
+  const projectFolders = [...projectFolderKeys(directory)];
+  const insideProject = (candidate: string) => projectFolders.some((folder) => isPathInsideOrEqual(folder, candidate));
+  let fallback: string | undefined;
+  for (const entry of absolutePathEntries(searchPath)) {
+    const candidate = path.join(entry, windowsGitFile);
+    const key = fileKey(candidate);
+    if (hasPackageFolderSegment(key)) continue;
+    try {
+      const resolved = fs.realpathSync.native(candidate);
+      const resolvedKey = fileKey(resolved);
+      if (hasPackageFolderSegment(resolvedKey) || !fs.statSync(resolved).isFile()) continue;
+      if (!insideProject(key) && !insideProject(resolvedKey)) return resolved;
+      // Only a direct PATH entry may use the in-project fallback, never a link back into the tree.
+      if (key === resolvedKey) fallback ??= resolved;
+    } catch {
+      // Missing or inaccessible candidates do not end a PATH search.
+    }
+  }
+  return fallback;
 }
 
 // libuv looks in the child's working directory (and, without one, this process's) before PATH for a bare command,
@@ -112,14 +142,7 @@ function windowsGitExecutable(directory: string): string | undefined {
   const searchPath = process.env.PATH ?? '';
   const key = [searchPath, process.cwd(), directory].join('\0');
   if (lastWindowsLookup?.key === key) return lastWindowsLookup.executable;
-  const untrustedFolders = [fileKey(process.cwd()), fileKey(directory)];
-  const isUntrusted = (entry: string) => untrustedFolders.some((folder) => isPathInsideOrEqual(folder, fileKey(entry)));
-  const entries = absolutePathEntries(searchPath);
-  const outside = entries.filter((entry) => !isUntrusted(entry));
-  const insideOutsidePackages = entries.filter(
-    (entry) => isUntrusted(entry) && !hasPackageFolderSegment(fileKey(entry)),
-  );
-  const executable = firstGitIn(outside) ?? firstGitIn(insideOutsidePackages);
+  const executable = findWindowsGit(directory, searchPath);
   lastWindowsLookup = { key, executable };
   return executable;
 }
@@ -127,14 +150,7 @@ function windowsGitExecutable(directory: string): string | undefined {
 // npm prepends local package binaries to PATH, including those in ancestor workspaces.
 // Check both spellings so a symlink outside the project cannot point back to a project executable.
 function posixGitExecutable(directory: string): string | undefined {
-  const projectFolders = new Set([process.cwd(), path.resolve(directory)]);
-  for (const folder of projectFolders) {
-    try {
-      projectFolders.add(fs.realpathSync.native(folder));
-    } catch {
-      // Git reports missing working directories itself.
-    }
-  }
+  const projectFolders = projectFolderKeys(directory);
   projectFolders.delete(path.sep);
   function untrusted(candidate: string): boolean {
     return (

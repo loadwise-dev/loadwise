@@ -54,6 +54,8 @@ const neutralSteps = new Set([
   'select',
   'addSelect',
   'andWhere',
+  'setParameter',
+  'setParameters',
   'orderBy',
   'addOrderBy',
   'skip',
@@ -158,6 +160,28 @@ const knownOperations = new Set([
   'insert',
 ]);
 
+// QueryBuilder shares parameter names across clauses. Each later binding wins, including
+// assignments from another condition whose SQL does not mention the scope.
+function finalParameters(steps: ReturnType<typeof chainedCalls>, checker: CheckerAdapter) {
+  const parameters = new Map<string, Expression>();
+  for (const { name, call } of steps) {
+    const [first, second] = call.arguments;
+    if (name === 'setParameter') {
+      const key = first && stringValue(first);
+      if (key && second) parameters.set(key, second);
+      else parameters.clear();
+      continue;
+    }
+    if (name !== 'where' && name !== 'andWhere' && name !== 'setParameters') continue;
+    const values = name === 'setParameters' ? first : second;
+    if (!values) continue;
+    const entries = objectEntries(values, checker);
+    if (!entries) parameters.clear();
+    else for (const [key, value] of entries) parameters.set(key, value);
+  }
+  return parameters;
+}
+
 // `alias.field = :name` with `{ name: requireOrg() }`: the one WHERE text this check can verify.
 const parameterCondition = /^\s*(?:(\w+)\.)?(\w+)\s*=\s*:(\w+)\s*$/;
 
@@ -166,10 +190,11 @@ function verifiedCondition(
   alias: string | undefined,
   scope: ScopePolicy,
   checker: CheckerAdapter,
+  parameters: ReadonlyMap<string, Expression>,
 ) {
   const match = parameterCondition.exec(stringValue(step.arguments[0]) ?? '');
   if (!match || match[2] !== scope.field || (match[1] !== undefined && match[1] !== alias)) return false;
-  const parameter = objectEntries(step.arguments[1], checker)?.get(match[3]);
+  const parameter = parameters.get(match[3]);
   return Boolean(parameter && trustedValue(parameter, scope, checker));
 }
 
@@ -192,8 +217,11 @@ function checkQueryBuilder(
   // A later where() replaces every earlier condition.
   const lastWhere = steps.slice(0, executed).findLastIndex((step) => step.name === 'where');
   const effective = steps.slice(Math.max(lastWhere, 0), executed);
+  const parameters = finalParameters(steps.slice(0, executed), context.checker);
   const verified = effective.some(
-    (step) => ['where', 'andWhere'].includes(step.name) && verifiedCondition(step.call, alias, scope, context.checker),
+    (step) =>
+      ['where', 'andWhere'].includes(step.name) &&
+      verifiedCondition(step.call, alias, scope, context.checker, parameters),
   );
   const opaque = steps.slice(0, executed).some((step) => step.name !== 'where' && !neutralSteps.has(step.name));
   if (verified && !opaque) return;

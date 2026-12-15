@@ -186,6 +186,8 @@ describe('postgres parser', () => {
     assert.equal(classify('WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d').hasDataModifyingCte, true);
     assert.equal(classify('DELETE FROM t').kind, 'DeleteStmt');
     assert.ok('error' in parseExplainCandidate('SELECT 1; SELECT 2'));
+    // libpg-query treats a lone CR as a line ending, even if the splitter kept one chunk.
+    assert.ok('error' in parseExplainCandidate('SELECT 1 -- end\r; SELECT 2'));
     assert.ok('error' in parseExplainCandidate('SELECT FROM WHERE'));
   });
 });
@@ -230,6 +232,33 @@ describe('mysql tokenizer and recognizer', () => {
     assert.equal(changeColumn.newName, 'e');
     assert.equal(statement.algorithm, 'COPY');
     assert.equal(statement.lock, 'SHARED');
+  });
+
+  test('quoted MySQL keywords remain column names', () => {
+    const statement = only1Of(
+      "ALTER TABLE `add` ADD `key` INT NOT NULL, DROP `primary`, ADD `algorithm` TEXT COMMENT 'DEFAULT', DROP `drop`",
+      'alter-table',
+    );
+    assert.deepEqual(
+      statement.actions.map((action) => [action.type, 'column' in action && action.column]),
+      [
+        ['add-column', 'key'],
+        ['drop-column', 'primary'],
+        ['add-column', 'algorithm'],
+        ['drop-column', 'drop'],
+      ],
+    );
+    assert.equal(statement.algorithm, null);
+  });
+
+  test('empty statement ranges and DROP INDEX identifiers never become options', () => {
+    const statements = parseMysqlStatements(';;DROP INDEX algorithm ON lock ALGORITHM=INPLACE LOCK=NONE;;;');
+    assert.equal(statements.length, 1);
+    const [drop] = statements;
+    assert.ok(isKind(drop, 'drop-index'));
+    assert.equal(drop.algorithm, 'INPLACE');
+    assert.equal(drop.lock, 'NONE');
+    assert.equal(only1Of('DROP INDEX algorithm ON users;', 'drop-index').algorithm, null);
   });
 
   test('CREATE INDEX, DROP and RENAME TABLE', () => {

@@ -1,7 +1,9 @@
 import ts from 'typescript';
 import { checkGraph } from './graph.js';
 import { nestForwardReferences } from './architecture-nest.js';
+import { isFileRequireBinding } from '../analysis/node-require.js';
 import { childBuffer, bufferChildren } from '../quality/child-buffer.js';
+import { jsxFactoryNames } from '../analysis/jsx-factories.js';
 import { hasModifier } from '../quality/modifiers.js';
 import type {
   ArrowFunction,
@@ -124,6 +126,7 @@ function bindingScope(name: Node): Node | undefined {
       (blockScoped &&
         (ts.isBlock(scope) ||
           ts.isCaseBlock(scope) ||
+          ts.isModuleBlock(scope) ||
           ts.isForStatement(scope) ||
           ts.isForInStatement(scope) ||
           ts.isForOfStatement(scope)))
@@ -392,9 +395,11 @@ function collectEdges(
 ): ModuleEdge[] {
   if (sourceFile.isDeclarationFile) return [];
   const preserveImports = preservesImportDeclarations(sourceFile, compilerOptions);
+  let elementFactories: Set<string> | undefined;
+  let fragmentFactories: Set<string> | undefined;
   const imports: ImportRecord[] = [];
   const used = new Set<string>();
-  const uses: { node: Identifier; deferred: boolean }[] = [];
+  const uses: { name: string; node: Node; deferred: boolean }[] = [];
   const deferredUsed = new Set<string>();
   const metadataUsed = new Set<string>();
   const candidates = new Set<string>();
@@ -428,12 +433,13 @@ function collectEdges(
   function visit(node: Node, deferred: boolean): void {
     if (ts.isIdentifier(node)) {
       if ((node.text === 'require' || candidates.has(node.text)) && introducesBinding(node)) {
+        if (node.text === 'require' && isFileRequireBinding(node)) return;
         addShadow(node.text, bindingScope(node));
         return;
       }
       const parent = node.parent;
       if (candidates.has(node.text) && (!namesBinding(parent, node) || ts.isShorthandPropertyAssignment(parent)))
-        uses.push({ node, deferred });
+        uses.push({ name: node.text, node, deferred });
       return;
     }
     if (ts.isImportDeclaration(node) || ts.isImportEqualsDeclaration(node)) {
@@ -459,16 +465,17 @@ function collectEdges(
       ts.isTypeNode(node) ||
       ts.isInterfaceDeclaration(node) ||
       ts.isTypeAliasDeclaration(node) ||
-      ts.isModuleDeclaration(node) ||
+      (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name)) ||
       hasModifier(node, ts.SyntaxKind.DeclareKeyword)
     )
       return;
     if (ts.isCallExpression(node)) collectLoaderCall(node, deferred, references, requires);
-    if (
-      compilerOptions.jsx === ts.JsxEmit.React &&
-      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node))
-    )
-      used.add((compilerOptions.jsxFactory || 'React.createElement').split('.')[0]);
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) {
+      const factories = ts.isJsxFragment(node)
+        ? (fragmentFactories ??= jsxFactoryNames(sourceFile, compilerOptions, true))
+        : (elementFactories ??= jsxFactoryNames(sourceFile, compilerOptions, false));
+      for (const name of factories) if (candidates.has(name)) uses.push({ name, node, deferred });
+    }
     const conditional = !deferred && conditionallyExecuted(node);
     const exitEnd = deferred ? Number.POSITIVE_INFINITY : earlyExitEnd(node);
     for (let index = bufferChildren(node) - 1; index >= 0; index--) {
@@ -487,10 +494,10 @@ function collectEdges(
     }
   }
   const nonMemberReads = new Set<string>();
-  for (const { node, deferred } of uses) {
-    if (shadowed(node.text, node)) continue;
-    (deferred ? deferredUsed : used).add(node.text);
-    if (!memberRead(node)) nonMemberReads.add(node.text);
+  for (const { name, node, deferred } of uses) {
+    if (shadowed(name, node)) continue;
+    (deferred ? deferredUsed : used).add(name);
+    if (ts.isIdentifier(node) && !memberRead(node)) nonMemberReads.add(name);
   }
   const read = (binding: string): boolean =>
     used.has(binding) || deferredUsed.has(binding) || metadataUsed.has(binding);

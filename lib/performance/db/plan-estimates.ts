@@ -95,11 +95,16 @@ function filterColumns(filter: string | undefined) {
   const range: string[] = [];
   const text = withoutDisjunctions(String(filter ?? ''));
   // Read each identifier once, then check for a cast and comparison at its end.
-  const identifier = /"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*/g;
-  const cast = /::[A-Za-z ]+(?:\([0-9, ]+\))?(?:\[\])?/y;
+  const identifier = /'|::[A-Za-z_][A-Za-z0-9_.]*|"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*/g;
+  const cast = /::[A-Za-z_][A-Za-z0-9_. ]*(?:\([0-9, ]+\))?(?:\[\])?/y;
   const comparison = /\s*(=|<=|>=|<|>)\s/y;
   let match: RegExpExecArray | null;
   while ((match = identifier.exec(text))) {
+    if (match[0] === "'") {
+      identifier.lastIndex = quotedEnd(text, match.index);
+      continue;
+    }
+    if (match[0].startsWith('::')) continue;
     cast.lastIndex = identifier.lastIndex + (text[identifier.lastIndex] === ')' ? 1 : 0);
     const end = cast.lastIndex;
     comparison.lastIndex = cast.test(text) ? cast.lastIndex : end;

@@ -25,6 +25,7 @@ const auditLogSchema = new Schema(
     resource: String,
     email: { type: String, unique: true },
     tags: [{ type: String, index: true }],
+    state: { type: String, index: { partialFilterExpression: { state: 'open' } } },
     location: { city: String },
     archived: { type: Boolean, default: false },
   },
@@ -82,6 +83,7 @@ test('reads field indexes, schema.index calls and timestamps', () => {
     assert.equal(coverage(auditLog, 'createdAt'), 'non-leading');
     assert.equal(coverage(auditLog, 'email'), 'leading');
     assert.equal(coverage(auditLog, 'tags'), 'leading');
+    assert.equal(coverage(auditLog, 'state'), 'none');
     assert.equal(coverage(auditLog, 'userId'), 'none', 'the partial index does not count');
     assert.equal(coverage(auditLog, 'resource'), 'none', 'a text index cannot serve equality');
     assert.equal(requireColumn(auditLog, 'action').type, 'enum');

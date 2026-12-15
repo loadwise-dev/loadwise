@@ -62,6 +62,7 @@ const KNEX_LIST_STEPS = new Set([
   'whereBetween',
   'whereLike',
   'whereILike',
+  'whereRaw',
   'orderBy',
   'join',
   'innerJoin',
@@ -96,8 +97,7 @@ const MONGODB_CURSOR_STEPS = new Set([
 const AGGREGATE_CALL = /\b(?:count|countAll|countDistinct|sum|avg|min|max)\s*\(|\bfn\s*\./i;
 // `where('id', x)`, `where('users.id', '=', x)` and `where({ id })`: one row.
 const ID_COLUMN = /^(?:\w+\.)?id$/i;
-// Operators that keep an id filter to the rows it names: one row, or the listed ones.
-const ID_PIN_OPERATORS = new Set(['=', '==', 'in']);
+const ID_PIN_OPERATORS = new Set(['=', '==']);
 const SQL_SELECT = /^\s*select\b/i;
 const SQL_WITH = /^\s*with\b/i;
 const SQL_LIMIT = /\blimit\b|\bfetch\s+(?:first|next)\b/i;
@@ -315,13 +315,6 @@ function isIdColumn(argument: Expression | undefined): boolean {
   return !!value && ts.isStringLiteralLike(value) && ID_COLUMN.test(value.text);
 }
 
-// `where('id', '!=', x)` or `where('id', '>', x)` still lists rows; an operator that is not a
-// literal is not judged.
-function isListingOperator(operator: Expression | undefined): boolean {
-  const value = unwrap(operator);
-  return !!value && ts.isStringLiteralLike(value) && !ID_PIN_OPERATORS.has(value.text.toLowerCase());
-}
-
 function builderIdList(step: ChainStep): Expression | undefined {
   const [column, operator, values] = step.call.arguments;
   if (!isIdColumn(column)) return;
@@ -332,17 +325,23 @@ function builderIdList(step: ChainStep): Expression | undefined {
 }
 
 function pinsIdRow(step: ChainStep): boolean {
-  // `whereNot('id', x)` and `whereNot({ id })` exclude one row and list the rest.
-  if (!step.name.startsWith('where') || step.name.startsWith('whereNot')) return false;
   const list = unwrap(builderIdList(step));
   if (list) return ts.isArrayLiteralExpression(list) && !list.elements.some(ts.isSpreadElement);
+  if (step.name !== 'where' && step.name !== 'andWhere') return false;
   const [first, operator] = step.call.arguments;
   const filter = unwrap(first);
-  if (filter && ts.isObjectLiteralExpression(filter)) {
+  if (step.call.arguments.length === 1 && filter && ts.isObjectLiteralExpression(filter)) {
     return filter.properties.some((property) => ID_COLUMN.test(propertyName(property) ?? ''));
   }
-  if (step.call.arguments.length === 3 && isListingOperator(operator)) return false;
-  return isIdColumn(first);
+  if (!isIdColumn(first)) return false;
+  if (step.call.arguments.length === 2) return true;
+  const comparison = unwrap(operator);
+  return (
+    step.call.arguments.length === 3 &&
+    !!comparison &&
+    ts.isStringLiteralLike(comparison) &&
+    ID_PIN_OPERATORS.has(comparison.text)
+  );
 }
 
 function aggregates(step: ChainStep): boolean {
@@ -352,9 +351,9 @@ function aggregates(step: ChainStep): boolean {
   );
 }
 
-// Every step lists rows and none pins one row or aggregates.
+// Evaluate ID constraints together with OR alternatives in builderQuery.
 function listsRows(steps: readonly ChainStep[], allowed: ReadonlySet<string>): boolean {
-  return steps.every((step) => allowed.has(step.name) && !pinsIdRow(step) && !aggregates(step));
+  return steps.every((step) => allowed.has(step.name) && !aggregates(step));
 }
 
 function listQuery(label: string, top: CallExpression, reportNode: Node): BuilderListQuery {
@@ -370,6 +369,7 @@ function builderQuery(
   const idLists = steps.map(builderIdList).filter((value) => value !== undefined);
   const query = listQuery(label, top, reportNode);
   const alternatives = steps.filter((step) => step.name === 'orWhere' || step.name === 'orWhereIn');
+  if (!alternatives.length && steps.some(pinsIdRow)) return;
   if (alternatives.length) {
     // `steps` is reversed (chain top to root); an ID list chained after `orWhere` is ambiguous.
     const lastAltIndex = Math.max(...alternatives.map((step) => steps.indexOf(step)));
@@ -379,8 +379,12 @@ function builderQuery(
     const normalized = alternatives.map((step) => ({ ...step, name: step.name === 'orWhereIn' ? 'whereIn' : 'where' }));
     const rawAltIdLists = normalized.map(builderIdList);
     const allIdAlternatives = normalized.every((step, index) => pinsIdRow(step) || rawAltIdLists[index] !== undefined);
-    if (!idLists.length || !allIdAlternatives) return query;
+    if (!allIdAlternatives) return query;
     const altIdLists = rawAltIdLists.filter((value) => value !== undefined);
+    if (steps.slice(lastAltIndex + 1).some(pinsIdRow)) {
+      return altIdLists.length ? { ...query, alternativeIdLists: altIdLists } : undefined;
+    }
+    if (!idLists.length) return query;
     if (altIdLists.length) {
       return idLists.length > 1
         ? { ...query, intersectingIdLists: idLists, alternativeIdLists: altIdLists }

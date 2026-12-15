@@ -411,6 +411,42 @@ test('paginated handoffs, history and verification retain partial outcomes and c
   assert.ok(current.failedApplications.some(({ reason }: { reason: string }) => reason === failed.reason));
 });
 
+test('MCP rejects an oversized line before its newline, drains it and accepts a split UTF-8 message', async () => {
+  const input = new PassThrough();
+  let transcript = '';
+  const output = new Writable({
+    write(chunk, _encoding, done) {
+      transcript += chunk;
+      done();
+    },
+  });
+  const server = runReviewMcp(process.cwd(), input, output);
+  const limit = 4 * 1024 * 1024;
+  input.write(Buffer.alloc(limit, 'a'));
+  input.write('b');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const beforeNewline = transcript;
+  const next = Buffer.from('ignored\r\n' + JSON.stringify({ jsonrpc: '2.0', id: 'é', method: 'ping' }));
+  const split = next.indexOf('é') + 1;
+  input.write(next.subarray(0, split));
+  input.end(next.subarray(split));
+  assert.equal(await server, 0);
+  assert.match(beforeNewline, /exceeds maximum allowed size/);
+  const replies = transcript.trimEnd().split('\n');
+  assert.equal(replies.length, 2);
+  assert.equal(JSON.parse(replies[1]).id, 'é');
+});
+
+test('MCP trims Git refs before rejecting option-like arguments', async () => {
+  const replies = await exchange(process.cwd(), [
+    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
+    call(2, 'loadwise_check', { changedSince: '  --help  ' }),
+  ]);
+  const result = resultOf(replyAt(replies, 1));
+  assert.equal(result.isError, true);
+  assert.match(textOf(result, 0), /changedSince must be a nonempty Git ref/);
+});
+
 test('MCP negotiates the client protocol and keeps notifications and diagnostics out of stdout', async () => {
   const replies = await exchange(process.cwd(), [
     '{',

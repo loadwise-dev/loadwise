@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseCheckArgs } from '../../lib/shared/check.js';
+import { isExpectedCliError } from '../../lib/shared/system/sentry.js';
 import { tempDirectory } from './temp-project.js';
+
+test('extra directories are usage errors and -- ends flag processing', () => {
+  assert.throws(() => parseCheckArgs(['one', 'two']), isExpectedCliError);
+  assert.throws(() => parseCheckArgs(['--fix']), /check never changes/);
+  assert.throws(() => parseCheckArgs(['one', '--', '--fix']), /check accepts at most one directory/);
+});
 
 test('check selection normalizes checker names and keeps report order', (context) => {
   const directory = tempDirectory(context, 'loadwise-check-selection-');

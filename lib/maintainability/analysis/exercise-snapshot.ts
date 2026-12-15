@@ -27,10 +27,11 @@ function stamp(file: string): string | undefined {
 }
 
 function stillMatchesInventory(root: string, inventory: readonly string[]): boolean {
-  const coverage = { skippedLink: false };
+  const coverage = { skippedLink: false, skippedFiles: [] };
   const current = listFiles(root, [], undefined, undefined, coverage);
   return (
     !coverage.skippedLink &&
+    !coverage.skippedFiles.length &&
     current.length === inventory.length &&
     current.every((file, index) => file === inventory[index])
   );

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +29,21 @@ const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Each watch report is a fresh check that spawns the CLI and its checker processes. Under the weekly stress load one
 // check took longer than 20 s on macOS, so a test's deadline grows with the number of reports it waits for.
 const scanBudgetMs = 30_000;
+
+test('editor fields ending in a pipe cannot shift the matched file path', () => {
+  const root = path.resolve('test');
+  const file = 'view | bar.html';
+  const ruleId = 'test |';
+  for (const message of ['Missing |', 'Missing | |', 'Missing | | field']) {
+    const rendered = formatEditor([
+      { root, pillar: 'accessibility', report: { findings: [{ file, ruleId, message }] } },
+    ]);
+    const match = new RegExp(editorProblemPattern).exec(rendered);
+    assert.equal(match?.[6], path.join(root, file));
+    assert.equal(match?.[4].trimEnd(), ruleId);
+    assert.equal(match?.[5].replaceAll('\u2009', ' ').trimEnd(), message);
+  }
+});
 
 test('editor format preserves separator paths and surfaces filenames the task terminal cannot link', () => {
   const root = path.resolve('test');
@@ -458,6 +474,46 @@ test('watch keeps stop-signal handlers installed until its active worker closes'
 });
 
 test(
+  'an exited Windows worker needs no tree stop when its exit was expected',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const terminate = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+    syncBuiltinESMExports();
+    try {
+      for (const exitCode of [0, 1, 2, 99]) {
+        const worker = Object.assign(new childProcess.ChildProcess(), { pid: -1, exitCode });
+        assert.equal(await stopWatchWorker(worker), exitCode !== 99);
+      }
+      assert.equal(terminate.mock.callCount(), 0);
+    } finally {
+      terminate.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
+
+test('watch closes its inputs when editor registration fails', async (context) => {
+  const directory = tempProject(context, {});
+  const close = context.mock.fn();
+  const watch = context.mock.method(fs, 'watch', () => Object.assign(new EventEmitter(), { close }));
+  const registration = context.mock.method(crypto, 'randomUUID', () => {
+    throw new Error('registration failed');
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(
+      watchCheck({ args: [], directory, format: 'editor', dependencyFiles: [] }),
+      /registration failed/,
+    );
+    assert.equal(close.mock.callCount(), 1);
+  } finally {
+    registration.mock.restore();
+    watch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test(
   'watch reports an unconfirmed Windows tree stop without starting another scan',
   {
     skip: process.platform !== 'win32',
@@ -766,6 +822,34 @@ test('editor watch exits and reports failure when a timed-out worker cannot be k
     terminate.mock.restore();
     context.mock.timers.reset();
     syncBuiltinESMExports();
+  }
+});
+
+test('the pruned watcher skips inaccessible children but still fails on an unreadable root', (context) => {
+  const root = tempProject(context, { 'blocked/file.ts': '', 'visible/file.ts': '' });
+  const blocked = path.join(root, 'blocked');
+  const visible = path.join(root, 'visible');
+  const registered = new Set<string>();
+  context.mock.method(fs, 'watch', (directory: string) => {
+    registered.add(directory);
+    return Object.assign(new EventEmitter(), { close: () => registered.delete(directory) });
+  });
+  const read = fs.readdirSync;
+  context.mock.method(fs, 'readdirSync', (directory: string, ...args: unknown[]) => {
+    if (directory === blocked) throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
+    return Reflect.apply(read, fs, [directory, ...args]);
+  });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert.ok(platform);
+  Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+  try {
+    const watch = watchCheckInputs(root, [], () => {}, assert.ifError);
+    assert.deepEqual(registered, new Set([root, visible]));
+    watch.close();
+    assert.throws(() => watchCheckInputs(blocked, [], () => {}, assert.ifError), /unreadable/);
+    assert.equal(registered.size, 0);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
   }
 });
 

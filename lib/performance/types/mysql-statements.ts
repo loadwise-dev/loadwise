@@ -16,7 +16,7 @@ export interface TableName {
 }
 
 export type AlterAction = { start?: number } & (
-  | { type: 'add-column'; column: string | null; notNull: boolean; hasDefault: boolean }
+  | { type: 'add-column'; column: string | null; notNull: boolean; hasDefault: boolean; autoIncrement: boolean }
   | { type: 'add-index'; unique: boolean }
   | { type: 'add-constraint'; primaryKey: boolean }
   | { type: 'drop-primary-key' }

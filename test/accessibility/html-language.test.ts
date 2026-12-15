@@ -122,6 +122,8 @@ test('the HTML language review edit defers ambiguous or unsupported sources', as
     ['page.html', '<html xml:lang="fr en"><body></body></html>'],
     ['page.html', '<html xml:lang="fr" xml:lang="en"><body></body></html>'],
     ['page.html', '<html xml:lang="{{ locale }}"><body></body></html>'],
+    ['page.html', '<html xml:lang="fr" {...props}><body></body></html>'],
+    ['page.html', '<html v-bind="attrs" xml:lang="fr"><body></body></html>'],
     ['page.html', '<html lang="" xml:lang="fr"><body></body></html>'],
     ['page.html', '<html lang="fr" xml:lang="fr"><body></body></html>'],
     ['app.component.html', '<html xml:lang="fr"><body></body></html>'],

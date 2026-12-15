@@ -250,6 +250,7 @@ async function scanProject(
         await import('./scan-changed.js')
       ).scanChangedFiles(root, policy, [...changes.keys()], {
         inScope,
+        indexIdentifiers: true,
         mayEnableRule: (ruleId) => settings.mayEnableRule(ruleId),
       })
     : values.graph !== undefined
@@ -462,6 +463,31 @@ function fixCandidates(findings: Finding[], onlyIds: string[], scoped: boolean):
   return findings.filter((finding) => finding.id !== undefined && onlyIds.includes(finding.id));
 }
 
+async function prepareScanFixes(
+  { report, policy, identifierIndex }: ScanProjectResult,
+  root: string,
+  values: ScanValues,
+): Promise<void> {
+  const fixSelection = values['fix-selection'];
+  const selectedIds =
+    fixSelection === undefined || fixSelection === 'all' ? undefined : new Set(fixSelection.split(','));
+  if (report.mode === 'source') {
+    const { attachSiteFixes } = await import('./cli/site-fix.js');
+    attachSiteFixes(report.findings, root, {
+      identifierIndex,
+      boundaries: policy.boundaries,
+      importSelection: values.yes || fixSelection === 'all' ? 'all' : selectedIds,
+      // The preview typechecks the project twice, so only a requested fix pays for it; `--only <id>` builds it above.
+      strictnessPreview: Boolean(values.fix) || fixSelection !== undefined,
+    });
+  }
+  // `--fix` asks before each list entry, so a shared edit would also remove names the user declined.
+  if (fixSelection !== undefined) {
+    const { shareListRemovals } = await import('./unused/unused-modules.js');
+    shareListRemovals(report.findings, selectedIds);
+  }
+}
+
 async function main(args: string[]): Promise<number> {
   if (args[0] === 'agent') return (await import('../shared/agent/agent-init.js')).runAgentCommand(args.slice(1));
   const parsed = parseScanOptions(args);
@@ -478,7 +504,8 @@ async function main(args: string[]): Promise<number> {
     workspaceFolders && ((file: string) => workspaceFolders.some((folder) => file.startsWith(folder + '/')));
   const changes = readChanges(root, values);
   if (changes && !changes.size) return await reportEmptyChanges(root, format, onlyIds);
-  const { report, policy, settings, identifierIndex } = await scanProject(root, values, { changes, inScope });
+  const scan = await scanProject(root, values, { changes, inScope });
+  const { report, policy, settings, identifierIndex } = scan;
   // Named ids are explicit, so they reach contextual findings too.
   if (onlyIds.length) {
     const [{ attachSiteFixes }, { applyChosenFixes }, { fixPresentation }, { shareListRemovals }] = await Promise.all([
@@ -487,10 +514,13 @@ async function main(args: string[]): Promise<number> {
       import('../shared/fix/fix-presentation.js'),
       import('./unused/unused-modules.js'),
     ]);
+    const selectedIds = new Set(onlyIds);
     attachSiteFixes(fixCandidates(report.findings, onlyIds, Boolean(changes || workspaceFolders)), root, {
       identifierIndex,
+      boundaries: policy.boundaries,
+      importSelection: selectedIds,
     });
-    shareListRemovals(report.findings, new Set(onlyIds));
+    shareListRemovals(report.findings, selectedIds);
     return exitCodeWithSkips(
       report,
       await applyChosenFixes(report.findings, onlyIds, root, {
@@ -503,21 +533,7 @@ async function main(args: string[]): Promise<number> {
   filterAdvisories(report, minImpact, values['include-contextual']);
   const baseline = await processBaseline(report, { baselineOptions, root, values, format });
   if (baseline && 'written' in baseline) return exitCodeWithSkips(report, 0);
-  const fixSelection = values['fix-selection'];
-  if (report.mode === 'source') {
-    const { attachSiteFixes } = await import('./cli/site-fix.js');
-    attachSiteFixes(report.findings, root, {
-      identifierIndex,
-      // The preview typechecks the project twice, so only a requested fix pays for it; `--only <id>` builds it above.
-      strictnessPreview: Boolean(values.fix) || fixSelection !== undefined,
-    });
-  }
-  // `--fix` asks before each list entry, so a shared edit would also remove names the user declined.
-  if (fixSelection !== undefined) {
-    const { shareListRemovals } = await import('./unused/unused-modules.js');
-    const selectedIds = fixSelection === 'all' ? undefined : new Set(fixSelection.split(','));
-    shareListRemovals(report.findings, selectedIds);
-  }
+  await prepareScanFixes(scan, root, values);
   if (values.fix) {
     const [{ applyFixes }, { fixPresentation }] = await Promise.all([
       import('./cli/fix-cli.js'),

@@ -162,9 +162,9 @@ function isHookMode(mode: string): mode is HookMode {
 }
 
 function isSharedWorktreeHook(gitRoot: string, resolvedHook: string): boolean {
-  const commonDir = path.resolve(gitRoot, gitOutput(gitRoot, ['rev-parse', '--git-common-dir']));
+  const commonDir = realTarget(path.resolve(gitRoot, gitOutput(gitRoot, ['rev-parse', '--git-common-dir'])));
   if (path.relative(path.join(commonDir, 'hooks', 'pre-commit'), resolvedHook)) return false;
-  const gitDir = path.resolve(gitRoot, gitOutput(gitRoot, ['rev-parse', '--git-dir']));
+  const gitDir = realTarget(path.resolve(gitRoot, gitOutput(gitRoot, ['rev-parse', '--git-dir'])));
   return path.relative(commonDir, gitDir) !== '';
 }
 

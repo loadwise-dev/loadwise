@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { filterMinImpact, sortByImpactWithinFiles } from './impact-levels.js';
 import { fixAllCommand } from '../fix/fix-command.js';
+import { needsFixReview } from '../fix/review-fix-mode.js';
 import { applyBaselineOptions, baselineNoteLines } from './baseline.js';
 import { resolveFormat, renderReports } from '../formats/index.js';
 import { impactByRule } from '../../security/rule-ids.js';
@@ -14,6 +15,7 @@ import type { OutputFormat } from '../types/report-formats.js';
 import type { SourceReportPillar, SourceReportResult, SourceReportValues } from '../types/source-report.js';
 import { findProjectRoot } from '../../performance/schema/context.js';
 import { terminalPrinter, terminalSafe } from '../system/terminal-safe.js';
+import { normalizeSlashes } from '../system/posix-path.js';
 import { reportTextFindings } from './automatic-fix-signal.js';
 import { assignFindingIds as assignFindingIdsFindingIds } from '../../performance/cli/finding-ids.js';
 import { keepChangedFindings } from '../../performance/cli/changed-lines.js';
@@ -114,7 +116,7 @@ async function printResult(
     finding.fixable = Boolean(finding.fix);
     attachExample(finding);
   }
-  printSourceReport(result, values, baseline, format, print);
+  printSourceReport(result, values, baseline, { format, print, incomplete });
   const exitCount =
     values.settings?.exitCount(result.findings, contractOnly ? isContract : undefined) ??
     (contractOnly ? result.contractFindingCount : result.findings.length);
@@ -126,13 +128,18 @@ function printSourceReport(
   result: SourceReportResult,
   values: SourceReportValues,
   baseline: BaselineFiltered | undefined,
-  format: OutputFormat,
-  print: LinePrinter,
+  { format, print, incomplete }: { format: OutputFormat; print: LinePrinter; incomplete: string | undefined },
 ): void {
   if (format === 'json') print(JSON.stringify(result, null, values.watch ? 0 : 2));
   else if (format !== 'text') {
     const output = renderReports(format, [
-      { pillar: 'security', root: process.cwd(), repositoryDirectory: values.projectDirectory, report: result },
+      {
+        pillar: 'security',
+        root: process.cwd(),
+        repositoryDirectory: values.projectDirectory,
+        report: result,
+        coverage: incomplete ? { status: 'incomplete', reason: incomplete } : undefined,
+      },
     ]);
     if (output) print(output);
   } else if (values.changedLines) printChangedFindings(result.findings, values.fixCommand, terminalPrinter(print));
@@ -157,7 +164,7 @@ function printTextSummary(result: SourceReportResult, values: SourceReportValues
     print(`${result.contextualFindingCount} contextual finding(s) available with --include-contextual.`);
   }
   const fixableIds = result.findings
-    .filter((finding: Finding) => finding.fixable && !finding.fix?.requiresReview)
+    .filter((finding: Finding) => finding.fixable && !needsFixReview(finding.fix))
     .map((finding: Finding) => finding.id);
   if (values.fixCommand && fixableIds.length) {
     print(`Fix all: ${values.fixCommand} --fix --only ${fixableIds.join(',')}`);
@@ -168,7 +175,7 @@ function printTextSummary(result: SourceReportResult, values: SourceReportValues
 const hashCommentFile = /(?:^|\/)(?:\.env[^/]*|[^/]*Dockerfile[^/]*|[^/]*\.ya?ml)$/i;
 
 function dismissCommentPrefix(file: string | undefined): string {
-  return hashCommentFile.test(file ?? '') ? '#' : '//';
+  return hashCommentFile.test(normalizeSlashes(file ?? '')) ? '#' : '//';
 }
 
 // Terse form for commits: where it is, what it says, then the exact command to fix or dismiss it.
@@ -179,7 +186,7 @@ function printChangedFindings(findings: Finding[], fixCommand: string | undefine
     print(`  dismiss: ${dismissCommentPrefix(finding.file)} loadwise-reviewed ${finding.ruleId} -- <reason>`);
   }
   const fixableIds = findings
-    .filter((finding: Finding) => finding.fixable && !finding.fix?.requiresReview)
+    .filter((finding: Finding) => finding.fixable && !needsFixReview(finding.fix))
     .map((finding: Finding) => finding.id);
   if (fixCommand && fixableIds.length > 1) print(`Fix all: ${fixCommand} --id ${fixableIds.join(',')}`);
   print(

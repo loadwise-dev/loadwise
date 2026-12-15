@@ -13,6 +13,7 @@ const {
   RUNNER_TEMP,
   LOADWISE_CHECKERS,
   LOADWISE_PATH,
+  LOADWISE_CHANGED_ONLY,
   LOADWISE_FAIL_ON,
   LOADWISE_STRICT_COVERAGE,
   LOADWISE_UPLOAD_SARIF,
@@ -47,6 +48,20 @@ function reportError(error: unknown): void {
 const upload = LOADWISE_UPLOAD_SARIF === 'true';
 const annotate = LOADWISE_ANNOTATIONS === 'true';
 const incompleteScanCode = 2;
+
+function validateBooleanInputs(): void {
+  const inputs = {
+    'strict-coverage': LOADWISE_STRICT_COVERAGE,
+    'changed-only': LOADWISE_CHANGED_ONLY,
+    'upload-sarif': LOADWISE_UPLOAD_SARIF,
+    annotations: LOADWISE_ANNOTATIONS,
+    'include-contextual': LOADWISE_INCLUDE_CONTEXTUAL,
+    online: LOADWISE_ONLINE,
+  };
+  for (const [name, value] of Object.entries(inputs)) {
+    if (value !== undefined && value !== 'true' && value !== 'false') throw new Error(`${name} must be true or false.`);
+  }
+}
 
 function repeatedInput(flag: string, value = ''): string[] {
   return value
@@ -93,14 +108,13 @@ async function writeSarif(entries: ReportEntries): Promise<void> {
 }
 
 async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
-  if (LOADWISE_STRICT_COVERAGE && !['true', 'false'].includes(LOADWISE_STRICT_COVERAGE))
-    throw new Error('strict-coverage must be true or false.');
+  validateBooleanInputs();
   const args: string[] = [];
   const directory = path.resolve(LOADWISE_PATH || '.');
-  if (LOADWISE_CHECKERS) args.push('--only', LOADWISE_CHECKERS);
+  if (LOADWISE_CHECKERS) args.push(...optionArguments('--only', LOADWISE_CHECKERS));
   const comparison = comparisonArgs(directory, process.env);
   args.push(...comparison.flags);
-  if (LOADWISE_FAIL_ON) args.push('--fail-on', LOADWISE_FAIL_ON);
+  if (LOADWISE_FAIL_ON) args.push(...optionArguments('--fail-on', LOADWISE_FAIL_ON));
   args.push(...policyArgs(directory));
   const strictCoverage = LOADWISE_STRICT_COVERAGE === 'true';
   if (upload || annotate || GITHUB_STEP_SUMMARY || strictCoverage) args.push('--format', upload ? 'sarif' : 'github');

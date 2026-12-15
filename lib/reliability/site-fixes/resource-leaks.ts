@@ -2,6 +2,7 @@
 // after the acquisition keep their indentation so the change stays a small, reviewable hunk; the
 // project's formatter re-indents them.
 import { ts, ancestor, indentationAt } from '../../performance/site-fixes/helpers.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { walkNodes } from '../walk.js';
 import type { CallExpression, ExpressionStatement, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
@@ -31,9 +32,10 @@ function releaseSpecFor(ruleId: string, declaration: VariableDeclaration): Relea
 }
 
 function isAsyncContext(statement: Statement): boolean {
-  const owner = ancestor(statement.parent, ts.isFunctionLike);
-  if (!owner) return true;
-  return Boolean(ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Async);
+  const owner = ancestor(statement.parent, (node) => ts.isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node));
+  // The syntax-only builder cannot infer package type or compiler module settings.
+  if (!owner) return /\.m[jt]s$/i.test(statement.getSourceFile().fileName);
+  return ts.isFunctionLike(owner) && Boolean(ts.getCombinedModifierFlags(owner) & ts.ModifierFlags.Async);
 }
 
 function callsOnVariable(statements: readonly Statement[], name: string, methods: readonly string[]): CallExpression[] {
@@ -52,31 +54,39 @@ function callsOnVariable(statements: readonly Statement[], name: string, methods
   return calls;
 }
 
-function declaresVar(statement: Statement): boolean {
-  return (
-    ts.isVariableStatement(statement) &&
-    !(statement.declarationList.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const | ts.NodeFlags.Using))
-  );
-}
-
 // `return handle.readFile();` hands back a promise that is still running when the finally block
 // closes the handle, so the release would come too early.
-function returnsUnawaitedCall(statement: Statement): boolean {
+function unsafeToRelease(statements: readonly Statement[], resourceName: string): boolean {
+  const pending = new Set<string>();
   let found = false;
   const visit = (node: Node): void => {
     if (found || ts.isFunctionLike(node)) return;
-    if (ts.isReturnStatement(node) && node.expression && containsUnawaitedCall(node.expression)) found = true;
+    // A stale finding can outlive a reassignment. The finally block must still own the same resource.
+    if (ts.isIdentifier(node) && node.text === resourceName && ts.isAssignmentTarget(node)) found = true;
+    if (ts.isVariableDeclarationList(node) && !hasBitFlag(node.flags, ts.NodeFlags.BlockScoped)) found = true;
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      if (containsUnawaitedCall(node.initializer, pending)) pending.add(node.name.text);
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left)
+    ) {
+      if (containsUnawaitedCall(node.right, pending)) pending.add(node.left.text);
+    }
+    if (ts.isReturnStatement(node) && node.expression && containsUnawaitedCall(node.expression, pending)) found = true;
     ts.forEachChild(node, visit);
   };
-  visit(statement);
+  for (const statement of statements) visit(statement);
   return found;
 }
 
-function containsUnawaitedCall(expression: Node): boolean {
+function containsUnawaitedCall(expression: Node, pending: ReadonlySet<string>): boolean {
   if (ts.isAwaitExpression(expression) || ts.isFunctionLike(expression)) return false;
+  if (ts.isIdentifier(expression)) return pending.has(expression.text);
   if (ts.isCallExpression(expression) || ts.isNewExpression(expression) || ts.isTaggedTemplateExpression(expression))
     return true;
-  return ts.forEachChild(expression, (child) => containsUnawaitedCall(child) || undefined) ?? false;
+  return ts.forEachChild(expression, (child) => containsUnawaitedCall(child, pending) || undefined) ?? false;
 }
 
 // The whole statement `await x.close();` when `call` is all of it.
@@ -117,8 +127,8 @@ function wrapInFinally({ finding, node, sourceFile, text }: SiteFixInput): FixRe
   const following = block.statements.slice(boundary);
   const last = following.at(-1);
   const spec = releaseSpecFor(finding.ruleId, declaration);
-  if (!last || !spec || following.some(declaresVar) || !isAsyncContext(statement)) return;
-  if (following.some(returnsUnawaitedCall)) return;
+  if (!last || !spec || !isAsyncContext(statement)) return;
+  if (unsafeToRelease(following, declaration.name.text)) return;
   return buildEdits({ sourceFile, text, name: declaration.name.text, statement, following, last, spec });
 }
 

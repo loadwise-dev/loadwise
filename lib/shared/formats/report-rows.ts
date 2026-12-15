@@ -1,7 +1,17 @@
 import { findingLevel, localPath, repositoryPathFor } from './finding-location.js';
 import { noSourceConfigReason } from '../reporting/checker-names.js';
 import type { Finding } from '../types.js';
-import type { FormatPillar, ReportCoverage, ReportEntry } from '../types/report-formats.js';
+import type { FormatPillar, FormatReport, ReportCoverage, ReportEntry } from '../types/report-formats.js';
+
+export interface SkippedFileNote {
+  file?: string;
+  reason: string;
+}
+
+export function skippedFileNotes(skipped: FormatReport['skippedFiles']): readonly SkippedFileNote[] {
+  if (typeof skipped !== 'number') return skipped ?? [];
+  return skipped > 0 ? [{ reason: `Skipped ${skipped} file${skipped === 1 ? '' : 's'}.` }] : [];
+}
 
 export function escapeMarkup(text: string): string {
   return (
@@ -54,8 +64,8 @@ export function coverageNotes({ pillar, root, repositoryDirectory, report, cover
     notes.push({ pillar, reason: 'Checker report unavailable.' });
   }
   const repositoryPath = repositoryPathFor(root, repositoryDirectory);
-  for (const skipped of report?.skippedFiles ?? []) {
-    notes.push({ pillar, reason: skipped.reason, file: localPath(repositoryPath(skipped.file)) });
+  for (const { file, reason } of skippedFileNotes(report?.skippedFiles)) {
+    notes.push({ pillar, reason, ...(file && { file: localPath(repositoryPath(file)) }) });
   }
   return notes;
 }

@@ -149,6 +149,22 @@ test('body and query values used as filter values, whole filters and $match stag
   );
 });
 
+test('computed, shorthand and local $where filters retain the JavaScript check', () => {
+  const source = route(
+    'User.find({ ["$where"]: String(req.body.name) });',
+    'const $where = String(req.body.label);',
+    'unknown.find({ $where });',
+    'const filter = { $where: String(req.body.label) };',
+    'unknown.find(filter);',
+    'unknown.find({ ["$where"]: "fixed" });',
+  );
+  assert.deepEqual(nosqlLines(source), [
+    [5, 'D'],
+    [7, 'D'],
+    [8, 'D'],
+  ]);
+});
+
 test('a $where expression built from the request is reported with its own message', () => {
   const source = route("User.find({ $where: `this.name === '${req.body.name}'` });");
   const finding = lintBothWays(source, packages).typed.find((entry) => entry.ruleId === ruleId);

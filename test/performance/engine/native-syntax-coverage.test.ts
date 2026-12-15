@@ -3,6 +3,7 @@
 // the checker then skips the whole file, so each member a rule reads must exist on the adapter.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
@@ -10,6 +11,8 @@ import { executable, requireNative } from '../../../lib/performance/engine/nativ
 import { withSyntax } from '../../../lib/shared/analysis/compiler.js';
 import { adaptProgram } from '../../../lib/performance/engine/native-checker.js';
 import { checkReactBugs } from '../../../lib/reliability/react-bugs.js';
+import { checkSignalMutations } from '../../../lib/reliability/signal-mutation.js';
+import type smallRewrites from '../../../lib/performance/site-fixes/small-rewrites.js';
 import { packageRoot } from '../../../lib/shared/package-root.js';
 import { requireNativeSourceFile } from '../../types/native-program.js';
 import { withProgram } from '../helpers.js';
@@ -108,6 +111,65 @@ test('findAncestor treats false, true and quit as TypeScript does', { skip }, as
     };
     assert.deepEqual(walk(nativeSyntax.findAncestor), walk(ts.findAncestor), `verdict ${verdict}`);
   }
+});
+
+test('the count comparison table handles bundled tokens when loaded during native analysis', { skip }, async () => {
+  const { default: nativeSyntax } = await import('../../../lib/performance/engine/native-syntax.js');
+  // Load synchronously so the builder initializes its token maps before withSyntax restores the compiler.
+  const load = createRequire(import.meta.url);
+  const builders: typeof smallRewrites = withSyntax(
+    nativeSyntax,
+    () => load('../../../lib/performance/site-fixes/small-rewrites.js').default,
+  );
+  const source = 'const found = (await prisma.user.count()) > 0;';
+  const file = ts.createSourceFile('query.ts', source, ts.ScriptTarget.Latest, true);
+  const node = ts.getTokenAtPosition(file, source.indexOf('count'));
+  const ruleId = 'prisma-count-for-existence';
+  const fix = builders[ruleId]({
+    finding: { ruleId, message: '', idField: 'id' },
+    node,
+    load: () => null,
+  });
+  assert.equal(fix?.edits?.[0].text, '(await prisma.user.findFirst({ select: { id: true } })) !== null');
+});
+
+test('short-circuited signal notifications remain conditional across compiler switches', { skip }, async () => {
+  const { withNativeFixture } = await import('../native-fixture.js');
+  const source = `import { createSignal } from 'solid-js';
+    export function List(ready: boolean) {
+      const [items, setItems] = createSignal<string[]>([]);
+      const conditional = () => setItems(previous => { previous.push('x'); ready && setItems([...previous]); return previous; });
+      const definite = () => setItems(previous => { previous.push('x'); setItems([...previous]); return previous; });
+      return { conditional, definite };
+    }`;
+  const files = {
+    'node_modules/solid-js/index.d.ts':
+      'export declare function createSignal<T>(value: T): [() => T, (value: T | ((previous: T) => T)) => void];',
+  };
+  const bundledLines = () =>
+    withProgram(source, files, (program, file) =>
+      checkSignalMutations(file, 'main.ts', program.getTypeChecker()).map(({ line }) => line),
+    );
+  assert.deepEqual(bundledLines(), [4]);
+  const nativeLines = withNativeFixture('main.ts', { ...files, 'main.ts': source }, (program, file) =>
+    checkSignalMutations(file, 'main.ts', program.getTypeChecker()).map(({ line }) => line),
+  );
+  assert.deepEqual(nativeLines, [4]);
+  assert.deepEqual(bundledLines(), [4]);
+});
+
+test('native literal await analysis distinguishes increment operators from adjacent tokens', { skip }, async () => {
+  const { lint } = await import('../native-fixture.js');
+  const source = `declare function read(): Promise<number>;
+    async function load(count: number) {
+      const first = [await read(), ++count, await read()];
+      return [await read(), count, await read()];
+    }`;
+  const findings = lint(source, {}).filter(({ ruleId }) => ruleId === 'serial-awaits-in-literal');
+  assert.deepEqual(
+    findings.map(({ line }) => line),
+    [4],
+  );
 });
 
 test('react-state-mutated-in-place judges joined writes and empty lists alike on both engines', { skip }, async () => {

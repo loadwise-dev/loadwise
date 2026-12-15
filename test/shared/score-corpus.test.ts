@@ -391,6 +391,7 @@ test('bounded capture enforces UTF-8 byte limits and exposes overflow and stderr
   oversized.push(Buffer.from('a€€', 'utf8'));
   oversized.push('later');
   assert.equal(oversized.truncated, true);
+  assert.equal(oversized.bytes, 5);
   assert.equal(oversized.text(), 'a€');
 
   const splitCharacter = createBoundedCapture(5);
@@ -403,6 +404,7 @@ test('bounded capture enforces UTF-8 byte limits and exposes overflow and stderr
   splitAcrossPushes.push(Buffer.from([0xe2]));
   splitAcrossPushes.push(Buffer.from([0x82, 0xac, 0x78]));
   assert.equal(splitAcrossPushes.truncated, true);
+  assert.equal(splitAcrossPushes.bytes, 3);
   assert.equal(splitAcrossPushes.text(), '€');
 
   const valid = await spawnWithBoundedOutput(
@@ -451,9 +453,23 @@ test('bounded capture enforces UTF-8 byte limits and exposes overflow and stderr
   );
 });
 
+test('a signal invalidates even parseable child output', { skip: process.platform === 'win32' }, async () => {
+  await assert.rejects(
+    spawnWithBoundedOutput(
+      process.execPath,
+      ['-e', 'process.stdout.write("{}", () => process.kill(process.pid, "SIGTERM"))'],
+      process.cwd(),
+      'interrupted',
+    ),
+    /interrupted: terminated by SIGTERM/,
+  );
+});
+
 test('scorecard registry includes newly registered unmeasured rules and matches bench/corpus/scorecard.md', async () => {
   const { registeredRules } = await import('../../scripts/scorecard.js');
+  const { rulesByPillar } = await import('../../lib/shared/rule-registry.js');
   const registry = registeredRules();
+  assert.deepEqual(new Set(registry.sec.ruleIds), rulesByPillar.security.knownRules);
   const extended = {
     ...registry,
     maint: {
@@ -1060,12 +1076,15 @@ test('targeted corpus checks scope label and metric regressions to requested rul
   assert.match(errors.mock.calls.at(-1)?.arguments[0], /Unknown corpus repositories: "fake-repo"/);
 });
 
-test('malformed heavy concurrency fails before scanning', async (context) => {
+test('malformed concurrency fails before scanning', async (context) => {
   const errors = context.mock.method(console, 'error', () => {});
   context.mock.method(console, 'log', () => {});
-  for (const count of ['0', '1.5', 'Infinity', 'nope']) {
-    assert.equal(await main(['--from', 'unused', '--heavy-concurrency', count]), 1);
-    assert.match(errors.mock.calls.at(-1)?.arguments[0], /--heavy-concurrency must be a positive integer/);
+  for (const flag of ['--concurrency', '--heavy-concurrency']) {
+    assert.equal(parseArgs([flag, '2'])[flag.slice(2)], '2');
+    for (const count of ['0', '-1', '1.5', 'Infinity', 'nope']) {
+      assert.equal(await main(['--from', 'unused', flag, count]), 1);
+      assert.equal(errors.mock.calls.at(-1)?.arguments[0], `${flag} must be a positive integer.`);
+    }
   }
 });
 

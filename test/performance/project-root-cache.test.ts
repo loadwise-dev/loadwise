@@ -4,7 +4,41 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
-import { findProjectRoot, useSnapshot } from '../../lib/performance/schema/context.js';
+import { findProjectRoot, schemaInventory, useSnapshot } from '../../lib/performance/schema/context.js';
+import { loadPrismaSchema } from '../../lib/performance/schema/prisma-schema.js';
+import { migrationIndexes, projectRootOf } from '../../lib/performance/schema/project-indexes.js';
+import { withSourceScanInventories } from '../../lib/performance/scan-inventories.js';
+
+test('immediate refreshes see new project roots, Prisma schemas and migration indexes after a failed scan', (context) => {
+  const root = tempDirectory(context, 'schema-refresh-');
+  const nested = path.join(root, 'src');
+  const source = path.join(nested, 'index.ts');
+  fs.mkdirSync(nested);
+  fs.writeFileSync(path.join(root, 'package.json'), '{}');
+  assert.throws(
+    () =>
+      withSourceScanInventories(() => {
+        assert.equal(projectRootOf(source), root);
+        assert.equal(loadPrismaSchema(root), undefined);
+        const indexes = migrationIndexes(root);
+        assert.strictEqual(migrationIndexes(root), indexes);
+        assert.equal(indexes.size, 0);
+        throw new Error('interrupted scan');
+      }),
+    /interrupted scan/,
+  );
+  assert.equal(schemaInventory(), undefined);
+  fs.writeFileSync(path.join(nested, 'package.json'), '{}');
+  fs.writeFileSync(path.join(root, 'schema.prisma'), 'model User {\n  id Int @id\n}\n');
+  fs.mkdirSync(path.join(root, 'migrations'));
+  fs.writeFileSync(path.join(root, 'migrations', 'init.sql'), 'CREATE INDEX users_email ON users (email);');
+  withSourceScanInventories(() => {
+    assert.equal(projectRootOf(source), nested);
+    assert.equal(loadPrismaSchema(root)?.models.has('User'), true);
+    assert.equal(migrationIndexes(root).get('users')?.indexes.length, 1);
+  });
+  assert.equal(schemaInventory(), undefined);
+});
 
 test('the project root is shared for the scan and looked up again for the next one', (context) => {
   const root = tempDirectory(context, 'project-root-cache-');

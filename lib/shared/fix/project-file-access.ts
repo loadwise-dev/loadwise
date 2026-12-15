@@ -66,18 +66,18 @@ function projectFileAccess(roots: readonly string[], base = roots[0]): ProjectFi
       return readBoundedFixText(real, maximumBytes)?.replace(/^\uFEFF/, '');
     },
     readFile(file) {
-      const { absolute, real } = resolveSafe(file);
+      const { real } = resolveSafe(file);
       const text = readFixText(real);
       if (!text.startsWith(byteOrderMark)) return text;
-      marked.add(absolute);
+      marked.add(fileKey(real));
       return text.slice(1);
     },
     writeFiles(updates, beforeWrite) {
       // Standalone checker changes use project-relative names and omit the BOM from matches.
       // Stage and roll back a single finding as a unit, preserving separately accepted IDs.
       const resolved = updates.map(({ file, before, after }) => {
-        const { absolute, real } = resolveSafe(file);
-        const prefix = marked.has(absolute) ? byteOrderMark : '';
+        const { real } = resolveSafe(file);
+        const prefix = marked.has(fileKey(real)) ? byteOrderMark : '';
         return { file: real, before: before === undefined ? undefined : prefix + before, after: prefix + after };
       });
       writeFixUpdates(resolved, undefined, () => {

@@ -135,6 +135,18 @@ test('only a plain test-environment comparison picks the production branch of a 
   assert.deepEqual(findingLines(source), [8, 9]);
 });
 
+test('only exact test environment branches in the current function exempt low costs', () => {
+  const source = [
+    "import { hash } from 'bcrypt';",
+    "if (process.env.NODE_ENV === 'test') hash('pass', 4);",
+    "if (process.env.NODE_ENV === 'test' || enabled) hash('pass', 4);",
+    "if (config.NODE_ENV === 'test') hash('pass', 4);",
+    "if (process.env.NODE_ENV === 'test') { function nested() { hash('pass', 4); } }",
+    "if (process.env.NODE_ENV !== 'test') hash('pass', 12); else hash('pass', 4);",
+  ].join('\n');
+  assert.deepEqual(findingLines(source, 'bcrypt-low-cost'), [3, 4, 5]);
+});
+
 test('bcrypt-low-cost reports low @node-rs/bcrypt costs', () => {
   const source = [
     "import { hash, hashSync, genSalt } from '@node-rs/bcrypt';",

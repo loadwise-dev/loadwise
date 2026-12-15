@@ -1,7 +1,9 @@
 // Whether a project has anything the accessibility checker reads. A backend-only repository skips it, so the default
 // checker set costs nothing there.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { listFiles, someProjectFile } from '../shared/system/project-files.js';
+import type { SkippedFile } from '../shared/types.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { discoverWorkspaces } from '../shared/workspaces.js';
 import { jinjaHtmlFile } from './jinja-template.js';
@@ -67,16 +69,28 @@ function isGeneratedPath(relativePath: string, subtree = false): boolean {
   return folders.some((segment) => generatedFolders.has(segment));
 }
 
-const listingByRoot = new Map<string, readonly string[]>();
+interface FrontendInventory {
+  files: readonly string[];
+  skippedFiles: readonly SkippedFile[];
+}
 
-/** The files under a folder, relative to it, walked once per process: detection and the markup scan share the listing. */
-function listFrontendCandidateFiles(root: string): readonly string[] {
+const listings = new AsyncLocalStorage<Map<string, FrontendInventory>>();
+
+/** Detection and markup analysis share one inventory per scan, including when checks overlap in an editor. */
+function withFrontendListings<Result>(scan: () => Result): Result {
+  return listings.run(new Map(), scan);
+}
+
+function listFrontendCandidateFiles(root: string): FrontendInventory {
   const resolved = path.resolve(root);
-  const known = listingByRoot.get(resolved);
+  const listingByRoot = listings.getStore();
+  const known = listingByRoot?.get(resolved);
   if (known) return known;
-  const files = listFiles(resolved, [], isGeneratedPath);
-  listingByRoot.set(resolved, files);
-  return files;
+  const skippedFiles: SkippedFile[] = [];
+  const files = listFiles(resolved, [], isGeneratedPath, undefined, { skippedLink: false, skippedFiles });
+  const inventory = { files, skippedFiles };
+  listingByRoot?.set(resolved, inventory);
+  return inventory;
 }
 
 /** Vue and Svelte components, any index.html and SvelteKit's src/app.html. */
@@ -89,14 +103,13 @@ function isPerfMarkupFile(file: string): boolean {
 
 function mayHavePerfMarkup(root: string): boolean {
   try {
-    return listFrontendCandidateFiles(root).some((file) => isPerfMarkupFile(path.resolve(root, file)));
+    const { files, skippedFiles } = listFrontendCandidateFiles(root);
+    return skippedFiles.length > 0 || files.some((file) => isPerfMarkupFile(path.resolve(root, file)));
   } catch {
     // The markup pass reports incomplete inventory coverage if listing still fails.
     return true;
   }
 }
-
-const frontendByDirectory = new Map<string, boolean>();
 
 function isFrontendCandidate(root: string, file: string): boolean {
   return (
@@ -109,17 +122,16 @@ function isFrontendCandidate(root: string, file: string): boolean {
 /** True when the folder, or any workspace package under it, has JSX, HTML, Vue or Svelte files or a frontend dependency. */
 function hasFrontendSources(directory: string): boolean {
   const resolved = path.resolve(directory);
-  const known = frontendByDirectory.get(resolved);
-  if (known !== undefined) return known;
-  const found = listFrontendCandidateFiles(resolved).some((file) => isFrontendCandidate(resolved, file));
-  frontendByDirectory.set(resolved, found);
-  return found;
+  const { files, skippedFiles } = listFrontendCandidateFiles(resolved);
+  return skippedFiles.length > 0 || files.some((file) => isFrontendCandidate(resolved, file));
 }
 
 // The parent only decides whether to launch a checker. The child builds its own full markup
 // inventory, so avoid collecting, sorting or retaining that inventory here between checks.
 function probeFrontend(root: string): boolean {
-  return someProjectFile(root, (file) => isFrontendCandidate(root, file), isGeneratedPath);
+  const coverage = { skippedLink: false, skippedFiles: [] };
+  const found = someProjectFile(root, (file) => isFrontendCandidate(root, file), isGeneratedPath, coverage);
+  return found || coverage.skippedFiles.length > 0;
 }
 
 function hasFrontendSourcesInWorkspaces(directory: string, selectors: readonly string[]): boolean {
@@ -141,4 +153,5 @@ export {
   isPerfMarkupFile,
   mayHavePerfMarkup,
   listFrontendCandidateFiles,
+  withFrontendListings,
 };

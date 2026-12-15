@@ -174,7 +174,7 @@ function isPlaceholderList(node: Expression, call: CallExpression, context: Plac
   if (!ts.isCallExpression(list)) return false;
   const method = methodName(list);
   if ((method === 'fill' || method === 'map') && !isBuiltInArrayReceiver(list, context)) return false;
-  if (method === 'fill' && list.arguments.length >= 1) {
+  if (method === 'fill' && list.arguments.length === 1) {
     return isFixedPart(list.arguments[0], call, context);
   }
   if (method === 'from' && list.arguments.length === 2) {
@@ -427,6 +427,16 @@ function unresolvedParts(
   );
 }
 
+// Bounded fill can leave original entries in the joined text, even with a fixed replacement.
+function partialFillTrace(part: Expression, context: SecurityRuleContext) {
+  const value = ts.skipOuterExpressions(part);
+  const list = ts.isCallExpression(value) && methodName(value) === 'join' ? receiverOf(value) : value;
+  const fill = list && ts.skipOuterExpressions(list);
+  if (!fill || !ts.isCallExpression(fill) || methodName(fill) !== 'fill' || fill.arguments.length < 2) return;
+  const input = receiverOf(fill);
+  if (input && isBuiltInArrayReceiver(fill, context)) return context.taint.trace(input, 'sql');
+}
+
 // { trace } when the SQL text argument is dynamic (trace undefined when no part reaches the
 // request), else undefined.
 function dynamicText(
@@ -436,12 +446,12 @@ function dynamicText(
 ): { trace: Trace | undefined } | undefined {
   const parts = unresolvedParts(argument, call, context);
   if (parts === undefined) {
-    const trace = context.taint.trace(argument, 'sql');
+    const trace = context.taint.trace(argument, 'sql') ?? partialFillTrace(argument, context);
     return trace && { trace };
   }
   if (!parts.length) return;
   for (const part of parts) {
-    const trace = context.taint.trace(part, 'sql');
+    const trace = context.taint.trace(part, 'sql') ?? partialFillTrace(part, context);
     if (trace) return { trace };
   }
   return { trace: undefined };

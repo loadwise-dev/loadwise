@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveAstGrepBinary } from '../../performance/polyglot.js';
 import type { AstGrepMatch } from '../../performance/types/ast-grep-match.js';
+import { parseAstGrepMatch } from '../analysis/polyglot-compatibility.js';
 import { packagePath } from '../package-root.js';
 import { realTarget } from '../system/real-target.js';
 import { terminalSafe } from '../system/terminal-safe.js';
@@ -100,8 +101,9 @@ function parseSnapshot(binary: string, source: Buffer): AstGrepMatch[] {
   const matches: AstGrepMatch[] = parsed.stdout
     .trim()
     .split(/\r?\n/)
-    .filter(Boolean)
-    .map((row) => JSON.parse(row));
+    .map(parseAstGrepMatch)
+    .filter((match) => match !== undefined);
+  if (matches.some((match) => !match.range.byteOffset)) throw new Error('ast-grep returned an incomplete match.');
   if (
     matches.some(({ ruleId }) => ruleId === 'preview-error') ||
     matches.filter(({ ruleId }) => ruleId === 'preview-function').length !== 1
@@ -132,7 +134,7 @@ async function previewPythonDebugger(
   finding: Finding,
   { directory, sourceHash, guard, json }: PreviewOptions,
 ): Promise<void> {
-  if (finding.ruleId !== debuggerRule || !finding.file?.endsWith('.py') || finding.line === undefined)
+  if (finding.ruleId !== debuggerRule || !finding.file?.toLowerCase().endsWith('.py') || finding.line === undefined)
     throw new Error('This finding is outside the Python debugger preview pilot.');
   const root = realTarget(directory);
   const files = projectFileAccess([root], root);

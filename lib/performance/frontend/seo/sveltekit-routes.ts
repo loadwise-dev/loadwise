@@ -335,7 +335,7 @@ function stateRune(initializer: Expression | undefined, checker: CheckerAdapter)
 function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
   const names = new Set<string>();
   const arrays = new Set<string>();
-  const symbols = new Map<string, SymbolAdapter | undefined>();
+  const symbols = new Map<string, SymbolAdapter>();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Let)) continue;
     for (const declaration of statement.declarationList.declarations) {
@@ -343,8 +343,10 @@ function stateNames(sourceFile: SourceFile, checker: CheckerAdapter) {
       const rune = stateRune(declaration.initializer, checker);
       const initial = rune ? rune.arguments[0] : declaration.initializer;
       if (!startsEmpty(initial)) continue;
+      const symbol = checker.getSymbolAtLocation(declaration.name);
+      if (!symbol) continue;
       names.add(declaration.name.text);
-      symbols.set(declaration.name.text, checker.getSymbolAtLocation(declaration.name));
+      symbols.set(declaration.name.text, symbol);
       if (rune && initial && ts.isArrayLiteralExpression(unwrapExpression(initial))) arrays.add(declaration.name.text);
     }
   }

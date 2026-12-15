@@ -261,7 +261,13 @@ function message(write: LibraryWrite, transactionLibrary: TransactionLibrary, cl
 // inline callback is part of the opening call, so its own position already orders it in the caller.
 function coverageNode(innermost: EnclosingTransaction, node: Node): Node {
   const { callback, opener } = innermost;
-  if (!callback || (opener.getStart() <= callback.getStart() && callback.end <= opener.end)) return node;
+  if (!callback) return node;
+  if (
+    opener.getSourceFile() === callback.getSourceFile() &&
+    opener.getStart() <= callback.getStart() &&
+    callback.end <= opener.end
+  )
+    return node;
   return opener;
 }
 
@@ -274,9 +280,9 @@ function transactionChains(
   checker: CheckerAdapter,
 ): EnclosingTransaction[][] {
   const chains: EnclosingTransaction[][] = [];
-  const covered = coverageNode(innermost, node);
-  function extend(chain: EnclosingTransaction[], visited: Set<CallExpression>): void {
+  function extend(chain: EnclosingTransaction[], visited: Set<CallExpression>, child: Node): void {
     const current = chain[chain.length - 1];
+    const covered = coverageNode(current, child);
     const parents = enclosingTransactions(current.opener, checker).filter(
       (parent) => !visited.has(parent.opener) && stillCovers(covered, parent),
     );
@@ -287,10 +293,10 @@ function transactionChains(
     for (const parent of parents) {
       const nextVisited = new Set(visited);
       nextVisited.add(parent.opener);
-      extend([...chain, parent], nextVisited);
+      extend([...chain, parent], nextVisited, covered);
     }
   }
-  extend([innermost], new Set([innermost.opener]));
+  extend([innermost], new Set([innermost.opener]), node);
   return chains;
 }
 
@@ -299,6 +305,7 @@ function transactionChains(
 function stillCovers(node: Node, transaction: EnclosingTransaction): boolean {
   const { span } = transaction;
   if (!span) return true;
+  if (node.getSourceFile() !== transaction.opener.getSourceFile()) return false;
   const position = node.getStart();
   return (
     span.start <= position &&

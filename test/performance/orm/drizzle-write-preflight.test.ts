@@ -53,6 +53,23 @@ test('reports only the guard-only read of the matching unique key before insert 
   }
 });
 
+test('Drizzle insert preflights allow extra columns without relaxing key or delete matching', () => {
+  const schema = header.replace(
+    "product: int('product')",
+    "product: int('product'), rank: int('rank'), source: int('source')",
+  );
+  const values = (fields: string) => matching(schema + example(lookup + insert.replace('{ owner, product }', fields)));
+  assert.equal(values('{ owner, product, rank: 1, source: owner }').length, 1);
+  assert.equal(values('{ owner, product, "rank": 1 }').length, 1);
+  assert.equal(values('{ owner, product, rank: Date.now() }').length, 1);
+  assert.deepEqual(values('{ rank: (owner = 7), owner, product }'), []);
+  assert.deepEqual(values('{ owner, product: 1, source: owner }'), []);
+  assert.deepEqual(values('{ owner, product, product: 1 }'), []);
+  assert.deepEqual(values('{ owner, product, ...extra }'), []);
+  const narrower = remove.replace('eq(links.product, product)', 'eq(links.product, product), eq(links.rank, owner)');
+  assert.deepEqual(matching(schema + example(lookup + narrower)), []);
+});
+
 test('mysql2 DELETE can check the write result for a missing row after individual review', async (context) => {
   const mysqlFiles: FileMap = {
     ...files,

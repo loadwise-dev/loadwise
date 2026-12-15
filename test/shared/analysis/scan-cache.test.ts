@@ -12,6 +12,7 @@ import { runChecker, runPillars, selectPillars } from '../../../lib/shared/repor
 import { cachedRun, stats } from '../../../lib/shared/analysis/scan-cache.js';
 import { gitFileListing, unmodifiedBlobIds } from '../../../lib/shared/analysis/scan-cache-git.js';
 import { collectObservations, extraInputs } from '../../../lib/shared/analysis/scan-cache-observations.js';
+import { isGeneratedCacheFile, readCacheBytes } from '../../../lib/shared/analysis/scan-cache-storage.js';
 import { nextPublishedEnvKeys } from '../../../lib/shared/analysis/next-env-config.js';
 import { resetCoverageNotes } from '../../../lib/shared/reporting/coverage-notes.js';
 import { scanProjectFiles } from '../../../lib/security/files/index.js';
@@ -154,6 +155,38 @@ test('the mixed Git inventory discards stale blob ids if the index changes durin
   assert.ok(unmodifiedBlobIds(root, listing.indexed).has(name));
   stage('export const n = 2;');
   assert.equal(unmodifiedBlobIds(root, listing.indexed).size, 0);
+});
+
+test('cache reads tolerate short reads, reject early EOF and preserve the descriptor position', (context) => {
+  const root = project(context, { git: false });
+  const file = path.join(root, 'sample.txt');
+  const sample = 'abcdef';
+  fs.writeFileSync(file, sample);
+  const descriptor = fs.openSync(file, 'r');
+  context.after(() => fs.closeSync(descriptor));
+  const read = fs.readSync;
+  const chunkSize = 2;
+  context.mock.method(fs, 'readSync', (fd: number, bytes: Buffer, offset: number, length: number, position: number) =>
+    read(fd, bytes, offset, Math.min(length, chunkSize), position),
+  );
+  const result = Buffer.alloc(sample.length);
+  assert.equal(readCacheBytes(descriptor, result), true);
+  assert.equal(result.toString(), sample);
+  assert.equal(readCacheBytes(descriptor, Buffer.alloc(sample.length + 1)), false);
+  assert.equal(read(descriptor, result, 0, result.length, null), result.length);
+});
+
+test('cache identity distinguishes inodes beyond safe integer precision', (context) => {
+  const root = project(context, { git: false });
+  const key = 'a'.repeat(64);
+  const file = path.join(root, key + '.json');
+  fs.writeFileSync(file, JSON.stringify({ kind: 'loadwise-scan-cache/v1', key, report: {} }), { mode: 0o600 });
+  assert.equal(isGeneratedCacheFile(file), true);
+  const entry = fs.lstatSync(file, { bigint: true });
+  const inode = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
+  context.mock.method(fs, 'lstatSync', () => Object.assign(Object.create(entry), { ino: inode }));
+  context.mock.method(fs, 'fstatSync', () => Object.assign(Object.create(entry), { ino: inode + 1n }));
+  assert.equal(isGeneratedCacheFile(file), false);
 });
 
 test('missing module probes share parent resolution but check every candidate on every pass', (context) => {

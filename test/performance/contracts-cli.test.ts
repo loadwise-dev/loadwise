@@ -1515,6 +1515,54 @@ describe('loadwise rel contracts: GraphQL SDL', { concurrency: true }, () => {
   });
 });
 
+const scopedController = `import { Controller, Get } from '@nestjs/common';
+import { UserDto } from './dto';
+@Controller() export class UsersController { @Get() read(): UserDto { throw new Error(); } }`;
+
+test('DTO resolution checks both direct and inherited imports against the scan root', (context) => {
+  const before = {
+    'outside.ts': 'export class UserDto { name: string; }',
+    'app/users.controller.ts': scopedController.replace('./dto', '../outside'),
+    'app/local.controller.ts': scopedController,
+    'app/dto.ts': "import { UserDto as Base } from '../outside'; export class UserDto extends Base { id: string; }",
+  };
+  const root = repository(context, before, {
+    'outside.ts': 'export class UserDto {}',
+    'app/users.controller.ts': before['app/users.controller.ts'] + '\n// changed',
+    'app/dto.ts': before['app/dto.ts'] + '\n// changed',
+  });
+  const reads = context.mock.method(fs, 'readFileSync');
+  const result = checkContracts({ cwd: path.join(root, 'app'), ref: 'HEAD' });
+  assert.ok(!reads.mock.calls.some(({ arguments: [file] }) => file === path.join(root, 'outside.ts')));
+  assert.deepEqual(result.findings, []);
+});
+
+test('DTO resolution skips directories and reports unreadable source without throwing', (context) => {
+  const root = repository(
+    context,
+    {
+      'users.controller.ts': scopedController,
+      'dto.ts/marker.txt': '',
+      'dto/index.ts': 'export class UserDto { name: string; }',
+    },
+    { 'dto/index.ts': 'export class UserDto {}' },
+  );
+  const scan = () => checkContracts({ cwd: root, ref: 'HEAD' });
+  assert.deepEqual(
+    scan().findings.map(({ ruleId }) => ruleId),
+    ['api-removed-field'],
+  );
+  const file = path.join(root, 'dto/index.ts');
+  const readFile = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (...call: Parameters<typeof readFile>) => {
+    if (call[0] === file) throw new Error('fixture permission denied');
+    return readFile(...call);
+  });
+  const stderr = context.mock.method(console, 'error', () => {});
+  assert.equal(scan().incomplete, true);
+  assert.ok(stderr.mock.calls.some(({ arguments: [message] }) => String(message).includes('dto/index.ts')));
+});
+
 describe('loadwise rel contracts: NestJS DTOs', { concurrency: true }, () => {
   const controller = `
     import { Body, Controller, Get, Post } from '@nestjs/common';

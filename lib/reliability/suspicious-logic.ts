@@ -1,4 +1,4 @@
-import { ts } from '../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import {
   isAccess,
@@ -20,7 +20,6 @@ import type {
   Statement,
   StringLiteralLike,
   SwitchStatement,
-  SyntaxKind,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
@@ -350,7 +349,7 @@ function switchHasUndefinedCase(node: SwitchStatement, checker?: CheckerAdapter)
 }
 
 // Operators that test their left operand for a value: `t ?? fallback`, `t || fallback`, `t && use(t)`.
-const absenceTestingOperators = new Set<SyntaxKind>([
+const absenceTestingOperators = syntaxKindSet(() => [
   ts.SyntaxKind.QuestionQuestionToken,
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.AmpersandAmpersandToken,
@@ -436,20 +435,24 @@ function readPastLengthSite(
   const elementNames = new Set<string>();
   const isElement = (expression: Expression) =>
     isElementRead(expression, receiver, index) || (ts.isIdentifier(expression) && elementNames.has(expression.text));
-  walkNodes(body, (node: Node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      if (isElement(withoutParentheses(node.initializer))) elementNames.add(node.name.text);
-    }
-    if (changesIndex(node, index) || comparesIndexToLength(node, index, receiver)) {
-      disqualified = true;
-      return true;
-    }
-    if (testsForAbsence(node, isElement, checker)) sentinel = true;
-    if (canSkipOrChangeRead(node, receiver)) maySkipOrMutate = true;
-    if (!isElementRead(node, receiver, index)) return;
-    reads = true;
-    if (!maySkipOrMutate && !dereference && directlyDereferenced(node, body)) dereference = node;
-  });
+  walkNodes(
+    body,
+    (node: Node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+        if (isElement(withoutParentheses(node.initializer))) elementNames.add(node.name.text);
+      }
+      if (changesIndex(node, index) || comparesIndexToLength(node, index, receiver)) {
+        disqualified = true;
+        return true;
+      }
+      if (testsForAbsence(node, isElement, checker)) sentinel = true;
+      if (canSkipOrChangeRead(node, receiver)) maySkipOrMutate = true;
+      if (!isElementRead(node, receiver, index)) return;
+      reads = true;
+      if (!maySkipOrMutate && !dereference && directlyDereferenced(node, body)) dereference = node;
+    },
+    ts.isFunctionLike,
+  );
   if (!reads || disqualified) return;
   return sentinel ? dereference : condition;
 }

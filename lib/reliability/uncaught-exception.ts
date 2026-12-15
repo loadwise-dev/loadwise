@@ -2,7 +2,7 @@
 // the process is in an unknown state (half-written data, leaked handles), so the handler has to end the process.
 import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { isIgnoredSource } from './source-helpers.js';
+import { isIgnoredSource, within } from './source-helpers.js';
 import {
   isUnshadowedGlobal,
   resolveImportedBinding,
@@ -11,15 +11,7 @@ import {
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
-import type {
-  BinaryExpression,
-  CallExpression,
-  Expression,
-  Identifier,
-  Node,
-  SourceFile,
-  TryStatement,
-} from 'typescript';
+import type { BinaryExpression, CallExpression, Expression, Identifier, Node, SourceFile, Statement } from 'typescript';
 import { isAsyncFunction } from '../shared/analysis/ast-helpers.js';
 
 const listenerMethods = new Set(['on', 'once', 'addListener', 'prependListener', 'prependOnceListener']);
@@ -161,9 +153,17 @@ function isPromiseExecutor(node: Node, checker: CheckerAdapter): boolean {
   return binding?.module === 'bluebird' && (binding.exported === 'default' || binding.exported === '*');
 }
 
-// A `return` in a finally block cancels a throw from the try or catch block.
-function finallyReturns(statement: TryStatement): boolean {
-  return (statement.finallyBlock?.statements ?? []).some((inner) => ts.isReturnStatement(inner));
+// A conditional return leaves a path for the original throw to escape the handler.
+function finallyReturns(statement: Statement | undefined, checker: CheckerAdapter): boolean {
+  if (!statement) return false;
+  if (ts.isReturnStatement(statement)) return true;
+  if (ts.isBlock(statement)) return statement.statements.some((child) => finallyReturns(child, checker));
+  if (!ts.isIfStatement(statement)) return false;
+  if (staticFalsy(statement.expression, checker)) return finallyReturns(statement.elseStatement, checker);
+  return (
+    finallyReturns(statement.thenStatement, checker) &&
+    (isTruthyLiteral(statement.expression, checker) || finallyReturns(statement.elseStatement, checker))
+  );
 }
 
 // A `let` or `var` may have been reassigned, so its initializer is not trustworthy.
@@ -193,7 +193,7 @@ function localFunction(expression: Expression, handler: Node, checker: CheckerAd
   const declaration = checker.getSymbolAtLocation(callee)?.valueDeclaration;
   if (isMutableVariable(declaration)) return;
   const target = functionOf(declaration);
-  return target && target.pos >= handler.pos && target.end <= handler.end ? target : undefined;
+  return target && within(target, handler) ? target : undefined;
 }
 
 // `-1` parses as a sign applied to a literal. A plus sign on a BigInt throws, so it yields no value.
@@ -385,7 +385,7 @@ function endsOrRethrows(handler: Node, checker: CheckerAdapter): boolean | undef
       if (!ends) recordExitCodeWrite(node);
     } else if (ts.isCallExpression(node) && isShutdownCall(node, checker)) ends = true;
     else if (ts.isTryStatement(node)) {
-      const cancelsThrow = finallyReturns(node);
+      const cancelsThrow = finallyReturns(node.finallyBlock, checker);
       visit(node.tryBlock, swallowed || cancelsThrow || node.catchClause !== undefined, inExitCodeValue);
       if (node.catchClause) visit(node.catchClause, swallowed || cancelsThrow, inExitCodeValue);
       if (node.finallyBlock) visit(node.finallyBlock, swallowed, inExitCodeValue);

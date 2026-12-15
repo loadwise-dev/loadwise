@@ -6,7 +6,7 @@ import path from 'node:path';
 
 type PathFlavor = Pick<typeof path, 'relative' | 'isAbsolute' | 'sep'>;
 
-function relativeInside(parent: string, child: string, pathFlavor: PathFlavor): string | undefined {
+function relativeInside(parent: string, child: string, pathFlavor: PathFlavor = path): string | undefined {
   const relative = pathFlavor.relative(parent, child);
   const escapes = relative === '..' || relative.startsWith('..' + pathFlavor.sep) || pathFlavor.isAbsolute(relative);
   return escapes ? undefined : relative;
@@ -22,4 +22,4 @@ function isPathInsideOrEqual(parent: string, child: string, pathFlavor: PathFlav
   return relativeInside(parent, child, pathFlavor) !== undefined;
 }
 
-export { isPathInside, isPathInsideOrEqual };
+export { isPathInside, isPathInsideOrEqual, relativeInside };

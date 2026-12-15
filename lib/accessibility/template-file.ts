@@ -19,6 +19,7 @@ import {
   vueBlockDocument,
 } from './template-elements.js';
 import type { RawHtmlBinding, TemplateObservers } from './template-elements.js';
+import { htmlCommentEnd } from './template-source.js';
 
 // A line this long is a bundler's output, not hand-written markup.
 const minifiedLineLength = 5000;
@@ -27,7 +28,7 @@ const maxSiblingScriptCount = 50;
 // The marker must sit inside one comment: a lazy `[\s\S]*?` would run past a `-->` and let a hand-written page whose
 // text says "do not edit" count as generated.
 const generatedCommentPattern =
-  /<!--(?:(?!-->)[\s\S])*?(?:@generated|auto-?generated|generated (?:by|automatically|from)|do not (?:edit|modify))(?:(?!-->)[\s\S])*?-->/i;
+  /<!--(?!-?>)(?:(?!-->)[\s\S])*?(?:@generated|auto-?generated|generated (?:by|automatically|from)|do not (?:edit|modify))(?:(?!-->)[\s\S])*?-->/i;
 const generatorMetaPattern = /<meta\s+name\s*=\s*["']generator["']/i;
 const minifiedMarkupPattern = /[.-]min\.html?(?:\.(?:jinja|jinja2|j2))?$/i;
 const angularComponentTemplatePattern = /\.component\.html?$/i;
@@ -148,9 +149,9 @@ function vueTemplateStart(text: string, reportMalformed = false): number | undef
     const tagStart = text.indexOf('<', index);
     if (tagStart === -1) return undefined;
     if (text.startsWith('<!--', tagStart)) {
-      const commentEnd = text.indexOf('-->', tagStart + 4);
+      const commentEnd = htmlCommentEnd(text, tagStart);
       if (commentEnd !== -1) {
-        index = commentEnd + 3;
+        index = commentEnd;
         continue;
       }
       if (reportMalformed) throw new UnterminatedVueComponentError('comment');
@@ -256,7 +257,9 @@ function analyzeTemplateFile(
 ): { findings: Finding[]; skipReason?: string } {
   try {
     // Checked before the markup filter so an unsupported template is reported even in a file the filter would drop.
-    if (!parsed && path.extname(file).toLowerCase() === '.vue') vueTemplateStart(text);
+    const readVue = !parsed && path.extname(file).toLowerCase() === '.vue';
+    const vueStart = readVue ? vueTemplateStart(text) : undefined;
+    if (readVue && vueStart === undefined) return { findings: [] };
     if (isSkippedMarkup(file, text)) return { findings: [] };
     if (jinjaHtmlFile.test(file)) {
       const markup = maskJinja(text);
@@ -270,7 +273,8 @@ function analyzeTemplateFile(
         ? { findings: withReviewedReasons(text, checkMarkup(astro)) }
         : { findings: [], skipReason: 'Astro compiler could not parse the static template' };
     }
-    const document = parsed ?? markupDocument(file, text);
+    const document =
+      parsed ?? (vueStart === undefined ? markupDocument(file, text) : vueBlockDocument(file, text, vueStart));
     if (!document) return { findings: [] };
     const findings = checkMarkup(document);
     for (const finding of competingAutofocusFindings(document)) findings.push(finding);
@@ -285,6 +289,10 @@ function analyzeTemplateFile(
     }
     throw error;
   }
+}
+
+export function hasRawHtmlToken(file: string, text: string): boolean {
+  return file.toLowerCase().endsWith('.svelte') ? /\{\s*@html\b/.test(text) : text.includes('v-html');
 }
 
 function readComponentBindings(
@@ -307,8 +315,7 @@ function readComponentBindings(
     if (isSkippedMarkup(file, text)) return { bindings, scripts };
     // Unsupported dialects cannot be ruled out with a native-template token prefilter.
     const vueStart = isSvelte ? undefined : vueTemplateStart(text, true);
-    const hasRawHtml = isSvelte ? text.includes('{@html') : text.includes('v-html');
-    if (!hasRawHtml) return { bindings, scripts };
+    if (!hasRawHtmlToken(file, text)) return { bindings, scripts };
     if (isSvelte) {
       templateDocument(file, text, 'svelte', { observers: { rawHtml, script } });
     } else if (vueStart !== undefined) {

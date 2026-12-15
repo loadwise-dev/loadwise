@@ -191,6 +191,25 @@ test('fix keeps an exact not-found throw through the update result', (context) =
   assert.match(noteOf(finding), /affected/);
 });
 
+test('split updates check the first result before the second write', (context) => {
+  const { findings } = scanWithFixes(context, {
+    ...files,
+    'a.ts': `${header}export async function run(id: number) {
+  const user = await users.findOneBy({ id });
+  if (!user) throw new Error('missing');
+  user.title = 'x';
+  user.tokenVersion += 1;
+  await users.save(user);
+}`,
+  });
+  const [finding] = findings.filter((entry) => entry.ruleId === rule);
+  assert.equal(
+    requireOnlyChange(finding).after,
+    "const result = await users.increment({ id }, 'tokenVersion', 1);\n" +
+      "if (!result.affected) throw new Error('missing');\nawait users.update({ id }, { title: 'x' });",
+  );
+});
+
 test('fix keeps the load and a return guard, and skips non-key lookups', (context) => {
   const { findings } = scanWithFixes(context, {
     ...files,
@@ -235,6 +254,21 @@ test('findOneOrFail becomes an update that throws EntityNotFoundError when no ro
   );
 });
 
+test('findOneOrFail remains manual when the result guard has no free binding', (context) => {
+  const { findings } = scanWithFixes(context, {
+    ...files,
+    'a.ts': `${header}export async function orFail(id: number, result: number, updateResult: number) {
+  const user = await users.findOneOrFail({ where: { id } });
+  user.tokenVersion += 1;
+  await users.save(user);
+  return result + updateResult;
+}`,
+  });
+  const [finding] = findings.filter((entry) => entry.ruleId === rule);
+  assert.ok(finding);
+  assert.equal(finding.fix, undefined);
+});
+
 const softDeleteFiles = {
   'node_modules/typeorm/index.d.ts': `${typeorm}
 export declare function DeleteDateColumn(): PropertyDecorator;
@@ -277,6 +311,15 @@ test('a soft-deletable entity, through its base class, keeps deleted rows out of
       'if (!result.affected) throw new EntityNotFoundError(Member, { id });',
   );
   assert.match(noteOf(finding), /removedAt: IsNull\(\)/);
+});
+
+test('a trailing comma in the lookup leaves one separator before the soft-delete guard', (context) => {
+  const { findings } = scanWithFixes(context, {
+    ...softDeleteFiles,
+    'src/service.ts': serviceUsing("import { Member } from './user.entity';").replace('{ id }', '{ id, }'),
+  });
+  const finding = findings.find((entry) => entry.ruleId === rule);
+  assert.match(fixOf(finding).changes[1].after, /members\.increment\(\{ id, removedAt: IsNull\(\) \}/);
 });
 
 test('an entity whose base class cannot be read gets no fix', (context) => {

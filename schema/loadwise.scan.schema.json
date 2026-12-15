@@ -44,7 +44,7 @@
           "$ref": "loadwise.check.schema.json"
         }
       },
-      "required": ["report"]
+      "required": ["report", "incompleteCheckers"]
     },
     {
       "properties": {
@@ -74,7 +74,7 @@
         }
       },
       "not": {
-        "required": ["report"]
+        "anyOf": [{ "required": ["report"] }, { "required": ["incompleteCheckers"] }]
       }
     }
   ],

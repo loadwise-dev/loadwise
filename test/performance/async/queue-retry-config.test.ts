@@ -26,7 +26,7 @@ function check(...lines: string[]) {
 test('reports BullMQ attempts without backoff, contextual when the queue defaults are not visible', () => {
   const findings = check(
     "import { Queue } from 'bullmq';",
-    "const mail = new Queue('mail');",
+    "const queueName = 'mail'; const mail = new Queue(queueName);",
     'export async function run(injected: Queue) {',
     "  await mail.add('send', {}, { attempts: 3 });",
     "  await injected.add('send', {}, { attempts: 5 });",

@@ -43,6 +43,8 @@ test('CLI explains a rule, identifies an unknown rule and prints the installed v
 test('polyglot examples are shared by editor hovers and explain in the finding language', () => {
   for (const [rule, language, getExample, illustration] of [
     ['go-string-concat-in-loop', 'go', performanceExample, /strings.Builder/],
+    ['php-eloquent-query-in-loop', 'php', performanceExample, /Order::query/],
+    ['ruby-active-record-query-in-loop', 'ruby', performanceExample, /Order\.where/],
     ['python-bare-except', 'python', reliabilityExample, /except ValueError:/],
     ['csharp-ef-from-sql-raw', 'csharp', securityExample, /FromSqlInterpolated/],
   ] as const) {

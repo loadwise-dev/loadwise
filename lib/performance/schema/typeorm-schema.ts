@@ -111,6 +111,11 @@ function booleanOption(options: ObjectLiteralExpression | undefined, name: strin
   return objectProperty(options, name)?.kind === ts.SyntaxKind.TrueKeyword;
 }
 
+function indexMethod(options: ObjectLiteralExpression | undefined): string | undefined {
+  if (booleanOption(options, 'spatial')) return 'spatial';
+  if (booleanOption(options, 'fulltext')) return 'fulltext';
+}
+
 // Any `where` makes the index partial. A template with substitutions has no static text, so its
 // source stands in.
 function wherePredicate(options: ObjectLiteralExpression | undefined): string | undefined {
@@ -137,7 +142,7 @@ function classIndex(decorator: DecoratorCall, line: number): SchemaIndex | undef
   if (
     decorator.name === 'Index' &&
     (hasDynamicProperties(options) ||
-      unreadableBoolean(options, ['unique']) ||
+      unreadableBoolean(options, ['unique', 'spatial', 'fulltext']) ||
       (optionsArg !== undefined && !ts.isObjectLiteralExpression(ts.skipOuterExpressions(optionsArg))))
   ) {
     return;
@@ -147,6 +152,7 @@ function classIndex(decorator: DecoratorCall, line: number): SchemaIndex | undef
     name,
     keys: columns.map((column) => ({ column })),
     unique: isUnique,
+    method: indexMethod(options),
     predicate: decorator.name === 'Index' ? wherePredicate(options) : undefined,
     line,
   });
@@ -214,7 +220,7 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
     const optionsArg = decorator.args.find((arg) => stringValue(arg) === undefined);
     if (
       hasDynamicProperties(options) ||
-      unreadableBoolean(options, ['unique']) ||
+      unreadableBoolean(options, ['unique', 'spatial', 'fulltext']) ||
       (optionsArg !== undefined && !ts.isObjectLiteralExpression(ts.skipOuterExpressions(optionsArg)))
     ) {
       table.complete = false;
@@ -224,6 +230,7 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
       name: stringValue(decorator.args[0]),
       keys: [{ column: name }],
       unique: booleanOption(options, 'unique'),
+      method: indexMethod(options),
       predicate: wherePredicate(options),
       line: where.line,
     });

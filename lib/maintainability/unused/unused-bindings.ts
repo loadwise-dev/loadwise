@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { searchNodes, walkNodes } from '../analysis/walk.js';
+import { jsxFactoryNames } from '../analysis/jsx-factories.js';
 import type { WalkStep } from '../types/walk.js';
 import { hasModifier } from '../quality/modifiers.js';
 import { generatedSource } from '../quality/duplicates.js';
@@ -38,12 +39,11 @@ interface FileFacts {
   variableDeclarations: VariableDeclaration[];
   functionDeclarations: FunctionDeclaration[];
   hasJsx: boolean;
+  hasJsxFragment: boolean;
   hasDynamicScope: boolean;
   // Every `/** */` block joined, so a name is searched for in one string instead of per binding.
   jsDocText: string;
 }
-
-const automaticJsxRuntimes: readonly (ts.JsxEmit | undefined)[] = [ts.JsxEmit.ReactJSX, ts.JsxEmit.ReactJSXDev];
 
 function jsDocBlocksOf(text: string): string {
   if (!text.includes('/**')) return '';
@@ -56,6 +56,7 @@ function gatherFacts(sourceFile: SourceFile): FileFacts {
     variableDeclarations: [],
     functionDeclarations: [],
     hasJsx: false,
+    hasJsxFragment: false,
     hasDynamicScope: false,
     jsDocText: jsDocBlocksOf(sourceFile.text),
   };
@@ -68,7 +69,10 @@ function gatherFacts(sourceFile: SourceFile): FileFacts {
       if (node.text === 'eval') facts.hasDynamicScope = true;
     } else if (ts.isVariableDeclaration(node)) facts.variableDeclarations.push(node);
     else if (ts.isFunctionDeclaration(node)) facts.functionDeclarations.push(node);
-    else if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) facts.hasJsx = true;
+    else if (ts.isJsxFragment(node)) {
+      facts.hasJsx = true;
+      facts.hasJsxFragment = true;
+    } else if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) facts.hasJsx = true;
     else if (ts.isWithStatement(node)) facts.hasDynamicScope = true;
   });
   return facts;
@@ -205,10 +209,32 @@ function shadowedLocally(reference: Identifier): boolean {
   return false;
 }
 
-// A parameter `format` or a nested `const format` hides an imported `format`, so its reads are not
-// reads of the import. A type position resolves names in a separate space and always counts.
+function shadowedTypeReference(identifier: Identifier): boolean {
+  if (!ts.isTypeReferenceNode(identifier.parent)) return false;
+  return Boolean(
+    ts.findAncestor(identifier.parent, (scope) => {
+      if (
+        !ts.isFunctionLike(scope) &&
+        !ts.isClassLike(scope) &&
+        !ts.isTypeAliasDeclaration(scope) &&
+        !ts.isInterfaceDeclaration(scope)
+      )
+        return false;
+      return scope.typeParameters?.some((parameter) => parameter.name.text === identifier.text) ?? false;
+    }),
+  );
+}
+
+// Value parameters do not hide type references. Generic parameters do.
 function readsImport(occurrence: Identifier): boolean {
   if (namesMember(occurrence) || declaresBinding(occurrence)) return false;
+  const parent = occurrence.parent;
+  if (ts.isTypeParameterDeclaration(parent) && parent.name === occurrence) return false;
+  if (shadowedTypeReference(occurrence)) return false;
+  if (ts.isImportSpecifier(parent) && parent.propertyName === occurrence) return false;
+  if (ts.isExportSpecifier(parent))
+    return !parent.parent.parent.moduleSpecifier && (parent.propertyName ?? parent.name) === occurrence;
+  if (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) return false;
   return Boolean(ts.findAncestor(occurrence, ts.isTypeNode)) || !shadowedLocally(occurrence);
 }
 
@@ -220,23 +246,6 @@ function escapeForPattern(name: string): string {
 function mentionedInJsDoc(facts: FileFacts, name: string): boolean {
   if (!facts.jsDocText) return false;
   return new RegExp('(?<![\\w$])' + escapeForPattern(name) + '(?![\\w$])').test(facts.jsDocText);
-}
-
-// With the classic JSX transform the compiler emits calls to the factory, so its import is read
-// even though no identifier names it. Anything but a known automatic runtime is treated that way.
-function jsxFactoryNames(sourceFile: SourceFile, options: CompilerOptions): Set<string> {
-  const names = new Set(['React']);
-  for (const factory of [options.jsxFactory, options.jsxFragmentFactory]) {
-    const root = factory?.split('.')[0];
-    if (root) names.add(root);
-  }
-  for (const pragma of sourceFile.text.matchAll(/@jsx(?:Frag)?\s+([\w$]+)/gi)) names.add(pragma[1]);
-  return names;
-}
-
-function usesClassicJsx(sourceFile: SourceFile, options: CompilerOptions, facts: FileFacts): boolean {
-  if (!facts.hasJsx) return false;
-  return !automaticJsxRuntimes.includes(options.jsx) || /@jsxRuntime\s+classic/i.test(sourceFile.text);
 }
 
 function importBindingsOf(declaration: ts.ImportDeclaration): ImportBinding[] {
@@ -269,14 +278,12 @@ function skippedSource(sourceFile: SourceFile, file: string): boolean {
 function unusedImportBindings(sourceFile: SourceFile, options: CompilerOptions): ImportBinding[] {
   const known = factsOf(sourceFile);
   if (known.hasDynamicScope) return [];
-  const keptByJsx = usesClassicJsx(sourceFile, options, known)
-    ? jsxFactoryNames(sourceFile, options)
-    : new Set<string>();
+  const keptByJsx = known.hasJsx ? jsxFactoryNames(sourceFile, options, known.hasJsxFragment) : undefined;
   const unused: ImportBinding[] = [];
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement)) continue;
     for (const binding of importBindingsOf(statement)) {
-      if (keptByJsx.has(binding.name)) continue;
+      if (keptByJsx?.has(binding.name)) continue;
       const read = occurrencesOf(known, binding.name).some(
         (occurrence) => occurrence !== binding.identifier && readsImport(occurrence),
       );
@@ -292,6 +299,10 @@ function isAmbient(statement: Node): boolean {
   return Boolean(ts.findAncestor(statement, (candidate) => hasModifier(candidate, ts.SyntaxKind.DeclareKeyword)));
 }
 
+function hasModuleScope(sourceFile: SourceFile): boolean {
+  return ts.isExternalModule(sourceFile) || /\.[cm][jt]s$/i.test(sourceFile.fileName);
+}
+
 // The declared name when this is a plain local nothing outside the file can read.
 function reportableLocalName(declaration: VariableDeclaration, sourceFile: SourceFile): Identifier | undefined {
   const list = declaration.parent;
@@ -302,7 +313,7 @@ function reportableLocalName(declaration: VariableDeclaration, sourceFile: Sourc
   if (!ts.isVariableStatement(statement) || isAmbient(statement)) return;
   if (hasModifier(statement, ts.SyntaxKind.ExportKeyword)) return;
   // A script's top-level variables are globals other files may read; a module's are private.
-  if (statement.parent === sourceFile && !ts.isExternalModule(sourceFile)) return;
+  if (statement.parent === sourceFile && !hasModuleScope(sourceFile)) return;
   return name;
 }
 
@@ -337,7 +348,7 @@ function isPrivateFunction(declaration: FunctionDeclaration, sourceFile: SourceF
   if (!declaration.body || isAmbient(declaration) || hasModifier(declaration, ts.SyntaxKind.ExportKeyword))
     return false;
   const scope = declaration.parent;
-  if (scope === sourceFile) return ts.isExternalModule(sourceFile);
+  if (scope === sourceFile) return hasModuleScope(sourceFile);
   // Block-level function declarations have special hoisting behavior in sloppy scripts.
   return ts.isBlock(scope) && ts.isFunctionLike(scope.parent);
 }
@@ -345,11 +356,12 @@ function isPrivateFunction(declaration: FunctionDeclaration, sourceFile: SourceF
 function unusedFunctionFindings(sourceFile: SourceFile, file: string, options: CompilerOptions): Finding[] {
   const facts = factsOf(sourceFile);
   if (facts.hasDynamicScope || !facts.functionDeclarations.length) return [];
-  const jsxFactories = usesClassicJsx(sourceFile, options, facts) ? jsxFactoryNames(sourceFile, options) : undefined;
+  const jsxFactories = facts.hasJsx ? jsxFactoryNames(sourceFile, options, facts.hasJsxFragment) : undefined;
   const findings: Finding[] = [];
   for (const declaration of facts.functionDeclarations) {
     const name = declaration.name;
-    if (!name || name.text.startsWith('_') || occurrencesOf(facts, name.text).length !== 1) continue;
+    if (!name || name.text.startsWith('_')) continue;
+    if (occurrencesOf(facts, name.text).some((occurrence) => occurrence !== name && !namesMember(occurrence))) continue;
     if (
       jsxFactories?.has(name.text) ||
       mentionedInJsDoc(facts, name.text) ||

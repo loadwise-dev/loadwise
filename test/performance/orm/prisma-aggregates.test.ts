@@ -219,6 +219,16 @@ test('a paged relation _count becomes one groupBy over the page ids, merged back
   assert.match(noteOf(finding), /separate query/);
 });
 
+test('moving _count out of include keeps other requested relations', (context) => {
+  const [finding] = relationCountFindings(
+    context,
+    '  return db.user.findMany({ take: 5, include: { notes: true, _count: { select: { posts: true } } } });',
+  );
+  const change = onlyChange(finding);
+  assert.ok(change);
+  assert.match(change.after, /include: \{ notes: true \}/);
+});
+
 test('named relations resolve their foreign key; batch transactions and missing schemas get no fix', (context) => {
   const [named] = relationCountFindings(
     context,
@@ -259,7 +269,7 @@ test('a page bound from a batch transaction gets its counts merged right after t
     ].join('\n'),
     after: [
       'const [pageRows, total] = await db.$transaction([',
-      '  db.user.findMany({ take: 20, include: {  } }),',
+      '  db.user.findMany({ take: 20 }),',
       '  db.user.count(),',
       ']);',
       'const pageIds = pageRows.map((row) => row.id);',

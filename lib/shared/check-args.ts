@@ -33,7 +33,9 @@ type ParsedCheckValues = ReturnType<typeof parseCheckValues>['values'];
 
 // Each checker takes --fix, so `loadwise --fix` is a natural guess; point it to the fix command instead of a parser error.
 function rejectFixFlag(args: readonly string[]): void {
-  if (!args.includes('--fix')) return;
+  const flag = args.indexOf('--fix');
+  const separator = args.indexOf('--');
+  if (flag < 0 || (separator >= 0 && flag > separator)) return;
   throw new Error(
     'check never changes source files. Run `loadwise fix` to preview automatic edits or `loadwise fix --apply` to apply them. Carry over the project directory, --only checker selection, --config, workspace and Git scope. Use the per-finding commands for more specialized scan filters.',
   );
@@ -124,7 +126,7 @@ function parseCheckArgs(args: readonly string[]) {
   rejectFixFlag(args);
   const { args: checkArgs, ...baselineOptions } = extractBaselineFlags(args);
   const { values, positionals } = parseCheckValues(checkArgs);
-  if (positionals.length > 1) throw new Error('check accepts at most one directory.');
+  if (positionals.length > 1) throw new CliUsageError('check accepts at most one directory.');
   validateFilterFlags(values);
   const format = resolveCheckFormat(values);
   validateWatch(values, format, baselineOptions);

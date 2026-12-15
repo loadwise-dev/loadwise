@@ -210,7 +210,7 @@ function projectionFix({ finding, node, text }: SiteFixInput): FixResult | undef
   // and comma style.
   const indentation = indentationAt(text, lastProperty.getStart());
   const trailingComma = options.properties.hasTrailingComma;
-  const insertAt = trailingComma ? text.indexOf(',', lastProperty.end) + 1 : lastProperty.end;
+  const insertAt = options.properties.end;
   const addition = `\n${indentation}${select}${trailingComma ? ',' : ''}`;
   return { edits: [{ start: insertAt, end: insertAt, text: trailingComma ? addition : `,${addition}` }] };
 }

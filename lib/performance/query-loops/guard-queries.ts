@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import type { Dirent } from 'node:fs';
 import path from 'node:path';
-import { ts } from '../../shared/analysis/compiler.js';
+import * as bundled from 'typescript';
+import { ts, withSyntax } from '../../shared/analysis/compiler.js';
 import { findProjectRoot } from '../schema/context.js';
 import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
@@ -85,7 +86,7 @@ const GLOBAL_PROVIDER_ORDERS = [
   /\bAPP_(?:GUARD|INTERCEPTOR)\b[^{}]{0,60}?\buse(?:Class|Existing)\s*:\s*([A-Za-z_$][\w$]*)/g,
   /\buse(?:Class|Existing)\s*:\s*([A-Za-z_$][\w$]*)[^{}]{0,60}?\bprovide\s*:\s*APP_(?:GUARD|INTERCEPTOR)\b/g,
 ];
-const GLOBAL_USE_CALL = /\.useGlobal(?:Guards|Interceptors)\s*\(([^;]*)\)/g;
+const GLOBAL_USE_METHODS = new Set(['useGlobalGuards', 'useGlobalInterceptors']);
 const MIDDLEWARE_ALL_ROUTES =
   /\.apply\s*\(([^)]*)\)\s*(?:\.exclude\s*\([^)]*\)\s*)?\.forRoutes\s*\(\s*(?:(['"`])(?:\/?\*|\(\.\*\)|\/?\*path)\2|\{\s*path\s*:\s*(['"`])(?:\/?\*|\(\.\*\))\3)/g;
 const CONTROLLER_DECORATOR =
@@ -124,13 +125,33 @@ function addNames(registrations: Registrations, text: string, scope: Registratio
   for (const name of text.match(IDENTIFIER) ?? []) registrations[scope].add(name);
 }
 
-function scanText(text: string): Registrations {
+function scanGlobalCalls(source: SourceFile, registrations: Registrations): void {
+  function visit(node: Node): void {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      GLOBAL_USE_METHODS.has(node.expression.name.text)
+    ) {
+      for (const argument of node.arguments) addNames(registrations, argument.getText(source), 'global');
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+}
+
+function scanText(text: string, source?: SourceFile): Registrations {
   const registrations = emptyRegistrations();
   if (!REGISTRATION_HINT.test(text)) return registrations;
   for (const pattern of GLOBAL_PROVIDER_ORDERS) {
     for (const match of text.matchAll(pattern)) registrations.global.add(match[1]);
   }
-  for (const match of text.matchAll(GLOBAL_USE_CALL)) addNames(registrations, match[1], 'global');
+  if (text.includes('useGlobal')) {
+    if (source) scanGlobalCalls(source, registrations);
+    else
+      withSyntax(bundled, () =>
+        scanGlobalCalls(bundled.createSourceFile('bootstrap.ts', text, bundled.ScriptTarget.Latest), registrations),
+      );
+  }
   for (const match of text.matchAll(MIDDLEWARE_ALL_ROUTES)) addNames(registrations, match[1], 'global');
   for (const match of text.matchAll(CONTROLLER_DECORATOR)) addNames(registrations, match[1], 'controller');
   return registrations;
@@ -139,7 +160,7 @@ function scanText(text: string): Registrations {
 function scanSourceFile(sourceFile: SourceFile): Registrations {
   const known = fileScans.get(sourceFile);
   if (known) return known;
-  const scanned = scanText(sourceFile.text);
+  const scanned = scanText(sourceFile.text, sourceFile);
   fileScans.set(sourceFile, scanned);
   return scanned;
 }
@@ -154,16 +175,16 @@ function mergeRegistrations(target: Registrations, source: Registrations): void 
 
 // The files the program already parsed, by absolute path, so a scan does not read them from disk a
 // second time.
-function programTexts(program: ProgramAdapter): Map<string, string> {
-  const texts = new Map<string, string>();
-  for (const file of program?.getSourceFiles?.() ?? []) texts.set(path.resolve(file.fileName), file.text);
-  return texts;
+function programSources(program: ProgramAdapter): Map<string, SourceFile> {
+  const sources = new Map<string, SourceFile>();
+  for (const file of program?.getSourceFiles?.() ?? []) sources.set(path.resolve(file.fileName), file);
+  return sources;
 }
 
 // Registrations in other files come from the project directory; files outside the program are read
 // from disk.
 function scanProject(root: string, program: ProgramAdapter): Registrations {
-  const knownTexts = programTexts(program);
+  const knownSources = programSources(program);
   const registrations = emptyRegistrations();
   const pending = [root];
   let scanned = 0;
@@ -183,7 +204,11 @@ function scanProject(root: string, program: ProgramAdapter): Registrations {
       if (isDirectory || !SOURCE_FILE.test(entry.name) || entry.name.endsWith('.d.ts')) continue;
       try {
         const filename = path.join(directory, entry.name);
-        mergeRegistrations(registrations, scanText(knownTexts.get(filename) ?? fs.readFileSync(filename, 'utf8')));
+        const source = knownSources.get(filename);
+        mergeRegistrations(
+          registrations,
+          source ? scanSourceFile(source) : scanText(fs.readFileSync(filename, 'utf8')),
+        );
       } catch (error) {
         noteUnreadable({
           error,

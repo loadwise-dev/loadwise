@@ -110,15 +110,20 @@ function discoverFrameCallers(program: ProgramAdapter, declaration: Node): reado
   const cached = index.callers.get(declaration);
   if (cached) return cached;
   const source = declaration.getSourceFile();
-  const candidates = index.imports.get(moduleStem(source.fileName)) ?? [];
+  const stem = moduleStem(source.fileName);
+  const keys = new Set([stem]);
+  if (stem === 'index') keys.add(moduleStem(path.dirname(source.fileName)));
   const callers: JsxOpeningLikeElement[] = [];
   index.callers.set(declaration, callers);
-  if (candidates.length > maxCandidates) return callers;
   const checker = program.getTypeChecker();
-  for (const entry of candidates) {
-    if (entry.source === source) continue;
-    appendMatchingOpenings(callers, sitesFor(index, entry.source), entry.names, declaration, checker);
-    if (callers.length >= maxOpenings) return callers;
+  for (const key of keys) {
+    const candidates = index.imports.get(key) ?? [];
+    if (candidates.length > maxCandidates) continue;
+    for (const entry of candidates) {
+      if (entry.source === source) continue;
+      appendMatchingOpenings(callers, sitesFor(index, entry.source), entry.names, declaration, checker);
+      if (callers.length >= maxOpenings) return callers;
+    }
   }
   return callers;
 }

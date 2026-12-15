@@ -77,6 +77,29 @@ test('repeated diagnostics survive a deeply nested operator chain in the same so
   assert.notEqual(folder.entries[0].anchor.dismissal.occurrence, folder.entries[1].anchor.dismissal.occurrence);
 });
 
+test('a deleted file loses its diagnostics on close while database findings keep their synthetic site', (context) => {
+  const root = tempProject(context, { 'a.ts': 'load();' }, { isolate: false });
+  const { folder, reports, openFiles, workspace } = workspaceFixture(root);
+  const filename = path.join(root, 'a.ts');
+  const uri = pathToFileURL(filename).href;
+  reports.set('first', report('loadwise perf', 'a.ts'));
+  reports.set('database', {
+    source: 'loadwise db',
+    findings: [{ target: 'orders', ruleId: 'index', message: 'Missing index.' }],
+  });
+  openFiles.set(fileKey(filename), createEditorDocument(filename, 'load();', { version: 1 }));
+  fs.unlinkSync(filename);
+  workspace.republish(folder);
+  assert.equal(workspace.entriesFor(uri).length, 1);
+  openFiles.delete(fileKey(filename));
+  workspace.republishDocument(filename);
+  assert.deepEqual(workspace.entriesFor(uri), []);
+  assert.deepEqual(
+    folder.entries.map(({ filename }) => filename),
+    [path.join(root, 'package.json')],
+  );
+});
+
 test('a new report from one checker rebuilds only that report', (context) => {
   const root = tempProject(context, { 'a.ts': 'one();\n', 'b.ts': 'two();\n' });
   const { folder, reports, reads, workspace } = workspaceFixture(root);

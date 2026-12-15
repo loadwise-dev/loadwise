@@ -354,6 +354,9 @@ test('interval-not-cleared reports discarded and never-cleared handles inside fu
     'class Poller { timer: unknown; start() { this.timer = setInterval(poll, 1000); } stop() { this.timer = undefined; } }',
     "import { setInterval } from 'node:timers';\nexport function watch() { setInterval(poll, 1000); }",
     'export function watch() { globalThis.setInterval(poll, 1000); }',
+    'export function watch() { global.setInterval(poll, 1000); }',
+    'export function watch() { self.setInterval(poll, 1000); }',
+    "import * as timers from 'node:timers'; export function watch() { timers.setInterval(poll, 1000); }",
     "app.get('/x', () => { setInterval(poll, 1000); });",
   ];
   for (const body of leaking) {
@@ -368,6 +371,8 @@ test('interval-not-cleared stays quiet for cleared, owned, startup and framework
   const quiet = [
     'setInterval(poll, 1000);',
     'const timer = setInterval(poll, 1000);',
+    'export function watch(self: CustomTimers) { self.setInterval(poll, 1000); }',
+    "import * as timers from './custom'; export function watch() { timers.setInterval(poll, 1000); }",
     'export function watch() { const timer = setInterval(poll, 1000); return () => clearInterval(timer); }',
     'export function watch() { const timer = setInterval(() => { if (done()) clearInterval(timer); }, 1000); }',
     'export function watch() { return setInterval(poll, 1000); }',
@@ -522,6 +527,37 @@ test('no fix is offered where the release cannot move safely, or for intervals',
   assert.equal(await fixedHunks(context, twoCloses), undefined);
 });
 
+test('a stale resource finding cannot close a reassigned handle', async (context) => {
+  await loadBuilders();
+  const file = path.join(tempDirectory(context, 'loadwise-leak-fix-'), 'main.ts');
+  const source = lines(
+    "import { open } from 'node:fs/promises';",
+    'export async function read(file: string) {',
+    '  let handle = await open(file);',
+    '  await handle.stat();',
+    '}',
+  );
+  const [finding] = scan(source, file);
+  assert.ok(finding);
+  fs.writeFileSync(file, source);
+  assert.ok(buildFix({ ...finding, file }, createFileCache()));
+  const reassigned = source.replace('await handle.stat();', 'if (file) handle = await open("replacement");');
+  assert.deepEqual(scan(reassigned, file), []);
+  fs.writeFileSync(file, reassigned);
+  assert.equal(buildFix({ ...finding, file }, createFileCache()), undefined);
+  const redeclared = reassigned.replace('let handle', 'var handle').replace('if (file) handle', 'if (file) var handle');
+  fs.writeFileSync(file, redeclared);
+  assert.equal(buildFix({ ...finding, file }, createFileCache()), undefined);
+});
+
+test('a query runner fix does not insert await into a static block or script block', async (context) => {
+  const work = 'const runner = source.createQueryRunner(); runner.connect();';
+  const declaration = 'declare const source: import("typeorm").DataSource;';
+  assert.equal(await fixedHunks(context, lines(declaration, `{ ${work} }`)), undefined);
+  const nested = `export async function run() { class App { static { ${work} } } }`;
+  assert.equal(await fixedHunks(context, lines(declaration, nested)), undefined);
+});
+
 test('no fix is offered when a returned promise would outlive the finally block', async (context) => {
   const returnedCall = lines(
     "import { open } from 'node:fs/promises';",
@@ -531,6 +567,12 @@ test('no fix is offered when a returned promise would outlive the finally block'
     '}',
   );
   assert.equal(await fixedHunks(context, returnedCall), undefined);
+  const variable = returnedCall.replace(
+    'return handle.readFile();',
+    'const pending = handle.readFile(); return pending;',
+  );
+  assert.equal(await fixedHunks(context, variable), undefined);
+  assert.ok(await fixedHunks(context, variable.replace('return pending;', 'return await pending;')));
   const awaitedCall = returnedCall.replace('return handle', 'return await handle');
   assert.ok(await fixedHunks(context, awaitedCall));
 });
@@ -732,6 +774,65 @@ function checkPoolCleanupPaths({
   for (const body of safe) assert.deepEqual(ruleIds(specimen(body)), [], body);
   for (const body of leaking) assert.deepEqual(ruleIds(specimen(body)), ['db-pool-client-not-released'], body);
 }
+
+test('finally coverage detects early exits and conditional releases for local resources', () => {
+  const source = lines(
+    "import { open } from 'node:fs/promises';",
+    "import { DataSource } from 'typeorm';",
+    "import puppeteer from 'puppeteer';",
+    'export async function read(skip: boolean) {',
+    '  const file = await open("data");',
+    '  if (skip) return;',
+    '  try { await file.stat(); } finally { await file.close(); }',
+    '}',
+    'export async function connect(db: DataSource, skip: boolean) {',
+    '  const runner = db.createQueryRunner();',
+    '  if (skip) throw new Error();',
+    '  try { await runner.connect(); } finally { await runner.release(); }',
+    '}',
+    'export async function browse(skip: boolean) {',
+    '  const browser = await puppeteer.launch();',
+    '  try { await browser.newPage(); } finally { if (!skip) await browser.close(); }',
+    '}',
+    'export async function safe(skip: boolean) {',
+    '  const file = await open("data");',
+    '  try { if (skip) return; await file.stat(); } finally { await file.close(); }',
+    '}',
+  );
+  const findings = scan(source);
+  assert.deepEqual(
+    findings.map(({ ruleId }) => ruleId),
+    ['file-handle-not-closed', 'query-runner-not-released', 'browser-not-closed'],
+  );
+  assert.ok(findings.every(({ message }) => message.includes('bypass')));
+});
+
+test('a direct release inside a dynamic loop may be skipped', () => {
+  checkPoolCleanupPaths({
+    placement: 'direct',
+    safe: ['for (;;) { connection.release(); break; }'],
+    leaking: ['while (skip) connection.release();', 'for (const item of items) connection.release();'],
+  });
+});
+
+test('finally releases in loops need a guaranteed first iteration', () => {
+  checkPoolCleanupPaths({
+    placement: 'cleanup-in-finally',
+    leaking: [
+      'while (skip) connection.release();',
+      'for (; skip;) connection.release();',
+      'for (const item of items) connection.release();',
+      'for (const key in options) connection.release();',
+      'for (const item of [...items]) connection.release();',
+    ],
+    safe: [
+      'for (;;) { connection.release(); break; }',
+      'while (true) { connection.release(); break; }',
+      'for (const item of [1, ...items]) connection.release();',
+      'for (const key in { first: true }) connection.release();',
+    ],
+  });
+});
 
 test('finally checks for interruptions only after a pool checkout is acquired', () => {
   checkPoolCleanupPaths({

@@ -185,6 +185,44 @@ test('layer prefix is segment-aware, opt-in, and also checks deferred loads', ()
   );
 });
 
+test('createRequire for this module participates in eager cycles and folder boundaries', () => {
+  const source = [
+    "import { createRequire as make } from 'node:module';",
+    'const require = make(import.meta.url);',
+    "require('../db/driver');",
+    "function ignored(require) { require('../db/driver'); }",
+  ].join('\n');
+  const { findings } = fixture({ 'src/main.ts': source, 'db/driver.ts': "import '../src/main';" }, [
+    { from: 'src', disallow: ['db'] },
+  ]);
+  assert.deepEqual(findings.map(({ ruleId }) => ruleId).sort(), ['dependency-cycle', 'folder-boundary']);
+});
+
+test('runtime namespaces contribute eager edges while ambient namespaces stay erased', () => {
+  const report = fixture({
+    'main.ts': [
+      "import { run } from './api';",
+      'namespace Runtime { export const value = run(); }',
+      "namespace Runtime { export const store = require('./store'); }",
+      "declare namespace Types { export import driver = require('./types'); }",
+    ].join('\n'),
+    'api.ts': "import './main'; export function run() {}",
+    'store.ts': 'export const store = 1;',
+    'types.ts': 'export type Item = string;',
+  });
+  assert.deepEqual(
+    report.edges
+      .filter(({ from }) => from === 'main.ts')
+      .map(({ to }) => to)
+      .sort(),
+    ['api.ts', 'store.ts'],
+  );
+  assert.deepEqual(
+    report.findings.map(({ ruleId }) => ruleId),
+    ['dependency-cycle'],
+  );
+});
+
 test('top-level CommonJS cycles include literal requires and ignore shadowed requires', () => {
   const contents = {
     'a.js': "require('./b');",

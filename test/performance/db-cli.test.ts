@@ -109,6 +109,8 @@ test('SQLite explains local SELECTs read-only and flags only the proven large un
       "  SELECT * FROM orders WHERE value = 'none';",
       'END;',
       "SELECT * FROM orders WHERE value = 'none';",
+      '/* query */ WITH records AS (SELECT * FROM orders) SELECT * FROM records;',
+      'WITH records AS (SELECT 1) DELETE FROM orders;',
     ].join('\n'),
   );
   const bytes = fs.readFileSync(filename);
@@ -138,6 +140,8 @@ test('SQLite explains local SELECTs read-only and flags only the proven large un
   assert.ok(report.plans[5].details.some((detail: string) => /SCAN.*orders/.test(detail)));
   assert.match(report.notes.join('\n'), /:4.*not a SELECT/);
   assert.match(report.notes.join('\n'), /:8.*not a SELECT/);
+  assert.equal(report.plans.at(-1).line, 13);
+  assert.match(report.notes.join('\n'), /:14.*not a SELECT/);
   assert.deepEqual(fs.readFileSync(filename), bytes);
 });
 
@@ -331,7 +335,10 @@ test('--help prints usage and exits 0', async () => {
 test('MySQL still explains a concrete query through its catalog driver', async (context) => {
   const root = temporaryDirectory(context);
   const queries = path.join(root, 'mysql.sql');
-  fs.writeFileSync(queries, 'SELECT id FROM orders WHERE customer_id = 7;');
+  fs.writeFileSync(
+    queries,
+    'SELECT id FROM orders WHERE customer_id = 7;\n/* query */ WITH x AS (SELECT 1) SELECT * FROM x;',
+  );
   const adapter = createRecordingAdapter({
     engine: 'mysql',
     catalog: mysqlCatalog,
@@ -360,7 +367,22 @@ test('MySQL still explains a concrete query through its catalog driver', async (
   });
   assert.equal(result.code, 1, result.stderr);
   assert.ok(adapter.sent.some(({ text }) => text.startsWith('EXPLAIN FORMAT=JSON SELECT')));
+  assert.ok(adapter.sent.some(({ text }) => text.startsWith('EXPLAIN FORMAT=JSON WITH')));
   assert.equal(JSON.parse(result.stdout).findings[0].ruleId, 'db-slow-query-plan');
+});
+
+test('DB text and JSON redact credentials echoed in server versions and findings', async () => {
+  for (const argv of [[], ['--json']]) {
+    const result = await runDb(argv, {
+      env: { DATABASE_URL: sentinelUrl.replace(sentinel.password, 'orders') },
+      responses: postgresResponses({ serverInfo: { version: '18.7 ' + sentinel.host } }),
+    });
+    assert.equal(result.code, 1, result.stderr);
+    assertNoSentinels(result.stdout);
+    assert.doesNotMatch(result.stdout, /orders/i);
+    assert.match(result.stdout, /18\.7 \[redacted\]/);
+    if (argv.length) assert.ok(JSON.parse(result.stdout).findings.length > 0);
+  }
 });
 
 test('DB text reports sanitize catalog metadata and JSON preserves it', async () => {

@@ -18,7 +18,8 @@ function singleLine(text: string): string {
 }
 
 function matcherField(value: string): string {
-  return value.replaceAll(separator, ' |\u2009');
+  // A trailing pipe can form a separator with the next field's leading space.
+  return value.replaceAll(/(?<= \|)(?: |$)/g, '\u2009');
 }
 
 function formatEditor(entries: readonly ReportEntry[]): string {

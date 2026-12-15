@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import { isAgentSession } from '../../lib/shared/agent/agent-session.js';
-import { buildFpIssueUrl, sanitizeFpText } from '../../lib/shared/report-fp.js';
+import { buildFpIssueUrl, runReportFp, sanitizeFpText } from '../../lib/shared/report-fp.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { assertLinearTime } from './linear-time.js';
 
@@ -117,6 +119,44 @@ test('sanitizeFpText redacts whole quoted paths with escaped quotes or credentia
 
 test('sanitizeFpText scans long unterminated quoted paths in linear time', () => {
   assertLinearTime((scale) => sanitizeFpText(`"${'/a'.repeat(50_000 * scale)}`));
+});
+
+test('report-fp removes credentials in database, queue and custom URL schemes', () => {
+  assert.equal(sanitizeFpText('postgres://user:fi?xture@server/database'), '<redacted-url>');
+  for (const scheme of ['postgresql', 'mongodb+srv', 'rediss', 'amqp', 'vendor-2.0']) {
+    assert.equal(sanitizeFpText(`${scheme}://user:fixture@server/database`), '<redacted-url>');
+    assert.equal(sanitizeFpText(`${scheme}://server`), `${scheme}://server`);
+  }
+});
+
+test('report-fp removes complete quoted environment values, including spaces and escaped quotes', () => {
+  const url = buildFpIssueUrl({
+    rule: 'array-repeated-find',
+    command: 'API_KEY="fixture value" npx loadwise check',
+    note: "DB_PASSWORD='fixture value' deliberate",
+    expected: 'MY_AUTH="fixture\\" value" still valid',
+  });
+  const fields = new URL(url).searchParams;
+  assert.equal(fields.get('command'), '<redacted-env> npx loadwise check');
+  assert.equal(fields.get('expected'), '<redacted-env> still valid');
+  assert.equal(fields.get('why'), '<redacted-env> deliberate');
+  assert.doesNotMatch(fields.get('title') ?? '', /fixture|value/);
+});
+
+test('report-fp uses the absolute Windows browser launcher', { skip: process.platform !== 'win32' }, (context) => {
+  const child = Object.assign(new EventEmitter(), { unref() {} });
+  const launch = context.mock.method(childProcess, 'spawn', () => child);
+  context.mock.method(console, 'log', () => {});
+  syncBuiltinESMExports();
+  try {
+    assert.equal(runReportFp(['--rule', 'array-repeated-find', '--open']), 0);
+    const [command, , options] = launch.mock.calls[0].arguments;
+    assert.equal(command, path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe'));
+    assert.equal(options?.windowsHide, true);
+  } finally {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('CLI smoke: loadwise agent prompt and loadwise report-fp run without network or browser', () => {

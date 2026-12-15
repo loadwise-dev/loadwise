@@ -2,7 +2,7 @@
 // everyone. Bucket-level and other library calls live in storage-acl-libraries.ts.
 import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
-import { unwrap, nameText, methodName } from './literals.js';
+import { unwrap, nameText } from './literals.js';
 import type { CallExpression, Expression, NewExpression, Node, PropertyAssignment } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 
@@ -34,7 +34,7 @@ const locationProperties = new Set(['Key', 'key', 'Bucket', 'bucket', 'destinati
 function calledName(call: CallExpression | NewExpression) {
   const callee = unwrap(call.expression);
   if (ts.isIdentifier(callee)) return callee.text;
-  return ts.isCallExpression(call) ? methodName(call) : undefined;
+  return ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
 }
 
 // The upload call that receives this property through nested option objects (`Upload({ params: {

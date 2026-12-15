@@ -4,7 +4,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { outsideWrappers } from '../query-loops/query-results.js';
 import { declaredMikroOrmManager } from '../orm/orm-owners.js';
-import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { bindingUses } from './http-options-writes.js';
 import { isRequestHandler } from './request-handlers.js';
 import {
@@ -167,7 +167,7 @@ function transformedResultUse(
   const nextDeclaration = initializedVariable(mappedOuter);
   if (!nextDeclaration || visited.has(nextDeclaration)) return;
   visited.add(nextDeclaration);
-  return variableUseForDeclaration(nextDeclaration, true, context, visited);
+  return variableUseForDeclaration(nextDeclaration, 'rows', context, visited);
 }
 
 function safeMemberCallUse(
@@ -193,7 +193,7 @@ function safeMemberCallUse(
 // assigned, passed on, or asked to run an entity method.
 function variableUseForDeclaration(
   declaration: VariableDeclaration | BindingElement | ParameterDeclaration,
-  isArrayRead: boolean,
+  kind: 'rows' | 'tuple',
   context: PerformanceRuleContext,
   visited: Set<Node>,
 ): ReadOnlyUse | undefined {
@@ -202,11 +202,18 @@ function variableUseForDeclaration(
     const result = outsideWrappers(reference);
     const parent = result.parent;
     if (ts.isAssignmentTarget(result)) return;
+    const rows = kind === 'tuple' && storedRowsBinding(result);
+    if (rows) {
+      const rowsUse = variableUseForDeclaration(rows, 'rows', context, new Set([rows]));
+      if (!rowsUse) return;
+      use ??= rowsUse;
+      continue;
+    }
     if (
       (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
       parent.expression === result
     ) {
-      if (exposesEntity(parent) || !isSafeMemberUse(parent, isArrayRead, context.checker, true)) return;
+      if (exposesEntity(parent) || !isSafeMemberUse(parent, true, context.checker, true)) return;
       if (isJsonSerializationCall(memberChainEnd(parent).parent, memberChainEnd(parent))) {
         use ??= 'serialize';
         continue;
@@ -230,14 +237,10 @@ function variableUseForDeclaration(
   return use;
 }
 
-function variableUse(
-  outer: Expression,
-  isArrayRead: boolean,
-  context: PerformanceRuleContext,
-): ReadOnlyUse | undefined {
+function variableUse(outer: Expression, context: PerformanceRuleContext): ReadOnlyUse | undefined {
   const declaration = initializedVariable(outer);
   if (!declaration) return;
-  return variableUseForDeclaration(declaration, isArrayRead, context, new Set([declaration]));
+  return variableUseForDeclaration(declaration, 'rows', context, new Set([declaration]));
 }
 
 function destructuredFindAndCountRows(outer: Expression): BindingElement | undefined {
@@ -261,35 +264,22 @@ function awaitedResult(call: CallExpression): Expression {
   return outer;
 }
 
-// The rows a stored `[rows, count]` tuple yields when a later declaration destructures it: `const [rows] = page`.
-function destructuredStoredRows(
-  declaration: VariableDeclaration,
-  context: PerformanceRuleContext,
-): ReadOnlyUse | undefined {
-  for (const use of bindingUses(declaration, context.checker)) {
-    const result = outsideWrappers(use);
-    const parent = result.parent;
-    if (!ts.isVariableDeclaration(parent) || parent.initializer !== result || !ts.isArrayBindingPattern(parent.name)) {
-      continue;
-    }
-    const [first] = parent.name.elements;
-    if (!first || !ts.isBindingElement(first) || first.dotDotDotToken || !ts.isIdentifier(first.name)) continue;
-    const rowsUse = variableUseForDeclaration(first, true, context, new Set([first]));
-    if (rowsUse) return rowsUse;
+function storedRowsBinding(tuple: Expression): BindingElement | VariableDeclaration | undefined {
+  const access = tuple.parent;
+  if (ts.isElementAccessExpression(access) && access.expression === tuple && staticMemberName(access) === '0') {
+    return initializedVariable(outsideWrappers(access));
   }
+  return destructuredFindAndCountRows(tuple);
 }
 
 // The `[rows, count]` tuple a `findAndCount` read returns: its rows binding when it is destructured,
 // otherwise the stored tuple whose entity rows still reach the response.
 function findAndCountUse(outer: Expression, context: PerformanceRuleContext): ReadOnlyUse | undefined {
   const rows = destructuredFindAndCountRows(outer);
-  if (rows) return variableUseForDeclaration(rows, true, context, new Set([rows]));
+  if (rows) return variableUseForDeclaration(rows, 'rows', context, new Set([rows]));
   const declaration = initializedVariable(outer);
   if (!declaration) return;
-  return (
-    destructuredStoredRows(declaration, context) ??
-    variableUseForDeclaration(declaration, true, context, new Set([declaration]))
-  );
+  return variableUseForDeclaration(declaration, 'tuple', context, new Set([declaration]));
 }
 
 // `em.find(...).then((rows) => res.json(rows))`: the callback receives the read result, so its uses are
@@ -304,7 +294,7 @@ function promiseCallbackUse(outer: Expression, context: PerformanceRuleContext):
   if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
   const [parameter] = callback.parameters;
   if (!parameter || !ts.isIdentifier(parameter.name)) return;
-  return variableUseForDeclaration(parameter, true, context, new Set([parameter]));
+  return variableUseForDeclaration(parameter, 'rows', context, new Set([parameter]));
 }
 
 // An inline member read of the result: `res.json((await em.find(...))[0])`, a `.map` projection, or a
@@ -331,7 +321,7 @@ function readUseKind(outer: Expression, method: string, context: PerformanceRule
   if (direct === 'return') return returnsFromHandler(outer) ? 'return' : undefined;
   if (direct) return direct;
   if (method === 'findAndCount') return findAndCountUse(outer, context);
-  const storedUse = variableUse(outer, true, context);
+  const storedUse = variableUse(outer, context);
   if (storedUse) return storedUse;
   return promiseCallbackUse(outer, context) ?? memberUse(outer, context);
 }

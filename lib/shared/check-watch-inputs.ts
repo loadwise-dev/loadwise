@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import type { FSWatcher, Stats } from 'node:fs';
 import path from 'node:path';
+import { debuglog } from 'node:util';
 import { errorCode } from './system/error-code.js';
+import { terminalSafe } from './system/terminal-safe.js';
 
 const filePollMilliseconds = 250;
 const ignoredDirectories = new Set(['.git', 'node_modules']);
+const debug = debuglog('loadwise');
 
 type WatchHandle = { close(): void };
 
@@ -65,7 +68,11 @@ function watchPrunedDirectory(
         }
       } catch (error) {
         remove(folder);
-        if (folder === root || errorCode(error) !== 'ENOENT') throw error;
+        const code = errorCode(error);
+        if (folder === root) throw error;
+        if (code === 'ENOENT') continue;
+        if (code !== 'EACCES' && code !== 'EPERM') throw error;
+        debug('Watch skipped unreadable directory %s (%s)', terminalSafe(folder), code);
       }
     }
   }

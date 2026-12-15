@@ -31,6 +31,19 @@ test('signal mutation rules skip a file whose only "lit" is part of another word
   assert.equal(symbolLookups, 0);
 });
 
+test('signal tuple mutations are independent of notifications in the opposite branch', () => {
+  const source = `${solidImport}export function Board(flag: boolean) {
+    const [pair, setPair] = createSignal<[string, number]>(['ready', 1]);
+    return () => {
+      if (flag) pair().pop();
+      else setPair(['new', 2]);
+      if (flag) pair().reverse();
+      else pair().shift();
+    };
+  }`;
+  assert.deepEqual(ruleIds(source), Array(3).fill('solid-signal-mutated-in-place'));
+});
+
 test('solid-signal-mutated-in-place reports a getter value changed in an event handler', () => {
   const source = `${solidImport}export function TodoList() {
     const [items, setItems] = createSignal<string[]>([]);
@@ -112,11 +125,15 @@ test('lit-state-mutated-in-place ignores requestUpdate, reassignment, willUpdate
   const source = `${litImport}export class TodoList extends LitElement {
     @state() items: string[] = [];
     @property({ hasChanged: () => true }) tags: string[] = [];
+    @state({ 'hasChanged': () => true }) labels: string[] = [];
+    @property({ ...options }) rows: string[] = [];
     cache: string[] = [];
     add(item: string) { this.items.push(item); this.requestUpdate(); }
     remove() { this.items.pop(); this.items = [...this.items]; }
     willUpdate() { this.items.sort(); }
     tag(name: string) { this.tags.push(name); }
+    label(name: string) { this.labels.push(name); }
+    append(name: string) { this.rows.push(name); }
     remember(item: string) { this.cache.push(item); }
   }`;
   assert.deepEqual(ruleIds(source, 'todo-list.ts'), []);

@@ -36,7 +36,7 @@ function explainRule(ruleId: string): string {
   const { name, exampleFor: pillarExample } = explainedPillars[pillar];
   const { impactByRule, descriptionByRule } = rulesByPillar[pillar];
   const language =
-    pillar === 'accessibility' ? 'html' : (/^(python|csharp|java|go|rust)-/.exec(ruleId)?.[1] ?? 'typescript');
+    pillar === 'accessibility' ? 'html' : (/^(python|csharp|java|go|rust|php|ruby)-/.exec(ruleId)?.[1] ?? 'typescript');
   const example = pillarExample(ruleId, language, '');
   const lines: string[] = [`${ruleId} (${name}, default impact ${impactByRule[ruleId]})`, descriptionByRule[ruleId]];
   const wcagCriteria = pillar === 'accessibility' ? wcagCriteriaOf(ruleId) : [];

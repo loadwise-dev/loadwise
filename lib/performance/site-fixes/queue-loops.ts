@@ -4,6 +4,7 @@ import {
   textOf,
   replaceNode,
   calleeCall,
+  isStatementList,
   isPlainReference,
   freshName,
   indentationAt,
@@ -65,10 +66,18 @@ function mentionsAny(node: Node, names: ReadonlySet<string>): boolean {
 function jobObject(call: CallExpression): string | undefined {
   const [name, data, opts] = call.arguments;
   if (!data || call.arguments.length > 3 || call.arguments.some(ts.isSpreadElement)) return;
+  if (call.arguments.some(requiresAsyncMapper)) return;
   if (call.arguments.length === 2 && !ts.isStringLiteralLike(name)) return;
   const fields = [`name: ${textOf(name)}`, `data: ${textOf(data)}`];
   if (opts) fields.push(`opts: ${textOf(opts)}`);
   return `{ ${fields.join(', ')} }`;
+}
+
+// The bulk operation maps inputs synchronously. An inner function still owns its own awaits.
+function requiresAsyncMapper(node: Node): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  if (ts.isAwaitExpression(node) || ts.isYieldExpression(node)) return true;
+  return !!ts.forEachChild(node, (child) => requiresAsyncMapper(child) || undefined);
 }
 
 // A receiver that is re-evaluated once instead of per item must not depend on the item.
@@ -112,6 +121,7 @@ function loopFix(call: MethodCall, finding: Finding, sourceFile: SourceFile, tex
   const declarations = ts.isVariableDeclarationList(loop.initializer) && loop.initializer.declarations;
   if (!declarations || declarations.length !== 1) return;
   const [item] = declarations;
+  if (requiresAsyncMapper(item.name)) return;
   const receiver = call.expression.expression;
   const job = jobObject(call);
   if (!job) return;
@@ -206,6 +216,7 @@ function rootName(node: Node): string | undefined {
 // count the adds.
 function sideStatementsFix(site: QueueLoopSite): FixResult | undefined {
   const { loop, block, item, statement, call, receiver, sourceFile, text } = site;
+  if (!isStatementList(loop.parent)) return;
   const statements = [...block.statements];
   const addIndex = statements.indexOf(statement);
   const before = statements.slice(0, addIndex);

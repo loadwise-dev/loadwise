@@ -81,7 +81,7 @@ function jaegerTags(value: unknown): Tag[] {
 }
 
 function zipkinTags(value: unknown): Tag[] {
-  if (value === undefined) return [];
+  if (value === undefined || value === null) return [];
   if (!isRecord(value)) throw new TypeError('Invalid Zipkin tags object.');
   return Object.entries(value).map(([key, tag]) => {
     if (!key || typeof tag !== 'string') throw new TypeError('Invalid Zipkin tag value.');
@@ -161,7 +161,7 @@ function* zipkinBatches(document: unknown[]): Generator<LegacyBatch> {
   for (const input of batches) {
     const groups = new Map<unknown, LegacyBatch>();
     for (const span of records(input, 'Zipkin spans')) {
-      if (span.localEndpoint !== undefined && !isRecord(span.localEndpoint)) {
+      if (span.localEndpoint !== undefined && span.localEndpoint !== null && !isRecord(span.localEndpoint)) {
         throw new TypeError('Invalid Zipkin local endpoint.');
       }
       const serviceName = span.localEndpoint?.serviceName;
@@ -175,7 +175,8 @@ function* zipkinBatches(document: unknown[]): Generator<LegacyBatch> {
       group.scopeSpans[0].spans.push({
         traceId: traceId(span.traceId, 'Zipkin'),
         spanId: spanId(span.id, 'Zipkin'),
-        parentSpanId: span.parentId === undefined ? undefined : spanId(span.parentId, 'Zipkin'),
+        parentSpanId:
+          span.parentId === undefined || span.parentId === null ? undefined : spanId(span.parentId, 'Zipkin'),
         name: span.name,
         kind: kind(span.kind, 'Zipkin'),
         status: legacyStatus(attributes, error !== undefined && error !== 'false'),

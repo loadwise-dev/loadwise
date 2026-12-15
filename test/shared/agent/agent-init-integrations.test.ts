@@ -655,6 +655,8 @@ test('setup keeps a Cline entry that points at another project and warns', (cont
 
 for (const [name, config] of [
   ['an escaped quoted key', '[mcp_servers."load\\u0077ise"]\ncommand = "mine"\n'],
+  ['a quoted server name', '[mcp_servers."loadwise"]\ncommand = "mine"\n'],
+  ['a server key in the parent table', '[mcp_servers]\nloadwise.command = "mine"\n'],
   ['an inline mcp_servers assignment', 'mcp_servers = { other = { command = "x" } }\n'],
   ['a dotted mcp_servers key', 'mcp_servers.other.command = "x"\n'],
 ]) {
@@ -701,7 +703,7 @@ test('a malformed hooks or mcpServers value is left untouched with a warning nam
 test('the Codex TOML edit keeps CRLF line endings and is idempotent in a CRLF file', (context) => {
   const project = installedProject(context, { folders: ['.codex'] });
   const { root } = project;
-  const config = 'model = "gpt-test"\r\n';
+  const config = '# loadwise settings\r\nmodel = "gpt-test"\r\nnotes = "loadwise # test"\r\n';
   fs.writeFileSync(path.join(root, '.codex/config.toml'), config);
   assert.equal(init(project).status, 0);
   const written = read(root, '.codex/config.toml');

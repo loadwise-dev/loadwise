@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { enclosingFunction, isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { outermostExpression, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import type { CallExpression, CatchClause, Node, ReturnStatement, Statement, SwitchStatement } from 'typescript';
@@ -151,7 +151,11 @@ function isResolveOnlyNewPromise(value: Node): boolean {
   return !throwsSync;
 }
 
-const literalKinds = new Set([ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword]);
+const literalKinds = syntaxKindSet(() => [
+  ts.SyntaxKind.TrueKeyword,
+  ts.SyntaxKind.FalseKeyword,
+  ts.SyntaxKind.NullKeyword,
+]);
 
 // `const Promise = globalThis.Promise` or an ambient `declare var Promise: PromiseConstructor` still names the
 // global constructor.

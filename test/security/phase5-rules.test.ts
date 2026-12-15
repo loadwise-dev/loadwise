@@ -154,12 +154,16 @@ test('vm-sandbox-escape: reports vm dynamic execution, untrusted context, and vm
   );
   assert.equal(scan('import vm from "node:vm";\nvm.runInThisContext(code);', 'vm-sandbox-escape').length, 1);
   assert.equal(scan('import vm from "node:vm";\nnew vm.Script(userCode);', 'vm-sandbox-escape').length, 1);
+  assert.equal(scan('import vm from "node:vm";\nvm.compileFunction(userCode);', 'vm-sandbox-escape').length, 1);
+  assert.equal(scan('import vm from "node:vm";\nnew vm.SourceTextModule(userCode);', 'vm-sandbox-escape').length, 1);
   assert.equal(scan('import { NodeVM } from "vm2";\nnew NodeVM({ sandbox: {} });', 'vm-sandbox-escape').length, 1);
 });
 
 test('vm-sandbox-escape: allows static vm literals without context and isolated-vm', () => {
   assert.deepEqual(scan('import vm from "node:vm";\nvm.runInNewContext("1 + 1");', 'vm-sandbox-escape'), []);
   assert.deepEqual(scan('import vm from "node:vm";\nnew vm.Script("return 42;");', 'vm-sandbox-escape'), []);
+  assert.deepEqual(scan('import vm from "node:vm";\nvm.compileFunction("return 42;");', 'vm-sandbox-escape'), []);
+  assert.deepEqual(scan('import vm from "node:vm";\nnew vm.SourceTextModule("export {};");', 'vm-sandbox-escape'), []);
   assert.deepEqual(scan('import ivm from "isolated-vm";\nconst isolate = new ivm.Isolate();', 'vm-sandbox-escape'), []);
 });
 
@@ -482,6 +486,8 @@ test('credential-consuming handlers follow transparent wrappers and direct cooki
     "app.post('/refresh', wrap(async (req, res) => { const service = new AuthenticationService(); const token = current(req, req.body.mode); await service.refresh(token); }));",
     "app.post('/login', wrap(async (req, res) => { const service = new AuthenticationService(); await service.authenticate(bodyOnly(req)); res.cookie('session', token); }));",
     "app.post('/no-op', drop(async (req, res) => { const service = new AuthenticationService(); await service.logout(req.cookies[key]); }));",
+    'const ignores = () => (req, res) => unknownHandler(req, res);',
+    "app.post('/ignored', ignores(async (req, res) => { const service = new AuthenticationService(); await service.logout(req.cookies[key]); }));",
   ].join('\n');
   const found = scan(source, 'express-cookie-auth-missing-csrf');
   assert.deepEqual(

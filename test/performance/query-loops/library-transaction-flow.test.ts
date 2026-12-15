@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import ts from 'typescript';
+import { hasFunctionBody } from '../../../lib/performance/analysis/function-kinds.js';
 import { isWriteSql } from '../../../lib/performance/query-loops/transaction-flow.js';
-import { lint } from '../helpers.js';
+import { transactionSpans } from '../../../lib/performance/query-loops/transaction-spans.js';
+import { lint, withProgram } from '../helpers.js';
 import { libraryTransactionFiles } from './library-transaction-fixtures.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
@@ -732,6 +735,33 @@ test('pairs a commit through an alias with the transaction that alias captured',
       await knexA('audit').insert(row); // report
       await first.commit();
     }`);
+});
+
+test('a script-global alias captured in another file cannot commit the current transaction by offset', () => {
+  const source = `import { knex as connect } from 'knex';
+    const knex = connect({});
+    export async function run() {
+      trx = await knex.transaction();
+      await previous.commit();
+      await trx.commit();
+    }`;
+  withProgram(
+    source,
+    {
+      ...libraryTransactionFiles,
+      'earlier.ts': "declare let trx: import('knex').Knex.Transaction; const previous = trx;",
+    },
+    (program, file) => {
+      const owner = file.statements.find(ts.isFunctionDeclaration);
+      assert.ok(owner && hasFunctionBody(owner));
+      const spans = transactionSpans(owner, program.getTypeChecker());
+      assert.deepEqual(
+        spans.map(({ end }) => end),
+        [source.indexOf('trx.commit()')],
+      );
+    },
+    { moduleDetection: ts.ModuleDetectionKind.Legacy },
+  );
 });
 
 test('pairs a later transaction on a persistent client with the alias that names it', () => {

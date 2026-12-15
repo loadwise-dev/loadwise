@@ -125,6 +125,37 @@ test('two fixes creating the same new file apply the first and leave the second 
   assert.match(result.refused[0].reason, /#first creates helper\.ts in this run/);
 });
 
+test(
+  'Windows file creation conflicts respect case aliases and preserve the first spelling',
+  {
+    skip: process.platform !== 'win32',
+  },
+  (context) => {
+    const { directory, read } = project(context, {});
+    const create = (id: string, file: string, value: number) => {
+      const helper = finding(id, file, `export const value = ${value};`);
+      Object.assign(helper.fix.changes[0], { create: true, before: '' });
+      return helper;
+    };
+    const result = applyBulkFixes(
+      [create('first', 'NewHelper.ts', 1), create('conflict', 'newhelper.ts', 2), create('same', 'NEWHELPER.ts', 1)],
+      directory,
+      { verifyTypes: false },
+    );
+    assert.equal(result.changedFiles, 1);
+    assert.deepEqual(fs.readdirSync(directory), ['NewHelper.ts']);
+    assert.equal(read('NewHelper.ts'), 'export const value = 1;');
+    assert.deepEqual(
+      result.applied.map(({ id }) => id),
+      ['first', 'same'],
+    );
+    assert.deepEqual(
+      result.refused.map(({ finding }) => finding.id),
+      ['conflict'],
+    );
+  },
+);
+
 test('two fixes rewriting overlapping lines apply the first and leave the second for the next run', (context) => {
   const lines = 'const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\n';
   const { directory, read } = project(context, { 'schema.ts': lines });

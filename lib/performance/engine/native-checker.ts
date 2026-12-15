@@ -240,7 +240,7 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
         }
         return cachedSymbol;
       },
-      getProperty: (name: string) => adaptSymbol(type.getProperty(name)),
+      getProperty: (name: string) => checker.getPropertyOfType(adapted, name),
       // Signatures stay native objects; rules only hand them back to getReturnTypeOfSignature.
       getCallSignatures: () => (cachedCallSignatures ??= type.getCallSignatures()),
     };

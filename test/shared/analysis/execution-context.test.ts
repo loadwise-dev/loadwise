@@ -50,6 +50,23 @@ test('classifyExecutionContext identifies test-fixture, cli-tooling, browser, an
   );
 });
 
+test('a reused file respects each program including DOM-only and Node 18/20 targets', (context) => {
+  const root = tempDirectory(context, 'loadwise-exec-targets-');
+  fs.writeFileSync(path.join(root, 'package.json'), '{}');
+  const source = sourceOf(path.join(root, 'src', 'plain.ts'), 'export const n = 1;');
+  const program = (module: ts.ModuleKind) => ({
+    getCompilerOptions: () => ({ module, lib: ['lib.dom.d.ts'], types: ['vite/client'] }),
+  });
+  const browser = program(ts.ModuleKind.ESNext);
+  assert.equal(classifyExecutionContext(source).runtime, 'unknown');
+  assert.equal(classifyExecutionContext(source, browser).runtime, 'browser');
+  for (const target of [ts.ModuleKind.Node18, ts.ModuleKind.Node20]) {
+    assert.equal(classifyExecutionContext(source, program(target)).runtime, 'unknown');
+  }
+  assert.equal(classifyExecutionContext(source, browser).runtime, 'browser');
+  assert.equal(classifyExecutionContext(source).runtime, 'unknown');
+});
+
 test('classifyExecutionContext detects package.json bin entries', (context) => {
   const root = tempDirectory(context, 'loadwise-exec-ctx-');
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ bin: { mycli: './dist/cli.js' } }));

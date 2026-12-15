@@ -1,4 +1,12 @@
-import { requireReview, ts, ancestor, hasMultilineTemplate, lineStart, indentationAt } from './helpers.js';
+import {
+  requireReview,
+  ts,
+  ancestor,
+  hasMultilineTemplate,
+  lineStart,
+  indentationAt,
+  mentionsIdentifier,
+} from './helpers.js';
 import { GUARDED_CALLBACK_MESSAGE } from '../async/async-errors.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { bindsName } from './collection-helpers.js';
@@ -74,6 +82,10 @@ function routeTryCatch({ node }: SiteFixInput): FixResult | undefined {
   if (!node) return;
   const fn = flaggedFunction(node);
   if (!fn || fn.parameters.length !== 2) return;
+  if (fn.parameters.some((parameter) => parameter.dotDotDotToken || parameter.questionToken || parameter.initializer))
+    return;
+  // A new parameter could collide with a declaration or shadow an outer binding.
+  if (mentionsIdentifier(fn, 'next')) return;
   const wrap = wrapBodyEdit(fn, 'next(error);');
   if (!wrap) return;
   const response = fn.parameters[1];

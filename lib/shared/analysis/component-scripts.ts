@@ -64,16 +64,6 @@ function scriptLanguage(attributes: readonly MarkupAttribute[]): string | undefi
   return scriptLanguages.has(language) && scriptTypes.has(type) ? language : undefined;
 }
 
-// The parser reports each top-level script body as text; its offset is where that exact text sits between the
-// opening tag's `>` and the closing `</script`.
-function bodyOffset(text: string, body: string, from: number): number | undefined {
-  for (let offset = text.indexOf(body, from); offset !== -1; offset = text.indexOf(body, offset + 1)) {
-    const end = offset + body.length;
-    if (text[offset - 1] === '>' && text.slice(end, end + 8).toLowerCase() === '</script') return offset;
-  }
-  return undefined;
-}
-
 interface ScriptBlock {
   start: number;
   end: number;
@@ -87,27 +77,19 @@ function templateParser(): typeof TemplateDocument {
   return templateElements.templateDocument;
 }
 
-/** The script blocks of a component, in order. Throws when a block cannot be located. */
+/** The parser's offsets distinguish live scripts from identical bodies inside comments. */
 function scriptBlocks(filename: string, text: string): ScriptBlock[] {
-  const bodies: { body: string; language: string }[] = [];
+  const blocks: ScriptBlock[] = [];
   const dialect = filename.toLowerCase().endsWith('.svelte') ? 'svelte' : 'vue';
   parseTemplate ??= templateParser();
   parseTemplate(filename, text, dialect, {
     observers: {
-      script(body, attributes) {
+      script(_body, attributes, start, end) {
         const language = scriptLanguage(attributes);
-        if (language !== undefined) bodies.push({ body, language });
+        if (language !== undefined) blocks.push({ start, end, language });
       },
     },
   });
-  const blocks: ScriptBlock[] = [];
-  let cursor = 0;
-  for (const { body, language } of bodies) {
-    const start = bodyOffset(text, body, cursor);
-    if (start === undefined) throw new Error('Could not locate a <script> block.');
-    cursor = start + body.length;
-    blocks.push({ start, end: cursor, language });
-  }
   return blocks;
 }
 
@@ -228,12 +210,12 @@ class ComponentScripts {
     }
     if (!extracted) return undefined;
     const script = absolute + scriptSuffix + extracted.extension;
-    this.scripts.set(script, extracted.text);
+    this.scripts.set(this.canonical(script), extracted.text);
     return script;
   }
 
   read(filename: string): string | undefined {
-    return virtualScript.test(filename) ? this.scripts.get(path.resolve(filename)) : undefined;
+    return virtualScript.test(filename) ? this.scripts.get(this.canonical(path.resolve(filename))) : undefined;
   }
 
   /** The compiler host's `readFile`, answering virtual paths before the disk. */

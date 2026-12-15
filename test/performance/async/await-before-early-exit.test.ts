@@ -121,6 +121,8 @@ test('fetch and axios.get count as reads, a POST does not', () => {
     );
   assert.equal(found("fetch('https://example.com/a')").length, 1);
   assert.equal(found("fetch('https://example.com/a', { method: 'POST' })").length, 0);
+  assert.equal(found("fetch('https://example.com/a', { 'method': 'POST' })").length, 0);
+  assert.equal(found("fetch('https://example.com/a', { ['method']: 'POST' })").length, 0);
 });
 
 test('a cancellation guard that reads state the pending call can outlive is quiet', () => {
@@ -197,6 +199,18 @@ test('the fix swaps the guard above the await when the guard only reads paramete
   const guard = "if (!name) throw new Error('name required');";
   assert.equal(before, `${read}\n${guard}`);
   assert.equal(after, `${guard}\n${read}`);
+});
+
+test('the guard cannot move before a read that receives the object it checks', (context) => {
+  const finding = fixFor(
+    context,
+    `  const where = { id };
+  const user = await prisma.user.findUnique({ where });
+  if (!where.id) return null;
+  return user;`,
+  );
+  assert.ok(finding);
+  assert.equal(finding.fix, undefined);
 });
 
 test('the fix may read constants declared before the await', (context) => {

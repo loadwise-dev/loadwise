@@ -34,6 +34,7 @@ interface GatewayOptions {
 
 const explainableKinds = new Set(['SelectStmt', 'InsertStmt', 'UpdateStmt', 'DeleteStmt']);
 const interruptExitCode = 130;
+const interruptRollbackMs = 500;
 
 // The gateway refused to send something. Messages never quote the refused SQL.
 class GatewayRefusal extends Error {}
@@ -82,6 +83,7 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
   const catalog: CatalogModule = mysqlCatalog ?? pgCatalog;
   let depth = 0;
   let broken = false;
+  let teardown: Promise<void> | undefined;
 
   async function send<Row = DbRow>(text: string, params?: readonly unknown[]) {
     if (broken) throw new GatewayRefusal('The connection was closed after an error.');
@@ -90,7 +92,12 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
 
   async function destroy() {
     broken = true;
-    await adapter.destroy();
+    // Keep queries disabled even when teardown fails. Only teardown can retry.
+    teardown ??= adapter.destroy().catch((error: unknown) => {
+      teardown = undefined;
+      throw error;
+    });
+    return teardown;
   }
 
   async function rollbackOrDestroy(rollbackStatement: string) {
@@ -101,18 +108,21 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
     }
   }
 
-  // Ctrl+C mid-transaction still rolls back, then ends the session so nothing can stay open.
+  // A busy socket can queue ROLLBACK behind a stalled query. Disconnecting also rolls back the session.
   async function withInterruptGuard<Result>(rollbackStatement: string, body: () => Promise<Result>) {
-    let interrupted = false;
+    let timer: NodeJS.Timeout | undefined;
+    let exited = false;
+    const disconnect = () => {
+      if (exited) return;
+      exited = true;
+      clearTimeout(timer);
+      void destroy().catch(() => {});
+      exit(interruptExitCode);
+    };
     const onInterrupt = () => {
-      if (interrupted) return;
-      interrupted = true;
-      rollbackOrDestroy(rollbackStatement)
-        .then(() => destroy())
-        .catch(() => {
-          // The session is being torn down on interrupt, so a failed destroy has nowhere to be reported.
-        })
-        .finally(() => exit(interruptExitCode));
+      if (timer) return disconnect();
+      timer = setTimeout(disconnect, interruptRollbackMs);
+      void send(rollbackStatement).then(disconnect, disconnect);
     };
     signals.on('SIGINT', onInterrupt);
     try {
@@ -208,7 +218,7 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
     catalog: catalogQuery,
     explain,
     measureTransaction,
-    close: () => (broken ? undefined : adapter.close()),
+    close: () => (broken ? destroy() : adapter.close()),
     destroy,
   };
 }

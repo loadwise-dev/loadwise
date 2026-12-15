@@ -86,6 +86,22 @@ test('dom-xss-sink: URL, referrer, form and postMessage values written as HTML a
   for (const source of sources) assert.equal(defaultFindingsOf('dom-xss-sink', source).length, 1, source);
 });
 
+test('dom-xss-sink: incidental markup characters in replacements do not escape HTML', () => {
+  const source = [
+    'declare const el: HTMLElement;',
+    "el.innerHTML = location.hash.replace('&debug=1', '');",
+    "el.innerHTML = location.hash.replace(/(?<id>\\d+)/g, '');",
+    "el.innerHTML = location.hash.replace(/&/g, '&amp;');",
+    "el.innerHTML = location.hash.replace('<', '&lt;');",
+    "el.innerHTML = location.hash.replace(/</g, '<');",
+    "el.innerHTML = location.hash.replaceAll('&', '&amp;').replaceAll('<', '&lt;');",
+  ].join('\n');
+  assert.deepEqual(
+    findingsOf('dom-xss-sink', source).map(({ line }) => line),
+    [2, 3, 4, 5, 6],
+  );
+});
+
 test('dom-xss-sink: the message names the untrusted source', () => {
   const [finding] = findingsOf('dom-xss-sink', 'declare const el: HTMLElement;\nel.innerHTML = location.hash;');
   assert.match(finding.message, /^`location\.hash` reaches `innerHTML` unsanitized/);

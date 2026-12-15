@@ -31,6 +31,45 @@ function parse(text: string) {
   return parsePrismaSchema([{ file: 'schema.prisma', text }]);
 }
 
+test('reads one-line models and consumes nested Unsupported literals before attributes', () => {
+  const schema = parse(
+    [
+      'model Item { id Int @id }',
+      'model Embedding {',
+      '  weights Unsupported("vector(1536)")[] @map("vectors")',
+      '  details Unsupported("custom(1) @ignore")? @map("metadata")',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(coverage(requireTable(schema.models, 'Item'), 'id'), 'leading');
+  const embedding = requireTable(schema.models, 'Embedding');
+  assert.equal(requireColumn(embedding, 'weights').type, 'Unsupported[]');
+  assert.equal(requireColumn(embedding, 'details').dbName, 'metadata');
+});
+
+test('named map arguments set database column and table names', () => {
+  const schema = parse('model Entry {\n id Int @id @map(name: "entry_id")\n @@map(name: "entries")\n}');
+  const entry = requireTable(schema.models, 'Entry');
+  assert.equal(entry.dbName, 'entries');
+  assert.equal(requireColumn(entry, 'id').dbName, 'entry_id');
+});
+
+test('an inaccessible schema directory does not crash Prisma discovery', (context) => {
+  context.mock.method(fs, 'statSync', () => {
+    throw new Error('access denied');
+  });
+  assert.deepEqual(findPrismaSchemaFiles(shopRoot), []);
+});
+
+test('a Prisma file that disappears during discovery does not crash the scan', (context) => {
+  const readFile = fs.readFileSync;
+  context.mock.method(fs, 'readFileSync', (...call: Parameters<typeof readFile>) => {
+    if (String(call[0]).endsWith('.prisma')) throw new Error('vanished');
+    return readFile(...call);
+  });
+  assert.equal(loadPrismaSchema(shopRoot), undefined);
+});
+
 test('reads the datasource, mapped names, unique fields and block indexes', () => {
   const schema = loadSchema(shopRoot);
   assert.equal(schema.dialect, 'postgres');

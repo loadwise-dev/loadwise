@@ -117,7 +117,7 @@ function handleBinding(client: Identifier, checker: CheckerAdapter): HandleBindi
     const declaration = binding.valueDeclaration ?? binding.declarations?.[0];
     const initializer = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
     const value = initializer && ts.skipOuterExpressions(initializer);
-    if (!value || !ts.isIdentifier(value)) break;
+    if (!value || !ts.isIdentifier(value) || value.getSourceFile() !== client.getSourceFile()) break;
     const target = checker.getSymbolAtLocation(value);
     if (!target || target === binding) break;
     capturedAt = value.getStart();

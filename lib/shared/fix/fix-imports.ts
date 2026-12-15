@@ -1,4 +1,5 @@
 import * as ts from 'typescript';
+import { fileKey } from '../system/file-key.js';
 import type { FixChange } from '../types.js';
 import { hunksFor, lineStartsOf } from './fix-hunks.js';
 import { importTextEdits, parsePureImportBlock, type ImportEdit } from './import-text-edits.js';
@@ -42,16 +43,18 @@ export function coalesceImportChanges(
 
   for (const change of changes) {
     if (isPureImportChange(change)) {
-      const list = byFile.get(change.file) ?? [];
+      const key = fileKey(change.file);
+      const list = byFile.get(key) ?? [];
       list.push(change);
-      byFile.set(change.file, list);
+      byFile.set(key, list);
       continue;
     }
     passthrough.push(change);
   }
 
   const coalesced: FixChange[] = [...passthrough];
-  for (const [file, group] of byFile) {
+  for (const group of byFile.values()) {
+    const { file } = group[0];
     const existingText = readText(file) ?? '';
     const edits = group.flatMap((change) => parsePureImportBlock(change.after) ?? []);
     if (group.length === 1) {

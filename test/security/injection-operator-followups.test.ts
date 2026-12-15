@@ -54,7 +54,7 @@ function lines(source: string) {
 const prismaImports = ["import { PrismaClient } from '@prisma/client';", 'const prisma = new PrismaClient();'];
 const mysqlImports = ["import * as mysql from 'mysql2/promise';", "const pool = mysql.createPool({ host: 'db' });"];
 
-test('Prisma aggregate and groupBy check explicit where filters', () => {
+test('Prisma aggregate and groupBy check explicit filters and request options can supply where', () => {
   const source = route(
     prismaImports,
     'await prisma.user.aggregate({ where: { resetToken: req.body.token }, _count: true });',
@@ -67,6 +67,8 @@ test('Prisma aggregate and groupBy check explicit where filters', () => {
   assert.deepEqual(lines(source), [
     [6, 'prisma-operator-injection'],
     [7, 'prisma-operator-injection'],
+    [8, 'prisma-operator-injection'],
+    [9, 'prisma-operator-injection'],
   ]);
 });
 

@@ -1,6 +1,6 @@
 id = "loadwise"
 name = "Loadwise"
-version = "0.2.3"
+version = "0.2.4"
 schema_version = 1
 authors = ["Ibrahim Hafez"]
 description = "Loadwise diagnostics and code actions from the Loadwise language server installed for your project or user"
@@ -8,4 +8,4 @@ repository = "https://github.com/loadwise-dev/loadwise"
 
 [language_servers.loadwise]
 name = "Loadwise"
-languages = ["JavaScript", "JSX", "TypeScript", "TSX", "HTML", "Vue.js", "Svelte", "Python", "Go", "Java", "CSharp", "Rust", "Ruby", "PHP", "Kotlin", "C", "C++"]
+languages = ["JavaScript", "JSX", "TypeScript", "TSX", "HTML", "Vue.js", "Svelte", "Astro", "SQL", "Prisma", "YAML", "Dockerfile", "Python", "Go", "Java", "CSharp", "Rust", "Ruby", "PHP", "Kotlin", "C", "C++"]

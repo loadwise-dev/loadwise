@@ -60,6 +60,15 @@ test('keeps a nested email component contextual when its registry feeds static m
   assert.match(reason(generic) ?? '', /renderToStaticMarkup/);
 });
 
+test('erased references to a static email and its registry do not count as runtime consumers', () => {
+  const typedTemplate = template + 'type Email = typeof ReceiptEmail;';
+  const typedRenderer = renderer.replace('return server', 'type Output = typeof View; return server');
+  assert.match(reason(renderer, '', typedTemplate) ?? '', /renderToStaticMarkup/);
+  assert.match(reason(typedRenderer) ?? '', /renderToStaticMarkup/);
+  assert.match(reason(renderer + 'type Email = typeof views.ReceiptEmail;') ?? '', /renderToStaticMarkup/);
+  assert.equal(reason(renderer, '', typedTemplate + 'const preview = typeof ReceiptEmail;'), undefined);
+});
+
 test('keeps the warning if another module can access the registry or an exported preview', () => {
   assert.equal(reason(renderer + 'export { views as preview };'), undefined);
   assert.equal(reason(renderer + 'export { views };'), undefined);

@@ -142,7 +142,13 @@ function loadProjectConfig(tsconfigPath: string): CachedProjectConfig | undefine
   const readFile = (filePath: string): string | undefined => ts.sys.readFile(filePath);
   const configFile = ts.readConfigFile(tsconfigPath, readFile);
   if (configFile.error) return undefined;
-  const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, path.dirname(tsconfigPath));
+  const parsed = ts.parseJsonConfigFileContent(
+    configFile.config,
+    ts.sys,
+    path.dirname(tsconfigPath),
+    undefined,
+    tsconfigPath,
+  );
   const baseHost = ts.createCompilerHost(parsed.options);
   const getCanonicalFileName = baseHost.getCanonicalFileName.bind(baseHost);
   const canonicalKey = (fileName: string) => getCanonicalFileName(path.resolve(fileName));
@@ -206,11 +212,17 @@ function createVirtualProgram(
   const canonicalKey = (fileName: string) => project.getCanonicalFileName(path.resolve(fileName));
   const normalizedOverrides = new Map<string, string | undefined>();
   const resolvedOverridePaths = new Map<string, string>();
+  const virtualDirectories = new Set<string>();
   for (const [file, text] of overrides) {
     const resolved = path.resolve(file);
     const key = project.getCanonicalFileName(resolved);
     normalizedOverrides.set(key, text);
     resolvedOverridePaths.set(key, resolved);
+    // Module resolution probes the parent directory before asking whether an import exists.
+    if (text !== undefined) {
+      for (let parent = path.dirname(key); !virtualDirectories.has(parent); parent = path.dirname(parent))
+        virtualDirectories.add(parent);
+    }
   }
 
   const host: ts.CompilerHost = {
@@ -234,8 +246,9 @@ function createVirtualProgram(
       return project.cachedGetSourceFile(key, fileName, languageVersion, onError, shouldCreateNew);
     },
   };
-  if (project.cachedDirectoryExists) {
-    host.directoryExists = project.cachedDirectoryExists;
+  const directoryExists = project.cachedDirectoryExists;
+  if (directoryExists) {
+    host.directoryExists = (name) => virtualDirectories.has(canonicalKey(name)) || directoryExists(name);
   }
 
   const rootNames = new Set(project.rootNames);

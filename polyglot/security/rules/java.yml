@@ -90,11 +90,27 @@ rule:
   all:
     - pattern: $READER.readObject()
     - inside:
-        any: [{ kind: expression_statement }, { kind: return_statement }]
-        follows:
-          pattern:
-            context: 'class Example { void read() { ObjectInputStream $READER = new ObjectInputStream($REQUEST.getInputStream()); } }'
-            selector: local_variable_declaration
+        stopBy:
+          any: [{ kind: block }, { kind: lambda_expression }, { kind: class_body }]
+        all:
+          - any: [{ kind: expression_statement }, { kind: return_statement }, { kind: local_variable_declaration }]
+          - any:
+              - follows:
+                  pattern:
+                    context: 'class Example { void read() { ObjectInputStream $READER = new ObjectInputStream($REQUEST.getInputStream()); } }'
+                    selector: local_variable_declaration
+              - nthChild: 1
+                inside:
+                  kind: block
+                  inside:
+                    kind: try_with_resources_statement
+                    field: body
+                    has:
+                      kind: resource_specification
+                      has:
+                        pattern:
+                          context: 'class Example { void read() { try (ObjectInputStream $READER = new ObjectInputStream($REQUEST.getInputStream())) {} } }'
+                          selector: resource
     - inside:
         kind: method_declaration
         stopBy: end
@@ -168,10 +184,18 @@ rule:
               - kind: parenthesized_expression
               - kind: variable_declarator
         all:
+          - pattern: $DECLARATION
           - pattern:
               context: 'class Sample { void use() { $TYPE $CIPHER = $FACTORY; } }'
               selector: local_variable_declaration
           - precedes:
+              # Only the first use can establish the mode of this exact factory result.
+              stopBy: end
+              not:
+                follows:
+                  stopBy: end
+                  has: { kind: identifier, pattern: $CIPHER, stopBy: end }
+                  follows: { stopBy: end, pattern: $DECLARATION }
               any:
                 - all:
                     - pattern: '$CIPHER.init(javax.crypto.Cipher.$MODE, $$$OPTIONS);'

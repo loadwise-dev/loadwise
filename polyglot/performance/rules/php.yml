@@ -11,18 +11,24 @@ rule:
         all:
           - pattern: $LOOKUP
           - regex: '^(find|findOrFail|findOr)$'
-    - inside:
-        kind: foreach_statement
-        field: body
-        stopBy:
-          any: [{ kind: anonymous_function }, { kind: arrow_function }, { kind: function_definition }]
-        has: { kind: variable_name, nthChild: 2, pattern: $ITEM }
     - has:
         field: arguments
         has:
           kind: argument
           nthChild: 1
           has: { kind: variable_name, pattern: $ITEM }
+    - inside:
+        kind: foreach_statement
+        field: body
+        stopBy:
+          any: [{ kind: anonymous_function }, { kind: arrow_function }, { kind: function_definition }]
+        has:
+          nthChild: 2
+          any:
+            - kind: variable_name
+              pattern: $ITEM
+            - kind: pair
+              has: { kind: variable_name, pattern: $ITEM }
     - any:
         - inside:
             stopBy: { kind: namespace_definition }
@@ -32,6 +38,7 @@ rule:
                   - matches: namespace-body
               - any:
                   - has: { matches: qualified-eloquent-model }
+                  - has: { matches: laravel-model-import }
                   - all:
                       - has: { matches: named-base-model }
                       - has: { matches: eloquent-import }
@@ -47,6 +54,9 @@ rule:
                   - follows:
                       stopBy: { kind: namespace_definition }
                       matches: qualified-eloquent-model
+                  - follows:
+                      stopBy: { kind: namespace_definition }
+                      matches: laravel-model-import
                   - all:
                       - follows:
                           stopBy: { kind: namespace_definition }
@@ -55,6 +65,19 @@ rule:
                           stopBy: { kind: namespace_definition }
                           matches: eloquent-import
 utils:
+  laravel-model-import:
+    kind: namespace_use_declaration
+    has:
+      kind: namespace_use_clause
+      all:
+        - has: { kind: qualified_name, regex: '^\\?App\\Models\\' }
+        - any:
+            - has: { field: alias, pattern: $MODEL }
+            - all:
+                - not: { has: { field: alias, kind: name } }
+                - has:
+                    kind: qualified_name
+                    has: { kind: name, pattern: $MODEL }
   global-program:
     kind: program
     not: { has: { kind: namespace_definition } }
@@ -143,4 +166,4 @@ utils:
                 - not: { has: { field: alias, kind: name } }
                 - has:
                     kind: qualified_name
-                    has: { field: name, pattern: $BASE }
+                    has: { kind: name, pattern: $BASE }

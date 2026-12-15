@@ -256,7 +256,16 @@ function envAssignments(args: string): [string, string][] {
 
 function copySources(args: string) {
   if (/(?:^|\s)--from=/.test(args)) return [];
-  const words = args.startsWith('[') ? [...args.matchAll(/"([^"]*)"/g)].map((match) => match[1]) : args.split(/\s+/);
+  const operands = args.replace(/^(?:--\S+\s+)*/, '');
+  if (operands.startsWith('[')) {
+    try {
+      const paths: unknown = JSON.parse(operands);
+      return Array.isArray(paths) && paths.every((path) => typeof path === 'string') ? paths.slice(0, -1) : [];
+    } catch {
+      return [];
+    }
+  }
+  const words = operands.split(/\s+/);
   return words.filter((word) => word && !word.startsWith('--')).slice(0, -1);
 }
 
@@ -284,7 +293,7 @@ function secretBuildFindings({ name, args, line }: DockerInstruction): FileFindi
 
 function remoteAddFindings({ name, args, line }: DockerInstruction): FileFinding[] {
   if (name !== 'ADD' || /(?:^|\s)--checksum=/.test(args)) return [];
-  if (!args.split(/\s+/).some((word) => /^https?:\/\//i.test(word))) return [];
+  if (!copySources(args).some((word) => /^https?:\/\//i.test(word))) return [];
   return [
     {
       ruleId: 'dockerfile-add-remote-url',

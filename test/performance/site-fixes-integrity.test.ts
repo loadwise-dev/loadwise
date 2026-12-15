@@ -59,7 +59,7 @@ export class Pool {
   end(): Promise<void>;
 }
 export class Client {query(statement: Input, values?: unknown[]): Promise<{ rows: unknown[] }>}
-export interface PoolClient extends Client {release(): void}`,
+export interface PoolClient extends Client {release(destroy?: boolean): void}`,
 };
 
 test('pg transaction on the pool moves BEGIN to COMMIT onto one released client', (context) => {
@@ -77,21 +77,47 @@ test('pg transaction on the pool moves BEGIN to COMMIT onto one released client'
   assert.equal(findings.length, 2);
   assert.deepEqual(changeOf(findings[0]).after.split('\n'), [
     'const client = await pool.connect();',
+    'let discardClient = false;',
     'try {',
     "  await client.query('BEGIN');",
     "  await client.query('UPDATE accounts SET balance = balance - 1 WHERE id = $1', [from]);",
     "  await client.query('UPDATE accounts SET balance = balance + 1 WHERE id = $1', [to]);",
     "  await client.query('COMMIT');",
     '} catch (error) {',
-    "  await client.query('ROLLBACK');",
+    "  try { await client.query('ROLLBACK'); } catch { discardClient = true; }",
     '  throw error;',
     '} finally {',
-    '  client.release();',
+    '  client.release(discardClient);',
     '}',
   ]);
   assert.deepEqual(findings[1].fix, findings[0].fix);
   const fixed = fixedSource(source, fixOf(findings[0]));
   assert.equal(findingsFor(context, 'pg-transaction-on-pool', fixed, pgStub).length, 0);
+});
+
+test('a failed rollback discards the client and preserves the transaction error', async (context) => {
+  const source = `import { Pool } from 'pg';
+export async function run(pool: Pool) {
+  await pool.query('BEGIN');
+  await pool.query('COMMIT');
+}`;
+  const [finding] = findingsFor(context, 'pg-transaction-on-pool', source, pgStub);
+  const run = new Function('pool', `return (async () => {\n${changeOf(finding).after}\n})();`);
+  const original = new Error('commit failed');
+  for (const rollbackFails of [false, true]) {
+    const releases: boolean[] = [];
+    const client = {
+      async query(sql: string) {
+        if (sql === 'COMMIT') throw original;
+        if (sql === 'ROLLBACK' && rollbackFails) throw new Error('rollback failed');
+      },
+      release(destroy: boolean) {
+        releases.push(destroy);
+      },
+    };
+    await assert.rejects(run({ connect: async () => client }), (error) => error === original);
+    assert.deepEqual(releases, [rollbackFails]);
+  }
 });
 
 test('pg transaction with its own rollback keeps it and only adds the release', (context) => {
@@ -134,15 +160,40 @@ test('long pg transactions are wrapped in place and leave indentation to the for
   ].join('\n');
   const [finding] = findingsFor(context, 'pg-transaction-on-pool', source, pgStub);
   const fixed = fixedSource(source, fixOf(finding));
-  assert.ok(fixed.includes("  const client = await pool.connect();\n  try {\n  await client.query('BEGIN');"));
+  assert.ok(fixed.includes("  let discardClient = false;\n  try {\n  await client.query('BEGIN');"));
   assert.ok(fixed.includes("  await client.query('COMMIT');\n  } catch (error) {"));
-  assert.ok(fixed.endsWith('  } finally {\n    client.release();\n  }\n}'));
+  assert.ok(fixed.endsWith('  } finally {\n    client.release(discardClient);\n  }\n}'));
   assert.match(noteOf(finding), /formatter/);
   assert.equal(findingsFor(context, 'pg-transaction-on-pool', fixed, pgStub).length, 0);
 });
 
 test('pg transaction on the pool gets no fix when the pool escapes or results are used later', (context) => {
   const cases = {
+    'second transaction behind a SQL comment': [
+      "  await pool.query('BEGIN');",
+      "  await pool.query('COMMIT');",
+      "  await pool.query('SELECT 1');",
+      "  await pool.query('/* next */ BEGIN');",
+      "  await pool.query('COMMIT');",
+    ],
+    'rollback to a savepoint is not full rollback handling': [
+      "  await pool.query('BEGIN');",
+      "  await pool.query('ROLLBACK TO SAVEPOINT pt');",
+      "  await pool.query('COMMIT');",
+    ],
+    'a new transaction starts at commit': ["  await pool.query('BEGIN');", "  await pool.query('COMMIT AND CHAIN');"],
+    'multiple statements in one call': [
+      "  await pool.query('BEGIN');",
+      "  await pool.query('SELECT 1; COMMIT; BEGIN');",
+      "  await pool.query('COMMIT');",
+    ],
+    'separate transactions on the same pool': [
+      "  await pool.query('BEGIN');",
+      "  await pool.query('COMMIT');",
+      "  await pool.query('SELECT 1');",
+      "  await pool.query('START TRANSACTION');",
+      "  await pool.query('COMMIT');",
+    ],
     'pool passed to a helper': [
       "  await pool.query('BEGIN');",
       '  await audit(pool);',
@@ -167,6 +218,19 @@ test('pg transaction on the pool gets no fix when the pool escapes or results ar
     assert.ok(findings.length > 0, name);
     assert.equal(findings.filter((finding) => finding.fix).length, 0, name);
   }
+});
+
+test('a single commented transaction is still eligible for the pool fix', (context) => {
+  const source = `import { Pool } from 'pg';
+export async function run(pool: Pool) {
+  await pool.query({ ['text']: '/* next */ START /* tx */ TRANSACTION READ ONLY;' });
+  await pool.query('SELECT 1');
+  await pool.query('COMMIT AND NO CHAIN; -- finished');
+}`;
+  const findings = findingsFor(context, 'pg-transaction-on-pool', source, pgStub);
+  assert.equal(findings.length, 2);
+  assert.match(changeOf(findings[0]).after, /client\.release\(discardClient\);/);
+  assert.deepEqual(findings[0].fix, findings[1].fix);
 });
 
 test('pg unreleased checkout becomes a pool query', (context) => {
@@ -474,6 +538,7 @@ const drizzleStubs = {
   'node_modules/drizzle-orm/pg-core/db.d.ts': `
     export class Query extends Promise<unknown> {
       from(table: unknown): Query; where(clause: unknown): Query; set(data: object): Query;
+      leftJoin(table: unknown, on: unknown): Query; innerJoin(table: unknown, on: unknown): Query;
       returning(selection?: object): Query; orderBy(column: unknown): Query;
     }
     export class Database { select(selection?: object): Query; update(table: unknown): Query; delete(table: unknown): Query; }`,
@@ -518,6 +583,26 @@ test('Drizzle scope adds eq(table.field, value) to the query and imports what it
   let fixed = fixedSource(source, fixOf(findings[1]));
   fixed = fixedSource(fixed, fixOf(findings[0]));
   assert.equal(findingsFor(context, 'drizzle-scope-unverified', fixed, drizzleStubs, drizzlePolicy).length, 0);
+});
+
+test('Drizzle scope leaves joins for review even with a verified tenant binding', (context) => {
+  const source = [
+    "import type { Database } from 'drizzle-orm/pg-core/db';",
+    "import { eq } from 'drizzle-orm';",
+    "import { invoices } from '@app/schema';",
+    "import { tenant } from '@app/auth';",
+    'export async function run(db: Database, customers: { id: object }) {',
+    '  const tenantId = tenant();',
+    '  await db.select().from(invoices).leftJoin(customers, eq(invoices.id, customers.id));',
+    '  await db.select().from(invoices).innerJoin(customers, eq(invoices.id, customers.id));',
+    '}',
+  ].join('\n');
+  const findings = findingsFor(context, 'drizzle-scope-unverified', source, drizzleStubs, drizzlePolicy);
+  assert.equal(findings.length, 2);
+  for (const finding of findings) {
+    assert.match(finding.message, /joined tables/);
+    assert.equal(finding.fix, undefined);
+  }
 });
 
 test('Drizzle same-boolean update skips rows that already hold the value only after review', async (context) => {

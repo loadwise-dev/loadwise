@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ModuleKind, ModuleResolutionKind, type SourceFile } from 'typescript';
 import { ts } from './compiler.js';
 import { isTempRoot, safeExists } from '../project-root.js';
 import { declaredWorkspaceDirectories as workspaceDirectories } from '../workspaces.js';
-import type { SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../types.js';
 import { normalizeSlashes } from '../system/posix-path.js';
 import { parseJsonFile } from '../system/read-json.js';
@@ -129,7 +129,8 @@ interface WorkspaceFileScope {
   testKind: TestPathKind | undefined;
 }
 
-const cache = new WeakMap<SourceFile, CachedExecutionContext>();
+const noProgram = {};
+const programContexts = new WeakMap<object, WeakMap<SourceFile, CachedExecutionContext>>();
 const packageProfileCache = new Map<string, CachedPackageProfile>();
 // Long-lived processes (watch, LSP) reuse unchanged SourceFiles, so cached results are revalidated
 // against the manifest. Each root is stat'd once per synchronous task, which covers a whole scan.
@@ -431,6 +432,20 @@ function hasUseClientDirective(sourceFile: SourceFile): boolean {
   return false;
 }
 
+// Both engines receive the compiler options parsed by bundled TypeScript.
+const nodeModuleKinds = new Set([
+  ModuleKind.CommonJS,
+  ModuleKind.Node16,
+  ModuleKind.Node18,
+  ModuleKind.Node20,
+  ModuleKind.NodeNext,
+]);
+const nodeResolutions = new Set([
+  ModuleResolutionKind.Node10,
+  ModuleResolutionKind.Node16,
+  ModuleResolutionKind.NodeNext,
+]);
+
 function hasDomOnlyTsconfig(
   program: Pick<ProgramAdapter, 'getCompilerOptions'> | undefined,
   profile: PackageProfile | undefined,
@@ -441,18 +456,8 @@ function hasDomOnlyTsconfig(
   const hasDomLib = libs.some((entry) => entry === 'dom' || entry.startsWith('dom.') || entry.includes('lib.dom'));
   if (!hasDomLib) return false;
   // Node module/resolution targets run on Node even when `dom` is included for global fetch/URL.
-  const moduleKind = options.module;
-  const moduleResolution = options.moduleResolution;
-  if (
-    moduleKind === (ts.ModuleKind?.CommonJS ?? 1) ||
-    moduleKind === (ts.ModuleKind?.Node16 ?? 100) ||
-    moduleKind === (ts.ModuleKind?.NodeNext ?? 199) ||
-    moduleResolution === (ts.ModuleResolutionKind?.Node10 ?? 2) ||
-    moduleResolution === (ts.ModuleResolutionKind?.Node16 ?? 3) ||
-    moduleResolution === (ts.ModuleResolutionKind?.NodeNext ?? 99)
-  ) {
-    return false;
-  }
+  if (options.module !== undefined && nodeModuleKinds.has(options.module)) return false;
+  if (options.moduleResolution !== undefined && nodeResolutions.has(options.moduleResolution)) return false;
   // Omitted `types` lets TypeScript auto-include @types/node; only an explicit types list excluding
   // `node` (and not merely a test-runner global like vitest/globals) indicates a DOM-only project.
   if (!Array.isArray(options.types) || options.types.length === 0) return false;
@@ -527,6 +532,12 @@ export function classifyExecutionContext(
   const pkgRoot = findPackageRoot(path.dirname(path.resolve(sourceFile.fileName)));
   const profile = pkgRoot ? packageProfileForRoot(pkgRoot) : undefined;
   const scope = workspaceScopeForFile(sourceFile.fileName);
+  const key = program ?? noProgram;
+  let cache = programContexts.get(key);
+  if (!cache) {
+    cache = new WeakMap();
+    programContexts.set(key, cache);
+  }
   const existing = cache.get(sourceFile);
   if (existing?.scopedPath === scope.scopedPath && existing.root === pkgRoot && existing.profile === profile) {
     return existing.result;

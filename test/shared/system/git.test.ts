@@ -17,7 +17,8 @@ const markerFractionDigits = 9;
 function temporaryDirectory(t: test.TestContext): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-git-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  return directory;
+  // The Windows runner's TEMP can use an 8.3 alias, while Git lookup returns canonical paths.
+  return fs.realpathSync.native(directory);
 }
 
 function temporaryRepository(t: test.TestContext): string {
@@ -188,6 +189,32 @@ test(
     });
     process.env.PATH = [planted, installed].join(path.delimiter);
     assert.equal(gitExecutable(repository), path.join(installed, 'git.exe'));
+  },
+);
+
+test(
+  'on Windows, Git lookup rejects directories and junctions back into the project',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const workspace = temporaryDirectory(context);
+    const project = path.join(workspace, 'project');
+    const linked = path.join(workspace, 'linked');
+    const installed = path.join(workspace, 'installed');
+    fs.mkdirSync(path.join(workspace, 'git.exe'));
+    fs.mkdirSync(project);
+    fs.writeFileSync(path.join(project, 'git.exe'), '');
+    fs.symlinkSync(project, linked, 'junction');
+    fs.mkdirSync(installed);
+    const executable = path.join(installed, 'git.exe');
+    fs.writeFileSync(executable, '');
+    const savedPath = process.env.PATH;
+    context.after(() => {
+      process.env.PATH = savedPath;
+    });
+    process.env.PATH = [workspace, linked, installed].join(path.delimiter);
+    assert.equal(gitExecutable(project), fs.realpathSync.native(executable));
+    process.env.PATH = linked;
+    assert.equal(gitExecutable(project), undefined);
   },
 );
 

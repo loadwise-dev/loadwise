@@ -7,6 +7,7 @@ import { gitOutputOrThrow } from '../system/git.js';
 import type { FixChange } from '../types.js';
 import type { FileUpdate } from '../types/fix-run.js';
 import { hunkRange } from './fix-convergence.js';
+import { lineHunks } from './fix-presentation-rows.js';
 import { CliUsageError } from '../system/sentry.js';
 
 export interface FixScope {
@@ -27,26 +28,32 @@ function scopedWorkspaceRoots({ directory, workspace }: FixScope): string[] | un
   return [...packages, ...withoutConfig].map(({ directory }) => realTarget(directory));
 }
 
-// Every contiguous block of untouched original lines must survive in order. Anchor the first
-// and last blocks to their file boundaries. This also handles edits far apart in a large file.
+// Check changed rows, not just surviving text. A generated insertion can contain a copy of
+// an untouched block that a later edit accidentally modified.
 function preservesOutsideRanges(before: string, after: string, ranges: readonly [number, number][]): boolean {
   const rows = before.split('\n');
-  const output = '\n' + after + '\n';
-  let originalRow = 0;
-  let outputOffset = 0;
-  for (const [start, end] of ranges) {
-    const nextRow = Math.min(start - 1, rows.length);
-    if (originalRow < nextRow) {
-      const block = '\n' + rows.slice(originalRow, nextRow).join('\n') + '\n';
-      const found = output.indexOf(block, outputOffset);
-      if (found < 0 || (originalRow === 0 && found !== 0)) return false;
-      outputOffset = found + block.length - 1;
+  const output = after.split('\n');
+  if (ranges.length > 1) {
+    const hunks = lineHunks(rows, output);
+    if (hunks) {
+      return hunks.every(({ start, end }) => ranges.some(([first, last]) => first - 1 <= start && end <= last));
     }
-    originalRow = Math.max(originalRow, end);
+    // Beyond the diff budget only accept edits with unchanged line coordinates.
+    if (rows.length !== output.length) return false;
   }
-  if (originalRow >= rows.length) return true;
-  const suffix = '\n' + rows.slice(originalRow).join('\n') + '\n';
-  return output.endsWith(suffix) && output.length - suffix.length >= outputOffset;
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    for (; cursor < start - 1 && cursor < rows.length; cursor++) {
+      if (rows[cursor] !== output[cursor]) return false;
+    }
+    cursor = Math.min(rows.length, end);
+  }
+  const suffixLength = rows.length - cursor;
+  if (output.length - suffixLength < ranges[0][0] - 1) return false;
+  for (let offset = 1; offset <= suffixLength; offset++) {
+    if (rows.at(-offset) !== output.at(-offset)) return false;
+  }
+  return true;
 }
 
 export function fixScopeGuard(scope: FixScope): FixScopeGuard | undefined {

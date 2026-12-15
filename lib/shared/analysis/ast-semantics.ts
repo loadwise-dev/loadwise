@@ -8,6 +8,7 @@ import {
   identifiersByName,
   isPropertyNamePosition,
   outermostExpression,
+  referenceSymbol,
   singleUseConstValue,
   symbolOf,
   unwrapExpression,
@@ -105,15 +106,14 @@ function directGetterValue(property: ObjectLiteralElementLike): Expression | und
 // once per declaration, so the file's cached name index replaces a walk of the whole scope on every call.
 function referencesOf(identifier: Identifier, scope: Node, checker: CheckerAdapter): Identifier[] {
   const symbol = checker.getSymbolAtLocation(identifier);
+  if (!symbol) return [];
   const sameName = identifiersByName(scope.getSourceFile()).get(identifier.text) ?? [];
   return sameName.filter(
     (node) =>
       node !== identifier &&
       node.pos >= scope.pos &&
       node.end <= scope.end &&
-      (ts.isShorthandPropertyAssignment(node.parent)
-        ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : checker.getSymbolAtLocation(node)) === symbol,
+      referenceSymbol(node, checker) === symbol,
   );
 }
 

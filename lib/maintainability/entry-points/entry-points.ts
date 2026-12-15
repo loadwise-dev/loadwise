@@ -101,9 +101,11 @@ function packageEntryPaths(manifest: PackageManifest): string[] {
 
 function nestEntryPaths(config: NestProject): string[] {
   const projects = Object.values(config.projects ?? {});
-  return [config, ...projects].map(
-    (project) => `${project.sourceRoot ?? (project === config ? 'src' : project.root)}/${project.entryFile ?? 'main'}`,
-  );
+  return [config, ...projects].map((project) => {
+    const sourceRoot =
+      project.sourceRoot ?? (project === config ? undefined : project.root) ?? config.sourceRoot ?? 'src';
+    return `${sourceRoot}/${project.entryFile ?? 'main'}`;
+  });
 }
 
 // Node substitutes the same captured subpath for every star on the right side of an exports map.
@@ -249,7 +251,11 @@ function workspaceGlobs(folder: string): string[] | undefined {
 }
 
 // Member globs are shallow (apps/*, packages/**), so a bounded walk of folders is enough.
-function matchingMemberFolders(folder: string, included: readonly GlobPattern[]): string[] {
+function matchingMemberFolders(folder: string, globs: readonly string[]): string[] {
+  const rules = globs.map((glob) => ({
+    include: !glob.startsWith('!'),
+    pattern: globExpression(glob.replace(/^!/, '').replace(/\/$/, ''), toolGlobOptions),
+  }));
   const members: string[] = [];
   const pending = [''];
   for (let relative = pending.pop(); relative !== undefined; relative = pending.pop()) {
@@ -257,7 +263,7 @@ function matchingMemberFolders(folder: string, included: readonly GlobPattern[])
     for (const entry of readFolder(path.join(folder, relative))) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || skippedFolders.has(entry.name)) continue;
       const child = relative ? `${relative}/${entry.name}` : entry.name;
-      if (included.some((pattern) => pattern.test(child))) members.push(path.join(folder, child));
+      if (rules.findLast(({ pattern }) => pattern.test(child))?.include) members.push(path.join(folder, child));
       pending.push(child);
     }
   }
@@ -272,10 +278,7 @@ function siblingWorkspaces(packageFolder: string): string[] {
       if (fs.existsSync(path.join(folder, '.git'))) return [];
       continue;
     }
-    const included = globs
-      .filter((glob) => !glob.startsWith('!'))
-      .map((glob) => globExpression(glob.replace(/\/$/, ''), toolGlobOptions));
-    const members = matchingMemberFolders(folder, included);
+    const members = matchingMemberFolders(folder, globs);
     const scanned = path.resolve(packageFolder);
     return members.includes(scanned) ? members.filter((member) => member !== scanned) : [];
   }
@@ -432,7 +435,8 @@ function createEntryPoints(
     const size = ts.sys.getFileSize?.(absolute);
     if (!size || size > maxHtmlEntryBytes) return;
     for (const src of htmlScriptEntries(ts.sys.readFile(absolute))) {
-      addKnownEntry(path.posix.join(directory, src));
+      const base = src.startsWith('/') ? nearestPackage(file) : directory;
+      addKnownEntry(path.posix.join(base, path.posix.normalize(src)));
     }
   }
 
@@ -515,13 +519,13 @@ function createEntryPoints(
     if (configFile.test(file) || jsonConfigFile.test(file)) return addConfigFiles(file, directory);
     if (/\.html$/i.test(name)) return addHtmlScripts(file, directory);
     if (mochaConfigYaml.test(name)) {
-      for (const entry of mochaYamlPaths(ts.sys.readFile(path.join(root, file)) ?? ''))
-        addConfigPath(directory, entry, true);
-      return;
+      return addConfigPaths(directory, mochaYamlPaths(ts.sys.readFile(path.join(root, file)) ?? ''), true);
     }
     if (name === '.sequelizerc') addSequelizeEntries(file, directory);
   }
-  for (const file of inventory) addFileEntries(file);
+  // Root-relative script sources need their package even when index.html sorts before package.json.
+  for (const file of inventory) if (path.posix.basename(file) === 'package.json') addFileEntries(file);
+  for (const file of inventory) if (path.posix.basename(file) !== 'package.json') addFileEntries(file);
 
   // Folders that source code reads from by a computed file name or serves statically hold files
   // nothing imports.
@@ -533,7 +537,7 @@ function createEntryPoints(
   // Drizzle configs often sit above the scanned folder, at the package or repository root.
   function addPathOrGlob(configFolder: string, entry: string): void {
     const relative = normalizeSlashes(path.relative(root, path.resolve(configFolder, entry)));
-    if (!relative || relative.startsWith('..')) return;
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return;
     if (/[*?{]/.test(entry)) {
       const patterns = toolGlobExpressions(relative);
       for (const file of known) if (patterns.some((pattern) => pattern.test(file))) explicit.add(file);

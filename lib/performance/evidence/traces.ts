@@ -15,6 +15,15 @@ interface TraceInspection {
 
 const DEFAULT_THRESHOLD = 5;
 const CLIENT_KIND = 3;
+const SPAN_KINDS = [
+  'SPAN_KIND_UNSPECIFIED',
+  'SPAN_KIND_INTERNAL',
+  'SPAN_KIND_SERVER',
+  'SPAN_KIND_CLIENT',
+  'SPAN_KIND_PRODUCER',
+  'SPAN_KIND_CONSUMER',
+];
+const STATUS_CODES = ['STATUS_CODE_UNSET', 'STATUS_CODE_OK', 'STATUS_CODE_ERROR'];
 const MAX_CACHED_SIGNATURES = 128;
 const MAX_CACHED_CHARACTERS = 2048;
 const TRACE_ID = /^[a-f\d]{32}$/i;
@@ -253,17 +262,32 @@ function signatureFingerprint(signature: string, cache: Map<string, string>): st
   return fingerprint;
 }
 
-// Checks the members the grouping relies on; the validated shape is what `span` has afterwards.
+// Protobuf JSON can spell enums by name. Keep numeric exports allocation-free and leave the input untouched.
+function normalizeSpanEnums(span: OtlpRecord): OtlpRecord {
+  const { status } = span;
+  const kind = typeof span.kind === 'string' ? SPAN_KINDS.indexOf(span.kind) : span.kind;
+  if (isRecord(status) && typeof status.code === 'string') {
+    return { ...span, kind, status: { ...status, code: STATUS_CODES.indexOf(status.code) } };
+  }
+  return kind === span.kind ? span : { ...span, kind };
+}
+
 function assertSpanShape(span: OtlpRecord): asserts span is OtlpRecord & OtlpSpan {
   const { kind, status } = span;
-  if (kind !== undefined && (typeof kind !== 'number' || !Number.isInteger(kind) || kind < 0 || kind > 5)) {
+  if (
+    kind !== undefined &&
+    (typeof kind !== 'number' || !Number.isInteger(kind) || kind < 0 || kind >= SPAN_KINDS.length)
+  ) {
     throw new TypeError('Invalid OTLP numeric span kind.');
   }
   if (
     status !== undefined &&
     (!isRecord(status) ||
       (status.code !== undefined &&
-        (typeof status.code !== 'number' || !Number.isInteger(status.code) || status.code < 0 || status.code > 2)))
+        (typeof status.code !== 'number' ||
+          !Number.isInteger(status.code) ||
+          status.code < 0 ||
+          status.code >= STATUS_CODES.length)))
   ) {
     throw new TypeError('Invalid OTLP span status.');
   }
@@ -324,7 +348,8 @@ function recordGroup(groups: Map<string, RepeatedSpanGroup>, key: string, groupe
   });
 }
 
-function addSpan(span: OtlpRecord, resource: string, state: TraceState): void {
+function addSpan(rawSpan: OtlpRecord, resource: string, state: TraceState): void {
+  const span = normalizeSpanEnums(rawSpan);
   const { seen, groups, signatures, batchParents, duplicateReads } = state;
   if (!state.lastTraceId || span.traceId !== state.lastTraceId)
     state.lastTraceId = id(span.traceId, TRACE_ID, 'traceId');

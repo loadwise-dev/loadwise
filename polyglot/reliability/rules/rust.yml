@@ -31,7 +31,8 @@ rule:
               - kind: attribute_item
               - regex: '^#\[(cfg\(test\)|cfg\(all\(test\b.*\)\)|test|[\w:]+::test(\(.*\))?|test_case\(.*\)|rstest(\(.*\))?|wasm_bindgen_test(\(.*\))?|bench|quickcheck)\]$'
             stopBy:
-              not: { kind: attribute_item }
+              not:
+                any: [{ kind: attribute_item }, { kind: line_comment }, { kind: block_comment }]
 
 ---
 id: rust-blocking-std-in-async
@@ -61,8 +62,15 @@ utils:
         - kind: arguments
           inside: { matches: executor-spawn }
         - kind: let_declaration
+          pattern: $BINDING
           has: { field: pattern, kind: identifier, pattern: $FUTURE }
           precedes:
+            stopBy: end
+            not:
+              follows:
+                stopBy: end
+                has: { kind: identifier, pattern: $FUTURE, stopBy: end }
+                follows: { stopBy: end, pattern: $BINDING }
             any:
               - matches: polls-bound-future
               - kind: expression_statement
@@ -96,12 +104,61 @@ id: rust-mutex-guard-across-await
 language: Rust
 severity: warning
 message: This standard-library MutexGuard remains live across an await. Release the lock before awaiting unless the caller requires it to stay held.
+utils:
+  suspension:
+    kind: await_expression
+    not:
+      has: { kind: identifier, pattern: $GUARD, stopBy: end }
+  scope-boundary:
+    any: [{ kind: closure_expression }, { kind: function_item }, { kind: async_block }]
+  possible-guard-move:
+    has:
+      kind: identifier
+      pattern: $GUARD
+      stopBy: end
+      not: { inside: { kind: reference_expression } }
+  standard-mutex:
+    any:
+      - regex: '^(&\s*(mut\s+)?)?(::)?std::sync::Mutex\s*<'
+      - all:
+          - regex: '^(&\s*(mut\s+)?)?Mutex\s*<'
+          - inside:
+              any: [{ kind: source_file }, { kind: declaration_list }]
+              stopBy: { kind: mod_item }
+              has:
+                kind: use_declaration
+                regex: '\buse\s+(::)?std::sync::(Mutex\s*;|\{\s*(\w+\s*,\s*)*Mutex\s*[,}])'
 rule:
   all:
     - kind: let_declaration
+    - pattern: $BINDING
     - has: { field: pattern, kind: identifier, pattern: $GUARD }
-    - has: { field: type, regex: '^(::)?std::sync::MutexGuard\s*<' }
-    - has: { field: value, regex: '\S' }
+    - any:
+        - all:
+            - has: { field: type, regex: '^(::)?std::sync::MutexGuard\s*<' }
+            - has: { field: value, regex: '\S' }
+        - all:
+            - has:
+                field: value
+                any:
+                  - pattern: $LOCK.lock().unwrap()
+                  - pattern: $LOCK.lock().expect($MESSAGE)
+                  - pattern: $LOCK.lock()?
+            - inside:
+                kind: function_item
+                stopBy: { matches: scope-boundary }
+                has:
+                  field: parameters
+                  has:
+                    kind: parameter
+                    all:
+                      - has: { field: pattern, pattern: $LOCK }
+                      - has: { field: type, matches: standard-mutex }
+            - not:
+                follows:
+                  kind: let_declaration
+                  has: { field: pattern, pattern: $LOCK }
+                  stopBy: end
     - inside:
         kind: function_item
         stopBy:
@@ -110,8 +167,18 @@ rule:
           kind: function_modifiers
           regex: '\basync\b'
     - precedes:
-        kind: expression_statement
-        has:
-          kind: await_expression
-          not:
-            has: { kind: identifier, pattern: $GUARD, stopBy: end }
+        # A plain borrow keeps the guard live. Stop at other uses that could transfer ownership.
+        stopBy: end
+        any:
+          - matches: suspension
+          - has:
+              matches: suspension
+              stopBy: { matches: scope-boundary }
+        not:
+          any:
+            - matches: scope-boundary
+            - matches: possible-guard-move
+            - follows:
+                stopBy: end
+                matches: possible-guard-move
+                follows: { stopBy: end, pattern: $BINDING }

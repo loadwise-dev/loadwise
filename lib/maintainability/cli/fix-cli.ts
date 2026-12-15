@@ -4,7 +4,7 @@ import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
 import { applyFix } from './apply-fix.js';
 import { relocatedChanges, relocationNote } from '../../editor/apply-fix.js';
 import type { RelocatedChange } from '../../editor/apply-fix.js';
-import { combineApprovedExports, isExplicitExportRemoval } from '../unused/module-usage-named-exports.js';
+import { combineApprovedBindings, isExplicitExportRemoval } from '../unused/module-usage-named-exports.js';
 import type { WrittenByFile } from './apply-fix.js';
 import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
 import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
@@ -345,10 +345,11 @@ async function applyFixes(
       if (decision === 'skip') continue;
       if (decision === 'all') applyRest = true;
     }
-    if (guard || isExplicitExportRemoval(finding)) approved.push(finding);
+    if (guard || isExplicitExportRemoval(finding) || (!all && finding.ruleId === 'unused-import'))
+      approved.push(finding);
     else applyApproved(finding);
   }
-  combineApprovedExports(approved);
+  await combineApprovedBindings(approved);
   if (guard) {
     const batch = applyScoped(approved, { root, guard, reviewReservations: findings, format, history });
     tally.applied = batch.applied.length;

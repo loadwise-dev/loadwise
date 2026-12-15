@@ -197,6 +197,10 @@ test('effective positive batch filters retain singleton grouping, mixed OR, nega
         await db.user.findMany({where: {id: {in: group.map(item => 42)}}}); // repeat
         await db.user.findMany({where: {id: {in: group}, id: 1}}); // repeat
         await db.user.findMany({where: {OR: [{id: {in: group}}, {owner: {in: group}}]}});
+        await db.user.findMany({where: {AND: [{id: {in: group}}, {enabled: true}]}});
+        await db.user.findMany({where: {AND: {AND: {id: {in: group}}}}});
+        await db.user.findMany({where: {AND: [{NOT: {id: {in: group}}}]}}); // repeat
+        await db.user.findMany({where: {AND: {id: {in: group}}, ...overrides}}); // repeat
         await db.user.findMany({where: {...overrides, id: {in: group}}});
       }
     }`;

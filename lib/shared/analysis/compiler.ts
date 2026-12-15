@@ -11,6 +11,22 @@ import { normalizeSlashes } from '../system/posix-path.js';
 let ts: typeof TypeScript = bundled;
 let nativeSelected: typeof TypeScript | undefined;
 
+// The same token can have different numeric values in the bundled and native compilers.
+// A rule may run with both during one process, including nested withSyntax calls.
+export function syntaxKindSet(read: () => readonly TypeScript.SyntaxKind[]) {
+  const byCompiler = new WeakMap<typeof TypeScript.SyntaxKind, ReadonlySet<TypeScript.SyntaxKind>>();
+  return {
+    has(kind: TypeScript.SyntaxKind): boolean {
+      let kinds = byCompiler.get(ts.SyntaxKind);
+      if (!kinds) {
+        kinds = new Set(read());
+        byCompiler.set(ts.SyntaxKind, kinds);
+      }
+      return kinds.has(kind);
+    },
+  };
+}
+
 function selectNativeSyntax(nativeSyntax: typeof TypeScript): void {
   if (nativeSelected && nativeSelected !== nativeSyntax) throw new Error('Run --native in a fresh process.');
   nativeSelected = nativeSyntax;
@@ -42,10 +58,15 @@ function withSyntax<Result>(chosenSyntax: typeof TypeScript, fn: () => Result): 
 
 // TypeScript 6 dropped the no-default-lib marker from its lib files, so they are recognized by
 // location.
+function libraryPath(fileName: string): string {
+  const normalized = normalizeSlashes(fileName);
+  return bundled.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
+}
+
 let defaultLibraryFolder: string | undefined;
 function isBundledLibrary(fileName: string) {
-  defaultLibraryFolder ??= normalizeSlashes(path.dirname(ts.getDefaultLibFilePath({}))) + '/';
-  const normalized = normalizeSlashes(fileName);
+  defaultLibraryFolder ??= libraryPath(path.dirname(bundled.getDefaultLibFilePath({}))) + '/';
+  const normalized = libraryPath(fileName);
   return (
     normalized.startsWith(defaultLibraryFolder) &&
     /^lib\.[^/]*\.d\.ts$/.test(normalized.slice(defaultLibraryFolder.length))

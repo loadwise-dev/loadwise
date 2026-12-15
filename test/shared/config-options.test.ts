@@ -40,6 +40,42 @@ test('accepts valid per-rule options in rules and overrides and merges them in r
   assert.equal(settings.ruleOptions('floating-promise'), undefined);
 });
 
+test('file overrides and ignores do not silence findings on the project itself', (context) => {
+  const directory = writeConfig(context, {
+    rules: { 'large-module': 'warn', 'large-class': 'off' },
+    overrides: [{ files: ['**'], rules: { 'large-module': 'off' } }],
+    ignore: ['packages/**'],
+  });
+  const settings = loadSettings({ directory });
+  const project = { ruleId: 'large-module', message: 'project' };
+  const findings = [project, { ...project, file: 'src/a.ts' }, { ...project, ruleId: 'large-class' }];
+  assert.deepEqual(settings.apply(findings, path.join(directory, 'packages/app')), [{ ...project, level: 'warn' }]);
+});
+
+test('a child base level supersedes a parent override but its own override can re-enable the rule', (context) => {
+  const rule = 'large-module';
+  const parent = writeConfig(context, {
+    ignore: ['app/private/**'],
+    overrides: [{ files: ['app/src/**'], rules: { [rule]: 'warn' } }],
+  });
+  const directory = path.join(parent, 'app');
+  fs.mkdirSync(directory);
+  const child = {
+    extends: '../loadwise.config.json',
+    ignore: [{ include: 'private/example.ts' }],
+    rules: { [rule]: 'off' },
+  };
+  const filename = path.join(directory, 'loadwise.config.json');
+  fs.writeFileSync(filename, JSON.stringify(child));
+  const settings = loadSettings({ directory });
+  assert.equal(settings.isRuleOffEverywhere(rule), true);
+  assert.equal(settings.isRuleEnabled(rule, directory, 'src/a.ts'), false);
+  assert.equal(settings.isIgnored?.(directory, 'private/example.ts'), true);
+  const overrides = [{ files: ['src/**'], rules: { [rule]: 'error' } }];
+  fs.writeFileSync(filename, JSON.stringify({ ...child, overrides }));
+  assert.equal(loadSettings({ directory }).isRuleOffEverywhere(rule), false);
+});
+
 test('rejects unknown option names on configurable and non-configurable rules', (context) => {
   const unknownForConfigurable = writeConfig(context, {
     rules: {

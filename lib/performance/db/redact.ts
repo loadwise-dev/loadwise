@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import { escapeRegExp } from '../../shared/system/text-helpers.js';
 import type { Redactor } from '../types/db-connection.js';
 
@@ -19,6 +20,7 @@ interface ParsedConnectionUrl {
   user: string;
   rawUserInfo: string;
   password: string;
+  querySecrets: string[];
   hosts: string[];
   database: string;
 }
@@ -28,6 +30,7 @@ const replacement = '[redacted]';
 const socketErrorTarget = /\b((?:connect|getaddrinfo|querySrv|queryTxt)\s+E[A-Z]+)\s+\S+/g;
 const ipv4Address = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g;
 const bracketedIpv6Address = /\[[0-9a-fA-F:.]+\](?::\d+)?/g;
+const bareIpv6Candidate = /(?<![\w:])[a-f\d:]*:[a-f\d:]+(?:\.\d+){0,3}(?:%[\w-]+)?/gi;
 const minimumLabelsForParentDomain = 3;
 const minimumSubstringSecretLength = 4;
 
@@ -78,7 +81,7 @@ function createRedactor({ url, user, password, hosts = [], extra = [] }: Redacto
   // letter would garble the message and reveal the value by the pattern of the gaps.
   const shortTokens = longestFirst([...hidden, ...named])
     .filter((secret) => secret.length < minimumSubstringSecretLength)
-    .map((secret) => wholeTokenPattern(secret, 'g'));
+    .map((secret) => wholeTokenPattern(secret, 'gi'));
   return function redact(text: unknown): string {
     let result = String(text ?? '');
     for (const pattern of substringPatterns) result = result.replaceAll(pattern, replacement);
@@ -86,8 +89,9 @@ function createRedactor({ url, user, password, hosts = [], extra = [] }: Redacto
     for (const token of shortTokens) result = result.replace(token, replacement);
     return result
       .replaceAll(socketErrorTarget, `$1 ${replacement}`)
-      .replaceAll(ipv4Address, replacement)
-      .replaceAll(bracketedIpv6Address, replacement);
+      .replaceAll(bracketedIpv6Address, replacement)
+      .replaceAll(bareIpv6Candidate, (candidate) => (isIPv6(candidate) ? replacement : candidate))
+      .replaceAll(ipv4Address, replacement);
   };
 }
 
@@ -112,23 +116,51 @@ function describeError(error: unknown, redact: Redactor): string {
   return code && !message.startsWith(code) ? `${code}: ${message}` : message;
 }
 
+const secretOption =
+  /^(?:password|passwd|pwd|sslpassword|token|access_token|authToken|awsSessionToken|api_key|secret)$/i;
+
+function querySecrets(query: string): string[] {
+  const secrets: string[] = [];
+  for (const option of query.split('&')) {
+    const separator = option.indexOf('=');
+    if (separator < 0) continue;
+    for (const [name, value] of new URLSearchParams(option)) {
+      if (secretOption.test(name)) secrets.push(option.slice(separator + 1), value);
+    }
+  }
+  return secrets;
+}
+
+function beforeConnectionOptions(rest: string): string {
+  // Bare question marks can occur in credentials. Exclude query values, which may themselves contain '@'.
+  const optionStart = rest.search(/\?[^?/@&=]*[&=]/);
+  if (optionStart === -1) return rest;
+  const prefix = rest.slice(0, optionStart);
+  // A nonnumeric port indicates user:password, even when the password contains a query-like '?key=value'.
+  if (!prefix.startsWith('[') && /^[^:/@?,]+:[^/@?,]*$/.test(prefix) && !/:\d+$/.test(prefix)) {
+    const at = rest.indexOf('@', optionStart);
+    if (at !== -1) return rest.slice(0, at + 1);
+  }
+  return prefix;
+}
+
 // Parses scheme://user:password@host1:port,host2/db?options without WHATWG URL, which rejects
 // multi-host strings.
 function parseConnectionUrl(url: string | undefined): ParsedConnectionUrl | undefined {
   const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/(.*)$/s.exec(url ?? '');
   if (!match) return;
   const [, scheme, rest] = match;
-  const queryStart = rest.indexOf('?');
-  const beforeQuery = queryStart === -1 ? rest : rest.slice(0, queryStart);
+  const beforeOptions = beforeConnectionOptions(rest);
   // Unencoded passwords may contain `@` or `/`, host lists contain neither, and database paths may
   // contain `@`. When an `@` comes before the first `/`, the last such `@` ends the user info and
   // later ones belong to the path; otherwise the `/` sits in the password and the last `@` overall
   // ends it.
-  const firstSlash = beforeQuery.indexOf('/');
-  const authorityAt = (firstSlash === -1 ? beforeQuery : beforeQuery.slice(0, firstSlash)).lastIndexOf('@');
-  const at = authorityAt === -1 ? beforeQuery.lastIndexOf('@') : authorityAt;
-  const userInfo = at === -1 ? '' : beforeQuery.slice(0, at);
-  const afterUserInfo = beforeQuery.slice(at + 1);
+  const firstSlash = beforeOptions.indexOf('/');
+  const authorityAt = (firstSlash === -1 ? beforeOptions : beforeOptions.slice(0, firstSlash)).lastIndexOf('@');
+  const at = authorityAt === -1 ? beforeOptions.lastIndexOf('@') : authorityAt;
+  const userInfo = at === -1 ? '' : rest.slice(0, at);
+  const queryStart = rest.indexOf('?', at + 1);
+  const afterUserInfo = rest.slice(at + 1, queryStart === -1 ? undefined : queryStart);
   const pathStart = afterUserInfo.indexOf('/');
   const hostList = pathStart === -1 ? afterUserInfo : afterUserInfo.slice(0, pathStart);
   const pathname = pathStart === -1 ? '' : afterUserInfo.slice(pathStart + 1);
@@ -149,6 +181,7 @@ function parseConnectionUrl(url: string | undefined): ParsedConnectionUrl | unde
     user: decode(colon === -1 ? userInfo : userInfo.slice(0, colon)),
     rawUserInfo: userInfo,
     password: colon === -1 ? '' : decode(userInfo.slice(colon + 1)),
+    querySecrets: queryStart === -1 ? [] : querySecrets(rest.slice(queryStart + 1)),
     hosts,
     database: decode(pathname.split('/')[0] ?? ''),
   };

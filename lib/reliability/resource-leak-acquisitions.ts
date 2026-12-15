@@ -4,8 +4,8 @@
 import { ts } from '../shared/analysis/compiler.js';
 import { calleeName } from '../performance/analysis/call-syntax.js';
 import { walkNodes } from './walk.js';
-import { findingAt } from './source-helpers.js';
-import { sessionCheckout } from './resource-leak-sessions.js';
+import { findingAt, inspectsOnly } from './source-helpers.js';
+import { sessionCheckout, transactionExecution } from './resource-leak-sessions.js';
 import {
   exitsBeforeRelease,
   insideNestedFunction,
@@ -26,7 +26,6 @@ import type {
   NamespaceImport,
   Node,
   SourceFile,
-  SyntaxKind,
   VariableDeclaration,
   VariableStatement,
 } from 'typescript';
@@ -36,7 +35,11 @@ type AcquisitionRule =
   'file-handle-not-closed' | 'query-runner-not-released' | 'browser-not-closed' | 'db-pool-client-not-released';
 type ReferenceKind = 'release-in-finally' | 'release-in-catch' | 'release-elsewhere' | 'use' | 'handoff';
 type LeakState =
-  'conditional-success-release' | 'never-released' | 'released-only-on-error' | 'released-outside-finally';
+  | 'conditional-finally-release'
+  | 'conditional-success-release'
+  | 'never-released'
+  | 'released-only-on-error'
+  | 'released-outside-finally';
 
 const typeormPackage = /[\\/]node_modules[\\/]typeorm[\\/]/;
 
@@ -112,12 +115,6 @@ const playwrightModules = new Set(['playwright', 'playwright-core']);
 const puppeteerModules = new Set(['puppeteer', 'puppeteer-core']);
 const playwrightEngines = new Set(['chromium', 'firefox', 'webkit']);
 const playwrightLaunchers = new Set(['launch', 'launchPersistentContext']);
-const comparisonOperators: ReadonlySet<SyntaxKind> = new Set([
-  ts.SyntaxKind.EqualsEqualsToken,
-  ts.SyntaxKind.EqualsEqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsEqualsToken,
-]);
 // The only calls an acquisition rule starts from (`fs.open`, `launch`, `connect`, `createQueryRunner`, transactions and
 // sessions), so a file without these words has nothing to check.
 const acquisitionWords = /open|launch|connect|getConnection|createQueryRunner|[tT]ransaction|reserve|startSession/;
@@ -330,16 +327,6 @@ function outermostWrapper(node: Node): Node {
   return current;
 }
 
-// `if (handle)`, `!handle` and `handle === undefined` look at the value without passing it on.
-function inspectsOnly(node: Node): boolean {
-  const parent = node.parent;
-  if (ts.isIfStatement(parent)) return parent.expression === node;
-  if (ts.isConditionalExpression(parent)) return parent.condition === node;
-  if (ts.isPrefixUnaryExpression(parent)) return parent.operator === ts.SyntaxKind.ExclamationToken;
-  if (ts.isTypeOfExpression(parent)) return true;
-  return ts.isBinaryExpression(parent) && comparisonOperators.has(parent.operatorToken.kind);
-}
-
 // A release counts when it sits in the finally block of a try inside the declaring block. One inside
 // a nested function runs whenever that function does, so ownership has moved there.
 function releasePlacement(release: Node, container: Node): 'finally' | 'catch' | 'function' | 'plain' {
@@ -452,7 +439,7 @@ function releaseStatements(
   return references.flatMap<Node>((reference, index) => {
     if (kinds[index] !== placement) return [];
     const access = outermostWrapper(reference).parent;
-    const call = access.parent;
+    const call = transactionExecution(access.parent) ?? access.parent;
     if (placement !== 'release-elsewhere') return finallyReleaseStatement(call, checker);
     const expression = ts.isAwaitExpression(call.parent) ? call.parent : call;
     return ts.isExpressionStatement(expression.parent) ? [expression.parent] : [];
@@ -531,8 +518,7 @@ function leakState(acquisition: Acquisition, checker: CheckerAdapter): LeakState
   );
   if (kinds.includes('handoff')) return;
   if (kinds.includes('release-in-finally')) {
-    if (databasePool && releaseCanBeSkipped(statement, references, kinds, container, checker))
-      return 'released-outside-finally';
+    if (releaseCanBeSkipped(statement, references, kinds, container, checker)) return 'conditional-finally-release';
     return;
   }
   const releasedInCatch = kinds.includes('release-in-catch');
@@ -541,11 +527,7 @@ function leakState(acquisition: Acquisition, checker: CheckerAdapter): LeakState
     return releaseCanBeSkipped(statement, references, kinds, container, checker)
       ? 'conditional-success-release'
       : undefined;
-  if (databasePool) {
-    const release = references[kinds.indexOf('release-elsewhere')];
-    if (release && exitsBeforeRelease(statement, release, container, releaseStatements(references, kinds, checker)))
-      return 'released-outside-finally';
-  }
+  if (releaseCanBeSkipped(statement, references, kinds, container, checker)) return 'released-outside-finally';
   // Acquired and released with nothing done in between leaves no step that could fail.
   const lastRelease = references[kinds.lastIndexOf('release-elsewhere')];
   const usedBeforeRelease = references.some(
@@ -563,6 +545,8 @@ function acquisitionMessage(acquisition: Acquisition, state: LeakState): string 
   const [release] = releaseMethods;
   if (state === 'never-released')
     return `\`${name}\` is ${what} and \`${name}.${release}()\` is never called, so ${consequence}. ${remedy}`;
+  if (state === 'conditional-finally-release' && acquisition.ruleId !== 'db-pool-client-not-released')
+    return `A path can bypass the release of \`${name}\` in finally, so ${consequence}. ${remedy}`;
   if (state === 'conditional-success-release')
     return `A successful path can bypass \`${name}.${release}()\`, so ${consequence}. ${remedy}`;
   if (state === 'released-only-on-error')

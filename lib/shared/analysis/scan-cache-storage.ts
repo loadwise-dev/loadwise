@@ -112,31 +112,33 @@ function trustedCacheDirectory(
   }
 }
 
-function trustedCacheEntry(entry: fs.Stats): boolean {
+function trustedCacheEntry(entry: fs.BigIntStats): boolean {
   const uid = process.getuid?.();
   return (
-    entry.isFile() && entry.nlink === 1 && (uid === undefined || (entry.uid === uid && (entry.mode & 0o077) === 0))
+    entry.isFile() &&
+    entry.nlink === 1n &&
+    (uid === undefined || (entry.uid === BigInt(uid) && (entry.mode & 0o077n) === 0n))
   );
 }
 
 function withTrustedCacheFile<Result>(
   filename: string,
   updateTimestamp: boolean,
-  visit: (descriptor: number, opened: fs.Stats) => Result | undefined,
+  visit: (descriptor: number, opened: fs.BigIntStats) => Result | undefined,
 ): Result | undefined {
   try {
-    const entry = fs.lstatSync(filename, { throwIfNoEntry: false });
+    const entry = fs.lstatSync(filename, { throwIfNoEntry: false, bigint: true });
     if (!entry || !trustedCacheEntry(entry)) return;
     const { O_RDONLY, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
     // Windows needs a writable handle to update the entry's timestamp.
     const access = updateTimestamp && process.platform === 'win32' ? O_RDWR : O_RDONLY;
     const descriptor = fs.openSync(filename, access | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
     try {
-      const opened = fs.fstatSync(descriptor);
+      const opened = fs.fstatSync(descriptor, { bigint: true });
       if (!trustedCacheEntry(opened) || opened.dev !== entry.dev || opened.ino !== entry.ino) return;
       const prefix = Buffer.from(recordPrefix(path.basename(filename)));
       const header = Buffer.alloc(prefix.length);
-      if (fs.readSync(descriptor, header, 0, header.length, 0) !== prefix.length || !header.equals(prefix)) return;
+      if (!readCacheBytes(descriptor, header) || !header.equals(prefix)) return;
       return visit(descriptor, opened);
     } finally {
       fs.closeSync(descriptor);
@@ -146,7 +148,18 @@ function withTrustedCacheFile<Result>(
   }
 }
 
-function ownedCacheRecord(filename: string): fs.Stats | undefined {
+// Positional reads leave the descriptor at the start for the subsequent JSON read.
+export function readCacheBytes(descriptor: number, buffer: Buffer): boolean {
+  let offset = 0;
+  while (offset < buffer.length) {
+    const count = fs.readSync(descriptor, buffer, offset, buffer.length - offset, offset);
+    if (count === 0) return false;
+    offset += count;
+  }
+  return true;
+}
+
+function ownedCacheRecord(filename: string): fs.BigIntStats | undefined {
   // Retention only needs the bounded ownership header. The full report can be large.
   return withTrustedCacheFile(filename, false, (_descriptor, opened) => opened);
 }
@@ -183,7 +196,7 @@ function writeCacheEntry(
     const tracked = protectedEntries(directory);
     if (!tracked || tracked.has(name)) return;
     const filename = path.join(directory, name);
-    const entry = fs.lstatSync(filename, { throwIfNoEntry: false });
+    const entry = fs.lstatSync(filename, { throwIfNoEntry: false, bigint: true });
     // A trusted entry with a missing or foreign header, such as one truncated by a full disk, is replaced
     // so the key does not stay uncached.
     if (entry && !trustedCacheEntry(entry)) return;
@@ -196,9 +209,9 @@ function writeCacheEntry(
         const stat = ownedCacheRecord(target);
         return stat ? [{ target, stat }] : [];
       })
-      .sort((first, second) => second.stat.mtimeMs - first.stat.mtimeMs);
+      .sort((first, second) => Number(second.stat.mtimeNs - first.stat.mtimeNs));
     for (const { target, stat } of entries.slice(maxEntries)) {
-      const current = fs.lstatSync(target, { throwIfNoEntry: false });
+      const current = fs.lstatSync(target, { throwIfNoEntry: false, bigint: true });
       if (current && trustedCacheEntry(current) && current.dev === stat.dev && current.ino === stat.ino)
         fs.rmSync(target, { force: true });
     }

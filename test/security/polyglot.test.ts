@@ -16,6 +16,120 @@ function fixture(context: TestContext, files: FileMap): string {
 }
 
 const securityRuleRoot = packagePath('polyglot/security');
+
+test('C# file-scoped namespaces keep Process and BinaryFormatter imports visible', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'Service.cs': `namespace Demo;
+using Microsoft.AspNetCore.Http;
+using System.Diagnostics;
+using System.Runtime.Serialization.Formatters.Binary;
+class Service {
+  object Read(HttpRequest request, string name) {
+    Process.Start(name);
+    var formatter = new BinaryFormatter();
+    return formatter.Deserialize(request.Body);
+  }
+}
+`,
+  });
+  const report = await checkSecurityPolyglot([directory]);
+  assert.deepEqual(
+    report.findings.map(({ ruleId }) => ruleId),
+    ['csharp-process-start', 'csharp-binaryformatter-request-deserialization'],
+  );
+});
+
+test('Python SQLite review recognizes imported and context-managed connections', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'store.py': `import sqlite3
+from sqlite3 import connect
+def direct(name):
+    db = connect(":memory:")
+    db.execute(f"SELECT id FROM users WHERE name = {name}")
+def scoped(name):
+    with sqlite3.connect(":memory:") as db:
+        db.execute(f"SELECT id FROM users WHERE name = {name}")
+        db.execute("SELECT id FROM users WHERE name = ?", (name,))
+def scoped_cursor(name):
+    with connect(":memory:") as db:
+        cursor = db.cursor()
+        cursor.execute(f"SELECT id FROM users WHERE name = {name}")
+def shadowed(connect, name):
+    db = connect(":memory:")
+    db.execute(f"SELECT id FROM users WHERE name = {name}")
+def replaced(name, preview):
+    with sqlite3.connect(":memory:") as db:
+        db = preview
+        db.execute(f"SELECT id FROM users WHERE name = {name}")
+def unrelated(name, preview):
+    with preview.connect() as db:
+        db.execute(f"SELECT id FROM users WHERE name = {name}")
+`,
+    'direct.py': `from sqlite3 import connect
+def direct(name):
+    with connect(":memory:") as db:
+        db.execute(f"SELECT id FROM users WHERE name = {name}")
+`,
+  });
+  const report = await checkSecurityPolyglot([directory]);
+  assert.deepEqual(
+    report.findings
+      .filter(({ ruleId }) => ruleId === 'python-sqlite-unbound-value')
+      .map(({ file, line }) => [path.basename(file), line]),
+    [
+      ['direct.py', 4],
+      ['store.py', 5],
+      ['store.py', 8],
+      ['store.py', 13],
+    ],
+  );
+});
+
+test('polyglot checks bind options, SQL text and client constructors to their API', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'process.py': `import subprocess
+subprocess.run(build_cmd(shell=True), shell=False)
+subprocess.run(build_cmd(shell=False), shell=True)
+`,
+    'query.cs': `class Query {
+  void Read(string name, int id) {
+    Orders.FromSqlRaw($"select {name} where id = {{0}}", id);
+    ctx.Database.ExecuteSqlRaw($"delete from {name} where id = {{0}}", id);
+    Orders.FromSqlRaw("select {0}", $"prefix-{name}");
+    Orders.FromSqlRaw(($"select {name}"));
+    Orders.FromSqlRaw($"select 1");
+    Orders.FromSqlRaw($"select {{0}}", id);
+    ForTenant($"{name}").FromSqlRaw("select 1");
+  }
+}
+`,
+    'request.rs': `fn request() {
+    reqwest::Client::builder().danger_accept_invalid_certs(true);
+    reqwest::ClientBuilder::new().danger_accept_invalid_certs(true);
+    Client::builder().danger_accept_invalid_certs(true);
+    unrelated(reqwest::Client::builder()).danger_accept_invalid_certs(true);
+    reqwest::blocking::Client::builder().danger_accept_invalid_certs(true);
+    reqwest::blocking::ClientBuilder::new().danger_accept_invalid_certs(true);
+    reqwest::blocking::Client::builder().danger_accept_invalid_certs(false);
+}
+`,
+  });
+  const scan = await checkSecurityPolyglot([directory]);
+  assert.deepEqual(
+    scan.findings.map((finding) => `${path.basename(finding.file)}:${finding.line}:${finding.ruleId}`).sort(),
+    [
+      'process.py:3:python-subprocess-shell-true',
+      'query.cs:3:csharp-ef-from-sql-raw',
+      'query.cs:4:csharp-ef-from-sql-raw',
+      'query.cs:6:csharp-ef-from-sql-raw',
+      'request.rs:2:rust-reqwest-danger-accept-invalid-certs',
+      'request.rs:3:rust-reqwest-danger-accept-invalid-certs',
+      'request.rs:6:rust-reqwest-danger-accept-invalid-certs',
+      'request.rs:7:rust-reqwest-danger-accept-invalid-certs',
+    ],
+  );
+});
+
 const expectedRulesByLanguage: Record<string, readonly string[]> = {
   'python.yml': [
     'python-insecure-deserialization',
@@ -1025,6 +1139,10 @@ func commands(ctx context.Context) {
   _ = exec.Command("C:/Tools/cmd.exe", "-Command", "status")
   _ = exec . Command("/bin/sh", "-c", "echo ready")
   _ = exec . CommandContext(ctx, "/bin/bash", "-c", "echo ready")
+  _ = exec.Command("dash", "-ec", "echo ready")
+  _ = exec.Command("/usr/bin/zsh", "-lc", "echo ready")
+  _ = exec.Command("ash", "-e", "script.sh")
+  _ = exec.Command("notdash", "-ec", "echo ready")
 }
 `,
       'shell.rs': String.raw`use std::process::Command;
@@ -1045,10 +1163,13 @@ fn commands() {
     assert.deepEqual(findings, [
       'shell.go:13 go-exec-command-shell',
       'shell.go:14 go-exec-command-shell',
+      'shell.go:15 go-exec-command-shell',
+      'shell.go:16 go-exec-command-shell',
       'shell.go:4 go-exec-command-shell',
       'shell.go:5 go-exec-command-shell',
       'shell.go:6 go-exec-command-shell',
       'shell.go:7 go-exec-command-shell',
+      'shell.go:8 go-exec-command-shell',
       'shell.rs:3 rust-command-shell',
       'shell.rs:4 rust-command-shell',
       'shell.rs:5 rust-command-shell',

@@ -42,6 +42,15 @@ test('preserves observable mutations, retained sorting and unused or assigned en
   assert.deepEqual(findings, []);
 });
 
+test('copies of sets and generators do not qualify for direct array reduction', () => {
+  const findings = scan(`export function load(values: Set<number>, generated: Generator<number>) {
+    const low = [...values].sort((first, second) => first - second)[0];
+    const high = Array.from(generated).sort((first, second) => second - first)[0];
+    return [low, high];
+  }`);
+  assert.deepEqual(findings, []);
+});
+
 test('skips unknown numeric domains, custom methods, complex comparisons and non-endpoint indices', () => {
   const findings = scan(`declare const custom: { toSorted(fn: (first:number,second:number)=>number): number[] };
   export function load(values: number[], unknowns: any[], records: { score: number }[]) {

@@ -470,27 +470,27 @@ function inspectCaller<Result>(call: CallExpression, inspect: (call: CallExpress
 // Request when a project function is called, within a few hops, from a request handler; otherwise
 // background when a job calls it. Callers are found through the type checker, so imports, aliases
 // and injected services resolve.
-function reachableRank(
-  functionNode: SignatureDeclaration,
-  program: ProgramAdapter,
-  hops: number,
-  visited: Set<Node>,
-): HotPath | undefined {
-  if (visited.has(functionNode)) return;
-  visited.add(functionNode);
+function reachableRank(functionNode: SignatureDeclaration, program: ProgramAdapter): HotPath | undefined {
+  // Visit callers in distance order so a longer route cannot consume a shared caller's hop budget.
+  const pending = [{ declaration: functionNode, hops: 1 }];
+  const visited = new Set([functionNode]);
   let best: HotPath | undefined;
-  for (const call of callersOf(functionNode, program)) {
-    const direct = directRank(call);
-    const caller = direct ? undefined : nearestNamedFunction(call);
-    const found: HotPath | undefined =
-      direct ?? (caller && hops < MAX_CALL_HOPS ? reachableRank(caller, program, hops + 1, visited) : undefined);
-    if (found?.rank === 'request') {
-      return result(
-        'request',
-        hops === 1 ? 'called from a request handler' : `reachable from a request handler in ${hops} calls`,
-      );
+  for (const { declaration, hops } of pending) {
+    for (const call of callersOf(declaration, program)) {
+      const direct = directRank(call);
+      if (direct?.rank === 'request') {
+        return result(
+          'request',
+          hops === 1 ? 'called from a request handler' : `reachable from a request handler in ${hops} calls`,
+        );
+      }
+      if (direct) best ??= result('background', 'called from a background job');
+      if (direct || hops >= MAX_CALL_HOPS) continue;
+      const caller = nearestNamedFunction(call);
+      if (!caller || visited.has(caller)) continue;
+      visited.add(caller);
+      pending.push({ declaration: caller, hops: hops + 1 });
     }
-    best ??= found && result('background', 'called from a background job');
   }
   return best;
 }
@@ -511,8 +511,7 @@ function classify(node: Node, program: ProgramAdapter): HotPath {
   }
   const known = programRanks.get(owner);
   if (known) return known;
-  const ranked =
-    reachableRank(owner, program, 1, new Set<Node>()) ?? result('unknown', 'no request or job entry found');
+  const ranked = reachableRank(owner, program) ?? result('unknown', 'no request or job entry found');
   programRanks.set(owner, ranked);
   return ranked;
 }

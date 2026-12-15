@@ -309,6 +309,7 @@ test('loop-index-past-length flags <= length when the body reads the same receiv
     'for (let i = 0; i <= this.rows.length; i++) { use(this.rows[i].id); }',
     'for (var i = 0; i <= list.length; ++i) { total += list[i]; }',
     'for (let i = 0; i <= items.length; i += 1) { if (items[i].ok) go(); }',
+    'for (let i = 0; i <= items.length; i++) { other.map(x => { return x; }); use(items[i].ok); if (!items[i]) break; }',
   ];
   for (const source of sources) assert.deepEqual(ruleIds(source), ['loop-index-past-length'], source);
   assert.deepEqual(check('for (let i = 0; i <= items.length; i++) { use(items[i]); }')[0].column, 17);
@@ -318,6 +319,7 @@ test('loop-index-past-length accepts < length, other receivers, writes, reassign
   const sources = [
     'for (let i = 0; i < items.length; i++) { use(items[i]); }',
     'for (let i = 0; i <= items.length; i++) { use(other[i]); }',
+    'for (let i = 0; i <= items.length; i++) { callbacks.push(() => items[i]); }',
     'for (let i = 0; i <= items.length; i++) { use(items[i - 1]); }',
     'for (let i = 0; i <= items.length; i++) { items[i] = 0; }',
     'for (let i = 0; i <= items.length; i++) { use(items[i]); i++; }',

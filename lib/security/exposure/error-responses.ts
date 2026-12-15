@@ -4,7 +4,14 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { typeAnnotationOf } from '../declarations.js';
 import { isHonoErrorHandler } from './hono-apps.js';
-import { unwrap, chainRootName, underNonProductionGuard } from './literals.js';
+import {
+  unwrap,
+  chainRootName,
+  underNonProductionGuard,
+  findProperty,
+  isFullyLiteral,
+  methodName,
+} from './literals.js';
 import { projectOrWorkspaceDeclares } from './package-manifest.js';
 import type {
   BinaryExpression,
@@ -205,14 +212,14 @@ function checkCall(call: CallExpression, context: SecurityRuleContext) {
     (name === 'json' && ts.isIdentifier(receiver) && webResponseNames.has(receiver.text));
   if (!writesBody) return;
   for (const argument of call.arguments) checkBody(argument, context);
-  if (isServerErrorOrUnset(receiver)) for (const argument of call.arguments) checkDatabaseBody(argument, context);
+  if (isServerErrorChain(receiver)) for (const argument of call.arguments) checkDatabaseBody(argument, context);
 }
 
 // database-error-in-response: `err.message` or a whole `err` from a database failure goes back to
 // the client.
 const databaseRuleId = 'database-error-in-response';
 const databaseMessage =
-  'This response sends a database error to the client. Driver errors reveal table, column and constraint names. Log the error server-side and return a generic message.';
+  'This response may expose a database error to the client. Driver errors can reveal table, column and constraint names. Log the error server-side and return a generic message.';
 const middlewareReason =
   'This error handler may receive errors that did not come from the database; confirm it does not forward driver messages.';
 const driverErrorNames = new Set([
@@ -281,6 +288,18 @@ function chainNames(expression: Expression) {
   return names.reverse();
 }
 
+function isCommandFactory(call: CallExpression, names: string[]) {
+  const parent = call.parent;
+  return (
+    names.length === 2 &&
+    names[0].endsWith('Command') &&
+    names[1] === 'create' &&
+    ts.isCallExpression(parent) &&
+    parent.arguments[0] === call &&
+    methodName(parent) === 'execute'
+  );
+}
+
 function isDatabaseCall(call: CallExpression, context: SecurityRuleContext) {
   const names = chainNames(call.expression);
   const root = unwrap(call.expression);
@@ -288,6 +307,7 @@ function isDatabaseCall(call: CallExpression, context: SecurityRuleContext) {
   if (rootIdentifier && databaseModulePattern.test(importedFrom(rootIdentifier, context.checker)?.module ?? ''))
     return true;
   if (names.slice(0, -1).some((name) => databaseNamePattern.test(name))) return true;
+  if (isCommandFactory(call, names)) return false;
   return /^[A-Z]/.test(names[0] ?? '') && ormMethods.has(names.at(-1) ?? '');
 }
 
@@ -320,20 +340,31 @@ function isDriverErrorClass(expression: Expression) {
   return name !== undefined && driverErrorNames.has(name);
 }
 
-// `err instanceof X` tests that mention `name`: the class tested.
-function instanceofClasses(condition: Expression, name: string) {
-  const classes: Expression[] = [];
-  const visit = (node: Node) => {
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
-      unwrap(node.left).getText() === name
-    )
-      classes.push(node.right);
-    ts.forEachChild(node, visit);
-  };
-  visit(condition);
-  return classes;
+function testedClass(condition: Expression, name: string) {
+  if (
+    ts.isBinaryExpression(condition) &&
+    condition.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
+    unwrap(condition.left).getText() === name
+  )
+    return condition.right;
+}
+
+// Only a true conjunction or a false disjunction establishes both operands.
+function collectNarrowing(expression: Expression, truth: boolean, conditions: Expression[]): void {
+  const condition = unwrap(expression);
+  if (ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken)
+    return collectNarrowing(condition.operand, !truth, conditions);
+  if (ts.isBinaryExpression(condition)) {
+    const operator = condition.operatorToken.kind;
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken) {
+      if (truth !== (operator === ts.SyntaxKind.AmpersandAmpersandToken)) return;
+      collectNarrowing(condition.left, truth, conditions);
+      return collectNarrowing(condition.right, truth, conditions);
+    }
+    if (operator === ts.SyntaxKind.ExclamationEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsEqualsToken)
+      truth = !truth;
+  }
+  if (truth) conditions.push(condition);
 }
 
 function enclosingConditions(node: Node, name: string) {
@@ -343,14 +374,17 @@ function enclosingConditions(node: Node, name: string) {
     parent && !ts.isFunctionLike(parent);
     child = parent, parent = parent.parent
   ) {
-    if (ts.isIfStatement(parent) && child !== parent.expression) conditions.push(parent.expression);
-    else if (ts.isConditionalExpression(parent) && child !== parent.condition) conditions.push(parent.condition);
+    if (ts.isIfStatement(parent) && child !== parent.expression)
+      collectNarrowing(parent.expression, child === parent.thenStatement, conditions);
+    else if (ts.isConditionalExpression(parent) && child !== parent.condition)
+      collectNarrowing(parent.condition, child === parent.whenTrue, conditions);
     else if (
       ts.isBinaryExpression(parent) &&
-      parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      (parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+        parent.operatorToken.kind === ts.SyntaxKind.BarBarToken) &&
       child === parent.right
     )
-      conditions.push(parent.left);
+      collectNarrowing(parent.left, parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken, conditions);
   }
   return conditions.filter((condition) => condition.getText().includes(name));
 }
@@ -359,18 +393,18 @@ function enclosingConditions(node: Node, name: string) {
 // known code.
 function isHandledBranch(use: Node, name: string) {
   return enclosingConditions(use, name).some((condition) => {
-    const classes = instanceofClasses(condition, name);
-    if (classes.some(isDriverErrorClass)) return false;
-    if (classes.some((errorClass) => unwrap(errorClass).getText() !== 'Error')) return true;
+    const errorClass = testedClass(condition, name);
+    if (errorClass) return !isDriverErrorClass(errorClass) && unwrap(errorClass).getText() !== 'Error';
     const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(?<![\\w$])${escaped}\\.(?:code|name)\\b`).test(condition.getText());
   });
 }
 
 function isNarrowedToDriverError(use: Node, name: string) {
-  return enclosingConditions(use, name).some((condition) =>
-    instanceofClasses(condition, name).some(isDriverErrorClass),
-  );
+  return enclosingConditions(use, name).some((condition) => {
+    const errorClass = testedClass(condition, name);
+    return errorClass && isDriverErrorClass(errorClass);
+  });
 }
 
 // 'default', 'contextual' or undefined for how likely `use` (an identifier) holds a database error.
@@ -461,7 +495,9 @@ function findDatabaseErrorUses(expression: Node, found: DatabaseErrorUse[] = [])
 
 function checkDatabaseBody(body: Expression, context: SecurityRuleContext) {
   if (underNonProductionGuard(body)) return;
-  for (const { report, identifier } of findDatabaseErrorUses(body)) {
+  const value = unwrap(body);
+  const uses = ts.isIdentifier(value) ? [{ report: value, identifier: value }] : findDatabaseErrorUses(value);
+  for (const { report, identifier } of uses) {
     const confidence = databaseErrorConfidence(identifier, context);
     if (!confidence || isHandledBranch(report, identifier.text) || underNonProductionGuard(report)) continue;
     context.report(report, databaseRuleId, databaseMessage, confidence === 'contextual' ? middlewareReason : undefined);
@@ -470,7 +506,7 @@ function checkDatabaseBody(body: Expression, context: SecurityRuleContext) {
 
 // True unless `res.status(...)` / `reply.code(...)` in the chain sets a status that is not a
 // literal 5xx.
-function isServerErrorOrUnset(receiver: Expression) {
+function isServerErrorChain(receiver: Expression) {
   let node: Expression | undefined = receiver;
   while (node && ts.isCallExpression(node)) {
     const callee = unwrap(node.expression);
@@ -492,11 +528,36 @@ function isServerErrorOrUnset(receiver: Expression) {
   return true;
 }
 
+// A literal 5xx or no status (the 200 default) keeps the database check; a 4xx or a computed status
+// is a mapped error.
+function isServerErrorOrUnset(status: Expression | undefined): boolean {
+  const node = unwrap(status);
+  if (!node) return true;
+  if (ts.isNumericLiteral(node)) return Number(node.text) >= serverErrorStatusMinimum;
+  if (!ts.isObjectLiteralExpression(node)) return false;
+  const found = findProperty(node, 'status');
+  return found ? isServerErrorOrUnset(found.value) : isFullyLiteral(node);
+}
+
+const nestServerExceptions = new Set([
+  'InternalServerErrorException',
+  'BadGatewayException',
+  'ServiceUnavailableException',
+  'GatewayTimeoutException',
+  'NotImplementedException',
+  'HttpVersionNotSupportedException',
+]);
+
 function checkNew(node: NewExpression, context: SecurityRuleContext) {
   const callee = unwrap(node.expression);
-  const isResponse = ts.isIdentifier(callee) && callee.text === 'Response';
+  if (!ts.isIdentifier(callee) || !node.arguments?.[0]) return;
+  const isResponse = callee.text === 'Response';
   if (!isResponse && !isNestException(node.expression, context)) return;
-  if (node.arguments?.[0]) checkBody(node.arguments[0], context);
+  const [body, status] = node.arguments;
+  checkBody(body, context);
+  if (isResponse || callee.text === 'HttpException') {
+    if (isServerErrorOrUnset(status)) checkDatabaseBody(body, context);
+  } else if (nestServerExceptions.has(callee.text)) checkDatabaseBody(body, context);
 }
 
 // `ctx.body = { stack: err.stack }`
@@ -505,7 +566,9 @@ function checkAssignment(node: BinaryExpression, context: SecurityRuleContext) {
   const target = unwrap(node.left);
   const isBody =
     ts.isPropertyAccessExpression(target) && target.name.text === 'body' && chainRootName(target) === 'ctx';
-  if (isBody) checkBody(node.right, context);
+  if (!isBody) return;
+  checkBody(node.right, context);
+  checkDatabaseBody(node.right, context);
 }
 
 export {
@@ -515,6 +578,7 @@ export {
   checkBody,
   checkStackReads,
   checkDatabaseBody,
+  isServerErrorOrUnset,
   projectUsesDatabase,
   underNonProductionGuard,
 };

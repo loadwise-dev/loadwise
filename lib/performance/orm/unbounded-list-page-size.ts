@@ -3,6 +3,7 @@ import { effectiveProperty, unwrapExpression as unwrap } from '../../shared/anal
 import { searchClientOwner } from '../datastores/search-clients.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';
 import { prismaModelName } from './prisma.js';
+import { listOptionsArgument } from './orm-owners.js';
 import { cacheWithin } from './scoped-caches.js';
 import { SEQUELIZE_PACKAGES } from './sequelize-packages.js';
 import { filtersById, mongoIdList } from './unbounded-list-builders.js';
@@ -168,7 +169,7 @@ function limitValue(call: CallExpression, context: PerformanceRuleContext): Expr
   if (chainSite && declaredInPackage(access, context.checker, chainSite.packages)) return call.arguments[0];
   const optionSite = LIMIT_OPTION_SITES.find((site) => site.methods.has(method));
   if (!optionSite?.isOrm(access, context)) return;
-  const value = optionValue(call.arguments[0], optionSite.option);
+  const value = optionValue(listOptionsArgument(call, access.name, context.checker), optionSite.option);
   if (value !== 'unknown') return value;
 }
 

@@ -46,6 +46,29 @@ test('flags Node stream connections that open the same path for truncating write
   assert.ok(findings.every(({ message, fix }) => /truncat/.test(message) && !fix));
 });
 
+test('same-file streams follow transforms and exclude the pipeline callback', () => {
+  const source = [
+    "import * as fs from 'node:fs';",
+    "import { pipeline } from 'node:stream/promises';",
+    "import { pipeline as transfer } from 'node:stream';",
+    "import { createGzip } from 'node:zlib';",
+    'export async function copy(file: string, other: string) {',
+    '  fs.createReadStream(file).pipe(createGzip()).pipe(createGzip()).pipe(fs.createWriteStream(file));',
+    '  await pipeline(fs.createReadStream(file), createGzip(), fs.createWriteStream(file));',
+    '  transfer(fs.createReadStream(file), createGzip(), fs.createWriteStream(file), done);',
+    '  transfer(fs.createReadStream(file), createGzip(), fs.createWriteStream(other), done);',
+    '  fs.createReadStream(file).pipe(createGzip()).pipe(fs.createWriteStream(file, { flags: "a" }));',
+    '  const reader = fs.createReadStream(file);',
+    '  const writer = fs.createWriteStream(file);',
+    '  await pipeline(reader, createGzip(), writer, { end: true });',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    findingsFor(source, 'same-file-stream-truncation').map(({ line }) => line),
+    [6, 7, 8, 13],
+  );
+});
+
 test('same-file streams require a valid Node write position', () => {
   const source = [
     "import * as fs from 'node:fs';",
@@ -162,6 +185,36 @@ test('discarded Node low-level byte counts report direct streamed buffer writes'
   assert.deepEqual(
     findingsFor(source, 'discarded-file-write-count').map(({ line }) => line),
     [8, 9],
+  );
+});
+
+test('discarded write counts include byte ranges and indexed loops', () => {
+  const source = [
+    "import { openSync, writeSync } from 'node:fs';",
+    "import { open } from 'node:fs/promises';",
+    'export async function copy(file: string, blocks: Uint8Array[]) {',
+    "  const descriptor = openSync(file, 'w');",
+    "  const handle = await open(file, 'w');",
+    '  for (const block of blocks) writeSync(descriptor, block, 0, block.length, null);',
+    '  for (const block of blocks) await handle.write(block, 0, block.length);',
+    '  for (let index = 0; index < blocks.length; index++) writeSync(descriptor, blocks[index]);',
+    '  let index = 0;',
+    '  while (index < blocks.length) {',
+    '    const block = blocks[index++];',
+    '    await handle.write(block);',
+    '  }',
+    '  for (const block of blocks) writeSync(descriptor, block, 0, 0);',
+    '  for (const block of blocks) writeSync(descriptor, block, "not an offset");',
+    '  while (index < blocks.length) { const count = writeSync(descriptor, blocks[index++]); }',
+    '  let next: Uint8Array | undefined;',
+    '  while ((next = blocks.shift()) !== undefined) writeSync(descriptor, next);',
+    '  while (false) writeSync(descriptor, blocks[index++]);',
+    '  for (const block of blocks) writeSync(descriptor, block, -1, block.length);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    findingsFor(source, 'discarded-file-write-count').map(({ line }) => line),
+    [6, 7, 8, 12, 18],
   );
 });
 

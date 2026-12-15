@@ -91,8 +91,13 @@ function unquote(rawValue: string) {
   const trimmed = rawValue.trim();
   const quote = trimmed[0];
   if (quote === '"' || quote === "'") {
-    const end = trimmed.indexOf(quote, 1);
-    return end === -1 ? trimmed.slice(1) : trimmed.slice(1, end);
+    let value = '';
+    for (let index = 1; index < trimmed.length; index++) {
+      if (trimmed[index] === quote) break;
+      if (trimmed[index] === '\\' && (trimmed[index + 1] === quote || trimmed[index + 1] === '\\')) index++;
+      value += trimmed[index];
+    }
+    return value;
   }
   return trimmed.split(/\s#/, 1)[0].trimEnd();
 }

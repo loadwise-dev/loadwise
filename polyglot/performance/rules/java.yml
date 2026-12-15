@@ -18,8 +18,13 @@ rule:
                 kind: program
                 stopBy: end
                 has:
-                  pattern: import java.util.regex.Pattern;
-                  stopBy: end
+                  any:
+                    - pattern: import java.util.regex.Pattern;
+                    - all:
+                        - pattern: import java.util.regex.*;
+                        - inside:
+                            kind: program
+                            not: { has: { kind: import_declaration, regex: '\.Pattern\s*;' } }
                 not:
                   has:
                     stopBy: end
@@ -107,12 +112,24 @@ rule:
                   kind: string_literal
         - inside:
             kind: method_declaration
-            stopBy: end
+            stopBy: { kind: class_body }
             has:
+              field: parameters
+              has:
+                kind: formal_parameter
+                all:
+                  - has: { field: type, regex: '^(java\.lang\.)?String$' }
+                  - has: { field: name, pattern: $ACC }
+        - inside:
+            stopBy: { kind: method_declaration }
+            follows:
               stopBy: end
-              any:
-                - pattern: String $ACC = $INIT;
-                - pattern: String $ACC;
+              kind: local_variable_declaration
+              all:
+                - has: { field: type, regex: '^(java\.lang\.)?String$' }
+                - has:
+                    kind: variable_declarator
+                    has: { field: name, pattern: $ACC }
 
 ---
 id: java-jdbc-query-in-loop
@@ -148,42 +165,66 @@ rule:
                 kind: formal_parameter
                 all:
                   - has: { field: name, pattern: $STMT }
-                  - has: { field: type, regex: '^java\.sql\.(Statement|PreparedStatement|CallableStatement)$' }
-        - all:
-            - inside:
-                kind: method_declaration
-                stopBy:
-                  any: [{ kind: lambda_expression }, { kind: class_body }]
-                has:
-                  field: parameters
-                  has:
-                    kind: formal_parameter
-                    all:
-                      - has: { field: name, pattern: $STMT }
-                      - has: { field: type, pattern: $TYPE }
-            - inside:
-                kind: program
-                stopBy: end
+                  - has: { field: type, matches: jdbc-type }
+        - inside:
+            stopBy: { any: [{ kind: lambda_expression }, { kind: class_body }, { kind: method_declaration }] }
+            follows:
+              stopBy: end
+              kind: local_variable_declaration
+              all:
+                - has: { field: type, matches: jdbc-type }
+                - has:
+                    kind: variable_declarator
+                    has: { field: name, pattern: $STMT }
+        - inside:
+            kind: try_with_resources_statement
+            field: body
+            stopBy: { any: [{ kind: lambda_expression }, { kind: class_body }, { kind: method_declaration }] }
+            has:
+              field: resources
+              has:
+                kind: resource
                 all:
-                  - has:
-                      kind: import_declaration
-                      has:
-                        kind: scoped_identifier
-                        all:
-                          - has: { field: scope, regex: '^java\.sql$' }
-                          - has: { field: name, pattern: $TYPE }
-                  - not:
-                      has:
-                        stopBy: end
-                        any:
-                          - any:
-                              - kind: class_declaration
-                              - kind: interface_declaration
-                              - kind: record_declaration
-                              - kind: enum_declaration
-                            has: { field: name, pattern: $TYPE }
-                          - kind: type_parameter
-                            has: { kind: type_identifier, pattern: $TYPE }
+                  - has: { field: name, pattern: $STMT }
+                  - has: { field: type, matches: jdbc-type }
+utils:
+  jdbc-type:
+    any:
+      - regex: '^java\.sql\.(Statement|PreparedStatement|CallableStatement)$'
+      - all:
+          - pattern: $TYPE
+          - regex: '^(Statement|PreparedStatement|CallableStatement)$'
+          - inside:
+              kind: program
+              stopBy: end
+              all:
+                - any:
+                    - has:
+                        kind: import_declaration
+                        has:
+                          kind: scoped_identifier
+                          all:
+                            - has: { field: scope, regex: '^java\.sql$' }
+                            - has: { field: name, pattern: $TYPE }
+                    - all:
+                        - has: { pattern: 'import java.sql.*;' }
+                        - not:
+                            has:
+                              kind: import_declaration
+                              has:
+                                kind: scoped_identifier
+                                has: { field: name, pattern: $TYPE }
+                - not:
+                    has:
+                      stopBy: end
+                      any:
+                        - any:
+                            - kind: class_declaration
+                            - kind: interface_declaration
+                            - kind: record_declaration
+                            - kind: enum_declaration
+                          has: { field: name, pattern: $TYPE }
+                        - kind: type_parameter
+                          has: { kind: type_identifier, pattern: $TYPE }
 constraints:
   STMT: { kind: identifier }
-  TYPE: { regex: '^(Statement|PreparedStatement|CallableStatement)$' }

@@ -74,7 +74,7 @@ test('the round trip is the median of timed probes after warm-up, labelled measu
 
 test('a snapshot written by db is read back by the schema context reader', (t) => {
   const directory = tempDirectory(t, 'bpc-db-snapshot-');
-  const filename = path.join(directory, 'snapshot.json');
+  const filename = path.join(directory, 'new', 'nested', 'snapshot.json');
   const snapshot = buildSnapshot({
     dialect: 'postgres',
     serverVersion: '18.7',

@@ -47,6 +47,21 @@ function commandFindings(source: string) {
     .map((finding: Finding) => [finding.line, finding.contextualReason ? 'C' : 'D']);
 }
 
+test('combined shell flags and cmd /K select script arguments, not positional data', () => {
+  const source = route(
+    "spawn('bash', ['-lc', req.body.script]);",
+    "spawn('/bin/sh', ['-ec', req.body.script]);",
+    "spawn('cmd.exe', ['/K', req.body.script]);",
+    "spawn('bash', ['-lc', 'echo done', req.body.value]);",
+    "spawn('bash', ['--norc', req.body.value]);",
+  );
+  assert.deepEqual(commandFindings(source), [
+    [9, 'D'],
+    [10, 'D'],
+    [11, 'D'],
+  ]);
+});
+
 test('request data in exec, a promisified exec, a shell spawn and execa commands is reported', () => {
   const source = route(
     'exec(`convert ${req.body.file} out.png`);',

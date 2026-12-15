@@ -30,6 +30,24 @@ test('err.message or the whole err from a database try is reported', () => {
     assert.equal(defaultFindingsOf(ruleId, inCatch('await prisma.user.create({});', body)).length, 1, body);
 });
 
+test('database error bodies reach Fetch, Nest exceptions and Koa', () => {
+  const preamble =
+    "import { HttpException, InternalServerErrorException, BadRequestException } from '@nestjs/common';\n";
+  for (const [body, count] of [
+    ['return new Response(err.message, { status: 500 });', 1],
+    ['return new Response(err.message, { status: 400 });', 0],
+    ['throw new HttpException(err.message, 500);', 1],
+    ['throw new HttpException(err.message, 404);', 0],
+    ['throw new InternalServerErrorException(err.message);', 1],
+    ['throw new BadRequestException(err.message);', 0],
+    ['ctx.body = err;', 1],
+    ['ctx.body = "generic";', 0],
+  ] as const) {
+    const source = preamble + inCatch('await prisma.user.create({});', body);
+    assert.equal(defaultFindingsOf(ruleId, source).length, count, body);
+  }
+});
+
 test('other database call shapes in the try block are recognised', () => {
   const calls = [
     'await this.prisma.user.findMany();',
@@ -42,6 +60,33 @@ test('other database call shapes in the try block are recognised', () => {
       class Service { prisma: any; async run() { try { ${call} } catch (err) { res.status(500).json({ message: err.message }); } } }`;
     assert.equal(defaultFindingsOf(ruleId, source).length, 1, call);
   }
+});
+
+test('a command constructed for execute is not a database write', () => {
+  const preamble = "import { InternalServerErrorException } from '@nestjs/common';\n";
+  const error = 'throw new InternalServerErrorException(err instanceof Error ? err.message : "Unknown error");';
+  const count = (body: string) => defaultFindingsOf(ruleId, preamble + inCatch(body, error)).length;
+  assert.equal(count('await workflow.execute(BuildStepCommand.create({}));'), 0);
+  assert.equal(count('await workflow.execute(BuildStepCommand.create(await prisma.user.create({})));'), 1);
+  assert.equal(count('await workflow.execute(User.create({}));'), 1);
+  assert.equal(count('await BuildStepCommand.create({});'), 1);
+});
+
+test('database error narrowing follows the taken branch and logical negation', () => {
+  const database = 'await prisma.user.create({});';
+  const send = 'res.status(500).json({ error: err.message })';
+  const driver = 'err instanceof PrismaClientKnownRequestError';
+  const validation = 'err instanceof ValidationError';
+  for (const body of [
+    `if (${validation}) {} else ${send};`,
+    `if (!(${validation})) ${send};`,
+    `${validation} ? null : ${send};`,
+    `if (err.code === "P2002") {} else ${send};`,
+  ])
+    assert.equal(defaultFindingsOf(ruleId, inCatch(database, body)).length, 1, body);
+  assert.equal(defaultFindingsOf(ruleId, inCatch(database, `if (!(${validation})) {} else ${send};`)).length, 0);
+  assert.equal(defaultFindingsOf(ruleId, inCatch('await ping();', `if (${driver}) {} else ${send};`)).length, 0);
+  assert.equal(defaultFindingsOf(ruleId, inCatch('await ping();', `!(${driver}) ? null : ${send};`)).length, 1);
 });
 
 test('a driver error type or instanceof test is enough without a database call in the try', () => {

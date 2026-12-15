@@ -88,6 +88,77 @@ test('the CRLF review preview is not offered when the split lines are joined aga
   );
 });
 
+test('the CRLF review checks joins in scope, including assignments to aliases', (context) => {
+  const source = [
+    "import fs from 'node:fs';",
+    'export function read(file: string) {',
+    "  const lines = fs.readFileSync(file, 'utf8').split('\\n');",
+    "  return lines.includes('ready');",
+    '}',
+    "export function render(lines: string[]) { return lines.join('\\n'); }",
+    'export function copy(file: string) {',
+    "  const rows = fs.readFileSync(file, 'utf8').split('\\n');",
+    '  let copy: string[]; copy = rows;',
+    "  return rows.includes('ready') && copy.join('\\n');",
+    '}',
+  ].join('\n');
+  const { findings } = scanWithFixes(context, { 'read.ts': source }, { analyzers: reliabilityAnalyzers });
+  const splits = findings.filter((finding) => finding.ruleId === ruleId);
+  assert.deepEqual(
+    splits.map(({ line, fix }) => [line, fix?.requiresReview]),
+    [
+      [3, true],
+      [8, undefined],
+    ],
+  );
+});
+
+test('the CRLF review builder declines a direct assignment that is joined later', (context) => {
+  const source = "let lines: string[];\nlines = input.split('\\n');\nlines.join('\\n');\n";
+  const { root } = scanWithFixes(context, { 'read.ts': source });
+  const finding = { file: path.join(root, 'read.ts'), ruleId, line: 2, column: 9, message: 'Fixture' };
+  assert.equal(buildFix(finding, createFileCache()), undefined);
+  fs.writeFileSync(finding.file, source.replace('lines.join', 'lines.includes'));
+  assert.equal(buildFix(finding, createFileCache())?.requiresReview, true);
+});
+
+test('the CRLF review declines lines passed to a sibling function for rejoining', (context) => {
+  const source = [
+    "import fs from 'node:fs';",
+    "function render(lines: string[]) { return lines.join('\\n'); }",
+    'export function read(file: string) {',
+    "  const lines = fs.readFileSync(file, 'utf8').split('\\n');",
+    "  return lines.includes('ready') && render(lines);",
+    '}',
+  ].join('\n');
+  const { findings } = scanWithFixes(context, { 'read.ts': source }, { analyzers: reliabilityAnalyzers });
+  const splits = findings.filter((finding) => finding.ruleId === ruleId);
+  assert.deepEqual(
+    splits.map(({ line, fix }) => [line, fix]),
+    [[4, undefined]],
+  );
+});
+
+test('the CRLF review declines a helper that can dispatch to a custom split method', (context) => {
+  const source = [
+    "import fs from 'node:fs';",
+    'type Custom = { split(separator: string): string[] };',
+    'export function read(input: string | Custom) {',
+    "  return input.split('\\n').includes('ready');",
+    '}',
+    "read(fs.readFileSync('file.txt', 'utf8'));",
+    'read({ split: separator => [separator.toUpperCase()] });',
+  ].join('\n');
+  for (const input of [source, source.replace('string | Custom', 'any')]) {
+    const { findings } = scanWithFixes(context, { 'read.ts': input }, { analyzers: reliabilityAnalyzers });
+    const splits = findings.filter((finding) => finding.ruleId === ruleId);
+    assert.deepEqual(
+      splits.map(({ line, fix }) => [line, fix]),
+      [[4, undefined]],
+    );
+  }
+});
+
 test('the CRLF review builder declines same-position split calls', (context) => {
   const { root } = scanWithFixes(context, {
     'read.ts': "declare const input: { split(value: string): string };\ninput.split('\\n').split('\\n');\n",

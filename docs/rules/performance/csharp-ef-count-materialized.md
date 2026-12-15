@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-A C# EF Core query materializes rows into a list or array immediately before reading its count. The rule looks for a `DbSet<T>` declaration from Entity Framework Core.
+A C# EF Core query materializes rows into a list or array immediately before reading its count. In files importing Entity Framework Core, the rule recognizes declared `DbSet<T>` members and queries on fields or parameters whose type name ends in `DbContext`.
 
 ## How to review or fix
 

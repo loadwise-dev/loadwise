@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { evaluateMainCi } from './release-main-ci.mjs';
+
+test('the release guard still runs from a path containing URL delimiters', (context) => {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-release-'));
+  const script = path.join(temporary, 'release #1%.mjs');
+  context.after(() => {
+    fs.rmSync(script, { force: true });
+    fs.rmdirSync(temporary);
+  });
+  fs.copyFileSync(new URL('./release-main-ci.mjs', import.meta.url), script);
+  const result = spawnSync(process.execPath, [script], {
+    env: { ...process.env, GITHUB_SHA: '', GITHUB_REPOSITORY: '' },
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /GITHUB_SHA and GITHUB_REPOSITORY are required/);
+});
 
 const run = (name, conclusion, extra = {}) => ({
   id: Math.floor(Math.random() * 1e6),

@@ -15,7 +15,10 @@ import type { ScanEntry, WorkspaceSourceOwnership } from '../analysis/source-inp
 import { fileKey } from '../../shared/system/file-key.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import { withoutEmitOptions } from '../cli/emit-options.js';
-import { selectNativeSyntax } from '../../shared/analysis/compiler.js';
+import { withSyntax } from '../../shared/analysis/compiler.js';
+import { optionsWithFallbackJsx } from '../analysis/missing-packages.js';
+import { batchRoots, packageDirectoryFinder, planConfigBatches } from '../program-batches.js';
+import type { AnalyzerSkips } from '../types/program-scan.js';
 import { requireNative, executable, nativeStartupError } from './native-runtime.js';
 import { withWorkspaceSources } from './native-workspaces.js';
 import { recordSkippedFile } from '../../shared/reporting/coverage-notes.js';
@@ -36,7 +39,7 @@ import { withSourceScanInventories } from '../scan-inventories.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import { noteSourcesRead } from '../../shared/analysis/scan-cache-sources.js';
 import type { CompilerOptions, SourceFile } from 'typescript';
-import type { Finding, RulePolicy, ScanResult, SkippedFile } from '../../shared/types.js';
+import type { BatchedConfig, Finding, RulePolicy, ScanResult, SkippedFile } from '../../shared/types.js';
 import type { NativeApi, NativeBinding, NativeDiagnostic, NativeProgram } from '../types/native-typescript.js';
 import type { SourceAnalyzer } from '../types/source-analyzer.js';
 import type { ProgramAdapter } from '../../shared/types.js';
@@ -68,6 +71,7 @@ interface NativeAnalysisOptions {
   allowNoSourceFiles?: boolean;
   onlyFiles?: (filename: string) => boolean;
   analyzers?: SourceAnalyzer[];
+  analyzerSkips?: AnalyzerSkips;
 }
 
 // With fallback, an unavailable compiler or a rejected config asks the caller to run the JS engine
@@ -94,7 +98,12 @@ function componentFilesOf(config: string): string[] {
 }
 
 // One config's roots, its options, and which of the roots to report on.
-type ScanProject = [roots: string[], options: CompilerOptions, analyzes: (filename: string) => boolean];
+type ScanProject = [
+  roots: string[],
+  options: CompilerOptions,
+  analyzes: (filename: string) => boolean,
+  config?: string,
+];
 
 function openCompiler(): { api: NativeApi; binding: NativeBinding } {
   const tsserverPath = executable();
@@ -189,13 +198,15 @@ function withoutRemovedOptions(
 }
 
 // With fallback, an unavailable compiler or a rejected config returns { fallback: true, reason }
-// before the native syntax is selected, so the caller can run the JS engine in this process.
+// with the caller's syntax restored, so the JS engine can run in this process.
 // `project` is one config or an array of them. `onlyFiles` limits reportable roots while retaining configured declarations;
 // imports still resolve through the config. `analyzers` defaults to the performance rules; each
 // one's
 // `analyzeFile` must load its rules lazily, after the native syntax is selected.
 function analyzeNative(options: NativeAnalysisOptions): NativeOutcome {
-  return withSourceScanInventories(() => withCallNameInventory(() => scanNative(options)));
+  return withSourceScanInventories(() =>
+    withCallNameInventory(() => withSyntax(nativeSyntax, () => scanNative(options))),
+  );
 }
 
 function scanNative({
@@ -210,6 +221,7 @@ function scanNative({
   allowNoSourceFiles = false,
   onlyFiles,
   analyzers,
+  analyzerSkips,
 }: NativeAnalysisOptions): NativeOutcome {
   let compiler: ReturnType<typeof openCompiler>;
   try {
@@ -219,15 +231,11 @@ function scanNative({
     throw nativeStartupError(error);
   }
   const { api, binding } = compiler;
-  let adaptProgram: (program: NativeProgram, options: CompilerOptions) => ProgramAdapter;
-  let enableSchemaTooling: (adapter: ProgramAdapter) => void;
-  let recordProgramFiles: (
-    adapter: ProgramAdapter,
-    programsForFile: Map<string, Map<string, number>>,
-    resolveKey: (file: string) => string,
-  ) => void;
-  // Chosen once the native syntax is selected, because the default analyzer loads its rules lazily.
-  let selectedAnalyzers: SourceAnalyzer[] = [];
+  const { adaptProgram } = nativeChecker;
+  const { enableSchemaTooling, recordProgramFiles } = schemaTooling;
+  const selectedAnalyzers: SourceAnalyzer[] = analyzers ?? [
+    { pillar: 'performance', analyzeFile: performanceAnalyze.analyzeFile },
+  ];
   const visitedConfigs = new Set<string>();
   const programsForFile = new Map<string, Map<string, number>>();
   const emails = emailPrograms();
@@ -241,6 +249,9 @@ function scanNative({
     analyzers?.some(({ pillar }) => pillar === 'reliability') ? standaloneScope : undefined,
   );
   const scanned = new Set<string>();
+  const incomplete = new Set<string>();
+  const batchedConfigs: BatchedConfig[] = [];
+  const packageOf = packageDirectoryFinder(bundled.sys.fileExists);
   const findings = new Map<string, Finding>();
   const skippedFiles: SkippedFile[] = [];
   const canonical = (filename: string) => api.getCanonicalFileName(path.resolve(filename));
@@ -337,9 +348,35 @@ function scanNative({
   }
 
   // `analyzes` picks the roots to report on; the others still load for types.
-  function scan(configRoots: string[], options: CompilerOptions, analyzes: (filename: string) => boolean): void {
+  function scan(
+    configRoots: string[],
+    options: CompilerOptions,
+    analyzes: (filename: string) => boolean,
+    config?: string,
+  ): void {
     const { roots, inputs } = componentScripts.select(configRoots, analyzes, isSourceInput);
     if (!inputs.length) return;
+    if (!config) return scanBatch(roots, inputs, options, false);
+    const configName = relativeToWorkingDirectory(config);
+    const allInputs = new Set(inputs);
+    const { batches, retainedFacts, notes } = planConfigBatches({
+      roots,
+      inputs,
+      allInputs,
+      configName,
+      packageOf,
+      readFile: bundled.sys.readFile,
+    });
+    for (const note of notes) console.error(terminalSafe(note));
+    const batched = batches.length > 1;
+    if (batched) batchedConfigs.push({ config: configName, batches: batches.length });
+    for (const batch of batches) {
+      const selected = batched ? batchRoots(roots, allInputs, new Set(batch), retainedFacts) : roots;
+      scanBatch(selected, batch, options, batched);
+    }
+  }
+
+  function scanBatch(roots: string[], inputs: string[], options: CompilerOptions, batched: boolean): void {
     const created = createProgram(roots, { ...withoutRemovedOptions(options, binding), noEmit: true });
     const { program } = created;
     try {
@@ -363,7 +400,7 @@ function scanNative({
         schemaTooling.analyzesSchemaTooling(selectedAnalyzers)
       ) {
         recordProgramFiles(adapter, programsForFile, (file) => canonical(path.resolve(file)));
-        enableSchemaTooling(adapter);
+        if (!batched) enableSchemaTooling(adapter);
       }
       const localFiles = new Set<SourceFile>();
       for (const filename of inputs) {
@@ -391,8 +428,10 @@ function scanNative({
           });
           continue;
         }
+        const priorSkips = skippedFiles.length;
         const fileFindings = analyzeWithEach(adapter, source, file);
         if (!fileFindings) continue;
+        if (skippedFiles.length > priorSkips) incomplete.add(key);
         scanned.add(key);
         for (const finding of fileFindings) {
           // A rule can report in another file than the scanned one, so that file is part of the key.
@@ -436,10 +475,9 @@ function scanNative({
     }
   }
 
-  // One failing analyzer must not hide the others' findings; a file counts as scanned once any
-  // analyzer read it.
+  // Keep successful findings even if the file is incomplete for another analyzer.
   function analyzeWithEach(adapter: ProgramAdapter, source: SourceFile, file: string): Finding[] | undefined {
-    let fileFindings: Finding[] | undefined;
+    let fileFindings: Finding[] | undefined = analyzerSkips ? [] : undefined;
     for (const analyzer of selectedAnalyzers) {
       try {
         const analyzerFindings = analyzer.analyzeFile(adapter, source, policy);
@@ -449,7 +487,7 @@ function scanNative({
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         recordSkippedFile(
-          skippedFiles,
+          analyzerSkips ? (analyzerSkips[analyzer.pillar] ??= []) : skippedFiles,
           { file, reason: message },
           `The ${analyzer.pillar} analysis of ${file} failed (${message}). Skipped that file.`,
         );
@@ -489,7 +527,9 @@ function scanNative({
           !(diagnostic.code === emptyFilesListCode && allowNoSourceFiles),
       ),
     );
-    const options = withWorkspaceSources(withoutBaseUrl(withoutEmitOptions(parsed.options)), path.dirname(filename));
+    const missingBase = parsed.errors?.some((diagnostic) => missingPackageBase(diagnostic) !== undefined) ?? false;
+    const compilerOptions = optionsWithFallbackJsx(parsed, missingBase);
+    const options = withWorkspaceSources(withoutBaseUrl(withoutEmitOptions(compilerOptions)), path.dirname(filename));
     if (parsed.projectReferences?.length) usesReferences = true;
     for (const reference of parsed.projectReferences ?? []) {
       visitConfig({ config: resolveConfig(reference.path), scope, explicit }, projects);
@@ -525,14 +565,8 @@ function scanNative({
       rootFiles,
       options,
       (filename: string) => isInScope(scope, filename) && isNew(filename) && !excludedRoots?.has(fileKey(filename)),
+      filename,
     ]);
-  }
-
-  function selectSyntax() {
-    selectNativeSyntax(nativeSyntax);
-    ({ adaptProgram } = nativeChecker);
-    selectedAnalyzers = analyzers ?? [{ pillar: 'performance', analyzeFile: performanceAnalyze.analyzeFile }];
-    ({ enableSchemaTooling, recordProgramFiles } = schemaTooling);
   }
 
   try {
@@ -559,8 +593,7 @@ function scanNative({
     } else {
       for (const entry of scanEntries(project, ownership)) visitConfig(entry, projects);
     }
-    selectSyntax();
-    for (const [roots, options, analyzes] of projects) scan(roots, options, analyzes);
+    for (const args of projects) scan(...args);
     // The native API starts with the first program, so a scan of only configless sources has nothing to look up.
     const isScanned = (filename: string) => scanned.size > 0 && scanned.has(canonical(filename));
     const filesIn = sourceSweepFiles(scopesWithoutJs, standaloneRoots);
@@ -571,11 +604,13 @@ function scanNative({
     scan([...leftOut.files, ...configless], standaloneOptions, () => true);
     leftOut.note();
     const standaloneCoverage = { checked: 0, skipped: 0, excluded: 0 };
+    const firstStandaloneSkip = skippedFiles.length;
     if (!files.length && selectedAnalyzers.some((analyzer) => analyzer.pillar === 'reliability')) {
+      const standaloneKey = (file: string) => (scanned.size ? canonical(file) : fileKey(file));
       for (const finding of standaloneFindings({
         roots: standaloneRoots,
         filesIn,
-        isScanned: (file) => scanned.has(canonical(file)),
+        isScanned,
         skippedFiles,
         excludedFiles: standaloneExcluded,
         coverage: standaloneCoverage,
@@ -586,7 +621,7 @@ function scanNative({
         if (selectedAnalyzers.length > 1) finding.pillar = sourcePillarOf(finding.ruleId, 'reliability');
         mergeFinding(
           findings,
-          `${canonical(file)}\0${finding.line}\0${finding.column}\0${finding.ruleId}\0${finding.message}`,
+          `${standaloneKey(file)}\0${finding.line}\0${finding.column}\0${finding.ruleId}\0${finding.message}`,
           finding,
         );
       }
@@ -605,8 +640,11 @@ function scanNative({
       !allowNoSourceFiles
     )
       throw new CliUsageError('No JavaScript or TypeScript source files to check.');
+    if (analyzerSkips && skippedFiles.length > firstStandaloneSkip)
+      (analyzerSkips.reliability ??= []).push(...skippedFiles.splice(firstStandaloneSkip));
     return {
-      ...countsWithStandalone(scanned.size, standaloneCoverage),
+      ...countsWithStandalone(scanned.size - incomplete.size, standaloneCoverage),
+      ...(batchedConfigs.length && { batchedConfigs }),
       findings: [...findings.values()].sort(compareFindings),
       ...(skippedFiles.length && { skippedFiles }),
     };

@@ -91,9 +91,9 @@ function isTypeOnlyReference(reference: Identifier): boolean {
 }
 
 function referenceSymbol(reference: Identifier, checker: CheckerAdapter) {
-  if (isTypeOnlyReference(reference)) return;
   const specifier = reference.parent;
   if (!ts.isExportSpecifier(specifier)) return symbolOf(reference, checker);
+  if (specifier.propertyName && specifier.propertyName !== reference) return;
   const statement = specifier.parent.parent;
   if (specifier.isTypeOnly || statement.isTypeOnly || statement.moduleSpecifier) return;
   const exported = checker.getSymbolAtLocation(specifier.name);
@@ -124,7 +124,10 @@ function singleUseConstValue(
   if (
     references.some(
       (reference) =>
-        reference !== value && reference !== declaration.name && referenceSymbol(reference, checker) === symbol,
+        reference !== value &&
+        reference !== declaration.name &&
+        !isTypeOnlyReference(reference) &&
+        referenceSymbol(reference, checker) === symbol,
     )
   )
     return;
@@ -136,7 +139,9 @@ export {
   constInitializer,
   identifiersByName,
   isPropertyNamePosition,
+  isTypeOnlyReference,
   outermostExpression,
+  referenceSymbol,
   singleUseConstValue,
   symbolOf,
   unwrapExpression,

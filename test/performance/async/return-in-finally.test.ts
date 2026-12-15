@@ -54,6 +54,22 @@ function afterCleanup() {
   );
 });
 
+test('removing a return in finally preserves preceding comments', (context) => {
+  const source = `declare function flush(): void;
+export function closing() {
+  try { flush(); } finally {
+    flush(); // required cleanup
+    /* preserve this comment */ return;
+  }
+}
+`;
+  const { findings } = scanWithFixes(context, { 'src.ts': source });
+  const [change] = requireFix(findings.find((finding) => finding.ruleId === ruleId)).changes;
+  const fixed = source.replace(change.before, change.after);
+  assert.match(fixed, /flush\(\); \/\/ required cleanup\n    \/\* preserve this comment \*\//);
+  assert.doesNotMatch(fixed, /return;/);
+});
+
 test('only a bare return that ends the finally block and the function is removed, for review', (context) => {
   const source = `declare function flush(): void;
 export function closing() {

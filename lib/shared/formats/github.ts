@@ -6,9 +6,9 @@ import {
   repositoryPathFor,
 } from './finding-location.js';
 import type { FindingFileLookup } from './finding-location.js';
-import { incompleteReason } from './report-rows.js';
+import { incompleteReason, skippedFileNotes, type SkippedFileNote } from './report-rows.js';
 import { impactRankOf, unrankedImpact } from './finding-impact.js';
-import type { Finding, SkippedFile } from '../types.js';
+import type { Finding } from '../types.js';
 import type { FindingLevel, FormatPillar, ReportEntry, RepositoryPath } from '../types/report-formats.js';
 
 // GitHub workflow commands: the message escapes % and line breaks, and properties also escape : and
@@ -52,7 +52,7 @@ function annotation(pillar: FormatPillar, findingFile: FindingFileLookup, findin
   };
 }
 
-function skippedFileAnnotation(repositoryPath: RepositoryPath, { file, reason }: SkippedFile): Annotation {
+function skippedFileAnnotation(repositoryPath: RepositoryPath, { file, reason }: SkippedFileNote): Annotation {
   const location = repositoryFilePath(repositoryPath, file);
   const properties = [
     ...(location === undefined ? [] : [`file=${escapeProperty(location)}`]),
@@ -114,7 +114,7 @@ function formatGithub(entries: readonly ReportEntry[]): string {
       return [
         ...warnings,
         ...report.findings.map((finding: Finding) => annotation(pillar, findingFile, finding)),
-        ...(report.skippedFiles ?? []).map((skipped: SkippedFile) => skippedFileAnnotation(repositoryPath, skipped)),
+        ...skippedFileNotes(report.skippedFiles).map((skipped) => skippedFileAnnotation(repositoryPath, skipped)),
       ];
     },
   );

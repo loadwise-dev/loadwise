@@ -16,7 +16,7 @@ const invalidInputCode = 2;
 const timeoutVariable = 'LOADWISE_CHECKER_TIMEOUT_MS';
 // setTimeout treats larger delays as 1 millisecond.
 const maxTimerMilliseconds = 2 ** 31 - 1;
-export const terminationGraceMilliseconds = 3000;
+const terminationGraceMilliseconds = 3000;
 const leaveSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 const memoryRemedy =
   'Run fewer checkers at once with --only, or set NODE_OPTIONS=--max-old-space-size=<megabytes>, and run again.\n';
@@ -35,7 +35,9 @@ export function checkerTimeoutMilliseconds(env: NodeJS.ProcessEnv = process.env)
 
 function stopChild(child: ChildProcess): void {
   if (process.platform === 'win32') {
-    void stopWatchWorker(child, true);
+    void stopWatchWorker(child, true).then((stopped) => {
+      if (!stopped && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    });
     return;
   }
   if (groupLeaders.has(child) && child.pid) {
@@ -175,7 +177,7 @@ export function spawnChecker(
       cwd,
       detached,
       windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe', collect || receiveFingerprint || watching ? 'ipc' : 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe', collect || receiveFingerprint || watching ? 'ipc' : 'ignore'],
       env: childEnvironment({
         ...watching?.env,
         [checkerGroupVariable]: '1',
@@ -189,11 +191,14 @@ export function spawnChecker(
     });
     if (detached) groupLeaders.add(child);
     trackChild(child);
-    let aborted = false;
-    const stopOnAbort = () => {
-      aborted = true;
+    // Preserve the first cancellation reason while the checker drains its pipes and closes.
+    let stopReason: string | undefined;
+    const stop = (reason: string) => {
+      if (stopReason) return;
+      stopReason = reason;
       stopChildGracefully(child);
     };
+    const stopOnAbort = () => stop(abortedMessage(args));
     signal?.addEventListener('abort', stopOnAbort, { once: true });
     const output = new ChildOutput();
     const diagnostics = new ChildOutput();
@@ -202,15 +207,7 @@ export function spawnChecker(
     const timer =
       timeoutMilliseconds === undefined
         ? undefined
-        : setTimeout(() => {
-            stopChildGracefully(child);
-            resolve({
-              code: invalidInputCode,
-              stdout: '',
-              stderr: diagnostics.value + timeoutMessage(args, timeoutMilliseconds),
-            });
-          }, timeoutMilliseconds);
-    let overflowed = false;
+        : setTimeout(() => stop(timeoutMessage(args, timeoutMilliseconds)), timeoutMilliseconds);
     let hasAutomaticFixes = false;
     let findingCount: number | undefined;
     child.on('message', (message) => {
@@ -223,10 +220,7 @@ export function spawnChecker(
       sourceWatch?.onMessage?.(message);
     });
     child.stdout?.setEncoding('utf8').on('data', (text: string) => {
-      if (output.append(text)) {
-        overflowed = true;
-        stopChildGracefully(child);
-      }
+      if (!stopReason && output.append(text)) stop(overflowMessage(args));
     });
     child.stderr?.setEncoding('utf8').on('data', (text: string) => {
       diagnostics.append(text);
@@ -240,12 +234,8 @@ export function spawnChecker(
       clearTimeout(timer);
       signal?.removeEventListener('abort', stopOnAbort);
       const stderr = diagnostics.value;
-      if (aborted) {
-        resolve({ code: invalidInputCode, stdout: '', stderr: stderr + abortedMessage(args) });
-        return;
-      }
-      if (overflowed) {
-        resolve({ code: invalidInputCode, stdout: '', stderr: stderr + overflowMessage(args) });
+      if (stopReason) {
+        resolve({ code: invalidInputCode, stdout: '', stderr: stderr + stopReason });
         return;
       }
       if (isHeapExhaustion({ code, signal: exitSignal, stderr })) {

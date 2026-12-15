@@ -11,8 +11,9 @@ const minHeapMegabytes = 4096;
 const maxHeapMegabytes = 16384;
 const heapFlagName = '--max-old-space-size';
 // Node accepts the underscore spelling of V8 flags too.
-const heapFlagPattern = /(^|\s)--max[-_]old[-_]space[-_]size(=|\s|$)/;
+const heapFlagPattern = /^--max[-_]old[-_]space[-_]size(?:=(\+?\d+))?$/;
 const respawnMarker = 'LOADWISE_HEAP_RESPAWNED';
+const signalExitBase = 128;
 
 function defaultHeapMegabytes() {
   return Math.floor(v8.getHeapStatistics().heap_size_limit / bytesPerMegabyte);
@@ -23,26 +24,43 @@ function recommendedHeapMegabytes(totalMemoryBytes = os.totalmem(), defaultMegab
   return Math.max(defaultMegabytes, Math.min(maxHeapMegabytes, Math.max(minHeapMegabytes, fraction)));
 }
 
+function heapFlags(args: readonly string[]): string[] {
+  const flags: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const flag = heapFlagPattern.exec(args[i]);
+    if (!flag) continue;
+    if (flag[1]) flags.push(args[i]);
+    else if (/^\+?\d+$/.test(args[i + 1])) {
+      flags.push(`${heapFlagName}=${args[i + 1]}`);
+      i++;
+    }
+  }
+  return flags;
+}
+
+function environmentHeapFlags(nodeOptions: string | undefined): string[] {
+  return heapFlags((nodeOptions ?? '').replaceAll('"', '').split(/\s+/));
+}
+
 function userSetHeapLimit(nodeOptions = process.env.NODE_OPTIONS, execArgv = process.execArgv) {
-  return heapFlagPattern.test(nodeOptions ?? '') || execArgv.some((flag) => heapFlagPattern.test(flag));
+  return heapFlags(execArgv).length > 0 || environmentHeapFlags(nodeOptions).length > 0;
 }
 
 // The flags to pass a child node process: the user's own execArgv limit, nothing when NODE_OPTIONS
 // sets one (the child inherits it), otherwise the machine-derived limit. The limit is a cap, not a
 // reservation, so concurrent children each get the full budget.
 function childHeapFlags(nodeOptions = process.env.NODE_OPTIONS, execArgv = process.execArgv) {
-  const inherited = execArgv.filter((flag) => heapFlagPattern.test(flag));
+  const inherited = heapFlags(execArgv);
   if (inherited.length) return inherited;
-  if (userSetHeapLimit(nodeOptions, [])) return [];
+  if (environmentHeapFlags(nodeOptions).length) return [];
   return [`${heapFlagName}=${recommendedHeapMegabytes()}`];
 }
 
 // The limit a child was allowed, which an out-of-memory message reports. Command-line flags beat
 // NODE_OPTIONS.
 function allowedHeapMegabytes(flags: readonly string[], nodeOptions = process.env.NODE_OPTIONS) {
-  const candidates = [...(nodeOptions ?? '').split(/\s+/), ...flags];
-  const given = candidates.filter((flag) => heapFlagPattern.test(flag) && /=\d+/.test(flag)).pop();
-  return given ? Number(/=(\d+)/.exec(given)?.[1]) : defaultHeapMegabytes();
+  const given = heapFlags(flags).at(-1) ?? environmentHeapFlags(nodeOptions).at(-1);
+  return given ? Number(given.split('=')[1]) : defaultHeapMegabytes();
 }
 
 // An in-process command only re-spawns when it runs on the default limit, the user chose none and a
@@ -70,9 +88,9 @@ function respawnWithLargerHeap(scriptPath: string, args: readonly string[]): voi
     process.stderr.write(`loadwise: could not restart with a larger heap: ${error.message}\n`);
     process.exitCode = 2;
   });
-  child.on('exit', (code) => {
+  child.on('exit', (code, signal) => {
     for (const signal of forwardedSignals) process.off(signal, forward);
-    process.exitCode = code ?? 2;
+    process.exitCode = code ?? (signal ? signalExitBase + os.constants.signals[signal] : 2);
   });
 }
 

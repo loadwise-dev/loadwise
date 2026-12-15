@@ -2,6 +2,7 @@ import { walkNodes } from '../analysis/walk.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { ts, flaggedFunction, functionWithBody, indentationAt, newlineOf, nameUsed } from './helpers.js';
 import { originalProgram } from './isolated-program.js';
+import { projectOptions } from './project-options.js';
 import { listFiles } from '../cli/inputs.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -139,18 +140,6 @@ function distinctlyTyped(fn: FunctionWithBody, checker: TypeChecker): boolean {
         index === otherIndex || (!checker.isTypeAssignableTo(type, other) && !checker.isTypeAssignableTo(other, type)),
     ),
   );
-}
-
-// Under exactOptionalPropertyTypes an optional property rejects an explicit `undefined` the
-// parameter accepted.
-function exactOptionalTypes(load: ProjectLoad): boolean {
-  if (!load.projectRoot) return true;
-  try {
-    const config = fs.readFileSync(path.join(load.projectRoot, 'tsconfig.json'), 'utf8');
-    return /"exactOptionalPropertyTypes"\s*:\s*true/.test(config);
-  } catch {
-    return false;
-  }
 }
 
 function directCalls(block: Node, name: Identifier): CallExpression[] {
@@ -299,12 +288,13 @@ const applicationSources = new WeakMap<ProjectLoad, ApplicationSources>();
 
 // Every source file of a private package, as the files that can be searched and those read only
 // when needed.
-function applicationFiles(projectRoot: string): ApplicationFile[] {
+function applicationFiles(projectRoot: string): ApplicationFile[] | undefined {
   const files: ApplicationFile[] = [];
-  for (const file of listFiles(projectRoot)) {
+  const coverage = { skippedLink: false, skippedFiles: [] };
+  for (const file of listFiles(projectRoot, [], undefined, undefined, coverage)) {
     if (/\.[cm]?[jt]sx?$/i.test(file)) files.push({ file, absolute: path.resolve(projectRoot, file) });
   }
-  return files;
+  return coverage.skippedFiles.length ? undefined : files;
 }
 
 // The scan's identifier index answers for the files it read; any other file is read from disk once.
@@ -335,7 +325,9 @@ function usedOutsideFile(
   let sources = applicationSources.get(load);
   if (!sources) {
     if (!isPrivateManifest(path.join(projectRoot, 'package.json'))) return true;
-    sources = { files: applicationFiles(projectRoot), diskTexts: new Map() };
+    const files = applicationFiles(projectRoot);
+    if (!files) return true;
+    sources = { files, diskTexts: new Map() };
     applicationSources.set(load, sources);
   }
   const { files, diskTexts } = sources;
@@ -428,7 +420,9 @@ function groupedBinding({
 }: GroupedBindingInput): string | undefined {
   let binding = '{ ' + names.join(', ') + ' }';
   if (!javaScript && checker) {
-    const typeContext = { sourceFile, start, checker, exact: exactOptionalTypes(load) };
+    // Exact optional properties must spell out the undefined accepted by an optional parameter.
+    const exact = !load.projectRoot || projectOptions(sourceFile, load.projectRoot).exactOptionalPropertyTypes === true;
+    const typeContext = { sourceFile, start, checker, exact };
     const types = parameterTypes(grouped, { ...typeContext, multiline: original.includes('\n') });
     if (!types) return;
     binding += ': ' + types;
@@ -460,7 +454,10 @@ function groupable(fn: FunctionWithBody, javaScript: boolean): boolean {
   if (fn.typeParameters || (fn.type && ts.isTypePredicateNode(fn.type))) return false;
   // A non-simple parameter list makes a function's own "use strict" directive illegal.
   if (hasStrictDirective(fn.body) || (javaScript && documentedSignature(fn))) return false;
-  return javaScript || fn.parameters.every((parameter) => ts.isIdentifier(parameter.name));
+  // TypeScript's `this` parameter has no corresponding argument at a call site.
+  return (
+    javaScript || fn.parameters.every((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text !== 'this')
+  );
 }
 
 const groupLocalParameters: SiteFixBuilder = ({ node, sourceFile, load }: ProjectSiteFixInput) => {

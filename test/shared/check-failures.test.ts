@@ -12,6 +12,8 @@ import {
   userSetHeapLimit,
 } from '../../lib/shared/system/heap-limit.js';
 import { formatGithub } from '../../lib/shared/formats/github.js';
+import { runCheck } from '../../lib/shared/check.js';
+import { selectPillars } from '../../lib/shared/reporting/pillars.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
@@ -65,6 +67,25 @@ function loadwise(root: string, args: readonly string[], env: NodeJS.ProcessEnv 
   });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
+
+test('check coverage handles negative crashes and successful silent baseline writes', async (context) => {
+  const [checker] = selectPillars({ only: 'maint' });
+  let code = -1073741819;
+  context.mock.method(checker, 'run', async () => ({ code, stdout: '', stderr: '' }));
+  const output = context.mock.method(console, 'log', () => {});
+  context.mock.method(process.stderr, 'write', () => true);
+  const coverage: string[] = [];
+  const record = (status: string) => coverage.push(status);
+  const args = [tempProject(context), '--only', 'maint', '--json'];
+  assert.equal(await runCheck(args, undefined, undefined, record), 2);
+  assert.deepEqual(JSON.parse(output.mock.calls[0].arguments[0])._coverage, {
+    maintainability: { status: 'incomplete', exitCode: 2 },
+  });
+  code = 0;
+  assert.equal(await runCheck([...args, '--write-baseline'], undefined, undefined, record), 0);
+  assert.deepEqual(JSON.parse(output.mock.calls[1].arguments[0]), { maintainability: null });
+  assert.deepEqual(coverage, ['incomplete', 'complete']);
+});
 
 test('heap limit is a bounded fraction of memory and never below the default', () => {
   assert.equal(recommendedHeapMegabytes(64 * bytesPerGigabyte, 4144), 16384);

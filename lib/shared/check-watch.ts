@@ -4,7 +4,12 @@ import type { ChildProcess } from 'node:child_process';
 import { listenForEditorRefresh } from './agent/editor-signal.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 import { watchCheckInputs } from './check-watch-inputs.js';
-import { checkerGroupVariable, stopWatchWorker, verifyClosedWatchWorker } from './check-watch-process.js';
+import {
+  checkerGroupVariable,
+  expectedWatchExit,
+  stopWatchWorker,
+  verifyClosedWatchWorker,
+} from './check-watch-process.js';
 import { cliEntryPath } from './package-root.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { childEnvironment } from './system/child-environment.js';
@@ -155,7 +160,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         if (settled) return;
         clearTimeout(deadline);
         // Checker pipes belong to the worker, so the leader can close while its group is still running.
-        const expectedExit = signal === null && (code === 0 || code === 1 || code === 2);
+        const expectedExit = expectedWatchExit(code, signal);
         stopping ??= verifyClosedWatchWorker(child.pid, expectedExit).catch(() => false);
         void stopping.then((treeStopped) => complete(treeStopped, code));
       });
@@ -166,7 +171,13 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       printWatchError(error.message);
       close();
     });
-    const refreshListener = format === 'editor' ? listenForEditorRefresh(directory, rerun) : undefined;
+    let refreshListener: ReturnType<typeof listenForEditorRefresh> | undefined;
+    try {
+      if (format === 'editor') refreshListener = listenForEditorRefresh(directory, rerun);
+    } catch (error) {
+      inputs.close();
+      throw error;
+    }
     // A repeated stop signal should not restore the default exit action while cleanup is still running.
     for (const signal of stopSignals) process.on(signal, close);
     if (process.connected) process.once('disconnect', close);

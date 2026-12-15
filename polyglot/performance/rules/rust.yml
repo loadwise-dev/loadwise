@@ -94,16 +94,21 @@ rule:
                       stopBy: end
                       kind: let_declaration
                       has: { field: pattern, matches: handle-binding }
-          - inside:
-              kind: function_item
-              stopBy: { kind: function_item }
-              has:
-                field: parameters
-                has:
-                  kind: parameter
-                  all:
-                    - has: { field: pattern, kind: identifier, pattern: $HANDLE }
-                    - has: { field: type, matches: library-handle }
+                      not: { matches: local-handle }
+          - any:
+              - inside:
+                  kind: function_item
+                  stopBy: { kind: function_item }
+                  has:
+                    field: parameters
+                    has:
+                      kind: parameter
+                      all:
+                        - has: { field: pattern, kind: identifier, pattern: $HANDLE }
+                        - has: { field: type, matches: library-handle }
+              - inside:
+                  stopBy: { kind: function_item }
+                  follows: { stopBy: end, matches: local-handle }
           - inside:
               kind: let_declaration
               field: value
@@ -141,6 +146,40 @@ rule:
                                   - kind: for_expression
                                 has: { field: pattern, matches: clone-binding }
 utils:
+  local-handle:
+    kind: let_declaration
+    any:
+      - all:
+          - has: { field: pattern, kind: identifier, pattern: $HANDLE }
+          - has:
+              field: value
+              kind: call_expression
+              has:
+                field: function
+                any:
+                  - regex: '^(::)?(std|alloc)::(sync::Arc|rc::Rc)::new$'
+                  - regex: '^Arc::new$'
+                    matches: arc-import
+                  - regex: '^Rc::new$'
+                    matches: rc-import
+      - all:
+          - has:
+              field: pattern
+              kind: tuple_pattern
+              has: { nthChild: 1, kind: identifier, pattern: $HANDLE }
+          - has:
+              field: value
+              kind: call_expression
+              has:
+                field: function
+                any:
+                  - regex: '^(::)?(std|tokio)::sync::mpsc::(channel|sync_channel|unbounded_channel)(::<.*>)?$'
+                  - regex: '^mpsc::(channel|sync_channel|unbounded_channel)(::<.*>)?$'
+                    inside:
+                      stopBy: { kind: mod_item }
+                      has:
+                        kind: use_declaration
+                        regex: '\buse\s+(::)?(std|tokio)::sync::(mpsc\s*;|\{\s*(\w+\s*,\s*)*mpsc\s*[,}])'
   handle-binding:
     any:
       - pattern: $HANDLE
@@ -167,6 +206,18 @@ utils:
     regex: '^(::)?((std|alloc)::(sync::Arc|rc::Rc)|std::sync::mpsc::(Sync)?Sender|tokio::sync::(mpsc::(Unbounded)?Sender|(broadcast|watch)::Sender))$'
   # Bare names need an explicit import in this module. An outer module's imports do not
   # automatically apply inside a nested module.
+  arc-import:
+    inside:
+      stopBy: { kind: mod_item }
+      has:
+        kind: use_declaration
+        regex: '\buse\s+(::)?(std|alloc)::sync::(Arc\s*;|\{\s*(\w+\s*,\s*)*Arc\s*[,}])'
+  rc-import:
+    inside:
+      stopBy: { kind: mod_item }
+      has:
+        kind: use_declaration
+        regex: '\buse\s+(::)?(std|alloc)::rc::(Rc\s*;|\{\s*(\w+\s*,\s*)*Rc\s*[,}])'
   library-handle:
     any:
       - kind: generic_type
@@ -183,17 +234,9 @@ utils:
                 - has: { field: alias, pattern: $ALIAS }
                 - has: { field: path, matches: handle-path }
       - regex: '^Arc<'
-        inside:
-          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
-          has:
-            kind: use_declaration
-            regex: '\buse\s+(::)?(std|alloc)::sync::(Arc\s*;|\{\s*(\w+\s*,\s*)*Arc\s*[,}])'
+        matches: arc-import
       - regex: '^Rc<'
-        inside:
-          stopBy: { any: [{ kind: mod_item }, { kind: block }] }
-          has:
-            kind: use_declaration
-            regex: '\buse\s+(::)?(std|alloc)::rc::(Rc\s*;|\{\s*(\w+\s*,\s*)*Rc\s*[,}])'
+        matches: rc-import
       - regex: '^Sender<'
         inside:
           stopBy: { any: [{ kind: mod_item }, { kind: block }] }

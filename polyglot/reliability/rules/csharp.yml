@@ -56,7 +56,7 @@ rule:
           stopBy: end
           any:
             - kind: return_statement
-              has: { stopBy: end, pattern: $VAR }
+              has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
             - kind: using_statement
               has: { stopBy: end, pattern: $VAR }
             - kind: try_statement
@@ -76,11 +76,29 @@ language: CSharp
 severity: warning
 message: Synchronously waiting for this Task in an async method can block its thread. Review whether it can be awaited with the same error and cancellation semantics.
 ignores: ['**/*Test.cs', '**/*Tests.cs', '**/*.Tests/**', '**/*.Test/**']
+utils:
+  task-import:
+    kind: using_directive
+    regex: '^(global\s+)?using\s+(global::)?System\.Threading\.Tasks\s*;$'
+  task-reassignment:
+    has:
+      stopBy: end
+      any:
+        - kind: assignment_expression
+          has: { field: left, pattern: $TASK }
+        - kind: argument
+          regex: '^(ref|out)\s+'
+          has: { pattern: $TASK }
 rule:
   all:
     - any:
         - pattern: $TASK.Result
-        - pattern: $TASK.Wait()
+        - pattern: $TASK.GetAwaiter().GetResult()
+        - pattern: $TASK.Wait($$$ARGS)
+          not:
+            has:
+              field: arguments
+              has: { nthChild: 1, kind: argument, regex: '^(0|((global::)?System\.)?TimeSpan\.Zero)$' }
     - inside:
         kind: method_declaration
         stopBy:
@@ -123,11 +141,15 @@ rule:
                       kind: type_parameter
                       has: { field: name, regex: '^Task$' }
             - inside:
+                stopBy: end
+                any:
+                  - kind: compilation_unit
+                    has: { matches: task-import }
+                  - kind: namespace_declaration
+                    has: { field: body, has: { matches: task-import } }
+            - inside:
                 kind: compilation_unit
                 stopBy: end
-                has:
-                  kind: using_directive
-                  regex: '^using\s+System\.Threading\.Tasks\s*;$'
                 not:
                   has:
                     stopBy: end
@@ -149,28 +171,31 @@ rule:
             any:
               - pattern: $TASK.IsCompleted
               - pattern: $TASK.IsCompletedSuccessfully
+    # Completion applies only if the same Task is still bound at the synchronous read.
     - not:
         inside:
           stopBy: { kind: block }
-          any: [{ kind: return_statement }, { kind: expression_statement }, { kind: local_declaration_statement }]
-          follows: { pattern: 'await $TASK;', stopBy: neighbor }
-    # An earlier `await Task.WhenAll(..., task, ...)` in the same block has completed the task.
-    - not:
-        inside:
-          stopBy: { kind: block }
+          pattern: $READ
           any: [{ kind: return_statement }, { kind: expression_statement }, { kind: local_declaration_statement }]
           follows:
             stopBy: end
-            any: [{ kind: expression_statement }, { kind: local_declaration_statement }]
-            has:
-              stopBy: end
-              kind: await_expression
-              has:
+            not:
+              precedes:
                 stopBy: end
-                kind: invocation_expression
-                regex: '^(global::)?(System\.Threading\.Tasks\.)?Task\.WhenAll\s*\('
+                matches: task-reassignment
+                precedes: { stopBy: end, pattern: $READ }
+            any:
+              - pattern: 'await $TASK;'
+              - any: [{ kind: expression_statement }, { kind: local_declaration_statement }]
                 has:
-                  field: arguments
-                  has: { kind: argument, has: { pattern: $TASK } }
+                  stopBy: end
+                  kind: await_expression
+                  has:
+                    stopBy: end
+                    kind: invocation_expression
+                    regex: '^(global::)?(System\.Threading\.Tasks\.)?Task\.WhenAll\s*\('
+                    has:
+                      field: arguments
+                      has: { kind: argument, has: { pattern: $TASK } }
 constraints:
   TASK: { kind: identifier }

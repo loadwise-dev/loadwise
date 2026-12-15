@@ -66,6 +66,7 @@ function resolveOptions(options: Expression, scan: Scan): Expression | undefined
       !ts.isIdentifier(declaration.name) ||
       !isConstDeclaration(declaration) ||
       !declaration.initializer ||
+      declaration.getSourceFile() !== value.getSourceFile() ||
       declaration.end > value.getStart() ||
       referencesOf(declaration, declaration.name, scan, declaration.getSourceFile()).some((use) => use !== value)
     )

@@ -15,13 +15,8 @@ import type { CallExpression, Expression, Node, SignatureDeclaration, Statement 
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import type { MethodCall } from '../types/method-call.js';
-import type { SchemaIndex, SchemaTable } from '../types/schema-model.js';
+import type { SchemaTable } from '../types/schema-model.js';
 import type { CreationSite, FindCreateLibrary, LookupSite } from './find-then-create-fields.js';
-
-/** An index-like value whose keys name columns: a declared index or one a migration creates. */
-interface KeyedIndex {
-  keys: readonly { column?: string }[];
-}
 
 interface UniquenessVerdict {
   enforced?: boolean;
@@ -246,7 +241,11 @@ function dependsOnLookup(lookup: LookupSite, creation: CreationSite, owner: Func
       const whenTrue = within(node.thenStatement) && onMiss === true;
       const whenFalse = within(node.elseStatement) && onMiss === false;
       const guardsRest =
-        !node.elseStatement && node.end <= creation.node.pos && exitsEarly(node.thenStatement) && onMiss === false;
+        !node.elseStatement &&
+        within(node.parent) &&
+        node.end <= creation.node.pos &&
+        exitsEarly(node.thenStatement) &&
+        onMiss === false;
       gated = whenTrue || whenFalse || guardsRest;
     }
     ts.forEachChild(node, visit);
@@ -310,12 +309,14 @@ function enforcesUnique(table: SchemaTable, fieldNames: readonly string[]): bool
     column !== undefined && fieldNames.some((field) => field === column || table.columns.get(field)?.dbName === column);
   return table.indexes.some(
     (index) =>
-      (index.unique || index.primary) && index.keys.length > 0 && index.keys.every((key) => fieldMatches(key.column)),
+      (index.unique || index.primary) &&
+      index.predicate === undefined &&
+      index.keys.length > 0 &&
+      index.keys.every((key) => fieldMatches(key.column)),
   );
 }
 
-// TypeORM entities often omit indexes that a hand-written migration adds; a migration that touches
-// the column silences the rule.
+// Partial migration indexes cannot establish uniqueness outside their predicate.
 function migrationEnforcesUnique(table: SchemaTable, fieldNames: readonly string[]): boolean {
   const root = table.file && projectRootOf(table.file);
   const indexes = root && migrationIndexes(root);
@@ -329,12 +330,13 @@ function migrationEnforcesUnique(table: SchemaTable, fieldNames: readonly string
       .map((name) => name.toLowerCase()),
   );
   const hasColumn = (column: string | undefined) => column !== undefined && columns.has(column.toLowerCase());
-  const covers = (index: KeyedIndex) => index.keys.every((key) => hasColumn(key.column));
-  const touches = (index: KeyedIndex) => index.keys.some((key) => hasColumn(key.column));
   return (
-    entry.indexes.some((index: SchemaIndex) => index.unique && covers(index)) ||
-    entry.others.some(touches) ||
-    [...columns].some((column) => entry.expressionColumns.has(column))
+    entry.indexes.some(
+      (index) => index.unique && index.predicate === undefined && index.keys.every((key) => hasColumn(key.column)),
+    ) ||
+    entry.others.some(
+      (index) => !index.partial && index.keys.some((key) => hasColumn(key.column) || key.columns?.some(hasColumn)),
+    )
   );
 }
 

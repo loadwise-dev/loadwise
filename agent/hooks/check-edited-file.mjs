@@ -103,19 +103,48 @@ function findProjectBoundary(startDirectory) {
   }
 }
 
+function outsideRoot(relative) {
+  return relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative);
+}
+
+function nodeLauncher(binary) {
+  const firstLine = fs.readFileSync(binary, 'utf8').split('\n', 1)[0];
+  return firstLine.startsWith('#!') && firstLine.includes('node');
+}
+
+// Windows cannot execute the POSIX shell shim directly. Resolve its Node entry without invoking a shell.
+function windowsPackageEntry(installedPackage) {
+  try {
+    const root = fs.realpathSync.native(installedPackage);
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const entry = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.loadwise;
+    if (manifest.name !== 'loadwise' || typeof entry !== 'string' || path.isAbsolute(entry)) return;
+    const candidate = path.resolve(root, entry);
+    if (outsideRoot(path.relative(root, candidate))) return;
+    const binary = fs.realpathSync.native(candidate);
+    if (outsideRoot(path.relative(root, binary)) || !/\.[cm]?js$/.test(binary)) return;
+    if (fs.statSync(binary).isFile()) return binary;
+  } catch {
+    // A missing or incomplete installation may still have a hoisted launcher.
+  }
+}
+
 function findLocalBinary(startDirectory, stopRoot) {
   let directory = path.resolve(startDirectory);
   const boundary = path.resolve(stopRoot);
   for (;;) {
-    const rel = path.relative(boundary, directory);
-    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
+    if (outsideRoot(path.relative(boundary, directory))) return null;
     const installedPackage = path.join(directory, 'node_modules', 'loadwise');
     for (const entryPath of ['dist/bin/loadwise.js', 'bin/loadwise.js']) {
       const entry = path.join(installedPackage, entryPath);
       if (fs.existsSync(entry)) return { projectRoot: directory, binary: entry };
     }
     const candidate = path.join(directory, 'node_modules', '.bin', 'loadwise');
-    if (fs.existsSync(candidate)) return { projectRoot: directory, binary: candidate };
+    if (fs.existsSync(candidate)) {
+      if (process.platform !== 'win32' || nodeLauncher(candidate)) return { projectRoot: directory, binary: candidate };
+      const binary = windowsPackageEntry(installedPackage);
+      if (binary) return { projectRoot: directory, binary };
+    }
     if (directory === boundary) return null;
     const parent = path.dirname(directory);
     if (parent === directory) return null;
@@ -150,9 +179,7 @@ function findHoistedBinary(packageRoot) {
 }
 
 function launcherFor(binary, args) {
-  if (binary.endsWith('.js') || binary.endsWith('.cjs')) return { command: process.execPath, args: [binary, ...args] };
-  const firstLine = fs.readFileSync(binary, 'utf8').split('\n', 1)[0];
-  if (firstLine.startsWith('#!') && firstLine.includes('node')) {
+  if (/\.[cm]?js$/.test(binary) || nodeLauncher(binary)) {
     return { command: process.execPath, args: [binary, ...args] };
   }
   return { command: binary, args };
@@ -592,8 +619,8 @@ function markerDirectory() {
 function usableMarkerDirectory(directory) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const info = fs.lstatSync(directory);
-  const ownedByUs = typeof process.getuid !== 'function' || info.uid === process.getuid();
-  return info.isDirectory() && ownedByUs;
+  if (!info.isDirectory()) return false;
+  return typeof process.getuid !== 'function' || (info.uid === process.getuid() && (info.mode & 0o077) === 0);
 }
 
 function removeStaleMarkers(directory) {
@@ -762,12 +789,7 @@ async function checkEditedFile(filePath, cwd, deadline) {
   const isMigration = isSql && isSqlMigration(absoluteFile, workspaceRoot);
   if (isSql && !isMigration && !isDockerfileEdit) return;
   const relativeFile = path.relative(local.projectRoot, absoluteFile);
-  if (
-    relativeFile === '..' ||
-    relativeFile.startsWith('..' + path.sep) ||
-    relativeFile.split(path.sep).includes('node_modules')
-  )
-    return;
+  if (outsideRoot(relativeFile) || relativeFile.split(path.sep).includes('node_modules')) return;
   const safeRelativeFile = relativeFile.startsWith('-') ? `./${relativeFile}` : relativeFile;
   // Match the accessibility analyzer's inline Angular template prefilter for script extensions.
   const checkAccessibility =

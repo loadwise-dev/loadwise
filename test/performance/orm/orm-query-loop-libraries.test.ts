@@ -14,6 +14,7 @@ const packages = {
   export declare const Op: { readonly or: unique symbol };`,
   'node_modules/mongoose/index.d.ts': `export class Query<T> implements PromiseLike<T> {
     exec(): Promise<T>;
+    session(value: object): this;
     then: Promise<T>['then'];
   }
   export class Document { save(): Promise<this>; }
@@ -117,6 +118,16 @@ test('Sequelize writes in a loop are reported unless the where clause already na
   assert.match(saved.message, /^Sequelize\.save\(\) runs one write per item/);
 });
 
+test('Mongoose query execution keeps the original write operation and Many filter', () => {
+  const [updated, many] =
+    assertLoopLines(`  for (const row of rows) await users.updateOne({ _id: row.id }, { seen: true }).session({}).exec(); // loop
+  for (const row of rows) await users.updateMany({ owner: row.id }, { seen: true }).session({}); // loop
+  for (const chunk of chunks) await users.updateMany({ _id: { $in: chunk } }, { seen: true }).exec();
+  for (const row of rows) users.updateOne({ _id: row.id }, { seen: true }).session({});`);
+  assert.match(updated.message, /^Mongoose Model\.updateOne\(\) runs one write per item.*bulkWrite/);
+  assert.match(many.message, /^Mongoose Model\.updateMany\(\) runs one write per item/);
+});
+
 test('Mongoose writes in a loop are reported, with save middleware left to review', () => {
   const [updated, saved] =
     assertLoopLines(`  for (const row of rows) await users.updateOne({ _id: row.id }, { seen: true }); // loop
@@ -208,6 +219,7 @@ test('awaited postgres.js tagged templates per item are reported, list parameter
   for (const id of ids) void sql\`select * from users where id = \${id}\`;
   for (const id of ids) await sql\`begin\`;
   for (const id of ids) await sql\`with target as (select \${id} as id) update users set seen = true from target\`; // loop
+  for (const chunk of chunks) await sql\`insert into posts (tags) values (\${JSON.stringify(chunk)})\`; // loop
   for (const row of rows) await sql\`insert into posts (tags) values (\${ids})\`; // loop`);
   assert.match(read.message, /^This postgres\.js query can run one database operation per item/);
   assert.match(written.message, /^This postgres\.js query runs one write per item/);

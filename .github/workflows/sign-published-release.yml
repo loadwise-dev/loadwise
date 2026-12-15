@@ -32,7 +32,7 @@ jobs:
     steps:
       - name: Validate the release tag
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
             echo "release-tag must look like v1.2.3 or v1.2.3-rc.1." >&2
             exit 1
           fi
@@ -121,8 +121,8 @@ jobs:
           cp "$ATTESTATION_BUNDLE" "$bundle"
           # No --clobber: an asset that appeared since the check above makes the upload fail and is left alone.
           gh release upload "$RELEASE_TAG" "$bundle" --repo "$GITHUB_REPOSITORY"
-          state=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq ".assets[] | select(.name == \"$bundle_name\") | .state")
+          state=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets |
+            jq -r --arg name "$bundle_name" '.assets[] | select(.name == $name) | .state')
           if [[ "$state" != uploaded ]]; then
             echo "Could not verify the uploaded bundle $bundle_name." >&2
             exit 1

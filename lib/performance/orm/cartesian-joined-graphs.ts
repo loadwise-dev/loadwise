@@ -275,7 +275,7 @@ function checkMikroOrmPopulate(call: MethodCall, context: PerformanceRuleContext
     return stringLiteralValue(initializer ?? value);
   };
   if (unsupportedPopulatePath(populate, pathText)) return;
-  const tree = relationTree(populate, pathText);
+  const tree = relationTree(populate, context.checker, pathText);
   const lookup: RelationLookup = (classSymbol, name) => mikroOrmRelation(classSymbol, name, context.checker);
   if (!joinsSiblingCollections(entityClass, tree, lookup).multiplies) return;
   context.report(call.expression.name, RULE_ID, MIKRO_ORM_MESSAGE);

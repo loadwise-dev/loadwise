@@ -13,6 +13,7 @@ fixable: none
 A static Sequelize model call on a model named in `sequelizeScopes` (by class name, or by the name given to `sequelize.define`) must pin the configured attribute to the scalar returned by the trusted helper.
 
 - `findAll`, `findOne`, `findAndCountAll`, `count`, `destroy`, `restore`, `findOrCreate`, `max`, `min`, `sum`, `increment`, `decrement` and `update` need `where.organizationId` set to the helper's value, directly, through `{ [Op.eq]: value }`, inside `[Op.and]`, or in every branch of `[Op.or]`. `include` loads associations, which are reported for a separate review.
+- For `findOrCreate`, any `defaults` must leave the scoped field alone or set it to the trusted helper’s result. Spreads and computed keys require review.
 - `update` may not move the row to another scope; `create` and each `bulkCreate` row must set the attribute from the helper.
 - `findByPk` reports: a primary key lookup does not prove the scope.
 

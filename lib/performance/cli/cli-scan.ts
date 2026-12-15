@@ -64,7 +64,7 @@ import type { SourceCommand } from '../types/source-command.js';
 import { errorMessage, parseCommand, showHelp } from './cli-arguments.js';
 import { reliabilityUsage } from '../../reliability/usage.js';
 import { accessibilityUsage } from '../../accessibility/usage.js';
-import { hasFrontendSources, mayHavePerfMarkup } from '../../accessibility/frontend-detect.js';
+import { hasFrontendSources, mayHavePerfMarkup, withFrontendListings } from '../../accessibility/frontend-detect.js';
 import { appendMarkupFindings, hasMarkupCoverage, isVueFile, markupScan, partitionMarkupInputs } from './cli-markup.js';
 import {
   assignFindingIds,
@@ -183,6 +183,15 @@ export async function checkCode(
   report: ExitCodeReporter | FindingsReporter = printResult,
   baselineFlags: BaselineFlagOptions = {},
   pillar: EngineCommand = performanceCommand,
+): Promise<number | Finding[]> {
+  return withFrontendListings(() => runCodeCheck(args, report, baselineFlags, pillar));
+}
+
+async function runCodeCheck(
+  args: readonly string[],
+  report: ExitCodeReporter | FindingsReporter,
+  baselineFlags: BaselineFlagOptions,
+  pillar: EngineCommand,
 ): Promise<number | Finding[]> {
   const { values: parsedValues, positionals: namedFiles } = parseCommand(args, sourceCheckOptions);
   if (parsedValues.help) return showHelp(helpByCommand[pillar.command]);

@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // The names `writeFixUpdates` gives its staged copies, `.loadwise-<uuid>.tmp`, and its per-target claims,
-// `.loadwise-<sha256>.reversal-<pid>-<uuid>.lock`.
+// `.loadwise-<sha256>.reversal-active.lock` or the earlier PID-based names.
 const stagedTemporaryName =
-  /^\.loadwise-(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.tmp|[\da-f]{64}\.reversal-\d+-[\da-f-]{36}\.lock)$/;
+  /^\.loadwise-(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.tmp|[\da-f]{64}\.reversal-(?:active|\d+-[\da-f-]{36})\.lock)$/;
 const MAX_LISTED_REASONS = 3;
 
 function typeCheckSkippedNote(reasons: ReadonlySet<string>): string | undefined {

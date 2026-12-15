@@ -27,6 +27,7 @@ import {
 } from '../../../lib/shared/analysis/ast-semantics.js';
 import { requireNativeSourceFile } from '../../types/native-program.js';
 import { withProgram } from '../../performance/helpers.js';
+import { stableConstValue } from '../../../lib/shared/analysis/stable-const-value.js';
 
 const native = process.env.PERF_CHECK_TEST_NATIVE === '1';
 const root = packagePath('test/performance/virtual-project');
@@ -289,6 +290,41 @@ test('referencesOf finds the walked references through shadowing, shorthand prop
         assert.ok(found.every((reference, index) => reference === walked[index]));
       }
     }
+  });
+});
+
+test('native namespace references distinguish nested type and runtime member access', { skip: !native }, () => {
+  const source = `import * as settings from './settings';
+    type Options = settings.nested.Options;
+    interface Config extends settings.nested.Options {}
+    class Runtime extends settings.nested.Base {}`;
+  analyze(source, (sourceFile) => {
+    const references = identifiersNamed(sourceFile, 'settings').slice(1);
+    assert.deepEqual(
+      references.map((identifier) => ts.isPartOfTypeNode(identifier)),
+      [true, true, false],
+    );
+  });
+});
+
+test('referencesOf distinguishes default values, local exports and unresolved names', () => {
+  const source = 'const opts = {}; let key; ({ key = opts } = input); export { opts }; missing(); missing();';
+  analyze(source, (sourceFile, checker) => {
+    const [declaration, fallback, exported] = identifiersNamed(sourceFile, 'opts');
+    const references = referencesOf(declaration, sourceFile, checker);
+    assert.deepEqual(
+      references.map((node) => node.pos),
+      [fallback.pos, exported.pos],
+    );
+    const [missing] = identifiersNamed(sourceFile, 'missing');
+    assert.equal(referencesOf(missing, sourceFile, checker).length, 0);
+  });
+});
+
+test('a separately exported mutable const is not a stable private value', () => {
+  analyze('const opts = {}; inspect(opts); export { opts };', (sourceFile, checker) => {
+    const [, argument] = identifiersNamed(sourceFile, 'opts');
+    assert.equal(stableConstValue(argument, checker), undefined);
   });
 });
 

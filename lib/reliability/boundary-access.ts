@@ -36,7 +36,7 @@ const requestMembers = new Set(['body', 'query', 'params']);
 const contextMembers = new Set(['query', 'params']);
 const requestParameterDecorators = new Set(['Body', 'Query', 'Param']);
 // DOM lookups are left out: a missing element is a page-structure matter, not outside input.
-const nullableLookupMethods = new Set(['find', 'get']);
+const nullableLookupMethods = new Set(['find', 'findLast', 'get']);
 // Calls that show the same receiver was checked for the value before it was looked up.
 const presenceMethods = new Set(['some', 'includes']);
 const assertionFunctions = new Set(['assert', 'invariant']);
@@ -44,8 +44,7 @@ const assertionFunctions = new Set(['assert', 'invariant']);
 const untypedRootMembers = new Set([...requestMembers, ...contextMembers, 'data']);
 // Tool configuration reads its own project's files.
 const configFile = /\.config\.[cm]?[jt]sx?$/;
-const mapTypeNames = new Set(['Map', 'WeakMap']);
-const domElementType = /^(?:HTML|SVG)?\w*Element$/;
+const mapTypeNames = new Set(['Map', 'ReadonlyMap', 'WeakMap']);
 
 function identifierNamed(node: Node, pattern: RegExp | string): boolean {
   return ts.isIdentifier(node) && (typeof pattern === 'string' ? node.text === pattern : pattern.test(node.text));
@@ -219,10 +218,9 @@ function isNullableLookup(call: CallExpression, checker: CheckerAdapter): boolea
   const result = checker.getTypeAtLocation(call);
   if (!isUnwarnedResult(result)) return false;
   const receiverType = checker.getTypeAtLocation(callee.expression);
-  const method = callee.name.text;
-  if (method === 'find') return call.arguments.length > 0 && checker.isArrayType(receiverType);
-  if (method === 'get') return mapTypeNames.has(receiverType.getSymbol()?.name ?? '') && call.arguments.length === 1;
-  return domElementType.test(result.getSymbol()?.name ?? '');
+  if (callee.name.text === 'get')
+    return mapTypeNames.has(receiverType.getSymbol()?.name ?? '') && call.arguments.length === 1;
+  return call.arguments.length > 0 && checker.isArrayType(receiverType);
 }
 
 function lookupCall(expression: Expression, checker: CheckerAdapter): CallExpression | undefined {
@@ -634,7 +632,7 @@ function riskyAccess(
   if (!subject) return;
   return {
     subject,
-    message: `\`${displayText(subject)}\` can be missing (find, Map#get and DOM lookups return nothing when there is no match), and this file is not checked with strictNullChecks, so the compiler does not warn.${boundaryAdvice}`,
+    message: `\`${displayText(subject)}\` can be missing (find, findLast and Map#get return undefined when there is no match), and this file is not checked with strictNullChecks, so the compiler does not warn.${boundaryAdvice}`,
   };
 }
 

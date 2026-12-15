@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lint } from '../helpers.js';
+import ts from 'typescript';
+import { createRuleContext, lint, withProgram } from '../helpers.js';
+import { check } from '../../../lib/performance/orm/mongoose-patterns.js';
 import { scanWithFixes } from '../site-fix-helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { FileMap } from '../../types/project-files.js';
 
 const mongooseTypes = `
   export declare class ObjectId { constructor(id?: string) }
+  export declare class Schema { constructor(fields: object, options?: object); set(option: string, value: object): void; methods: Record<string, unknown> }
   export declare namespace Types { export { ObjectId } }
   export interface Document { toObject(options?: object): object; toJSON(options?: object): object; save(): Promise<this>; fullName: string }
   export interface Query<T> extends PromiseLike<T> { lean(): Query<object>; select(fields: string): Query<T>; populate(path: string): Query<T> }
@@ -45,6 +48,82 @@ function uncastId(source: string, extraFiles: FileMap = {}) {
 }
 
 const mongooseModel = "import { model, Types } from 'mongoose';\nconst User = model<object>('User', {});\n";
+
+test('an unresolved declaration cannot prove that only a conversion uses the result', (context) => {
+  const source =
+    mongooseModel + 'async function load() { const user = await User.findOne(); return user?.toObject(); }';
+  withProgram(source, files, (program, file) => {
+    const checker = program.getTypeChecker();
+    const symbolAt = checker.getSymbolAtLocation.bind(checker);
+    context.mock.method(checker, 'getSymbolAtLocation', (node: ts.Node) =>
+      ts.isIdentifier(node) && node.text === 'user' ? undefined : symbolAt(node),
+    );
+    const rule = createRuleContext(program, { report: () => assert.fail('unresolved result') });
+    function visit(node: ts.Node): void {
+      if (ts.isCallExpression(node)) check(node, rule);
+      ts.forEachChild(node, visit);
+    }
+    visit(file);
+  });
+});
+
+test('only the model that owns a string id and a transform suppresses the two rules', () => {
+  const source = `import { User, Session } from './models.js';
+    export async function load(id: string) {
+      await Session.aggregate([{ $match: { _id: id } }]);
+      await User.aggregate([{ $match: { _id: id } }]);
+      (await Session.findById(id))?.toJSON();
+      return (await User.findById(id))?.toJSON();
+    }`;
+  const models = {
+    'models.ts': `import { model, Schema } from 'mongoose';
+      const schema = new Schema({ _id: String });
+      schema.set('toJSON', { virtuals: true });
+      export const Session = model('Session', schema);
+      export const User = model('User', new Schema({ name: String }));`,
+    'unrelated.ts': 'export const options = { toJSON: {}, _id: String };',
+  };
+  assert.deepEqual(
+    uncastId(source, models).map(({ line }) => line),
+    [4],
+  );
+  assert.deepEqual(
+    hydrate(source, models).map(({ line }) => line),
+    [6],
+  );
+});
+
+test('follows default exports and aliases to schema definitions and method overrides', () => {
+  const source = `import User from './models.js';
+    export async function load(id: string) {
+      await User.aggregate([{ $match: { _id: id } }]);
+      return (await User.findById(id))?.toObject();
+    }`;
+  const models = {
+    'models.ts': `import { model, Schema } from 'mongoose';
+      const definition = { _id: String };
+      const schema = new Schema(definition);
+      schema.methods.toObject = () => ({});
+      const User = model('User', schema);
+      export default User;`,
+  };
+  assert.deepEqual(uncastId(source, models), []);
+  assert.deepEqual(hydrate(source, models), []);
+});
+
+test('keeps a hydrated document that also escapes through a shorthand property', () => {
+  assert.deepEqual(
+    hydrate(
+      mongooseModel +
+        `export async function load(id: string) {
+    const user = await User.findById(id);
+    if (!user) return null;
+    return { user, plain: user.toObject() };
+  }`,
+    ),
+    [],
+  );
+});
 
 test('reports a findById result that is only null-checked and converted with toObject()', () => {
   const found = hydrate(
@@ -128,10 +207,16 @@ test('stays quiet when the document is used for more than the conversion', () =>
   assert.deepEqual(found, []);
 });
 
-test('stays quiet when the project customizes toJSON or toObject on a schema', () => {
+test('stays quiet when the model uses a schema with custom conversion settings', () => {
   const found = hydrate(
-    mongooseModel + 'export async function load(id: string) {\n  return (await User.findById(id))?.toJSON();\n}',
-    { 'user.schema.ts': 'export const options = { toJSON: { transform: (_doc: object, ret: object) => ret } };' },
+    `import { model } from 'mongoose';
+    import { schema } from './user.schema.js';
+    const User = model('User', schema);
+    export async function load(id: string) { return (await User.findById(id))?.toJSON(); }`,
+    {
+      'user.schema.ts':
+        "import { Schema } from 'mongoose'; export const schema = new Schema({}, { toJSON: { virtuals: true } });",
+    },
   );
   assert.deepEqual(found, []);
 });
@@ -192,7 +277,10 @@ test('stays quiet for cast, union-typed, operator and Sequelize aggregate values
 
 test('stays quiet when a schema declares a String _id', () => {
   const found = uncastId(
-    mongooseModel + 'export async function load(id: string) {\n  return User.aggregate([{ $match: { _id: id } }]);\n}',
+    `import { model } from 'mongoose';
+    import { definition } from './user.schema.js';
+    const User = model('User', definition);
+    export async function load(id: string) { return User.aggregate([{ $match: { _id: id } }]); }`,
     { 'user.schema.ts': 'export const definition = { _id: { type: String, default: () => "uuid" } };' },
   );
   assert.deepEqual(found, []);

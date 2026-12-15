@@ -3,6 +3,7 @@
 // manager or repository or a TypeORM Mongo repository, and request text used as a `$where`
 // expression.
 import { ts } from '../../shared/analysis/compiler.js';
+import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { reportTraced, methodName, createdBy, calledExport, initializerOf, fieldWritesOf } from './shared.js';
 import { isProjectSource, returnedExpressions } from '../taint/summaries.js';
 import { validatesOriginalString } from '../taint/original-string-validation.js';
@@ -221,9 +222,7 @@ function encloses(outer: Node, inner: Node) {
 }
 
 function propertyKey(property: ObjectLiteralElementLike): string | undefined {
-  const name = property.name;
-  if (!name) return;
-  return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
+  return staticPropertyName(property.name);
 }
 
 // A trace from a request part a parser can turn into an object, at a sink whose static type is not
@@ -438,11 +437,14 @@ function builtFilters(value: Expression, context: SecurityRuleContext): ObjectLi
 // `$where` runs JavaScript on MongoDB-compatible stores only, so request text in it is reported on
 // any receiver.
 function checkWhereOnly(filter: Expression, context: SecurityRuleContext) {
-  const value = filter && ts.skipOuterExpressions(filter);
-  if (!value || !ts.isObjectLiteralExpression(value)) return;
-  for (const property of value.properties)
-    if (ts.isPropertyAssignment(property) && propertyKey(property) === '$where')
+  const value = resolveLocalLiteral(filter, context.checker);
+  if (!ts.isObjectLiteralExpression(value)) return;
+  for (const property of value.properties) {
+    if (propertyKey(property) !== '$where') continue;
+    if (ts.isPropertyAssignment(property))
       reportWhere(ts.skipOuterExpressions(property.initializer), context, sanitizerReason(context));
+    else if (ts.isShorthandPropertyAssignment(property)) reportWhere(property.name, context, sanitizerReason(context));
+  }
 }
 
 // The whole request object (`req.body`, `@Query() query`) is the filter or is spread into it.

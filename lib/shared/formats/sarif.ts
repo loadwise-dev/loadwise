@@ -11,8 +11,8 @@ import {
 } from './finding-location.js';
 import type { FindingFileLookup } from './finding-location.js';
 import { conflictingFixes, createFixVerification, proposeFixes } from './sarif-fixes.js';
-import type { BatchedConfig, Finding, ImpactLevel, SkippedFile } from '../types.js';
-import { incompleteReason } from './report-rows.js';
+import type { BatchedConfig, Finding, ImpactLevel } from '../types.js';
+import { incompleteReason, skippedFileNotes, type SkippedFileNote } from './report-rows.js';
 import type { FormatPillar, ReportCoverage, ReportEntry, RepositoryPath } from '../types/report-formats.js';
 import type { VerifiedChange, VerifiedFix } from './sarif-fixes.js';
 import { rulesByPillar } from '../rule-registry.js';
@@ -208,18 +208,18 @@ function resultFor(
 // config is only a caveat on cross-file findings, so it stays a successful run with a note.
 function invocationsFor(
   repositoryPath: RepositoryPath,
-  skippedFiles: readonly SkippedFile[] | undefined,
+  skippedFiles: readonly SkippedFileNote[],
   batchedConfigs: readonly BatchedConfig[] | undefined,
   coverage: ReportCoverage | undefined,
 ) {
   const incomplete = coverage?.status === 'incomplete';
-  if (!skippedFiles?.length && !batchedConfigs?.length && !incomplete) return {};
+  if (!skippedFiles.length && !batchedConfigs?.length && !incomplete) return {};
   const failures = incomplete ? [{ level: 'error', message: { text: incompleteReason(coverage) } }] : [];
-  const skipNotifications = (skippedFiles ?? []).map(({ file, reason }) => {
+  const skipNotifications = skippedFiles.map(({ file, reason }) => {
     const location = repositoryFilePath(repositoryPath, file);
     return {
       level: 'error',
-      message: { text: `Skipped ${location ?? file}: ${reason}` },
+      message: { text: file ? `Skipped ${location ?? file}: ${reason}` : reason },
       ...(location !== undefined && {
         locations: [{ physicalLocation: { artifactLocation: artifactLocation(location) } }],
       }),
@@ -234,7 +234,7 @@ function invocationsFor(
   return {
     invocations: [
       {
-        executionSuccessful: !incomplete && !skippedFiles?.length,
+        executionSuccessful: !incomplete && !skippedFiles.length,
         toolExecutionNotifications: [...skipNotifications, ...batchNotifications, ...failures],
       },
     ],
@@ -282,7 +282,7 @@ function runFor(
     originalUriBaseIds: { [sourceRootId]: { description: { text: 'Root of the checked repository or project.' } } },
     ...(artifacts.size && { artifacts: [...artifacts.values()] }),
     results: findings.map((finding, index) => resultFor(pillar, repositoryPath, findingFile, finding, fixes[index])),
-    ...invocationsFor(repositoryPath, report?.skippedFiles, report?.batchedConfigs, coverage),
+    ...invocationsFor(repositoryPath, skippedFileNotes(report?.skippedFiles), report?.batchedConfigs, coverage),
   };
 }
 

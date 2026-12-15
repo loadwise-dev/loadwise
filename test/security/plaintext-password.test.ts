@@ -102,20 +102,83 @@ test('a project helper that hashes is followed', () => {
 test('a model with a hashing hook suppresses the finding', () => {
   const model = [
     "import bcrypt from 'bcrypt';",
+    "import { BeforeInsert as OnInsert } from 'typeorm';",
     'export class UserEntity {',
     '  password!: string;',
-    '  @BeforeInsert()',
+    '  @OnInsert()',
     '  async hash() { this.password = await bcrypt.hash(this.password, 12); }',
     '}',
-    'declare function BeforeInsert(): MethodDecorator;',
   ].join('\n');
   const source = [
     expressHeader,
-    "app.post('/a', async (req) => {",
+    "app.post('/a', async (req, res) => {",
     '  await User.create({ password: req.body.password });',
     '});',
   ].join('\n');
   assert.deepEqual(passwordFindings(source, { 'model.ts': model }), []);
+  const fake = model
+    .replace("import { BeforeInsert as OnInsert } from 'typeorm';", 'function BeforeInsert() { return () => {}; }')
+    .replace('@OnInsert()', '@BeforeInsert()');
+  assert.equal(passwordFindings(source, { 'model.ts': fake }).length, 1);
+});
+
+test('only password hashing inside a relevant hook can excuse an ORM write', () => {
+  const source = [
+    expressHeader,
+    "app.post('/a', async (req, res) => {",
+    '  await User.create({ password: req.body.password });',
+    '});',
+  ].join('\n');
+  assert.equal(passwordFindings(source).length, 1);
+  const schema =
+    "import { Schema } from 'mongoose'; const UserSchema = new Schema({}); const AccountSchema = new Schema({});";
+  for (const model of [
+    "UserSchema.pre('save', () => { /* bcrypt.hash(password) */ });",
+    "UserSchema.pre('save', () => {}); bcrypt.hash(password);",
+    'prisma.$extends({}); const anchor = url.hash;',
+    "UserSchema.pre('save', () => { this.other = bcrypt.hash(this.other); });",
+    "AccountSchema.pre('save', () => { this.password = bcrypt.hash(this.password); });",
+    "User.setDataValue('password', value);",
+  ])
+    assert.equal(passwordFindings(source, { 'model.ts': schema + model }).length, 1, model);
+  const hashing = "UserSchema.pre('save', function () { this.password = bcrypt.hash(this.password); });";
+  assert.equal(passwordFindings(source, { 'model.ts': schema + hashing }).length, 0);
+  assert.equal(passwordFindings(source, { 'model.ts': 'const UserSchema = { pre() {} };' + hashing }).length, 1);
+  const register = 'User.beforeCreate(user => { user.password = bcrypt.hash(user.password); });';
+  assert.equal(
+    passwordFindings(source, {
+      'model.ts': "import { Model } from 'sequelize'; class User extends Model {} " + register,
+    }).length,
+    0,
+  );
+  assert.equal(
+    passwordFindings(source, { 'model.ts': 'class User { static beforeCreate() {} } ' + register }).length,
+    1,
+  );
+});
+
+test('a Sequelize instance update honours a hashing setter on its own model and field', () => {
+  const source = [
+    expressHeader,
+    "import { UserModel } from './model';",
+    "app.post('/a', async (req, res) => {",
+    '  const user = await UserModel.findByPk(req.params.id);',
+    '  await user.update({ password: req.body.password });',
+    '  await user.update({ passwd: req.body.password });',
+    '  const other = await OtherModel.findByPk(req.params.id);',
+    '  await other.update({ password: req.body.password });',
+    '});',
+  ].join('\n');
+  const model = [
+    'class User extends Model {}',
+    'export { User as UserModel };',
+    "User.init({ password: { set(value) { this.setDataValue('password', security.hash(value)); } } });",
+  ].join('\n');
+  const lines = (definition: string) =>
+    passwordFindings(source, { 'model.ts': definition }).map((finding) => finding.line);
+  assert.deepEqual(lines(model), [12, 14]);
+  assert.deepEqual(lines(model.replace('security.hash(value)', 'value')), [11, 12, 14]);
+  assert.deepEqual(lines(model.replace("setDataValue('password'", "setDataValue('other'")), [11, 12, 14]);
 });
 
 test('a bare password parameter is contextual', () => {

@@ -57,6 +57,20 @@ export class LookupService {
 }
 `;
 
+test('a trailing comma in a select list does not add an empty element to the batch read', (context) => {
+  const [finding] = scan(context, {
+    'lookup.ts': lookupService.replace("['id']", "['id',]"),
+    'main.ts': `import { LookupService } from './lookup.js';
+export class Curriculum {
+  constructor(private lookup: LookupService) {}
+  async allowed(stageIds: string[]) {
+    return Promise.all(stageIds.map((stageId) => this.lookup.gradeIdsByStage(stageId)));
+  }
+}`,
+  });
+  assert.match(changesByFile(finding)['lookup.ts'][1].after, /select: \['id', 'stageId',\]/);
+});
+
 test('Promise.all over a keyed list read becomes one batch read added next to the helper', (context) => {
   const [finding, ...rest] = scan(context, {
     'lookup.ts': lookupService,

@@ -45,6 +45,17 @@ test('a project function called from a request handler ranks as request, and an 
   assert.equal(rankOf(lint(service, {}))[0]?.rank, 'unknown');
 });
 
+test('a longer route through a shared caller cannot hide the shorter request path or its distance', () => {
+  const source = `function link(rows: {id: string}[], items: {id: string}[]) { return ${findLoop}; }
+    function detour() { return link([], []); }
+    function shared() { detour(); return link([], []); }
+    function service() { return shared(); }
+    export function list(req, res) { res.json(service()); }`;
+  assert.deepEqual(rankOf(lint(source, {})), [
+    { rank: 'request', reason: 'reachable from a request handler in 3 calls' },
+  ]);
+});
+
 test('an unchanged file reused by the next build is reranked when another file starts calling it', () => {
   const directory = packagePath('test/performance/virtual-project');
   const helpersFile = path.join(directory, 'helpers.ts');
