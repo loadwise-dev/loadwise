@@ -2,6 +2,7 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { isProjectFunction, returnStatements } from '../../shared/analysis/function-syntax.js';
 import { importedFrom } from '../bindings.js';
+import { resolveConstant } from '../auth-crypto/shared.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { methodName, unwrapAwaited } from './literals.js';
 import type { CallExpression, Identifier, Node, Block, Expression } from 'typescript';
@@ -114,24 +115,35 @@ function expiringLookup(call: CallExpression, checker: CheckerAdapter) {
   return !missingLifetime(reader.parent) && found;
 }
 
+const lifetimeName = /(?:ttl|max_?age|_age|expiry|expires_?in)$/i;
+
+function positiveLifetime(expression: Expression, checker: CheckerAdapter): boolean {
+  const value = resolveConstant(expression, checker);
+  if (ts.isNumericLiteral(value)) return Number.isFinite(Number(value.text)) && Number(value.text) > 0;
+  return (
+    ts.isIdentifier(value) &&
+    lifetimeName.test(value.text) &&
+    !!checker.getSymbolAtLocation(value)?.declarations?.some(ts.isImportSpecifier)
+  );
+}
+
 function hasLifetime(set: CallExpression, ttl: Expression | undefined, checker: CheckerAdapter) {
   if (!ttl) return false;
   // A resolved two-argument Map.set ignores a third value. For packages
   // without declarations, require an explicit imported lifetime instead.
   const signature = checker.getResolvedSignature(set)?.declaration;
-  const lifetime = /(?:ttl|max_?age|_age|expiry|expires_?in)$/i;
   if (signature) {
     if (!ts.isMethodDeclaration(signature) && !ts.isMethodSignature(signature)) return false;
     const parameter = signature.parameters[2]?.name;
-    if (!parameter || !ts.isIdentifier(parameter) || !lifetime.test(parameter.text)) return false;
-    if (ts.isNumericLiteral(ttl)) return Number(ttl.text) > 0;
-    if (ts.isBinaryExpression(ttl) && ttl.operatorToken.kind === ts.SyntaxKind.AsteriskToken)
-      return ts.isIdentifier(ttl.left) && ts.isNumericLiteral(ttl.right) && Number(ttl.right.text) > 0;
-    return ts.isIdentifier(ttl) && ttl.text !== 'undefined';
+    if (!parameter || !ts.isIdentifier(parameter) || !lifetimeName.test(parameter.text)) return false;
+    const value = resolveConstant(ttl, checker);
+    if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.AsteriskToken)
+      return positiveLifetime(value.left, checker) && positiveLifetime(value.right, checker);
+    return positiveLifetime(value, checker);
   }
   return (
     ts.isIdentifier(ttl) &&
-    lifetime.test(ttl.text) &&
+    lifetimeName.test(ttl.text) &&
     checker.getSymbolAtLocation(ttl)?.declarations?.some(ts.isImportSpecifier)
   );
 }

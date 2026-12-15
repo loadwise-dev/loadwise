@@ -253,10 +253,16 @@ test('an authorization redirect needs a resource check and an expiring lookup on
     '  store: { get(key:string):unknown; set(key:string, record:unknown, ttl:number):void };',
     '}',
   ].join('\n');
-  const reasons = (text: string) => findingsOf(ruleId, text).map((finding) => finding.contextualReason);
+  const reasons = (text: string, lifetime = '300') =>
+    findingsOf(ruleId, 'const LINK_TTL = ' + lifetime + ';\n' + text).map((finding) => finding.contextualReason);
   assert.ok(reasons(source)[0]);
   assert.ok(reasons(source.replace('LINK_TTL', '300'))[0]);
   assert.ok(reasons(source.replace('LINK_TTL', 'LINK_TTL * 1000'))[0]);
+  for (const lifetime of ['0', 'Infinity', 'NaN', '-1', '1e400']) {
+    const findings = reasons(source, lifetime);
+    assert.ok(findings.length > 0);
+    assert.ok(findings.every((reason) => !reason));
+  }
   for (const control of [
     source.replace('LINK_TTL', '0'),
     source.replace('LINK_TTL', 'undefined'),
