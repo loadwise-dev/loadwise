@@ -119,13 +119,13 @@ const builderTablePattern =
 const indexingBuilderOption =
   /\b(?:unique|isUnique|indices|uniques|fulltext|addConstraint|createUniqueConstraint)\b|\.(?:index|primary)\s*\(/i;
 const alterConstraintPattern =
-  /ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([`"\w.]+)\s+ADD\s+(?:CONSTRAINT\s+([`"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\s*(?:([`"\w]+)\s*)?\(/gi;
+  /ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?([`"\w.]+)\s+ADD\s+(?:CONSTRAINT\s+([`"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\b\s*(?:([`"\w]+)\s*)?\(/gi;
 const createTablePattern =
   /CREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\w.]+)\s*\(/gi;
 // A table-level `[CONSTRAINT name] UNIQUE [KEY|INDEX] [name] (...)` or `PRIMARY KEY (...)` inside
 // CREATE TABLE.
 const tableConstraintPattern =
-  /^(?:CONSTRAINT\s+([`"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\s*(?:([`"\w]+)\s*)?\(/i;
+  /^(?:CONSTRAINT\s+([`"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\b\s*(?:([`"\w]+)\s*)?\(/i;
 // Definitions inside CREATE TABLE that are not columns.
 const nonColumnDefinition = /^(?:CONSTRAINT|CHECK|FOREIGN|EXCLUDE|LIKE|INDEX|KEY|FULLTEXT|SPATIAL|PERIOD)\b/i;
 // Sequelize `addIndex`, n8n's migration DSL and TypeORM's `queryRunner.createIndex` share this call
@@ -282,6 +282,12 @@ function alterTableStatements(text: string, filename: string): AlterTableStateme
   return statements;
 }
 
+// In a column definition like key VARCHAR(255) or key ENUM('a', 'b'), the
+// parentheses contain type parameters, not the identifiers of an index.
+function hasTypeParameters(kind: string, contents: string): boolean {
+  return /^(?:KEY|INDEX)$/i.test(kind) && /^\s*(?:\d+\s*(?:,|$)|')/.test(contents);
+}
+
 function createEvents(text: string): MigrationEvent[] {
   const events: MigrationEvent[] = [];
   for (const match of text.matchAll(createIndexPattern)) {
@@ -310,7 +316,9 @@ function createEvents(text: string): MigrationEvent[] {
     const open = match.index + match[0].length - 1;
     const close = closingParenthesis(text, open);
     if (close < 0) continue;
-    const keys = splitTopLevel(text.slice(open + 1, close)).map(readKey);
+    const contents = text.slice(open + 1, close);
+    if (hasTypeParameters(match[3], contents)) continue;
+    const keys = splitTopLevel(contents).map(readKey);
     const unique = /UNIQUE|PRIMARY/i.test(match[3]);
     // A constraint's index is removed with DROP CONSTRAINT, not DROP INDEX.
     const constraint = Boolean(match[2]) || /^(?:UNIQUE|PRIMARY\s+KEY)$/i.test(match[3]);
@@ -352,7 +360,9 @@ function tableConstraint(
   const open = match[0].length - 1;
   const close = closingParenthesis(definition, open);
   if (close < 0) return;
-  const keys = splitTopLevel(definition.slice(open + 1, close)).map(readKey);
+  const contents = definition.slice(open + 1, close);
+  if (hasTypeParameters(match[2], contents)) return;
+  const keys = splitTopLevel(contents).map(readKey);
   return {
     ...namedIndex(match[1] ?? match[3]),
     keys,

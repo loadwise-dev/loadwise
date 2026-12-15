@@ -32,6 +32,30 @@ test('Goose and dbmate rollback sections do not remove forward indexes', (contex
   assert.equal(requireEntry(tables, 'accounts').indexes[0].keys[0].column, 'name');
 });
 
+test('column types and KEY prefixes do not create indexes in CREATE or ALTER TABLE', (context) => {
+  const root = projectWith(context, {
+    '001.sql': [
+      'CREATE TABLE items (key VARCHAR(255) NOT NULL, indexed VARCHAR(20), KEY by_item (indexed));',
+      'CREATE TABLE records (label TEXT, keyword(30), INDEX DECIMAL(12, 2), KEY (label));',
+      "ALTER TABLE records ADD key ENUM('a', 'b');",
+      'ALTER TABLE items ADD INDEXED(30);',
+      'ALTER TABLE items ADD INDEX `by_name` (indexed);',
+      'ALTER TABLE records ADD KEY by_label (label);',
+    ].join('\n'),
+  });
+  const tables = migrationIndexes(root);
+  for (const [table, column] of [
+    ['items', 'indexed'],
+    ['records', 'label'],
+  ]) {
+    const indexes = requireEntry(tables, table).indexes;
+    assert.deepEqual(
+      indexes.map((index) => index.keys[0].column),
+      [column, column],
+    );
+  }
+});
+
 test('an expression index does not mark its plain column as mentioned', (context) => {
   const root = projectWith(context, {
     '001_users.sql': 'CREATE UNIQUE INDEX "ux_users_email" ON users (lower("email"));',

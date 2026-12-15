@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
 import { isArrayType, readProperty, sameBinding } from '../query-loops/query-loop-helpers.js';
 import { prismaClientReceiver } from '../models/client-imports.js';
@@ -300,7 +301,7 @@ function groupedBindings(owner: RepeatOwner) {
   if (
     !ts.isForOfStatement(owner) ||
     !ts.isVariableDeclarationList(owner.initializer) ||
-    !(owner.initializer.flags & ts.NodeFlags.Const) ||
+    !hasBitFlag(owner.initializer.flags, ts.NodeFlags.Const) ||
     !ts.isIdentifier(owner.expression)
   )
     return;

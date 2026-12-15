@@ -34,7 +34,7 @@ const eventIgnoredPrefixes = ['class:', 'style:', 'transition:', 'in:', 'out:', 
 // Properties that fill the element at runtime. They stay in the model as dynamic attributes so a rule reading an
 // element's literal text can tell the runtime content replaces it.
 const angularContentProperties = new Set(['innerhtml', 'textcontent', 'innertext']);
-const angularFormFieldPath = /^(?:[a-z_$][\w$]*\.)+([a-z_$][\w$]*)$/i;
+const angularFormFieldPath = /^(?:[a-z_$][\w$]*\.)*([a-z_$][\w$]*)$/i;
 const vueContentDirectives = new Set(['v-html', 'v-text']);
 const alpineNonContentDirective = /^x-(?:data|transition|ref|id|cloak|ignore)(?:[.:]|$)/;
 // Built-in directives that neither fill the element nor add attributes to it.
