@@ -1,5 +1,6 @@
 // secret-in-url-query: a credential is read from, or sent in, a URL query string.
 import { ts } from '../../shared/analysis/compiler.js';
+import { hasScopedLinkToken } from './link-token.js';
 import { hasFunctionBody } from '../../performance/analysis/function-kinds.js';
 import { enclosingRequestHandler, isRequestHandler } from '../../performance/request/request-handlers.js';
 import { frameworkHandlerKind, isKoaRegistration } from '../../performance/request/framework-request-handlers.js';
@@ -301,8 +302,8 @@ function isResponseParameter(expression: Expression, handler: RequestHandlerFunc
   return type?.module === 'express' && type.exported === 'Response';
 }
 
-function hasBrowserLinkResponse(handler: RequestHandlerFunction, checker: CheckerAdapter): boolean {
-  if (!ts.isMethodDeclaration(handler) || !handler.body) return false;
+function browserResponse(handler: RequestHandlerFunction, checker: CheckerAdapter) {
+  if (!ts.isMethodDeclaration(handler) || !handler.body) return;
   const get = ts
     .getDecorators(handler)
     ?.map((decorator) => decorator.expression)
@@ -312,18 +313,19 @@ function hasBrowserLinkResponse(handler: RequestHandlerFunction, checker: Checke
         ts.isIdentifier(expression.expression) &&
         expression.expression.text === 'Get',
     );
-  if (!get) return false;
+  if (!get) return;
   const route = get.arguments[0];
   const authorization = route && ts.isStringLiteralLike(route) && /(?:^|\/)authorize\/?$/i.test(route.text);
-  const visit = (node: Node): boolean => {
-    if (ts.isFunctionLike(node)) return false;
+  const visit = (node: Node): 'redirect' | 'download' | undefined => {
+    if (ts.isFunctionLike(node)) return;
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const { name, expression } = node.expression;
       const browserAction =
         name.text === 'attachment' || name.text === 'download' || (authorization && name.text === 'redirect');
-      if (browserAction && isResponseParameter(expression, handler, checker)) return true;
+      if (browserAction && isResponseParameter(expression, handler, checker))
+        return name.text === 'redirect' ? 'redirect' : 'download';
     }
-    return ts.forEachChild(node, visit) ?? false;
+    return ts.forEachChild(node, visit);
   };
   return visit(handler.body);
 }
@@ -342,9 +344,20 @@ function reportIncoming(
 ) {
   if (!isCredentialName(credentialName) || !handler) return;
   const reason = incomingReason(handler, credentialName, context.checker);
-  const browserLink =
-    !reason && normalize(credentialName) === 'token' && hasBrowserLinkResponse(handler, context.checker);
-  context.report(node, ruleId, browserLink ? browserLinkMessage : message, reason);
+  const browserLink = !reason && normalize(credentialName) === 'token' && browserResponse(handler, context.checker);
+  const scoped =
+    browserLink &&
+    handler.body &&
+    ts.isBlock(handler.body) &&
+    hasScopedLinkToken(node, handler.body, browserLink, context.checker);
+  context.report(
+    node,
+    ruleId,
+    browserLink ? browserLinkMessage : message,
+    scoped
+      ? 'The handler checks a download purpose or looks up a resource-bound link with an expiry setting. Confirm that the token is short-lived and narrowly scoped.'
+      : reason,
+  );
 }
 
 function isWriteOnly(node: Node): boolean {

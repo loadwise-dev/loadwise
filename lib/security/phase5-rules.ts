@@ -18,6 +18,7 @@ import { checkMercuriusBatching } from './mercurius-batching.js';
 import { checkRouteActions } from './route-action-routes.js';
 import { exportedLocal } from './taint/meta-framework-sources.js';
 import { hasVmMemberReplacement } from './vm-module-members.js';
+import { fixedXmlParser } from './vm-xml-parser.js';
 import { checkUnsafeEvalLibraryCall } from './unsafe-eval-libraries.js';
 import { passportJwtOptions } from './auth-crypto/jwt-libraries.js';
 import { mayChangeBeforeUse } from './auth-crypto/value-changes.js';
@@ -276,16 +277,23 @@ function resolveVmBinding(node: CallExpression | NewExpression, context: Securit
 // A single static parser call can receive untrusted data without executing it as JavaScript.
 // Keep it visible for review, since the parser itself can still execute code.
 const parserCall =
-  /^([\w$]+)(?:\.[\w$]+)*\.(?:parse|parseString|fromString)\(\s*([\w$]+)(?:\s*,\s*\{\s*[\w$]+\s*\})?\s*\);?$/;
+  /^([\w$]+)((?:\.[\w$]+)*\.(?:parse|parseString|fromString))\(\s*([\w$]+)(?:\s*,\s*\{\s*([\w$]+)\s*\})?\s*\);?$/;
 
-function onlyParserInput(code: string | undefined, sandbox: Expression, context: SecurityRuleContext) {
+function parserInput(code: string | undefined, sandbox: Expression, context: SecurityRuleContext) {
   const match = code && parserCall.exec(code.trim());
-  if (!match) return false;
+  if (!match) return;
   const scope = resolveConstant(sandbox, context.checker);
-  if (!ts.isObjectLiteralExpression(scope) || !isFullyLiteral(scope)) return false;
-  const receiver = effectiveDataProperty(scope, match[1])?.value;
-  const input = effectiveDataProperty(scope, match[2])?.value;
-  return !!receiver && !!input && !context.taint.trace(receiver, 'code') && !!context.taint.trace(input, 'code');
+  if (!ts.isObjectLiteralExpression(scope) || !isFullyLiteral(scope)) return;
+  const [, receiverName, method, inputName, optionName] = match;
+  const receiver = effectiveDataProperty(scope, receiverName)?.value;
+  const input = effectiveDataProperty(scope, inputName)?.value;
+  if (!receiver || !input || context.taint.trace(receiver, 'code') || !context.taint.trace(input, 'code')) return;
+  if (method !== '.XmlDocument.fromString' || scope.properties.length !== (optionName ? 3 : 2)) return 'unknown';
+  if (optionName) {
+    const option = effectiveDataProperty(scope, optionName)?.value;
+    if (optionName !== 'option' || !option || context.taint.trace(option, 'code')) return 'unknown';
+  }
+  return fixedXmlParser(receiver, sandbox, context) ? 'xml' : 'unknown';
 }
 
 function checkVmCall(node: CallExpression | NewExpression, context: SecurityRuleContext): void {
@@ -318,12 +326,15 @@ function checkVmCall(node: CallExpression | NewExpression, context: SecurityRule
   const trace =
     (codeArg && context.taint.trace(codeArg, 'code')) ?? (contextArg && context.taint.trace(contextArg, 'code'));
   if (!trace && (isStaticStringLike(code) || isStaticStringLike(initializer))) return;
-  if (trace && contextArg && onlyParserInput(getStringLiteral(initializer ?? code), contextArg, context)) {
+  const parser = trace && contextArg && parserInput(getStringLiteral(initializer ?? code), contextArg, context);
+  if (trace && parser) {
     return context.report(
       node,
       'vm-sandbox-escape',
       'This fixed VM script forwards untrusted data to a parser. Check that the parser cannot execute it as code.',
-      undefined,
+      parser === 'xml'
+        ? 'The fixed script passes data to libxml2-wasm as XML. Review external entity and resource limits separately.'
+        : undefined,
       { taint: trace },
     );
   }

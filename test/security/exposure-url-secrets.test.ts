@@ -195,6 +195,69 @@ test('download and authorization responses inform advice without proving token l
   assert.ok(findings.every((finding) => !finding.contextualReason));
 });
 
+test('a download must reject a wrong purpose on the verified query token', () => {
+  const source = [
+    "import { Controller, Query, Get } from '@nestjs/common';",
+    "import type { Response } from 'express';",
+    '@Controller() class Files {',
+    "  @Get() async fetchFile(@Query('token') key: string, response: Response) {",
+    "    await this.open({key}); response.attachment('a.csv');",
+    '  }',
+    '  async open({key}: {key:string}) {return await this.read(fileId,key);}',
+    '  async read(id:string,proof:string) {',
+    '    const claims = await this.jwt.verify(proof);',
+    "    if (claims.purpose !== 'download' || claims.fileId !== id) throw Error();",
+    '    return claims;',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.ok(findingsOf(ruleId, source)[0].contextualReason);
+  for (const control of [
+    source.replace("'download'", "'session'"),
+    source.replace('verify(proof)', 'verify(other)'),
+    source.replace('claims.purpose', 'other.purpose'),
+    source.replace(' || claims.fileId !== id', ''),
+    source.replace('throw Error()', 'warn()'),
+    source.replace('await this.open', 'authenticate(key); await this.open'),
+  ])
+    assert.equal(findingsOf(ruleId, control)[0].contextualReason, undefined);
+});
+
+test('an authorization redirect needs a resource check and an expiring lookup on the same key', () => {
+  const source = [
+    "import { Controller, Get } from '@nestjs/common';",
+    "import type { Request, Response } from 'express';",
+    '@Controller() class Links {',
+    "  @Get('/:id/authorize') async open(req:Request, res:Response) {",
+    "    const key = typeof req.query.token === 'string' ? req.query.token : undefined;",
+    '    if (!key) return;',
+    '    const intent = await this.lookup(key);',
+    '    if (!intent || intent.subjectId !== req.params.id) return;',
+    '    res.redirect(intent.uri);',
+    '  }',
+    '  lookup(input:string) { return this.store.get(this.index(input)); }',
+    '  save(token:string) { this.store.set(this.index(token), intent, LINK_TTL); }',
+    "  index(key:string) { return 'link-' + key; }",
+    '  store: { get(key:string):unknown; set(key:string, record:unknown, ttl:number):void };',
+    '}',
+  ].join('\n');
+  const reasons = (text: string) => findingsOf(ruleId, text).map((finding) => finding.contextualReason);
+  assert.ok(reasons(source)[0]);
+  for (const control of [
+    source.replace(', LINK_TTL', ''),
+    source.replace('ttl:number', 'flags:number'),
+    source.replace(
+      'save(token:string)',
+      'alternate(key:string) { this.store.set(this.index(key), intent); } save(token:string)',
+    ),
+    source.replace('this.store.set', 'this.other.set'),
+    source.replace('intent.subjectId', 'other.subjectId'),
+    source.replace('this.index(input)', 'this.index(other)'),
+    source.replace('this.lookup(key)', 'this.lookup(other)'),
+  ])
+    assert.ok(reasons(control).every((reason) => !reason));
+});
+
 test('outgoing URLs and axios params with credentials are reported', () => {
   const source = [
     header,
