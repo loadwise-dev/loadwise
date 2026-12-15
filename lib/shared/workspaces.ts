@@ -9,6 +9,7 @@ import { noteUnreadable } from './reporting/coverage-notes.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { isTempRoot, realDirectory } from './project-root.js';
+import { fileKey } from './system/file-key.js';
 import * as ts from 'typescript';
 import { listFiles, readChildDirectory } from './system/project-files.js';
 import { workspaceGitEntries } from './system/git-inventory.js';
@@ -82,6 +83,18 @@ function pnpmFlowPatterns(text: string, filename: string): string[] {
   throw new Error(`Invalid packages flow sequence in ${filename}. Use a list of non-empty workspace globs.`);
 }
 
+function pnpmBlockPattern(value: string, filename: string): string {
+  if (!/^['"]/.test(value)) {
+    const pattern = value.replace(/\s+#.*$/, '');
+    if (!isPlainWorkspaceGlob(pattern)) throw new Error('Invalid unquoted workspace glob in ' + filename);
+    return pattern;
+  }
+  const quoted = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?=\s*(?:#|$))/.exec(value);
+  const pattern = quoted && quotedWorkspacePattern(quoted[0]);
+  if (!pattern?.trim()) throw new Error('Invalid quoted workspace glob in ' + filename);
+  return pattern;
+}
+
 // Read only the top-level packages list, which may use either sequence layout.
 function pnpmPatterns(text: string, filename: string): string[] {
   const flow = /^packages[ \t]*:[ \t]*(?=\[)/m.exec(text);
@@ -93,15 +106,7 @@ function pnpmPatterns(text: string, filename: string): string[] {
     if (!content.trim() || content.trim().startsWith('#')) continue;
     const item = inPackages && /^\s*-\s+(\S.*)$/.exec(content);
     if (item) {
-      const value = item[1];
-      if (!/^['"]/.test(value)) {
-        patterns.push(value.replace(/\s+#.*$/, ''));
-        continue;
-      }
-      const quoted = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?=\s*(?:#|$))/.exec(value);
-      const pattern = quoted && quotedWorkspacePattern(quoted[0]);
-      if (!pattern?.trim()) throw new Error('Invalid quoted workspace glob in ' + filename);
-      patterns.push(pattern);
+      patterns.push(pnpmBlockPattern(item[1], filename));
     } else if (/^\S/.test(content)) {
       inPackages = /^packages\s*:(?:\s+#.*)?$/.test(content);
       if (!inPackages && /^packages\s*:/.test(content)) {
@@ -125,7 +130,7 @@ function patternList(patterns: unknown, field: string, filename: string): string
   return patterns;
 }
 
-function workspacePatterns(root: string, resolvePath = declaredPath): string[] {
+function workspacePatterns(root: string, resolvePath = containedWorkspacePath(workspaceBoundary(root))): string[] {
   const manifestFile = path.join(root, 'package.json');
   const manifest = readJson(resolvePath(manifestFile));
   const declared = manifest?.workspaces;
@@ -163,31 +168,34 @@ function subdirectories(directory: string | undefined): string[] {
 function matchSegments(
   directory: string,
   segments: readonly string[],
-  matches: Set<string>,
-  target: string | undefined,
-  resolvePath: WorkspacePath,
+  search: { matches: Set<string>; target: string | undefined; resolvePath: WorkspacePath; visited: Set<string> },
 ): void {
+  const { matches, target, resolvePath, visited } = search;
   if (target && !isPathInsideOrEqual(directory, target)) return;
+  // A pattern such as **/*/** can reach the same suffix through several partitions.
+  const state = segments.length + ':' + directory;
+  if (visited.has(state)) return;
+  visited.add(state);
   if (!segments.length) {
     if (!target || path.relative(directory, target) === '') matches.add(directory);
     return;
   }
   const [segment, ...rest] = segments;
   if (segment === '**') {
-    matchSegments(directory, rest, matches, target, resolvePath);
+    matchSegments(directory, rest, search);
     if (target && path.relative(directory, target) === '') return;
     for (const name of subdirectories(resolvePath(directory)))
-      matchSegments(path.join(directory, name), segments, matches, target, resolvePath);
+      matchSegments(path.join(directory, name), segments, search);
     return;
   }
   if (!/[*?{]/.test(segment)) {
     const next = path.join(directory, segment);
-    if (workspaceGlobStat(next, resolvePath)?.isDirectory()) matchSegments(next, rest, matches, target, resolvePath);
+    if (workspaceGlobStat(next, resolvePath)?.isDirectory()) matchSegments(next, rest, search);
     return;
   }
   const matcher = globExpression(segment);
   for (const name of subdirectories(resolvePath(directory)))
-    if (matcher.test(name)) matchSegments(path.join(directory, name), rest, matches, target, resolvePath);
+    if (matcher.test(name)) matchSegments(path.join(directory, name), rest, search);
 }
 
 function expandPattern(
@@ -199,10 +207,11 @@ function expandPattern(
   const segments = normalizeSlashes(pattern)
     .replace(/^\.\//, '')
     .split('/')
-    .filter((segment) => segment && segment !== '.');
+    .filter((segment) => segment && segment !== '.')
+    .filter((segment, index, all) => segment !== '**' || all[index - 1] !== '**');
   const matches = new Set<string>();
   if (segments.some((segment) => segment === '..' || segment.includes('\0'))) return matches;
-  matchSegments(root, segments, matches, target, resolvePath);
+  matchSegments(root, segments, { matches, target, resolvePath, visited: new Set() });
   return matches;
 }
 
@@ -210,7 +219,7 @@ function packageDirectories(
   root: string,
   patterns: readonly string[],
   target?: string,
-  resolvePath = declaredPath,
+  resolvePath = containedWorkspacePath(workspaceBoundary(root)),
 ): string[] {
   const included = new Set<string>();
   for (const pattern of patterns) {
@@ -227,7 +236,10 @@ function packageDirectories(
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-function declaredWorkspaceDirectories(root: string, resolvePath = declaredPath): string[] {
+function declaredWorkspaceDirectories(
+  root: string,
+  resolvePath = containedWorkspacePath(workspaceBoundary(root)),
+): string[] {
   return packageDirectories(root, workspacePatterns(root, resolvePath), undefined, resolvePath);
 }
 
@@ -242,7 +254,7 @@ function isWorkspaceMember(root: string, directory: string): boolean {
 // The doctor uses canonical paths for filesystem access and keeps declared paths for selectors and display.
 function discoverResolvedWorkspaces(
   root: string,
-  resolvePath = declaredPath,
+  resolvePath = containedWorkspacePath(workspaceBoundary(root)),
   onUnreadableWorkspace?: () => void,
 ): { packages: WorkspacePackage[]; withoutConfig: WorkspaceDirectory[] } {
   const packages: WorkspacePackage[] = [];
@@ -437,18 +449,24 @@ function selectWorkspaces<Workspace extends WorkspaceDirectory>(
   selectors: readonly string[],
   caller = process.cwd(),
 ): readonly Workspace[] {
-  if (!selectors.length) return packages;
+  const withinBoundary = workspaceBoundary(root);
+  const contained = packages.filter(({ directory }) => withinBoundary(directory));
+  if (!selectors.length) return contained;
   const chosen = new Set<Workspace>();
   for (const selector of selectors) {
     const resolvedCandidates = [path.resolve(caller, selector), path.resolve(root, selector)];
-    const candidates = new Set(resolvedCandidates);
-    const realCandidates = new Set(resolvedCandidates.map(realDirectory));
-    const matched = packages.filter(
-      ({ name, directory }) =>
-        name === selector || candidates.has(directory) || realCandidates.has(realDirectory(directory)),
+    const candidates = new Set(resolvedCandidates.map(fileKey));
+    const realCandidates = new Set(
+      resolvedCandidates.filter(withinBoundary).map((entry) => fileKey(realDirectory(entry))),
     );
-    if (!matched.length) matched.push(...matchUnscopedName(packages, selector));
-    if (!matched.length) throw new Error(unmatchedWorkspaceMessage(selector, packages));
+    const matched = contained.filter(
+      ({ name, directory }) =>
+        name === selector ||
+        candidates.has(fileKey(directory)) ||
+        realCandidates.has(fileKey(realDirectory(directory))),
+    );
+    if (!matched.length) matched.push(...matchUnscopedName(contained, selector));
+    if (!matched.length) throw new Error(unmatchedWorkspaceMessage(selector, contained));
     for (const entry of matched) chosen.add(entry);
   }
   return packages.filter((entry) => chosen.has(entry));

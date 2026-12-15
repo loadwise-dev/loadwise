@@ -3,10 +3,8 @@ import * as ts from 'typescript';
 import { isTempRoot, safeExists } from '../project-root.js';
 import type { FileUpdate } from '../types/fix-run.js';
 
-// Semantic error codes that indicate a fix broke identifier resolution, types, or async context.
 // A private declaration, a renamed export or removal of the last module marker also breaks importers.
 const IMPORT_RESOLUTION_CODES = new Set([2305, 2306, 2307, 2459, 2460, 2614, 2724]);
-const GATED_ERROR_CODES = new Set([2304, 2322, 2339, 2345, 2554, 1308, ...IMPORT_RESOLUTION_CODES]);
 // Bounds the work spent looking for importers of an edited file in a large program.
 const MAX_SCANNED_FILES = 5000;
 const MAX_CHECKED_IMPORTERS = 200;
@@ -97,16 +95,12 @@ function findGateConfig(tsconfigPath: string, file: string, lookups: ConfigLooku
   return parsed.fileNames.length ? tsconfigPath : undefined;
 }
 
-function diagnosticCounts(
-  program: ts.Program,
-  file: string,
-  codes: ReadonlySet<number> = GATED_ERROR_CODES,
-): Map<string, number> {
+function diagnosticCounts(program: ts.Program, file: string, codes?: ReadonlySet<number>): Map<string, number> {
   const counts = new Map<string, number>();
   const sourceFile = program.getSourceFile(file);
   if (!sourceFile) return counts;
   for (const diagnostic of program.getSemanticDiagnostics(sourceFile)) {
-    if (!codes.has(diagnostic.code)) continue;
+    if (diagnostic.category !== ts.DiagnosticCategory.Error || (codes && !codes.has(diagnostic.code))) continue;
     const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
     const key = `TS${diagnostic.code}: ${text}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -399,9 +393,7 @@ function trialBaseline(
 }
 
 /**
- * Layer-2 semantic type-check gate for TypeScript projects. Compares gated semantic diagnostics
- * (`TS2304`, `TS2322`, `TS2339`, `TS2345`, `TS2554`, `TS1308`, and the import resolution codes
- * in IMPORT_RESOLUTION_CODES) on modified files before vs. after candidate fixes, and
+ * Compares all semantic errors on modified files before and after candidate fixes, and
  * the import resolution codes in the files that import a modified file that lost an export. Returns
  * refusal messages for any file with newly introduced errors. A file the check could not run for is
  * added to `unchecked` with the reason.

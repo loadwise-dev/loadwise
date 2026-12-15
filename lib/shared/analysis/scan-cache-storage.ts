@@ -121,6 +121,21 @@ function trustedCacheEntry(entry: fs.BigIntStats): boolean {
   );
 }
 
+function openCacheFile(filename: string, updateTimestamp: boolean): number {
+  const { O_RDONLY, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const flags = (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0);
+  // Windows needs a writable handle for retention timestamps, but not for replay.
+  if (updateTimestamp && process.platform === 'win32') {
+    try {
+      return fs.openSync(filename, O_RDWR | flags);
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS') throw error;
+    }
+  }
+  return fs.openSync(filename, O_RDONLY | flags);
+}
+
 function withTrustedCacheFile<Result>(
   filename: string,
   updateTimestamp: boolean,
@@ -129,10 +144,7 @@ function withTrustedCacheFile<Result>(
   try {
     const entry = fs.lstatSync(filename, { throwIfNoEntry: false, bigint: true });
     if (!entry || !trustedCacheEntry(entry)) return;
-    const { O_RDONLY, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-    // Windows needs a writable handle to update the entry's timestamp.
-    const access = updateTimestamp && process.platform === 'win32' ? O_RDWR : O_RDONLY;
-    const descriptor = fs.openSync(filename, access | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+    const descriptor = openCacheFile(filename, updateTimestamp);
     try {
       const opened = fs.fstatSync(descriptor, { bigint: true });
       if (!trustedCacheEntry(opened) || opened.dev !== entry.dev || opened.ino !== entry.ino) return;

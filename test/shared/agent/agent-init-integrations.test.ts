@@ -18,9 +18,9 @@ const cursorServer = {
 // The launcher string every JSON hook runs, written out so a change to it has to change this test too.
 function expectedLauncher(tool: string): string {
   return (
-    `node -e "const p=require('path'),f=require('fs');let d=process.env.CLAUDE_PROJECT_DIR||process.cwd();` +
-    `for(;;){const s=p.join(d,'${hookScript}');if(f.existsSync(s)){process.argv=[process.argv[0],s,'${tool}'];` +
-    `import(require('url').pathToFileURL(s).href);break}const u=p.dirname(d);if(u===d)break;d=u}"`
+    `node -e "const p=require('path'),f=require('fs'),o=require('os');let d=p.resolve(process.env.CLAUDE_PROJECT_DIR||process.cwd());` +
+    `for(;;){const u=p.dirname(d);if(u===d||p.relative(d,o.tmpdir())===''||p.relative(d,o.homedir())==='')break;const s=p.join(d,'${hookScript}');if(f.existsSync(s)){process.argv=[process.argv[0],s,'${tool}'];` +
+    `import(require('url').pathToFileURL(s).href);break}if(f.existsSync(p.join(d,'.git')))break;d=u}"`
   );
 }
 const legacyMarker = '<!-- loadwise:agent-command -->';
@@ -311,6 +311,10 @@ test('the hook command finds the install from a subfolder, passes the tool name 
     assert.equal(run.status, 0, run.stderr);
     assert.equal(run.stdout.trim(), JSON.stringify([tool]));
   }
+  fs.mkdirSync(path.join(subfolder, '.git'));
+  const nested = spawnSync(commandFor('.claude/settings.json'), { cwd: subfolder, shell: true, encoding: 'utf8', env });
+  assert.equal(nested.status, 0, nested.stderr);
+  assert.equal(nested.stdout, '');
   fs.rmSync(path.join(root, 'node_modules'), { recursive: true });
   const missing = spawnSync(commandFor('.claude/settings.json'), {
     cwd: subfolder,

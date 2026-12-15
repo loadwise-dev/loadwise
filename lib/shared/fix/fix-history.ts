@@ -205,10 +205,10 @@ const pendingSuffix = '.pending';
 
 // An inbox shares the checkout's private storage rules but does not opt the user into fix history.
 function pendingReviewStorage(directory: string, create: true): HistoryStorage;
-function pendingReviewStorage(directory: string, create: boolean): HistoryStorage | undefined;
-function pendingReviewStorage(directory: string, create: boolean): HistoryStorage | undefined {
+function pendingReviewStorage(directory: string, create: false): HistoryStorage[];
+function pendingReviewStorage(directory: string, create: boolean): HistoryStorage | HistoryStorage[] {
   const project = fs.realpathSync.native(directory);
-  return create ? storage(project, pendingSuffix) : existingStorages(project, pendingSuffix)[0];
+  return create ? storage(project, pendingSuffix) : existingStorages(project, pendingSuffix);
 }
 
 // The original directory means the user explicitly enabled recording for manual CLI fixes.
@@ -395,7 +395,9 @@ function checkerHistory(project: string | null, directory: string, checker: stri
         alreadyApplied: tagged(alreadyApplied),
         failed: tagged(failed),
       };
-      const handled = new Set([...applied, ...groups.alreadyApplied, ...groups.failed].map(({ id }) => id));
+      const handled = new Set(
+        [...applied, ...(planned ?? []), ...groups.alreadyApplied, ...groups.failed].map(({ id }) => id),
+      );
       for (const finding of findings) {
         if (handled.has(finding.id)) continue;
         const remaining = finding.fix || deferredReview?.has(finding) ? groups.pendingReview : groups.manual;

@@ -7,6 +7,18 @@ import { scan } from '../../lib/shared/node-scan.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
 
+test('rejects empty selections and blank config paths before opening the project', async () => {
+  const directory = 'missing-project';
+  const selection = await scan({ directory, checkers: [] });
+  assert.equal(selection.status, 'invalid-input');
+  assert.match(selection.notes, /at least one checker/);
+  for (const config of ['', '  ']) {
+    const result = await scan({ directory, config });
+    assert.equal(result.status, 'invalid-input');
+    assert.match(result.notes, /config requires a file path/);
+  }
+});
+
 test('the public Node scan returns CLI findings, partial coverage and invalid configuration', async (context) => {
   const directory = tempProject(context, {
     'package.json': '{}',

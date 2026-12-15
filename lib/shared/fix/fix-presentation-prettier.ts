@@ -6,6 +6,7 @@ import { bottomFirst, lineHunks, splitRows } from './fix-presentation-rows.js';
 import { formatBiome, projectBiome } from './fix-presentation-biome.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { isRecord } from '../system/is-record.js';
+import { isTempRoot } from '../project-root.js';
 import type {
   FileFormatResult,
   FormatFile,
@@ -27,6 +28,7 @@ const formatOutputLimit = 1 << 30;
 // the Prettier installed at the repository root, or the scanned folder when it is not in a repository.
 function projectBoundary(root: string): string {
   for (let directory = path.resolve(root); ; directory = path.dirname(directory)) {
+    if (isTempRoot(directory)) return path.resolve(root);
     if (existsSync(path.join(directory, '.git'))) return directory;
     if (path.dirname(directory) === directory) return path.resolve(root);
   }
@@ -109,10 +111,19 @@ function lookupLoadsConfigs(prettier: PrettierApi): boolean {
   return typeof version !== 'string' || Number.parseInt(version, 10) < firstLookupSafeMajor;
 }
 
-async function projectConfigUse(prettier: PrettierApi, file: string, root: string): Promise<ConfigUse> {
+// EditorConfig can merge multiple ancestors. Prettier offers no custom stop directory,
+// so disable this part of the lookup if an outside file could be included.
+function editorConfigWithinProject(file: string, boundary: string): boolean {
+  for (let folder = path.dirname(file); ; folder = path.dirname(folder)) {
+    const candidate = path.join(folder, '.editorconfig');
+    if (existsSync(candidate) && !withinProject(boundary, candidate)) return false;
+    if (folder === path.dirname(folder)) return true;
+  }
+}
+
+async function projectConfigUse(prettier: PrettierApi, file: string, boundary: string): Promise<ConfigUse> {
   const locate: unknown = 'resolveConfigFile' in prettier ? prettier.resolveConfigFile : undefined;
   if (typeof locate !== 'function') return 'defaults';
-  const boundary = projectBoundary(root);
   const configs = prettierConfigFiles(path.dirname(file));
   const outside = configs.filter((config) => !withinProject(boundary, config));
   if (outside.length && (configs[0] === outside[0] || lookupLoadsConfigs(prettier))) return 'skip';
@@ -281,6 +292,28 @@ function formattedSiblings(
   return parseErrors(loadTs, file, spliced) <= parseErrors(loadTs, file, text) ? spliced : undefined;
 }
 
+// Prettier 2 accepts only one ignore file. Keep the package's exclusions and
+// also honor the enclosing workspace's, each relative to its own directory.
+async function acceptsPrettierFile(
+  prettier: PrettierApi,
+  file: string,
+  root: string,
+  boundary: string,
+  resolveConfig: boolean,
+): Promise<boolean> {
+  for (let directory = path.resolve(root); ; directory = path.dirname(directory)) {
+    const ignorePath = path.join(directory, '.prettierignore');
+    const exists = existsSync(ignorePath);
+    if (exists && !withinProject(boundary, ignorePath)) return false;
+    if (exists || directory === boundary) {
+      const options = { ignorePath, resolveConfig };
+      const info = await prettier.getFileInfo(file, options);
+      if (info.ignored || !info.inferredParser) return false;
+    }
+    if (directory === boundary) return true;
+  }
+}
+
 async function formatInChild(
   { root, files }: FormatRequest,
   {
@@ -306,13 +339,14 @@ async function formatInChild(
     if (!prettier) continue;
     loaded = true;
     try {
-      const configUse = await projectConfigUse(prettier, file, root);
+      const boundary = projectBoundary(root);
+      const configUse = await projectConfigUse(prettier, file, boundary);
       if (configUse === 'skip') continue;
       const useConfig = configUse === 'project';
-      const infoOptions = { ignorePath: path.join(root, '.prettierignore'), resolveConfig: useConfig };
-      const info = await prettier.getFileInfo(file, infoOptions);
-      if (info.ignored || !info.inferredParser) continue;
-      const config = useConfig ? ((await prettier.resolveConfig(file, { editorconfig: true })) ?? {}) : {};
+      if (!(await acceptsPrettierFile(prettier, file, root, boundary, useConfig))) continue;
+      const config = useConfig
+        ? ((await prettier.resolveConfig(file, { editorconfig: editorConfigWithinProject(file, boundary) })) ?? {})
+        : {};
       let current = text;
       for (const { start, end } of bottomFirst(ranges)) {
         const range = [start, end] as const;

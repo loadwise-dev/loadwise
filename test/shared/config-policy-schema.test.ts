@@ -18,6 +18,52 @@ function schemaRecord(value: unknown, ...keys: string[]): Record<string, unknown
   return current;
 }
 
+test('scope schemas distinguish Drizzle table imports, Knex qualified names and Prisma operators', () => {
+  const performance = schemaRecord(schema, 'properties', 'performance', 'properties');
+  const ordinary = schemaRecord(schema, 'definitions', 'queryScope');
+  assert.deepEqual(ordinary.required, ['field', 'export', 'from']);
+  assert.equal(ordinary.additionalProperties, false);
+  assert.deepEqual(schemaRecord(schema, 'definitions', 'drizzleScope').required, [
+    'field',
+    'export',
+    'from',
+    'tableFrom',
+  ]);
+  assert.equal(schemaRecord(performance, 'typeormScopes').$ref, '#/definitions/queryScopes');
+  const knexPattern = schemaRecord(performance, 'knexScopes', 'propertyNames').pattern;
+  assert.ok(typeof knexPattern === 'string');
+  assert.match('public.orders', new RegExp(knexPattern));
+  assert.doesNotMatch('public.orders.id', new RegExp(knexPattern));
+  const scope = { field: 'tenantId', export: 'tenant', from: '@app/auth' };
+  assert.doesNotThrow(() => validateQueryPolicy({ knexScopes: { 'public.orders': scope } }));
+  assert.throws(() => validateQueryPolicy({ drizzleScopes: { orders: scope } }));
+  assert.throws(() => validateQueryPolicy({ prismaScopes: { orders: { ...scope, field: 'AND' } } }));
+});
+
+test('maintainability schemas require placement and access inputs and positive limits', () => {
+  const policy = schemaRecord(schema, 'properties', 'maintainability', 'properties');
+  assert.deepEqual(schemaRecord(policy, 'placement', 'items').required, ['suffix', 'under']);
+  assert.deepEqual(schemaRecord(policy, 'dataAccess').required, ['modules', 'allowIn']);
+  assert.equal(schemaRecord(policy, 'limits').additionalProperties, false);
+  assert.equal(schemaRecord(schema, 'definitions', 'sizeLimit').minimum, 1);
+  assert.doesNotThrow(() =>
+    loadPolicy(undefined, {
+      placement: [{ suffix: '.model.ts', under: ['src'] }],
+      dataAccess: { modules: ['pg', './src/db'], allowIn: ['src/data'] },
+      limits: { largeClassMembers: 1 },
+    }),
+  );
+  assert.throws(() => loadPolicy(undefined, { limits: { longParameterCount: 0 } }));
+});
+
+test('fix change lines and refused finding locations are one-based', () => {
+  const checker = JSON.parse(fs.readFileSync(packagePath('schema/loadwise.checker.schema.json'), 'utf8'));
+  const fix = JSON.parse(fs.readFileSync(packagePath('schema/loadwise.fix.schema.json'), 'utf8'));
+  const finding = schemaRecord(checker, 'definitions', 'finding', 'properties');
+  assert.equal(schemaRecord(finding, 'fix', 'properties', 'changes', 'items', 'properties', 'line').minimum, 1);
+  assert.equal(schemaRecord(fix, 'properties', 'notApplied', 'items', 'properties', 'line').minimum, 1);
+});
+
 test('packed parallelReads schema exposes and enforces the runtime group fields', () => {
   const groups = schemaRecord(schema, 'properties', 'performance', 'properties', 'parallelReads');
   assert.equal(groups.minItems, 1);

@@ -1,7 +1,12 @@
 #!/usr/bin/env node
-import { checkCrashFlag, commandTag, crashReportOption, recognizedCommands } from '../lib/shared/check-options.js';
+import {
+  checkCrashFlag,
+  checkHelpFlag,
+  commandTag,
+  crashReportOption,
+  recognizedCommands,
+} from '../lib/shared/check-options.js';
 import { packageManifest } from '../lib/shared/package-root.js';
-import { terminalSafe } from '../lib/shared/system/terminal-safe.js';
 const { version } = packageManifest;
 import { respawnWithLargerHeap, shouldRespawnWithLargerHeap } from '../lib/shared/system/heap-limit.js';
 
@@ -92,7 +97,7 @@ async function main(args: readonly string[]): Promise<number> {
     console.log(usage);
     return 0;
   }
-  if (command === 'check' && (rest.includes('--help') || rest.includes('-h'))) {
+  if (checkHelpFlag(args)) {
     console.log(checkUsage);
     return 0;
   }
@@ -144,9 +149,9 @@ async function runMain(commandArgs: readonly string[], reportCrashesFlag: boolea
       (await import('../lib/shared/agent/agent-session.js')).promptReview(commandArgs);
     })
     .catch(async (error: unknown) => {
-      console.error(terminalSafe(error instanceof Error ? error.message : String(error)));
-      const { isExpectedCliError, reportCrash, resolveCrashReportTarget } =
+      const { describeCrash, isExpectedCliError, reportCrash, resolveCrashReportTarget } =
         await import('../lib/shared/system/sentry.js');
+      console.error(describeCrash(error));
       if (!isExpectedCliError(error)) {
         const target = resolveCrashReportTarget({ flagEnabled: reportCrashesFlag });
         if (target) {

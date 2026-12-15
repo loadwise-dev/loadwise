@@ -22,6 +22,7 @@ function fixture(context: TestContext) {
     });
   return {
     agent,
+    directory,
     write(file: string, object: object) {
       fs.writeFileSync(path.join(directory, file), JSON.stringify(object));
     },
@@ -44,6 +45,22 @@ const decisions = [
   },
   { ...headers, status: 'deferred', evidence: 'Header ownership depends on the reverse proxy configuration.' },
 ];
+
+test('reads UTF-16 BE and verifies mixed labelled checkers without inferring the first checker', (context) => {
+  const project = fixture(context);
+  project.write('outcomes.json', { outcomes: decisions.slice(0, 2) });
+  const report = { findings: [lookup, signature] };
+  fs.writeFileSync(
+    path.join(project.directory, 'mixed.json'),
+    Buffer.from('\ufeff' + JSON.stringify(report), 'utf16le').swap16(),
+  );
+  const result = project.run('mixed.json');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).expected, 2);
+  project.write('foreign.json', { version: 1, command: 'check', directory: path.dirname(project.directory), report });
+  const foreign = project.run('--save', 'foreign.json');
+  assert.match(foreign.stderr, /different directory/);
+});
 
 test('verifies scan and write history once per checker and id and keeps deferred outcomes separate', (context) => {
   const project = fixture(context);

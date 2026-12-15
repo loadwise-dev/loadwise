@@ -173,6 +173,7 @@ test('an active session can scan its project, read all pages and keep project fi
     document += page.text;
   }
   const event: ReportEvent = JSON.parse(document);
+  assert.equal((await send(call(5, 'loadwise_read_report', { id, offset: 0 }))).isError, true);
   assert.equal(event.exitCode, 1);
   assert.doesNotMatch(event.notes, /Loadwise agent review:/);
   assert.deepEqual(Object.keys(event.report), ['performance']);
@@ -478,6 +479,7 @@ test('modern MCP clients discover read-only tools and call them without an initi
   const meta = { _meta: { [key]: '2026-07-28' } };
   const replies = await exchange(process.cwd(), [
     request(1, 'server/discover', meta),
+    request(5, 'ping', meta),
     request(2, 'tools/list', meta),
     request(3, 'tools/call', { ...meta, name: 'loadwise_read_report', arguments: { id: '../another' } }),
     request(4, 'server/discover', { _meta: { [key]: 'unknown' } }),
@@ -485,6 +487,9 @@ test('modern MCP clients discover read-only tools and call them without an initi
   // A tool call is answered after the requests that arrive while it runs, so replies are matched by id.
   const [discover, tools, callResult, unsupported] = [1, 2, 3, 4].map((id) => replies.find((reply) => reply.id === id));
   assert.ok(discover && tools && callResult && unsupported);
+  const ping = replies.find((reply) => reply.id === 5);
+  assert.ok(ping);
+  assert.equal(resultOf(ping).resultType, 'complete');
   assert.ok(resultOf(discover).supportedVersions?.includes('2026-07-28'));
   assert.equal(resultOf(discover)._meta?.['io.modelcontextprotocol/serverInfo']?.name, 'loadwise');
   assert.equal(resultOf(tools).resultType, 'complete');

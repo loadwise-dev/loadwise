@@ -64,4 +64,4 @@ async function verifyClosedWatchWorker(pid: number | undefined, expectedExit: bo
   return !signalProcessGroup(pid, 0) || stopProcessGroup(pid);
 }
 
-export { checkerGroupVariable, expectedWatchExit, stopWatchWorker, verifyClosedWatchWorker };
+export { checkerGroupVariable, expectedWatchExit, killWindowsTree, stopWatchWorker, verifyClosedWatchWorker };

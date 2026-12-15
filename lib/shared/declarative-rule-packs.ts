@@ -86,6 +86,7 @@ function readPack(filename: string, requested: string): string {
 async function readEditorPack(filename: string, requested: string, signal: AbortSignal): Promise<string> {
   const checked = await fs.promises.lstat(filename, { bigint: true });
   signal.throwIfAborted();
+  checkPackFile(checked, requested);
   const file = await fs.promises.open(filename, packReadFlags);
   try {
     signal.throwIfAborted();

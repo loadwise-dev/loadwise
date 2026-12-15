@@ -54,7 +54,7 @@ function scanTomlLine(line: string, state: TomlState): void {
       index += 1;
     } else {
       if (character === '[') state.arrayDepth++;
-      if (character === ']') state.arrayDepth--;
+      if (character === ']' && state.arrayDepth > 0) state.arrayDepth--;
       index += 1;
     }
   }

@@ -312,6 +312,23 @@ function twoFileProjectFixture(context: TestContext) {
   return { root, files, finding };
 }
 
+test('a clean rollback of a failed reversal restores the applied receipt', (context) => {
+  const { root, files, finding } = twoFileReversalFixture(context);
+  const { reversalId } = applyBulkFixes([finding], root, { recordReversal: true });
+  assert.ok(reversalId);
+  const rename = fs.renameSync;
+  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === files[1]) throw new Error('injected reverse failure');
+    rename(from, to);
+  });
+  assert.throws(
+    () => runReverse({ directory: root, runId: reversalId, apply: true, json: true }),
+    /injected reverse failure/,
+  );
+  assert.equal(readReversalReceipt(root, reversalId).state, 'applied');
+  for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'updated\n');
+});
+
 test('scoped maint history captures the formatted hunk written by the shared writer', (context) => {
   context.mock.method(console, 'log', () => {});
   const before = 'export const value = 1;';
@@ -376,6 +393,8 @@ test('scoped maint records intended hunks only when a failed batch cannot be res
     ids,
   );
   assert.deepEqual(run.planned?.[0].fix, findings[0].fix);
+  assert.deepEqual(run.pendingReview, []);
+  assert.deepEqual(run.manual, []);
   assert.match(String(run.failed?.[0].reason), /could not be restored/);
 });
 

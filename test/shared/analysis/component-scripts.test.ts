@@ -145,9 +145,18 @@ test('component findings move to the component and lose any fix', () => {
   assert.equal(finding.file, '/app/Grid.vue');
   assert.equal(finding.fix, undefined);
   assert.equal(finding.trace?.[0].file, '/app/Grid.vue');
-  const plain: Finding = { ruleId: 'x', message: 'm', file: '/app/grid.ts', fix: { changes: [] } };
+  const plain: Finding = {
+    ruleId: 'x',
+    message: 'm',
+    file: '/app/grid.ts',
+    fix: { changes: [] },
+    trace: [{ file: '/app/Grid.vue.loadwise-script.ts', line: 4, text: 'y' }],
+    related: [null, { file: '/app/Row.svelte.loadwise-script.tsx', line: 7 }, { file: '/app/grid.ts' }],
+  };
   toComponentFinding(plain, '/app/grid.ts');
   assert.ok(plain.fix);
+  assert.equal(plain.trace?.[0].file, '/app/Grid.vue');
+  assert.deepEqual(plain.related, [null, { file: '/app/Row.svelte', line: 7 }, { file: '/app/grid.ts' }]);
 });
 
 test('Vue and Svelte script findings report the component line and column', (context) => {

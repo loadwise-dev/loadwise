@@ -213,6 +213,8 @@ function matchFileStyle(loadTs: () => TypeScript, file: string, text: string, re
   if (sourceFile.parseDiagnostics?.length) return text;
   const lineStarts = sourceFile.getLineStarts();
   const rows = splitRows(text);
+  // TypeScript also counts bare CR and Unicode separators. The edit regions count only LF.
+  if (lineStarts.length !== rows.length) return text;
   const regionByRow = new Map<number, StyleRegion>();
   for (const region of regions) for (let row = region.start; row < region.end; row++) regionByRow.set(row, region);
   const withoutReturn = (row: string): string => row.replace(/\r$/, '');

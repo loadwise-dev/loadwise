@@ -40,7 +40,7 @@ function withinProject(root: string, relative: string): boolean {
     relative.split('/').every((part) => part && part !== '..' && part !== '.' && part.toLowerCase() !== '.git') &&
     !relative.includes('\\') &&
     !relative.includes('\0') &&
-    !relative.includes(':') &&
+    (process.platform !== 'win32' || !relative.includes(':')) &&
     !path.relative(root, path.resolve(root, relative)).startsWith('..' + path.sep)
   );
 }

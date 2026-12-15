@@ -50,15 +50,7 @@ function writeFileAtomic(filename: string, text: string, mode?: number) {
   // Renaming over a symlink would replace the link itself, so write where it points, also when the
   // link's target does not exist yet.
   const target = fs.existsSync(filename) ? fs.realpathSync(filename) : realTarget(filename);
-  const existing = fs.statSync(target, { throwIfNoEntry: false });
-  // A rename would split a hard link in two; write such a file in place so every name sees the
-  // change.
-  if (existing && existing.nlink > 1) {
-    fs.writeFileSync(target, text);
-    if (mode !== undefined) fs.chmodSync(target, mode);
-    return;
-  }
-  replaceFileAtomic(target, text, mode ?? existing?.mode);
+  writeResolvedFileAtomic(target, text, mode);
 }
 
 // Fix targets have already been resolved and authorized. An in-place write would update each name.
@@ -92,13 +84,23 @@ function replaceFileAtomic(
   assertStillReplaceable?: () => void,
 ): void {
   const temporary = temporarySibling(target);
+  const descriptor = fs.openSync(temporary, 'wx', mode === undefined ? 0o666 : 0o600);
   try {
-    fs.writeFileSync(temporary, text, { flag: 'wx' });
-    // Set after creation: the umask would narrow a mode passed to the write.
-    if (mode !== undefined) fs.chmodSync(temporary, mode & 0o7777);
+    try {
+      fs.writeFileSync(descriptor, text);
+      if (mode !== undefined) fs.fchmodSync(descriptor, mode & 0o7777);
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
     renameWithRetry(temporary, target, assertStillReplaceable);
-  } finally {
-    fs.rmSync(temporary, { force: true });
+  } catch (error) {
+    try {
+      unlinkWithRetry(temporary);
+    } catch {
+      // Cleanup must not mask the original write or rename failure.
+    }
+    throw error;
   }
 }
 

@@ -70,7 +70,7 @@ const perCheckerBulkFix =
 function baselineArgs({ baseline, writeBaseline }: BaselineFlagOptions, directory: string): string[] {
   const flag = writeBaseline ? '--write-baseline' : '--baseline';
   const option = writeBaseline ?? baseline;
-  return option ? [flag, resolveBaselineFile(option, directory)] : [];
+  return option ? [`${flag}=${resolveBaselineFile(option, directory)}`] : [];
 }
 
 // The flags every checker accepts with the same meaning.
@@ -88,7 +88,7 @@ function sharedArgs(
     ...(format === 'text' ? [] : ['--json']),
     ...(values['include-contextual'] ? ['--include-contextual'] : []),
     ...(values.staged ? ['--staged'] : []),
-    ...(values['changed-since'] !== undefined ? ['--changed-since', values['changed-since']] : []),
+    ...(values['changed-since'] !== undefined ? optionArguments('--changed-since', values['changed-since']) : []),
     ...(values['fail-on'] !== undefined ? ['--fail-on', values['fail-on']] : []),
     ...(values['min-impact'] !== undefined ? ['--min-impact', values['min-impact']] : []),
   ];
@@ -101,19 +101,18 @@ function ignoreArgs(pillar: PillarDefinition, ignored: readonly string[], settin
   const projectRules = pillar.name === 'maint' ? settings.declarativeRules : undefined;
   return ignored
     .filter((ruleId) => own.has(ruleId) || projectRules?.some((rule) => rule.ruleId === ruleId))
-    .flatMap((ruleId) => ['--ignore', ruleId]);
+    .flatMap((ruleId) => optionArguments('--ignore', ruleId));
 }
 
 function contractArgs(values: CheckValues, format: OutputFormat, settings: LoadwiseSettings): string[] | undefined {
   if (!values['changed-since']) return undefined;
   return [
-    '--changed-since',
-    values['changed-since'],
+    ...optionArguments('--changed-since', values['changed-since']),
     ...(format === 'text' ? [] : ['--json']),
     ...(settings.filename ? ['--loadwise-config', settings.filename] : []),
     ...(values['min-impact'] ? ['--min-impact', values['min-impact']] : []),
-    ...values.ignore.flatMap((ruleId: string) => ['--ignore', ruleId]),
-    ...values.workspace.flatMap((selector: string) => ['--workspace', selector]),
+    ...values.ignore.flatMap((ruleId: string) => optionArguments('--ignore', ruleId)),
+    ...values.workspace.flatMap((selector: string) => optionArguments('--workspace', selector)),
   ];
 }
 

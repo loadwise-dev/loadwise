@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { workspaceBoundaryError } from '../workspace-selection.js';
 import { randomUUID } from 'node:crypto';
 import { pendingReviews, readPendingReview } from './pending-review.js';
 import { errorMessage } from '../system/error-code.js';
@@ -158,7 +159,11 @@ async function readReport(directory: string, args: ToolArguments, session: McpSe
   const offset = args.offset === undefined ? 0 : args.offset;
   if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0)
     return toolText('Invalid report offset.', true);
-  if (session.scan && id === session.scan.id) return reportPage(session.scan.document, args, offset);
+  if (session.scan && id === session.scan.id) {
+    const { document } = session.scan;
+    if (offset < document.length && offset + pageLength >= document.length) session.scan = undefined;
+    return reportPage(document, args, offset);
+  }
   let document =
     args.offset !== undefined && session.saved && id === session.saved.id ? session.saved.document : undefined;
   if (document === undefined) {
@@ -210,13 +215,15 @@ function isCheckerList(value: unknown): value is string[] {
   );
 }
 
+class CheckArgumentError extends Error {}
+
 function checkerArguments(args: ToolArguments): string[] {
   if (Object.keys(args).some((key) => !Object.hasOwn(checkInputProperties, key))) {
-    throw new Error('Only checkers, uncommitted, staged, changedSince and workspace may be supplied.');
+    throw new CheckArgumentError('Only checkers, uncommitted, staged, changedSince and workspace may be supplied.');
   }
   const { checkers } = args;
   if (checkers !== undefined && !isCheckerList(checkers))
-    throw new Error(
+    throw new CheckArgumentError(
       'Select one or more distinct checker names: performance, reliability, maintainability, security, accessibility.',
     );
   return checkers ? ['--only', checkers.map((name) => checkerFlags.get(name)).join(',')] : [];
@@ -224,12 +231,12 @@ function checkerArguments(args: ToolArguments): string[] {
 
 function gitScopeArguments({ uncommitted, staged, changedSince }: ToolArguments): string[] {
   if ([uncommitted, staged].some((flag) => flag !== undefined && typeof flag !== 'boolean'))
-    throw new Error('uncommitted and staged must be booleans.');
+    throw new CheckArgumentError('uncommitted and staged must be booleans.');
   const ref = typeof changedSince === 'string' ? changedSince.trim() : undefined;
   if (changedSince !== undefined && (!ref || ref.startsWith('-') || ref.includes('\0')))
-    throw new Error('changedSince must be a nonempty Git ref.');
+    throw new CheckArgumentError('changedSince must be a nonempty Git ref.');
   if ([uncommitted, staged, changedSince !== undefined].filter(Boolean).length > 1)
-    throw new Error('Choose one of uncommitted, staged or changedSince.');
+    throw new CheckArgumentError('Choose one of uncommitted, staged or changedSince.');
   if (uncommitted) return ['--uncommitted'];
   if (staged) return ['--staged'];
   return ref ? ['--changed-since', ref] : [];
@@ -247,7 +254,7 @@ async function workspaceArguments(directory: string, value: unknown): Promise<st
     !value.every(isWorkspaceSelector) ||
     new Set(value).size !== value.length
   )
-    throw new Error('workspace must contain one or more distinct package names or paths.');
+    throw new CheckArgumentError('workspace must contain one or more distinct package names or paths.');
   const { discoverWorkspaces } = await import('../workspaces.js');
   const root = realTarget(directory);
   const { packages, withoutConfig } = discoverWorkspaces(root, value, root);
@@ -264,10 +271,13 @@ async function freshReport(directory: string, args: ToolArguments, session: McpS
     const event = await scanProject(directory, flags);
     session.scan = { id: randomUUID(), document: JSON.stringify(event) };
     const result = reportPage(session.scan.document, { id: session.scan.id }, 0);
+    if (session.scan.document.length <= pageLength) session.scan = undefined;
     result.content.push({ type: 'text', text: reviewGuidance });
     return result;
   } catch (error) {
-    return toolText('Loadwise check failed: ' + errorMessage(error), true);
+    if (error instanceof CheckArgumentError || (error instanceof Error && error.message === workspaceBoundaryError))
+      return toolText('Loadwise check failed: ' + error.message, true);
+    throw error;
   }
 }
 
@@ -298,7 +308,7 @@ async function handleMethod(
       : handshakeVersions[0];
     return { protocolVersion: session.protocol, capabilities, serverInfo, instructions };
   }
-  if (!modern && method === 'ping') return {};
+  if (method === 'ping') return {};
   if (!modern && !session.protocol) return rpcError(id, -32002, 'Initialize this MCP session first.');
   if (method === 'tools/list') return { tools: reviewTools };
   if (method === 'tools/call') {

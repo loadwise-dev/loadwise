@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import * as ts from 'typescript';
 import { projectPrettier } from '../../../lib/shared/fix/fix-presentation.js';
 import { leftoverTemporaryFiles, printRunNotes } from '../../../lib/shared/fix/fix-run-notes.js';
 import { reversalProof, reverseTarget } from '../../../lib/shared/fix/fix-reversal-proof.js';
@@ -329,6 +329,74 @@ test('a small project reports no truncated importer scan', (context) => {
   );
   assert.equal(refusals.size, 1);
   assert.equal(unchecked.size, 0);
+});
+
+test('a non-LF line separator cannot move a style edit onto an unrelated statement', async () => {
+  const { matchFileStyle } = await import('../../../lib/shared/fix/fix-presentation-style.js');
+  for (const separator of ['\r', '\u2028', '\u2029']) {
+    const text = 'one();\ntwo();\nthree();\n// comment' + separator + 'untouched()\nchanged()\n';
+    assert.equal(
+      matchFileStyle(() => ts, 'app.ts', text, [{ start: 4, end: 5, beforeRows: ['original()'] }]),
+      text,
+    );
+  }
+});
+
+test('Prettier respects package and repository ignore files inside the Git boundary', async (context) => {
+  const outer = tempProject(context, {
+    '.prettierignore': '**/*.ts\n',
+    'repo/.git': 'gitdir: fixture\n',
+    'repo/.prettierrc': '{}',
+    'repo/.prettierignore': 'packages/app/repo.ts\n',
+    'repo/packages/app/.prettierignore': 'local.ts\n',
+  });
+  const project = path.join(outer, 'repo');
+  const root = path.join(project, 'packages', 'app');
+  installPrettier(project);
+  const { formatInChild } = await import('../../../lib/shared/fix/fix-presentation-prettier.js');
+  const files = ['local.ts', 'repo.ts', 'other.ts'].map((name) => ({
+    file: path.join(root, name),
+    text: 'const  value = 1;\n',
+    ranges: [{ start: 0, end: 1 }],
+  }));
+  const output = await formatInChild({ root, files }, { projectPrettier, loadTs: () => ts });
+  assert.deepEqual(
+    output.results?.map(({ steps }) => steps.length),
+    [0, 0, 1],
+  );
+});
+
+test('an external EditorConfig cannot style files under an independent project', async (context) => {
+  const outer = tempProject(context, {
+    '.editorconfig': 'root = true\n[*]\nindent_size = 8\n',
+    'project/package.json': '{}',
+  });
+  const root = path.join(outer, 'project');
+  const file = path.join(root, 'app.ts');
+  const { formatInChild } = await import('../../../lib/shared/fix/fix-presentation-prettier.js');
+  let editorconfig: boolean | undefined;
+  await formatInChild(
+    { root, files: [{ file, text: 'const value = 1;', ranges: [{ start: 0, end: 1 }] }] },
+    {
+      projectPrettier: () => ({
+        async resolveConfigFile() {
+          return null;
+        },
+        async getFileInfo() {
+          return { ignored: false, inferredParser: 'typescript' };
+        },
+        async resolveConfig(_file, options) {
+          editorconfig = options.editorconfig;
+          return null;
+        },
+        async format(text) {
+          return text;
+        },
+      }),
+      loadTs: () => ts,
+    },
+  );
+  assert.equal(editorconfig, false);
 });
 
 test('a Prettier config above the project boundary is not executed and the lines stay as written', async (context) => {

@@ -25,6 +25,13 @@ const label = (line: number, file?: string): Label => ({
   note: 'fixture',
 });
 
+test('the first priority sample follows the same ascending digest order as later picks', () => {
+  const sample = sampleWarnings([unit], {}, 4);
+  const ranks = sample.perf.map((site) => digest(JSON.stringify(site)));
+  assert.equal(ranks.length, 4);
+  assert.deepEqual(ranks, [...ranks].sort());
+});
+
 test('checker gates apply to weighted totals, with no rounding up or empty evidence', () => {
   const stats = (tp: number, fp: number) => ({
     tp,
@@ -150,6 +157,12 @@ test('only a comparable five-checker replay can promote, and a new miss leaves t
   assert.match(failures, /engines differ/);
   assert.equal(fs.readFileSync(scores, 'utf8'), different);
   fs.writeFileSync(scores, saved);
+  const lock = scores + '.lock';
+  fs.writeFileSync(lock, '100\n');
+  await assert.rejects(main(args, scores), /Score promotion lock exists/);
+  assert.equal(fs.readFileSync(lock, 'utf8'), '100\n');
+  assert.equal(fs.readFileSync(scores, 'utf8'), saved);
+  fs.unlinkSync(lock);
   concurrentUpdate = true;
   await assert.rejects(main(args, scores), /changed during promotion/);
   concurrentUpdate = false;

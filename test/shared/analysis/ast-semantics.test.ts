@@ -21,6 +21,7 @@ import {
   referencesOf,
   resolveImportedBinding,
   staticFalsy,
+  staticTruthy,
   staticMemberName,
   staticPropertyName,
   unwrapExpression,
@@ -628,6 +629,23 @@ test('forEachExecutedNode walks a 20,000-term operator chain without overflowing
     return literals;
   });
   assert.equal(count, 20_000);
+});
+
+test('throwing unary plus on bigint has no static truth value', () => {
+  for (const expression of ['+0n', '+(1n)']) {
+    analyze(`export const value = ${expression};`, (sourceFile, checker) => {
+      const value = valueExpression(sourceFile);
+      assert.equal(staticFalsy(value, checker), false);
+      assert.equal(staticTruthy(value, checker), false);
+    });
+  }
+  for (const expression of ['+1', '-1n']) {
+    assert.ok(
+      analyze(`export const value = ${expression};`, (sourceFile, checker) =>
+        staticTruthy(valueExpression(sourceFile), checker),
+      ),
+    );
+  }
 });
 
 test('staticFalsy recognises the falsy literals and an unshadowed undefined', () => {

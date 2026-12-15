@@ -18,6 +18,20 @@ function tempRoot(context: TestContext) {
   return root;
 }
 
+test('init keeps CRLF separators on repeated writes', (context) => {
+  const root = tempRoot(context);
+  for (const name of ['AGENTS.md', 'CLAUDE.md']) fs.writeFileSync(path.join(root, name), 'Local notes\r\n');
+  for (let pass = 0; pass < 2; pass++) {
+    const result = initAgent(root);
+    assert.equal(result.status, 0, result.stderr);
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+      const contents = fs.readFileSync(path.join(root, name), 'utf8');
+      assert.match(contents, /^Local notes\r\n\r\n/);
+      assert.doesNotMatch(contents, /(?<!\r)\n|\r(?!\n)/);
+    }
+  }
+});
+
 function initAgent(root: string, ...args: string[]) {
   return spawnSync(process.execPath, [bin, 'agent', 'init', ...args], { cwd: root, encoding: 'utf8' });
 }

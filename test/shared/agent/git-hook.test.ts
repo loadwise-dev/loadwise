@@ -82,6 +82,7 @@ test('.husky takes precedence and core.hooksPath is honoured', (context) => {
   assert.equal(fs.existsSync(husky.hookFile), false);
 
   const custom = repository(context);
+  fs.mkdirSync(path.join(custom.root, '.husky'));
   spawnSync('git', ['config', 'core.hooksPath', 'custom-hooks'], { cwd: custom.root });
   custom.installHook('--hook', 'warn');
   assert.ok(fs.readFileSync(path.join(custom.root, 'custom-hooks', 'pre-commit'), 'utf8').includes(blockMarker));
@@ -318,7 +319,7 @@ test('lefthook is not edited; the command to add is printed', (context) => {
   const { root, installHook, hookFile } = repository(context);
   fs.writeFileSync(path.join(root, 'lefthook.yml'), 'pre-commit:\n  commands: {}\n');
   const result = installHook('--hook', 'block');
-  assert.match(result.stdout, /cd "\." && node_modules\/\.bin\/loadwise check --staged$/m);
+  assert.match(result.stdout, /run: 'cd "\." && node_modules\/\.bin\/loadwise check --staged'$/m);
   assert.match(installHook('--hook', 'warn').stdout, /check --staged \|\| true/);
   assert.equal(fs.readFileSync(path.join(root, 'lefthook.yml'), 'utf8'), 'pre-commit:\n  commands: {}\n');
   assert.equal(fs.existsSync(hookFile), false);

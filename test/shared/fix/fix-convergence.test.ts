@@ -711,7 +711,14 @@ test('fix --all applies a path-traversal fix inside an async Express handler it 
       include: ['src'],
     }),
     'node_modules/express/package.json': JSON.stringify({ name: 'express', version: '0.0.0', types: 'index.d.ts' }),
-    'node_modules/express/index.d.ts': 'declare function express(): any;\nexport default express;\n',
+    // Express contextually types the callback, including the next parameter added by the fix.
+    'node_modules/express/index.d.ts': [
+      'interface Request { params: { name: string } }',
+      'interface Response { send(text: string): void }',
+      'type Handler = (req: Request, res: Response, next: (error: unknown) => void) => void;',
+      'declare function express(): { get(path: string, handler: Handler): void };',
+      'export = express;',
+    ].join('\n'),
     'src/promises.ts': [
       "import { readFile } from 'node:fs/promises';",
       "import path from 'node:path';",

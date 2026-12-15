@@ -93,14 +93,20 @@ function readText(filename: string): string | undefined {
 }
 
 function withBlock(existing: string | undefined, block: string): string {
-  if (existing === undefined || existing.trim() === '') return block + '\n';
-  return replaceBlocks(existing, markerPairs, block) ?? withoutTrailingLineFeeds(existing) + '\n\n' + block + '\n';
+  const newline = existing?.includes('\r\n') ? '\r\n' : '\n';
+  const normalized = block.replaceAll(/\r?\n/g, newline);
+  if (!existing?.trim()) return normalized + newline;
+  return (
+    replaceBlocks(existing, markerPairs, normalized) ??
+    withoutTrailingLineFeeds(existing) + newline.repeat(2) + normalized + newline
+  );
 }
 
 function withClaudeImport(existing: string | undefined): string {
   if (existing === undefined) return claudeImport + '\n';
   if (existing.split(/\r?\n/).some((line: string) => line.trim() === claudeImport)) return existing;
-  return withoutTrailingLineFeeds(existing) + (existing.trim() ? '\n\n' : '') + claudeImport + '\n';
+  const newline = existing.includes('\r\n') ? '\r\n' : '\n';
+  return withoutTrailingLineFeeds(existing) + (existing.trim() ? newline.repeat(2) : '') + claudeImport + newline;
 }
 
 // A CLAUDE.md linked to AGENTS.md already shows the block; importing would append a self-import to
@@ -111,10 +117,77 @@ function isSameFile(first: string, second: string): boolean {
   return Boolean(firstStat && secondStat && firstStat.dev === secondStat.dev && firstStat.ino === secondStat.ino);
 }
 
+// Renaming just AGENTS.md would split an intentional two-name setup. Only these
+// two direct directory entries may share the inode. All other links stay refused.
+function isInstructionLink(name: string, original: fs.BigIntStats): boolean {
+  const current = fs.lstatSync(name, { bigint: true, throwIfNoEntry: false });
+  return (
+    !!current &&
+    current.isFile() &&
+    current.nlink === 2n &&
+    current.dev === original.dev &&
+    current.ino === original.ino
+  );
+}
+
+function writeInstructionBytes(descriptor: number, bytes: Buffer): void {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const written = fs.writeSync(descriptor, bytes, offset, bytes.length - offset, offset);
+    if (!written) throw new Error('Could not finish writing project instructions.');
+    offset += written;
+  }
+  fs.ftruncateSync(descriptor, bytes.length);
+  fs.fsyncSync(descriptor);
+}
+
+function writeLinkedInstructions(agents: string, previous: string, next: string): boolean {
+  const original = fs.lstatSync(agents, { bigint: true });
+  if (!original.isFile() || original.nlink !== 2n) return false;
+  const claude = path.join(path.dirname(agents), claudeFile);
+  if (!isInstructionLink(claude, original)) return false;
+
+  // Opening without O_TRUNC lets us recheck both names against the actual
+  // descriptor before changing a byte, including on systems without O_NOFOLLOW.
+  const descriptor = fs.openSync(
+    agents,
+    fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0) | fs.constants.O_NONBLOCK,
+  );
+  try {
+    const opened = fs.fstatSync(descriptor, { bigint: true });
+    if (
+      opened.dev !== original.dev ||
+      opened.ino !== original.ino ||
+      opened.nlink !== 2n ||
+      !isInstructionLink(agents, opened) ||
+      !isInstructionLink(claude, opened)
+    ) {
+      throw new Error('Refusing to update changed instruction links.');
+    }
+    const before = fs.readFileSync(descriptor);
+    if (before.toString('utf8') !== previous) throw new Error('Project instructions changed before update.');
+    try {
+      writeInstructionBytes(descriptor, Buffer.from(next));
+    } catch (error) {
+      writeInstructionBytes(descriptor, before);
+      throw error;
+    }
+    return true;
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
 function writeIfChanged(filename: string, update: (existing: string | undefined) => string): boolean {
   const existing = readText(filename);
   const next = update(existing);
   if (next === existing) return false;
+  if (
+    existing !== undefined &&
+    path.basename(filename) === agentsFile &&
+    writeLinkedInstructions(filename, existing, next)
+  )
+    return true;
   writeFileAtomic(filename, next);
   return true;
 }

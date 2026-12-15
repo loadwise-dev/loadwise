@@ -127,6 +127,8 @@ function applyFixSafely<Fix, Options extends unknown[], Result extends { error?:
   for (const [file, text] of pending) {
     const syntaxError = introducedSyntaxError(file, originals.get(file), text);
     if (syntaxError) return { error: refusalReason(file, syntaxError) };
+    const conflict = bindingError(file, originals.get(file), text);
+    if (conflict) return { error: file + ': the fix would introduce a binding conflict (' + conflict + ')' };
   }
   if (pending.size) {
     writeFiles(Array.from(pending, ([file, after]) => ({ file, before: originals.get(file), after })));

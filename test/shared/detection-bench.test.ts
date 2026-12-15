@@ -10,10 +10,17 @@ import {
   markersInSource,
   parseArgs,
   pillarFindings,
+  ratio,
 } from '../../bench/detection/runner.js';
 import { inventoryFile, readBaseline, readManifest } from '../../bench/detection/sources.js';
 import { TEMPLATE_MARKER_EXTENSION } from '../../bench/detection/template-markers.js';
 import { tempDirectory } from './temp-project.js';
+
+test('detection metrics distinguish missing evidence from zero and perfect scores', () => {
+  assert.equal(ratio(0, 0), null);
+  assert.equal(ratio(0, 3), 0);
+  assert.equal(ratio(3, 3), 1);
+});
 
 const locations = (project: string, file: string, source: string) =>
   markersInSource(project, file, source).map(({ kind, ruleId, line }) => `${kind} ${ruleId}:${line}`);

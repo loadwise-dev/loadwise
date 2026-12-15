@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { errorMessage } from '../system/error-code.js';
 import { isRecord } from '../system/is-record.js';
+import { readFixText } from './read-fix-text.js';
 import type { Finding, FixChange } from '../types.js';
 
 interface RecipeInput {
@@ -55,7 +56,7 @@ function readSource(file: string, directory: string, root: string): RecipeSource
     throw new Error(`Recipe target is outside the current project: ${file}`);
   }
   if (!fs.statSync(target).isFile()) throw new Error(`Recipe target must be a source file: ${file}`);
-  const source = fs.readFileSync(target, 'utf8');
+  const source = readFixText(target).replace(/^\uFEFF/, '');
   return { source, lines: source.split(/\r?\n/) };
 }
 

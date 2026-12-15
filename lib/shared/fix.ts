@@ -281,8 +281,8 @@ function classifyFixes(
   }: Pick<BulkFixOptions, 'guard' | 'reviewReservations' | 'selectedById'>,
 ) {
   const reviewedRanges = new Map<string, [number, number][]>();
-  // A scoped selection approves only its own review edits.
-  const selection = guard && selectedById && reviewReservations !== findings ? new Set(findings) : undefined;
+  // Selecting an automatic edit does not approve a different, overlapping review edit.
+  const selection = selectedById && reviewReservations !== findings ? new Set(findings) : undefined;
   const target = (change: FixChange) => {
     const file = realTarget(path.resolve(directory, change.file));
     return process.platform === 'win32' ? file.toLowerCase() : file;
@@ -525,8 +525,8 @@ async function runFix(args: string[]): Promise<number> {
   }
   const findings = await prepareFixes(scanned, options);
   const bulkOptions: BulkFixOptions = {
-    // Filtering the output to one rule must still reserve lines flagged for review by a different rule.
-    reviewReservations: rules && !includeReview ? scannedAll : findings,
+    // Reserve unselected review edits even when --id approves the selected fixes.
+    reviewReservations: ids || (rules && !includeReview) ? scannedAll : findings,
     guard: fixScopeGuard(scope),
     requireAll: Boolean(ids) || recordReversal,
     selectedById: Boolean(ids),

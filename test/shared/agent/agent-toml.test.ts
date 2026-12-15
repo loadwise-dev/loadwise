@@ -8,6 +8,11 @@ import {
   withTomlTable,
 } from '../../../lib/shared/agent/agent-toml.js';
 
+test('an unmatched closing bracket does not hide a later managed table', () => {
+  const lines = tomlLines('broken = ]\n[mcp_servers.loadwise]\ncommand = "node"\n');
+  assert.ok(ownTomlTable(lines, 'loadwise'));
+});
+
 test('escaped Codex server root keys prevent a second definition without matching ordinary strings', () => {
   for (const text of [
     '"mcp\\u005fservers" = { loadwise = { command = "mine" } }',

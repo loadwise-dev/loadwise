@@ -423,7 +423,9 @@ function staticTruthy(expression: Expression, checker: CheckerAdapter): boolean 
   if (ts.isPrefixUnaryExpression(value)) {
     const isSign = value.operator === ts.SyntaxKind.PlusToken || value.operator === ts.SyntaxKind.MinusToken;
     const operand = unwrapExpression(value.operand);
-    const isNumber = ts.isNumericLiteral(operand) || ts.isBigIntLiteral(operand);
+    // Unary plus throws on bigint and therefore has no truth value.
+    const isNumber =
+      ts.isNumericLiteral(operand) || (value.operator === ts.SyntaxKind.MinusToken && ts.isBigIntLiteral(operand));
     return isSign && isNumber && !staticFalsy(value, checker);
   }
   if (ts.isNumericLiteral(value) || ts.isBigIntLiteral(value) || ts.isStringLiteralLike(value))

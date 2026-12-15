@@ -76,6 +76,8 @@ function hasInvalidShape(options: ScanOptions): boolean {
 // The CLI rejects these combinations before running anything; fail the same way without a child process.
 async function selectionError(options: ScanOptions): Promise<string | undefined> {
   if (options.checkers !== undefined && options.skip?.length) return 'Choose either checkers or skip.';
+  if (options.checkers?.length === 0) return 'checkers requires at least one checker.';
+  if (options.config !== undefined && !options.config.trim()) return 'config requires a file path.';
   if (options.baseline === '') return 'baseline requires a file path.';
   if (options.minImpact === undefined) return undefined;
   const { parseMinImpact } = await import('./reporting/impact-levels.js');

@@ -252,6 +252,28 @@ function touchedLines(change: unknown, targetFor: (file: string) => FixTarget | 
   };
 }
 
+// Each hunk verifies the full preimage line. Within one proposal only its changed
+// columns are replaced, so distinct edits can share a line. Other proposals still
+// reserve their entire preimage lines, including any unverifiable changes.
+function verifiedLines(fix: VerifiedFix): TouchedLines[] | undefined {
+  const lines = new Map<string, TouchedLines>();
+  const previous = new Map<string, VerifiedChange['deletedRegion']>();
+  const ordered = [...fix.changes].sort(
+    (left, right) => left.deletedRegion.startColumn - right.deletedRegion.startColumn,
+  );
+  for (const { source, deletedRegion } of ordered) {
+    const file = process.platform === 'win32' ? source.path.toLowerCase() : source.path;
+    const line = deletedRegion.startLine;
+    const key = `${file}\0${line}`;
+    const prior = previous.get(key);
+    if (prior && (prior.startColumn === deletedRegion.startColumn || prior.endColumn > deletedRegion.startColumn))
+      return;
+    previous.set(key, deletedRegion);
+    lines.set(key, { file, first: line, last: line });
+  }
+  return [...lines.values()];
+}
+
 function proposeFixes(
   entry: RanReportEntry,
   repositoryPath: RepositoryPath,
@@ -266,14 +288,12 @@ function proposeFixes(
   return entry.report.findings.map(({ fix }) => {
     const verified = verifyFix(fix, read);
     const changes = Array.isArray(fix?.changes) ? fix.changes : [];
-    const touched = verified
-      ? verified.changes.map(({ source, deletedRegion }) => ({
-          file: source.path,
-          first: deletedRegion.startLine,
-          last: deletedRegion.startLine,
-        }))
-      : changes.map((change) => touchedLines(change, targetFor)).filter((range) => range !== undefined);
-    return { fix: verified, touched };
+    const touched = verified && verifiedLines(verified);
+    if (touched) return { fix: verified, touched };
+    return {
+      fix: undefined,
+      touched: changes.map((change) => touchedLines(change, targetFor)).filter((range) => range !== undefined),
+    };
   });
 }
 

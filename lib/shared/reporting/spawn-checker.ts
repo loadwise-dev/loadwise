@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { constants } from 'node:os';
 import { ChildOutput, defaultMaxOutputBytes } from './child-output.js';
-import { checkerGroupVariable, stopWatchWorker } from '../check-watch-process.js';
+import { checkerGroupVariable, killWindowsTree } from '../check-watch-process.js';
 import { cliEntryPath } from '../package-root.js';
 import { allowedHeapMegabytes, childHeapFlags, isHeapExhaustion } from '../system/heap-limit.js';
 import { childEnvironment } from '../system/child-environment.js';
@@ -35,9 +35,9 @@ export function checkerTimeoutMilliseconds(env: NodeJS.ProcessEnv = process.env)
 
 function stopChild(child: ChildProcess): void {
   if (process.platform === 'win32') {
-    void stopWatchWorker(child, true).then((stopped) => {
-      if (!stopped && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    });
+    // Exit handlers cannot wait for a promise. Only target a live leader to avoid PID reuse.
+    if (child.pid && child.exitCode === null && child.signalCode === null && !killWindowsTree(child.pid))
+      child.kill('SIGKILL');
     return;
   }
   if (groupLeaders.has(child) && child.pid) {
@@ -62,7 +62,11 @@ export function stopChildGracefully(child: ChildProcess): void {
     stopChild(child);
     return;
   }
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    // The leader can exit before a descendant closes the inherited output pipes.
+    if (groupLeaders.has(child)) stopChild(child);
+    return;
+  }
   child.kill('SIGTERM');
   // Unreferenced so a lingering child never keeps the parent alive; the parent's exit handler kills it.
   const escalation = setTimeout(() => {
@@ -94,7 +98,8 @@ function removeLeaveHandlers(): void {
   leaveHandlersInstalled = false;
 }
 
-function trackChild(child: ChildProcess): void {
+export function trackCheckerChild(child: ChildProcess, detached: boolean): void {
+  if (detached) groupLeaders.add(child);
   // Installing only when absent keeps repeated spawns from stacking a second listener.
   if (!leaveHandlersInstalled) {
     for (const signal of leaveSignals) process.on(signal, stopOnSignal);
@@ -189,8 +194,7 @@ export function spawnChecker(
         [collectRulePackFingerprint]: receiveFingerprint ? '1' : '0',
       }),
     });
-    if (detached) groupLeaders.add(child);
-    trackChild(child);
+    trackCheckerChild(child, detached);
     // Preserve the first cancellation reason while the checker drains its pipes and closes.
     let stopReason: string | undefined;
     const stop = (reason: string) => {

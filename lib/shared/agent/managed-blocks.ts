@@ -40,10 +40,13 @@ function blockRanges(text: string, markerPairs: readonly MarkerPair[]): BlockRan
   return ranges;
 }
 
-// Only the line feeds belong to the separator. Spaces and carriage returns are user text.
+// A CR belongs to the separator only when paired with a line feed.
 function withoutTrailingLineFeeds(text: string): string {
   let end = text.length;
-  while (end && text[end - 1] === '\n') end--;
+  while (end && text[end - 1] === '\n') {
+    end--;
+    if (end && text[end - 1] === '\r') end--;
+  }
   return text.slice(0, end);
 }
 
@@ -52,8 +55,8 @@ function withoutTrailingLineFeeds(text: string): string {
 function joinAround(before: string, after: string): string {
   const prefix = withoutTrailingLineFeeds(before);
   const trailing = before.slice(prefix.length);
-  const leading = /^\n*/.exec(after)?.[0] ?? '';
-  if (!after.slice(leading.length)) return before ? prefix + '\n' : '';
+  const leading = /^(?:\r?\n)*/.exec(after)?.[0] ?? '';
+  if (!after.slice(leading.length)) return before ? prefix + (trailing.endsWith('\r\n') ? '\r\n' : '\n') : '';
   if (!before) return after.slice(leading.length);
   const lineBreak = trailing.length > leading.length ? trailing : leading;
   return prefix + lineBreak + after.slice(leading.length);

@@ -176,7 +176,7 @@ test('github annotations escape paths and messages', () => {
 });
 
 test('SARIF leaves unknown rules and syntax errors without a rule help link', () => {
-  const findings = ['unknown-rule', 'syntax-error'].map((ruleId) => ({
+  const findings = ['unknown-rule', 'syntax-error', 'constructor'].map((ruleId) => ({
     ruleId,
     file: 'fixture.ts',
     line: 1,
@@ -187,9 +187,11 @@ test('SARIF leaves unknown rules and syntax errors without a rule help link', ()
   const rules = sarif.runs[0].tool.driver.rules;
   assert.deepEqual(
     rules.map(({ id }) => id),
-    ['unknown-rule', 'syntax-error'],
+    ['unknown-rule', 'syntax-error', 'constructor'],
   );
   assert.ok(rules.every((rule) => !Object.hasOwn(rule, 'helpUri')));
+  assert.equal(rules[2].shortDescription.text, 'Fixture message.');
+  assert.ok(sarif.runs[0].results.every((result) => !Object.hasOwn(result, 'partialFingerprints')));
 });
 
 test('sarif has one run per reported pillar with rules, levels, locations and fingerprints', () => {
@@ -376,6 +378,14 @@ test('SARIF and github attach a file-less or outside finding to line 1 of the pr
   ]);
 });
 
+test('file-less findings in a polyglot project use a real manifest', (context) => {
+  const directory = project(context, { 'go.mod': 'module example.org/service' });
+  const findings = [{ ruleId: 'test-rule', message: 'No file.' }];
+  const runs: ReportEntry[] = [{ pillar: 'performance', root: directory, report: { findings } }];
+  const sarif: SarifLog = JSON.parse(formatSarif(runs));
+  assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, 'go.mod');
+});
+
 test('SARIF falls back to the Loadwise config, then the repository package.json', (context) => {
   const repository = project(context, { 'package.json': '{}', 'packages/app/loadwise.config.json': '{}' });
   fs.mkdirSync(path.join(repository, '.git'));
@@ -515,6 +525,34 @@ test('SARIF preserves ordered evidence, sourced rule metadata and exact multi-fi
   assert.equal(fs.readFileSync(path.join(repository, 'packages/app/source.ts'), 'utf8'), source + '\r\n');
 });
 
+test('reports survive unreadable finding, fallback and skipped file paths', (context) => {
+  const directory = project(context, { 'package.json': '{}', 'unreadable.ts': '' });
+  const native = fs.realpathSync.native;
+  context.mock.method(fs.realpathSync, 'native', (filename: fs.PathLike) => {
+    if (filename === path.join(directory, 'unreadable.ts'))
+      throw Object.assign(new Error('Mock link loop'), { code: 'ELOOP' });
+    if (filename === path.join(directory, 'package.json'))
+      throw Object.assign(new Error('Mock manifest permission failure'), { code: 'EACCES' });
+    return native(filename);
+  });
+  const entry: ReportEntry = {
+    pillar: 'performance',
+    root: directory,
+    report: {
+      findings: [{ file: 'unreadable.ts', line: 1, ruleId: 'pg-query-in-loop', message: 'Still reported.' }],
+      skippedFiles: [{ file: 'unreadable.ts', reason: 'Link loop.' }],
+    },
+  };
+  const sarif = JSON.parse(formatSarif([entry]));
+  assert.equal(sarif.runs[0].results[0].message.text, 'Still reported.');
+  assert.deepEqual(sarif.runs[0].results[0].locations, []);
+  assert.equal(sarif.runs[0].invocations[0].executionSuccessful, false);
+  assert.equal(coverageNotes(entry)[0].file, undefined);
+  assert.equal(coverageNotes(entry)[0].reason, 'Link loop.');
+  for (const format of ['github', 'gitlab', 'checkstyle', 'junit', 'markdown', 'html'] as const)
+    assert.doesNotThrow(() => renderReports(format, [entry]));
+});
+
 test('SARIF keeps findings and readable evidence when an optional path cannot be resolved', (context) => {
   const directory = project(context, {
     'source.ts': 'export const source = 1;\n',
@@ -569,6 +607,23 @@ test('SARIF keeps findings and readable evidence when an optional path cannot be
   assert.equal(finding.relatedLocations[0].physicalLocation.artifactLocation.uri, 'evidence.ts');
   assert.equal(second.results[0].message.text, 'Second finding.');
   assert.ok(!sarif.includes('unreadable.ts'));
+});
+
+test('SARIF accepts separate columns in one fix but rejects overlapping edits', (context) => {
+  const directory = project(context, { 'first.ts': 'a + a;\n' });
+  const first = { file: 'first.ts', line: 1, before: 'a + a;', after: 'b + a;' };
+  function fixes(after: string) {
+    const findings = [{ ruleId: 'test-rule', message: 'Test.', fix: { changes: [first, { ...first, after }] } }];
+    return JSON.parse(formatSarif([{ pillar: 'performance', root: directory, report: { findings } }])).runs[0]
+      .results[0].fixes;
+  }
+  const replacements = fixes('a + b;')[0].artifactChanges[0].replacements;
+  assert.deepEqual(
+    replacements.map(({ deletedRegion }: { deletedRegion: { startColumn: number } }) => deletedRegion.startColumn),
+    [5, 1],
+  );
+  assert.equal(fixes('c + a;'), undefined);
+  assert.equal(fixes('z;'), undefined);
 });
 
 test('SARIF omits unsafe, stale and conflicting replacement proposals without losing findings', (context) => {
