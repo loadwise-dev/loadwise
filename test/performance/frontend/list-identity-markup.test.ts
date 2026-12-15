@@ -183,8 +183,9 @@ test('frontend-render-blocking-script distinguishes script-only documents and lo
   const script = '<script src="bootstrap.js"></script>';
   const head = '<html><head>' + script + '</head>';
   assert.deepEqual(contextual('<!DOCTYPE html>' + head + '</html>'), [true]);
-  assert.deepEqual(contextual(head + 'Welcome</html>'), [false]);
-  assert.deepEqual(contextual(head + '<body><div id="root"></div></body></html>'), [false]);
+  assert.deepEqual(contextual(head + '</html>'), [false]);
+  assert.deepEqual(contextual('<!doctype html>' + head + 'Welcome</html>'), [false]);
+  assert.deepEqual(contextual('<!doctype html>' + head + '<body><div id="root"></div></body></html>'), [false]);
   const scripts = '<script src="./playground/init.ts"></script>' + script;
   assert.deepEqual(contextual('<html><head><title>SDK Playground</title>' + scripts + '</head></html>'), [true, false]);
   assert.deepEqual(contextual('<html><head><title>SDK</title>' + scripts + '</head></html>'), [false, false]);

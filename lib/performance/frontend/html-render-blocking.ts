@@ -93,7 +93,7 @@ function* headScripts(
 // A script-only document has no visible body whose paint can be delayed. Check the
 // source too, since the element tree alone cannot distinguish bare body text.
 const SCRIPT_ONLY_DOCUMENT =
-  /^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*<script\s[^>]*>\s*<\/script>\s*<\/head>\s*<\/html>\s*$/i;
+  /^\s*<!doctype\s+html>\s*<html>\s*<head>\s*<script\s[^>]*>\s*<\/script>\s*<\/head>\s*<\/html>\s*$/i;
 
 function shellContext(document: MarkupDocument): (script: MarkupElement) => string | undefined {
   if (SCRIPT_ONLY_DOCUMENT.test(document.text))

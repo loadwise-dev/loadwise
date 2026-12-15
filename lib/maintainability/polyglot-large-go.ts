@@ -4,7 +4,8 @@ import { constants, promises as fs } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import { parseAstGrepMatch, syntaxError } from '../shared/analysis/polyglot-compatibility.js';
-import type { AstGrepMatch } from '../performance/types/ast-grep-match.js';
+
+type AstGrepMatch = NonNullable<ReturnType<typeof parseAstGrepMatch>>;
 
 // ast-grep's path scanner skips long files. Stdin parses the entire unit, but
 // the JSON stream can be much larger than the source because it repeats context.
