@@ -80,6 +80,48 @@ function isDocumentHead(tag: Node | undefined, checker: CheckerAdapter): boolean
   return false;
 }
 
+function requiresNonProduction(expression: Expression, checker: CheckerAdapter): boolean {
+  const condition = unwrapExpression(expression);
+  if (!ts.isBinaryExpression(condition)) return false;
+  const operator = condition.operatorToken.kind;
+  if (operator === ts.SyntaxKind.AmpersandAmpersandToken)
+    return requiresNonProduction(condition.left, checker) || requiresNonProduction(condition.right, checker);
+  const variable = unwrapExpression(condition.left);
+  const value = unwrapExpression(condition.right);
+  if (!ts.isPropertyAccessExpression(variable) || !ts.isStringLiteralLike(value)) return false;
+  const env = variable.expression;
+  if (
+    !ts.isPropertyAccessExpression(env) ||
+    env.name.text !== 'env' ||
+    !isUnshadowedGlobal(env.expression, 'process', checker)
+  )
+    return false;
+  if (variable.name.text !== 'NODE_ENV' && variable.name.text !== 'VERCEL_ENV') return false;
+  if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken) return value.text === 'production';
+  return (
+    operator === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+    (value.text === 'development' || (variable.name.text === 'VERCEL_ENV' && value.text === 'preview'))
+  );
+}
+
+function scriptContext(element: JsxOpeningLikeElement, checker: CheckerAdapter): string | undefined {
+  const own = ts.isJsxOpeningElement(element) ? element.parent : element;
+  for (
+    let child: Node = own;
+    child.parent && !ts.isJsxElement(child.parent) && !ts.isFunctionLike(child.parent);
+    child = child.parent
+  ) {
+    const parent = child.parent;
+    if (
+      ts.isBinaryExpression(parent) &&
+      parent.right === child &&
+      parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      requiresNonProduction(parent.left, checker)
+    )
+      return 'This script only blocks rendering in a non-production environment.';
+  }
+}
+
 function checkRenderBlockingScript(element: JsxOpeningLikeElement, context: PerformanceRuleContext) {
   if (!ts.isIdentifier(element.tagName) || element.tagName.text !== 'script' || hasSpread(element)) return;
   if (!hasScriptUrl(attributeNamed(element, 'src'))) return;
@@ -93,6 +135,7 @@ function checkRenderBlockingScript(element: JsxOpeningLikeElement, context: Perf
     element,
     'frontend-render-blocking-script',
     'This `<script src>` in the document head has no `async` or `defer`, so the browser stops parsing the page and paints nothing until the script has downloaded and run, on every page load. Add `defer` (keeps execution order) or `async`, or load it with `next/script` and a non-blocking `strategy`.',
+    scriptContext(element, context.checker),
   );
 }
 

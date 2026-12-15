@@ -198,8 +198,23 @@ export function writtenBindings(owner: Node, checker: CheckerAdapter): WrittenBi
     bindings.passed.set(symbol, Math.min(position, bindings.passed.get(symbol) ?? Infinity));
   }
   function recordAssignment(target: Expression): void {
+    if (ts.isArrayLiteralExpression(target)) {
+      for (const element of target.elements)
+        recordAssignment(ts.skipOuterExpressions(ts.isSpreadElement(element) ? element.expression : element));
+      return;
+    }
+    if (ts.isObjectLiteralExpression(target)) {
+      for (const property of target.properties) {
+        if (ts.isShorthandPropertyAssignment(property)) recordAssignment(property.name);
+        else if (ts.isPropertyAssignment(property)) recordAssignment(ts.skipOuterExpressions(property.initializer));
+        else if (ts.isSpreadAssignment(property)) recordAssignment(ts.skipOuterExpressions(property.expression));
+      }
+      return;
+    }
     if (ts.isIdentifier(target)) {
-      const symbol = checker.getSymbolAtLocation(target);
+      const symbol = ts.isShorthandPropertyAssignment(target.parent)
+        ? checker.getShorthandAssignmentValueSymbol(target.parent)
+        : checker.getSymbolAtLocation(target);
       bindings.reassigned.set(symbol, bindings.reassigned.has(symbol) ? undefined : target);
       return;
     }

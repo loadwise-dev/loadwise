@@ -7,6 +7,10 @@ import { reasonOf } from '../../types/finding-reason.js';
 const CACHE_RULE = 'unbounded-module-cache';
 const PAYLOAD_RULE = 'whole-payload-in-memory';
 const files = {
+  'languages.config.ts': 'declare function loadLocales(): string[]; export default { locales: loadLocales() };',
+  'settings.ts': "export default { language: 'fr', userId: 'fixed' } as const;",
+  'request.ts':
+    'declare function currentLocale(): string; export default { get language() { return currentLocale(); } };',
   'node_modules/@nestjs/common/index.d.ts': `export declare function Controller(path?: string): ClassDecorator;
     export declare function Get(path?: string): MethodDecorator;
     export declare function Injectable(options?: object): ClassDecorator;
@@ -323,6 +327,57 @@ export function record(userId: string) {
   const constantTable = `const lookup = new Map<string, number>([['a', 1], ['b', 2]]);
 export function read(id: string) { return lookup.get(id) ?? 0; }`;
   assert.deepEqual(cacheFindings(constantTable), []);
+});
+
+test('configured cache keys require every component to use a checked value or literal fallback', () => {
+  const source = `const locales = ['fr', 'en'];
+const bundles = ['messages'];
+const translationCache = new Map<string, object>();
+export function translate(input: string, name: string) {
+  let locale = input;
+  locale = locales.includes(locale) ? locale : 'en';
+  const bundle = bundles.includes(name) ? name : 'messages';
+  const key = \`\${locale}/\${bundle}\`;
+  const hit = translationCache.get(key);
+  if (hit) return hit;
+  translationCache.set(key, {});
+}`;
+  assert.ok(cacheFindings(source)[0].contextualReason);
+  for (const change of [
+    source.replace('? name', '? input'),
+    source.replace("'messages';", 'input;'),
+    source.replace('const key', 'locale = input; const key'),
+    source.replace('const key', '[locale] = [input]; const key'),
+    source.replace('const key', '({ locale } = { locale: input }); const key'),
+    source.replace('locale = locales', 'if (name) locale = locales'),
+    source.replace('locales.includes', 'input.includes'),
+    `import settings from './languages.config';\n${source.replace('locales.includes', 'settings.locales.includes')}`,
+  ])
+    assert.equal(cacheFindings(change)[0].contextualReason, undefined);
+});
+
+test('private locale cache only inherits context from exclusively configured callers', () => {
+  const source = `import settings from './settings';
+const cache = new Map<string, object>();
+function read(language: string) {
+  const hit = cache.get(language);
+  if (hit) return hit;
+  cache.set(language, new Intl.Collator(language));
+}
+export function show() { return read(settings.language || 'en'); }`;
+  assert.ok(cacheFindings(source)[0].contextualReason);
+  for (const change of [
+    source + 'export { read };',
+    source + 'export function raw(input: string) { return read(input); }',
+    source.replace('const hit', 'language = getInput(); const hit'),
+    source.replace('const hit', '[language] = [getInput()]; const hit'),
+    source.replace('const hit', '({ input: [language] } = getInput()); const hit'),
+    source.replace('settings.language', 'settings.userId'),
+    source.replace('./settings', './request'),
+    source.replace('./settings', './missing'),
+    source.replace('new Intl.Collator(language)', '{}'),
+  ])
+    assert.equal(cacheFindings(change)[0].contextualReason, undefined);
 });
 
 test('unbounded locale key is firm on server even when resource lookup is normalized', () => {

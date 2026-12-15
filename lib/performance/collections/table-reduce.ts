@@ -1,5 +1,6 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { constInitializer, referencesOf, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import {
   constantTableLimit,
   finiteDomainLimit,
@@ -13,7 +14,14 @@ import {
 } from './collection-bindings.js';
 import { isStandardArrayCall } from './repeated.js';
 import { enumeratedArgument } from './collection-bounds.js';
-import type { Expression, Identifier, Node, ObjectLiteralExpression, VariableStatement } from 'typescript';
+import type {
+  BindingElement,
+  Expression,
+  Identifier,
+  Node,
+  ObjectLiteralExpression,
+  VariableStatement,
+} from 'typescript';
 import type { MethodCall } from '../types/method-call.js';
 import type { CheckerAdapter } from '../../shared/types.js';
 
@@ -49,7 +57,11 @@ function enumeratesFixedRow(source: Expression, declaration: VariableStatement, 
   if (checker.getSymbolAtLocation(argument)?.valueDeclaration !== declarations[0]) return false;
   const row = declarations[0].initializer;
   if (!row || !ts.isElementAccessExpression(row) || !ts.isIdentifier(row.expression)) return false;
-  const constant = unchangedConstant(row.expression, checker);
+  return hasLiteralRows(row.expression, checker);
+}
+
+function hasLiteralRows(name: Identifier, checker: CheckerAdapter): boolean {
+  const constant = unchangedConstant(name, checker);
   if (!constant) return false;
   const table = ts.skipOuterExpressions(constant.binding.initializer);
   if (!ts.isObjectLiteralExpression(table) || table.properties.length > finiteDomainLimit) return false;
@@ -60,6 +72,109 @@ function enumeratesFixedRow(source: Expression, declaration: VariableStatement, 
       entry.initializer.properties.length <= finiteDomainLimit &&
       !entry.initializer.properties.some(ts.isSpreadAssignment),
   );
+}
+
+// Follow a destructured list parameter only through a private helper's sole call.
+function listArgument(input: Identifier, checker: CheckerAdapter) {
+  const binding = symbolOf(input, checker)?.valueDeclaration;
+  if (!binding || !ts.isBindingElement(binding) || binding.initializer || binding.dotDotDotToken) return;
+  const pattern = binding.parent;
+  if (!ts.isObjectBindingPattern(pattern) || !ts.isParameter(pattern.parent)) return;
+  const owner = pattern.parent.parent;
+  if (!ts.isArrowFunction(owner) || owner.parameters.length !== 1 || !ts.isVariableDeclaration(owner.parent)) return;
+  const name = owner.parent.name;
+  if (!ts.isIdentifier(name) || constInitializer(name, checker) !== owner || ts.getCombinedModifierFlags(owner.parent))
+    return;
+  if (exportedByName(name, checker)) return;
+  if (!ts.isExternalModule(input.getSourceFile()) || referencesOf(input, owner.body, checker).length) return;
+  return selectedArgument(name, binding, checker);
+}
+
+function exportedByName(name: Identifier, checker: CheckerAdapter): boolean {
+  const symbol = checker.getSymbolAtLocation(name);
+  return name.getSourceFile().statements.some(
+    (statement) =>
+      ts.isExportDeclaration(statement) &&
+      !!statement.exportClause &&
+      ts.isNamedExports(statement.exportClause) &&
+      statement.exportClause.elements.some((entry) => {
+        const local = entry.propertyName ?? entry.name;
+        return ts.isIdentifier(local) && resolvedSymbol(local, checker) === symbol;
+      }),
+  );
+}
+
+function selectedArgument(name: Identifier, binding: BindingElement, checker: CheckerAdapter) {
+  const calls = referencesOf(name, name.getSourceFile(), checker);
+  if (calls.length !== 1) return;
+  const call = calls[0].parent;
+  if (!ts.isCallExpression(call) || call.expression !== calls[0]) return;
+  const options = call.arguments[0];
+  if (!options || !ts.isObjectLiteralExpression(options)) return;
+  const key = binding.propertyName ?? binding.name;
+  if (!ts.isIdentifier(key)) return;
+  const properties = options.properties.filter(
+    (entry) => entry.name && ts.isIdentifier(entry.name) && entry.name.text === key.text,
+  );
+  if (properties.length !== 1 || !options.properties.every((entry) => entry.name && ts.isIdentifier(entry.name)))
+    return;
+  const property = properties[0];
+  if (ts.isShorthandPropertyAssignment(property)) return property.name;
+  if (ts.isPropertyAssignment(property)) return property.initializer;
+}
+
+// A map or a flatMap returning one literal entry cannot widen a filtered field list.
+function preservesCount(output: Expression, checker: CheckerAdapter): output is MethodCall {
+  if (arrayMethod(output, 'map', checker)) return true;
+  if (!arrayMethod(output, 'flatMap', checker)) return false;
+  const body = syncCallback(output.arguments[0])?.body;
+  if (!body) return false;
+  if (ts.isArrayLiteralExpression(body)) return body.elements.length <= 1 && !body.elements.some(ts.isSpreadElement);
+  if (!ts.isBlock(body)) return false;
+  const last = body.statements.at(-1);
+  if (!last || !ts.isReturnStatement(last) || !last.expression || !ts.isArrayLiteralExpression(last.expression))
+    return false;
+  return (
+    body.statements.slice(0, -1).every(ts.isVariableStatement) &&
+    last.expression.elements.length <= 1 &&
+    !last.expression.elements.some(ts.isSpreadElement)
+  );
+}
+
+function projectedLiteralRows(input: Identifier, checker: CheckerAdapter): boolean {
+  const argument = listArgument(input, checker);
+  if (!argument || !ts.isIdentifier(argument)) return false;
+  const binding = symbolOf(argument, checker)?.valueDeclaration;
+  if (!binding || !ts.isVariableDeclaration(binding) || !ts.isIdentifier(binding.name)) return false;
+  const uses = referencesOf(binding.name, binding.getSourceFile(), checker);
+  if (
+    !uses.every(
+      (use) => use === argument || (ts.isPropertyAccessExpression(use.parent) && use.parent.name.text === 'length'),
+    )
+  )
+    return false;
+  const list = constInitializer(argument, checker);
+  if (!list || !preservesCount(list, checker)) return false;
+  return filteredRowValues(list.expression.expression, checker);
+}
+
+function filteredRowValues(filtered: Expression, checker: CheckerAdapter): boolean {
+  if (!arrayMethod(filtered, 'filter', checker)) return false;
+  const values = filtered.expression.expression;
+  let source: Expression = values;
+  if (ts.isIdentifier(values)) {
+    const constant = unchangedConstant(values, checker);
+    if (!constant || !ts.isIdentifier(constant.binding.name) || constant.imported) return false;
+    if (referencesOf(constant.binding.name, constant.scope, checker).length !== 1) return false;
+    source = constant.binding.initializer;
+  }
+  const row = enumeratedArgument(ts.skipOuterExpressions(source), checker);
+  if (!row || !ts.isElementAccessExpression(row) || !ts.isIdentifier(row.expression)) return false;
+  const table = unchangedConstant(row.expression, checker);
+  // A third module can extend imported or exported rows before this enumeration.
+  if (!table || table.imported || ts.getCombinedModifierFlags(table.binding) || exportedByName(row.expression, checker))
+    return false;
+  return onlyRegistryRead(row.expression, checker) && hasLiteralRows(row.expression, checker);
 }
 
 function arrayMethod(value: Expression, name: string, checker: CheckerAdapter): value is MethodCall {
@@ -113,6 +228,7 @@ function onlyRegistryRead(name: Identifier, checker: CheckerAdapter): boolean {
     if (
       ts.isIdentifier(node) &&
       node !== name &&
+      node.parent !== symbol?.valueDeclaration &&
       node.text === name.text &&
       checker.getSymbolAtLocation(node) === symbol
     )
@@ -124,6 +240,7 @@ function onlyRegistryRead(name: Identifier, checker: CheckerAdapter): boolean {
 
 // A registry can precompute one field list per row, explicitly or by reducing over an enum.
 export function selectsDeclaredFields(input: Expression, checker: CheckerAdapter): boolean {
+  if (ts.isIdentifier(input) && projectedLiteralRows(input, checker)) return true;
   const lookup = localInitial(input, checker);
   if (!lookup || !ts.isElementAccessExpression(lookup) || !ts.isIdentifier(lookup.expression)) return false;
   const registry = unchangedConstant(lookup.expression, checker);

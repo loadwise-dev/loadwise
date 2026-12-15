@@ -11,6 +11,7 @@ import {
   rulesFor,
 } from '../../polyglot/maintainability/rules.js';
 import { createDuplicateIndex } from './polyglot-duplicates.js';
+import { createLargeGoRetry } from './polyglot-large-go.js';
 import {
   syntaxError,
   compatibilityMatch,
@@ -42,6 +43,7 @@ interface ScanSinks {
   duplicates: DuplicateIndex;
   unparsable: UnparsableFile[];
   parameterLimit(file: string): number;
+  retryLargeGo: ReturnType<typeof createLargeGoRetry>;
 }
 
 interface FileMatches {
@@ -480,7 +482,7 @@ async function scanBatch(
   const scanned = new Set<string>();
   const matchesByFile = new Map<string, AstGrepMatch[]>();
   const debuggerMatches = new Map<string, number>();
-  const unverified = new Map<string, string>();
+  const unverified = new Map<string, string | undefined>();
   let failure: string | undefined;
   let summary = false;
   const child = spawn(binary, [...args, ...files], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -511,13 +513,8 @@ async function scanBatch(
           ((event[2]?.toLowerCase() === parser.toLowerCase() && Number(event[3]) > 0) || event[4] === 'emptyFile')
         )
           scanned.add(file);
-        else if (expected.has(file)) {
-          const reason =
-            event[4] === 'fileTooLarge'
-              ? 'The file exceeds the ' + parser + ' parser size limit.'
-              : 'Could not verify this file with the ' + parser + ' parser.';
-          unverified.set(file, reason);
-        } else failure ||= 'Could not verify ' + file + ' with the ' + parser + ' parser.';
+        else if (expected.has(file)) unverified.set(file, event[4]);
+        else failure ||= 'Could not verify ' + file + ' with the ' + parser + ' parser.';
       } else if (line.startsWith('sg: summary|file: scannedFileCount=')) summary = true;
       else if (line.trim() && !line.startsWith('sg: ')) failure ||= line.trim();
     }
@@ -532,9 +529,21 @@ async function scanBatch(
     if (child.exitCode === null && child.signalCode === null) child.kill();
     throw error;
   }
-  // A file the parser cannot verify is skipped and listed, like one that does not parse, never
-  // half-scanned.
-  for (const [file, parseError] of unverified) sinks.unparsable.push({ file, parseError: `${file}: ${parseError}` });
+  // Discard any partial path matches. Process each retry separately so only
+  // one large file's matches need to be held in memory at a time.
+  async function recordSkippedFile(file: string, skipped: string | undefined) {
+    if (skipped === 'fileTooLarge' && language === 'Go') {
+      // A file removed or made unreadable after the first pass is still unverified.
+      const matches = await sinks.retryLargeGo(rules, path.resolve(root, file)).catch(() => undefined);
+      if (matches) return recordFileMatches(binary, { language, rules }, { root, file, matches }, sinks);
+    }
+    const reason =
+      skipped === 'fileTooLarge'
+        ? 'The file exceeds the ' + parser + ' parser size limit.'
+        : 'Could not verify this file with the ' + parser + ' parser.';
+    sinks.unparsable.push({ file, parseError: `${file}: ${reason}` });
+  }
+  for (const [file, skipped] of unverified) await recordSkippedFile(file, skipped);
   let incompleteDebuggerFiles = 0;
   for (const [file, matches] of matchesByFile) {
     if (unverified.has(file)) continue;
@@ -572,7 +581,7 @@ async function analyzePolyglot({
     return { findings, languageCounts, unparsable };
   }
   const duplicates = createDuplicateIndex();
-  const sinks = { findings, duplicates, unparsable, parameterLimit };
+  const sinks = { findings, duplicates, unparsable, parameterLimit, retryLargeGo: createLargeGoRetry(binary, config) };
   for (const [language, inputs] of groups) {
     const rules = rulesFor(language, { includeDuplicates });
     const args = [

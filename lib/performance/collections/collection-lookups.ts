@@ -301,7 +301,7 @@ export function checkMembership(call: MethodCall, context: PerformanceRuleContex
   }
   if (!reason && isEnvironmentList(call.expression.expression, context.checker)) {
     reason =
-      'This lookup scans a list parsed from environment configuration. Check its deployed length and lookup frequency before building a Set.';
+      'This lookup scans a list parsed from environment configuration or a configuration service. Check its deployed length and lookup frequency before building a Set.';
   }
   reason ??= isKnownDataSource(call.expression.expression, context.checker) ? undefined : unknownSizeReason;
   // indexOf() uses strict equality, which never matches NaN; Set.has() does, so the advice says so

@@ -15,6 +15,19 @@ const editor = workflow('editor-package');
 const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
+test('Ubuntu compatibility shards cannot use a cached Node release below the engine minimum', () => {
+  const job = check.jobs['check-compat'];
+  const shards = job.strategy.matrix.include.filter(({ os }) => os === 'ubuntu-latest');
+  assert.deepEqual(
+    shards.map(({ shard }) => shard),
+    [1, 2, 3, 4],
+  );
+  const minimum = manifest.engines.node.replace(/^>=/, '');
+  for (const shard of shards) assert.equal(shard.node, '^' + minimum);
+  const setup = job.steps.find(({ uses }) => uses?.startsWith('actions/setup-node@'));
+  assert.equal(setup.with['node-version'], '${{ matrix.node }}');
+});
+
 const npmInstall = /^\s*npm\s+(?:--prefix(?:=|\s+)\S+\s+)?(?:ci|clean-install|install|i)(?=\s|$)/;
 // The workflows use simple commands and shell lists. Inspect each install with its own flags.
 function installCommands(steps = []) {

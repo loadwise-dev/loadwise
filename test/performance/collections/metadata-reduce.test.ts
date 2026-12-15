@@ -11,6 +11,174 @@ function copyReasons(source: string, locations: [number, number][]) {
   return reports.map(({ contextualReason }) => contextualReason);
 }
 
+test('option-state updates distinguish action pages from caller-sized batches', () => {
+  const source = `
+    'use client';
+    type Option = {label: string; value: string; options?: Option[]};
+    type Page = {docs: Option[]; limit: number; totalPages: number; hasNextPage: boolean};
+    type Action = {type: 'add'; page: Page; batch: {docs: Option[]}} | {type: 'clear'};
+    export const update = (state: Option[], action: Action): Option[] => {
+      if (action.type === 'clear') return [];
+      const { page, batch } = action;
+      const options = page.docs.reduce((out, entry) => [...out, entry], [] as Option[]);
+      const rows = batch.docs.reduce((out, entry) => [...out, entry], [] as Option[]);
+      return [...state, ...options, ...rows];
+    };
+  `;
+  const positions: [number, number][] = [
+    [9, 57],
+    [10, 55],
+  ];
+  const reasons = copyReasons(source, positions);
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+  const replaced = source.replace('const { page, batch } = action;', 'let { page, batch } = action; page = loadAll();');
+  assert.deepEqual(copyReasons(replaced, positions).map(Boolean), [false, false]);
+});
+
+test('unrelated localization imports and a visual separator do not prove a breadcrumb formatter', () => {
+  const source = `
+    import type { IntlShape } from 'react-intl';
+    export const crumb = (parts: string[]) =>
+      parts.reduce((out, part) => [...out, part.trim()], [] as string[]).join(' › ');
+    export const csv = (parts: string[]) =>
+      parts.reduce((out, part) => [...out, part.trim()], [] as string[]).join(',');
+  `;
+  const positions: [number, number][] = [
+    [4, 36],
+    [6, 36],
+  ];
+  assert.deepEqual(copyReasons(source, positions).map(Boolean), [false, false]);
+  assert.deepEqual(copyReasons(source.replace('react-intl', 'other'), positions).map(Boolean), [false, false]);
+});
+
+test('a breadcrumb reducer attaches one-based indexes to the preceding label', () => {
+  const source = `
+    export const crumb = (parts: string[]) =>
+      parts.reduce((out, part) => {
+        if (/^\\d+$/.test(part)) {
+          return out.length ? [...out.slice(0, -1), \`\${out[out.length - 1]} #\${Number(part) + 1}\`] : out;
+        }
+        return [...out, part.trim()];
+      }, [] as string[]).join(' › ');
+  `;
+  assert.deepEqual(copyReasons(source, [[7, 17]]).map(Boolean), [true]);
+  assert.deepEqual(copyReasons(source.replace('Number(part)', 'Number(other)'), [[7, 17]]).map(Boolean), [false]);
+});
+
+test('model helpers exposed directly or through export specifiers can receive runtime dictionaries', () => {
+  const source = `
+    type Model = { uid: string; indexes: string[]; foreignKeys: string[]; tableName: string; attributes: Record<string, unknown> };
+    const fields = (input: Record<string, unknown>) =>
+      Object.entries(input).reduce((out, [key]) => ({ ...out, [key]: true }), {});
+    export function render(model: Model) { return fields(model.attributes); }
+  `;
+  for (const exported of [
+    source.replace('const fields', 'export const fields'),
+    source + 'export { fields as project };',
+  ]) {
+    assert.deepEqual(copyReasons(exported, [[4, 55]]).map(Boolean), [false]);
+  }
+});
+
+test('model attribute projections require metadata at every local call', () => {
+  const reasons = copyReasons(
+    `
+    type Model = { uid: string; indexes: string[]; foreignKeys: string[]; tableName: string; attributes: Record<string, unknown> };
+    const fields = (input: Record<string, unknown>) =>
+      Object.entries(input).reduce((out, [key]) => ({ ...out, [key]: true }), {});
+    const mixed = (input: Record<string, unknown>) =>
+      Object.entries(input).reduce((out, [key]) => ({ ...out, [key]: true }), {});
+    export function render(model: Model, row: { attributes: Record<string, unknown> }) {
+      return [fields(model.attributes), mixed(model.attributes), mixed(row.attributes)];
+    }
+  `,
+    [
+      [4, 55],
+      [6, 55],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
+test('groups of model identifiers and conditionally registered literal names exclude runtime lists', () => {
+  const reasons = copyReasons(
+    `
+    type Model = { uid: string; attributes: object; indexes: string[]; foreignKeys: string[] };
+    const counts = (keys: string[]) => keys.reduce((out, key) => ({ ...out, [key]: 0 }), {});
+    const runtime = (keys: string[]) => keys.reduce((out, key) => ({ ...out, [key]: 0 }), {});
+    export function setup(models: Model[], dynamic: string) {
+      const ids = models.map(model => model.uid);
+      const optional: string[] = [];
+      if (dynamic) { optional.push('cache'); }
+      const rows: string[] = [];
+      if (dynamic) { rows.push(dynamic); }
+      return [counts([...ids]), counts(optional), runtime([...ids]), runtime(rows)];
+    }
+  `,
+    [
+      [3, 69],
+      [4, 70],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
+test('indirect writes and exports invalidate a local model list proof', () => {
+  const source = `
+    type Model = { uid: string; attributes: object; indexes: string[]; foreignKeys: string[] };
+    const counts = (keys: string[]) => keys.reduce((out, key) => ({ ...out, [key]: 0 }), {});
+    export function setup(models: Model[], dynamic: string) {
+      const ids = models.map(model => model.uid);
+      const optional: string[] = [];
+      if (dynamic) { optional.push('cache'); }
+      return [counts([...ids]), counts(optional)];
+    }
+  `;
+  for (const program of [
+    source.replace('return [', 'const names = ids; names.push(dynamic); return ['),
+    source
+      .replace('return [', 'append(); return [')
+      .replace('counts(optional)];', 'counts(optional)]; function append(){optional.push(dynamic)}'),
+    source + 'export { counts };',
+    source.replace('const counts', 'export const counts'),
+  ])
+    assert.deepEqual(copyReasons(program, [[3, program.includes('export const counts') ? 76 : 69]]).map(Boolean), [
+      false,
+    ]);
+});
+
+test('typed extension lookups differ from arbitrary arrays of callbacks', () => {
+  const source = `
+    import get from 'lodash/get';
+    type Factory = () => string[];
+    type Group = { form: { sections: Factory[] } };
+    class Registry {
+      types!: { component: Group; contentType: Group; attribute: Record<string, Group> };
+      load(path: string[], callbacks: Factory[]) {
+        const handlers = get(this.types, ['component', 'form', 'sections'], []) as Factory[];
+        const configured = handlers.reduce((all, fn) => [...all, ...fn()], [] as string[]);
+        const runtime = callbacks.reduce((all, fn) => [...all, ...fn()], [] as string[]);
+        const unknown = get(this.types, [...path, 'form', 'sections'], []) as Factory[];
+        const dynamic = unknown.reduce((all, fn) => [...all, ...fn()], [] as string[]);
+        return [configured, runtime, dynamic];
+      }
+    }
+  `;
+  const positions: [number, number][] = [
+    [9, 58],
+    [10, 56],
+    [12, 54],
+  ];
+  assert.deepEqual(copyReasons(source, positions).map(Boolean), [true, false, false]);
+  const uniform = source.replace('Record<string, Group>', '{ [key: string]: Group }').replaceAll('component', 'widget');
+  assert.deepEqual(copyReasons(uniform, positions).map(Boolean), [true, false, true]);
+  for (const mixed of [
+    uniform.replace('attribute:', 'runtime: { form: { sections: string[] } }; attribute:'),
+    uniform.replace('type Group = {', 'type Group = { nested: { form: { sections: string[] } };'),
+  ])
+    assert.deepEqual(copyReasons(mixed, positions).map(Boolean), [true, false, false]);
+});
+
 test('recursive field declarations are contextual, but lists of runtime objects stay actionable', () => {
   const reasons = copyReasons(
     `

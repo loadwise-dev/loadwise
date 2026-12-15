@@ -90,6 +90,25 @@ function* headScripts(
   }
 }
 
+// A script-only document has no visible body whose paint can be delayed. Check the
+// source too, since the element tree alone cannot distinguish bare body text.
+const SCRIPT_ONLY_DOCUMENT =
+  /^\s*<!doctype\s+html>\s*<html>\s*<head>\s*<script\s[^>]*>\s*<\/script>\s*<\/head>\s*<\/html>\s*$/i;
+
+function shellContext(document: MarkupDocument): (script: MarkupElement) => string | undefined {
+  if (SCRIPT_ONLY_DOCUMENT.test(document.text))
+    return () => 'This document contains only a script and has no visible page content waiting to render.';
+  const html = document.roots.find((element) => element.tagName === 'html');
+  const head = html?.children.find((element) => element.tagName === 'head');
+  const title = head?.children.find((element) => element.tagName === 'title')?.staticText;
+  if (!title || !/\bplayground\b/i.test(title)) return () => undefined;
+  return (script) => {
+    const source = attributeNamed(script, 'src')?.value;
+    if (source?.kind === 'static' && /^(?:\.\/)?playground\//i.test(source.text))
+      return 'This page loads a local playground script. Check whether the playground is deployed publicly.';
+  };
+}
+
 /** The render-blocking head scripts of an HTML shell or a Svelte component. */
 function renderBlockingScriptFindings(document: MarkupDocument): Finding[] {
   const starts = path.extname(document.file).toLowerCase() === '.svelte' ? lineStartOffsets(document.text) : undefined;
@@ -102,7 +121,9 @@ function renderBlockingScriptFindings(document: MarkupDocument): Finding[] {
     omitted.lastIndex = starts[line - 1] + column - 1 + name.length;
     return omitted.test(document.text);
   };
+  const contextualReason = shellContext(document);
   return Array.from(headScripts(document.roots, false, false, omittedAttribute), (script) => ({
+    contextualReason: contextualReason(script),
     file: document.file,
     line: script.line,
     column: script.column,

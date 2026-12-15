@@ -51,6 +51,43 @@ test('membership over lists from static environment keys retains configuration-s
     assert.equal(membership(other), undefined, other);
 });
 
+test('static configuration passed to a private list parser retains advice unless it can change', () => {
+  const source = `
+    interface AppConfigService { get(key: string): string }
+    type Settings = { names: string };
+    const matches = (previous: Settings, current: Settings) => previous.names === current.names;
+    const collect = ({names}: Settings) => {
+      const explicit = names.split(',').map(name => name.trim());
+      const found = [];
+      for (const candidate of ['fallback', ...explicit]) {
+        if (explicit.includes(candidate)) found.push(candidate);
+      }
+      return found;
+    };
+    export function resolve(service: Pick<AppConfigService, 'get'>, previous: Settings, key: string) {
+      const settings = { names: service.get('ALLOWED_NAMES') };
+      if (matches(previous, settings)) return [];
+      return collect(settings);
+    }
+  `;
+  assert.match(membership(source) ?? '', /configuration service/);
+  for (const other of [
+    source.replaceAll('AppConfigService', 'DataService'),
+    source.replace("'ALLOWED_NAMES'", 'key'),
+    source.replace('const collect', 'export const collect'),
+    source.replace('return collect', 'collect(previous); return collect'),
+    source.replace('return collect', 'settings.names = key; return collect'),
+    source.replace(
+      'return collect(settings);',
+      'update(); return collect(settings); function update() { settings.names = key; }',
+    ),
+    source.replace('previous.names === current.names', '(current.names = previous.names)'),
+    source.replace('const found', "explicit.push('other'); const found"),
+  ]) {
+    assert.equal(membership(other), undefined, other);
+  }
+});
+
 test('request, database and mixed input lists stay at default even alongside configuration', () => {
   const source = (text: string) => `
     export async function pick(rows: string[], request: { body: string }, db: { read(): Promise<string> }) {

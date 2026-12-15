@@ -1,9 +1,16 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, identifiersByName, symbolOf } from '../../shared/analysis/ast-semantics.js';
-import { finiteDomainLimit, maxBoundDepth, resolvedSymbol } from './collection-bindings.js';
+import {
+  finiteDomainLimit,
+  maxBoundDepth,
+  resolvedSymbol,
+  unchangedConstant,
+  writtenBindings,
+  mayChange,
+} from './collection-bindings.js';
 import { enumeratedArgument } from './collection-bounds.js';
 import { isStandardArrayCall } from './repeated.js';
-import type { Expression, Identifier } from 'typescript';
+import type { CallExpression, Expression, Identifier } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 function literalWidth(expression: Expression, depth = 0): number {
@@ -35,6 +42,113 @@ function references(name: Identifier, checker: CheckerAdapter): Identifier[] {
       (symbolOf(candidate, checker) === binding ||
         (ts.isExportSpecifier(candidate.parent) && resolvedSymbol(candidate, checker) === binding)),
   );
+}
+
+// Passing a table to another local function is safe here only if it indexes the
+// parameter and reads the result without adding fields or passing the row on.
+function readsRow(use: Identifier, checker: CheckerAdapter): boolean {
+  const call = use.parent;
+  if (!ts.isCallExpression(call) || !ts.isIdentifier(call.expression) || call.arguments.some(ts.isSpreadElement))
+    return false;
+  const owner = constInitializer(call.expression, checker);
+  if (!owner || !ts.isArrowFunction(owner)) return false;
+  const parameter = owner.parameters[call.arguments.indexOf(use)];
+  if (!parameter || !ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return false;
+  return references(parameter.name, checker).every((reference) => {
+    const read = reference.parent;
+    if (!ts.isElementAccessExpression(read) || read.expression !== reference) return false;
+    const row = read.parent;
+    if (!ts.isVariableDeclaration(row) || !ts.isIdentifier(row.name)) return false;
+    return references(row.name, checker).every((field) => {
+      const access = field.parent;
+      return (
+        ts.isElementAccessExpression(access) && access.expression === field && ts.isVariableDeclaration(access.parent)
+      );
+    });
+  });
+}
+
+function projectsAnotherRow(use: Identifier, caller: CallExpression, index: number, checker: CheckerAdapter): boolean {
+  const read = use.parent;
+  if (!ts.isElementAccessExpression(read) || read.expression !== use) return false;
+  const argument = ts.isSpreadAssignment(read.parent) ? read.parent.parent : read;
+  const other = argument.parent;
+  return (
+    ts.isCallExpression(other) &&
+    ts.isIdentifier(other.expression) &&
+    other.arguments[index] === argument &&
+    checker.getSymbolAtLocation(other.expression) === checker.getSymbolAtLocation(caller.expression)
+  );
+}
+
+function fixedRegistry(name: Identifier, caller: CallExpression, checker: CheckerAdapter) {
+  const source = unchangedConstant(name, checker);
+  // Other importers can mutate a shared row even when its declaration uses "as const".
+  if (!source || source.imported || ts.getCombinedModifierFlags(source.binding)) return;
+  const literal = ts.skipOuterExpressions(source.binding.initializer);
+  if (!ts.isObjectLiteralExpression(literal) || !literal.properties.length) return;
+  const scope = source.scope;
+  const writes = writtenBindings(scope, checker);
+  if (writes.aliases.has(name.text) || writes.mutated.has(checker.getSymbolAtLocation(name))) return;
+  const index = caller.arguments.findIndex((argument) => argument.pos <= name.pos && argument.end >= name.end);
+  for (const use of references(name, checker)) {
+    if (use === source.binding.name) continue;
+    if (projectsAnotherRow(use, caller, index, checker)) continue;
+    if (!readsRow(use, checker)) return;
+  }
+  return literal;
+}
+
+function rowLookup(value: Expression, checker: CheckerAdapter) {
+  let row = value;
+  if (ts.isIdentifier(row)) {
+    const binding = unchangedConstant(row, checker);
+    if (!binding || binding.imported || mayChange(checker.getSymbolAtLocation(row), binding.scope, checker)) return;
+    if (references(row, checker).some((other) => other !== binding.binding.name)) return;
+    row = ts.skipOuterExpressions(binding.binding.initializer);
+    if (ts.isConditionalExpression(row) && ts.isIdentifier(row.whenFalse) && row.whenFalse.text === 'undefined')
+      row = row.whenTrue;
+  }
+  return row;
+}
+
+function declaredRowWidth(value: Expression, caller: CallExpression, checker: CheckerAdapter): number {
+  const member = ts.isPropertyAccessExpression(value) ? value : undefined;
+  const row = rowLookup(member?.expression ?? value, checker);
+  if (!row || !ts.isElementAccessExpression(row) || !ts.isIdentifier(row.expression)) return Infinity;
+  const registry = fixedRegistry(row.expression, caller, checker);
+  if (!registry) return Infinity;
+  let width = 0;
+  for (const entry of registry.properties) {
+    if (!ts.isPropertyAssignment(entry) || !ts.isObjectLiteralExpression(entry.initializer)) return Infinity;
+    const fields = entry.initializer;
+    if (!member) width = Math.max(width, literalWidth(fields));
+    else {
+      if (literalWidth(fields) > finiteDomainLimit) return Infinity;
+      const selected = fields.properties.find(
+        (field) => field.name && ts.isIdentifier(field.name) && field.name.text === member.name.text,
+      );
+      if (!selected || !ts.isPropertyAssignment(selected)) return Infinity;
+      width = Math.max(width, literalWidth(selected.initializer));
+    }
+  }
+  return width;
+}
+
+function fixedRowArgument(value: Expression, checker: CheckerAdapter): boolean {
+  const caller = value.parent;
+  if (!ts.isCallExpression(caller)) return false;
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+    return (
+      literalWidth(value.right) <= finiteDomainLimit &&
+      declaredRowWidth(value.left, caller, checker) <= finiteDomainLimit
+    );
+  if (ts.isObjectLiteralExpression(value)) {
+    const [spread, ...fields] = value.properties;
+    if (!spread || !ts.isSpreadAssignment(spread) || !fields.every(ts.isPropertyAssignment)) return false;
+    return fields.length + declaredRowWidth(spread.expression, caller, checker) <= finiteDomainLimit;
+  }
+  return declaredRowWidth(value, caller, checker) <= finiteDomainLimit;
 }
 
 function checkedFieldUse(use: Identifier, key?: string): Expression | 'read' | undefined {
@@ -120,10 +234,11 @@ export function localProjectionReason(input: Expression, checker: CheckerAdapter
   if (!ts.isExternalModule(name.getSourceFile())) return;
   if (!ts.isVariableStatement(statement) || statement.modifiers?.length || constInitializer(name, checker) !== owner)
     return;
+  const uses = references(argument, checker).filter((use) => use !== parameter.name);
   if (
     ts.findAncestor(argument, ts.isFunctionLike) !== owner ||
     ts.findAncestor(argument, (node) => ts.isIterationStatement(node, false)) ||
-    references(argument, checker).some((use) => use !== parameter.name && use.pos < argument.pos)
+    uses.some((use) => use.pos < argument.pos)
   )
     return;
   const index = owner.parameters.indexOf(parameter);
@@ -133,7 +248,12 @@ export function localProjectionReason(input: Expression, checker: CheckerAdapter
     const call = use.parent;
     if (!ts.isCallExpression(call) || call.expression !== use || call.arguments.some(ts.isSpreadElement)) return;
     const value = call.arguments[index];
-    if (!value || !fixedArgument(value, checker)) return;
+    // A borrowed row may be enumerated again after this call. Even a later
+    // write or escape through the parameter invalidates its literal width.
+    if (!value) return;
+    if (fixedArgument(value, checker)) continue;
+    if (!ts.isObjectLiteralExpression(value) && uses.length) return;
+    if (!fixedRowArgument(value, checker)) return;
   }
   return 'This local helper enumerates only fixed fields supplied by its callers. Review if it starts accepting arbitrary records.';
 }

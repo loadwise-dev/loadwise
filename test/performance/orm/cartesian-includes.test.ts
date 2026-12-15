@@ -174,6 +174,66 @@ test('reports Sequelize includes of two collection associations', () => {
   );
 });
 
+test('Sequelize joins used only as root filters keep a contextual warning without separate loading advice', () => {
+  const [filtered, projected, unrelated, nested] = findings(`
+    declare const Op: { or: symbol };
+    export const a = () => Author.findAll({
+      where: { [Op.or]: [{ '$posts.id$': 1 }, { '$tags.id$': 2 }] },
+      include: [{ association: 'posts', attributes: [] }, { association: 'tags', attributes: [] }],
+    });
+    export const b = () => Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [{ association: 'posts', attributes: [] }, { association: 'tags', attributes: ['id'] }],
+    });
+    export const c = () => Author.findAll({
+      where: { '$posts.id$': 1, '$other.id$': 2 },
+      include: [{ association: 'posts', attributes: [] }, { association: 'tags', attributes: [] }],
+    });
+    export const d = () => Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [
+        { association: 'posts', attributes: [], include: [{ association: 'comments', attributes: ['id'] }] },
+        { association: 'tags', attributes: [] },
+      ],
+    });
+  `);
+  assert.ok(filtered.contextualReason);
+  assert.doesNotMatch(filtered.message, /separate: true/);
+  assert.equal(projected.contextualReason, undefined);
+  assert.equal(unrelated.contextualReason, undefined);
+  assert.equal(nested.contextualReason, undefined);
+});
+
+test('Sequelize filter-only joins stay actionable when query or include properties may be overridden', () => {
+  const results = findings(`
+    const projected = { attributes: ['id'] };
+    declare const options: object;
+    declare const field: string;
+    Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [{ association: 'posts', attributes: [], ...projected }, { association: 'tags', attributes: [] }],
+    });
+    Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [{ association: 'posts', attributes: [] }, { association: 'tags', attributes: [] }],
+      ...options,
+    });
+    Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [
+        { association: 'posts', attributes: [], include: [{ association: 'comments', attributes: [], ...projected }] },
+        { association: 'tags', attributes: [] },
+      ],
+    });
+    Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [{ association: 'posts', attributes: [], [field]: 'other' }, { association: 'tags', attributes: [] }],
+    });
+  `);
+  assert.equal(results.length, 4);
+  for (const result of results) assert.equal(result.contextualReason, undefined);
+});
+
 test('accepts separate includes, a single collection and to-one includes', () => {
   assert.deepEqual(
     findings(`export const a = () => Author.findAll({ include: [{ model: Post, separate: true }, { model: Tag }] });

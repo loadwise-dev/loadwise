@@ -1,12 +1,14 @@
 // frontend-navigation-without-link: an onClick handler whose only work is navigating to an internal
 // path. The element has no href, so crawlers never discover the target and users cannot open it in
 // a new tab. Handlers that do anything besides navigating are actions and stay quiet.
+import path from 'node:path';
 import { ts } from '../../../shared/analysis/compiler.js';
 import { constInitializer, isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
 import type { Expression, Identifier, JsxAttribute, JsxOpeningLikeElement } from 'typescript';
 import { importedName } from '../frontend-helpers.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
+import { nearestPackageRoot } from './package-inventory.js';
 import { hasBitFlag } from '../../../shared/analysis/ast-helpers.js';
 
 const RULE_ID = 'frontend-navigation-without-link';
@@ -66,6 +68,10 @@ function isPrivateTarget(target: NavigationTarget): boolean {
 function contextualReason(target: NavigationTarget, fileName: string): string | undefined {
   if (isPrivateTarget(target)) return PRIVATE_TARGET_REASON;
   if (inPrivatePackage(fileName)) return PRIVATE_APP_REASON;
+  // A public route named /examples is different from a standalone example package.
+  const root = nearestPackageRoot(path.dirname(path.resolve(fileName)));
+  if (root && (path.basename(root) === 'examples' || path.basename(path.dirname(root)) === 'examples'))
+    return 'This navigation belongs to an example package. Check whether it is published as a crawlable site.';
 }
 
 // `useRouter()` itself, or a const holding its result.

@@ -75,10 +75,82 @@ def unrelated():
   );
 });
 
-test('maintainability reports the cause when ast-grep skips a large Go file', nativeOnly, async (context) => {
+test(
+  'oversized Go scans retain findings at the end of the file and reject partial matches on syntax errors',
+  nativeOnly,
+  async (context) => {
+    const { root, files, write } = fixture(context);
+    // ast-grep skips a file only when both its byte count and line count exceed its limits.
+    const lines = 201_000;
+    const prefix = 'package demo\n' + '// generated filler\n'.repeat(lines);
+    const nested = braced('func inspect() {', 'if true', 'return', '}')(4);
+    write('clean.go', prefix);
+    write('large.go', prefix + nested);
+    write('broken.go', prefix + nested + '\nfunc broken( {');
+    const { findings, unparsable } = await analyzePolyglot({ root, files });
+    assert.deepEqual(
+      findings.map(({ file, ruleId, line }) => [file, ruleId, line]),
+      [['large.go', 'deep-control-flow', lines + 6]],
+    );
+    assert.deepEqual(
+      unparsable.map(({ file }) => file),
+      ['broken.go'],
+    );
+    assert.match(unparsable[0].parseError, /invalid or unsupported syntax/);
+  },
+);
+
+test(
+  'Go retries retain wide signatures despite inspection output and discard capped results',
+  nativeOnly,
+  async (context) => {
+    const { root, files, write } = fixture(context);
+    const filler = '// generated filler\n'.repeat(201_000);
+    // JSON would repeat the entire signature for each parameter before writing stdout.
+    const parameters = Array.from({ length: 1_000 }, (_, index) => 'p' + index).join(',');
+    const signature = 'package demo\nfunc inspect(' + parameters + ' int) {}\n';
+    write('wide.go', signature + filler);
+    // Each use of new is a grammar candidate. A truncated run must discard the earlier finding.
+    write('capped.go', signature + 'var _ = new(int)\n'.repeat(66_000) + filler);
+    const hugeList = Array.from({ length: 20_000 }, (_, index) => 'p' + index).join(',');
+    write('extreme.go', 'package demo\nfunc inspect(' + hugeList + ' int) {}\n' + filler);
+    const { findings, unparsable } = await analyzePolyglot({ root, files });
+    assert.deepEqual(
+      findings.map(({ file, ruleId }) => [file, ruleId]),
+      [['wide.go', 'long-parameter-list']],
+    );
+    assert.match(findings[0].message, /1000 parameters/);
+    assert.deepEqual(unparsable.map(({ file }) => file).sort(), ['capped.go', 'extreme.go']);
+  },
+);
+
+test('oversized Go retries share a deadline across batches and reset for a new scan', nativeOnly, async (context) => {
   const { root, files, write } = fixture(context);
-  // ast-grep skips a file only when both its byte count and line count exceed its limits.
-  write('generated.go', 'package demo\n' + '// generated filler\n'.repeat(201_000));
+  let now = 0;
+  context.mock.method(performance, 'now', () => now);
+  const source = 'package demo\nfunc inspect(value int) {}\n' + '// generated filler\n'.repeat(201_000);
+  write('first.go', source);
+  // The next oversized file must be handled by a separate parser batch.
+  for (let i = 0; i < 399; i++) write('small' + i + '.go', 'package demo\n');
+  write('next.go', source);
+  const { unparsable } = await analyzePolyglot({
+    root,
+    files,
+    parameterLimit(file) {
+      if (file === 'first.go') now += 45_000;
+      return 5;
+    },
+  });
+  assert.deepEqual(unparsable, [
+    { file: 'next.go', parseError: 'next.go: The file exceeds the Go parser size limit.' },
+  ]);
+  const fresh = await analyzePolyglot({ root, files: ['next.go'] });
+  assert.deepEqual(fresh.unparsable, []);
+});
+
+test('maintainability reports the cause when Go exceeds the whole-file retry budget', nativeOnly, async (context) => {
+  const { root, files, write } = fixture(context);
+  write('generated.go', 'package demo\n' + ('//' + 'x'.repeat(128) + '\n').repeat(201_000));
   const { findings, unparsable } = await analyzePolyglot({ root, files });
   assert.deepEqual(findings, []);
   assert.deepEqual(unparsable, [

@@ -449,6 +449,57 @@ function countIncludedCollections(
   return count;
 }
 
+// objectProperty reads the first literal assignment. Only rely on it when
+// spreads, computed keys and duplicate fields cannot change that value.
+function hasUnambiguousOptions(options: Expression): boolean {
+  if (!ts.isObjectLiteralExpression(options)) return false;
+  const names = new Set<string>();
+  for (const property of options.properties) {
+    if (!ts.isPropertyAssignment(property)) return false;
+    const name = propertyName(property);
+    if (name === undefined || names.has(name)) return false;
+    names.add(name);
+  }
+  return true;
+}
+
+function omitsJoinedAttributes(entry: Expression): boolean {
+  if (!hasUnambiguousOptions(entry)) return false;
+  const attributes = objectProperty(entry, 'attributes');
+  return (
+    !!attributes &&
+    ts.isArrayLiteralExpression(attributes) &&
+    attributes.elements.length === 0 &&
+    includeEntries(objectProperty(entry, 'include')).every(omitsJoinedAttributes)
+  );
+}
+
+// A root where clause can depend on a joined alias even if no columns are
+// returned for it. Loading that association separately would change the query.
+function filterOnlyIncludes(include: Expression, where: Expression | undefined): boolean {
+  if (!where || !ts.isObjectLiteralExpression(where)) return false;
+  const aliases = new Set<string>();
+  function collectAliases(value: Expression): void {
+    if (ts.isArrayLiteralExpression(value)) {
+      value.elements.forEach(collectAliases);
+      return;
+    }
+    if (!ts.isObjectLiteralExpression(value)) return;
+    for (const property of value.properties) {
+      if (!ts.isPropertyAssignment(property)) continue;
+      const alias = /^\$(\w+)\.\w+\$$/.exec(propertyName(property) ?? '')?.[1];
+      if (alias) aliases.add(alias);
+      if (ts.isComputedPropertyName(property.name)) collectAliases(property.initializer);
+    }
+  }
+  collectAliases(where);
+  if (aliases.size < MIN_COLLECTIONS) return false;
+  return includeEntries(include).every((entry) => {
+    const alias = includeDescription(entry)?.association;
+    return !!alias && aliases.has(alias) && omitsJoinedAttributes(entry);
+  });
+}
+
 function checkSequelizeInclude(call: MethodCall, context: PerformanceRuleContext): void {
   const optionsIndex = SEQUELIZE_FIND_METHODS.get(call.expression.name.text);
   const optionsArgument = optionsIndex === undefined ? undefined : call.arguments[optionsIndex];
@@ -458,6 +509,14 @@ function checkSequelizeInclude(call: MethodCall, context: PerformanceRuleContext
   const include = objectProperty(options, 'include');
   if (!include) return;
   if (countIncludedCollections(call.expression.expression, include, context.checker) < MIN_COLLECTIONS) return;
+  if (hasUnambiguousOptions(options) && filterOnlyIncludes(include, objectProperty(options, 'where'))) {
+    return context.report(
+      call.expression.name,
+      RULE_ID,
+      'These collection joins filter parent rows. If matches multiply, consider equivalent EXISTS predicates and preserve the original filters.',
+      'The parent query filters by the joined aliases and selects no attributes from those associations.',
+    );
+  }
   context.report(call.expression.name, RULE_ID, sequelizeMessage());
 }
 
