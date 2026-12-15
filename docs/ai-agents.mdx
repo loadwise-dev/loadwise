@@ -98,11 +98,11 @@ For an agent that uses Model Context Protocol (MCP), `npx loadwise agent init` r
 
 For a paged report, pass the report ID and `nextOffset` to `loadwise_read_report` until `nextOffset` is null. Finish reading the report before starting another scan. For a terminal report larger than the 16 MiB saved-review limit, redirect `npx loadwise check --json` to a file outside the project and have the agent read that file in chunks. Check stderr for incomplete coverage.
 
-Pass one of `uncommitted: true`, `staged: true`, or `changedSince: "origin/main"` to limit `loadwise_check` to changed lines. Set `workspace` to an array of package names or paths within the configured project to select workspace packages.
+Pass one of `uncommitted: true`, `staged: true`, or `changedSince: "origin/main"` to limit `loadwise_check` to changed lines. To select workspace packages, set `workspace` to a nonempty array of distinct package names or paths within the configured project. To select checkers, set `checkers` to a nonempty array of distinct full names such as `["performance", "security"]`. The tool rejects other inputs.
 
 If you ran a terminal command yourself and want to share it later, use `npx loadwise check --review` or `npx loadwise fix --yes --review`. `fix --review` saves a report of applied fixes, so it needs `--apply` (or `--yes`), `--all` or `--id`; use `check --review` for a read-only report. Paste the printed handoff into the chat you choose, or attach the report. `loadwise agent pending` and the MCP tool `loadwise_list_reports` list saved reports for that project.
 For `check --review`, JSON is the default so the saved report includes finding IDs and works with the verifier. Use `--format html` or `--format markdown` for a readable terminal export with the same structured review receipt. For ordinary terminal text, run `npx loadwise check`.
-Pass a saved report path from `loadwise agent pending` directly to `loadwise agent verify --outcomes outcomes.json <report-path>`. Include an outcome for every `planned` edit in interrupted reversal receipts. The verifier can read one-off receipts even when history is disabled and reports that coverage gap separately.
+Pass a saved report path from `loadwise agent pending` directly to `loadwise agent verify --outcomes outcomes.json <report-path>`. When adding `--save`, run the command from the directory that produced the saved report. Include an outcome for every `planned` edit in interrupted reversal receipts. The verifier can read one-off receipts even when history is disabled and reports that coverage gap separately.
 
 ## Scan, fix and verify loop
 
@@ -218,8 +218,9 @@ The prompt's `--report-fp` flag adds an instruction to ask for permission before
 After an agent edits a file, the hook runs the project's locally installed `loadwise` on that file: after `Edit`, `Write` or `MultiEdit` in Claude Code, `write_file` or `replace` in Gemini CLI, and every file a Codex `apply_patch` adds, updates or moves. The checks depend on the file:
 
 - `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts` files: `perf`, `rel` and `sec` on the file, and `maint` on the uncommitted changes. `a11y` also runs on `.tsx` and `.jsx` files and on other script files that contain `@Component`.
-- `.html`, `.htm`, `.vue` and `.svelte` files: `a11y` on the file.
+- `.html`, `.htm`, `.vue`, `.svelte` and `.astro` files run `a11y`. This includes `.html` and `.htm` templates with an additional `.jinja`, `.jinja2` or `.j2` suffix.
 - `.py`, `.go`, `.java`, `.cs` and `.rs` files: `perf polyglot`, `rel polyglot` and `sec polyglot` on the file.
+- `.php` and `.rb` files run `perf polyglot`. `.kt` and `.kts` files run `rel polyglot`.
 - Dockerfiles, recognized by file name (`Dockerfile`, `<name>.Dockerfile` or `Dockerfile.<suffix>`, in any letter case): `sec dockerfile` on the file.
 - `.sql` files in a `migrations` directory, or beside a Drizzle `meta/_journal.json`: `rel migrations` on the file. SQL files under `node_modules`, `dist`, `build`, `coverage`, `fixtures`, `__fixtures__`, `test`, `tests`, `__tests__` or a dot-directory are skipped.
 

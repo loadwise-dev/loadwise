@@ -2,6 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
+// npm 10 can still run prepare during pack --ignore-scripts. Rebuilding here
+// would overwrite dist while parallel CLI tests are importing those modules.
+if (process.env.npm_config_ignore_scripts === 'true') process.exit(0);
+
 const root = realpathSync.native(path.resolve(import.meta.dirname, '..'));
 
 // npm's directory packer runs prepare, but skips prepack when packing a Git dependency.

@@ -26,6 +26,8 @@ jobs:
 
 Workflows that still use `IbrahimHafez1/loadwise@v0` keep working, because GitHub redirects the old repository name to `loadwise-dev/loadwise`.
 
+For Boolean inputs, use lowercase `true` or `false`. The action rejects other values, including `1`, `0` and empty strings.
+
 | Input                | Default         | Meaning                                                                                                                       |
 | -------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `checkers`           | Config or all   | Passed to `--only`, for example `perf,rel,a11y`. Overrides the configured checker list.                                       |

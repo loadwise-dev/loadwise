@@ -17,7 +17,7 @@ The pilot selects tracked project sources smaller than or equal to 48 KiB. It lo
 
 ## One Windows x64 run
 
-The source revision was `83bcb3be`. Node v26.13.1 used bundled TypeScript 6.0.3 and native TypeScript 7.1.0-beta. Times are milliseconds.
+The pilot used Loadwise 0.8.0 revision `83bcb3be` from December 3, 2026. Node v26.13.1 used bundled TypeScript 6.0.3 and native TypeScript 7.1.0-beta. Times are milliseconds.
 
 | Workload   | Files | First file JS / native | Warm median JS / native |
 | ---------- | ----: | ---------------------: | ----------------------: |

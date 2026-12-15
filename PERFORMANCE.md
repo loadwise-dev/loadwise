@@ -1,6 +1,6 @@
 # Checker performance
 
-These measurements use the actual CLI on Windows x64. Each section records the Loadwise version it measured and the Node version where known. Older sections were not re-run for later releases. Use the commands below to measure on your own code and hardware.
+The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements). Use the commands below to measure on your own code and hardware.
 
 ## Profiling checker processes and reliability checks
 
@@ -24,7 +24,7 @@ With the optional native compiler installed, run `npm run bench:parity:fixtures`
 
 Build the checkout with `npm run build`, then run `node bench/fix-verification.mjs`. To compare revisions, build a second checkout with the same dependency versions and pass `--baseline <second-checkout>/dist/lib/shared/fix.js`. Each scenario runs in a fresh process against 32 background modules. The clean and formatted batches edit eight files. The third scenario introduces a diagnostic in an earlier staged file and requires the verifier to isolate the responsible fix.
 
-The table records a single Windows x64 run using Node 26.13.1 and TypeScript 6.0.3, with project sources resolved directly for the two revisions. Counts cover reads of the fixture's root tsconfig and TypeScript's `beforeProgram` events. Time covers the bulk fix call, including formatting where requested. Peak RSS covers the verifier process over its lifetime and excludes the formatter child.
+The table compares two Loadwise 0.8.0 revisions from December 2, 2026. The single Windows x64 run used Node 26.13.1 and TypeScript 6.0.3 and loaded both revisions directly from source. Counts cover reads of the fixture's root tsconfig and TypeScript's `beforeProgram` events. Time covers the bulk fix call, including formatting where requested. Peak RSS covers the verifier process over its lifetime and excludes the formatter child.
 
 | Scenario           | Revision   | Config reads | Programs | Time (ms) | Peak RSS (MiB) |
 | ------------------ | ---------- | -----------: | -------: | --------: | -------------: |

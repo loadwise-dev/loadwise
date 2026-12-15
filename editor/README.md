@@ -2,7 +2,9 @@
 
 See performance, reliability, maintainability, security, and accessibility findings in VS Code or VSCodium. The extension includes the Loadwise language server and checkers.
 
-Open a trusted local project folder or multi-root workspace in a desktop editor compatible with the VS Code 1.101 API. The extension uses compatible project-local Loadwise checkers when available and falls back to its bundled checkers. Enable `loadwise.useProjectCheckers` to follow each folder's configured checker list.
+Open a trusted local folder or multi-root workspace in a desktop editor compatible with the VS Code 1.101 API. The extension waits for workspace trust before starting. Trust a project only if you are comfortable running its installed code.
+
+The extension looks for a compatible Loadwise installation in each folder, including hoisted dependencies, and falls back to its bundled checkers. To choose a specific CLI, set `loadwise.cli` in your user settings to the absolute path of its `dist/bin/loadwise.js` file. The separate `loadwise.useProjectCheckers` setting controls which checkers run. Enable it to follow each folder's configured checker list.
 
 Findings appear in **View → Problems**. Hover a diagnostic to read the explanation or open **Quick Fix** to inspect available actions. Use **Loadwise: Rescan Workspace** to refresh all folders. To apply eligible fixes on explicit saves, add this to your settings. Fixes that need individual review stay out of the batch.
 

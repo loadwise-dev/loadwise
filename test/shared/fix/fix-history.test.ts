@@ -776,6 +776,8 @@ test('explicit sibling source fixes use the source project history; separate pro
     if (checker !== 'sec') return spawnLoadwise(checker, ...files, '--fix', '--yes');
     const [file] = files;
     const scan = spawnLoadwise(checker, file, '--json');
+    assert.ifError(scan.error);
+    assert.ok(scan.stdout.trim(), scan.stderr || `Scan exited with ${scan.signal ?? scan.status} and no JSON`);
     const { id } = JSON.parse(scan.stdout).findings.find(
       ({ ruleId }: Finding) => ruleId === 'cookie-missing-security-flags',
     );

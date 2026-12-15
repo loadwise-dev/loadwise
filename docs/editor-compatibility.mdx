@@ -45,6 +45,10 @@ The ten desktop hosts ran the unpacked extension in development mode. Separate c
 
 ## Language server clients
 
+**Current setup support.** The Helix configuration and Zed extension register Loadwise for JavaScript, JSX, TypeScript, TSX, HTML, Vue, Svelte, Astro, SQL, Prisma, YAML, Dockerfile, Python, Go, Java, C#, Rust, Ruby, PHP, Kotlin, C and C++. Registration lets a file start the language server. Available checks and fixes depend on the language. The dated tests on this page cover a sample of these combinations.
+
+In a trusted workspace, the VS Code extension can select a compatible project installation automatically. [Zed](/editor#zed) uses the registered server by default. Running the project's own CLI in Zed requires an explicit opt-in.
+
 Use the same command with a setup name below, then follow the printed registration steps. For example, this command generates the [JetBrains template](/editor#jetbrains-ides).
 
 ```sh

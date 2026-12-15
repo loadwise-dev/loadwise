@@ -117,6 +117,12 @@ Most source rules skip test files, generated files and copied code in `vendor/`,
 
 {/* loadwise:rules:end */}
 
+### Standalone source coverage
+
+Loadwise also checks eligible JavaScript and TypeScript files outside the TypeScript program for [swallowed errors](/rules/reliability/swallowed-error). These can include scripts outside `include` or JavaScript files when `allowJs` is off. The JSON report records checked, skipped and excluded counts in `standaloneCoverage` and lists skipped files with reasons in `skippedFiles`.
+
+This syntax check normally reads up to 1 MiB per file. For files over 1 MiB and up to 8 MiB, Loadwise can shorten long base64 image payloads in memory when the quoted attribute occupies a line of its own, such as `src="data:image/png;base64,..."`. It preserves the surrounding code and line numbers. If the source still exceeds 1 MiB or the original file exceeds 8 MiB, Loadwise skips the file.
+
 ## Migration safety
 
 `npx loadwise rel migrations` reads Prisma, Drizzle, TypeORM, Knex and Sequelize migrations (SQL or code) and flags potentially unsafe schema changes. It reads files only. `--dialect postgres|mysql|sqlite|sqlserver` selects the rule set, `--json` gives structured output, and `--ignore RULE` skips a rule. The older `loadwise perf migrations` and `loadwise perf contracts` still work and print a note pointing to `rel`.
