@@ -639,7 +639,7 @@ function loopReviewReason(
     return 'Each row is written to a position derived from its place in the loop or its current position (a renumber or shift). Under a unique index the order of these writes matters, so a set-based rewrite must keep the same phases, for example one `UPDATE ... FROM (VALUES ...)` per phase.';
   if (isolatesEachItem(call, owner))
     return `The loop can handle a failure for one item and move on. A batched version must preserve which failures let processing continue, for example by validating in bulk first or using a savepoint per item. ${reviewAdvice}`;
-  if (promiseCombinatorOf(owner) === 'allSettled')
+  if (promiseCombinatorOf(owner, checker) === 'allSettled')
     return `\`Promise.allSettled\` runs the items at once and keeps each failure separate, so one bad item does not stop the rest. A batched version must keep that per-item error isolation. ${reviewAdvice}`;
   if (scheduledBatch(owner, checker))
     return 'Runs in a scheduled job or queue worker over one capped page of rows (the source query has a take or limit), so the per-item cost is bounded per run. Review if the page size or the schedule frequency grows.';

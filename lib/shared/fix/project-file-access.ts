@@ -10,7 +10,7 @@ import { isPathInside, isPathInsideOrEqual } from '../system/path-inside.js';
 import { currentText, readBoundedFixText, readFixText } from './read-fix-text.js';
 import { realTarget } from '../system/real-target.js';
 import { fileKey } from '../system/file-key.js';
-import { withReversalLock } from './reversal-lock.js';
+import { ReversalLockBusy, withReversalLock } from './reversal-lock.js';
 import { CliUsageError } from '../system/sentry.js';
 import type { FileUpdate, ProjectEdit } from '../types/fix-run.js';
 
@@ -100,6 +100,7 @@ function writeStagedFile(temporary: string, text: string, creationMode: number, 
     if (realTarget(temporary) !== temporary) throw new Error('File changed while applying fixes: ' + temporary);
     fs.writeFileSync(descriptor, text);
     if (finalMode !== undefined) fs.fchmodSync(descriptor, finalMode);
+    fs.fsyncSync(descriptor);
   } finally {
     fs.closeSync(descriptor);
   }
@@ -165,12 +166,39 @@ function notifyRestored(onRestored: () => void): void {
   }
 }
 
+function createParentFolders(directory: string, createdFolders: Map<string, fs.Stats>): void {
+  const first = fs.mkdirSync(directory, { recursive: true });
+  if (!first) return;
+  // Windows can return an extended-length path even when the requested path was ordinary.
+  const boundary = fs.realpathSync.native(first);
+  for (let current = directory; isPathInsideOrEqual(boundary, current); current = path.dirname(current)) {
+    createdFolders.set(current, fs.lstatSync(current));
+    if (path.relative(boundary, current) === '') break;
+  }
+}
+
+function removeEmptyFolders(createdFolders: Map<string, fs.Stats>): void {
+  for (const [directory, original] of [...createdFolders].sort(([left], [right]) => right.length - left.length)) {
+    try {
+      const current = fs.lstatSync(directory);
+      if (current.ino === original.ino && current.dev === original.dev && realTarget(directory) === directory)
+        fs.rmdirSync(directory);
+    } catch {
+      // Keep folders in use by concurrent writers or holding rollback backups.
+    }
+  }
+}
+
 // Register each temporary before writing it so cleanup also covers a partial write.
-function stageUpdates(updates: readonly ProjectEdit[], staged: StagedUpdate[]): void {
+function stageUpdates(
+  updates: readonly ProjectEdit[],
+  staged: StagedUpdate[],
+  createdFolders: Map<string, fs.Stats>,
+): void {
   for (const update of updates) {
     const { file, before } = update;
     assertCurrentTarget(file, before);
-    if (before === undefined) fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (before === undefined) createParentFolders(path.dirname(file), createdFolders);
     else fs.accessSync(file, fs.constants.W_OK);
     // A fixed-length name also fits when the target name is near the filesystem limit.
     const temporary = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
@@ -226,11 +254,13 @@ function writeFixUpdates(
 ): void {
   const staged: StagedUpdate[] = [];
   const written: StagedUpdate[] = [];
+  const createdFolders = new Map<string, fs.Stats>();
   try {
-    stageUpdates(updates, staged);
+    stageUpdates(updates, staged, createdFolders);
     beforeWrite?.();
     commitStagedUpdates(staged, written);
     onCommit?.();
+    createdFolders.clear();
   } catch (error) {
     const unrestored = restoreWrittenUpdates(written);
     if (unrestored.length)
@@ -238,13 +268,14 @@ function writeFixUpdates(
         errorMessage(error) + ' Review files that could not be restored: ' + unrestored.join(', '),
       );
     if (onRestored) notifyRestored(onRestored);
-    if (error instanceof CliUsageError) throw error;
+    if (error instanceof CliUsageError || error instanceof ReversalLockBusy) throw error;
     throw new Error(errorMessage(error));
   } finally {
     for (const { temporary, backup, before, after, keepBackup } of staged) {
       if (after !== undefined) removeStagedFile(temporary);
       if (before !== undefined && !keepBackup) removeStagedFile(backup);
     }
+    removeEmptyFolders(createdFolders);
   }
 }
 

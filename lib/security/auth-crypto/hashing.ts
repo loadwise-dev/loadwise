@@ -250,6 +250,18 @@ interface WeakDigest {
 }
 
 function weakDigest(call: CallExpression, context: SecurityRuleContext): WeakDigest | undefined {
+  const callee = call.expression;
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === 'digest' &&
+    ts.isPropertyAccessExpression(callee.expression) &&
+    callee.expression.name.text === 'subtle' &&
+    isUnshadowedGlobal(callee.expression.expression, 'crypto', context.checker)
+  ) {
+    const [algorithm, input] = call.arguments;
+    if (input && ts.isStringLiteralLike(algorithm) && weakAlgorithms.has(digestName(algorithm.text)))
+      return { top: call, inputs: [input] };
+  }
   const info = libraryInfo(call, context);
   if (!info?.module) return;
   if (info.module !== 'crypto')
@@ -318,7 +330,11 @@ function checkLocalWeakHash(call: CallExpression, context: SecurityRuleContext) 
 }
 
 function checkWeakPasswordHash(call: CallExpression, context: SecurityRuleContext) {
-  const digest = fileMentions(context.sourceFile, ['crypto', 'md5']) ? weakDigest(call, context) : undefined;
+  const digest =
+    (ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'digest') ||
+    fileMentions(context.sourceFile, ['crypto', 'md5'])
+      ? weakDigest(call, context)
+      : undefined;
   if (digest) return reportWeakHash(call, digest.top, digest.inputs, context);
   checkLocalWeakHash(call, context);
 }

@@ -112,6 +112,11 @@ test('svelte-missing-cleanup reads the $effect rune only in rune modules', () =>
   });
 }`;
   assert.deepEqual(linesOf('svelte-missing-cleanup', source, 'live.svelte.ts'), [3]);
+  assert.deepEqual(linesOf('svelte-missing-cleanup', source, 'live.svelte.loadwise-script.ts'), [3]);
+  assert.deepEqual(
+    linesOf('svelte-missing-cleanup', source.replaceAll('$effect(', '$effect.pre('), 'live.svelte.loadwise-script.tsx'),
+    [3],
+  );
   const local = `function $effect(fn: () => void) { fn(); }\n${source}`;
   assert.deepEqual(linesOf('svelte-missing-cleanup', local, 'live.svelte.ts'), []);
   assert.deepEqual(linesOf('svelte-missing-cleanup', source, 'live.ts'), []);
@@ -306,6 +311,18 @@ export class Panel extends LitElement {
   assert.deepEqual(linesOf('lit-missing-cleanup', source('...this.args')), []);
 });
 
+test('shorthand passive and capture do not remove a global listener', () => {
+  const source = `import {LitElement} from 'lit';
+declare const passive: boolean, capture: boolean;
+class Panel extends LitElement {
+  resize() {}
+  connectedCallback(){
+    window.addEventListener('resize', this.resize, {passive});
+    window.addEventListener('scroll', this.resize, {capture});
+  }
+}`;
+  assert.deepEqual(linesOf('lit-missing-cleanup', source), [6, 7]);
+});
 test('global listener cleanup matches the capture phase while respecting once and signal', () => {
   const source = `import { Component } from '@angular/core';
 import { LitElement } from 'lit';

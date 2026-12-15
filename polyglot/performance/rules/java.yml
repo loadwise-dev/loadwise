@@ -56,6 +56,8 @@ constraints:
   FLAGS:
     not:
       any:
+        - kind: method_invocation
+        - kind: ternary_expression
         - has: { kind: method_invocation, stopBy: end }
         - has: { kind: ternary_expression, stopBy: end }
         - kind: identifier

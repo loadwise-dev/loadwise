@@ -161,9 +161,12 @@ class AttributeScanner {
       this.source.text[valueEnd] !== '>'
     )
       valueEnd++;
-    // `<Foo bar=baz/>`: the slash closes the tag rather than belonging to the value.
+    // In HTML a slash immediately following an unquoted value is part of that value.
     const closesTag =
-      this.source.text[valueEnd] === '>' && this.source.text[valueEnd - 1] === '/' && valueEnd - 1 > index;
+      this.dialect !== 'html' &&
+      this.source.text[valueEnd] === '>' &&
+      this.source.text[valueEnd - 1] === '/' &&
+      valueEnd - 1 > index;
     return {
       value: this.source.text.slice(index, closesTag ? valueEnd - 1 : valueEnd),
       isBraced: false,

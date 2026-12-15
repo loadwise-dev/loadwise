@@ -444,12 +444,19 @@ function printableKeyType(type: TypeAdapter): boolean {
 // - eager: every element is non-nullish and the key is a plain property, so building the index
 // early cannot throw
 //   or run a getter.
-// Every find on the same array and key path gets the same facts, so their shared fix is identical.
-function findLookupFacts(call: MethodCall, sides: FindKeySides, checker: CheckerAdapter): FindLookupFacts | undefined {
-  const receiver = call.expression.expression;
-  if (!ts.isIdentifier(receiver)) return;
-  const symbol = checker.getSymbolAtLocation(receiver);
-  const keyType = checker.getTypeAtLocation(sides.item);
+const probeCache = new WeakMap<CheckerAdapter, WeakMap<Node, WeakMap<object, Map<string, TypeAdapter[] | null>>>>();
+
+// Only share evidence from the file walk. Each use may narrow its receiver differently.
+function findProbes(call: MethodCall, sides: FindKeySides, checker: CheckerAdapter, symbol: object) {
+  let files = probeCache.get(checker);
+  if (!files) probeCache.set(checker, (files = new WeakMap()));
+  const file = call.getSourceFile();
+  let receivers = files.get(file);
+  if (!receivers) files.set(file, (receivers = new WeakMap()));
+  let paths = receivers.get(symbol);
+  if (!paths) receivers.set(symbol, (paths = new Map()));
+  const known = paths.get(sides.path);
+  if (known !== undefined) return known;
   const probeTypes: TypeAdapter[] = [];
   let narrows = false;
   (function visit(node: Node): void {
@@ -468,7 +475,20 @@ function findLookupFacts(call: MethodCall, sides: FindKeySides, checker: Checker
     }
     ts.forEachChild(node, visit);
   })(call.getSourceFile());
-  if (narrows) return;
+  const probes = narrows ? null : probeTypes;
+  paths.set(sides.path, probes);
+  return probes;
+}
+
+// Every find on the same array and key path gets the same facts, so their shared fix is identical.
+function findLookupFacts(call: MethodCall, sides: FindKeySides, checker: CheckerAdapter): FindLookupFacts | undefined {
+  const receiver = call.expression.expression;
+  if (!ts.isIdentifier(receiver)) return;
+  const symbol = checker.getSymbolAtLocation(receiver);
+  if (!symbol) return;
+  const keyType = checker.getTypeAtLocation(sides.item);
+  const probeTypes = findProbes(call, sides, checker, symbol);
+  if (!probeTypes) return;
   const inferKey = probeTypes.every((probe) => checker.isTypeAssignableTo(probe, keyType));
   const candidates = [keyType, ...probeTypes];
   const covering = candidates.find(

@@ -1,5 +1,5 @@
 import { ts } from '../shared/analysis/compiler.js';
-import { outermostExpression } from '../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, outermostExpression, referencesOf } from '../shared/analysis/ast-semantics.js';
 import { walkNodes } from './walk.js';
 import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
@@ -19,7 +19,7 @@ import type {
   TypeNode,
   TryStatement,
 } from 'typescript';
-import type { Finding } from '../shared/types.js';
+import type { CheckerAdapter, Finding } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
 
@@ -277,12 +277,25 @@ function passesToNext(tryStatement: TryStatement): boolean {
 
 // A cache read or write that fails falls back to the source of truth, so only cache calls may be
 // awaited.
-function onlyAwaitsCache(tryBlock: Block): boolean {
+function onlyAwaitsCache(tryBlock: Block, checker?: CheckerAdapter): boolean {
   const awaited: Expression[] = [];
+  let otherCall = false;
   walkNodes(tryBlock, (node: Node) => {
+    if (ts.isCallExpression(node) && !calleeNames(node).some((name) => /cache/i.test(name))) {
+      // Cache entries often carry an expiration timestamp.
+      const callee = node.expression;
+      if (
+        !checker ||
+        !ts.isPropertyAccessExpression(callee) ||
+        callee.name.text !== 'now' ||
+        !isUnshadowedGlobal(callee.expression, 'Date', checker)
+      )
+        otherCall = true;
+    }
     if (ts.isAwaitExpression(node)) awaited.push(withoutWrappers(node.expression));
   });
   return (
+    !otherCall &&
     awaited.length > 0 &&
     awaited.every(
       (expression) => ts.isCallExpression(expression) && calleeNames(expression).some((name) => /cache/i.test(name)),
@@ -291,7 +304,7 @@ function onlyAwaitsCache(tryBlock: Block): boolean {
 }
 
 const fallbackWording =
-  /\b(?:continu|without\b|will recover|fall(?:ing|s)? ?back|skipp|best[- ]effort|ignor|non[- ]blocking|will retry|waiting for)/i;
+  /\b(?:continu|without\b|will recover|fall(?:ing|s)? ?back|skipp|best[- ]effort|ignor|non[- ]blocking|will retry|waiting for|deferred\b[^.\n]*\bto (?:the )?\w+ job\b)/i;
 
 function messageText(call: CallExpression): string {
   const parts: string[] = [];
@@ -325,14 +338,18 @@ function onlySerializesTelemetry(tryBlock: Block): boolean {
 }
 
 const explanatoryComment =
-  /\b(?:error|errors|exception|exceptions|fails?|failed|failing|failure|failures|throw|throws|thrown|reject|rejects|rejected|safe|ignore|ignored|ignoring|fall back|fallback|optional|best[- ]effort|non[- ]blocking|retry|retries|swallow|swallowed|expected|benign|harmless|no[- ]?op|will recover|defaults?|missing|continu\w*|skipp\w*|lint|eslint|loadwise)\b/i;
+  /\b(?:error|errors|exception|exceptions|fails?|failed|failing|failure|failures|throw|throws|thrown|reject|rejects|rejected|safe|ignore|ignored|ignoring|fall back|fallback|optional|best[- ]effort|non[- ]blocking|without blocking|never block|retry|retries|swallow|swallowed|expected|benign|harmless|no[- ]?op|will recover|defaults?|missing|continu\w*|skipp\w*|lint|eslint|loadwise)\b/i;
 
 function hasExplanatoryLeadingComment(sourceFile: SourceFile, pos: number): boolean {
   const ranges = ts.getLeadingCommentRanges(sourceFile.text, pos);
   return Boolean(ranges?.some((range) => explanatoryComment.test(sourceFile.text.slice(range.pos, range.end))));
 }
 
-function swallowKind(sourceFile: SourceFile, clause: CatchClause): 'empty' | 'logs' | undefined {
+function swallowKind(
+  sourceFile: SourceFile,
+  clause: CatchClause,
+  checker?: CheckerAdapter,
+): 'empty' | 'logs' | undefined {
   const tryStatement = clause.parent;
   const statements = clause.block.statements;
   if (hasComment(sourceFile, clause.block)) return;
@@ -342,7 +359,7 @@ function swallowKind(sourceFile: SourceFile, clause: CatchClause): 'empty' | 'lo
   if (tryStatement.tryBlock.statements.length && tryStatement.tryBlock.statements.every(isCleanupCall)) return;
   if (assignsOverDefault(tryStatement) || throwsAfter(tryStatement) || returnsEmptyAfter(tryStatement)) return;
   if (retriesInLoop(tryStatement) || passesToNext(tryStatement)) return;
-  if (onlyAwaitsCache(tryStatement.tryBlock) || onlySerializesTelemetry(tryStatement.tryBlock)) return;
+  if (onlyAwaitsCache(tryStatement.tryBlock, checker) || onlySerializesTelemetry(tryStatement.tryBlock)) return;
   if (!statements.length) return hasDeclaredFallback(tryStatement) ? undefined : 'empty';
   if (statements.every(isLoggingCall) && continuesAfter(tryStatement) && !logExplainsFallback(statements))
     return 'logs';
@@ -403,25 +420,35 @@ function declaresPromiseParameter(node: Node, name: string): boolean {
   );
 }
 
-function declaresPromiseVariable(scope: Node, name: string): boolean {
-  if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return false;
-  return scope.statements.some(
-    (stmt) =>
-      ts.isVariableStatement(stmt) &&
-      stmt.declarationList.declarations.some(
-        (decl) =>
-          ts.isIdentifier(decl.name) &&
-          decl.name.text === name &&
-          (isPromiseTypeNode(decl.type) || (decl.initializer && isPromiseReceiver(decl.initializer, false))),
-      ),
-  );
-}
-
 function isPromiseTypedName(name: string, scopeNode: Node): boolean {
   for (let current: Node | undefined = scopeNode; current; current = current.parent) {
-    if (declaresPromiseParameter(current, name) || declaresPromiseVariable(current, name)) return true;
+    if (ts.isFunctionLike(current)) {
+      const param = current.parameters.find((entry) => ts.isIdentifier(entry.name) && entry.name.text === name);
+      if (param) return isPromiseTypeNode(param.type);
+    }
+    if (!ts.isBlock(current) && !ts.isSourceFile(current)) continue;
+    for (const statement of current.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      const declaration = statement.declarationList.declarations.find(
+        (entry) => ts.isIdentifier(entry.name) && entry.name.text === name,
+      );
+      if (declaration)
+        return (
+          isPromiseTypeNode(declaration.type) ||
+          !!(declaration.initializer && isPromiseReceiver(declaration.initializer, false))
+        );
+    }
   }
   return false;
+}
+
+function isRejectionHandler(receiver: Expression, checker?: CheckerAdapter): boolean {
+  if (isPromiseReceiver(receiver)) return true;
+  if (!checker) return false;
+  const type = checker.getTypeAtLocation(receiver);
+  if (!type.getProperty('then')) return false;
+  const awaited = checker.getAwaitedType(type);
+  return !!awaited && awaited !== type;
 }
 
 function isPromiseReceiver(expression: Expression, allowLookup = true): boolean {
@@ -448,7 +475,8 @@ function promiseSwallowKind(sourceFile: SourceFile, body: Block | Expression): '
   if (!ts.isBlock(body)) {
     if (
       ts.getLeadingCommentRanges(sourceFile.text, body.pos)?.length ||
-      ts.getTrailingCommentRanges(sourceFile.text, body.pos)?.length
+      ts.getTrailingCommentRanges(sourceFile.text, body.pos)?.length ||
+      ts.getTrailingCommentRanges(sourceFile.text, body.end)?.length
     )
       return;
     const expression = withoutWrappers(body);
@@ -467,24 +495,106 @@ function returnsCatchResult(call: CallExpression): boolean {
   return ts.isReturnStatement(owner) || ts.isArrowFunction(owner);
 }
 
-// Attaching a logger to a caller-supplied promise leaves the original rejection visible to the caller.
+function reportsFailure(statement: Statement): boolean {
+  if (ts.isBlock(statement)) return statement.statements.length === 1 && reportsFailure(statement.statements[0]);
+  if (ts.isThrowStatement(statement)) return true;
+  if (!ts.isReturnStatement(statement) || !statement.expression) return false;
+  const result = withoutWrappers(statement.expression);
+  if (result.kind === ts.SyntaxKind.FalseKeyword) return true;
+  if (!ts.isCallExpression(result) || calleeNames(result).join('.') !== 'Response.json') return false;
+  const options = result.arguments[1];
+  if (!options || !ts.isObjectLiteralExpression(options)) return false;
+  const status = options.properties.at(-1);
+  return (
+    !!status &&
+    ts.isPropertyAssignment(status) &&
+    ts.isIdentifier(status.name) &&
+    status.name.text === 'status' &&
+    ts.isNumericLiteral(status.initializer) &&
+    /^[45]\d\d$/.test(status.initializer.text)
+  );
+}
+
+// An empty or log-only block resolves to undefined. The next guard handles precisely that result.
+function guardsMissingResult(call: CallExpression): boolean {
+  const awaited = outermostExpression(call).parent;
+  if (!ts.isAwaitExpression(awaited)) return false;
+  const declaration = outermostExpression(awaited).parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
+  const list = declaration.parent;
+  if (!ts.isVariableDeclarationList(list) || list.declarations.length !== 1 || !ts.isVariableStatement(list.parent))
+    return false;
+  const guard = nextStatement(list.parent);
+  if (!guard || !ts.isIfStatement(guard)) return false;
+  const condition = withoutWrappers(guard.expression);
+  if (!ts.isPrefixUnaryExpression(condition) || condition.operator !== ts.SyntaxKind.ExclamationToken) return false;
+  const target = withoutWrappers(condition.operand);
+  return ts.isIdentifier(target) && target.text === declaration.name.text && reportsFailure(guard.thenStatement);
+}
+
+function observesPendingField(call: CallExpression, receiver: Expression, checker?: CheckerAdapter): boolean {
+  if (!checker || !ts.isExpressionStatement(outermostExpression(call).parent)) return false;
+  if (
+    !ts.isPropertyAccessExpression(receiver) ||
+    receiver.expression.kind !== ts.SyntaxKind.ThisKeyword ||
+    !ts.isIdentifier(receiver.name)
+  )
+    return false;
+  const owner = ts.findAncestor(call, ts.isClassLike);
+  if (!owner || !/\bsuppress unhandled rejection\b/i.test(call.getFullText().slice(0, call.getLeadingTriviaWidth())))
+    return false;
+  return referencesOf(receiver.name, owner, checker).some(
+    ({ parent }) =>
+      ts.isPropertyAccessExpression(parent) &&
+      parent.expression.kind === ts.SyntaxKind.ThisKeyword &&
+      ts.isAwaitExpression(outermostExpression(parent).parent),
+  );
+}
+
+function finalizerCleanup(call: CallExpression, receiver: Expression): boolean {
+  if (
+    !ts.isCallExpression(receiver) ||
+    !/^(?:cleanup|dispose|unlink|rm|close)$/.test(calleeNames(receiver).at(-1) ?? '')
+  )
+    return false;
+  const callback = outermostExpression(call).parent;
+  if (!ts.isArrowFunction(callback)) return false;
+  const finalizer = callback.parent;
+  return (
+    ts.isCallExpression(finalizer) &&
+    finalizer.arguments[0] === callback &&
+    ts.isPropertyAccessExpression(finalizer.expression) &&
+    finalizer.expression.name.text === 'finally'
+  );
+}
+
+// A terminal background task has no success continuation. Require an explicit discard or a
+// timer callback and a logger that actually receives the rejection.
 function observesRejection(
   call: CallExpression,
   receiver: Expression,
   callback: ArrowFunction | FunctionExpression,
+  checker?: CheckerAdapter,
 ): boolean {
-  const statement = outermostExpression(call).parent;
-  if (!ts.isExpressionStatement(statement) || !ts.isIdentifier(receiver)) return false;
+  if (!logsRejection(callback)) return false;
+  const parent = outermostExpression(call).parent;
+  const statement = ts.isVoidExpression(parent) ? outermostExpression(parent).parent : parent;
+  if (!ts.isExpressionStatement(statement)) return false;
   const body = statement.parent;
-  if (!ts.isBlock(body) || body.statements.length !== 1) return false;
+  if (!ts.isBlock(body) || body.statements.at(-1) !== statement) return false;
   const owner = body.parent;
-  if (
-    !ts.isFunctionLike(owner) ||
-    owner.type?.kind !== ts.SyntaxKind.VoidKeyword ||
-    !declaresPromiseParameter(owner, receiver.text)
-  )
-    return false;
-  return logsRejection(callback);
+  if (!ts.isFunctionLike(owner)) return false;
+  if (ts.isVoidExpression(parent)) return true;
+  // Observing a caller-supplied promise leaves the original rejection visible to the caller.
+  if (body.statements.length === 1 && ts.isIdentifier(receiver) && owner.type?.kind === ts.SyntaxKind.VoidKeyword)
+    return declaresPromiseParameter(owner, receiver.text);
+  const timer = owner.parent;
+  return (
+    !!checker &&
+    ts.isCallExpression(timer) &&
+    timer.arguments[0] === owner &&
+    isUnshadowedGlobal(timer.expression, 'setTimeout', checker)
+  );
 }
 
 function logsRejection(callback: ArrowFunction | FunctionExpression): boolean {
@@ -499,12 +609,23 @@ function logsRejection(callback: ArrowFunction | FunctionExpression): boolean {
   });
 }
 
-function checkSwallowedErrors(sourceFile: SourceFile, file: string, isGenerated?: boolean): Finding[] {
+function rejectionCallback(call: CallExpression, method: string): Expression | undefined {
+  if (method === 'catch') return call.arguments[0];
+  if (method === 'then') return call.arguments[1];
+  return undefined;
+}
+
+function checkSwallowedErrors(
+  sourceFile: SourceFile,
+  file: string,
+  isGenerated?: boolean,
+  checker?: CheckerAdapter,
+): Finding[] {
   if (!swallowedErrorApplies(sourceFile, file, isGenerated)) return [];
   const findings: Finding[] = [];
   walkNodes(sourceFile, (node: Node) => {
     if (ts.isCatchClause(node)) {
-      const kind = swallowKind(sourceFile, node);
+      const kind = swallowKind(sourceFile, node, checker);
       if (!kind) return;
       const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
       findings.push({
@@ -524,15 +645,9 @@ function checkSwallowedErrors(sourceFile: SourceFile, file: string, isGenerated?
       });
       return;
     }
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'catch' &&
-      node.arguments.length >= 1 &&
-      isPromiseReceiver(node.expression.expression)
-    ) {
-      const callback = node.arguments[0];
-      if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return;
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const callback = rejectionCallback(node, node.expression.name.text);
+      if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
       if (insideCleanupPath(node)) return;
       // A terminal concise callback hands the logger's return value to the caller as a fallback.
       if (!ts.isBlock(callback.body) && returnsCatchResult(node)) return;
@@ -541,7 +656,20 @@ function checkSwallowedErrors(sourceFile: SourceFile, file: string, isGenerated?
       );
       if (hasExplanatoryLeadingComment(sourceFile, statement?.pos ?? node.pos)) return;
       const kind = promiseSwallowKind(sourceFile, callback.body);
-      if (!kind || (kind === 'logs' && observesRejection(node, node.expression.expression, callback))) return;
+      if (!kind || (kind === 'logs' && observesRejection(node, node.expression.expression, callback, checker))) return;
+      const receiver = node.expression.expression;
+      if (
+        hasExplanatoryLeadingComment(sourceFile, callback.pos) ||
+        hasExplanatoryLeadingComment(sourceFile, receiver.end)
+      )
+        return;
+      if (!isRejectionHandler(receiver, checker)) return;
+      if (
+        node.expression.name.text === 'catch' &&
+        ts.isBlock(callback.body) &&
+        (guardsMissingResult(node) || observesPendingField(node, receiver, checker) || finalizerCleanup(node, receiver))
+      )
+        return;
       const position = sourceFile.getLineAndCharacterOfPosition(callback.getStart(sourceFile));
       findings.push({
         file,

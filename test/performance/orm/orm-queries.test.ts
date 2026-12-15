@@ -229,6 +229,34 @@ test('recognizes consumed Knex builders and Kysely select execution while leavin
     }`);
 });
 
+test('loop checks distinguish package-backed execution from constructing a query', () => {
+  const findings = lint(
+    `import { SelectQueryBuilder } from 'typeorm';
+    import { Model } from 'sequelize';
+    import { Model as DocumentModel } from 'mongoose';
+    export async function run(builder: SelectQueryBuilder, docs: DocumentModel, ids: number[]) {
+      for (const id of ids) {
+        await builder.where({id}).getOne();
+        await Model.findOrCreate({where: {id}});
+        await docs.aggregate([{$match: {id}}]);
+        docs.aggregate([{$match: {id}}]);
+        builder.where({id});
+      }
+    }`,
+    {
+      'node_modules/typeorm/index.d.ts':
+        'export class SelectQueryBuilder {where(fields: object): this; getOne(): Promise<object>}',
+      'node_modules/sequelize/index.d.ts':
+        'export class Model { static findOrCreate(options: object): Promise<object> }',
+      'node_modules/mongoose/index.d.ts': 'export class Model {aggregate(stages: object[]): PromiseLike<object[]>}',
+    },
+  );
+  assert.deepEqual(
+    findings.filter((finding) => finding.ruleId === 'orm-query-in-loop').map((finding) => finding.line),
+    [6, 7, 8],
+  );
+});
+
 test('TypeORM repository and manager writes and row-changing raw queries in loops are reported', () => {
   const source = `import { Repository, EntityManager, DataSource } from 'typeorm';
     declare const repo: Repository<{ id: number }>, manager: EntityManager, db: DataSource;

@@ -87,7 +87,18 @@ function modelTarget(receiver: Expression, checker: CheckerAdapter): ModelTarget
     const step = node.expression.name.text;
     const inner =
       step === 'scope' || step === 'unscoped' ? modelTarget(node.expression.expression, checker) : undefined;
-    return inner && { name: inner.name, scoped: step === 'scope' };
+    // Sequelize also clears the default scope with scope() or scope(null).
+    const scoped =
+      step === 'scope' &&
+      node.arguments.some((argument) => {
+        const value = plain(argument);
+        return (
+          value.kind !== ts.SyntaxKind.NullKeyword &&
+          !(ts.isIdentifier(value) && value.text === 'undefined') &&
+          !(ts.isArrayLiteralExpression(value) && !value.elements.length)
+        );
+      });
+    return inner && { name: inner.name, scoped };
   }
   if (!ts.isIdentifier(node)) return;
   const declaration = resolvedDeclaration(node, checker);

@@ -171,7 +171,15 @@ function unexecutedEnd(reference: Identifier): boolean {
 function kyselyTransaction(call: CallExpression, checker: CheckerAdapter): SessionCheckout | undefined {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'execute' || call.arguments.length) return;
-  const start = ts.skipOuterExpressions(callee.expression);
+  let start = ts.skipOuterExpressions(callee.expression);
+  while (
+    ts.isCallExpression(start) &&
+    ts.isPropertyAccessExpression(start.expression) &&
+    ['setIsolationLevel', 'setAccessMode'].includes(start.expression.name.text) &&
+    start.arguments.length === 1
+  ) {
+    start = ts.skipOuterExpressions(start.expression.expression);
+  }
   if (!ts.isCallExpression(start) || calleeName(start) !== 'startTransaction' || start.arguments.length) return;
   if (!declaredIn(start, checker, ['kysely'])) return;
   return {

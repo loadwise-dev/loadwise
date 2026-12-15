@@ -13,7 +13,7 @@ const quotedEscapes: Readonly<Record<string, number>> = {
 // Git C-quotes a path holding `"`, `\` or control characters even with core.quotepath=false; octal
 // escapes are UTF-8 bytes.
 function unquoteGitPath(name: string) {
-  if (!name.startsWith('"')) return name;
+  if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name;
   const bytes: number[] = [];
   const body = name.slice(1, -1);
   for (let index = 0; index < body.length; index += 1) {
@@ -26,9 +26,11 @@ function unquoteGitPath(name: string) {
       bytes.push(Number.parseInt(body.slice(index + 1, index + 4), 8));
       index += 3;
     } else if (index + 1 < body.length) {
-      bytes.push(quotedEscapes[body[index + 1]] ?? body.charCodeAt(index + 1));
+      const byte = quotedEscapes[body[index + 1]];
+      if (byte === undefined) return name;
+      bytes.push(byte);
       index += 1;
-    }
+    } else return name;
   }
   return Buffer.from(bytes).toString('utf8');
 }

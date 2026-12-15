@@ -8,7 +8,9 @@ function readProperty(object: Expression | undefined, name: string): Expression 
   for (let index = object.properties.length - 1; index >= 0; index--) {
     const property = object.properties[index];
     if (!property.name || ts.isComputedPropertyName(property.name)) return;
-    if (property.name.text === name) return ts.isPropertyAssignment(property) ? property.initializer : undefined;
+    if (property.name.text !== name) continue;
+    if (ts.isShorthandPropertyAssignment(property)) return property.name;
+    return ts.isPropertyAssignment(property) ? property.initializer : undefined;
   }
 }
 

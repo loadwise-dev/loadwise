@@ -121,11 +121,13 @@ function withHookBlock(existing: string | undefined, block: string): HookText {
 }
 
 function lefthookInstructions(configName: string, mode: HookMode, projectPath: string): string {
+  const command =
+    `cd ${shellDoubleQuote(shellDirectoryTarget(projectPath))} && ${checkCommand}` +
+    (mode === 'block' ? '' : ' || true');
   return [
     `${configName} found, so it was not edited. Add this under pre-commit.commands:`,
     `  ${toolName}:`,
-    `    run: cd ${shellDoubleQuote(shellDirectoryTarget(projectPath))} && ${checkCommand}` +
-      (mode === 'block' ? '' : ' || true'),
+    `    run: '${command.replaceAll("'", "''")}'`,
   ].join('\n');
 }
 
@@ -138,9 +140,29 @@ function readIfPresent(filename: string): string | undefined {
   }
 }
 
+// A temporary hooksPath may be staging a worktree hook before it becomes active.
+// Keep Husky's managed hook when the persistent setting still points to its shim.
+function usesHusky(gitRoot: string, husky: string, hooksDirectory: string): boolean {
+  if (!fs.statSync(husky, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const shim = path.join(husky, '_');
+  if (hooksDirectory === shim) return true;
+  const config = runGit(gitRoot, ['config', '--show-scope', '--get-all', 'core.hooksPath']);
+  if (config.status === 1) return true;
+  if (config.status !== 0) return false;
+  const scopes = config.stdout.trimEnd().split(/\r?\n/);
+  // runGit disables hooks on config reads by appending its own command-line override.
+  // Ignore only that final override when detecting an otherwise unconfigured checkout.
+  if (scopes.at(-1) === 'command\t' + process.execPath) scopes.pop();
+  if (scopes.length === 0) return true;
+  if (!scopes.at(-1)?.startsWith('command\t')) return false;
+  const persistent = scopes.filter((entry) => !entry.startsWith('command\t')).at(-1);
+  return !!persistent && path.resolve(gitRoot, persistent.slice(persistent.indexOf('\t') + 1)) === shim;
+}
+
 function hookFilename(gitRoot: string): string {
-  if (fs.existsSync(path.join(gitRoot, '.husky'))) return path.join(gitRoot, '.husky', 'pre-commit');
   const hooksDirectory = path.resolve(gitRoot, gitOutput(gitRoot, ['rev-parse', '--git-path', 'hooks']));
+  const husky = path.join(gitRoot, '.husky');
+  if (usesHusky(gitRoot, husky, hooksDirectory)) return path.join(husky, 'pre-commit');
   return path.join(hooksDirectory, 'pre-commit');
 }
 

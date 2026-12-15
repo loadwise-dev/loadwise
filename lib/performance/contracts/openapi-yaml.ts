@@ -45,15 +45,18 @@ function indexAliases(document: Document.Parsed) {
     if (isAlias(node)) {
       aliasUses += 1;
       const anchor = anchors.get(node.source);
+      if (anchor?.size === 0) throw new Error('Recursive YAML alias. Compare a JSON export instead.');
       aliasTargets.set(node, anchor?.node);
       return anchor?.size ?? 1;
     }
     if (isPair(node)) return sizeOf(node.key) + sizeOf(node.value);
+    // A zero size marks an anchor whose children are still being indexed.
+    if (isNode(node) && node.anchor) anchors.set(node.anchor, { node, size: 0 });
     let size = 1;
     if (isMap(node) || isSeq(node)) for (const item of node.items) size += sizeOf(item);
     if (isNode(node) && node.anchor) {
       anchoredNodes += 1;
-      anchors.set(node.anchor, { node, size });
+      if (anchors.get(node.anchor)?.node === node) anchors.set(node.anchor, { node, size });
     }
     return size;
   };

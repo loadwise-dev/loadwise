@@ -41,6 +41,7 @@ export function listenerCapture(options?: Expression): boolean | undefined {
   if (!ts.isObjectLiteralExpression(value)) return;
   let capture = false;
   for (const property of value.properties) {
+    if (ts.isShorthandPropertyAssignment(property) && property.name.text !== 'capture') continue;
     if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return;
     if (property.name.text !== 'capture') continue;
     const flag = ts.skipOuterExpressions(property.initializer);

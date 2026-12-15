@@ -1,5 +1,6 @@
 // The checkers `loadwise check` can run, in report order. Each runs as a child process of the loadwise CLI, so it keeps
 // its own process-wide state and output.
+import { optionArguments } from '../system/shell-argument.js';
 import { spawnChecker } from './spawn-checker.js';
 import { conventionalProjects } from '../conventional-projects.js';
 import {
@@ -125,6 +126,8 @@ function mergeContractReport(
   }
   return {
     code,
+    findingCount: sourceReport.findings.length + contractReport.findings.length,
+    ...((source.hasAutomaticFixes || contracts.hasAutomaticFixes) && { hasAutomaticFixes: true }),
     stdout: JSON.stringify({
       ...sourceReport,
       findings: [...sourceReport.findings, ...contractReport.findings],
@@ -134,9 +137,18 @@ function mergeContractReport(
   };
 }
 
+function directoryArgument(directory: string): string {
+  return directory.startsWith('-') ? './' + directory : directory;
+}
+
+function workspaceArguments(workspaces: readonly string[]): string[] {
+  return workspaces.flatMap((selector) => optionArguments('--workspace', selector));
+}
+
 function hasConventionalSources(directory: string, flags: readonly string[]): boolean {
   return (
-    !flags.includes('--loadwise-config') && !flags.includes('--policy') && conventionalProjects(directory).length > 0
+    !flags.some((flag) => /^--(?:loadwise-config|policy)(?:=|$)/.test(flag)) &&
+    conventionalProjects(directory).length > 0
   );
 }
 
@@ -145,7 +157,7 @@ function runSourceChecker(
   command: 'perf' | 'rel' | 'a11y',
   { directory, flags, workspaces, relative }: PillarRunOptions,
 ): Promise<ChildRun | undefined> {
-  const workspaceFlags = workspaces.flatMap((selector: string) => ['--workspace', selector]);
+  const workspaceFlags = workspaceArguments(workspaces);
   // Sending the folder keeps source files outside its config eligible for standalone rules.
   if (
     workspaces.length ||
@@ -156,7 +168,7 @@ function runSourceChecker(
     coveringConfig(directory) ||
     (command === 'perf' && mayHavePerfMarkup(directory))
   ) {
-    return runChecker([command, '-p', relative(directory), ...workspaceFlags, ...flags]);
+    return runChecker([command, '-p', directoryArgument(relative(directory)), ...workspaceFlags, ...flags]);
   }
   console.error(
     `Note: no tsconfig.json or jsconfig.json in ${directory}${missingSourcesDetail(directory)}; skipped the ${titleList([command])} checker.`,
@@ -181,26 +193,33 @@ function runAccessibilityChecker(
     });
   }
   const { directory, flags, workspaces, relative } = options;
-  const workspaceFlags = workspaces.flatMap((selector: string) => ['--workspace', selector]);
-  return runChecker(['a11y', '-p', relative(directory), ...workspaceFlags, ...flags]);
+  const workspaceFlags = workspaceArguments(workspaces);
+  return runChecker(['a11y', '-p', directoryArgument(relative(directory)), ...workspaceFlags, ...flags]);
 }
 
 function runSecurityDependencies({ directory, flags, relative }: PillarRunOptions): Promise<ChildRun> {
   // Lockfile findings cover the pinned versions, regardless of which source lines changed.
   const dependencyFlags: string[] = [];
   for (let index = 0; index < flags.length; index++) {
-    if (flags[index] === '--staged') continue;
+    if (flags[index] === '--staged' || flags[index].startsWith('--changed-since=')) continue;
     if (flags[index] === '--changed-since') index++;
     else dependencyFlags.push(flags[index]);
   }
-  return runChecker(['sec', 'deps', '--online', relative(directory), ...dependencyFlags]);
+  return runChecker(['sec', 'deps', '--online', directoryArgument(relative(directory)), ...dependencyFlags]);
 }
 
 function runFileSecurity(options: PillarRunOptions): Promise<ChildRun | undefined> | undefined {
   const { directory, relative, flags, online, workspaces } = options;
   if (hasInfrastructureFiles(directory)) {
-    const workspaceFlags = workspaces.flatMap((selector: string) => ['--workspace', selector]);
-    return runChecker(['sec', '-p', relative(directory), ...workspaceFlags, ...flags, ...(online ? ['--online'] : [])]);
+    const workspaceFlags = workspaceArguments(workspaces);
+    return runChecker([
+      'sec',
+      '-p',
+      directoryArgument(relative(directory)),
+      ...workspaceFlags,
+      ...flags,
+      ...(online ? ['--online'] : []),
+    ]);
   }
   if (online) return runSecurityDependencies(options);
 }
@@ -230,12 +249,7 @@ const pillars: PillarDefinition[] = [
     ruleIds: () => rulesByPillar.maintainability.knownRules,
     findingRoot: (directory: string) => directory,
     run: ({ directory, flags, workspaces, relative }) =>
-      runChecker([
-        'maint',
-        relative(directory),
-        ...workspaces.flatMap((selector: string) => ['--workspace', selector]),
-        ...flags,
-      ]),
+      runChecker(['maint', directoryArgument(relative(directory)), ...workspaceArguments(workspaces), ...flags]),
   },
   {
     ...checkerDetails('sec'),
@@ -251,8 +265,15 @@ const pillars: PillarDefinition[] = [
         configlessSources(directory) ||
         coveringConfig(directory)
       ) {
-        const workspaceFlags = workspaces.flatMap((selector: string) => ['--workspace', selector]);
-        return runChecker(['sec', '-p', relative(directory), ...workspaceFlags, ...flags, ...onlineFlags]);
+        const workspaceFlags = workspaceArguments(workspaces);
+        return runChecker([
+          'sec',
+          '-p',
+          directoryArgument(relative(directory)),
+          ...workspaceFlags,
+          ...flags,
+          ...onlineFlags,
+        ]);
       }
       const fileSecurity = runFileSecurity({ directory, flags, relative, online, workspaces });
       if (fileSecurity) return fileSecurity;
@@ -382,13 +403,14 @@ async function runSharedSourceCheck(
   ) {
     return runWithoutSourceConfig(shared, options, directory);
   }
-  const workspaceFlags = workspaces.flatMap((selector: string) => ['--workspace', selector]);
+  const workspaceFlags = workspaceArguments(workspaces);
   // Each pillar's options carry only its own --ignore ids, so the shared child receives all of them.
   const sharedFlags = [...flags];
   for (const other of others) {
     const otherFlags = options(other).flags;
     for (let index = 0; index < otherFlags.length; index++) {
       if (otherFlags[index] === '--ignore') sharedFlags.push('--ignore', otherFlags[++index]);
+      else if (otherFlags[index].startsWith('--ignore=')) sharedFlags.push(otherFlags[index]);
     }
   }
   const security = shared.find(({ name }) => name === 'sec');
@@ -400,7 +422,7 @@ async function runSharedSourceCheck(
       [
         primary.name,
         '-p',
-        relative(directory),
+        directoryArgument(relative(directory)),
         ...workspaceFlags,
         '--with',
         others.map(({ name }) => name).join(','),

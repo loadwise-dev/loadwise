@@ -16,6 +16,7 @@ import type {
   Identifier,
   Node,
   ParameterDeclaration,
+  PropertyAccessExpression,
   PropertyDeclaration,
   SourceFile,
 } from 'typescript';
@@ -35,7 +36,6 @@ const closedValidators = new Set([
   'IsDivisibleBy',
   'IsUUID',
   'IsEnum',
-  'IsIn',
   'IsBoolean',
   'IsBooleanString',
   'IsDate',
@@ -192,6 +192,7 @@ function validatorStrength(
   if (binding?.module !== 'class-validator') return;
   const name = binding.exported;
   if (name === undefined) return;
+  if (name === 'IsIn') return literalList(call) ? 'all' : undefined;
   if (closedValidators.has(name)) return 'all';
   if (wordValidators.has(name)) return 'words';
   if (name === 'Matches')
@@ -365,21 +366,26 @@ function chainLibrary(node: Node, checker: CheckerAdapter): string | undefined {
   }
 }
 
+function literalList(call: CallExpression) {
+  const list = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  return list && ts.isArrayLiteralExpression(list) && list.elements.length > 0 && list.elements.every(isLiteralValue);
+}
+
 function literalArguments(call: CallExpression) {
   const values =
     call.arguments.length === 1 && ts.isArrayLiteralExpression(call.arguments[0])
       ? call.arguments[0].elements
       : call.arguments;
+  return values.length > 0 && values.every(isLiteralValue);
+}
+
+function isLiteralValue(value: Expression) {
   return (
-    values.length > 0 &&
-    values.every(
-      (value) =>
-        ts.isStringLiteralLike(value) ||
-        ts.isNumericLiteral(value) ||
-        value.kind === ts.SyntaxKind.NullKeyword ||
-        value.kind === ts.SyntaxKind.TrueKeyword ||
-        value.kind === ts.SyntaxKind.FalseKeyword,
-    )
+    ts.isStringLiteralLike(value) ||
+    ts.isNumericLiteral(value) ||
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword
   );
 }
 
@@ -442,6 +448,7 @@ function baseShape(
   sinkKind?: SinkKind,
 ): SchemaShape | undefined {
   if (openBases.has(name)) return { kind: 'open' };
+  if (['enum', 'enum_', 'picklist'].includes(name) && !literalList(call)) return { kind: 'open' };
   if (name === 'literal' && !literalArguments(call)) return { kind: 'open' };
   if (closedBases.has(name)) return { kind: 'closed' };
   if (name === 'object' || name === 'strictObject' || name === 'looseObject') {
@@ -479,15 +486,11 @@ function pipeShape(
   let shape = first && schemaShape(first, checker, depth + 1, sinkKind);
   for (const action of actions) {
     const actionCall = ts.skipOuterExpressions(action);
-    if (
-      !ts.isCallExpression(actionCall) ||
-      !ts.isPropertyAccessExpression(actionCall.expression) ||
-      chainLibrary(actionCall, checker) !== 'valibot'
-    ) {
+    const method = ts.isCallExpression(actionCall) && valibotMethod(actionCall, checker);
+    if (!method || !ts.isCallExpression(actionCall)) {
       shape = undefined;
       continue;
     }
-    const method = actionCall.expression.name.text;
     if (closedRefinement(method, actionCall, checker, sinkKind)) shape = { kind: 'closed' };
     else if (['transform', 'transformAsync', 'rawTransform', 'rawTransformAsync'].includes(method))
       shape = { kind: 'open' };
@@ -546,6 +549,10 @@ function schemaValueShape(
   const callee = ts.skipOuterExpressions(expression.expression);
   const structFactory = superstructExport(expression, callee, checker);
   if (structFactory) return superstructShape(structFactory, expression, checker);
+  if (ts.isIdentifier(callee)) {
+    const method = valibotMethod(expression, checker);
+    if (method) return baseShape(method, expression, checker, depth, sinkKind);
+  }
   if (!ts.isPropertyAccessExpression(callee)) return;
   const name = callee.name.text;
   const receiver = ts.skipOuterExpressions(callee.expression);
@@ -559,6 +566,18 @@ function schemaValueShape(
     return chainLibrary(receiver, checker) && closedRefinement(name, expression, checker, sinkKind)
       ? { kind: 'closed' }
       : undefined;
+  return refinedShape(shape, callee, expression, checker, sinkKind);
+}
+
+function refinedShape(
+  shape: SchemaShape,
+  callee: PropertyAccessExpression,
+  expression: CallExpression,
+  checker: CheckerAdapter,
+  sinkKind?: SinkKind,
+): SchemaShape | undefined {
+  const name = callee.name.text;
+  const receiver = ts.skipOuterExpressions(callee.expression);
   // Joi checks allowed references before its ordinary refinements. A sibling value admitted this
   // way keeps its provenance even when the base and the following numeric rules look closed.
   if (shape.kind === 'dynamic-allowlist') return shape;
@@ -583,6 +602,21 @@ function schemaValueShape(
   return neutralModifiers.has(name) || patternRefinements.has(name) ? shape : undefined;
 }
 
+function valibotMethod(call: CallExpression, checker: CheckerAdapter) {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (ts.isIdentifier(callee)) {
+    const binding = importedFrom(callee, checker);
+    if (binding?.module === 'valibot') return binding.exported;
+  }
+  if (ts.isPropertyAccessExpression(callee) && chainLibrary(call, checker) === 'valibot') return callee.name.text;
+}
+
+function valibotCall(call: CallExpression, method: string | undefined): SchemaCall | undefined {
+  if (method === 'parse' || method === 'parseAsync') return { schema: call.arguments[0], input: call.arguments[1] };
+  if (method === 'safeParse' || method === 'safeParseAsync')
+    return { schema: call.arguments[0], input: call.arguments[1], wrapper: 'output' };
+}
+
 // `schema.parse(input)` and friends: { input, schema, wrapper } where `wrapper` names the result
 // field that holds the parsed value (`safeParse(...).data`, joi's `validate(...).value`, valibot's
 // `safeParse(...).output`).
@@ -591,6 +625,7 @@ function schemaCall(call: CallExpression, checker: CheckerAdapter): SchemaCall |
   const structMethod = superstructExport(call, callee, checker);
   if (structMethod === 'create' || structMethod === 'mask')
     return { input: call.arguments[0], schema: call.arguments[1] };
+  if (ts.isIdentifier(callee)) return valibotCall(call, valibotMethod(call, checker));
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   const receiver = ts.skipOuterExpressions(callee.expression);
@@ -598,10 +633,7 @@ function schemaCall(call: CallExpression, checker: CheckerAdapter): SchemaCall |
   // schema)`.
   if (ts.isIdentifier(receiver)) {
     const library = schemaLibrary(receiver, checker);
-    if (library === 'valibot' && ['parse', 'parseAsync'].includes(method))
-      return { schema: call.arguments[0], input: call.arguments[1] };
-    if (library === 'valibot' && ['safeParse', 'safeParseAsync'].includes(method))
-      return { schema: call.arguments[0], input: call.arguments[1], wrapper: 'output' };
+    if (library === 'valibot') return valibotCall(call, method);
     if (library === 'joi' && method === 'attempt') return { schema: call.arguments[1], input: call.arguments[0] };
     if (library) return;
   }

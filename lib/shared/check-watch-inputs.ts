@@ -37,8 +37,9 @@ function watchPrunedDirectory(
   const watchers = new Map<string, WatchHandle>();
 
   function remove(directory: string): void {
+    const prefix = directory.endsWith(path.sep) ? directory : directory + path.sep;
     for (const [watched, watcher] of watchers) {
-      if (watched !== directory && !watched.startsWith(directory + path.sep)) continue;
+      if (watched !== directory && !watched.startsWith(prefix)) continue;
       watcher.close();
       watchers.delete(watched);
     }

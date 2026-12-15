@@ -61,7 +61,7 @@ function prepareSublime(directory: string, server: EditorServerCommand, packages
     throw new Error(
       `The Sublime package link at ${target} has a missing target. Remove the stale link and rerun setup. The generated Loadwise package is at ${directory}.`,
     );
-  else if (!existing.isSymbolicLink() || fs.realpathSync(target) !== fs.realpathSync(directory))
+  else if (!existing.isSymbolicLink() || path.relative(fs.realpathSync(target), fs.realpathSync(directory)) !== '')
     throw new Error(
       `Another Sublime package already exists at ${target}. The generated Loadwise package is at ${directory}.`,
     );

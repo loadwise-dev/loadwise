@@ -56,7 +56,7 @@ const OBJECTION_SINGLES = new Set(['BelongsToOneRelation', 'HasOneRelation', 'Ha
 // One token of an Objection relation expression: a name, or one of `.`, `,`, `[` and `]`.
 const RELATION_TOKEN = /\s*([\w$]+|[.,[\]])\s*/y;
 // Modifier lists (`pets(onlyDogs)`) and aliases (`children as kids`) do not change what is joined.
-const RELATION_DECORATIONS = /\([^)]*\)|\s+as\s+[\w$]+/g;
+const RELATION_DECORATIONS = /\([^)]*\)|\s+as\s+[\w$]+/gi;
 
 const MIKRO_ORM_MESSAGE =
   "This query populates two collection relations with the joined strategy, so the SQL returns one row per combination of their items and the result grows as the product of the two sizes. Load the second collection in its own query (set `strategy: 'select-in'` or `'balanced'`).";
@@ -389,8 +389,7 @@ function queryRootModel(receiver: Expression, checker: CheckerAdapter): SymbolAd
   let current = ts.skipOuterExpressions(receiver);
   while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
     const access = current.expression;
-    if (access.name.text === 'query' && current.arguments.length === 0)
-      return classSymbolOf(access.expression, checker);
+    if (access.name.text === 'query' && current.arguments.length <= 1) return classSymbolOf(access.expression, checker);
     current = ts.skipOuterExpressions(access.expression);
   }
 }

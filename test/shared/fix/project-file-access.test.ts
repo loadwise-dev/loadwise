@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { projectFileAccess, writeFixUpdates } from '../../../lib/shared/fix/project-file-access.js';
 import { fileKey } from '../../../lib/shared/system/file-key.js';
+import { ReversalLockBusy } from '../../../lib/shared/fix/reversal-lock.js';
 import * as maintainability from '../../../lib/maintainability/cli/fix-cli.js';
 import * as performance from '../../../lib/performance/cli/fix-cli.js';
 import type { TestContext } from 'node:test';
@@ -211,6 +212,19 @@ test('writes preserve a dangling project symlink', (context) => {
   assert.equal(fs.existsSync(missing), false);
 });
 
+test('failed precommit checks remove only newly created empty parent directories', (context) => {
+  const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
+  const file = path.join(root, 'new', 'nested', 'file.txt');
+  const abort = () => {
+    throw new Error('snapshot changed');
+  };
+  assert.throws(
+    () => writeFixUpdates([{ file, before: undefined, after: 'after' }], undefined, abort),
+    /snapshot changed/,
+  );
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
 test('a new file is created with its folders, and a replaced file keeps its mode', (context) => {
   const root = folder(context, 'loadwise-file-access-');
   const files = projectFileAccess([root]);
@@ -273,6 +287,24 @@ test('a competing fix cannot replace the target between the final check and rena
   assert.deepEqual(fs.readdirSync(root), ['target.txt']);
 });
 
+test('fixes leave a hard-linked owner claim untouched even when its PID is stale', (context) => {
+  const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
+  const file = path.join(root, 'target.txt');
+  fs.writeFileSync(file, 'original');
+  const key = createHash('sha256').update(fileKey(file)).digest('hex');
+  const claim = path.join(root, `.loadwise-${key}.reversal-active.lock`);
+  const original = path.join(root, 'owner');
+  fs.writeFileSync(original, `99999999-${randomUUID()}.lock`);
+  try {
+    fs.linkSync(original, claim);
+  } catch {
+    return context.skip('hard links unavailable');
+  }
+  assert.throws(() => writeFixUpdates([{ file, before: 'original', after: 'changed' }]), ReversalLockBusy);
+  assert.equal(fs.statSync(claim).nlink, 2);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'original');
+});
+
 test('a live target claim blocks competing writes regardless of age and is named in the refusal', (context) => {
   const root = fs.realpathSync.native(folder(context, 'loadwise-file-access-'));
   const file = path.join(root, 'target.txt');
@@ -282,7 +314,10 @@ test('a live target claim blocks competing writes regardless of age and is named
   fs.writeFileSync(claim, '');
   assert.throws(
     () => writeFixUpdates([{ file, before: 'original', after: 'first' }]),
-    (error: Error) => error.message.includes('already in progress') && error.message.includes(claim),
+    (error: Error) =>
+      error instanceof ReversalLockBusy &&
+      error.message.includes('already in progress') &&
+      error.message.includes(claim),
   );
   assert.equal(fs.readFileSync(file, 'utf8'), 'original');
   const anHourAgo = new Date(Date.now() - 60 * 60 * 1000);

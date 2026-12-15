@@ -54,6 +54,13 @@ test('a // directive reviews Jenkinsfile and Terraform findings, but not finding
     '}',
   ];
   const terraformLookup = fileReviewReason('infra/main.tf', terraform.join('\n'));
+  const comment = fileReviewReason(
+    'infra/main.tf',
+    "target = 1 // owner's note // loadwise-reviewed sample -- intentional",
+  );
+  assert.equal(comment?.({ line: 1, ruleId: 'sample' }), 'Reviewed in source: intentional');
+  const quoted = fileReviewReason('infra/main.tf', 'target = "// loadwise-reviewed sample -- literal"');
+  assert.equal(quoted?.({ line: 1, ruleId: 'sample' }), undefined);
   assert.match(terraformLookup?.({ line: 3, ruleId: 'terraform-hardcoded-credential' }) ?? '', /validated upstream/);
   const dockerfile = ['FROM node:22', directive('dockerfile-runs-as-root'), 'USER root'];
   const dockerLookup = fileReviewReason('Dockerfile', dockerfile.join('\n'));

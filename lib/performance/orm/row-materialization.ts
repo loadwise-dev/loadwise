@@ -430,6 +430,7 @@ function sortDirection(sort: MemberName, checker: CheckerAdapter): 'ASC' | 'DESC
   const call = sort.parent.parent;
   const callback = ts.isCallExpression(call) && call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
+  if (ts.isBlock(callback.body) && callback.body.statements.length !== 1) return;
   const [first, second] = callback.parameters;
   const body = ts.isBlock(callback.body)
     ? callback.body.statements.find(ts.isReturnStatement)?.expression

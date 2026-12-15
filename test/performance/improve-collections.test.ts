@@ -114,7 +114,7 @@ test('reduce concat and Object.assign skip in-place assign, empty concat, fixed 
   );
 });
 
-test('loop object spread of a local accumulator becomes a keyed assignment', (context) => {
+test('loop object spread defines an own data property on the local accumulator', (context) => {
   const { change, note } = changeFor(
     context,
     loopCopy,
@@ -126,9 +126,22 @@ test('loop object spread of a local accumulator becomes a keyed assignment', (co
   return byId;
 }`,
   );
-  assert.deepEqual(change, { before: `byId = { ...byId, [row.id]: row };`, after: `byId[row.id] = row;` });
+  assert.deepEqual(change, {
+    before: `byId = { ...byId, [row.id]: row };`,
+    after: `Object.defineProperty(byId, row.id, { value: row, writable: true, enumerable: true, configurable: true });`,
+  });
   assert.ok(note);
   assert.match(note, /__proto__/);
+  const row = { id: '__proto__' };
+  const byId = {};
+  new Function('byId', 'row', change.after)(byId, row);
+  assert.equal(Object.getPrototypeOf(byId), Object.prototype);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(byId, row.id), {
+    value: row,
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
 });
 
 test('loop object spread keeps reads of the old value on the right-hand side', (context) => {
@@ -143,7 +156,7 @@ test('loop object spread keeps reads of the old value on the right-hand side', (
   );
   assert.deepEqual(change, {
     before: `for (const row of rows) counts = { ...counts, [row.id]: (counts[row.id] ?? 0) + 1 };`,
-    after: `for (const row of rows) counts[row.id] = (counts[row.id] ?? 0) + 1;`,
+    after: `for (const row of rows) Object.defineProperty(counts, row.id, { value: (counts[row.id] ?? 0) + 1, writable: true, enumerable: true, configurable: true });`,
   });
 });
 
@@ -201,7 +214,7 @@ test('loop object spread is fixed in plain JavaScript without a type annotation'
   );
   assert.deepEqual(change, {
     before: `for (const row of rows) byId = { ...byId, [row.id]: row };`,
-    after: `for (const row of rows) byId[row.id] = row;`,
+    after: `for (const row of rows) Object.defineProperty(byId, row.id, { value: row, writable: true, enumerable: true, configurable: true });`,
   });
 });
 

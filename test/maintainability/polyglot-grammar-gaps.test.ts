@@ -33,6 +33,26 @@ func ${name}(items []int, limit int) *int {
 }
 `;
 
+test(
+  'Go generic methods preserve body findings and reject invalid type parameters and bodies',
+  nativeOnly,
+  async (context) => {
+    const method = deepGo('(store *Store) Read[T Item]').replace('new(total * 2)', '&total');
+    const { findings, unparsable } = await scan(context, {
+      'method.go': method,
+      'receiver.go': 'package main\nfunc (d Deps) Get[H Handle](k ModuleKey) (H, bool) { return h, true }',
+      'keyword.go': method.replace('[T Item]', '[T return]'),
+      'broken.go': method.replace('return &total', 'return 1 +'),
+      'constraint.go': method.replace('[T Item]', '[T 2]'),
+    });
+    assert.deepEqual(unparsable.map((issue) => issue.file).sort(), ['broken.go', 'constraint.go', 'keyword.go']);
+    assert.deepEqual(
+      findings.map(({ file, line, ruleId }) => [file, line, ruleId]),
+      [['method.go', 7, 'deep-control-flow']],
+    );
+  },
+);
+
 test('Go 1.26 new(expr) calls parse and keep their findings', nativeOnly, async (context) => {
   const { root, findings, unparsable } = await scan(context, {
     'deep.go': deepGo('Deep'),

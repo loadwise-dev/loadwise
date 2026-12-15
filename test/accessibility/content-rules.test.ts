@@ -204,8 +204,10 @@ test('Angular form bindings corroborate personal-data control IDs on text inputs
   const email =
     '<input id="emailControl" [formField]="registerForm.email" type="text" matInput aria-label="Email address field">';
   const file = 'register.component.html';
+  const direct = '<input id="emailControl" [formControl]="email" aria-label="Email">';
   for (const input of [
     email,
+    direct,
     '<input id="phone-control" [formControl]="account.controls.phone" aria-label="Phone">',
     '<input id="firstNameControl" formControlName="firstName" aria-label="First name">',
   ]) {
@@ -217,6 +219,10 @@ test('Angular form bindings corroborate personal-data control IDs on text inputs
     rule,
     [],
     [
+      direct.replace('"email"', '"emailFilter"'),
+      direct.replace('"email"', '"email()"'),
+      direct.replace('"email"', '"controls[email]"'),
+      direct.replace('aria-label', 'autocomplete="email" aria-label'),
       email.replace('registerForm.email', 'registerForm.contactFilter'),
       email.replace('registerForm.email', 'chooseField().email'),
       email.replace('emailControl', 'emailFilterControl'),

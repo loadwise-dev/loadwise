@@ -55,7 +55,8 @@ function visiblePath(start: Statement, end: Statement): readonly Statement[] | u
   const cleanup = end.parent;
   if (!ts.isBlock(cleanup) || !ts.isTryStatement(cleanup.parent)) return;
   const attempt = cleanup.parent;
-  if (attempt.parent !== block || attempt.catchClause || attempt.finallyBlock !== cleanup) return;
+  // The successful path reaches finally without executing the error handler.
+  if (attempt.parent !== block || attempt.finallyBlock !== cleanup) return;
   const position = statementsAfterCheckout.indexOf(attempt);
   if (position < 0) return;
   return [

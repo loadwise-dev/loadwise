@@ -51,7 +51,7 @@ const maxBranchDepth = 3;
 // Request parts that a body parser or query-string parser can turn into objects. Route parameters,
 // headers, URLs, `request.text()` and Hono's `c.req.query('name')` are always strings.
 const objectCapableSource =
-  /\.(?:body|query\b(?!\s*\()|cookies|signedCookies|input)\b|\.(?:json|parseBody|formData|queries)\(|^\s*(?:\{\s*)?input\b|@(?:Body|Query|Args|MessageBody)\(/;
+  /\.(?:body|query\b(?!\s*\()|cookies|signedCookies|input)\b|\.(?:json|parseBody|formData|queries)\(|^\s*(?:\{\s*)?input\b|@(?:Body|Query|Args|MessageBody)\(|\b(?:readBody|getQuery)\(|^args\b/;
 
 function message(label: string) {
   return `\`${label}\` is used as a query filter value and can be an object such as \`{ "$ne": null }\`, changing what the query matches. Pass \`String(value)\` or wrap it as \`{ $eq: value }\`, or validate the body with a schema.`;
@@ -161,7 +161,7 @@ function filterArguments(call: CallExpression, method: string, checker: CheckerA
   if (method === 'distinct') return [call.arguments[1]];
   if (method !== 'aggregate') return [];
   const pipeline = call.arguments[0] && resolveLocalLiteral(call.arguments[0], checker);
-  if (!pipeline || !ts.isArrayLiteralExpression(pipeline)) return [];
+  if (!pipeline || !ts.isArrayLiteralExpression(pipeline)) return [call.arguments[0]];
   const stages = [...pipeline.elements, ...pushedStages(call.arguments[0], call, checker)];
   return stages.flatMap((stage) => {
     const value = ts.skipOuterExpressions(stage);
@@ -468,6 +468,8 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   );
   if (!filters.length) return;
   if (!isMongoReceiver(call, context, method)) return filters.forEach((filter) => checkWhereOnly(filter, context));
+  if (method === 'aggregate' && filters[0] === call.arguments[0])
+    return reportValue(filters[0], context, sanitizerReason(context));
   for (const filter of filters) checkFilter(filter, context);
   // Mongoose `where(path, value)`: the second argument is the path's condition.
   const [, condition] = call.arguments;

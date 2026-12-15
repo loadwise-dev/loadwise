@@ -4,6 +4,28 @@ import { checkCompose } from '../../lib/security/files/compose.js';
 
 const throwawayPassword = 'throwawaySecret42';
 
+test('Compose flow sequences check each assignment, skipping placeholders and pass-through names', () => {
+  const source = [
+    'services:',
+    '  api:',
+    '    environment: [PORT=3000, API_TOKEN=' + throwawayPassword + ', DB_PASSWORD]',
+    '  worker:',
+    '    environment: [',
+    '      "DB_PASSWORD=${DB_PASSWORD}",',
+    '      "JWT_SECRET=' + throwawayPassword + '"',
+    '    ]',
+  ].join('\n');
+  const findings = checkCompose(source);
+  assert.deepEqual(
+    findings.map(({ line, column }) => [line, column]),
+    [
+      [3, 30],
+      [7, 7],
+    ],
+  );
+  assert.ok(findings.every(({ message }) => !message.includes(throwawayPassword)));
+});
+
 test('multiline Compose values report the key once and keep literal contents private', () => {
   const source = [
     'services:',

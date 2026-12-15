@@ -188,6 +188,8 @@ test('reads COLLSCAN operations only when the profiler is already on, and never 
   const result = await inspectMongo(createMongoGateway(adapter), { now });
   const scan = result.findings.find((finding) => finding.ruleId === 'mongo-collection-scan-observed');
   assert.ok(scan);
+  const profileQuery = sent.find((document) => document.find === 'system.profile');
+  assert.equal(profileQuery?.batchSize, 200);
   assert.match(scan.message, /2 profiled operations on `shop\.orders` scanned the whole collection/);
   assert.match(scan.message, /up to 52,000 documents \(measured\)/);
   assert.equal(scan.contextualReason, undefined);

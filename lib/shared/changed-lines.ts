@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { runGit as spawnGit } from './system/git.js';
 import type { GitResult } from './system/git.js';
 import { unquoteGitPath } from './system/git-paths.js';
+import { terminalSafe } from './system/terminal-safe.js';
 import type { ChangedRanges, ChangeSelection, LineRange } from './types/changed-lines.js';
 
 const hunkHeader = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
@@ -59,7 +60,9 @@ function comparisonBase(directory: string, ref: string, flag: string): string {
   if (result.status === 1 && !result.stderr.trim()) {
     if (!noMergeBaseNoticedRefs.has(ref)) {
       noMergeBaseNoticedRefs.add(ref);
-      process.stderr.write(`${flag}: no merge base between ${ref} and HEAD; comparing with ${ref} itself.\n`);
+      process.stderr.write(
+        terminalSafe(`${flag}: no merge base between ${ref} and HEAD; comparing with ${ref} itself.`) + '\n',
+      );
     }
     return ref;
   }
@@ -85,6 +88,9 @@ function parseChangedRanges(diffText: string): ChangedRanges {
       inHeader = true;
       addedFile = false;
       currentFile = undefined;
+    } else if (inHeader && (line === 'new file mode 120000' || line === 'new file mode 160000')) {
+      // Type changes emit separate deletion and addition records. Only scan the new regular file.
+      inHeader = false;
     } else if (inHeader && line === '--- /dev/null') {
       addedFile = true;
     } else if (inHeader && (line.startsWith('rename to ') || line.startsWith('copy to '))) {
@@ -147,7 +153,7 @@ function readChangedRanges(
       '--no-textconv',
       '--src-prefix=a/',
       '--dst-prefix=b/',
-      '--diff-filter=ACMR',
+      '--diff-filter=ACMRT',
       '--relative',
       ...target,
       '--',

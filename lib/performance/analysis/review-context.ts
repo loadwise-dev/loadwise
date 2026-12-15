@@ -205,7 +205,21 @@ function createProjectRelativizer() {
   };
 }
 
-const relativeToProject = createProjectRelativizer();
+let scanRelativizer: ReturnType<typeof createProjectRelativizer> | undefined;
+
+export function withReviewPaths<Result>(scan: () => Result): Result {
+  if (scanRelativizer) return scan();
+  scanRelativizer = createProjectRelativizer();
+  try {
+    return scan();
+  } finally {
+    scanRelativizer = undefined;
+  }
+}
+
+function relativeToProject(file: string, fromWorkingDirectoryWhenMarkerless = false): string {
+  return (scanRelativizer ?? createProjectRelativizer())(file, fromWorkingDirectoryWhenMarkerless);
+}
 
 function isTestSource(file: string): boolean {
   return testPathKindInProject(file) !== undefined;

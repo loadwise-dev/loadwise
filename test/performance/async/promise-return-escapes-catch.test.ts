@@ -44,6 +44,14 @@ test('reviewed return await catches the rejection and withholds edits across cle
   assert.deepEqual(reported(fixed), []);
 });
 
+test('rest parameters give promise executors access to reject', () => {
+  const source = `async function load() {
+    try { return new Promise((...callbacks) => callbacks[1](new Error())); }
+    catch { return recoverFailure(); }
+  }`;
+  assert.equal(reported(source).length, 1);
+});
+
 test('returns of standard promises and PromiseLike values can bypass a local catch', () => {
   const findings = reported(`async function load() {
   try {

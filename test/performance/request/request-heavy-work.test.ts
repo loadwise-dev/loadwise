@@ -189,6 +189,18 @@ function applyCompressionFix(source: string): string | undefined {
   return result;
 }
 
+test('an unused CommonJS compression binding is reused for middleware', () => {
+  const source = [
+    "const express = require('express');",
+    "const gzip = require('compression');",
+    'const app = express();',
+    'app.listen(0);',
+  ].join('\n');
+  const fixed = applyCompressionFix(source);
+  assert.ok(fixed?.includes('app.use(gzip());'));
+  assert.equal(fixed?.split("require('compression')").length, 2);
+});
+
 test('express-missing-compression fix registers compression after app creation and before routes', () => {
   const source = [
     "import express from 'express';",

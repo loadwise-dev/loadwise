@@ -40,7 +40,16 @@ export function pillarReport(result: ScanResult, pillar: PillarName, failures: A
   }
   const own = failures[pillar] ?? [];
   const shared = pillar === 'reliability' ? (failures.performance ?? []) : [];
-  if (own.length || shared.length) report.skippedFiles = [...(report.skippedFiles ?? []), ...shared, ...own];
+  const standalone = pillar === 'reliability' ? (failures.standaloneReliability ?? []) : [];
+  if (own.length || shared.length || standalone.length) {
+    // Both analyzers can fail on the same input. Standalone skips and virtual scripts
+    // never entered the common source count, so neither should be subtracted here.
+    const failed = new Set(
+      [...shared, ...own].map(({ file }) => file).filter((file) => !/\.(?:vue|svelte)$/i.test(file)),
+    );
+    report.scannedFiles -= failed.size;
+    report.skippedFiles = [...(report.skippedFiles ?? []), ...shared, ...own, ...standalone];
+  }
   return report;
 }
 

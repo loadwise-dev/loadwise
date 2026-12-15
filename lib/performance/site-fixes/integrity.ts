@@ -11,6 +11,7 @@ import {
   mentionsIdentifier,
   requireReview,
 } from './helpers.js';
+import { hasBitMask } from '../../shared/analysis/ast-helpers.js';
 import { drizzleScopeUnverified, drizzleUnfilteredWrite } from './integrity-drizzle.js';
 import { eolOf, formatterNote, unitFor, wrapStatements } from './integrity-wrap.js';
 import {
@@ -354,11 +355,7 @@ function readableAtModuleScope(creation: Node, topLevel: Node, sourceFile: Sourc
     if (child.kind === ts.SyntaxKind.ThisKeyword || child.kind === ts.SyntaxKind.SuperKeyword) readable = false;
     else if (ts.isIdentifier(child) && isReference(child)) {
       const declaration = topLevelDeclaration(sourceFile, child.text);
-      const hoisted =
-        declaration &&
-        (ts.isImportDeclaration(declaration) ||
-          ts.isFunctionDeclaration(declaration) ||
-          (ts.isVariableStatement(declaration) && !(declaration.declarationList.flags & ts.NodeFlags.BlockScoped)));
+      const hoisted = declaration && (ts.isImportDeclaration(declaration) || ts.isFunctionDeclaration(declaration));
       if (local.has(child.text) || (declaration && !hoisted && declaration.pos >= topLevel.pos)) readable = false;
     }
     ts.forEachChild(child, visit);
@@ -459,7 +456,11 @@ function soleConstStatement(
   const list = declaration.parent;
   if (!ts.isVariableDeclarationList(list)) return;
   const statement = list.parent;
-  if (!(list.flags & ts.NodeFlags.Const) || list.declarations.length !== 1 || !ts.isVariableStatement(statement))
+  if (
+    !hasBitMask(list.flags, ts.NodeFlags.Const, ts.NodeFlags.Const) ||
+    list.declarations.length !== 1 ||
+    !ts.isVariableStatement(statement)
+  )
     return;
   const scope = statement.parent;
   if (!ts.isBlock(scope) || statement.modifiers?.length) return;

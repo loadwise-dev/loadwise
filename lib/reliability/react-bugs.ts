@@ -248,9 +248,18 @@ function isFreshValue(
     return freshArrayMethods.has(callee.name.text);
   }
   const updater = functionBodyOf(value, checker);
-  if (!updater || updater.parameters.length === 0) return false;
+  if (!updater) return false;
   const results = updaterResults(updater);
   const previousParameter = updater.parameters[0];
+  if (!previousParameter)
+    return (
+      results.length > 0 &&
+      results.every(
+        (result) =>
+          !!result &&
+          (ts.isObjectLiteralExpression(result) || ts.isArrayLiteralExpression(result) || ts.isNewExpression(result)),
+      )
+    );
   return (
     results.length > 0 &&
     results.every((result) => result !== undefined && changesValue(result, previousParameter, initialValue, checker))
@@ -440,6 +449,13 @@ interface EnvironmentRead {
 }
 
 function environmentReadsIn(node: Node, checker: CheckerAdapter): EnvironmentRead[] {
+  if (
+    node.parent &&
+    ts.isBinaryExpression(node.parent) &&
+    node.parent.left === node &&
+    node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  )
+    return [];
   if (ts.isPropertyAccessExpression(node) && isProcessEnv(node.expression, checker))
     return [{ name: node.name.text, at: node }];
   if (ts.isElementAccessExpression(node) && isProcessEnv(node.expression, checker)) {

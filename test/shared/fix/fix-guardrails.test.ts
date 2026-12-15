@@ -5,6 +5,8 @@ import test from 'node:test';
 import { applyBulkFixes } from '../../../lib/shared/fix.js';
 import { coalesceImportChanges } from '../../../lib/shared/fix/fix-imports.js';
 import { applyFixSafely } from '../../../lib/shared/fix/fix-safety.js';
+import { hunksFor, lineStartsOf } from '../../../lib/shared/fix/fix-hunks.js';
+import { changeKey } from '../../../lib/shared/fix/fix-staging.js';
 import { introducedTypeErrors } from '../../../lib/shared/fix/fix-typecheck.js';
 import { projectFileAccess } from '../../../lib/shared/fix/project-file-access.js';
 import { formatSarif } from '../../../lib/shared/formats/sarif.js';
@@ -137,6 +139,68 @@ test('the syntax gate stages successive writes to a file against its first preim
   );
   assert.equal(result.error, undefined);
   assert.equal(files.readFile('file.ts'), 'const value = 2;');
+});
+
+test('a hunk that consumes a line break includes the joined row and matches its normalized key', () => {
+  const file = path.resolve('file.ts');
+  for (const ending of ['\n', '\r\n']) {
+    const text = 'one' + ending + 'two' + ending + 'three';
+    const [change] = hunksFor(
+      { filename: file, text, lineStarts: lineStartsOf(text) },
+      [{ start: 3, end: 3 + ending.length, text: '' }],
+      0,
+    );
+    assert.equal(change.before, 'one' + ending + 'two');
+    assert.equal(change.after, 'onetwo');
+    assert.equal(changeKey(file, change), changeKey(file, { ...change, before: 'one\ntwo' }));
+  }
+});
+
+test('an explicit automatic fix cannot consume an unselected review edit', (context) => {
+  const root = tempProject(context, { 'file.ts': 'let value = 1;' });
+  const change = { file: 'file.ts', line: 1, before: 'let value = 1;', after: 'const value = 1;' };
+  const selected = { id: 'auto', message: 'automatic', ruleId: 'prefer-const', fix: { changes: [change] } };
+  const other = { ...selected, id: 'review', fix: { changes: [change], requiresReview: true } };
+  assert.throws(
+    () =>
+      applyBulkFixes([selected], root, {
+        reviewReservations: [selected, other],
+        selectedById: true,
+        includeReview: true,
+        requireAll: true,
+      }),
+    /individual approval/,
+  );
+  assert.equal(fs.readFileSync(path.join(root, 'file.ts'), 'utf8'), change.before);
+});
+
+test('standalone fixes reject new duplicate bindings before writing', (context) => {
+  const original = 'const value = 1;';
+  const root = tempProject(context, { 'file.ts': original });
+  const files = projectFileAccess([root]);
+  const result = applyFixSafely(
+    (file, staged) => {
+      staged.writeFile(file, staged.readFile(file) + 'const value = 2;');
+      return { error: undefined };
+    },
+    'file.ts',
+    files,
+  );
+  assert.match(result.error ?? '', /binding conflict/);
+  assert.equal(files.readFile('file.ts'), original);
+});
+
+test('the semantic gate catches missing properties and ignores pre-existing errors', (context) => {
+  const before = 'export const value: { name: string } = { name: "safe" };';
+  const root = tempProject(context, {
+    'tsconfig.json': '{"compilerOptions":{"types":[],"noLib":true}}',
+    'app.ts': before,
+  });
+  const app = path.join(root, 'app.ts');
+  const invalid = before.replace('{ name: "safe" }', '{}');
+  const updates = new Map([[app, invalid]]);
+  assert.match(introducedTypeErrors(root, new Map([[app, before]]), updates).get(app) ?? '', /TS2741/);
+  assert.deepEqual([...introducedTypeErrors(root, new Map([[app, invalid]]), updates)], []);
 });
 
 test('the type gate resolves imports inside newly created virtual directories', (context) => {

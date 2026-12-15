@@ -69,7 +69,10 @@ test('filename fixes preserve BOM and handle nullable filename fields', () => {
   const result = runBuilder(requestForgery[rule], rule, source, 'originalFilename');
   assert.ok(result);
   assert.ok(result.after.startsWith("\uFEFFimport path from 'node:path';\n"));
-  assert.ok(result.after.includes("typeof filename === 'string' ? path.basename(filename) : filename"));
+  assert.ok(
+    result.requiresReview && result.after.includes("typeof filename === 'string' ? path.win32.basename(filename)"),
+  );
+  assert.ok(result.after.includes("throw new Error('Invalid filename')"));
   assert.equal(result.after.split('file.originalFilename').length, 2);
 });
 
@@ -95,7 +98,16 @@ test('security request-forgery fixers: upload-client-filename, open-redirect, pa
     'const n = file.originalname;\n',
     'originalname',
   );
-  assert.ok(upload?.after.includes('path.basename(filename) : filename)(file.originalname)'));
+  assert.ok(upload?.after.includes(' : filename)(file.originalname)'));
+  assert.equal(
+    runBuilder(
+      requestForgery['open-redirect'],
+      'open-redirect',
+      'NextResponse.redirect(target);',
+      'NextResponse.redirect',
+    ),
+    undefined,
+  );
   assert.equal(
     runBuilder(requestForgery['upload-client-filename'], 'upload-client-filename', 'const n = 1;\n', '1'),
     undefined,
@@ -645,7 +657,11 @@ test('path builders withhold rewrites in CommonJS or when the imported path is s
         needle,
         filename,
       );
-    assert.ok(run(source, '', 'sample.ts')?.after.includes('path.basename('));
+    assert.ok(
+      run(source, '', 'sample.ts')?.after.includes(
+        ruleId === 'upload-client-filename' ? 'path.win32.basename(' : 'path.basename(',
+      ),
+    );
     assert.equal(run(source, 'path', 'sample.ts'), undefined);
     assert.equal(run('', '', 'sample.cjs'), undefined);
     assert.equal(run("import path from './local';", '', 'sample.ts'), undefined);

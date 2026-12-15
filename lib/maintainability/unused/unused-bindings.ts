@@ -145,6 +145,7 @@ function statementDeclares(statement: ts.Statement, text: string): boolean {
 // Decorators and computed member names run outside the function, so its parameters reach only the
 // body and parameter initializers. `via` is the child the climb came from, `viaChild` the one below it.
 function insideParameterScope(scope: ts.SignatureDeclaration, via: Node, viaChild: Node): boolean {
+  if (scope.type && via === scope.type) return true;
   if ('body' in scope && via === scope.body) return true;
   return ts.isParameter(via) && !ts.isDecorator(viaChild);
 }
@@ -209,8 +210,25 @@ function shadowedLocally(reference: Identifier): boolean {
   return false;
 }
 
+function infersName(node: Node, name: string): boolean {
+  if (ts.isInferTypeNode(node)) return node.typeParameter.name.text === name;
+  if (ts.isConditionalTypeNode(node)) return false;
+  return ts.forEachChild(node, (child) => infersName(child, name)) ?? false;
+}
+
 function shadowedTypeReference(identifier: Identifier): boolean {
   if (!ts.isTypeReferenceNode(identifier.parent)) return false;
+  for (let child: Node = identifier; child.parent; child = child.parent) {
+    const scope = child.parent;
+    if (
+      ts.isMappedTypeNode(scope) &&
+      scope.typeParameter !== child &&
+      scope.typeParameter.name.text === identifier.text
+    )
+      return true;
+    if (ts.isConditionalTypeNode(scope) && scope.trueType === child && infersName(scope.extendsType, identifier.text))
+      return true;
+  }
   return Boolean(
     ts.findAncestor(identifier.parent, (scope) => {
       if (
@@ -235,7 +253,8 @@ function readsImport(occurrence: Identifier): boolean {
   if (ts.isExportSpecifier(parent))
     return !parent.parent.parent.moduleSpecifier && (parent.propertyName ?? parent.name) === occurrence;
   if (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) return false;
-  return Boolean(ts.findAncestor(occurrence, ts.isTypeNode)) || !shadowedLocally(occurrence);
+  const type = ts.findAncestor(occurrence, ts.isTypeNode);
+  return (!!type && !ts.isTypeQueryNode(type)) || !shadowedLocally(occurrence);
 }
 
 function escapeForPattern(name: string): string {

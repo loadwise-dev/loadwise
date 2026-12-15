@@ -32,7 +32,7 @@ function isAzurePipelinesFile(file: string): boolean {
 
 function taskScripts(step: YAMLMap): unknown[] {
   const task = stringNode(step.get('task', true))?.value.split('@')[0].trim().toLowerCase();
-  const inputNames = task ? scriptTaskInputs[task] : undefined;
+  const inputNames = task && Object.hasOwn(scriptTaskInputs, task) ? scriptTaskInputs[task] : undefined;
   const inputs = mapNode(step.get('inputs', true));
   if (!inputNames || !inputs) return [];
   return inputs.items

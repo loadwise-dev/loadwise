@@ -1,4 +1,4 @@
-import { expressDependency } from './express-dependency.js';
+import { expressDependency, programPatchesAsyncErrors } from './express-dependency.js';
 import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import {
   constInitializer,
@@ -29,7 +29,6 @@ import type {
   SymbolAdapter,
   TypeAdapter,
 } from '../../shared/types.js';
-import { normalizeSlashes } from '../../shared/system/posix-path.js';
 
 type CallbackFunction = ArrowFunction | FunctionExpression;
 
@@ -50,7 +49,7 @@ const TIMER_FUNCTIONS = new Set(['setTimeout', 'setInterval', 'setImmediate']);
 const CRON_RECEIVER = /^(?:cron|nodeCron)$/;
 const REQUEST_PARAMETER = /^_?req(?:uest)?$/;
 const RESPONSE_PARAMETER = /^_?res(?:ponse)?$/;
-const ASYNC_ERROR_PATCH = /['"]express-async-errors['"]/;
+
 const FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS = 5;
 const EXPRESS_MODULE = 'express';
 // Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
@@ -521,24 +520,6 @@ function looksLikeExpressHandler(fn: CallbackFunction): boolean {
   const [request, response] = fn.parameters.map(parameterName);
   // A third parameter is `next` (or an error handler's), so the handler can forward errors itself.
   return fn.parameters.length === 2 && REQUEST_PARAMETER.test(request ?? '') && RESPONSE_PARAMETER.test(response ?? '');
-}
-
-const asyncErrorPackagePrograms = new WeakMap<ProgramAdapter, boolean>();
-
-// express-async-errors patches Express globally, so one import anywhere covers every handler.
-function programPatchesAsyncErrors(program: ProgramAdapter, sourceFile: SourceFile): boolean {
-  const files = program?.getSourceFiles?.() ?? program?.getToolingSourceFiles?.();
-  if (!files) return ASYNC_ERROR_PATCH.test(sourceFile.text);
-  const known = asyncErrorPackagePrograms.get(program);
-  if (known !== undefined) return known;
-  const patched = files.some(
-    (source) =>
-      !source.isDeclarationFile &&
-      !normalizeSlashes(source.fileName).includes('/node_modules/') &&
-      ASYNC_ERROR_PATCH.test(source.text),
-  );
-  asyncErrorPackagePrograms.set(program, patched);
-  return patched;
 }
 
 function expressMajor(program: ProgramAdapter, fileName: string): number | undefined {

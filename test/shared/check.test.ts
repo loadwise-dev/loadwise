@@ -36,6 +36,21 @@ function loadwise(root: string, ...args: string[]) {
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
+test('check passes option-like project and workspace names through to its children', (context) => {
+  const root = project(context, {
+    '-repo/package.json': JSON.stringify({ workspaces: ['packages/*'] }),
+    '-repo/packages/app/package.json': JSON.stringify({ name: '-app' }),
+    '-repo/packages/app/tsconfig.json': tsconfig,
+    '-repo/packages/app/index.ts': quietSource,
+  });
+  const run = loadwise(root, 'check', './-repo', '--only', 'perf,rel,maint', '--workspace=-app', '--json');
+  assert.notEqual(run.code, 2, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.performance.scannedFiles, 1);
+  assert.equal(report.reliability.scannedFiles, 1);
+  assert.equal(report.maintainability.scannedFiles, 1);
+});
+
 test('combined JSON preserves the engine for every checker using the shared compiler', (context) => {
   const root = project(context, {
     'tsconfig.json': tsconfig,
@@ -562,6 +577,9 @@ test('check help covers scan options without loading project settings', (context
   assert.equal(loadwise(root, 'check', '--only', 'perf', '--help').stdout, run.stdout);
   assert.equal(loadwise(root, 'check', './missing-dir', '--help').code, 0);
   assert.equal(loadwise(root, 'check', './missing-dir', '--help').stdout, run.stdout);
+  assert.equal(loadwise(root, '.', '--staged', '--help').stdout, run.stdout);
+  assert.equal(loadwise(root, 'check', '--', '--help').code, 2);
+  assert.equal(loadwise(root, 'check', '--workspace', '-h').code, 2);
   assert.equal(loadwise(root, 'check', '--only', 'perf').code, 2);
   assert.equal(loadwise(root, 'check', './missing-dir').code, 2);
   assert.match(run.stdout, /^Usage: loadwise check /);

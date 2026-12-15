@@ -610,3 +610,89 @@ test('custom map methods do not receive unrelated fields as array elements', () 
   assert.equal(traced(expressRoute('req.body.items.map(value => sink(value));'))?.label, 'req.body.items');
   assert.equal(traced(expressRoute('[req.query.cmd].map(value => sink(value));'))?.label, 'req.query.cmd');
 });
+test('erased annotations and coercing comparisons do not validate request values', () => {
+  for (const body of [
+    'const count: number = req.body.count; sink(count);',
+    'const flags = req.body as {mode: "asc" | "desc"}; sink(flags.mode);',
+    'const value = req.query.q; if (value == 1) sink(value);',
+    'const value = req.query.q; if (value != true) return; sink(value);',
+  ])
+    assert.ok(traced(expressRoute(body)), body);
+  assert.equal(traced(expressRoute('const value=req.query.q; if (value === 1) sink(value);')), undefined);
+});
+
+test('inline map results preserve captured request values without tainting constant projections', () => {
+  for (const body of [
+    'sink([1].map(() => req.query.q));',
+    'sink([1].reduce(() => req.query.q, ""));',
+    'sink(req.body.items.reduce((text, item) => text + item, ""));',
+    'sink(req.body.items.reduceRight((text, item) => item, ""));',
+    'sink([1].flatMap(() => { const name = req.query.q; return name; }));',
+    'sink(req.body.items.map(function(){ return arguments[0]; }));',
+  ])
+    assert.ok(traced(expressRoute(body)), body);
+  assert.equal(traced(expressRoute('sink(req.body.items.map(() => "?"));')), undefined);
+});
+
+test('generic slice and concat do not prove a string for a document filter', () => {
+  for (const body of ['sink(req.body.items.slice());', 'sink(req.body.items.concat([]));'])
+    assert.ok(traced(expressRoute(body), stubs.express, 'nosql'), body);
+  assert.equal(traced(expressRoute('sink(String(req.body.items).slice());'), stubs.express, 'nosql'), undefined);
+});
+test('return summaries trace rest, spread and defaults without conflating explicit overrides', () => {
+  const helpers =
+    'function list(...items: string[]) {return items.join();} function fallback(value:string, name=value){return name;} function only(value:string){return value;}';
+  for (const body of [
+    'sink(list("known",req.query.q));',
+    'sink(only(...req.body.items));',
+    'sink(fallback(req.query.q));',
+  ])
+    assert.ok(traced(expressRoute(body, helpers)), body);
+  assert.equal(traced(expressRoute('sink(fallback(req.query.q,"fixed"));', helpers)), undefined);
+});
+test('standard data-preserving operations carry request provenance', () => {
+  for (const call of [
+    'Object.freeze(req.body)',
+    'Object.seal(req.body)',
+    'Promise.any(req.body.items)',
+    'req.query.q.repeat(2)',
+    'req.query.q.charAt(0)',
+    'req.body.items.toSorted()',
+    'req.body.items.splice(0)',
+    'path.posix.join("public",req.query.q)',
+  ]) {
+    assert.ok(traced(expressRoute('sink(' + call + ');', "import path from 'node:path';")), call);
+  }
+});
+test('LDAP hex callback must encode each matched character including NUL', () => {
+  const code =
+    "sink(String(req.query.q).replace(/[\\\\*()\\0]/g, (ch) => '\\\\' + ch.charCodeAt(0).toString(16).padStart(2,'0')));";
+  assert.equal(traced(expressRoute(code), stubs.express, 'ldap'), undefined);
+  const unicodeSets = code.replace('*()', '*\\(\\)').replace('/g,', '/gv,');
+  assert.equal(traced(expressRoute(unicodeSets), stubs.express, 'ldap'), undefined);
+  assert.ok(traced(expressRoute(code.replace('charCodeAt(0)', 'charCodeAt(1)')), stubs.express, 'ldap'));
+});
+test('built-in codecs and collection operations carry data with sink-specific URL component handling', () => {
+  for (const input of [
+    'encodeURIComponent(req.query.q)',
+    'atob(req.query.q)',
+    'btoa(req.query.q)',
+    'escape(req.query.q)',
+    'unescape(req.query.q)',
+    'req.body.items.reverse()',
+    'req.body.items.toReversed()',
+    'req.body.items.toSpliced(1,1)',
+    'req.body.items.findLast(Boolean)',
+    'req.body.items.sort()',
+    'req.query.q.match(/./)',
+    'req.query.q.matchAll(/./g)',
+    '/./.exec(req.query.q)',
+  ]) {
+    assert.ok(traced(expressRoute('sink(' + input + ');')), input);
+  }
+  assert.equal(traced(expressRoute('sink(encodeURIComponent(req.query.q));'), stubs.express, 'url'), undefined);
+  assert.equal(
+    traced(expressRoute('sink(atob(req.query.q));', "function atob(input: string){return 'constant';}")),
+    undefined,
+  );
+});

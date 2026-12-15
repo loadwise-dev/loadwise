@@ -101,6 +101,23 @@ const trackedChanges: Ranges = {
 };
 const untrackedChange: Ranges = { 'untracked.ts': [[1, Infinity]] };
 
+test('staged type changes report replacement source but never a new symlink target', (context) => {
+  const root = tempDirectory(context, 'loadwise-typechange-');
+  git(root, 'init', '-q');
+  write(root, 'entry.ts', 'target.ts');
+  git(root, 'add', 'entry.ts');
+  const target = git(root, 'rev-parse', ':entry.ts').trim();
+  git(root, 'update-index', '--cacheinfo', '120000', target, 'entry.ts');
+  git(root, 'commit', '-qm', 'link');
+  write(root, 'entry.ts', fourLines);
+  const source = git(root, 'hash-object', '-w', 'entry.ts').trim();
+  git(root, 'update-index', '--cacheinfo', '100644', source, 'entry.ts');
+  assert.deepEqual(performanceRanges(root, { staged: true }), { 'entry.ts': [[1, Infinity]] });
+  git(root, 'commit', '-qm', 'source');
+  git(root, 'update-index', '--cacheinfo', '120000', target, 'entry.ts');
+  assert.deepEqual(performanceRanges(root, { staged: true }), {});
+});
+
 for (const { name, read, movedFile } of checkers) {
   test(`${name} --staged reads edits, additions, renames, CRLF and spaced names, not deletions or binaries`, (context) => {
     const root = changedRepository(context);

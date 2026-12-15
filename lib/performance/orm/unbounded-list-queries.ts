@@ -11,6 +11,8 @@ import { MIKRO_ORM_PACKAGES } from './mikro-orm-packages.js';
 import { cacheWithin } from './scoped-caches.js';
 import { builderListRecognisers, isUnboundedSelect, knexTableList } from './unbounded-list-builders.js';
 import {
+  drizzleConditionPins,
+  drizzleConditionIdList,
   drizzleIdList,
   drizzlePinsUniqueRow,
   idListOf,
@@ -215,7 +217,15 @@ const mikroOrmList: ListRecogniser = (call, access, context) => {
 
 const drizzleRelationalList: ListRecogniser = (call, access, context) => {
   if (!isDrizzleRelationalList(access.name, context.checker) || !lacksLimit(call.arguments[0], 'limit')) return;
-  return { label: 'findMany()', top: call, reportNode: access.name, rowLimitKey: 'limit' };
+  const where = unwrap(objectProperty(unwrap(call.arguments[0]), 'where'));
+  if (where && drizzleConditionPins(where, context.checker)) return;
+  return {
+    label: 'findMany()',
+    top: call,
+    reportNode: access.name,
+    rowLimitKey: 'limit',
+    idList: where && drizzleConditionIdList(where, context.checker),
+  };
 };
 
 function pinsDocumentId(filter: Expression | undefined, checker: CheckerAdapter): boolean {

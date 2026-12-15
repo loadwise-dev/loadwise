@@ -533,6 +533,14 @@ function relationCountFix({ finding, node, sourceFile, text }: SiteFixInput): Fi
   const counted = countedRelations(projection.countedValue, sourceFile, modelName);
   if (!counted) return;
   const { relations, reference } = counted;
+  const selected = optionProperty(projection.projection, reference);
+  if (
+    projection.projectionKey === 'select' &&
+    selected &&
+    (!ts.isPropertyAssignment(selected) ||
+      ts.skipOuterExpressions(selected.initializer).kind !== ts.SyntaxKind.TrueKeyword)
+  )
+    return;
   const { edits, added } = countRemoval(projection, reference, sourceFile, text);
   return countRewrite({
     sourceFile,
@@ -573,6 +581,7 @@ function thenClause({ sourceFile, text, call, client, relations, reference }: Th
   if (!rows) return;
   const indentation = indentationAt(text, call.end);
   const body = countLines(sourceFile, client, relations, reference, rows);
+  if (!body) return;
   body.push(`return ${body.pop()}`);
   const lines = [`.then(async (${rows}) => {`, ...body.map((line) => `  ${line}`), '})'];
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
@@ -587,7 +596,7 @@ function countLines(
   relations: RelationCount[],
   reference: string,
   rows: string,
-): string[] {
+): string[] | undefined {
   const fresh = (base: string) => freshName(sourceFile, base);
   const ids = fresh('pageIds');
   const groupCall = (relation: RelationCount) => {
@@ -600,6 +609,7 @@ function countLines(
     groups: fresh(`${relation.name}Groups`),
     byId: fresh(`${relation.name}CountById`),
   }));
+  if (!ids || named.some((item) => !item.groups || !item.byId)) return;
   const lines = [`const ${ids} = ${rows}.map((row) => row.${reference});`];
   if (named.length === 1) lines.push(`const ${named[0].groups} = await ${groupCall(named[0])};`);
   else {

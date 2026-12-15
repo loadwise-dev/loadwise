@@ -74,7 +74,7 @@ test('a guard lookup by id is wrapped in a per-instance TTL cache added to the c
       before: '}',
       after: [
         '',
-        '  private async getOrLoadUsers<T>(key: string, load: () => Promise<T>): Promise<T> {',
+        '  private async getOrLoadUsers<T>(key: string, load: () => PromiseLike<T>): Promise<T> {',
         '    const cached = this.usersLookupCache.get(key);',
         '    if (cached && cached.expiresAt > Date.now()) return cached.value as T;',
         '    const value = await load();',

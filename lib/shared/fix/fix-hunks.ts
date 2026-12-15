@@ -81,7 +81,8 @@ function hunksFor(
   for (const edit of sorted) {
     if (edit.comment) continue;
     const firstRow = lineOf(entry, edit.start);
-    const lastRow = lineOf(entry, Math.max(edit.start, edit.end - 1));
+    // A consumed line break belongs inside the hunk, before the next row's text.
+    const lastRow = lineOf(entry, edit.end);
     const group = groups.at(-1);
     if (group && firstRow - group.lastRow <= joinDistance) {
       group.edits.push(edit);

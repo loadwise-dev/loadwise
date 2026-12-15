@@ -2,6 +2,7 @@
 // With no listener the parent process crashes, so every spawned process needs one or must be handed to code that
 // has one.
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
+import { resourceScope } from './resource-leak-paths.js';
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { findingAt, isIgnoredSource } from './source-helpers.js';
@@ -425,7 +426,7 @@ function useOf(reference: Node): Use {
 function declarationLacksErrorListener(declaration: VariableDeclaration, checker: CheckerAdapter): boolean {
   const statement = declaration.parent.parent;
   if (!ts.isVariableStatement(statement) || !ts.isIdentifier(declaration.name)) return false;
-  const scope = statement.parent;
+  const scope = resourceScope(statement);
   return referencesTo(declaration, scope, checker).every((reference) => {
     const use = useOf(reference);
     return use === 'plain' || (use === 'listener' && runPosition(reference, scope, checker) === undefined);

@@ -111,6 +111,8 @@ test('SQLite explains local SELECTs read-only and flags only the proven large un
       "SELECT * FROM orders WHERE value = 'none';",
       '/* query */ WITH records AS (SELECT * FROM orders) SELECT * FROM records;',
       'WITH records AS (SELECT 1) DELETE FROM orders;',
+      'SELECT count(*) FROM "orders" WHERE value = 5;',
+      'WITH records AS (SELECT 1) SELECT DISTINCT value FROM [orders] WHERE value = 5;',
     ].join('\n'),
   );
   const bytes = fs.readFileSync(filename);
@@ -132,6 +134,8 @@ test('SQLite explains local SELECTs read-only and flags only the proven large un
       ['db-sqlite-large-scan', 2, 1],
       ['db-sqlite-large-scan', 6, 1],
       ['db-sqlite-large-scan', 12, 1],
+      ['db-sqlite-large-scan', 15, 1],
+      ['db-sqlite-large-scan', 16, 1],
     ],
   );
   assert.match(report.findings[1].message, /scan of orders with/);
@@ -140,7 +144,7 @@ test('SQLite explains local SELECTs read-only and flags only the proven large un
   assert.ok(report.plans[5].details.some((detail: string) => /SCAN.*orders/.test(detail)));
   assert.match(report.notes.join('\n'), /:4.*not a SELECT/);
   assert.match(report.notes.join('\n'), /:8.*not a SELECT/);
-  assert.equal(report.plans.at(-1).line, 13);
+  assert.equal(report.plans.at(-3).line, 13);
   assert.match(report.notes.join('\n'), /:14.*not a SELECT/);
   assert.deepEqual(fs.readFileSync(filename), bytes);
 });
@@ -436,6 +440,19 @@ test('a full PostgreSQL run reports catalog and HypoPG-validated plan findings w
   const loaded = loadSnapshot(snapshotFile);
   assert.equal(loaded.tables['public.orders']?.rowEstimate, 2_400_000);
   assert.equal(loaded.roundTrip?.runs, 20);
+});
+
+test('a failed close keeps inspection results and reports no driver secrets', async () => {
+  const adapter = createRecordingAdapter({ responses: postgresResponses() });
+  adapter.close = async () => {
+    throw new Error(sentinelUrl);
+  };
+  const { code, stdout, stderr } = await runDb(['--json'], { connect: async () => adapter });
+  assert.equal(code, 1);
+  const report = JSON.parse(stdout);
+  assert.ok(report.findings.length);
+  assert.match(report.notes.join(' '), /could not confirm connection closure/);
+  assertNoSentinels(stdout, stderr);
 });
 
 test('JSON output, --ignore and the contextual count', async () => {

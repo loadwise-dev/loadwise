@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
+import { errorCode } from '../lib/shared/system/error-code.js';
 import { collectUnits, gitHead } from './score-corpus-collect.js';
 import { selectCorpusRepos } from './corpus-selection.js';
 import { coverageFailures, digest, evidenceFailures, producer } from './score-corpus-evidence.js';
@@ -37,14 +38,7 @@ import {
 import type { CorpusRepo } from './score-corpus-runner.js';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
-import {
-  PILLARS,
-  registeredRules,
-  fixRuleIds,
-  buildScorecard,
-  formatScorecard,
-  formatScorecardFile,
-} from './scorecard.js';
+import { PILLARS, registeredRules, fixRuleIds, buildScorecard, formatScorecard } from './scorecard.js';
 import type { LabelCounts } from './scorecard.js';
 import { parseArgs } from './score-corpus-args.js';
 import type { ScoreOptions } from './score-corpus-args.js';
@@ -195,18 +189,17 @@ async function writeScorecard(): Promise<number> {
     fixIdsByPillar,
     scanned,
   );
-  fs.writeFileSync(
-    SCORECARD_PATH,
-    formatScorecard(scorecard, {
-      repoNames,
-      scanned,
-      partial: stored.partial,
-      partialStandalone: stored.partialStandalone,
-    }),
-  );
-  // The project's own Prettier aligns the tables, so a fresh scorecard passes `npm run
-  // format:check`.
-  formatScorecardFile(SCORECARD_PATH);
+  const markdown = formatScorecard(scorecard, {
+    repoNames,
+    scanned,
+    partial: stored.partial,
+    partialStandalone: stored.partialStandalone,
+  });
+  // Leave the current scorecard intact when formatting fails.
+  const prettier = await import('prettier');
+  const options = await prettier.resolveConfig(SCORECARD_PATH, { editorconfig: true });
+  const formatted = await prettier.format(markdown, { ...options, filepath: SCORECARD_PATH });
+  writeFileAtomic(SCORECARD_PATH, formatted);
   console.log(`Wrote ${path.relative(process.cwd(), SCORECARD_PATH)}`);
   return 0;
 }
@@ -411,8 +404,17 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
         ...(storedTimings ? { timings: storedTimings } : {}),
       };
       const lock = scoresPath + '.lock';
-      fs.closeSync(fs.openSync(lock, 'wx'));
+      let descriptor: number;
       try {
+        descriptor = fs.openSync(lock, 'wx');
+      } catch (error) {
+        if (errorCode(error) !== 'EEXIST') throw error;
+        throw new Error(
+          `Score promotion lock exists at ${lock}. Check its PID and remove the lock only after confirming the writer stopped.`,
+        );
+      }
+      try {
+        fs.writeFileSync(descriptor, `${process.pid}\n`);
         if (JSON.stringify(readBaseline(scoresPath)) !== JSON.stringify(baseline))
           throw new Error('The reviewed scores changed during promotion. Compare with the new baseline first.');
         if (
@@ -422,6 +424,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
           throw new Error('Corpus inputs changed during promotion. Review a new candidate first.');
         writeFileAtomic(scoresPath, JSON.stringify(snapshot, null, 2) + '\n');
       } finally {
+        fs.closeSync(descriptor);
         fs.unlinkSync(lock);
       }
       console.error('Wrote ' + path.relative(process.cwd(), scoresPath));

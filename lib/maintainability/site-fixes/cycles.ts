@@ -102,7 +102,6 @@ function typeImportEdit(entry: ParsedFile, location: Finding, root?: string): Te
 }
 
 const buildCycle: SiteFixBuilder = ({ finding, load }: ProjectSiteFixInput) => {
-  if (!finding.file || !/\.[cm]?tsx?$/i.test(finding.file)) return;
   const related: readonly Finding[] = Array.isArray(finding.related) ? finding.related : [];
   for (const location of [finding, ...related]) {
     if (!location.file || !/\.[cm]?tsx?$/i.test(location.file)) continue;

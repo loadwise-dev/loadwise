@@ -1,3 +1,4 @@
+import { lineStartsOf } from '../../shared/fix/fix-hunks.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { outputCapTarget } from '../request/llm-max-tokens.js';
 import { addProperty, ancestor, editableOptionsLiteral, hasCommentBetween, ts } from './helpers.js';
@@ -28,7 +29,9 @@ function tokenBudget({ finding, node, sourceFile, text }: SiteFixInput): FixResu
   const preview = previewBudget(finding);
   const { line, column } = finding;
   if (!preview || !node || !sourceFile || text === undefined || line === undefined || column === undefined) return;
-  const offset = sourceFile.getPositionOfLineAndCharacter(line - 1, column - 1);
+  const start = lineStartsOf(text)[line - 1];
+  if (start === undefined) return;
+  const offset = start + column - 1;
   const call = findOutputCapCall(node, offset, preview.key);
   const options = editableOptionsLiteral(call?.arguments[0]);
   if (!options) return;

@@ -132,12 +132,13 @@ function isRegexEscape(call: CallExpression, checker: CheckerAdapter) {
 // Recognize RFC 4515 LDAP filter escaping: global .replace() covering \, *, (, ), and NUL (\0/\x00/\u0000),
 // or ldap-escape's `filter` helper (distinct from `dn` escaping).
 function isRfc4515CharClass(patternText: string): boolean {
-  const match = patternText.match(/^\/\[((?:\\.|[^\]\\])+)\]\/([dgimsu]*)$/);
+  const match = patternText.match(/^\/\[((?:\\.|[^\]\\])+)\]\/([dgimsuv]*)$/);
   if (!match || !match[2].includes('g')) return false;
   const body = match[1];
+  if (match[2].includes('v') && (body.includes('&&') || body.includes('--'))) return false;
   if (body.startsWith('^')) return false;
   const unescaped = body.replaceAll('\\\\', '\u0001');
-  const hasNul = /\\(?:0(?!\d)|x00|u0000)/.test(unescaped) || (match[2].includes('u') && /\\u\{0+\}/.test(unescaped));
+  const hasNul = /\\(?:0(?!\d)|x00|u0000)/.test(unescaped) || (/[uv]/.test(match[2]) && /\\u\{0+\}/.test(unescaped));
   if (!hasNul) return false;
   return rfc4515RequiredEscapes.every((ch) => (ch === '\\' ? body.includes('\\\\') : unescaped.includes(ch)));
 }
@@ -159,6 +160,48 @@ function isLdapFilterTag(tag: Expression, checker: CheckerAdapter): boolean {
   return isLdapEscapeModuleMember(tag, 'filter', checker);
 }
 
+function methodReceiver(node: Expression, method: string, expected: readonly (string | number)[]) {
+  if (
+    !ts.isCallExpression(node) ||
+    !ts.isPropertyAccessExpression(node.expression) ||
+    node.expression.name.text !== method ||
+    node.arguments.length !== expected.length
+  )
+    return;
+  if (
+    expected.every((value, index) => {
+      const argument = node.arguments[index];
+      return typeof value === 'number'
+        ? ts.isNumericLiteral(argument) && Number(argument.text) === value
+        : ts.isStringLiteralLike(argument) && argument.text === value;
+    })
+  )
+    return node.expression.expression;
+}
+
+// Only recognize a backslash plus two hex digits derived from the matched character.
+function encodesFilterCharacter(replacement: Expression) {
+  if (!ts.isArrowFunction(replacement) && !ts.isFunctionExpression(replacement)) return false;
+  if (replacement.modifiers?.length || replacement.asteriskToken || replacement.parameters.length !== 1) return false;
+  const [parameter] = replacement.parameters;
+  if (!ts.isIdentifier(parameter.name) || parameter.dotDotDotToken) return false;
+  const body = replacement.body;
+  const statement = ts.isBlock(body) && body.statements.length === 1 && body.statements[0];
+  const result = statement && ts.isReturnStatement(statement) ? statement.expression : body;
+  if (
+    !result ||
+    !ts.isBinaryExpression(result) ||
+    result.operatorToken.kind !== ts.SyntaxKind.PlusToken ||
+    !ts.isStringLiteralLike(result.left) ||
+    result.left.text !== '\\'
+  )
+    return false;
+  const digits = methodReceiver(result.right, 'padStart', [2, '0']);
+  const code = digits && methodReceiver(digits, 'toString', [16]);
+  const character = code && methodReceiver(code, 'charCodeAt', [0]);
+  return !!character && ts.isIdentifier(character) && character.text === parameter.name.text;
+}
+
 function isLdapFilterEscape(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = ts.skipOuterExpressions(call.expression);
   if (isLdapEscapeModuleMember(callee, 'filter', checker)) return true;
@@ -170,8 +213,8 @@ function isLdapFilterEscape(call: CallExpression, checker: CheckerAdapter): bool
     ts.isRegularExpressionLiteral(pattern) &&
     isRfc4515CharClass(pattern.text) &&
     replacement &&
-    ts.isStringLiteralLike(replacement) &&
-    /^(?:\\[\da-fA-F]{2})*$/.test(replacement.text) &&
+    ((ts.isStringLiteralLike(replacement) && /^(?:\\[\da-fA-F]{2})*$/.test(replacement.text)) ||
+      encodesFilterCharacter(replacement)) &&
     couldBeString(callee.expression, checker),
   );
 }

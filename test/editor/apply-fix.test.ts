@@ -176,6 +176,21 @@ test('compatible fallback imports share a single captured edit on the relocated 
   );
 });
 
+test('compatible import additions preserve existing aliases and reject local name conflicts', () => {
+  const before = "import { read as load } from 'pkg';";
+  const current = "import { read as load, flush } from 'pkg';";
+  const addition = (name: string) => ({
+    file: 'source.ts',
+    line: 1,
+    before,
+    after: before.replace('load', 'load, ' + name),
+  });
+  const result = applyChangesToText(current, [addition('write as save'), addition('close')]);
+  assert.equal(result.text, "import { read as load, flush, write as save, close } from 'pkg';");
+  assert.match(String(applyChangesToText(current, [addition('write as load')]).error), /changed since the scan/);
+  assert.equal(applyChangesToText(current, [addition('write as save'), addition('save')]).error, 'overlapping changes');
+});
+
 test('the first binding in an empty named import never gets a leading comma', () => {
   const change = { file: 'source.ts', line: 1, before: "import {} from 'pkg';", after: "import { name } from 'pkg';" };
   for (const source of [change.before, "import {   } from 'pkg';"]) {

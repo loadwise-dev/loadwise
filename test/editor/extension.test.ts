@@ -326,10 +326,17 @@ test('a failed server start is retried by a trust change but not by every opened
   for (const listener of state.createListeners) listener();
   await settle();
   assert.equal(state.startCalls, 1, 'opening or creating a file does not retry a failed start');
+  for (const section of ['loadwise.cli', 'loadwise.enabled']) {
+    for (const listener of state.configurationListeners) {
+      listener({ affectsConfiguration: (key, scope) => key === section && scope.fsPath === '/repo' });
+    }
+    await settle();
+  }
+  assert.equal(state.startCalls, 3, 'CLI and enabled changes each retry a failed start');
   state.nextStart = async () => {};
   for (const listener of state.trustListeners) listener();
   await settle();
-  assert.equal(state.startCalls, 2);
+  assert.equal(state.startCalls, 4);
   await extension.deactivate();
 });
 

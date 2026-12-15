@@ -8,6 +8,7 @@ import type { FileUpdate, FixableFinding, UpdateHunk } from '../types/fix-run.js
 import { coalesceImportChanges } from './fix-imports.js';
 import { formatUpdates } from './fix-presentation.js';
 import { bindingError, introducedSyntaxError, refusalReason } from './fix-safety.js';
+import { normalize } from './fix-hunks.js';
 import { currentText, projectFileAccess } from './project-file-access.js';
 
 const byteOrderMark = '\uFEFF';
@@ -29,7 +30,13 @@ export function matchingChange(change: FixChange): FixChange {
 }
 
 export const changeKey = (file: string, change: FixChange): string =>
-  JSON.stringify([fileKey(file), change.line, change.before, change.after, Boolean(change.create)]);
+  JSON.stringify([
+    fileKey(file),
+    change.line,
+    normalize(change.before),
+    normalize(change.after),
+    Boolean(change.create),
+  ]);
 
 function collectChanges(findings: readonly FixableFinding[], directory: string): FixChange[] {
   const root = fs.realpathSync.native(directory);

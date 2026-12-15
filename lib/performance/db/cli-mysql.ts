@@ -125,10 +125,10 @@ export async function inspectMysql(
 ): Promise<InspectionWithoutNotes> {
   const { options, notes } = context;
   if (options.analyze) notes.push('--analyze is ignored on MySQL: EXPLAIN ANALYZE executes the statement.');
-  await gateway.open();
   const [info] = await gateway.catalog<ServerInfoRow>('serverInfo');
   const unsupported = unsupportedServerReason(String(info?.version ?? ''));
   if (unsupported) throw new DbUsageError(unsupported);
+  await gateway.open();
   const [uptime] = await readOptional<{ uptime_seconds: number | string }>(gateway, context, {
     id: 'uptime',
     note: performanceSchemaNote,

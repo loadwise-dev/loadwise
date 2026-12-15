@@ -7,10 +7,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
-// The only files the accessibility checker reads besides the script files that can hold JSX.
-const MARKUP_EXTENSIONS = new Set(['.html', '.htm', '.vue', '.svelte']);
-const ACCESSIBILITY_EXTENSIONS = new Set(['.tsx', '.jsx', ...MARKUP_EXTENSIONS]);
-const POLYGLOT_EXTENSIONS = new Set(['.py', '.go', '.java', '.cs', '.rs']);
+// Keep compound HTML templates aligned with accessibility/frontend-detect.ts.
+const MARKUP_FILE = /\.(?:html?(?:\.(?:jinja2?|j2))?|vue|svelte|astro)$/i;
+const JSX_EXTENSIONS = new Set(['.tsx', '.jsx']);
+const SHARED_POLYGLOT_CHECKERS = ['perf', 'rel', 'sec'];
+const POLYGLOT_CHECKERS = new Map([
+  ...['.py', '.go', '.java', '.cs', '.rs'].map((extension) => [extension, SHARED_POLYGLOT_CHECKERS]),
+  ['.php', ['perf']],
+  ['.rb', ['perf']],
+  ['.kt', ['rel']],
+  ['.kts', ['rel']],
+]);
 const DOCKERFILE_NAME = /^(?:.+\.)?Dockerfile(?:\..+)?$/i;
 // Marker files are named by the first 32 hex digits of a SHA-256; the sweep touches nothing else in the folder.
 const MARKER_NAME = /^[0-9a-f]{32}$/;
@@ -83,9 +90,22 @@ function interruptCheckers() {
   for (const cancel of activeCheckers) cancel();
 }
 
+const MAX_HOOK_INPUT_BYTES = 16 * 1024 * 1024;
+function boundedRead(descriptor) {
+  const chunks = [];
+  let size = 0;
+  while (size <= MAX_HOOK_INPUT_BYTES) {
+    const buffer = Buffer.allocUnsafe(Math.min(65536, MAX_HOOK_INPUT_BYTES + 1 - size));
+    const count = fs.readSync(descriptor, buffer, 0, buffer.length, null);
+    if (!count) return Buffer.concat(chunks, size);
+    size += count;
+    chunks.push(buffer.subarray(0, count));
+  }
+}
+
 function readStdin() {
   try {
-    return fs.readFileSync(0, 'utf8');
+    return boundedRead(0)?.toString('utf8') ?? '';
   } catch {
     return '';
   }
@@ -295,7 +315,7 @@ function findingsFor(report, projectRoot, relativeFile, checkerCommand) {
     .filter(
       (finding) =>
         typeof finding?.file === 'string' &&
-        path.relative(projectRoot, path.resolve(projectRoot, finding.file)) === relativeFile,
+        path.relative(path.resolve(projectRoot, relativeFile), path.resolve(projectRoot, finding.file)) === '',
     )
     .map((finding) => ({ ...finding, checkerCommand }));
 }
@@ -642,7 +662,18 @@ function isRepeatedEdit(filePath, cwd) {
   if (windowMs === 0) return false;
   try {
     const absolute = fs.realpathSync.native(path.resolve(cwd ?? process.cwd(), filePath));
-    const key = createHash('sha256').update(absolute).update('\0').update(fs.readFileSync(absolute)).digest('hex');
+    const stat = fs.lstatSync(absolute);
+    if (!stat.isFile() || stat.size > MAX_HOOK_INPUT_BYTES) return false;
+    const descriptor = fs.openSync(absolute, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    let content;
+    try {
+      if (!fs.fstatSync(descriptor).isFile()) return false;
+      content = boundedRead(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    if (!content) return false;
+    const key = createHash('sha256').update(absolute).update('\0').update(content).digest('hex');
     const directory = markerDirectory();
     if (!usableMarkerDirectory(directory)) return false;
     removeStaleMarkers(directory);
@@ -657,8 +688,23 @@ function isRepeatedEdit(filePath, cwd) {
     const existing = fs.lstatSync(marker);
     if (!existing.isFile()) return false;
     if (Date.now() - existing.mtimeMs >= windowMs) {
-      fs.utimesSync(marker, new Date(), new Date());
-      return false;
+      // Only one hook may renew an expired marker. Recheck under the claim in
+      // case the previous owner finished between the initial stat and this write.
+      const renewal = path.join(directory, key.slice(32));
+      try {
+        fs.writeFileSync(renewal, '', { flag: 'wx', mode: 0o600 });
+      } catch (error) {
+        return error?.code === 'EEXIST' && Date.now() - fs.lstatSync(renewal).mtimeMs < windowMs;
+      }
+      try {
+        const current = fs.lstatSync(marker);
+        if (!current.isFile()) return false;
+        if (Date.now() - current.mtimeMs < windowMs) return true;
+        fs.lutimesSync(marker, new Date(), new Date());
+        return false;
+      } finally {
+        fs.unlinkSync(renewal);
+      }
     }
     return true;
   } catch {
@@ -718,8 +764,8 @@ function isCheckedFile(filePath) {
   const extension = path.extname(filePath).toLowerCase();
   return (
     SOURCE_EXTENSIONS.has(extension) ||
-    MARKUP_EXTENSIONS.has(extension) ||
-    POLYGLOT_EXTENSIONS.has(extension) ||
+    MARKUP_FILE.test(filePath) ||
+    POLYGLOT_CHECKERS.has(extension) ||
     extension === '.sql' ||
     isDockerfile(filePath)
   );
@@ -769,10 +815,10 @@ async function main() {
 async function checkEditedFile(filePath, cwd, deadline) {
   const extension = path.extname(filePath).toLowerCase();
   const isSourceFile = SOURCE_EXTENSIONS.has(extension);
-  const isPolyglot = POLYGLOT_EXTENSIONS.has(extension);
+  const isPolyglot = POLYGLOT_CHECKERS.has(extension);
   const isSql = extension === '.sql';
   const isDockerfileEdit = isDockerfile(filePath);
-  if (!isSourceFile && !MARKUP_EXTENSIONS.has(extension) && !isPolyglot && !isSql && !isDockerfileEdit) return;
+  if (!isSourceFile && !MARKUP_FILE.test(filePath) && !isPolyglot && !isSql && !isDockerfileEdit) return;
   const suppliedRoot = path.resolve(cwd ?? process.cwd());
   const suppliedFile = path.resolve(suppliedRoot, filePath);
   if (path.relative(suppliedRoot, suppliedFile).split(path.sep).includes('node_modules')) return;
@@ -793,7 +839,7 @@ async function checkEditedFile(filePath, cwd, deadline) {
   const safeRelativeFile = relativeFile.startsWith('-') ? `./${relativeFile}` : relativeFile;
   // Match the accessibility analyzer's inline Angular template prefilter for script extensions.
   const checkAccessibility =
-    ACCESSIBILITY_EXTENSIONS.has(extension) || (isSourceFile && hasInlineTemplate(absoluteFile));
+    MARKUP_FILE.test(filePath) || JSX_EXTENSIONS.has(extension) || (isSourceFile && hasInlineTemplate(absoluteFile));
   const checks = [];
   if (isSourceFile) {
     for (const checker of ['perf', 'sec']) checks.push({ args: [checker, safeRelativeFile], fixCommand: checker });
@@ -805,7 +851,8 @@ async function checkEditedFile(filePath, cwd, deadline) {
     checks.push({ args: ['maint', '--changed-since', 'HEAD'], fixCommand: 'maint' });
   }
   if (isPolyglot) {
-    for (const checker of ['perf', 'rel', 'sec']) checks.push({ args: [checker, 'polyglot', safeRelativeFile] });
+    for (const checker of POLYGLOT_CHECKERS.get(extension))
+      checks.push({ args: [checker, 'polyglot', safeRelativeFile] });
   }
   if (isMigration) checks.push({ args: ['rel', 'migrations', safeRelativeFile] });
   if (isDockerfileEdit) checks.push({ args: ['sec', 'dockerfile', safeRelativeFile] });

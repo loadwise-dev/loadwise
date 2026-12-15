@@ -205,8 +205,13 @@ function cachedInitialization(node: Node, owner: RepeatOwner, checker: CheckerAd
 }
 
 function verifiedDriver(target: Expression, driver: DriverSpec, checker: CheckerAdapter) {
-  const declarations = checker.getTypeAtLocation(target).getSymbol()?.declarations;
-  return declarations?.some((declaration) => declaringPackageFolder(declaration, driver.declarations) !== undefined);
+  const type = checker.getTypeAtLocation(target);
+  const candidates = type.flags & ts.TypeFlags.Intersection ? type.types : [type];
+  return candidates?.some((candidate) =>
+    candidate
+      .getSymbol()
+      ?.declarations?.some((declaration) => declaringPackageFolder(declaration, driver.declarations) !== undefined),
+  );
 }
 
 function checkLostCheckout(query: CallExpression, callee: PropertyAccessExpression, context: PerformanceRuleContext) {

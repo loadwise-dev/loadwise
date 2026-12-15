@@ -155,6 +155,8 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
       child.on('error', (error: Error) => {
         if (settled) return;
         errorMessage = error.message;
+        // A failed spawn has no process tree to wait for. A later close is harmless.
+        if (child.pid === undefined) complete(true, null);
       });
       child.on('close', (code, signal) => {
         if (settled) return;

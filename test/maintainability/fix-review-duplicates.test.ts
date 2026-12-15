@@ -381,3 +381,28 @@ test('same-scan method helpers cannot claim filenames that differ only by case',
   for (const item of findings) applyTo(root, fixOf(item));
   assert.match(read(root, 'src/cart/cart.controller.ts'), /from '\.\.\/parseUrl2';/);
 });
+
+test('a method rewrite reuses an existing import alias', (context) => {
+  const controllers = controllersWith(directUse);
+  const file = 'src/orders/orders.controller.ts';
+  controllers[file] = "import { languageOf as getLanguage } from '../language-of';\n" + controllers[file];
+  const root = writeProject(context, { ...support, ...controllers, 'src/language-of.ts': existingHelper('en') });
+  applyTo(root, fixFor(root, controllers));
+  assert.match(read(root, file), /getLanguage\(request\)/);
+});
+
+test('an optional chain and a non-null assertion may group but cannot share a rewrite', (context) => {
+  const root = writeProject(context, {
+    'a.ts': 'export ' + chainBody('input.a!'),
+    'b.ts': 'export ' + chainBody('input.a?'),
+  });
+  const location = {
+    file: 'a.ts',
+    line: 1,
+    column: 17,
+    ruleId: 'duplicate-implementation',
+    message: 'duplicate implementation',
+    related: [{ file: 'b.ts', line: 1, column: 17 }],
+  };
+  assert.equal(buildFix(location, createFileCache(root)), undefined);
+});

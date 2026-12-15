@@ -74,6 +74,7 @@ const fullFileCandidateKinds = new Set([
   SyntaxKind.ForOfStatement,
   SyntaxKind.ForInStatement,
   SyntaxKind.WhileStatement,
+  SyntaxKind.DoStatement,
 ]);
 const allCandidateKinds = new Set([...candidateKinds, ...fullFileCandidateKinds]);
 
@@ -169,12 +170,15 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
     let resolvedDeclarations: Node[] | undefined;
     let resolvedValueDeclaration: Node | undefined;
     let valueDeclarationResolved = false;
-    let resolvedAlias: AdaptedSymbol | undefined;
+    let resolvedAlias: { answer: AdaptedSymbol } | undefined;
     const adapted: AdaptedSymbol = {
       name: symbol.name,
       getName: () => symbol.name,
       flags: symbol.flags,
-      resolveAlias: () => (resolvedAlias ??= adaptSymbol(native.getAliasedSymbol(symbol))),
+      resolveAlias() {
+        resolvedAlias ??= { answer: adaptSymbol(native.getAliasedSymbol(symbol)) };
+        return resolvedAlias.answer;
+      },
       get declarations() {
         resolvedDeclarations ??= symbol.declarations.map((handle) => handle.resolve());
         return resolvedDeclarations;
@@ -253,9 +257,9 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
 
   // Rules ask about the same nodes repeatedly; each answer is a synchronous IPC round trip and
   // stays valid for the lifetime of the program snapshot.
-  function cachedByNode<Answer>(query: (node: Node) => Answer): (node: Node) => Answer {
-    const answers = new WeakMap<Node, { answer: Answer }>();
-    return (node: Node) => {
+  function cachedLookup<Key extends object, Answer>(query: (node: Key) => Answer): (node: Key) => Answer {
+    const answers = new WeakMap<Key, { answer: Answer }>();
+    return (node: Key) => {
       const cached = answers.get(node);
       if (cached) return cached.answer;
       const computed = { answer: query(node) };
@@ -349,12 +353,12 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
       }
       return signatures.get(node);
     },
-    getTypeAtLocation: cachedByNode((node: Node) => adaptType(native.getTypeAtLocation(node))),
-    getReturnTypeOfSignature: (signature) => adaptType(native.getReturnTypeOfSignature(signature)),
+    getTypeAtLocation: cachedLookup((node: Node) => adaptType(native.getTypeAtLocation(node))),
+    getReturnTypeOfSignature: cachedLookup((signature) => adaptType(native.getReturnTypeOfSignature(signature))),
     getAwaitedTypeAtLocation(node: Node) {
       return checker.getAwaitedType(checker.getTypeAtLocation(node));
     },
-    getContextualType: cachedByNode((node) => {
+    getContextualType: cachedLookup((node) => {
       const type = native.getContextualType(node);
       return type && adaptType(type);
     }),
@@ -431,13 +435,14 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
       return properties.get(name);
     },
     // TypeScript 6 names the value type `type`; the native API calls it `valueType`.
-    getIndexInfosOfType: (type) =>
+    getIndexInfosOfType: cachedLookup((type) =>
       native.getIndexInfosOfType(nativeTypeOf(type)).map((info) => ({
         keyType: adaptType(info.keyType),
         type: adaptType(info.valueType),
         isReadonly: info.isReadonly,
         declaration: info.declaration?.resolve(),
       })),
+    ),
     // tsgo's handleGetTypeArguments assumes a TypeReference and panics on other types.
     getTypeArguments: (type) => {
       const nativeType = nativeTypeOf(type);
@@ -457,11 +462,14 @@ function adaptProgram(program: NativeProgram, options: CompilerOptions = {}): Pr
       resolveSymbols(nodes);
       return nodes.map((node) => symbolAnswers.get(node)?.answer);
     },
-    getShorthandAssignmentValueSymbol: (property) => adaptSymbol(native.getShorthandAssignmentValueSymbol(property)),
+    getShorthandAssignmentValueSymbol: (property) => property && shorthandValue(property),
     isTypeAssignableTo: (source, target) => native.isTypeAssignableTo(nativeTypeOf(source), nativeTypeOf(target)),
     typeToString: (type, enclosingDeclaration, flags) =>
       native.typeToString(nativeTypeOf(type), enclosingDeclaration, flags),
   };
+  const shorthandValue = cachedLookup((property: Node) =>
+    adaptSymbol(native.getShorthandAssignmentValueSymbol(property)),
+  );
   return {
     getTypeChecker: () => checker,
     getCompilerOptions: () => options,

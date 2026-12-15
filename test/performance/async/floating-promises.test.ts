@@ -51,6 +51,14 @@ test('thenables, unions with undefined and .then without a rejection handler are
   assert.equal(reported(`export async function run() {\n  sendEmail('a').finally(() => 1);\n}`).length, 1);
 });
 
+test('an earlier catch does not handle a later callback rejection', () => {
+  for (const tail of [".then(() => sendEmail('b'))", '.finally(() => { throw new Error(); })']) {
+    const chain = "sendEmail('a').catch(() => 1)" + tail;
+    assert.equal(reported(`export async function run() { ${chain}; }`).length, 1);
+    assert.equal(reported(`export async function run() { ${chain}.catch(() => 1); }`).length, 0);
+  }
+});
+
 test('missing and nullish promise rejection handlers leave the rejection unhandled', () => {
   const body = `export async function run() {
     const disabledHandler = null;

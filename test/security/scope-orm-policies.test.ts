@@ -92,7 +92,7 @@ test('Sequelize models must pin the configured attribute unless a project scope 
         static update(values: object, options: object): Promise<unknown>;
         static destroy(options?: object): Promise<number>;
         static create(values: object): Promise<unknown>;
-        static scope(name: string): typeof Model;
+        static scope(name?: string | null | string[]): typeof Model;
         static unscoped(): typeof Model;
         static init(attributes: object, options: object): void;
       }
@@ -119,6 +119,9 @@ Invoice.destroy({ where: {} }); // report
 Invoice.create({ organizationId: requireOrg() });
 Invoice.create({ total: 1 }); // report
 Invoice.scope('tenant').findAll();
+Invoice.scope().findAll(); // report
+Invoice.scope(null).findAll(); // report
+Account.scope([]).findAll(); // report
 Account.findAll();
 Account.unscoped().findAll(); // report
 `;
@@ -199,6 +202,9 @@ test('Knex queries must pin the configured column before they run', () => {
           update(data: object): QueryBuilder;
           del(): QueryBuilder;
           insert(data: object | object[]): QueryBuilder;
+          onConflict(key: string): QueryBuilder;
+          merge(): QueryBuilder;
+          ignore(): QueryBuilder;
           clone(): QueryBuilder;
           then<R>(done: (rows: unknown[]) => R): Promise<R>;
         }
@@ -274,6 +280,8 @@ async function run(dynamicTable: string, aliases: Record<string, string>) {
   await db('invoice').where('organization_id', requireOrg()).update({ organization_id: 'other' }, ['id']); // report
   await db('invoice').where({ id: 1 }).del(); // report
   await db('invoice').insert({ organization_id: requireOrg() });
+  await db('invoice').insert({ organization_id: requireOrg() }).onConflict('id').merge(); // report
+  await db('invoice').insert({ organization_id: requireOrg() }).onConflict('id').ignore();
   await db('invoice').insert({ total: 1 }); // report
   await db('note').where({ id: 1 });
   await db('invoice').from('note').where({ id: 1 });

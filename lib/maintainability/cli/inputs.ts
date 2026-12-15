@@ -104,7 +104,10 @@ function createResolver(
   const readJsonFile = memoized((file: string) => ts.sys.readFile(file));
   // Multiple importers can resolve to the same external file. Check its physical target once
   // per resolver, even when it is not a workspace link. A failed realpath is still retried.
-  const linkedSource = memoized((file: string) => indexed.get(canonical(fs.realpathSync.native(file))));
+  const linkedSource = memoized((file: string) => {
+    const relative = path.relative(fs.realpathSync.native(directory), fs.realpathSync.native(file));
+    return indexed.get(canonical(path.resolve(directory, relative)));
+  });
   const host = {
     ...ts.sys,
     readFile: (file: string) => (path.basename(file) === 'package.json' ? readJsonFile(file) : undefined),
@@ -119,6 +122,38 @@ function createResolver(
     readFile: (file: string) => (/\.jsonc?$/i.test(file) ? readJsonFile(file) : undefined),
     readDirectory: () => [],
   };
+  // A solution config delegates resolution to its referenced projects. Keep
+  // the association per file because two configs can share the same folder.
+  const referenced = new Map<string, ResolutionSettings>();
+  function indexReferences(references: readonly ts.ProjectReference[]) {
+    for (const reference of references) {
+      const config = ts.resolveProjectReferencePath(reference);
+      if (!isPathInside(directory, config)) continue;
+      const loaded = ts.readConfigFile(config, configHost.readFile);
+      if (loaded.error) continue;
+      const folder = path.dirname(config);
+      const parsed = ts.parseJsonConfigFileContent(
+        loaded.config,
+        { ...configHost, readDirectory: ts.sys.readDirectory },
+        folder,
+        undefined,
+        config,
+        undefined,
+        undefined,
+        extendedConfigs,
+      );
+      const options = parsed.options;
+      const context = {
+        options,
+        cache: ts.createModuleResolutionCache(folder, canonical, options),
+        formats: new Map(),
+      };
+      for (const name of parsed.fileNames) {
+        const key = canonical(path.resolve(name));
+        if (indexed.has(key) && !referenced.has(key)) referenced.set(key, context);
+      }
+    }
+  }
   function settings(folder: string): ResolutionSettings {
     const known = settingsByFolder.get(folder);
     if (known) return known;
@@ -165,6 +200,8 @@ function createResolver(
             'Invalid compiler configuration ' + config + ': ' + ts.flattenDiagnosticMessageText(error.messageText, ' '),
           );
         options = parsed?.options ?? options;
+        if (parsed?.projectReferences && Array.isArray(loaded.config.files) && loaded.config.files.length === 0)
+          indexReferences(parsed.projectReferences);
       }
       if (isRoot && !options.paths) options = { ...options, ...ancestorAliasOptions(directory) };
       context = { options, cache: ts.createModuleResolutionCache(folder, canonical, options), formats: new Map() };
@@ -174,6 +211,10 @@ function createResolver(
     settingsByFolder.set(folder, context);
     return context;
   }
+  function fileSettings(filename: string) {
+    const defaults = settings(path.dirname(filename));
+    return referenced.get(canonical(filename)) ?? defaults;
+  }
   function resolve(
     specifier: string,
     containingFileAbsolute: string,
@@ -182,7 +223,7 @@ function createResolver(
   ): string | undefined {
     const filename = path.resolve(containingFileAbsolute);
     if (!indexed.has(canonical(filename)) && !containers.has(canonical(filename))) return;
-    const { options, cache, formats } = settings(path.dirname(filename));
+    const { options, cache, formats } = fileSettings(filename);
     if (!formats.has(filename)) {
       formats.set(filename, ts.getImpliedNodeFormatForFile(filename, cache.getPackageJsonInfoCache(), host, options));
     }
@@ -214,7 +255,7 @@ function createResolver(
   }
   resolve.optionsFor = (filename: string) => {
     const absolute = path.resolve(filename);
-    if (indexed.has(canonical(absolute))) return settings(path.dirname(absolute)).options;
+    if (indexed.has(canonical(absolute))) return fileSettings(absolute).options;
   };
   return resolve;
 }

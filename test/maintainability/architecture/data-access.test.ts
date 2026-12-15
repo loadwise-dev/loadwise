@@ -234,3 +234,19 @@ test('ambient declarations in a restricted folder do not place the external modu
   const rule = { modules: ['./protected'], allowIn: ['reviewed'] };
   assert.deepEqual(findings("import {read} from 'external-driver'; read();", rule, declarations), []);
 });
+
+test('module and file-relative require aliases respect shadowing', () => {
+  const source = [
+    "import {createRequire} from 'node:module';",
+    'const load = createRequire(import.meta.url);',
+    "module.require('pg');",
+    "load('pg');",
+    "function custom(module,load) { module.require('pg'); load('pg'); }",
+  ].join('\n');
+  assert.deepEqual(
+    findings(source)
+      .map((item) => item.line)
+      .sort(),
+    [3, 4],
+  );
+});

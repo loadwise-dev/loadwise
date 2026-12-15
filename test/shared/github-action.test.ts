@@ -367,17 +367,16 @@ test('the action accepts a project-relative config containing spaces and keeps o
 
 test('the action resolves a relative baseline file containing spaces from the scan directory', (context) => {
   const actionRun = fixture(context);
-  const baseline = path.join(actionRun.project, 'known findings.json');
+  const baseline = path.join(actionRun.project, 'known findings.baseline');
   runNode(path.join(repository, 'dist/bin/loadwise.js'), [
     'check',
     '--only',
     'perf',
-    '--write-baseline',
-    baseline,
+    `--write-baseline=${baseline}`,
     '--',
     actionRun.project,
   ]);
-  const result = actionRun.run({ LOADWISE_BASELINE: 'known findings.json' });
+  const result = actionRun.run({ LOADWISE_BASELINE: 'known findings.baseline' });
   assert.equal(result.outputs['exit-code'], '0');
   assert.doesNotMatch(result.stdout, /^::warning/m);
   assert.deepEqual(result.invocations, ['perf']);
@@ -672,6 +671,16 @@ function cacheFixtureScript(context: TestContext): string {
   return script;
 }
 
+test('the cache key includes the staging script itself', (context) => {
+  const script = cacheFixtureScript(context);
+  const env = { ...process.env, RUNNER_TEMP: tempDirectory(context) };
+  const prepare = () => runNode(script, ['--prepare-cache'], { env }).stdout;
+  const original = prepare();
+  assert.equal(prepare(), original);
+  fs.appendFileSync(script, '\n// updated staging logic\n');
+  assert.notEqual(prepare(), original);
+});
+
 test('a failed cache restore leaves an unbuilt runtime ready for cold setup', (context) => {
   const script = cacheFixtureScript(context);
   const runnerTemp = tempDirectory(context);
@@ -698,6 +707,26 @@ test('a failed cache restore leaves an unbuilt runtime ready for cold setup', (c
   assert.match(conflict.stdout, /Could not restore the cached Loadwise runtime/);
   assert.deepEqual(fs.readdirSync(runtime), ['dist']);
   assert.ok(fs.existsSync(path.join(cache, 'node_modules/index.js')));
+
+  const preload = path.join(runnerTemp, 'block-rollback.cjs');
+  fs.writeFileSync(
+    preload,
+    `
+    const fs = require('node:fs');
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (from === process.env.BLOCKED_SOURCE) throw new Error('busy');
+      return rename(from, to);
+    };
+  `,
+  );
+  const blocked = spawnSync(process.execPath, ['--require', preload, script, '--restore-cache', runtime, 'key'], {
+    env: { ...env, BLOCKED_SOURCE: path.join(runtime, 'node_modules') },
+    encoding: 'utf8',
+  });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stdout, /Could not restore the cached Loadwise runtime/);
+  assert.deepEqual(fs.readdirSync(runtime), ['dist']);
 });
 
 test('the runtime cache restores only a verified build for the same key', (context) => {

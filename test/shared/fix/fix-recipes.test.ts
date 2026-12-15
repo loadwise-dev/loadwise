@@ -51,6 +51,19 @@ test('only matching manual findings receive review-marked same-file edits from a
   assert.equal(fs.readFileSync(path.join(directory, 'source.txt'), 'utf8'), 'one\r\ntwo\r\nthree\r\n');
 });
 
+test('recipe text excludes a leading BOM and refuses invalid UTF-8', async (context) => {
+  const directory = project(
+    context,
+    "{'maint/deep-control-flow': ({source}) => source.startsWith('one') ? [{line:1, before:'one', after:'first'}] : null}",
+  );
+  const target = path.join(directory, 'source.txt');
+  fs.writeFileSync(target, '\uFEFFone\r\ntwo');
+  const [matched] = await attachRecipeFixes([finding], 'recipe.cjs', directory);
+  assert.equal(matched.fix?.changes[0].before, 'one');
+  fs.writeFileSync(target, Buffer.from([0xff]));
+  await assert.rejects(attachRecipeFixes([finding], 'recipe.cjs', directory), /Invalid UTF-8/);
+});
+
 test('rejects malformed, stale, no-op and redirected replacements', async (context) => {
   const invalidOutputs = [
     [],

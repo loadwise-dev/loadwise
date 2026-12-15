@@ -95,7 +95,7 @@ function validateCommand(document: MongoCommand): void {
     case 'find':
       if (
         value === 'system.profile' &&
-        onlyKeys(document, [name, 'filter', 'projection', 'sort', 'limit', 'maxTimeMS'])
+        onlyKeys(document, [name, 'filter', 'projection', 'sort', 'limit', 'batchSize', 'maxTimeMS'])
       )
         return;
       break;
@@ -289,6 +289,7 @@ async function profiledCollectionScans(gateway: MongoGateway, notes: string[]) {
     projection: { ns: 1, docsExamined: 1, nreturned: 1 },
     sort: { ts: -1 },
     limit: profiledOperationLimit,
+    batchSize: profiledOperationLimit,
     maxTimeMS: maxTimeMs,
   });
 }

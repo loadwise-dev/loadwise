@@ -120,6 +120,12 @@ function isCachedTestSource(sourceFile: SourceFile): boolean {
 }
 
 function checkIndexUsage(node: Node, context: PerformanceRuleContext): void {
+  if (ts.isTaggedTemplateExpression(node)) {
+    if (isCachedTestSource(node.getSourceFile())) return;
+    const site = rawSqlSite(node, context.checker);
+    if (site) evaluateSite(site, context);
+    return;
+  }
   if (!ts.isCallExpression(node)) return;
   checkRedundantIndexes(node, context);
   if (ts.isDecorator(node.parent)) {

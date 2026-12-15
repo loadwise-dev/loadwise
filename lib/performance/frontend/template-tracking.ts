@@ -27,7 +27,7 @@ function openingAttributes(document: MarkupDocument, element: MarkupElement, sta
   for (let match = attribute.exec(text); match; match = attribute.exec(text)) {
     attributes.push({
       name: match[1],
-      value: match[2] ?? match[3],
+      value: match[2] ?? match[3] ?? match[4],
       start: match.index + match[0].length - match[0].trimStart().length,
       end: attribute.lastIndex,
     });

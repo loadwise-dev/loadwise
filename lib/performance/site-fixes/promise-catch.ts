@@ -1,3 +1,5 @@
+import { assignmentTargetNames } from '../../shared/analysis/binding-names.js';
+import { mentionsName } from './collection-helpers.js';
 import { requireReview, ts, enclosingStatement, enclosingIteration } from './helpers.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { catchRepeatsEscapedCall, hasDownstreamRecovery } from '../async/promise-return-escapes-catch.js';
@@ -103,7 +105,8 @@ function isAssignmentTo(node: Node, name: string): boolean {
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
       node.left
     : (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && node.operand;
-  return !!target && ts.isIdentifier(target) && target.text === name;
+  if (ts.isForOfStatement(node) || ts.isForInStatement(node)) return assignmentTargetNames(node.initializer).has(name);
+  return !!target && assignmentTargetNames(target).has(name);
 }
 
 function forEachToForOf(node: Node | undefined): FixResult | undefined {
@@ -125,12 +128,15 @@ function forEachToForOf(node: Node | undefined): FixResult | undefined {
   const owner = ts.findAncestor(call.parent, ts.isFunctionLike);
   if (!owner || !isAsync(owner) || isGenerator(owner) || isListenerCallback(owner)) return;
   const name = parameter.name.text;
-  if (changesMeaningInLoop(callback, name)) return;
+  if (mentionsName(access.expression, name) || changesMeaningInLoop(callback, name)) return;
   const sourceFile = call.getSourceFile();
-  const awaited = ts.isAwaitExpression(callback.body) ? '' : 'await ';
-  const body = ts.isBlock(callback.body)
-    ? callback.body.getText(sourceFile)
-    : `{ ${awaited}${callback.body.getText(sourceFile)}; }`;
+  const expression = callback.body.getText(sourceFile);
+  const awaited = ts.isAwaitExpression(callback.body)
+    ? expression
+    : ts.isCallExpression(callback.body)
+      ? `await ${expression}`
+      : `await (${expression})`;
+  const body = ts.isBlock(callback.body) ? callback.body.getText(sourceFile) : `{ ${awaited}; }`;
   return {
     edits: [
       {

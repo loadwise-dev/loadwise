@@ -55,16 +55,22 @@ function checkArguments(args: readonly string[]): readonly string[] | undefined 
   return args[0] === 'check' ? args.slice(1) : args;
 }
 
-export function checkCrashFlag(args: readonly string[]): boolean {
+function checkFlag(args: readonly string[], flag: 'help' | 'report-crashes'): boolean {
   const checkArgs = checkArguments(args);
-  if (!checkArgs?.includes(crashReportOption)) return false;
+  if (!checkArgs) return false;
   try {
     const { args: parsedArgs } = extractBaselineFlags(checkArgs);
-    return (
-      parseArgs({ args: parsedArgs, allowPositionals: true, options: checkOptions }).values['report-crashes'] === true
-    );
+    return parseArgs({ args: parsedArgs, allowPositionals: true, options: checkOptions }).values[flag] === true;
   } catch {
     // Let the check command report invalid or ambiguous arguments without opting in.
     return false;
   }
+}
+
+export function checkCrashFlag(args: readonly string[]): boolean {
+  return args.includes(crashReportOption) && checkFlag(args, 'report-crashes');
+}
+
+export function checkHelpFlag(args: readonly string[]): boolean {
+  return (args.includes('--help') || args.includes('-h')) && checkFlag(args, 'help');
 }

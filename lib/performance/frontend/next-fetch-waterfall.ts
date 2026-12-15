@@ -90,7 +90,7 @@ function isGetOptions(expression: Expression | undefined): boolean {
     const name = staticPropertyName(property.name);
     if (name === 'method') {
       const value = unwrapExpression(property.initializer);
-      return ts.isStringLiteralLike(value) && value.text === 'GET';
+      return ts.isStringLiteralLike(value) && value.text.toUpperCase() === 'GET';
     }
     return name !== undefined && READ_ONLY_OPTIONS.has(name);
   });
@@ -100,7 +100,7 @@ function isGetOptions(expression: Expression | undefined): boolean {
 // (`tokens.set(value)`, `setToken(value)`), if the node is one.
 function writeTarget(node: Node): Node | undefined {
   if (ts.isBinaryExpression(node) && ts.isAssignmentOperator(node.operatorToken.kind)) return node.left;
-  if (ts.isCallExpression(node)) return node.expression;
+  if (ts.isCallExpression(node) || ts.isDeleteExpression(node)) return node.expression;
   if (!ts.isPrefixUnaryExpression(node) && !ts.isPostfixUnaryExpression(node)) return;
   const increments = node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken;
   return increments ? node.operand : undefined;

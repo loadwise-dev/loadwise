@@ -47,6 +47,19 @@ function commandFindings(source: string) {
     .map((finding: Finding) => [finding.line, finding.contextualReason ? 'C' : 'D']);
 }
 
+test('shell launch follows constant arguments and absolute PowerShell paths', () => {
+  const source = route(
+    "const options = ['-c', req.body.script];",
+    "spawn('/usr/local/bin/sh', options);",
+    "spawn('/opt/pwsh', ['-EncodedCommand', req.body.script]);",
+    "spawn('/opt/tool', options);",
+  );
+  assert.deepEqual(commandFindings(source), [
+    [9, 'D'],
+    [11, 'D'],
+  ]);
+});
+
 test('combined shell flags and cmd /K select script arguments, not positional data', () => {
   const source = route(
     "spawn('bash', ['-lc', req.body.script]);",

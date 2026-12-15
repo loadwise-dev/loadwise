@@ -93,7 +93,9 @@ function fingerprint(root: string, entries: readonly string[], skipMaps = false)
 // The key covers the Action's own runtime content and lock file, the commands in action.yml, the
 // runner OS and architecture, and the Node version, so any change to them misses the cache.
 function cacheKey(): string {
-  const content = createHash('sha256').update(cacheFormat);
+  const content = createHash('sha256')
+    .update(cacheFormat)
+    .update(fs.readFileSync(import.meta.filename));
   for (const [file, digest] of Object.entries(fingerprint(source, ['action.yml', ...runtimeEntries()], true))) {
     content.update(`${file}\0${digest}\n`);
   }
@@ -179,7 +181,15 @@ function restoreCache(runtime: string, key: string): boolean {
     }
   } catch {
     // A cold build must not inherit part of a failed restore.
-    for (const entry of restored) fs.renameSync(path.join(runtime, entry), path.join(cacheDirectory, entry));
+    for (const entry of restored) {
+      const destination = path.join(runtime, entry);
+      try {
+        fs.renameSync(destination, path.join(cacheDirectory, entry));
+      } catch {
+        // Only discard entries moved by this restore. A failed cleanup must stop cold setup.
+        fs.rmSync(destination, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      }
+    }
     console.log('::warning::Could not restore the cached Loadwise runtime; building it again.');
     return false;
   }
@@ -201,7 +211,13 @@ function storeCache(runtime: string, key: string): void {
 const [mode, runtimeArgument = '', keyArgument = ''] = process.argv.slice(2);
 if (mode === '--cleanup') cleanupRuntime(runtimeArgument);
 else if (mode === '--prepare-cache') prepareCache();
-else if (mode === '--restore-cache') process.exitCode = restoreCache(runtimeArgument, keyArgument) ? 0 : 1;
-else if (mode === '--store-cache') storeCache(runtimeArgument, keyArgument);
+else if (mode === '--restore-cache') {
+  try {
+    process.exitCode = restoreCache(runtimeArgument, keyArgument) ? 0 : 1;
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 2;
+  }
+} else if (mode === '--store-cache') storeCache(runtimeArgument, keyArgument);
 else if (mode === '--cleanup-cache') cleanupCache();
 else console.log(stageRuntime());

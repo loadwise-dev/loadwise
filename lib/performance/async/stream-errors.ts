@@ -67,8 +67,8 @@ const STREAM_NAME = /stream$|^(?:readable|writable|duplex|transform|gzip|gunzip|
 const REQUEST_STREAM_NAME = /^(?:req|request|res|response|reply)$/;
 const ERROR_LISTENER_METHODS = new Set(['on', 'once', 'addListener', 'prependListener']);
 const COMPLETION_HELPERS = new Set(['pipeline', 'finished', 'eos', 'pump', 'endOfStream']);
-const RXJS_MODULE = /^rxjs(?:\/|$)/;
-const OBSERVABLE_TYPES = /^(?:Observable|Subject|BehaviorSubject|ReplaySubject|AsyncSubject|ConnectableObservable)$/;
+const OBSERVABLE_TYPES =
+  /^(?:Observable|Subscribable|Subject|BehaviorSubject|ReplaySubject|AsyncSubject|ConnectableObservable)$/;
 const NODE_TYPES_PACKAGES = ['@types/node'];
 
 const NUMBER_PARSERS = new Set(['Number', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat']);
@@ -118,19 +118,6 @@ function isMethodCall(node: Node, names: string | ReadonlySet<string>): node is 
     ts.isPropertyAccessExpression(node.expression) &&
     (typeof names === 'string' ? node.expression.name.text === names : names.has(node.expression.name.text))
   );
-}
-
-// A SourceFile's text never changes, so the answer can live as long as the tree.
-const rxjsImports = new WeakMap<SourceFile, boolean>();
-
-function importsRxjs(sourceFile: SourceFile): boolean {
-  const known = rxjsImports.get(sourceFile);
-  if (known !== undefined) return known;
-  const imports = [...sourceFile.text.matchAll(/(?:from\s+|require\(\s*)['"]([^'"]+)['"]/g)].some((match) =>
-    RXJS_MODULE.test(match[1]),
-  );
-  rxjsImports.set(sourceFile, imports);
-  return imports;
 }
 
 function typeSymbolName(node: Node, context: PerformanceRuleContext): string | undefined {
@@ -206,7 +193,6 @@ function hasStreamPipeArguments(call: MethodCall): boolean {
 }
 
 function looksLikeOperatorPipe(call: MethodCall, context: PerformanceRuleContext): boolean {
-  if (importsRxjs(call.getSourceFile())) return true;
   const receiver = call.expression.expression;
   if (OBSERVABLE_TYPES.test(typeSymbolName(receiver, context) ?? '')) return true;
   if (!hasStreamPipeArguments(call)) return true;

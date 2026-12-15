@@ -51,6 +51,30 @@ test(
   },
 );
 
+test('Python debugger imports respect function boundaries and attribute names', nativeOnly, async (context) => {
+  const { root, files, write } = fixture(context);
+  write(
+    'service.py',
+    `def inspect():
+    import pdb
+    pdb.set_trace()
+    render(breakpoint=theme.breakpoint)
+    breakpoint()
+def direct():
+    from pdb import set_trace
+    set_trace()
+def unrelated():
+    set_trace()
+    pdb.set_trace()
+`,
+  );
+  const { findings } = await analyzePolyglot({ root, files });
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === 'python-interactive-debugger').map(({ line }) => line),
+    [3, 5, 8],
+  );
+});
+
 test('maintainability reports the cause when ast-grep skips a large Go file', nativeOnly, async (context) => {
   const { root, files, write } = fixture(context);
   // ast-grep skips a file only when both its byte count and line count exceed its limits.
@@ -316,6 +340,7 @@ test(
         'class Controller {',
         'Object list(@RequestParam String a, @RequestParam String b, @PathVariable long c, @RequestParam int d, @RequestParam int e, @RequestHeader String f) { return null; }',
         'Object mixed(@RequestParam String a, int b, int c, int d, int e, int f, int g) { return null; }',
+        'Object check(@Nullable String a, @Valid String b, int c, int d, int e, int f) { return null; }',
         '}',
       ].join('\n') + '\n',
     );
@@ -325,6 +350,7 @@ test(
         'class Controller {',
         'object List([FromQuery] int a, [FromQuery] int b, [FromQuery] int c, [FromRoute] int d, [FromServices] object e, [FromQuery] int f) { return null; }',
         'object Mixed([FromQuery] int a, int b, int c, int d, int e, int f, int g) { return null; }',
+        'object Check([NotNull] string a, int b, int c, int d, int e, int f) { return null; }',
         '}',
       ].join('\n') + '\n',
     );
@@ -337,7 +363,9 @@ test(
         .sort(),
       [
         ['Controller.cs', 3],
+        ['Controller.cs', 4],
         ['Controller.java', 3],
+        ['Controller.java', 4],
         ['api.py', 29],
       ],
     );

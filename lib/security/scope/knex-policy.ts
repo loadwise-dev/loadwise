@@ -59,6 +59,10 @@ function missingEvidence(
     const rows = data && ts.isArrayLiteralExpression(data) ? data.elements : [data];
     if (!rows.length || !rows.every((row) => scopedDocument(row, scope, checker, true)))
       return { detail: 'Each inserted row needs ' + scope.field + ' set by the configured authorization function.' };
+    if (names.includes('onConflict') && names.includes('merge'))
+      return {
+        detail: 'Check that the conflict target identifies a row in the authorized scope and the merge preserves it.',
+      };
     return;
   }
   const update = query.steps.find((step) => step.name === 'update');

@@ -340,6 +340,7 @@ export type SinkKind =
   | 'ldap'
   | 'shell'
   | 'executable'
+  | 'secret-comparison'
   | 'code'
   | 'regex'
   | 'regex-subject'

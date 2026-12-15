@@ -3,6 +3,7 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { importedClient } from '../models/client-imports.js';
 import { findRepeatOwner } from '../collections/repeated.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
+import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import type { CallExpression, Expression, Node, NodeArray, PropertyAccessExpression, Statement } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
@@ -317,7 +318,14 @@ function checkRedisCall(node: CallExpression, context: PerformanceRuleContext) {
   )
     return;
   const flavour = redisFlavour(callee.expression, context.checker);
-  if (!flavour) return;
+  if (!flavour || !owner || !shouldReportLoopQuery(node, context.checker, { owner })) return;
+  if (
+    flavour !== 'ioredis' &&
+    multiKeyCommands.has(callee.name.text.toLowerCase()) &&
+    node.arguments.length === 1 &&
+    isBatchCollection(node.arguments[0], owner, context.checker)
+  )
+    return;
   context.report(
     callee.name,
     'redis-command-in-loop',

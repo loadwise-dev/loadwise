@@ -88,8 +88,8 @@ function checkSecretComparison(comparison: BinaryExpression, context: SecurityRu
   for (const [secret, supplied] of candidates) {
     const hashed = fileMentions(context.sourceFile, ['crypto']) && isDigestOfHash(secret, context);
     if (!hashed && !hasSecretName(secret)) continue;
-    const traced = context.taint.trace(supplied, 'html');
-    if (!traced || context.taint.trace(secret, 'html')) continue;
+    const traced = context.taint.trace(supplied, 'secret-comparison');
+    if (!traced || context.taint.trace(secret, 'secret-comparison')) continue;
     const ambiguous = !hashed && lastSegment(secret) === 'token';
     const canFix =
       !ambiguous &&

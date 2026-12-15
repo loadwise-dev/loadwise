@@ -153,6 +153,17 @@ function parseNamedImport(line: string): NamedImport | undefined {
   return { head: match[1], namesText: match[2], tail: match[3], module: match[5], names };
 }
 
+// Compare local bindings, not imported names. Comments and modifiers need a full parser.
+function distinctImportBindings(names: readonly string[]): boolean {
+  const bindings = new Set<string>();
+  for (const name of names) {
+    const local = /^(?:[a-zA-Z_$][\w$]*\s+as\s+)?([a-zA-Z_$][\w$]*)$/.exec(name)?.[1];
+    if (!local || bindings.has(local)) return false;
+    bindings.add(local);
+  }
+  return true;
+}
+
 function appendImportNames(current: NamedImport, added: string[]): string {
   const trimmed = current.namesText.trimEnd();
   const trailing = current.namesText.slice(trimmed.length);
@@ -169,12 +180,11 @@ export function combineNamedImportAdditions(before: string, first: string, secon
     if (original.head !== proposed.head || original.tail !== proposed.tail) return;
     if (proposed.names.length <= original.names.length) return;
     if (!original.names.every((name, index) => proposed.names[index] === name)) return;
-    // Aliases, modifiers and comments need a full binding analysis before combining two proposals.
-    if (!proposed.names.every((name) => /^[a-zA-Z_$][\w$]*$/.test(name))) return;
-    if (new Set(proposed.names).size !== proposed.names.length) return;
+    if (!distinctImportBindings(proposed.names)) return;
   }
   const added = next.names.filter((name) => !current.names.includes(name));
   if (!added.length) return first;
+  if (!distinctImportBindings([...current.names, ...added])) return;
   return appendImportNames(current, added);
 }
 
@@ -197,6 +207,7 @@ function mergeNamedImport(lines: readonly string[], change: FixChange): MergedIm
     if (!original.names.every((name) => current.names.includes(name))) continue;
     const added = wanted.names.filter((name) => !current.names.includes(name));
     if (!added.length) return { applied: true };
+    if (!distinctImportBindings([...current.names, ...added])) return;
     if (!current.names.length) return { row, line: current.head + wanted.namesText + current.tail };
     return { row, line: appendImportNames(current, added) };
   }
@@ -277,7 +288,7 @@ function applyChangesToText(
   const located: LocatedChange[] = [];
   const mergedImports = new Map<number, string>();
   for (const change of changes) {
-    const row = locateChange(lines, change);
+    const row = locateChange(lines, change, exactLocation);
     if (exactLocation && row !== change.line - 1)
       return { error: `the code at line ${change.line} changed since the scan` };
     if (row === -1) {

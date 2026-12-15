@@ -284,3 +284,17 @@ test('tsconfig-strict-disabled skips example-apps sample configs while keeping p
   });
   assert.deepEqual(found, ['apps/credential-sync/tsconfig.json:1']);
 });
+
+test('an unresolved preset does not imply sibling opt-outs', (context) => {
+  const [issue] = scan(context, {
+    'tsconfig.json': '{"extends":"@acme/preset","compilerOptions":{"noImplicitAny":false}}',
+  });
+  assert.doesNotMatch(issue.message, /null or undefined|strictNullChecks|"strict": true/);
+});
+
+test('a strict opt-out remains visible when a package base is unresolved', (context) => {
+  const [issue] = scan(context, {
+    'tsconfig.json': '{"extends":"no-installed-base","compilerOptions":{"strict":false}}',
+  });
+  assert.match(issue.message, /disables strict mode/);
+});

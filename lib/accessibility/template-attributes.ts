@@ -1,7 +1,7 @@
 // Turns the attribute spellings of HTML, Vue, Svelte and Angular templates into the one name and value shape the
 // rules read (see markup.ts).
 import { validAttributeNames } from './aria-tables.js';
-import { conditionalDirectiveNames, serverTemplateMarker } from './markup.js';
+import { conditionalDirectiveNames, keyboardHandlerNames, serverTemplateMarker } from './markup.js';
 import type { MarkupAttributeValue } from './markup.js';
 import { decodeCharacterReferences } from './template-binding-scope.js';
 
@@ -34,7 +34,7 @@ const eventIgnoredPrefixes = ['class:', 'style:', 'transition:', 'in:', 'out:', 
 // Properties that fill the element at runtime. They stay in the model as dynamic attributes so a rule reading an
 // element's literal text can tell the runtime content replaces it.
 const angularContentProperties = new Set(['innerhtml', 'textcontent', 'innertext']);
-const angularFormFieldPath = /^(?:[a-z_$][\w$]*\.)+([a-z_$][\w$]*)$/i;
+const angularFormFieldPath = /^(?:[a-z_$][\w$]*\.)*([a-z_$][\w$]*)$/i;
 const vueContentDirectives = new Set(['v-html', 'v-text']);
 const alpineNonContentDirective = /^x-(?:data|transition|ref|id|cloak|ignore)(?:[.:]|$)/;
 // Built-in directives that neither fill the element nor add attributes to it.
@@ -193,6 +193,7 @@ function angularProperty(inner: string, rawValue: string | undefined): Normalize
     if (boundField) return { kind: 'attribute', name: inner, value: { kind: 'dynamic', boundField } };
   }
   if (inner.startsWith('attr.')) return dynamicAttribute(inner.slice(5));
+  if (inner === 'style.display' || inner === 'style.visibility') return dynamicAttribute('style');
   if (inner.startsWith('class.') || inner.startsWith('style.') || inner.startsWith('@')) return ignored;
   if (angularContentProperties.has(inner)) return dynamicAttribute(inner);
   return dynamicAttribute(propertyToAttributeName(inner));
@@ -220,11 +221,18 @@ function angularAttribute(
   return plain();
 }
 
+const firstArrowCancellation = /^(?:\(\s*([\w$]+)\s*\)|([\w$]+))\s*=>\s*\{\s*([\w$]+)\.preventDefault\(\)\s*(?:;|})/;
+
 function svelteClick(rawValue: string | undefined): NormalizedAttribute {
   const value = rawValue?.trim();
   if (!value || value === 'null') return ignored;
   if (value === 'undefined') return { kind: 'svelte-undefined-click' };
-  if (!propagationOnlyHandler.test(value) && !emptyHandler.test(value)) return dynamicAttribute('onclick');
+  if (!propagationOnlyHandler.test(value) && !emptyHandler.test(value)) {
+    const cancellation = firstArrowCancellation.exec(value);
+    if (cancellation && (cancellation[1] ?? cancellation[2]) === cancellation[3])
+      return { kind: 'attribute', name: 'onclick', value: { kind: 'dynamic' }, preventsDefault: true };
+    return dynamicAttribute('onclick');
+  }
   const parameter = /^(?:\(([\w$]+)\)|([\w$]+))\s*=>/.exec(value);
   const event = parameter?.[1] ?? parameter?.[2];
   for (const [, receiver] of value.matchAll(/(?<![\w$])([\w$]+)\.preventDefault\(\)/g)) {
@@ -250,6 +258,7 @@ function svelteAttribute(
     return eventAttribute(event, rawValue, false, alwaysListens && modifiers.includes('preventdefault'), alwaysListens);
   }
   if (name === 'onclick' && isBraced) return svelteClick(rawValue);
+  if (keyboardHandlerNames.has(name) && isBraced && rawValue && emptyHandler.test(rawValue)) return ignored;
   const value = rawValue?.trim();
   if (name === 'tabindex' && isBraced && value && /^[+-]?(?:0|[1-9]\d*)$/.test(value))
     return { kind: 'attribute', name, value: { kind: 'static', text: value } };
@@ -284,6 +293,8 @@ function htmlAttribute(
 // A native handler stays in the model, because other rules read any inline handler as page scripting, but a blank or
 // empty one, or one that only stops propagation, does not make the element activatable, as in the framework dialects.
 function nativeClickAttribute(rawValue: string | undefined, kept: NormalizedAttribute): NormalizedAttribute {
+  if (kept.kind === 'attribute' && rawValue && /^\s*event\.preventDefault\(\)\s*(?:;|$)/.test(rawValue))
+    return { ...kept, preventsDefault: true, ...(propagationOnlyHandler.test(rawValue) && { nonActivating: true }) };
   const handler = eventAttribute('click', rawValue, true);
   const nonActivating = handler.kind === 'ignored' || (handler.kind === 'attribute' && handler.nonActivating);
   return nonActivating && kept.kind === 'attribute' ? { ...kept, nonActivating: true } : kept;

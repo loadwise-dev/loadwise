@@ -4,7 +4,7 @@
 // command line.
 import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
-import { reportShellInput, shellEnabled, shellProgram } from './command.js';
+import { reportExecutable, reportShellInput, shellEnabled, shellProgram } from './command.js';
 import { initializerOf } from './shared.js';
 import type { Expression, TaggedTemplateExpression, TemplateLiteral } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
@@ -132,6 +132,7 @@ function checkTemplate(node: TaggedTemplateExpression, context: SecurityRuleCont
   if (!runner) return;
   const tokens = templateTokens(node.template);
   const joined = runner.library === 'execa' && runner.options.some((options) => shellEnabled(options, context));
+  if (!joined && tokens.length) for (const value of tokens[0].values) reportExecutable(value, context);
   const inputs = joined ? tokens.flatMap((token) => token.values) : scriptValues(tokens, runner.library === 'zx');
   for (const input of inputs) reportShellInput(input, context);
 }

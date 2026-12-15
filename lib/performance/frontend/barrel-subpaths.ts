@@ -12,7 +12,12 @@ function packageDirectory(filename: string, name: string): string | undefined {
   for (let directory = path.dirname(filename); ; directory = path.dirname(directory)) {
     const text = bundled.sys.readFile(path.join(directory, 'package.json'));
     if (text) {
-      const manifest: unknown = JSON.parse(text);
+      let manifest: unknown;
+      try {
+        manifest = JSON.parse(text);
+      } catch {
+        return;
+      }
       if (isRecord(manifest) && typeof manifest.name === 'string')
         return manifest.name === name && manifest.sideEffects === false ? directory : undefined;
     }

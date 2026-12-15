@@ -63,7 +63,26 @@ test('native editor setup creates, repeats and upgrades generated files while pr
     }
     if (editor.name === 'helix') {
       assert.ok(before.includes('[language-server.astro-ls]'));
-      for (const language of ['sql', 'prisma', 'astro', 'yaml', 'dockerfile'])
+      for (const language of [
+        'sql',
+        'prisma',
+        'astro',
+        'yaml',
+        'dockerfile',
+        'html',
+        'vue',
+        'svelte',
+        'python',
+        'go',
+        'java',
+        'c-sharp',
+        'rust',
+        'ruby',
+        'php',
+        'kotlin',
+        'c',
+        'cpp',
+      ])
         assert.ok(before.includes(`name = "${language}"\nlanguage-servers = [`));
       assert.ok(before.includes('["yaml-language-server", "ansible-language-server", "loadwise"]'));
     }

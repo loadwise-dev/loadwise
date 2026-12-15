@@ -563,7 +563,12 @@ async function executeWithConnection(
     await adapter.destroy().catch(() => {});
     throw error;
   }
-  await adapter.close().catch(() => {});
+  try {
+    await adapter.close();
+  } catch {
+    // Keep the completed inspection but never include untrusted driver diagnostics in the report.
+    inspected.notes.push('The inspection finished, but the database driver could not confirm connection closure.');
+  }
   if (options['schema-snapshot']) {
     snapshot.writeSnapshot(
       options['schema-snapshot'],

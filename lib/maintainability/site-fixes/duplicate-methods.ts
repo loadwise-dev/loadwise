@@ -265,7 +265,7 @@ function sameReferences(references: readonly MethodReference[], existing: Functi
 function findExistingHelper(group: readonly MethodCandidate[], projectRoot: string): FunctionInFile | undefined {
   const { site, references } = group[0];
   const { fn, sourceFile } = site;
-  const methodKey = canonicalKey(fn, sourceFile);
+  const methodKey = canonicalKey(fn, sourceFile, true);
   const methodType = fn.type?.getText(sourceFile);
   const groupFiles = new Set(group.map((member) => path.resolve(member.site.sourceFile.fileName)));
   const folderPath = path.dirname(path.resolve(sourceFile.fileName));
@@ -274,7 +274,7 @@ function findExistingHelper(group: readonly MethodCandidate[], projectRoot: stri
       existing.fn.type?.getText(existing.sourceFile) === methodType &&
       !existing.fn.asteriskToken &&
       !callSensitive(existing.fn) &&
-      canonicalKey(existing.fn, existing.sourceFile) === methodKey &&
+      canonicalKey(existing.fn, existing.sourceFile, true) === methodKey &&
       sameReferences(references, existing)
     )
       return existing;
@@ -347,16 +347,6 @@ function localNameFor(sourceFile: SourceFile, helper: string, fn: Node): string 
   if (!bindingDeclared(sourceFile, helper, fn)) return helper;
   const local = 'shared' + helper[0].toUpperCase() + helper.slice(1);
   return nameUsed(sourceFile, local) ? undefined : local;
-}
-
-function addExistingImport(site: DuplicateSite, existing: FunctionInFile, edits: TextEdit[]): TextEdit[] | undefined {
-  const imported = importEdit(site, existing, site.fn);
-  if (
-    !imported ||
-    site.fn.parameters.some((parameter: ParameterDeclaration) => parameterName(parameter) === imported.local)
-  )
-    return;
-  return imported.edit ? withInsertion(edits, imported.edit) : edits;
 }
 
 function addNewModuleImport(
@@ -439,12 +429,15 @@ function sharedMethodTargets(
 ): FileTarget[] | undefined {
   const targets: FileTarget[] = [];
   for (const { site } of group) {
-    const local = localNameFor(site.sourceFile, sharedName, site.fn);
-    if (!local) return;
+    const imported = existing && importEdit(site, existing, site.fn);
+    const local = existing ? imported?.local : localNameFor(site.sourceFile, sharedName, site.fn);
+    if (!local || site.fn.parameters.some((parameter) => parameterName(parameter) === local)) return;
     const edits = siteEdits(site, local);
     if (!edits) return;
-    const withImport = existing
-      ? addExistingImport(site, existing, edits)
+    const withImport = imported
+      ? imported.edit
+        ? withInsertion(edits, imported.edit)
+        : edits
       : created && addNewModuleImport(site, created.file, sharedName, local, edits);
     if (!withImport) return;
     targets.push({ file: site.file, edits: withImport });

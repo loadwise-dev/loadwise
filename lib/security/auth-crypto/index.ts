@@ -52,7 +52,7 @@ export const checks = {
   ],
   NewExpression: [checkTlsHostnameVerification, checkJwtStrategy],
   PropertyAssignment: [checkJwtNone, checkTlsProperty, checkMongoTlsOption],
-  ShorthandPropertyAssignment: [checkTlsProperty, checkMongoTlsOption],
+  ShorthandPropertyAssignment: [checkJwtNone, checkTlsProperty, checkMongoTlsOption],
   BinaryExpression: [checkSecretComparison, checkTlsAssignment, checkMongoTlsAssignment],
   StringLiteral: [checkStringLiteral, checkMongoTlsUri],
   NoSubstitutionTemplateLiteral: [checkStringLiteral, checkMongoTlsUri],

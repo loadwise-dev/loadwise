@@ -759,6 +759,22 @@ test('pnpm-lock.yaml v9 and v6 give packages, direct flags and dev-only reachabi
   assert.deepEqual([v6['alpha@1.0.0'].dev, v6['beta@2.0.0'].dev], [false, true]);
 });
 
+test('malformed package-lock data fails with a lockfile diagnostic', (context) => {
+  for (const text of ['null', '{"lockfileVersion":3,"packages":{"node_modules/alpha":null}}']) {
+    const root = project(context, { 'package-lock.json': text });
+    assert.throws(() => packagesOf(root), /Expected (?:a )?package lock/);
+  }
+});
+
+test('pnpm inline map keys preserve quoted peer locators with colons', (context) => {
+  const lock =
+    "lockfileVersion: '9.0'\npackages: { 'alpha@1.0.0(peer@file:local)': {}, \"beta@2.0.0(peer@file:local)\": {} }";
+  assert.deepEqual(Object.keys(packagesOf(project(context, { 'pnpm-lock.yaml': lock }))), [
+    'alpha@1.0.0',
+    'beta@2.0.0',
+  ]);
+});
+
 test('pnpm empty YAML keys keep sibling packages and importers at the same indentation', (context) => {
   const lock = [
     "lockfileVersion: '9.0'",
@@ -911,6 +927,33 @@ test('a workspace alias and canonical root package retain their own manifest key
   assert.match(declaration, /"alpha": "\^1"|"pinned": "npm:alpha@1"/);
   assert.match(finding.message, /\.\/package\.json \(alpha\)/);
   assert.match(finding.message, /packages\/app\/package\.json \(pinned\)/);
+});
+
+test('Yarn skips local locators without losing a later registry selector or commas within the range', (context) => {
+  const lock = '"alpha@file:./local,dir", "alpha@>=1,<2":\n  version "1.0.0"\n';
+  const root = project(context, {
+    'yarn.lock': lock,
+    'package.json': JSON.stringify({ dependencies: { alpha: '>=1,<2' } }),
+  });
+  assert.equal(packagesOf(root)['alpha@1.0.0'].direct, true);
+});
+
+test('malformed OSV query ids and cached summaries are refreshed', async (context) => {
+  const cache = cacheDirectory(context);
+  const now = Date.now();
+  const queries = { 'alpha@1.0.0': { at: now, ids: [null] }, 'beta@2.0.0': { at: now, ids: ['BETA'] } };
+  const vulnerabilities = { BETA: { at: now, vulnerability: { id: 'BETA', withdrawn: 'invalid' } } };
+  fs.writeFileSync(path.join(cache, 'osv-npm-v1.json'), JSON.stringify({ queries, vulnerabilities }));
+  const osv = fakeOsv({ 'alpha@1.0.0': [vulnerability('ALPHA')], 'beta@2.0.0': [vulnerability('BETA')] });
+  const result = await findVulnerabilities(
+    [
+      { name: 'alpha', version: '1.0.0' },
+      { name: 'beta', version: '2.0.0' },
+    ],
+    { cacheDirectory: cache, now, fetchImpl: osv.fetchImpl },
+  );
+  assert.equal(result.get('alpha@1.0.0')?.[0].id, 'ALPHA');
+  assert.equal(result.get('beta@2.0.0')?.[0].id, 'BETA');
 });
 
 test('grouped Yarn selectors retain the declared aliases and uncertain workspace reachability', async (context) => {

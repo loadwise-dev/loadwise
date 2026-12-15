@@ -165,6 +165,8 @@ function immutableRegexLiteral(node: Expression, checker: CheckerAdapter): Expre
  * sinks, also a single class the closed check rejects).
  */
 function closesForSink(node: Expression, sinkKind: SinkKind | undefined, checker: CheckerAdapter): boolean {
+  // A format check does not make comparing an authentication secret constant time.
+  if (sinkKind === 'secret-comparison') return false;
   const forbidden = sinkKind && sinkSyntax[sinkKind];
   if (!sinkKind || forbidden === undefined) return isClosedAnchoredRegex(node, checker);
   const pattern = immutableRegexLiteral(node, checker);

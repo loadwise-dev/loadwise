@@ -77,63 +77,74 @@ test('editor format preserves separator paths and surfaces filenames the task te
   assert.doesNotMatch(rendered[2], new RegExp(editorProblemPattern));
 });
 
-test('an editor refresh starts a new scan after an incomplete snapshot', { timeout: scanBudgetMs }, async (context) => {
-  const root = tempProject(context, {});
-  removeEditorSignalFolder(context, root);
-  const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
-  const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
-  const launched = new EventEmitter();
-  let launches = 0;
-  const launch = context.mock.method(childProcess, 'spawn', () => {
-    if (++launches === 1) return worker;
-    launched.emit('replacement');
-    return replacement;
-  });
-  const output: string[] = [];
-  const write = process.stdout.write;
-  context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
-    if (typeof chunk !== 'string' || !/^loadwise(?:[ |])/i.test(chunk))
-      return Reflect.apply(write, process.stdout, [chunk, ...args]);
-    output.push(chunk);
-    return true;
-  });
-  context.mock.method(console, 'error', () => {});
-  syncBuiltinESMExports();
-  const existing = new Set(process.rawListeners('SIGTERM'));
-  try {
-    const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
-    const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
-    assert.ok(close);
-    try {
-      assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
-      const startupOutput = output.slice();
-      worker.stdout.write('loadwise | warning | 2 | 3 | test-rule | incomplete finding | fixture.html\n');
-      worker.emit('close', 2, null);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      assert.deepEqual(output, startupOutput);
-      const lines = startupOutput.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
-      assert.equal(lines.length, 2);
-      assert.equal(lines[0], editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
-      assert.equal(lines[1], editorScanEnd);
-
-      const requestedScan = once(launched, 'replacement', { signal: context.signal });
-      assert.equal(await refreshListeningEditor(root), true);
-      await requestedScan;
-      assert.equal(launch.mock.callCount(), 2);
-      const finding = 'loadwise | 1 | 1 | warning | test-rule | refreshed finding | fixture.html';
-      replacement.stdout.write(finding + '\n');
-      replacement.emit('close', 1, null);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      assert.equal(output.at(-1), [editorScanStart, finding, editorScanEnd, ''].join('\n'));
-    } finally {
-      close.call(process, 'SIGTERM');
-      await stopped;
-    }
-  } finally {
-    launch.mock.restore();
+test(
+  'an editor refresh retries incomplete snapshots and spawn errors without close',
+  { timeout: scanBudgetMs },
+  async (context) => {
+    const root = tempProject(context, {});
+    removeEditorSignalFolder(context, root);
+    const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+    const failedSpawn = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+    const replacement = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+    const launched = new EventEmitter();
+    let launches = 0;
+    const launch = context.mock.method(childProcess, 'spawn', () => {
+      if (++launches === 1) return worker;
+      launched.emit('replacement');
+      return launches === 2 ? failedSpawn : replacement;
+    });
+    const output: string[] = [];
+    const write = process.stdout.write;
+    context.mock.method(process.stdout, 'write', (chunk: unknown, ...args: unknown[]) => {
+      if (typeof chunk !== 'string' || !/^loadwise(?:[ |])/i.test(chunk))
+        return Reflect.apply(write, process.stdout, [chunk, ...args]);
+      output.push(chunk);
+      return true;
+    });
+    context.mock.method(console, 'error', () => {});
     syncBuiltinESMExports();
-  }
-});
+    const existing = new Set(process.rawListeners('SIGTERM'));
+    try {
+      const stopped = watchCheck({ args: [], directory: root, format: 'editor', dependencyFiles: [] });
+      const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
+      assert.ok(close);
+      try {
+        assert.equal(launch.mock.calls[0]?.arguments[2]?.env?.[skipEditorRefreshVariable], '1');
+        const startupOutput = output.slice();
+        worker.stdout.write('loadwise | warning | 2 | 3 | test-rule | incomplete finding | fixture.html\n');
+        worker.emit('close', 2, null);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(output, startupOutput);
+        const lines = startupOutput.flatMap((snapshot) => snapshot.trimEnd().split('\n'));
+        assert.equal(lines.length, 2);
+        assert.equal(lines[0], editorScanReady + ' ' + path.join(path.parse(root).root, '.loadwise-watch-ready'));
+        assert.equal(lines[1], editorScanEnd);
+
+        const requestedScan = once(launched, 'replacement', { signal: context.signal });
+        assert.equal(await refreshListeningEditor(root), true);
+        await requestedScan;
+        assert.equal(launch.mock.callCount(), 2);
+        failedSpawn.emit('error', new Error('spawn failed'));
+        const retry = once(launched, 'replacement', { signal: context.signal });
+        assert.equal(await refreshListeningEditor(root), true);
+        await retry;
+        assert.equal(launch.mock.callCount(), 3);
+        failedSpawn.emit('close', -1, null);
+        const finding = 'loadwise | 1 | 1 | warning | test-rule | refreshed finding | fixture.html';
+        replacement.stdout.write(finding + '\n');
+        replacement.emit('close', 1, null);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(output.at(-1), [editorScanStart, finding, editorScanEnd, ''].join('\n'));
+      } finally {
+        close.call(process, 'SIGTERM');
+        await stopped;
+      }
+    } finally {
+      launch.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
 
 test(
   'editor watch refreshes on request and clears its finding after a saved fix',

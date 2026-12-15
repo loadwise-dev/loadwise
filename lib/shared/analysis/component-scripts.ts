@@ -234,11 +234,18 @@ class ComponentScripts {
  */
 function toComponentFinding(finding: Finding, scriptFile: string): Finding {
   const component = componentOfScript(finding.file ?? scriptFile);
-  if (component === undefined) return finding;
-  finding.file = component;
-  delete finding.fix;
-  if (Array.isArray(finding.trace)) {
-    for (const step of finding.trace) step.file = componentOfScript(step.file) ?? step.file;
+  if (component !== undefined) {
+    finding.file = component;
+    delete finding.fix;
+  }
+  // A finding on an ordinary module can still refer to a script block in another file.
+  for (const locations of [finding.trace, finding.related]) {
+    if (!Array.isArray(locations)) continue;
+    for (const location of locations) {
+      if (typeof location?.file !== 'string') continue;
+      const original = componentOfScript(location.file);
+      if (original !== undefined) location.file = original;
+    }
   }
   return finding;
 }

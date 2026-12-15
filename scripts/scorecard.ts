@@ -1,8 +1,7 @@
 // Scorecard formatting and classification helpers for scripts/score-corpus.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { reportNames } from '../lib/shared/reporting/checker-names.js';
 import { rulesByPillar } from '../lib/shared/rule-registry.js';
 import { PRECISION_FLOOR } from './score-corpus-metrics.js';
@@ -10,11 +9,6 @@ import { PRECISION_FLOOR } from './score-corpus-metrics.js';
 const MEASURED_LABEL_COUNT = 10;
 const STATUS_ORDER = ['not-scanned', 'unmeasured', 'thin', 'provisional', 'measured'] as const;
 const LIB_DIR = path.join(import.meta.dirname, '..', 'lib');
-const PRETTIER_BIN = path.join(
-  path.dirname(fileURLToPath(import.meta.resolve('prettier/package.json'))),
-  'bin',
-  'prettier.cjs',
-);
 const PILLAR_LIB_DIRS: Record<string, readonly string[]> = {
   perf: [path.join(LIB_DIR, 'performance')],
   // Reliability builders live in both reliability/site-fixes and performance/site-fixes.
@@ -322,19 +316,5 @@ function formatScorecard(
   return ['# Rule scorecard', ...(intro ? [intro] : []), ...sections].join('\n\n') + '\n';
 }
 
-function formatScorecardFile(scorecardPath: string): void {
-  const prettier = spawnSync(process.execPath, [PRETTIER_BIN, '--write', scorecardPath], { encoding: 'utf8' });
-  if (prettier.status !== 0) throw new Error(`prettier failed on the scorecard: ${prettier.stderr}`);
-}
-
-export {
-  PILLARS,
-  registeredRules,
-  fixRuleIds,
-  classifyStatus,
-  buildScorecard,
-  formatCoverageSection,
-  formatScorecard,
-  formatScorecardFile,
-};
+export { PILLARS, registeredRules, fixRuleIds, classifyStatus, buildScorecard, formatCoverageSection, formatScorecard };
 export type { LabelCounts };

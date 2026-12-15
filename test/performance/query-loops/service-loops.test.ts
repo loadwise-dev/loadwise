@@ -186,7 +186,8 @@ test('reports project calls in loops whose callee queries, one or two levels dee
     ],
   );
   assert.match(dispatch.message, /posts\.findOne, queue\.add/);
-  assert.match(dispatch.message, /database and Redis calls/);
+  assert.match(dispatch.message, /queue and database calls/);
+  assert.doesNotMatch(dispatch.message, /Redis/);
   assert.match(dispatch.message, /`addBulk\(\)`/);
   assert.match(invalidate.message, /can run a Redis command while processing an item \(redis\.del/);
   // A query builder chain is one statement, not one per step.

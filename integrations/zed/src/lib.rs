@@ -33,11 +33,18 @@ function packageCli(directory) {
         const root = fs.realpathSync.native(directory);
         const manifestFile = path.join(root, 'package.json');
         if (!fs.lstatSync(manifestFile).isFile()) return;
-        const { name, version, bin } = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+        const { name, version, bin, engines } = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
         if (name !== 'loadwise' || typeof version !== 'string' || version.length > 256) return;
         const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9a-z-]+(?:\.[0-9a-z-]+)*))?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i;
         const parsed = semver.exec(version);
         if (!parsed || parsed[4]?.split('.').some(id => /^0\d+$/.test(id))) return;
+        if (parsed[1] === '0' && Number(parsed[2]) < 6) return;
+        if (parsed[4] && version !== '0.9.0-rc.1') return;
+        if (engines?.node !== undefined) {
+            // Resolve the CLI's own semver dependency, independent of the editor's cwd.
+            const { satisfies } = require('node:module').createRequire(manifestFile)('semver');
+            if (typeof engines.node !== 'string' || !satisfies(process.versions.node, engines.node)) return;
+        }
         if (typeof bin?.loadwise !== 'string' || path.isAbsolute(bin.loadwise)) return;
         const script = fs.realpathSync.native(path.resolve(root, bin.loadwise));
         const relative = path.relative(root, script);
@@ -48,11 +55,20 @@ function packageCli(directory) {
     }
 }
 function installedCli(command) {
-    // Resolve known npm and pnpm layouts without evaluating a shell shim or its arguments.
+    // Resolve package layouts without evaluating a shell shim or its arguments.
     const folder = path.dirname(command);
     const roots = path.basename(folder) === '.bin'
         ? [path.dirname(folder)]
         : [path.join(folder, 'node_modules'), path.join(folder, 'global/5/node_modules')];
+    // A broken pin must not silently select another package manager's global CLI.
+    function addGlobal(home, prefix) {
+        if (!home || !path.isAbsolute(home) || path.relative(path.join(home, 'bin'), folder) !== '') return;
+        roots.push(path.join(home, prefix, 'node_modules'));
+    }
+    const { LOCALAPPDATA, USERPROFILE, BUN_INSTALL, PNPM_HOME } = process.env;
+    addGlobal(LOCALAPPDATA && path.join(LOCALAPPDATA, 'Yarn'), 'Data/global');
+    addGlobal(BUN_INSTALL || (USERPROFILE && path.join(USERPROFILE, '.bun')), 'install/global');
+    addGlobal(PNPM_HOME, 'global/5');
     for (const root of roots) {
         const entry = packageCli(path.join(root, 'loadwise'));
         if (entry) return entry;
@@ -78,7 +94,10 @@ async function launch() {
     try {
         const child = spawn(command, args, { stdio: 'inherit', windowsHide: true })
             .on('error', spawnFailed)
-            .on('exit', code => process.exit(code ?? 1));
+            .on('exit', (code, signal) => {
+                const number = require('node:os').constants.signals[signal];
+                process.exit(code ?? (number ? 128 + number : 1));
+            });
         for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal));
     } catch (error) {
         spawnFailed(error);
@@ -86,7 +105,7 @@ async function launch() {
 }
 launch().catch(error => failed(error?.message ?? String(error)));
 "#;
-const SETUP_HINT: &str = "Loadwise language server not found. Run `npx loadwise editor setup --editor zed`, add loadwise to the project's devDependencies or set lsp.loadwise.binary.path in Zed settings.";
+const SETUP_HINT: &str = "Loadwise language server not found. Run `npx loadwise editor setup --editor zed` or set lsp.loadwise.binary.path in Zed settings.";
 
 struct Loadwise;
 
@@ -125,8 +144,9 @@ fn server_command(
     worktree: &zed::Worktree,
     server_args: Vec<String>,
     installed: Option<(String, Vec<String>)>,
+    allow_local: bool,
 ) -> Option<(String, Vec<String>)> {
-    let local = declares_loadwise(worktree);
+    let local = allow_local && declares_loadwise(worktree);
     let shim = installed
         .as_ref()
         .is_some_and(|(command, _)| windows_shim(command));
@@ -170,6 +190,9 @@ fn registered_command(
 ) -> Option<(String, Vec<String>)> {
     let server: zed::serde_json::Value = zed::serde_json::from_str(content).ok()?;
     let command = server.get("command")?.as_str()?.to_owned();
+    if command.trim().is_empty() {
+        return None;
+    }
     let mut args = server
         .get("args")?
         .as_array()?
@@ -185,6 +208,37 @@ fn registered_command(
         args.extend_from_slice(arguments);
     }
     Some((command, args))
+}
+
+fn read_pin(
+    content: std::io::Result<String>,
+    overrides: Option<&[String]>,
+) -> zed::Result<Option<(String, Vec<String>)>> {
+    match content {
+        Ok(text) => registered_command(&text, overrides)
+            .map(Some)
+            .ok_or_else(|| {
+                "Invalid server.json. Run `npx loadwise editor setup --editor zed` again."
+                    .to_owned()
+            }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Cannot read server.json: {error}")),
+    }
+}
+
+fn override_env(
+    env: &mut Vec<(String, String)>,
+    extra: std::collections::HashMap<String, String>,
+    windows: bool,
+) {
+    env.retain(|(key, _)| {
+        if windows {
+            !extra.keys().any(|name| name.eq_ignore_ascii_case(key))
+        } else {
+            !extra.contains_key(key)
+        }
+    });
+    env.extend(extra);
 }
 
 impl zed::Extension for Loadwise {
@@ -203,25 +257,38 @@ impl zed::Extension for Loadwise {
         let configured_path = binary.as_ref().and_then(|binary| binary.path.clone());
         let configured_args = binary.as_ref().and_then(|binary| binary.arguments.clone());
         let server_args = configured_args.clone().unwrap_or_else(default_server_args);
+        let allow_local = binary
+            .as_ref()
+            .and_then(|binary| binary.env.as_ref())
+            .is_some_and(|env| {
+                env.iter()
+                    .any(|(name, value)| name == "LOADWISE_USE_PROJECT_CLI" && value == "1")
+            });
         let mut env = worktree.shell_env();
         if let Some(extra) = binary.and_then(|binary| binary.env) {
-            env.extend(extra);
+            override_env(
+                &mut env,
+                extra,
+                zed::current_platform().0 == zed::Os::Windows,
+            );
         }
 
         // Each launch path is passed as one argument, so paths with spaces never need shell quoting.
         let (command, args) = match configured_path {
-            Some(path) => (path, server_args),
+            Some(path) => server_command(worktree, vec![], Some((path, server_args)), false)
+                .ok_or_else(|| SETUP_HINT.to_owned())?,
             None => {
                 // A registered command pins the server. Do not silently replace a broken pin from PATH.
-                let installed = std::fs::read_to_string(REGISTERED_SERVER_FILE)
-                    .ok()
-                    .and_then(|content| registered_command(&content, configured_args.as_deref()))
-                    .or_else(|| {
-                        worktree
-                            .which(SERVER_ID)
-                            .map(|path| (path, server_args.clone()))
-                    });
-                server_command(worktree, server_args, installed)
+                let installed = read_pin(
+                    std::fs::read_to_string(REGISTERED_SERVER_FILE),
+                    configured_args.as_deref(),
+                )?
+                .or_else(|| {
+                    worktree
+                        .which(SERVER_ID)
+                        .map(|path| (path, server_args.clone()))
+                });
+                server_command(worktree, server_args, installed, allow_local)
                     .ok_or_else(|| SETUP_HINT.to_owned())?
             }
         };
@@ -268,6 +335,38 @@ mod tests {
     }
 
     #[test]
+    fn binary_environment_replaces_shell_values_with_platform_casing() {
+        for windows in [true, false] {
+            let mut shell = vec![
+                ("PATH".to_owned(), "first".to_owned()),
+                ("Path".to_owned(), "mixed".to_owned()),
+                ("HOME".to_owned(), "keep".to_owned()),
+            ];
+            override_env(
+                &mut shell,
+                [("PATH".to_owned(), "override".to_owned())].into(),
+                windows,
+            );
+            assert_eq!(shell.last().unwrap().1, "override");
+            assert!(shell.iter().any(|(_, value)| value == "keep"));
+            assert!(!shell.iter().any(|(_, value)| value == "first"));
+            assert_eq!(shell.iter().any(|(_, value)| value == "mixed"), !windows);
+        }
+    }
+
+    #[test]
+    fn only_an_absent_pin_permits_path_lookup() {
+        use std::io::ErrorKind;
+        assert!(read_pin(Err(ErrorKind::NotFound.into()), None)
+            .unwrap()
+            .is_none());
+        assert!(read_pin(Err(ErrorKind::PermissionDenied.into()), None).is_err());
+        for invalid in ["{", "{}", r#"{"command":" ","args":[]}"#] {
+            assert!(read_pin(Ok(invalid.to_string()), None).is_err());
+        }
+    }
+
+    #[test]
     fn only_known_shims_need_the_node_resolver() {
         assert!(windows_shim(r"C:\Programs\npm\Loadwise.CMD"));
         assert!(windows_shim("C:/Programs/npm/loadwise.ps1"));
@@ -284,6 +383,9 @@ mod tests {
         fs::write(root.join("outside.mjs"), "console.log('outside')").unwrap();
         for manifest in [
             MANIFEST.replace("0.12.0", "broken"),
+            MANIFEST.replace("0.12.0", "0.5.9"),
+            MANIFEST.replace("0.12.0", "0.6.0-beta"),
+            MANIFEST.replace("\"bin\"", r#""engines":{"node":"<1"},"bin""#),
             MANIFEST.replacen("loadwise", "other", 1),
             MANIFEST.replace("local.mjs", "../../outside.mjs"),
             MANIFEST.replace("local.mjs", "."),
@@ -358,6 +460,43 @@ mod tests {
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
         assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), SETUP_HINT);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_global_shims_use_only_the_matching_installation() {
+        let root = std::env::temp_dir().join(format!("zed globals {}", std::process::id()));
+        let command = || {
+            let mut node = launcher();
+            node.env("LOCALAPPDATA", &root)
+                .env("USERPROFILE", &root)
+                .env_remove("BUN_INSTALL")
+                .env("PNPM_HOME", root.join("custom pnpm"));
+            node
+        };
+        for (bin, prefix) in [
+            ("Yarn/bin", "Yarn/Data/global"),
+            (".bun/bin", ".bun/install/global"),
+            ("custom pnpm/bin", "custom pnpm/global/5"),
+        ] {
+            let package = root.join(prefix).join(LOCAL_PACKAGE);
+            fs::create_dir_all(&package).unwrap();
+            fs::write(package.join("package.json"), MANIFEST).unwrap();
+            fs::write(package.join("local.mjs"), format!("console.log('{bin}')")).unwrap();
+            let output = command()
+                .arg(root.join(bin).join("loadwise.ps1"))
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output.stderr);
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), bin);
+        }
+        let missing = command()
+            .arg(root.join("other/bin/loadwise.cmd"))
+            .output()
+            .unwrap();
+        assert!(!missing.status.success());
+        assert!(missing.stdout.is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(windows)]

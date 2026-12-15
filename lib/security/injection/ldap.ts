@@ -76,7 +76,7 @@ function filterInLiteral(
 
 function filterExpressionOf(optionsArg: Expression | undefined, context: SecurityRuleContext): Expression | undefined {
   const options = objectLiteralOf(optionsArg, context);
-  return options && filterInLiteral(options, context);
+  return options ? filterInLiteral(options, context) : optionsArg;
 }
 
 export function check(call: CallExpression, context: SecurityRuleContext): void {

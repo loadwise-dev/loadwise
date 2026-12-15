@@ -142,12 +142,14 @@ function planThrownString(
   )
     return;
   const source = literal.getSourceFile();
+  const start = literal.getStart(source);
+  const prefix = /[\w$]/.test(source.text[start - 1] ?? '') ? ' ' : '';
   const snapshot = safeProjectSources(program, checker, constructor);
   if (!snapshot?.files.includes(source.fileName)) return;
   return {
     source,
     snapshot,
-    edit: { start: literal.getStart(source), end: literal.end, text: `new Error(${literal.getText(source)})` },
+    edit: { start, end: literal.end, text: `${prefix}new Error(${literal.getText(source)})` },
   };
 }
 

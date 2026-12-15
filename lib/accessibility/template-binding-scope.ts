@@ -72,7 +72,7 @@ function* topLevelTokens(expression: string) {
       token === ts.SyntaxKind.CloseBraceToken ||
       token === ts.SyntaxKind.CloseBracketToken
     )
-      depth--;
+      depth = Math.max(0, depth - 1);
   }
 }
 

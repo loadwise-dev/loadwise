@@ -1,3 +1,4 @@
+import type { SchemaTable } from '../types/schema-model.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import type {
   CallExpression,
@@ -15,6 +16,19 @@ import { receiverFromModel } from '../analysis/package-types.js';
 import type { DecoratorCall } from '../types/decorator-call.js';
 import type { FileLocation } from '../types/source-position.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+
+// Watch rebuilds can reuse a declaration while changing its imported types.
+export function schemaCache() {
+  const programs = new WeakMap<CheckerAdapter, WeakMap<Node, SchemaTable | undefined>>();
+  return (checker: CheckerAdapter) => {
+    let tables = programs.get(checker);
+    if (!tables) {
+      tables = new WeakMap();
+      programs.set(checker, tables);
+    }
+    return tables;
+  };
+}
 
 // Following `const a = b` chains further than this means the value is not a plain declaration.
 const maxAliasHops = 4;

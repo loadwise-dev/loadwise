@@ -97,6 +97,14 @@ test('no candidate for small tables, unfiltered scans or columns that already le
     ],
   });
   assert.deepEqual(seqScanCandidates(genericPlan('(customer_id = $1)'), indexed), []);
+  assert.deepEqual(seqScanCandidates(genericPlan('((customer_id = $1) AND (created_at > $2))'), indexed)[0].columns, [
+    'customer_id',
+    'created_at',
+  ]);
+  const orders = indexed.get('public.orders');
+  assert.ok(orders);
+  orders.indexes[0].usable = false;
+  assert.equal(seqScanCandidates(genericPlan('(customer_id = $1)'), indexed).length, 1);
   assert.deepEqual(
     seqScanCandidates(genericPlan('(customer_id = $1)', { 'Relation Name': 'other' }), tableModel()),
     [],

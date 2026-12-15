@@ -18,6 +18,12 @@ function splitAtFinding(node: Node, sourceFile: SourceFile): CallExpression | un
 
 function isSplitResult(value: Expression, split: CallExpression, names: ReadonlySet<string>): boolean {
   const source = ts.skipOuterExpressions(value);
+  if (
+    ts.isCallExpression(source) &&
+    ts.isPropertyAccessExpression(source.expression) &&
+    ['slice', 'filter', 'map'].includes(source.expression.name.text)
+  )
+    return isSplitResult(source.expression.expression, split, names);
   return source === split || (ts.isIdentifier(source) && names.has(source.text));
 }
 
@@ -50,6 +56,14 @@ function mayRejoinSplitLines(split: CallExpression, sourceFile: SourceFile): boo
   const names = splitResultNames(split, scope);
   const holdsLines = (value: Expression) => isSplitResult(value, split, names);
   const visit = (node: Node): boolean => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isArrayBindingPattern(node.name) &&
+      node.initializer &&
+      holdsLines(node.initializer)
+    )
+      return true;
+    if (ts.isBinaryExpression(node) && ts.isArrayLiteralExpression(node.left) && holdsLines(node.right)) return true;
     // The receiving function or caller can rejoin the array outside this scope.
     if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && node.arguments?.some(holdsLines)) return true;
     if (ts.isReturnStatement(node) && node.expression && holdsLines(node.expression)) return true;

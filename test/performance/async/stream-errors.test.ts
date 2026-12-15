@@ -33,6 +33,16 @@ const number = (source: string) => findings('request-number-unvalidated', source
 
 // ---- stream-pipe-unhandled-error ----
 
+test('RxJS operators in the same file do not disable Node stream checks', () => {
+  const reports = pipe(`import { map } from 'rxjs/operators';
+export function copy(source$: any, dest: any) {
+  source$.pipe(map(Number));
+  fs.createReadStream("a").pipe(dest);
+}`);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].contextualReason, undefined);
+});
+
 test('reports a pipe chain from a file stream without an error handler, once', () => {
   const reported = pipe(
     'export function send(req: any, res: any) {\n  fs.createReadStream("a").pipe(zlib.createGzip()).pipe(res);\n}',

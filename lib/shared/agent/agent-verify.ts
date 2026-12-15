@@ -34,6 +34,7 @@ interface HistoryEntry {
 }
 
 interface VerifyState {
+  saving?: boolean;
   expected: Map<string, ExpectedFinding>;
   notApplicable: { source: string; checker: string; reason: string }[];
   unavailable: { source: string; checker: string }[];
@@ -85,6 +86,7 @@ function isStatus(value: unknown): value is string {
 
 function readJson(file: string): unknown {
   const bytes = fs.readFileSync(file);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff && bytes.length % 2 === 0) bytes.swap16();
   const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
   try {
     return JSON.parse(bytes.toString(utf16 ? 'utf16le' : 'utf8').replace(/^\uFEFF/, ''));
@@ -183,11 +185,14 @@ function recordStandaloneScan(report: JsonRecord, source: string, state: VerifyS
       throw new Error(source + ' declares an unknown checker or disagrees with --checker.');
   }
   if (!checker) {
-    checker = checkerNamed(declaredChecker(findings[0]));
-    if (!checker || findings.some((finding: unknown) => checkerNamed(declaredChecker(finding)) === undefined))
+    const declared = new Set(findings.map((finding) => checkerNamed(declaredChecker(finding))));
+    if (!declared.size || declared.has(undefined))
       throw new Error(source + ' needs --checker perf|rel|maint|sec|a11y for an unlabelled standalone scan.');
   }
-  if (hasSkippedFiles(report, source)) state.unavailable.push({ source, checker });
+  if (hasSkippedFiles(report, source)) {
+    const checkers = checker ? [checker] : new Set(findings.map((finding) => checkerNamed(declaredChecker(finding))));
+    for (const name of checkers) if (name) state.unavailable.push({ source, checker: name });
+  }
   recordFindings(findings, source + '.findings', state, checker);
 }
 
@@ -253,6 +258,10 @@ function recordReport(document: unknown, source: string, state: VerifyState, sel
       !isRecord(document.report)
     )
       throw new Error(source + ' has an invalid saved review event. Expected a check or fix, directory and report.');
+    if (state.saving && path.relative(fs.realpathSync(process.cwd()), fs.realpathSync(document.directory)))
+      throw new Error(
+        source + ' belongs to a different directory. Run --save in the project that produced the report.',
+      );
     command = document.command;
     report = document.report;
   }
@@ -361,6 +370,7 @@ function runAgentVerify(args: string[]): number {
     values.outcomes + '.outcomes',
   );
   const state: VerifyState = {
+    saving: values.save,
     expected: new Map(),
     notApplicable: [],
     unavailable: [],

@@ -35,12 +35,12 @@ const installHint =
 // No `$`, backticks or single quotes outside the script's own strings, so Git Bash, cmd and PowerShell pass it through.
 function hookCommand(toolId: string): string {
   const script = [
-    "const p=require('path'),f=require('fs');",
-    'let d=process.env.CLAUDE_PROJECT_DIR||process.cwd();',
-    'for(;;){',
+    "const p=require('path'),f=require('fs'),o=require('os');",
+    'let d=p.resolve(process.env.CLAUDE_PROJECT_DIR||process.cwd());',
+    "for(;;){const u=p.dirname(d);if(u===d||p.relative(d,o.tmpdir())===''||p.relative(d,o.homedir())==='')break;",
     `const s=p.join(d,'${hookScript}');`,
     `if(f.existsSync(s)){process.argv=[process.argv[0],s,'${toolId}'];import(require('url').pathToFileURL(s).href);break}`,
-    'const u=p.dirname(d);if(u===d)break;d=u}',
+    "if(f.existsSync(p.join(d,'.git')))break;d=u}",
   ].join('');
   return `node -e "${script}"`;
 }
@@ -214,12 +214,12 @@ function portableServerConfig(root: string, target: McpTarget): JsonObject {
 // Walks up from the session folder to the installed CLI, like `hookCommand`, and runs `agent mcp` from it.
 function walkUpServerConfig(): JsonObject {
   const script = [
-    "const p=require('path'),f=require('fs');",
+    "const p=require('path'),f=require('fs'),o=require('os');",
     'let d=process.cwd();',
-    'for(;;){',
+    "for(;;){const u=p.dirname(d);if(u===d||p.relative(d,o.tmpdir())===''||p.relative(d,o.homedir())==='')break;",
     `const s=p.join(d,'node_modules/loadwise/${installedCliScript}');`,
     "if(f.existsSync(s)){process.argv=[process.argv[0],s,'agent','mcp'];import(require('url').pathToFileURL(s).href);break}",
-    'const u=p.dirname(d);if(u===d)break;d=u}',
+    "if(f.existsSync(p.join(d,'.git')))break;d=u}",
   ].join('');
   return { type: 'stdio', command: 'node', args: ['-e', script] };
 }
@@ -237,10 +237,16 @@ function serverEntry(root: string, target: McpTarget): JsonObject {
 function findInstalledPackage(root: string): string | undefined {
   let directory = path.resolve(root);
   for (;;) {
+    if (
+      directory === path.dirname(directory) ||
+      !path.relative(directory, os.homedir()) ||
+      !path.relative(directory, os.tmpdir())
+    )
+      return undefined;
     const installed = path.join(directory, 'node_modules/loadwise');
     if (fs.existsSync(path.join(installed, 'agent/hooks/check-edited-file.mjs'))) return installed;
     const parent = path.dirname(directory);
-    if (parent === directory) return undefined;
+    if (fs.existsSync(path.join(directory, '.git'))) return undefined;
     directory = parent;
   }
 }
@@ -469,12 +475,12 @@ function scriptContent(script: ScriptHook): string {
     '#!/bin/sh',
     `${scriptMarker} (managed by npx loadwise agent init)`,
     '# Runs from the project root; the launcher finds the installed hook script and stays silent without one.',
-    'cd "$(dirname "$0")/../.." 2>/dev/null',
+    'cd "$(dirname "$0")/../.." 2>/dev/null || exit 1',
   ];
   if (script.fallbackOutput === undefined) return [...lines, `exec ${launch}`, ''].join('\n');
   return [
     ...lines,
-    `output=$(${launch})`,
+    `output=$(${launch}) || exit $?`,
     `if [ -n "$output" ]; then printf '%s\n' "$output"; else printf '%s\n' '${script.fallbackOutput}'; fi`,
     '',
   ].join('\n');

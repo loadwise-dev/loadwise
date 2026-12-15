@@ -59,6 +59,35 @@ const cTypeofAddress = /^(\s*\(\s*)&\s*[A-Za-z_]\w*\s*\)/;
 const maxRewriteLookaheadBytes = 256;
 const maxRetryRounds = 4;
 
+// Go 1.27 permits type parameters on methods. Only mask a single plain
+// [Name Constraint] when the parser rejected one of those two identifiers.
+const goGenericMethod =
+  /^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*(\[([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)\])(?=[ \t]*\()/;
+const goReserved = new Set(
+  'break default func interface select case defer go map struct chan else goto package switch const fallthrough if range type continue for import return var'.split(
+    ' ',
+  ),
+);
+
+function maskGoMethodParameter(match: AstGrepMatch, original: Buffer, input: Buffer): boolean {
+  const { start } = match.range.byteOffset;
+  const line = start - match.range.start.column;
+  if (line < 0 || start - line >= maxRewriteLookaheadBytes) return false;
+  const signature = goGenericMethod.exec(original.toString('latin1', line, line + maxRewriteLookaheadBytes));
+  if (!signature) return false;
+  const [prefix, parameters, name, constraint] = signature;
+  if (goReserved.has(name) || goReserved.has(constraint)) return false;
+  const end = line + prefix.length;
+  const begin = end - parameters.length;
+  if (
+    !(start === begin + 1 && match.text === name) &&
+    !(start === end - 1 - constraint.length && match.text === constraint)
+  )
+    return false;
+  input.fill(spaceByte, begin, end);
+  return true;
+}
+
 function grammarGapCandidate(parser: string): object | undefined {
   const candidate = grammarGapCandidates[parser];
   return candidate && { ...candidate, language: parser, severity: 'hint', message: candidateMessage };
@@ -128,6 +157,7 @@ function applyRewrites(language: string, evidence: readonly AstGrepMatch[], sour
     const { start, end } = match.range.byteOffset;
     if (source.toString('utf8', start, end) !== match.text) return;
     if (rewriteGrammarGap(match, source, input)) changed = true;
+    if (language === 'Go' && syntaxError(match) && maskGoMethodParameter(match, source, input)) changed = true;
     if (language === 'Java' && syntaxError(match)) {
       const annotation = javaAnnotatedVarargs.exec(match.text);
       if (!annotation || annotation[2].split('.').some((name) => javaReservedWords.has(name))) continue;
@@ -169,7 +199,7 @@ async function retryCompatibility(
   const candidate = grammarGapCandidate(language);
   if (candidate && !evidence.some((match) => candidateIds.has(match.ruleId))) {
     const probed = await scanInput(binary, config, JSON.stringify(candidate), original);
-    if (!probed?.length) return;
+    if (!probed || (!probed.length && language !== 'Go')) return;
     pending = [...evidence, ...probed];
   }
   for (let round = 0; round < maxRetryRounds; round++) {

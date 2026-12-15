@@ -88,6 +88,7 @@ function parseConfigSource(filename: string, source: string) {
     (typeof requested !== 'string' ||
       !requested ||
       requested !== requested.trim() ||
+      /[\r\n]/.test(requested) ||
       /(?:^(?:[\w+.-]+:|[/\\]))|\0/.test(requested))
   ) {
     throw new Error(`Invalid ${filename}: extends must name a relative local configuration file.`);
@@ -355,6 +356,7 @@ function loadConfig({
   editorDirectory?: string;
   onParent?: (filename: string) => void;
 }): LoadedConfig | undefined {
+  if (explicit !== undefined && !explicit.trim()) throw new Error('Expected a configuration file path.');
   const filename = explicit === undefined ? projectConfigFile(directory) : path.resolve(explicit);
   if (filename === undefined) return undefined;
   let editorRoot: string | undefined;
@@ -428,7 +430,8 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     let merged: RuleOptions | undefined;
     const file = loaded && relativeFile ? path.resolve(loaded.directory, relativeFile) : undefined;
     for (const layer of layers) {
-      const baseOptions = optionsOf(layer.config.rules?.[ruleId]);
+      const rules = layer.config.rules;
+      const baseOptions = rules && Object.hasOwn(rules, ruleId) ? optionsOf(rules[ruleId]) : undefined;
       if (baseOptions) merged = { ...merged, ...baseOptions };
       if (file === undefined) continue;
       const entries = layer.optionOverrides.get(ruleId);

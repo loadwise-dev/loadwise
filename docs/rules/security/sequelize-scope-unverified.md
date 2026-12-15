@@ -17,7 +17,7 @@ A static Sequelize model call on a model named in `sequelizeScopes` (by class na
 - `update` may not move the row to another scope; `create` and each `bulkCreate` row must set the attribute from the helper.
 - `findByPk` reports: a primary key lookup does not prove the scope.
 
-A model whose `init` or `define` options declare a `defaultScope`, or a `@DefaultScope` decorator, and any call through `Model.scope(...)` are trusted to apply the scope; `unscoped()` removes that trust. Raw `sequelize.query` SQL is not checked.
+A model with a `defaultScope` in its `init` or `define` options or a `@DefaultScope` decorator is trusted to apply the scope. The checker also trusts an explicit project scope such as `Model.scope('tenant')`. Calls to `unscoped()`, `scope()`, `scope(null)`, `scope(undefined)` and `scope([])` remove that trust. Raw `sequelize.query` SQL is not checked.
 
 Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
 

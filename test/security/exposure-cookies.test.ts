@@ -131,7 +131,7 @@ test('complete flags, other cookie names, non-literal options and script-readabl
   assert.equal(findingsOf(ruleId, emptyRegister).length, 0);
   const noCookieOptions =
     "import session from 'express-session';\ndeclare const app: any;\napp.use(session({ secret: 'x' }));";
-  assert.equal(findingsOf(ruleId, noCookieOptions).length, 0);
+  assert.equal(findingsOf(ruleId, noCookieOptions).length, 1);
 });
 
 test('intentionally script-readable noncredential metadata cookies omit httpOnly while keeping secure and sameSite independent', () => {

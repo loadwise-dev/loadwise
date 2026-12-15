@@ -21,6 +21,8 @@ function withinNodeModules(sourceFile: SourceFile): string | null {
 // True when the type (every non-null member of a union) is declared by one of `packages` under
 // node_modules, optionally with one of `typeNames`.
 function typeFromPackage(type: TypeAdapter, packages: readonly string[], typeNames?: readonly string[]): boolean {
+  if (type.flags & ts.TypeFlags.Intersection)
+    return !!type.types?.some((member) => typeFromPackage(member, packages, typeNames));
   if (type.isUnion()) {
     const nullish = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
     let hasNonNull = false;

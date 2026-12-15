@@ -80,7 +80,7 @@ class CliUsageError extends Error {
 function isExpectedCliError(error: unknown): boolean {
   if (error instanceof CliUsageError) return true;
   if (errorCode(error) === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') return true;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = describeCrash(error);
   if (message.startsWith("Could not inspect the repository's git filters.")) return true;
   return EXPECTED_CLI_ERROR_RE.test(message.trim());
 }
@@ -222,7 +222,7 @@ async function reportCrash(
 }
 
 /** Formats a thrown value for stderr; unprintable values (e.g. Object.create(null)) must not stop the exit-2 path. */
-function describeCrash(error: unknown): string {
+export function describeCrash(error: unknown): string {
   try {
     return terminalSafe(errorMessage(error));
   } catch {
@@ -235,12 +235,15 @@ function describeCrash(error: unknown): string {
  */
 function installGlobalCrashHandlers(command: string, target: ParsedDsn | null = resolveCrashReportTarget()): void {
   if (!target) return;
+  let handling = false;
   const handleCrash = (error: unknown) => {
+    if (handling) return;
+    handling = true;
     console.error('Unexpected Loadwise error: ' + describeCrash(error));
     void reportCrash(error, command, target).finally(() => process.exit(2));
   };
-  process.once('uncaughtException', handleCrash);
-  process.once('unhandledRejection', handleCrash);
+  process.on('uncaughtException', handleCrash);
+  process.on('unhandledRejection', handleCrash);
 }
 
 export {

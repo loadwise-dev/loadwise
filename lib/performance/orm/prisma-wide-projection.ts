@@ -2,7 +2,7 @@
 // model's large columns untouched.
 import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
-import { prismaTableFor } from '../schema/query-sites.js';
+import { prismaTableFor, supportsPrismaQueries } from '../schema/query-sites-prisma.js';
 import { objectProperty } from '../schema/ts-helpers.js';
 import { awaitedResult } from '../query-loops/query-results.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
@@ -29,8 +29,8 @@ const RULE_ID = 'prisma-wide-projection';
 const LIST_RULE_ID = 'list-query-overfetch';
 const LIST_READ = 'findMany';
 const READ_METHODS = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', LIST_READ]);
-// Providers without a SQL dialect whose schemas still declare Json and Bytes columns.
-const PROVIDERS_WITHOUT_DIALECT = new Set(['sqlite', 'mongodb']);
+// Additional providers where this rule can inspect Json and Bytes columns directly.
+const EXTRA_PROJECTION_PROVIDERS = new Set(['sqlite', 'mongodb']);
 const TAKE_KEY = 'take';
 
 const CLIENT_CLASS = 'PrismaClient';
@@ -219,8 +219,8 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
   const method = access.name.text;
   const read = readOptions(call);
   if (!read || takesNoRows(read.options)) return;
-  const table = prismaTableFor(access, context.checker, PROVIDERS_WITHOUT_DIALECT);
-  if (!table || (table.dialect && leftToListRule(method, read.options, context))) return;
+  const table = prismaTableFor(access, context.checker, EXTRA_PROJECTION_PROVIDERS);
+  if (!table || (supportsPrismaQueries(table) && leftToListRule(method, read.options, context))) return;
   if (projectSetsClientOmit(context.program)) return;
   const loaded = [...table.columns.values()].filter(
     (column) => isWidePrismaColumn(column) && !read.omitted.has(column.name),

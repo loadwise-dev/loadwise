@@ -172,10 +172,12 @@ function directWriteIndex(call: CallExpression, scan: Scan): number | undefined 
   const { module, name } = target;
   if (module === 'write-file-atomic') return name === 'default' || name === '*' || name === 'sync' ? 0 : undefined;
   if (!isFsModule(module)) return;
+  const callbackOnly = module === 'fs' && ['writeFile', 'copyFile', 'cp'].includes(name) && call.arguments.length === 3;
+  const options = callbackOnly ? undefined : call.arguments.at(2);
   if (name === 'writeFile' || name === 'writeFileSync')
-    return canReplaceWithOptions(call.arguments.at(2), false, scan) ? 0 : undefined;
+    return canReplaceWithOptions(options, false, scan) ? 0 : undefined;
   if (name === 'createWriteStream') return canReplaceWithOptions(call.arguments.at(1), true, scan) ? 0 : undefined;
-  if (canReplaceWithCopy(module, name, call.arguments.at(2), scan)) return 1;
+  if (canReplaceWithCopy(module, name, options, scan)) return 1;
   if (module === 'fs-extra' && fsExtraWrite.test(name)) return 0;
 }
 

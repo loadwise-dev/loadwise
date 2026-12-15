@@ -18,6 +18,81 @@
           }
         }
       ]
+    },
+    "queryScope": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "not": {
+            "const": "__proto__"
+          }
+        },
+        "export": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^(?:#|@(?:[\\w-][\\w.-]*)?/)?[\\w-][\\w.-]*(?:/[\\w-][\\w.-]*)*$"
+        }
+      },
+      "required": ["field", "export", "from"],
+      "additionalProperties": false
+    },
+    "drizzleScope": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "const": "__proto__"
+          }
+        },
+        "export": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^(?:#|@(?:[\\w-][\\w.-]*)?/)?[\\w-][\\w.-]*(?:/[\\w-][\\w.-]*)*$"
+        },
+        "tableFrom": {
+          "type": "string",
+          "pattern": "^(?:#|@(?:[\\w-][\\w.-]*)?/)?[\\w-][\\w.-]*(?:/[\\w-][\\w.-]*)*$"
+        }
+      },
+      "required": ["field", "export", "from", "tableFrom"],
+      "additionalProperties": false
+    },
+    "queryScopes": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/queryScope"
+      }
+    },
+    "dataAccessPath": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/projectRelativeFolder"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?!\\s|\\.(?:[/\\\\]\\.([/\\\\])?)?$)[^:*?\\u0000-\\u001f]*[^:*?\\s\\u0000-\\u001f]$"
+        }
+      ]
+    },
+    "sizeLimit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
     }
   },
   "properties": {
@@ -1846,31 +1921,68 @@
       "description": "The query policy: prismaScopes, drizzleScopes, kyselyScopes, typeormScopes, sequelizeScopes, mongooseScopes, mongodbScopes, mikroOrmScopes, knexScopes, parallelReads and fireAndForget.",
       "properties": {
         "prismaScopes": {
-          "type": "object"
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "allOf": [
+              {
+                "$ref": "#/definitions/queryScope"
+              },
+              {
+                "properties": {
+                  "field": {
+                    "not": {
+                      "enum": ["AND", "OR", "NOT"]
+                    }
+                  }
+                }
+              }
+            ]
+          }
         },
         "drizzleScopes": {
-          "type": "object"
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/drizzleScope"
+          }
         },
         "kyselyScopes": {
-          "type": "object"
+          "$ref": "#/definitions/queryScopes"
         },
         "typeormScopes": {
-          "type": "object"
+          "$ref": "#/definitions/queryScopes"
         },
         "sequelizeScopes": {
-          "type": "object"
+          "$ref": "#/definitions/queryScopes"
         },
         "mongooseScopes": {
-          "type": "object"
+          "$ref": "#/definitions/queryScopes"
         },
         "mongodbScopes": {
-          "type": "object"
+          "$ref": "#/definitions/queryScopes"
         },
         "mikroOrmScopes": {
-          "type": "object"
+          "$ref": "#/definitions/queryScopes"
         },
         "knexScopes": {
-          "type": "object"
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)?$"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/queryScope"
+          }
         },
         "parallelReads": {
           "type": "array",
@@ -1989,20 +2101,82 @@
           }
         },
         "placement": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "suffix": {
+                "type": "string",
+                "pattern": "^(?!\\s*$)[^/\\\\\\u0000]+$"
+              },
+              "under": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?!\\s*$|[A-Za-z]:|[/\\\\]|\\.\\.(?:[/\\\\]|$))[^\\u0000]+$"
+                }
+              }
+            },
+            "required": ["suffix", "under"],
+            "additionalProperties": false
+          }
         },
         "dataAccess": {
           "type": "object",
           "properties": {
+            "modules": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?:node:|#|@(?:[\\w-][\\w.-]*)?/)?[\\w-][\\w.-]*(?:/[\\w-][\\w.-]*)*$"
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/definitions/dataAccessPath"
+                      },
+                      {
+                        "pattern": "^\\./"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "allowIn": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/dataAccessPath"
+              }
+            },
             "typescriptExecution": {
               "enum": ["emit", "node"],
               "default": "emit",
               "description": "How the data-access boundary interprets TypeScript import elision. Use node for direct Node.js execution."
             }
-          }
+          },
+          "required": ["modules", "allowIn"],
+          "additionalProperties": false
         },
         "limits": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "largeModuleLines": {
+              "$ref": "#/definitions/sizeLimit"
+            },
+            "largeClassMembers": {
+              "$ref": "#/definitions/sizeLimit"
+            },
+            "longParameterCount": {
+              "$ref": "#/definitions/sizeLimit"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

@@ -11,6 +11,7 @@ import {
   configlessCoverage,
   configlessSources,
   discoverWorkspaces,
+  selectWorkspaces,
   hasWorkspaceSources,
   workspaceFileInventory,
 } from '../../lib/shared/workspaces.js';
@@ -109,6 +110,8 @@ test('workspace names ignore unrelated external paths while explicit paths must 
   });
   const outside = monorepo(context, { 'package.json': '{malformed external workspace' });
   fs.symlinkSync(outside, path.join(root, 'web'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.deepEqual(names(root), ['web']);
+  assert.deepEqual(selectWorkspaces([{ directory: path.join(root, 'web'), name: 'alias' }], root, []), []);
   assert.deepEqual(
     discoverWorkspaces(root, ['web'], root).packages.map(({ directory }) => directory),
     [path.join(root, 'packages', 'app')],
@@ -635,6 +638,27 @@ test('workspace globs can re-include an excluded member and preserve quoted YAML
   assert.deepEqual(names(root).sort(), ['first', 'second']);
   fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n  - "pkgs/\\q"');
   assert.throws(() => names(root), /Invalid quoted workspace glob/);
+});
+
+test('recursive workspace globs share overlapping suffixes and collapse adjacent globstars', (context) => {
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/' + '**/'.repeat(30) + '*'] },
+    ...packageFiles('packages/a/b/c/d/e/f/g/h', 'nested'),
+  });
+  assert.deepEqual(names(root), ['nested']);
+});
+
+test('plain workspace globs keep embedded hashes and trim whitespace before comments', (context) => {
+  const root = monorepo(context, {
+    'pnpm-workspace.yaml': 'packages:\n  - packages/a#b   # selected\n',
+    ...packageFiles('packages/a#b', 'selected'),
+  });
+  assert.deepEqual(names(root), ['selected']);
+});
+
+test('pnpm block entries reject YAML scalars that are not plain string globs', (context) => {
+  const root = monorepo(context, { 'pnpm-workspace.yaml': 'packages:\n  - true\n' });
+  assert.throws(() => names(root), /Invalid unquoted workspace glob/);
 });
 
 test('pnpm-workspace.yaml lists quoted globs and negations', (context) => {

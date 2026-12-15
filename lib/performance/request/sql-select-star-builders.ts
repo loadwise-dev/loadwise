@@ -628,7 +628,8 @@ function checkKyselySelectAll(call: CallExpression, context: PerformanceRuleCont
   if (
     !chain ||
     chain.tableCall ||
-    (!chain.fromBuilderType && chain.steps[0].name !== 'selectFrom') ||
+    (!chain.fromBuilderType &&
+      chain.steps.find((step) => step.name !== 'with' && step.name !== 'withRecursive')?.name !== 'selectFrom') ||
     isNestedQuery(chain.top, context.checker) ||
     isDeadBuilder(chain.top, context.checker)
   )

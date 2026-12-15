@@ -83,7 +83,7 @@ function importLinesEdit(
   const lines = [...namesByModule].map(([moduleName, names]) => {
     const quoted = `${quote}${prefix}${moduleName}${quote}`;
     const list = [...names].join(', ');
-    return ts.isVariableStatement(anchor)
+    return ts.isVariableStatement(anchor) || ts.isImportEqualsDeclaration(anchor)
       ? `const { ${list} } = require(${quoted})${semicolon}`
       : `import { ${list} } from ${quoted}${semicolon}`;
   });

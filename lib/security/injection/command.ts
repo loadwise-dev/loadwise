@@ -39,10 +39,15 @@ const powerShellFlag = /^(?:--?|\/)c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i;
 type ShellProgram = { isFlag: (text: string) => boolean; takesRest: boolean };
 
 function shellProgram(program: string): ShellProgram | undefined {
+  program = program.split(/[\\/]/).at(-1) ?? program;
   if (posixShells.test(program))
     return { isFlag: (text) => text.includes('c') && posixShortFlags.test(text), takesRest: false };
   if (cmdShells.test(program)) return { isFlag: (text) => cmdFlag.test(text), takesRest: true };
-  if (powerShells.test(program)) return { isFlag: (text) => powerShellFlag.test(text), takesRest: true };
+  if (powerShells.test(program))
+    return {
+      isFlag: (text) => powerShellFlag.test(text) || /^-(?:e|ec|enc|encodedcommand)$/i.test(text),
+      takesRest: true,
+    };
 }
 
 function message(label: string) {
@@ -175,16 +180,17 @@ function usesShell(args: readonly Expression[], context: SecurityRuleContext) {
   return options !== undefined && shellEnabled(options, context);
 }
 
-function argumentList(args: readonly Expression[]) {
-  const list = args[1] && ts.skipOuterExpressions(args[1]);
+function argumentList(args: readonly Expression[], context: SecurityRuleContext) {
+  const value = args[1] && ts.skipOuterExpressions(args[1]);
+  const list = value && ts.isIdentifier(value) ? initializerOf(value, context.checker) : value;
   return list && ts.isArrayLiteralExpression(list) ? list : undefined;
 }
 
 // The script of `spawn('sh', ['-c', script])`, or every argument after `cmd /c`.
-function shellScript(args: readonly Expression[]): (Expression | undefined)[] {
+function shellScript(args: readonly Expression[], context: SecurityRuleContext): (Expression | undefined)[] {
   const program = args[0] && ts.skipOuterExpressions(args[0]);
   const shell = program && ts.isStringLiteralLike(program) ? shellProgram(program.text) : undefined;
-  const list = shell && argumentList(args);
+  const list = shell && argumentList(args, context);
   if (!shell || !list) return [];
   const flag = list.elements.findIndex((element) => ts.isStringLiteralLike(element) && shell.isFlag(element.text));
   if (flag < 0) return [];
@@ -231,10 +237,10 @@ function shellInputs(call: CallExpression, context: SecurityRuleContext): (Expre
   if (module === 'child_process' && shellCommands.has(name)) return [args[0]];
   if (!isSpawn(module, name)) return [];
   if (usesShell(args, context)) {
-    const list = argumentList(args);
+    const list = argumentList(args, context);
     return [args[0], ...(list ? list.elements : [args[1]])];
   }
-  return shellScript(args);
+  return shellScript(args, context);
 }
 
 // An interpolated part that is a parameter no traced caller reaches.
@@ -305,6 +311,10 @@ function checkExecutable(call: CallExpression, context: SecurityRuleContext) {
   const first = args[0];
   if (!first || ts.isSpreadElement(first) || usesShell(args, context)) return;
 
+  reportExecutable(first, context);
+}
+
+export function reportExecutable(first: Expression, context: SecurityRuleContext) {
   const trace = context.taint.trace(first, 'executable');
   if (!trace) return;
   reportTraced(

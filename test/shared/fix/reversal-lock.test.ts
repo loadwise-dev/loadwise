@@ -85,19 +85,19 @@ test('a delayed collector cannot remove the claim of a new writer', (context) =>
   const replacement = `${process.pid}-${randomUUID()}.lock`;
   const claim = path.join(directory, 'run.reversal-active.lock');
   const recovery = path.join(directory, '.loadwise-recover-' + original);
-  const read = fs.readFileSync;
+  const open = fs.openSync;
   fs.writeFileSync(claim, original);
   let replaced = false;
-  context.mock.method(fs, 'readFileSync', (file: string, encoding: BufferEncoding) => {
-    if (file === claim && !replaced && fs.existsSync(recovery)) {
+  context.mock.method(fs, 'openSync', (...args: Parameters<typeof open>) => {
+    if (args[0] === claim && !replaced && fs.existsSync(recovery)) {
       replaced = true;
-      assert.ok(read(recovery, 'utf8').startsWith(process.pid + '-'));
+      assert.ok(fs.readFileSync(recovery, 'utf8').startsWith(process.pid + '-'));
       fs.writeFileSync(claim, replacement);
     }
-    return read(file, encoding);
+    return open(...args);
   });
   assert.throws(() => withReversalLock(directory, 'run', () => assert.fail('writer entered')), ReversalLockBusy);
   assert.ok(replaced);
-  assert.equal(read(claim, 'utf8'), replacement);
+  assert.equal(fs.readFileSync(claim, 'utf8'), replacement);
   assert.ok(!fs.existsSync(recovery));
 });

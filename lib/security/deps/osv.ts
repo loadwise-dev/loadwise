@@ -132,6 +132,24 @@ interface OsvBatchResult {
   next_page_token?: string;
 }
 
+function stringList(values: unknown): boolean {
+  return Array.isArray(values) && values.every((value) => typeof value === 'string' && value.length > 0);
+}
+
+function validCachedRecord(record: OsvVulnerability, id: string): boolean {
+  return (
+    isRecord(record) &&
+    typeof record.id === 'string' &&
+    record.id.length > 0 &&
+    typeof record.summary === 'string' &&
+    typeof record.withdrawn === 'boolean' &&
+    stringList(record.aliases) &&
+    (record.id === id || record.aliases.includes(id)) &&
+    Array.isArray(record.severity) &&
+    Array.isArray(record.affected)
+  );
+}
+
 function readCache(cachePath: string | undefined, now: number, lifetime: number): OsvCache {
   const empty: OsvCache = { queries: Object.create(null), vulnerabilities: Object.create(null) };
   if (!cachePath) return empty;
@@ -147,21 +165,18 @@ function readCache(cachePath: string | undefined, now: number, lifetime: number)
     entry && typeof entry.at === 'number' && entry.at <= now && now - entry.at < lifetime;
   const freshEntries = <Entry extends { at: number }>(
     bucket: Record<string, Entry> | undefined,
-    isValid: (entry: Entry) => boolean,
+    isValid: (entry: Entry, key: string) => boolean,
   ): Record<string, Entry> => {
     const result: Record<string, Entry> = Object.create(null);
     if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) return result;
     for (const [key, entry] of Object.entries(bucket)) {
-      if (isFresh(entry) && isValid(entry)) result[key] = entry;
+      if (isFresh(entry) && isValid(entry, key)) result[key] = entry;
     }
     return result;
   };
   return {
-    queries: freshEntries(cache.queries, (entry) => Array.isArray(entry.ids)),
-    vulnerabilities: freshEntries(
-      cache.vulnerabilities,
-      (entry) => typeof entry.vulnerability === 'object' && entry.vulnerability !== null,
-    ),
+    queries: freshEntries(cache.queries, (entry) => stringList(entry.ids)),
+    vulnerabilities: freshEntries(cache.vulnerabilities, (entry, id) => validCachedRecord(entry.vulnerability, id)),
   };
 }
 
@@ -360,7 +375,7 @@ async function queryBatch(transport: OsvTransport, packages: readonly PackageVer
     const nextPending: typeof pending = [];
     results.forEach((result, position) => {
       const { index, query } = pending[position];
-      idLists[index].push(...(result.vulns ?? []).map(({ id }) => id));
+      for (const { id } of result.vulns ?? []) idLists[index].push(id);
       if (result.next_page_token) nextPending.push({ index, query: { ...query, page_token: result.next_page_token } });
     });
     pending = nextPending;
@@ -451,7 +466,8 @@ async function findVulnerabilities(
   const found = new Map<string, OsvVulnerability[]>();
   for (const entry of packages) {
     const key = packageKey(entry);
-    const vulnerabilities = cache.queries[key].ids
+    // Adjacent pages may overlap. Older caches can also contain repeated IDs.
+    const vulnerabilities = [...new Set(cache.queries[key].ids)]
       .map((id) => (cache.vulnerabilities[id] ?? legacyDetails.get(id))?.vulnerability)
       .filter((vulnerability): vulnerability is OsvVulnerability => Boolean(vulnerability && !vulnerability.withdrawn));
     if (vulnerabilities.length) found.set(key, vulnerabilities);

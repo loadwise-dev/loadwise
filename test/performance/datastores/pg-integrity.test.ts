@@ -60,6 +60,24 @@ test('literal session ownership is reported on a verified PostgreSQL pool', asyn
   assert.ok(findings.every((finding) => finding.fix === undefined));
 });
 
+test('ordinary release follows the successful path through a catch and finally', async () => {
+  await ensureLoaded();
+  const findings = lint(
+    `import type { Pool } from 'pg';
+    export async function run(pool: Pool) {
+      const client = await pool.connect();
+      try { await client.query('LISTEN jobs'); }
+      catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
+    }`,
+    files,
+  );
+  assert.deepEqual(
+    findings.map((finding) => finding.ruleId),
+    ['pg-listen-session'],
+  );
+});
+
 test('ordinary release reports an uncleared same-client PostgreSQL lock or subscription', async () => {
   await ensureLoaded();
   const findings = lint(

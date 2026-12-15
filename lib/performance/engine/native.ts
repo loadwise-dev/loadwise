@@ -209,27 +209,38 @@ function analyzeNative(options: NativeAnalysisOptions): NativeOutcome {
   );
 }
 
-function scanNative({
-  project,
-  ownership,
-  files = [],
-  standaloneFiles = [],
-  standaloneScope,
-  standaloneExcluded,
-  policy,
-  fallback = false,
-  allowNoSourceFiles = false,
-  onlyFiles,
-  analyzers,
-  analyzerSkips,
-}: NativeAnalysisOptions): NativeOutcome {
+function scanNative(options: NativeAnalysisOptions): NativeOutcome {
   let compiler: ReturnType<typeof openCompiler>;
   try {
     compiler = openCompiler();
   } catch (error) {
-    if (fallback) return { fallback: true };
+    if (options.fallback) return { fallback: true };
     throw nativeStartupError(error);
   }
+  try {
+    return scanWithCompiler(compiler, options);
+  } finally {
+    compiler.api.close();
+  }
+}
+
+function scanWithCompiler(
+  compiler: ReturnType<typeof openCompiler>,
+  {
+    project,
+    ownership,
+    files = [],
+    standaloneFiles = [],
+    standaloneScope,
+    standaloneExcluded,
+    policy,
+    fallback = false,
+    allowNoSourceFiles = false,
+    onlyFiles,
+    analyzers,
+    analyzerSkips,
+  }: NativeAnalysisOptions,
+): NativeOutcome {
   const { api, binding } = compiler;
   const { adaptProgram } = nativeChecker;
   const { enableSchemaTooling, recordProgramFiles } = schemaTooling;
@@ -434,6 +445,7 @@ function scanNative({
         if (skippedFiles.length > priorSkips) incomplete.add(key);
         scanned.add(key);
         for (const finding of fileFindings) {
+          toComponentFinding(finding, source.fileName);
           // A rule can report in another file than the scanned one, so that file is part of the key.
           const findingKey = finding.file === undefined ? key : canonical(finding.file);
           if (finding.file !== undefined) finding.file = relativeToWorkingDirectory(finding.file);
@@ -641,7 +653,7 @@ function scanNative({
     )
       throw new CliUsageError('No JavaScript or TypeScript source files to check.');
     if (analyzerSkips && skippedFiles.length > firstStandaloneSkip)
-      (analyzerSkips.reliability ??= []).push(...skippedFiles.splice(firstStandaloneSkip));
+      (analyzerSkips.standaloneReliability ??= []).push(...skippedFiles.splice(firstStandaloneSkip));
     return {
       ...countsWithStandalone(scanned.size - incomplete.size, standaloneCoverage),
       ...(batchedConfigs.length && { batchedConfigs }),
@@ -651,8 +663,6 @@ function scanNative({
   } catch (error) {
     if (error instanceof IncompatibleProject) return { fallback: true, reason: error.message };
     throw error;
-  } finally {
-    api.close();
   }
 }
 

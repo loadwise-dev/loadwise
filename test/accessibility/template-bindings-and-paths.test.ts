@@ -44,12 +44,32 @@ test('relative HTML findings resolve sibling components using the loaded file lo
 });
 
 test('Svelte runtime scopes exclude type names and include parameters after generic annotations', () => {
+  assert.deepEqual(svelteScopeNames('each', 'items) as item'), ['item']);
   assert.deepEqual(bindingNames('value: Item = fallback'), ['value']);
   assert.deepEqual(svelteScopeNames('each', 'items as item: Map<string, Value>, index (item.id)'), ['item', 'index']);
   assert.deepEqual(svelteScopeNames('snippet', 'panel<T extends Item>(item: T, {id}: Row)'), ['item', 'id']);
   const source = '<script lang="ts" generics="T extends Row"></script>{#each items as item: T}<a/>{/each}';
   const { roots } = templateDocument('Card.svelte', source, 'svelte');
   assert.deepEqual([...(roots.at(-1)?.scopedNames ?? [])], ['item']);
+});
+
+test('HTML unquoted values retain the final slash and Angular visibility bindings stay dynamic', () => {
+  const html = templateDocument('index.html', '<a href=/docs/>Docs</a>', 'html');
+  assert.deepEqual(html.roots[0].attributes[0].value, { kind: 'static', text: '/docs/' });
+  const angular = templateDocument('panel.component.html', '<div [style.visibility]="mode"></div>', 'angular');
+  assert.equal(angular.roots[0].attributes[0].name, 'style');
+  assert.equal(angular.roots[0].attributes[0].value.kind, 'dynamic');
+});
+
+test('inline Angular findings and their same-document references use the source filename', () => {
+  const source = [
+    "import { Component } from '@angular/core';",
+    '@Component({ template: `<button><a href="/">Go</a></button>` }) class Panel {}',
+  ].join('\n');
+  const findings = withProgram(source, {}, (program, file) => analyzeFile(program, file));
+  const nested = findings.find(({ related }) => Array.isArray(related));
+  assert.ok(nested && Array.isArray(nested.related));
+  assert.equal(nested.related[0].file, nested.file);
 });
 
 test('Vue v-for splits compact bindings and ignores delimiters inside defaults', () => {

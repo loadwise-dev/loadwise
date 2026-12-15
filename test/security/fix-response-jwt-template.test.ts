@@ -120,6 +120,14 @@ test('jwt expiry is a marked placeholder for review and withheld for non-literal
     jwtTypes,
   );
   assert.ok(requireOnlyChange(callback).after.includes("{ expiresIn: '15m' }, ((error, token) =>"));
+  const asyncOptions = findingFor(
+    context,
+    'jwt-sign-without-expiry',
+    `${header}// from '@nestjs/jwt'\njwt.sign({ id: 1 }, 'k', { algorithm: 'HS256' }, done);`,
+    jwtTypes,
+  );
+  assert.ok(requireOnlyChange(asyncOptions).after.includes("expiresIn: '15m'"));
+  assert.ok(requireOnlyChange(asyncOptions).after.includes('}, done)'));
   const opaque = findingFor(
     context,
     'jwt-sign-without-expiry',

@@ -37,6 +37,7 @@ import type {
   SourceFile,
   Statement,
   WhileStatement,
+  DoStatement,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
@@ -46,7 +47,7 @@ import { isMeasuredTextBinaryProbe } from './layout-binary-probe.js';
 import { frameworkMountHook, svelteEffectRune } from './lifecycle-frameworks.js';
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
 
-type LoopStatement = ForStatement | ForOfStatement | ForInStatement | WhileStatement;
+type LoopStatement = ForStatement | ForOfStatement | ForInStatement | WhileStatement | DoStatement;
 
 /**
  * An import of a package whose root import is heavy: what to do instead, and why the finding may be
@@ -171,7 +172,13 @@ function isDomWrite(node: Node, checker: CheckerAdapter): boolean {
 }
 
 function isLoop(node: Node): node is LoopStatement {
-  return ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node) || ts.isWhileStatement(node);
+  return (
+    ts.isForStatement(node) ||
+    ts.isForOfStatement(node) ||
+    ts.isForInStatement(node) ||
+    ts.isWhileStatement(node) ||
+    ts.isDoStatement(node)
+  );
 }
 
 // The outer loop's walk already covers inner loops, so reporting both would duplicate the finding.
@@ -201,7 +208,7 @@ function checkLayoutThrashing(loopNode: LoopStatement, context: PerformanceRuleC
 // The condition and incrementor run on every iteration too; `for...of` and `for...in` evaluate their expression once.
 // The body comes first so a read in it stays the reported one.
 function repeatedParts(loopNode: LoopStatement): Node[] {
-  if (ts.isWhileStatement(loopNode)) return [loopNode.statement, loopNode.expression];
+  if (ts.isWhileStatement(loopNode) || ts.isDoStatement(loopNode)) return [loopNode.statement, loopNode.expression];
   if (!ts.isForStatement(loopNode)) return [loopNode.statement];
   return [loopNode.statement, loopNode.condition, loopNode.incrementor].filter((part) => part !== undefined);
 }
@@ -399,8 +406,9 @@ function optionReleasesListener(call: CallExpression): boolean {
   // `{ signal }` is as common as `{ signal: controller.signal }`.
   const passesSignal = options.properties.some(
     (property) =>
-      (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
-      propertyName(property) === 'signal',
+      ts.isSpreadAssignment(property) ||
+      ((ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+        propertyName(property) === 'signal'),
   );
   return passesSignal || objectProperty(options, 'once')?.kind === ts.SyntaxKind.TrueKeyword;
 }

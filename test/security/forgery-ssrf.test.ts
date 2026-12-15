@@ -92,7 +92,7 @@ test('an enforced exact host allowlist and SSRF-filtering agents keep the reques
     1,
   );
   const filteredHttpOnly = 'await axios.get(`http://${req.body.host}/data`, { httpAgent: ssrfFilter(req.body.host) });';
-  assert.equal(findings(expressRoute(filteredHttpOnly, "import ssrfFilter from 'ssrf-req-filter';")).length, 0);
+  assert.equal(findings(expressRoute(filteredHttpOnly, "import ssrfFilter from 'ssrf-req-filter';")).length, 1);
   const filteredBoth =
     'await axios.get(req.body.url, { httpAgent: ssrfFilter(req.body.url), httpsAgent: ssrfFilter(req.body.url) });';
   assert.equal(findings(expressRoute(filteredBoth, "import ssrfFilter from 'ssrf-req-filter';")).length, 0);
@@ -114,7 +114,7 @@ test('an enforced exact host allowlist and SSRF-filtering agents keep the reques
   assert.deepEqual([fetchFinding.ruleId, fetchFinding.line, fetchFinding.column], [ruleId, 5, 47]);
   const absoluteWithBase =
     'await axios.get(new URL(`https://${req.body.host}/`, "https://base.example"), { httpsAgent: ssrfFilter(req.body.host) });';
-  assert.equal(findings(expressRoute(absoluteWithBase, "import ssrfFilter from 'ssrf-req-filter';")).length, 0);
+  assert.equal(findings(expressRoute(absoluteWithBase, "import ssrfFilter from 'ssrf-req-filter';")).length, 1);
   const pairedAgents =
     'await axios.get(req.body.url, { httpAgent: new RequestFilteringHttpAgent(), httpsAgent: new RequestFilteringHttpsAgent() });';
   const agentImport =
@@ -122,7 +122,12 @@ test('an enforced exact host allowlist and SSRF-filtering agents keep the reques
   assert.equal(findings(expressRoute(pairedAgents, agentImport)).length, 0);
   const absoluteOverridesBase =
     "await axios.get(`https://${req.body.host}/`, { baseURL: 'http://base.example', httpsAgent: new RequestFilteringHttpsAgent() });";
-  assert.equal(findings(expressRoute(absoluteOverridesBase, agentImport)).length, 0);
+  assert.equal(findings(expressRoute(absoluteOverridesBase, agentImport)).length, 1);
+  assert.equal(
+    findings(expressRoute(absoluteOverridesBase.replace('httpsAgent:', 'maxRedirects: 0, httpsAgent:'), agentImport))
+      .length,
+    0,
+  );
   const namespaceSingleton = 'await https.get({ hostname: req.body.host, agent: filtering.globalHttpsAgent });';
   assert.equal(
     findings(

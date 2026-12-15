@@ -150,6 +150,7 @@ const ROUTINE_HEAD_WORDS = 4;
 function createBlockTracker(): BlockTracker {
   const leadingWords: string[] = [];
   let depth = 0;
+  let pendingBegin = false;
   const isRoutine = () => {
     const head = leadingWords.join(' ') + ' ';
     return ROUTINE_HEADS.some((routineHead) => head.startsWith(routineHead + ' '));
@@ -158,9 +159,10 @@ function createBlockTracker(): BlockTracker {
     word(word: string) {
       const lower = word.toLowerCase();
       if (leadingWords.length < ROUTINE_HEAD_WORDS) leadingWords.push(lower);
-      if (lower === 'begin' && isRoutine()) depth += 1;
+      if (pendingBegin && lower === 'atomic') depth += 1;
       else if (lower === 'case' && depth > 0) depth += 1;
       else if (lower === 'end' && depth > 0) depth -= 1;
+      pendingBegin = lower === 'begin' && isRoutine();
     },
     insideBlock: () => depth > 0,
   };
@@ -321,7 +323,9 @@ function isCommonTableExpr(value: unknown): value is CommonTableExpr {
 }
 
 function describeSelectNode(select: SelectStmt): { hasInto: boolean; hasLockingClause: boolean } {
-  const nestedSelects = collectNodes(select, (key) => key === 'SelectStmt').filter(isSelectStmt);
+  const nestedSelects = collectNodes(select, (key) => key === 'SelectStmt' || key === 'larg' || key === 'rarg').filter(
+    isSelectStmt,
+  );
   const allSelects: SelectStmt[] = [select, ...nestedSelects];
   const lockingClauses = collectNodes(select, (key) => key === 'LockingClause');
   return {

@@ -63,6 +63,9 @@ const sequentialBinaryOperators = new Set([
   ts.SyntaxKind.AmpersandAmpersandToken,
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
 ]);
 const transparentKinds: readonly ((node: Node) => boolean)[] = [
   ts.isParenthesizedExpression,
@@ -92,10 +95,8 @@ function reachesChildPurely(parent: Node, child: Node, isFree: FreeCheck): boole
   const before = (list: readonly Node[]): boolean =>
     list.slice(0, list.indexOf(child)).every((earlier) => isPure(earlier, isFree));
   if (ts.isVariableDeclarationList(parent)) {
-    const declarationNodes: readonly Node[] = parent.declarations;
-    return parent.declarations
-      .slice(0, declarationNodes.indexOf(child))
-      .every((declaration) => isPure(declaration.initializer, isFree));
+    // A later initializer can read bindings introduced by earlier declarations.
+    return parent.declarations[0] === child;
   }
   if (ts.isObjectLiteralExpression(parent)) return before([...parent.properties]);
   if (ts.isArrayLiteralExpression(parent)) return before([...parent.elements]);

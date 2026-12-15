@@ -51,11 +51,36 @@ function localPath(relative: string): string | undefined {
 
 // File-less findings and files outside the repository have no location a CI consumer can point at.
 function repositoryFilePath(repositoryPath: RepositoryPath, file: string | undefined): string | undefined {
-  return file ? localPath(repositoryPath(file)) : undefined;
+  if (!file) return;
+  try {
+    return localPath(repositoryPath(file));
+  } catch {
+    // A failed resolution may be the very reason this file was skipped.
+    return;
+  }
 }
 
-// Project manifests (npm, then Ruby) and the Loadwise config, looked up in the scanned project.
-const scanRootFallbackFiles = ['package.json', 'Gemfile', 'loadwise.config.json'];
+// Keep existing anchors stable when a repository has several project manifests.
+const scanRootFallbackFiles = [
+  'package.json',
+  'Gemfile',
+  'loadwise.config.json',
+  'pyproject.toml',
+  'requirements.txt',
+  'go.mod',
+  'Cargo.toml',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
+  'composer.json',
+  'Package.swift',
+  'mix.exs',
+  'global.json',
+  'Directory.Build.props',
+  'main.tf',
+  'Dockerfile',
+  'README.md',
+];
 
 // throwIfNoEntry only covers ENOENT; a symlink loop or unreadable candidate must not abort the lookup.
 function isFile(file: string): boolean {
@@ -76,7 +101,7 @@ function fallbackFilePath(repositoryPath: RepositoryPath, scanRoot: string): str
   ];
   for (const candidate of candidates) {
     if (!isFile(candidate)) continue;
-    const relative = localPath(repositoryPath(candidate));
+    const relative = repositoryFilePath(repositoryPath, candidate);
     if (relative !== undefined) return relative;
   }
 }

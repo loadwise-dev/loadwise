@@ -70,7 +70,7 @@ function fixArgument(context: ServerContext, value: unknown): WorkspaceFix | und
 
 function dismissalArgument(context: ServerContext, value: unknown): FolderDismissal | undefined {
   if (!isRecord(value) || typeof value.file !== 'string' || typeof value.ruleId !== 'string') return;
-  if (!path.isAbsolute(value.file)) return;
+  if (value.file.includes('\0') || !path.isAbsolute(value.file)) return;
   const folder = context.folderFor(value.file);
   if (!folder) return;
   const entry: DismissalEntry = { file: value.file, ruleId: value.ruleId };

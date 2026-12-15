@@ -489,20 +489,23 @@ function isUnusedLocalFunction(fn: SignatureDeclaration, checker: CheckerAdapter
   // Mutually referencing local functions: assume the cycle is reachable rather than recurse forever.
   if (unusedLocalInProgress.has(fn)) return false;
   unusedLocalInProgress.add(fn);
-  const name = localBindingName(fn);
-  const scope = name && ts.findAncestor(outermostWrapper(fn).parent, ts.isBlock);
-  const unused = !!(
-    name &&
-    scope &&
-    checker.getSymbolAtLocation(name) &&
-    referencesOf(name, scope, checker).every(
-      (reference) =>
-        (reference.pos >= fn.pos && reference.end <= fn.end) || referenceInUnusedFunction(reference, checker),
-    )
-  );
-  unusedLocalInProgress.delete(fn);
-  unusedLocalFunctions.set(fn, unused);
-  return unused;
+  try {
+    const name = localBindingName(fn);
+    const scope = name && ts.findAncestor(outermostWrapper(fn).parent, ts.isBlock);
+    const unused = !!(
+      name &&
+      scope &&
+      checker.getSymbolAtLocation(name) &&
+      referencesOf(name, scope, checker).every(
+        (reference) =>
+          (reference.pos >= fn.pos && reference.end <= fn.end) || referenceInUnusedFunction(reference, checker),
+      )
+    );
+    unusedLocalFunctions.set(fn, unused);
+    return unused;
+  } finally {
+    unusedLocalInProgress.delete(fn);
+  }
 }
 
 function isInUnusedLocalFunction(call: CallExpression, checker: CheckerAdapter): boolean {

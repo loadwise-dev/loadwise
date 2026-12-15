@@ -169,7 +169,7 @@ function isKnownTabStop(element: MarkupElement, ancestors: readonly MarkupElemen
   const tabindex = attributeNamed(element, 'tabindex');
   if (tabindex && (tabindex.value.kind !== 'static' || !hasNonnegativeTabindex(tabindex.value.text))) return false;
   if (tabindex && !tabbableControls.has(element.tagName))
-    return element.isIntrinsic && !hasAttribute(element, 'disabled') && !nonRenderedTags.has(element.tagName);
+    return element.isIntrinsic && !nonRenderedTags.has(element.tagName);
   if (element.tagName === 'summary') return isFirstSummary(ancestors.at(-1), element);
   if (element.tagName === 'audio' || element.tagName === 'video')
     return staticAttributeText(element, 'controls') !== undefined;

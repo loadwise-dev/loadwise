@@ -28,7 +28,9 @@ const sourceRootId = '%SRCROOT%';
 // Messages carry per-site detail, so a rule without a registered description is summarized by its
 // first sentence.
 function shortDescription(pillar: FormatPillar, ruleId: string, message: string) {
-  return rulesByPillar[pillar].descriptionByRule[ruleId] ?? message.match(/^.*?[.!?](?=\s|$)/s)?.[0] ?? message;
+  const descriptions = rulesByPillar[pillar].descriptionByRule;
+  const registered = Object.hasOwn(descriptions, ruleId) ? descriptions[ruleId] : undefined;
+  return registered ?? message.match(/^.*?[.!?](?=\s|$)/s)?.[0] ?? message;
 }
 
 interface SarifRule {
@@ -101,13 +103,7 @@ function sourceRange(startLine: number | undefined, startColumn: number | undefi
 
 function evidenceLocation(repositoryPath: RepositoryPath, evidence: Record<string, unknown>, message?: unknown) {
   if (typeof evidence.file !== 'string' || !evidence.file || evidence.file.includes('\0')) return;
-  let file: string | undefined;
-  try {
-    file = repositoryFilePath(repositoryPath, evidence.file);
-  } catch {
-    // An unavailable evidence path cannot invalidate the primary finding.
-    return;
-  }
+  const file = repositoryFilePath(repositoryPath, evidence.file);
   if (file === undefined) return;
   const artifact = artifactLocation(file);
   const startLine = knownPosition(evidence.line);
@@ -157,7 +153,11 @@ function replacementFix({ description, changes }: VerifiedFix) {
     description,
     artifactChanges: Array.from(files, ([uri, replacements]) => ({
       artifactLocation: artifactLocation(uri),
-      replacements: replacements.sort((left, right) => right.deletedRegion.startLine - left.deletedRegion.startLine),
+      replacements: replacements.sort(
+        (left, right) =>
+          right.deletedRegion.startLine - left.deletedRegion.startLine ||
+          right.deletedRegion.startColumn - left.deletedRegion.startColumn,
+      ),
     })),
   };
 }
@@ -197,7 +197,7 @@ function resultFor(
               },
             },
           ],
-    partialFingerprints: { [fingerprintKey]: finding.id },
+    ...(finding.id && { partialFingerprints: { [fingerprintKey]: finding.id } }),
     ...(Object.keys(properties).length > 0 && { properties }),
     ...evidenceFor(repositoryPath, finding),
     ...(fix && { fixes: [replacementFix(fix)] }),

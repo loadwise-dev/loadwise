@@ -10,6 +10,7 @@ import {
   overflowMessage,
   spawnChecker,
   stopChildGracefully,
+  trackCheckerChild,
   timeoutMessage,
 } from '../../lib/shared/reporting/spawn-checker.js';
 import { until } from '../editor/lsp-client.js';
@@ -140,6 +141,42 @@ async function startStandIn(source: string): Promise<{ child: ChildProcess; gran
   const line = await new Promise<string>((resolve) => child.stdout?.once('data', (text) => resolve(String(text))));
   return { child, grandchildPid: Number(line.trim()) };
 }
+
+test(
+  'cancellation still reaches the detached group when its leader exited before its pipes closed',
+  { skip: posixOnly || undefined },
+  (context) => {
+    const child = Object.assign(new childProcess.ChildProcess(), { pid: 12345, exitCode: 0, signalCode: null });
+    const send = context.mock.method(process, 'kill', () => true);
+    trackCheckerChild(child, true);
+    try {
+      stopChildGracefully(child);
+      assert.deepEqual(send.mock.calls[0].arguments, [-12345, 'SIGKILL']);
+    } finally {
+      child.emit('close', 0, null);
+    }
+  },
+);
+
+test(
+  'Windows tree termination falls back before an exit handler can return',
+  { skip: process.platform !== 'win32' },
+  (context) => {
+    const child = Object.assign(new childProcess.ChildProcess(), { pid: 12345, exitCode: null, signalCode: null });
+    const fallback = context.mock.method(child, 'kill', () => true);
+    const tree = context.mock.method(childProcess, 'spawnSync', () => ({ status: 1 }));
+    syncBuiltinESMExports();
+    try {
+      stopChildGracefully(child);
+      assert.equal(tree.mock.callCount(), 1);
+      assert.equal(fallback.mock.callCount(), 1);
+      assert.deepEqual(fallback.mock.calls[0].arguments, ['SIGKILL']);
+    } finally {
+      tree.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
 
 test('stopping a child that runs a child of its own ends both', async () => {
   const { child, grandchildPid } = await startStandIn(standInSource(answersTermination));

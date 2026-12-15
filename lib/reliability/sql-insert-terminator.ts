@@ -60,6 +60,12 @@ function loopMatch(loop: WhileStatement): LoopMatch | undefined {
 function consumesCapture(body: Statement, match: string, index: number): boolean {
   if (!ts.isBlock(body)) return false;
   for (const statement of body.statements) {
+    if (
+      ts.isExpressionStatement(statement) &&
+      ts.isCallExpression(statement.expression) &&
+      !statement.getText().includes(match)
+    )
+      continue;
     if (!ts.isVariableStatement(statement)) break;
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || declaration.name.text === match) return false;

@@ -45,6 +45,7 @@ function workspaceFixture(root: string) {
   const reads: string[] = [];
   const openFiles = new Map<string, EditorDocument>();
   const workspace = createWorkspaceDiagnostics({
+    logError: assert.fail,
     connection: {
       sendDiagnostics: async () => {},
       sendRequest: () => Promise.reject(new Error('The fixture client has no refresh support.')),

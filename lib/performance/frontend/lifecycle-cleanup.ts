@@ -159,12 +159,22 @@ function globalListenerLeaks(call: CallExpression, scopes: readonly Node[], chec
   if (!event || !ts.isStringLiteralLike(event) || !ts.isPropertyAccessExpression(call.expression)) return false;
   const options = listenerOptions(call.arguments[2], checker);
   const capture = listenerCapture(options);
-  if (capture === undefined) return false;
+  if (
+    capture === undefined &&
+    (!options ||
+      !ts.isObjectLiteralExpression(options) ||
+      !options.properties.some(
+        (property) => ts.isShorthandPropertyAssignment(property) && property.name.text === 'capture',
+      ))
+  )
+    return false;
   // A signal or once-only registration can release itself.
   if (
     options &&
     ts.isObjectLiteralExpression(options) &&
     options.properties.some((property) => {
+      if (ts.isShorthandPropertyAssignment(property))
+        return property.name.text === 'once' || property.name.text === 'signal';
       if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return true;
       return (
         property.name.text === 'signal' ||
@@ -196,7 +206,7 @@ function mayRemoveListener(
   removal: CallExpression,
   event: string,
   handler: Expression,
-  capture: boolean,
+  capture: boolean | undefined,
   checker: CheckerAdapter,
 ) {
   const removedEvent = removal.arguments[0] && ts.skipOuterExpressions(removal.arguments[0]);
@@ -204,7 +214,7 @@ function mayRemoveListener(
   if (removedEvent && ts.isStringLiteralLike(removedEvent) && removedEvent.text !== event) return false;
   if (!removedHandler) return !!removedEvent && ts.isSpreadElement(removedEvent);
   const removedCapture = listenerCapture(listenerOptions(removal.arguments[2], checker));
-  if (removedCapture !== undefined && removedCapture !== capture) return false;
+  if (capture !== undefined && removedCapture !== undefined && removedCapture !== capture) return false;
   if (!isNamedReference(handler) || !isNamedReference(removedHandler)) return true;
   return sameValue(handler, removedHandler, checker);
 }

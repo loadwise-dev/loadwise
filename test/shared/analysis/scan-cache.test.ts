@@ -1220,6 +1220,29 @@ test('a cache entry with a missing or wrong header is replaced by the next run',
   }
 });
 
+test(
+  'a read-only Windows cache file still serves a validated hit',
+  { skip: process.platform !== 'win32' },
+  async (context) => {
+    const isolated = isolateCache(context);
+    const cacheRoot = path.join(isolated, 'cache');
+    process.env.LOADWISE_SCAN_CACHE_ROOT = cacheRoot;
+    const root = project(context);
+    let executions = 0;
+    const scan = () =>
+      cachedRun(['perf', '--json'], root, async () => ({ code: 0, stdout: String(++executions), stderr: '' }));
+    assert.equal((await scan()).stdout, '1');
+    const results = path.join(cacheRoot, 'scan-results');
+    const entry = path.join(results, fs.readdirSync(results)[0]);
+    fs.chmodSync(entry, 0o400);
+    try {
+      assert.equal((await scan()).stdout, '1');
+    } finally {
+      fs.chmodSync(entry, 0o600);
+    }
+  },
+);
+
 test('a valid cache entry stays a hit when its timestamp cannot be updated', async (context) => {
   isolateCache(context);
   const root = project(context);
@@ -2182,6 +2205,16 @@ test("only the packages Loadwise depends on count as Loadwise's install", (conte
   assert.notEqual(upgraded, before);
   fs.writeFileSync(path.join(modules, 'unrelated', 'package.json'), JSON.stringify({ version: '9.0.0' }));
   assert.equal(loadwisePackageVersions(real('loadwise')), upgraded, 'an unrelated package leaves it alone');
+});
+
+test('the source watch detects external infrastructure and configuration reads', async (context) => {
+  const repository = project(context);
+  const external = project(context, { git: false });
+  for (const name of ['.env.local', 'Dockerfile.dev', 'Jenkinsfile', 'main.tf', 'api.graphql', '.npmrc']) {
+    const file = path.join(external, name);
+    fs.writeFileSync(file, '\n');
+    assert.ok(await watchedReadSignals(repository, [], syncRead, file), name);
+  }
 });
 
 test('the source watch exempts only outside files the cache key holds', async (context) => {

@@ -487,9 +487,11 @@ jobs:
         run: |
           git fetch --quiet --force --tags origin
           current=$(git rev-parse --quiet --verify refs/tags/v0 || true)
+          # Compare commits even for an annotated tag. The lease still needs the original ref object.
+          target=$(git rev-parse --verify "${current:-HEAD}^{commit}")
           # Approvals, and so these jobs, can finish out of order: a delayed or re-run job for an older version must not
           # move v0 back, so it moves only when this release is at least as new as the one v0 points to.
-          newest=$({ git tag --list 'v0.*' --points-at "${current:-HEAD}"; echo "$RELEASE_TAG"; } | grep -v -- - | sort -V | tail -n 1)
+          newest=$({ git tag --list 'v0.*' --points-at "$target"; echo "$RELEASE_TAG"; } | grep -v -- - | sort -V | tail -n 1)
           if [ "$newest" != "$RELEASE_TAG" ]; then
             echo "v0 already points to the newer $newest"
             exit 0

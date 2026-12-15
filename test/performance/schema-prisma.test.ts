@@ -31,6 +31,15 @@ function parse(text: string) {
   return parsePrismaSchema([{ file: 'schema.prisma', text }]);
 }
 
+test('keeps SQL dialects and mapped schema namespaces', () => {
+  for (const [provider, dialect] of Object.entries({ sqlite: 'sqlite', sqlserver: 'sqlserver', mongodb: 'mongo' })) {
+    const schema = parse('datasource db {\n provider = "' + provider + '"\n}\nmodel Contact {\n id Int @id\n}');
+    assert.equal(schema.dialect, dialect);
+  }
+  const namespaced = parse('model Contact {\n id Int @id\n @@map("members")\n @@schema("sales")\n}');
+  assert.equal(namespaced.models.get('Contact')?.dbName, 'sales.members');
+});
+
 test('reads one-line models and consumes nested Unsupported literals before attributes', () => {
   const schema = parse(
     [

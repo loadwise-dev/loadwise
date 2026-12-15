@@ -62,6 +62,7 @@ test('4.2 (b): EXPLAIN ANALYZE of anything but a plain SELECT throws before send
     'INSERT INTO orders DEFAULT VALUES',
     'SELECT * FROM orders FOR UPDATE',
     'SELECT * INTO copy FROM orders',
+    'SELECT 1 INTO copy UNION SELECT 2',
     'WITH gone AS (DELETE FROM orders RETURNING id) SELECT * FROM gone',
   ];
   for (const sql of refused) await assert.rejects(gateway.explain(sql, { analyze: true }), GatewayRefusal, sql);
@@ -174,6 +175,33 @@ test('4.2 (d): SIGINT during a transaction sends ROLLBACK, destroys the session 
   release([]);
   await pending;
   assert.equal(signals.listenerCount('SIGINT'), 0);
+});
+
+test('SIGINT waits for teardown after rollback but keeps the original deadline', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const stalled of [false, true]) {
+    const { gateway, adapter, signals } = setup();
+    const teardown = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    adapter.destroy = () => teardown.promise;
+    const pending = gateway.unit(() => {
+      entered.resolve();
+      return release.promise;
+    });
+    await entered.promise;
+    signals.emit('SIGINT');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(signals.exitCodes, []);
+    if (stalled) context.mock.timers.tick(500);
+    else teardown.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(signals.exitCodes, [130]);
+    teardown.resolve();
+    release.resolve();
+    await pending;
+    assert.deepEqual(signals.exitCodes, [130]);
+  }
 });
 
 test('SIGINT bounds stalled rollback and a second interrupt forces immediate exit', async (context) => {

@@ -230,6 +230,15 @@ test('unchanged policies, earlier spreads and conditional Denys still report', (
   assert.equal(defaultCount(source), 4);
 });
 
+test('public object wildcards are not cancelled by a Deny for a different resource', () => {
+  const source = [
+    s3Header,
+    "const statements = [{ Effect: 'Allow', Principal: '*', Action: 's3:*Object', Resource: 'bucket/*' }, { Effect: 'Deny', Principal: '*', Action: 's3:*', Resource: 'other/*' }];",
+    "s3.send(new PutBucketPolicyCommand({ Bucket: 'b', Policy: JSON.stringify({ Statement: statements }) }));",
+  ].join('\n');
+  assert.equal(defaultCount(source), 1);
+});
+
 test('a Deny whose NotAction excludes the allowed read does not hide it', () => {
   const source = [
     s3Header,

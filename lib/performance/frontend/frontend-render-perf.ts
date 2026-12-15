@@ -313,7 +313,10 @@ function checkComponentInComponent(fn: FunctionNode, context: PerformanceRuleCon
   const outer = enclosingFunction(fn);
   if (!outer || !renderedComponents(outer, context).has(declaration)) return;
   const owner = declarationOf(outer, checker);
-  const reason = owner && ts.isVariableDeclaration(owner) ? staticEmailReason(owner, context) : undefined;
+  const reason =
+    owner && (ts.isVariableDeclaration(owner) || ts.isFunctionDeclaration(owner))
+      ? staticEmailReason(owner, context)
+      : undefined;
   context.report(
     declaration,
     'react-component-defined-in-component',

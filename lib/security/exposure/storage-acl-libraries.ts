@@ -1,6 +1,7 @@
 // storage-object-public-acl beyond upload options: S3 ACL, bucket policy and Block Public Access
 // commands, Google Cloud Storage makePublic, ACL and IAM grants, Azure Blob container access and
 // MinIO bucket policies and ACL metadata. Every call needs import or type evidence of its library.
+import { globExpression } from '../../shared/system/glob.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { declaredTypeImport, importedFrom, stripExpression } from '../bindings.js';
@@ -289,10 +290,20 @@ function policyDocument(expression: Expression | undefined, context: SecurityRul
     return staticValue(value.arguments[0], context);
 }
 
+const publicWriteActions = [
+  's3:putobject',
+  's3:deleteobject',
+  's3:putobjectacl',
+  's3:createbucket',
+  's3:replicateobject',
+  's3:bypassgovernanceretention',
+];
+
 function actionAccess(action: StaticValue): Access | undefined {
   if (typeof action !== 'string') return;
   const name = action.toLowerCase();
-  if (name === '*' || name === 's3:*' || /^s3:(?:put|delete|abort|restore)/.test(name)) return 'write';
+  if (/^s3:(?:put|delete|abort|restore|create|replicate|bypass)/.test(name)) return 'write';
+  if (/[?*]/.test(name) && publicWriteActions.some((candidate) => matchesAction(name, candidate))) return 'write';
   return /^s3:(?:get|list)/.test(name) ? 'read' : undefined;
 }
 
@@ -303,17 +314,20 @@ function grantsEveryone(principal: StaticValue) {
 
 function matchesAction(pattern: StaticValue, action: string) {
   if (typeof pattern !== 'string') return true;
-  const source = pattern
-    .replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replaceAll('*', '.*')
-    .replaceAll('?', '.');
-  return new RegExp(`^${source}$`, 'i').test(action);
+  return globExpression(pattern.toLowerCase()).test(action.toLowerCase());
 }
 
 // An unconditional Deny that can reach anonymous callers overrides a matching Allow. Unknown
 // principals and actions count as matching, so the rule stays quiet when it cannot tell.
-function deniesEveryone(statement: { [key: string]: StaticValue }, action: string) {
+function deniesEveryone(statement: { [key: string]: StaticValue }, action: string, resource: StaticValue) {
   if (statement.Effect !== 'Deny' || 'Condition' in statement) return false;
+  if (
+    'NotResource' in statement ||
+    ('Resource' in statement &&
+      !listOf(statement.Resource).includes('*') &&
+      !listOf(resource).every((item) => listOf(statement.Resource).includes(item)))
+  )
+    return false;
   const reachesEveryone =
     'NotPrincipal' in statement || statement.Principal === undefined || grantsEveryone(statement.Principal);
   // NotAction denies every action except the literal patterns it lists.
@@ -336,7 +350,8 @@ function publicPolicyAccess(policy: StaticValue): Access | undefined {
     if (statement.Effect !== 'Allow' || 'Condition' in statement) continue;
     if (!grantsEveryone(statement.Principal)) continue;
     for (const action of listOf(statement.Action)) {
-      if (typeof action !== 'string' || records.some((other) => deniesEveryone(other, action))) continue;
+      if (typeof action !== 'string' || records.some((other) => deniesEveryone(other, action, statement.Resource)))
+        continue;
       const access = actionAccess(action);
       if (access === 'write') return access;
       widest = access ?? widest;

@@ -1,7 +1,11 @@
 import path from 'node:path';
 import { isTempRoot } from '../../shared/project-root.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
-import type { ProgramAdapter } from '../../shared/types.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { resolveRequiredModule } from '../../shared/analysis/ast-semantics.js';
+import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import type { SourceFile } from 'typescript';
+import type { CheckerAdapter, ProgramAdapter } from '../../shared/types.js';
 
 interface DependencyVersions {
   express?: unknown;
@@ -80,4 +84,46 @@ function expressDependency(program: ProgramAdapter, fileName: string): ExpressDe
   return dependency;
 }
 
-export { expressDependency };
+const ASYNC_ERROR_PATCH = 'express-async-errors';
+const asyncErrorPackagePrograms = new WeakMap<ProgramAdapter, boolean>();
+
+function importsAsyncPatch(source: SourceFile, checker: CheckerAdapter): boolean {
+  if (!source.text.includes(ASYNC_ERROR_PATCH)) return false;
+  return source.statements.some((statement) => {
+    if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause;
+      if (clause?.isTypeOnly) return false;
+      if (clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+        const names = clause.namedBindings.elements;
+        if (names.length && names.every((name) => name.isTypeOnly)) return false;
+      }
+      return ts.isStringLiteral(statement.moduleSpecifier) && statement.moduleSpecifier.text === ASYNC_ERROR_PATCH;
+    }
+    if (ts.isExpressionStatement(statement))
+      return resolveRequiredModule(statement.expression, checker)?.module === ASYNC_ERROR_PATCH;
+    return (
+      ts.isVariableStatement(statement) &&
+      statement.declarationList.declarations.some(
+        ({ initializer }) => initializer && resolveRequiredModule(initializer, checker)?.module === ASYNC_ERROR_PATCH,
+      )
+    );
+  });
+}
+
+// express-async-errors patches Express globally, so one import anywhere covers every handler.
+function programPatchesAsyncErrors(program: ProgramAdapter, sourceFile: SourceFile): boolean {
+  const files = program?.getSourceFiles?.() ?? program?.getToolingSourceFiles?.();
+  if (!files) return importsAsyncPatch(sourceFile, program.getTypeChecker());
+  const known = asyncErrorPackagePrograms.get(program);
+  if (known !== undefined) return known;
+  const patched = files.some(
+    (source) =>
+      !source.isDeclarationFile &&
+      !normalizeSlashes(source.fileName).includes('/node_modules/') &&
+      importsAsyncPatch(source, program.getTypeChecker()),
+  );
+  asyncErrorPackagePrograms.set(program, patched);
+  return patched;
+}
+
+export { expressDependency, programPatchesAsyncErrors };

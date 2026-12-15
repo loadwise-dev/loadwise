@@ -188,3 +188,20 @@ test('node-tar with both `P` and `preservePaths` is reported only when tar 7 and
     [3, 4, 11],
   );
 });
+test('archive write sinks distinguish read-only opens and destination positions', () => {
+  const scan = (operation: string) =>
+    findings([
+      "import AdmZip from 'adm-zip';",
+      "import fs from 'fs';",
+      'export function unpack(archive:string) {',
+      'for(const entry of new AdmZip(archive).getEntries())',
+      operation,
+      '}',
+    ]).length;
+  for (const method of ['copyFileSync', 'renameSync', 'symlinkSync', 'linkSync']) {
+    assert.equal(scan('fs.' + method + '("fixed",entry.entryName);'), 1);
+    assert.equal(scan('fs.' + method + '(entry.entryName,"fixed");'), 0);
+  }
+  assert.equal(scan('fs.openSync(entry.entryName,"w");'), 1);
+  assert.equal(scan('fs.openSync(entry.entryName,"r");'), 0);
+});

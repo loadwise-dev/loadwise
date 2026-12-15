@@ -36,6 +36,7 @@ type FindingKeys = (findings: Finding[]) => FindingKey[];
 type OutsideScan = (entry: { ruleId: string; file: string }) => boolean;
 
 interface ApplyBaselineInput {
+  declarativeRules?: readonly { ruleId: string }[];
   options: BaselineRunOptions;
   pillar: PillarName;
   findings: Finding[];
@@ -207,18 +208,23 @@ function createOutsideScan(
   pillar: PillarName,
   scope: BaselineScope | undefined,
   projectRoot: string,
+  declarativeRules: ApplyBaselineInput['declarativeRules'],
 ): OutsideScan {
   if (!scope) return () => false;
   const workspaces = selectedWorkspaceDirectories(projectRoot, scope.workspaces);
   const scannedPaths = limitedToPaths(baselineFile, scope) ? scope.paths : undefined;
   const ignored = new Set(scope.ignoredRules);
   const impactByRule = scope.minImpact === undefined ? undefined : rulesByPillar[pillar].impactByRule;
+  // Declarative imports have low impact regardless of their configured warning level.
+  // Preserve rules from unavailable packs because this scan could not evaluate them.
+  const projectRules = new Set(declarativeRules?.map(({ ruleId }) => ruleId));
   const baseDirectory = path.dirname(baselineFile);
   const inAny = (directories: readonly string[], file: string): boolean =>
     directories.some((directory: string) => isPathInsideOrEqual(directory, path.resolve(baseDirectory, file)));
   return ({ ruleId, file }) =>
     ignored.has(ruleId) ||
-    (impactByRule !== undefined && impactRank(impactByRule[ruleId]) < impactRank(scope.minImpact)) ||
+    (impactByRule !== undefined &&
+      impactRank(projectRules.has(ruleId) ? 'low' : impactByRule[ruleId]) < impactRank(scope.minImpact)) ||
     (workspaces !== undefined && !inAny(workspaces, file)) ||
     (scannedPaths !== undefined && !inAny(scannedPaths, file));
 }
@@ -341,6 +347,7 @@ function filterPillarBaseline(
 // filtered result.
 // `idRoot` is the folder the finding ids were computed against.
 function applyBaselineOptions({
+  declarativeRules,
   options,
   pillar,
   findings,
@@ -355,7 +362,7 @@ function applyBaselineOptions({
   const file = resolveBaselineFile(option, projectRoot);
   const findingKeys = createFindingKeys(file, absoluteFileOf, idRoot);
   if (options.writeBaseline) {
-    const isOutsideScan = createOutsideScan(file, pillar, options.scope, projectRoot);
+    const isOutsideScan = createOutsideScan(file, pillar, options.scope, projectRoot, declarativeRules);
     refreshBaseline(file, (document) =>
       updatedPillarBaseline(document, pillar, findings, findingKeys, { isOutsideScan, skippedFiles }),
     );

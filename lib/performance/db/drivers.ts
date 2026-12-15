@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isIPv6 } from 'node:net';
 import { createRequire } from 'node:module';
 import { parseEnv } from 'node:util';
 // The project root stops at the Git work tree and never takes a package.json in the home folder.
@@ -237,7 +238,7 @@ async function connectPostgres(driver: PgDriver, connection: DbConnection): Prom
     // Destroying the socket ends the server session, so an open transaction cannot linger.
     destroy: async () => {
       client.connection?.stream?.destroy();
-      await client.end().catch(() => {});
+      await client.end();
     },
   };
 }
@@ -282,7 +283,8 @@ function mongoUrl(connection: DbConnection) {
   if (connection.url !== undefined) return connection.url;
   const { host, port, user, password, database } = connection.parts;
   const credentials = user ? `${encodeURIComponent(user)}:${encodeURIComponent(password ?? '')}@` : '';
-  return `mongodb://${credentials}${host}${port ? ':' + port : ''}/${encodeURIComponent(database ?? '')}`;
+  const authorityHost = host && isIPv6(host) ? `[${host}]` : host;
+  return `mongodb://${credentials}${authorityHost}${port ? ':' + port : ''}/${encodeURIComponent(database ?? '')}`;
 }
 
 async function connectMongo(driver: MongoDriver, connection: DbConnection): Promise<MongoAdapter> {

@@ -69,7 +69,7 @@ function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: P
   const poolBudget = policy?.ruleOptions?.('pool-without-connection-timeout', policyFile)?.connectionTimeoutMillis;
   const strictNullChecks = Boolean(compilerOptions.strictNullChecks ?? compilerOptions.strict);
   const findings = withSharedWalk(sourceFile, () => [
-    ...checkSwallowedErrors(sourceFile, file),
+    ...checkSwallowedErrors(sourceFile, file, undefined, checker),
     ...checkInsertTerminators(sourceFile, file),
     ...checkSuspiciousLogic(sourceFile, file, compilerOptions, checker),
     ...checkBoundaryAccess(sourceFile, file, checker),

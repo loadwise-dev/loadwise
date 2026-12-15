@@ -25,6 +25,17 @@ const SIMPLE_LOOKUP = new RegExp(
 const CONTEXT_EXPRESSION =
   /\b(?:current_(?:date|time|timestamp|user|role|catalog|schema)|session_user|system_user|localtimestamp|localtime|sysdate|user)\b/i;
 const BIND_PREFIX = 'db.query.parameter.';
+
+// A plain projection, join or limited read need not be a cache candidate to preserve
+// other candidates. Keep functions, comments, assignments and multi-statements opaque.
+function plainSelect(attributes: OtlpAttributes): boolean {
+  const statement = text(attributes, 'db.query.text', 'db.statement').trim();
+  return (
+    /^select\s[\w.,*?$=\s]+;?$/i.test(statement) &&
+    /\bfrom\b/i.test(statement) &&
+    !/\b(?:into|for|lock|update|next|nextval|insert|delete|merge|call|exec|execute)\b/i.test(statement)
+  );
+}
 // These canonical fields already participate in the database/operation group,
 // the explicit-target check, or the independently validated lookup.
 const GROUPED_FIELDS = new Set(['db.system.name', 'db.namespace', 'db.query.text', 'db.statement']);
@@ -47,10 +58,13 @@ function bindValue({ intValue, stringValue }: OtlpValue): LookupValue | null {
   return concrete(stringValue) ? ['string', stringValue] : null;
 }
 
-function sqlLookup(attributes: OtlpAttributes, system: string): LookupValue | null {
+// Undefined means a different query shape. Null means an ambiguous lookup, which
+// must still block cache advice even if the statement otherwise looks read-only.
+function sqlLookup(attributes: OtlpAttributes, system: string): LookupValue | null | undefined {
   const statement = text(attributes, 'db.query.text', 'db.statement');
   const match = SIMPLE_LOOKUP.exec(statement);
-  if (!match || CONTEXT_EXPRESSION.test(statement)) return null;
+  if (!match) return;
+  if (CONTEXT_EXPRESSION.test(statement)) return null;
   const placeholder = match[1];
   const parameterName = placeholder.startsWith('@') ? placeholder.slice(1) : '0';
   if (placeholder === '$1' && system !== 'postgresql') return null;
@@ -142,8 +156,10 @@ class DuplicateReads {
         return null;
       let lookup: LookupValue | null | undefined;
       if (redis && command === 'GET') lookup = redisLookup(attributes);
-      if (SQL_SYSTEMS.has(system) && (!operation || /^SELECT$/i.test(operation)))
+      if (SQL_SYSTEMS.has(system) && (!operation || /^SELECT$/i.test(operation))) {
         lookup = sqlLookup(attributes, system);
+        if (lookup === undefined && explicitTarget(attributes, system) && plainSelect(attributes)) return null;
+      }
       if (lookup && explicitTarget(attributes, system)) return identityFingerprint(attributes, lookup);
     }
     // A write with missing target metadata can invalidate any lookup in this trace.

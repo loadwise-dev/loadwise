@@ -1,6 +1,6 @@
 // The text of a source file as the language server sees it: the editor's open buffer when there is
 // one, otherwise the file on disk. Diagnostics, hovers and fixes all read files through this shape.
-import fs from 'node:fs';
+import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
 import path from 'node:path';
 import type { Position, Range } from 'vscode-languageserver';
 import type { SourceDocument } from './types/source-document.js';
@@ -49,6 +49,11 @@ const languageBySuffix: Readonly<Record<string, string>> = {
   json: 'json',
   prisma: 'prisma',
   html: 'html',
+  htm: 'html',
+  astro: 'astro',
+  yaml: 'yaml',
+  yml: 'yaml',
+  dockerfile: 'dockerfile',
   vue: 'vue',
   svelte: 'svelte',
 };
@@ -57,6 +62,7 @@ const languageBySuffix: Readonly<Record<string, string>> = {
 const wordPattern = /(-?\d*\.\d\w*)|([^`~!@#$%^&*()\-=+[{\]}\\|;:'",.<>/?\s]+)/g;
 
 function languageIdOf(filename: string): string {
+  if (/^dockerfile(?:\.|$)/i.test(path.basename(filename))) return 'dockerfile';
   return languageBySuffix[path.extname(filename).slice(1).toLowerCase()] ?? 'plaintext';
 }
 
@@ -78,12 +84,13 @@ function createEditorDocument(
   };
 }
 
-function readDiskDocument(filename: string, maxBytes = Infinity): EditorDocument | undefined {
+const maxEditorDocumentBytes = 4 * 1024 * 1024;
+function readDiskDocument(filename: string, maxBytes = maxEditorDocumentBytes): EditorDocument | undefined {
   try {
-    const stats = fs.statSync(filename);
-    if (!stats.isFile() || stats.size > maxBytes) return;
+    const text = readBoundedFixText(filename, maxBytes);
+    if (text === undefined) return;
     // VS Code keeps the UTF-8 signature outside its text model and LSP character offsets.
-    return createEditorDocument(filename, fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
+    return createEditorDocument(filename, text.replace(/^\uFEFF/, ''));
   } catch {
     // A file deleted since the scan has no text; its findings disappear on the next scan.
     return undefined;

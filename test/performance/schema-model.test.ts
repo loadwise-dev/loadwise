@@ -35,6 +35,9 @@ test('coverage distinguishes leading, non-leading and absent columns', () => {
   assert.equal(model.coverage(table, 'id'), 'leading', 'primary key counts');
   assert.equal(model.coverage(table, 'createdAt'), 'non-leading', 'matched through the database name');
   assert.equal(model.coverage(table, 'customerId'), 'none');
+  table.indexes.push(model.createIndex({ keys: [{ column: 'customerId' }] }));
+  assert.equal(model.coverage(table, 'customer_id'), 'leading');
+  table.indexes.pop();
   assert.equal(model.coverage(table, 'status'), 'none', 'a partial index is not assumed to apply');
   assert.equal(model.coverage(table, 'email'), 'none', 'a hash index cannot serve order or range');
   table.indexes.push(model.createIndex({ keys: [{ column: 'customer_id' }], unique: true }));

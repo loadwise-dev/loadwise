@@ -1131,3 +1131,11 @@ test('error-logged-without-stack ignores a logger written by an uncalled private
     logged,
   );
 });
+
+test('cyclic object spreads stop while checking serialized stack properties', () => {
+  assert.doesNotThrow(() =>
+    errorRules(
+      'function run(){ try { work(); } catch(error) { const fields = {...fields}; console.error(JSON.stringify({...fields, message: error.message})); } }',
+    ),
+  );
+});

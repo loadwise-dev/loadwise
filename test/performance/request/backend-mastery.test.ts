@@ -585,16 +585,19 @@ function applyHttpFix(source: string) {
   });
 }
 
-test('the fix wraps a plain loop in Promise.all, asks for review and compiles', () => {
+test('the fix batches a plain loop with Promise.all, asks for review and compiles', () => {
   const result = applyHttpFix(
     'export async function run(urls: string[]) {\n  for (const url of urls) {\n    await fetch(url);\n  }\n}\n',
   );
   assert.ok(result);
   assert.equal(result.fix.requiresReview, true);
+  assert.match(result.output, /const requestItems = Array\.from\(urls\);/);
+  assert.match(result.output, /requestOffset < requestItems\.length; requestOffset \+= 8/);
   assert.match(
     result.output,
-    /await Promise\.all\(Array\.from\(urls\)\.map\(async \(url\) => \{\n {4}await fetch\(url\);\n {2}\}\)\);/,
+    /await Promise\.all\(requestItems\.slice\(requestOffset, requestOffset \+ 8\)\.map\(async \(url\) => \{/,
   );
+  assert.match(result.output, /await fetch\(url\);/);
   const errors = withProgram(
     `declare function fetch(url: string): Promise<unknown>;
 ${result.output}`,

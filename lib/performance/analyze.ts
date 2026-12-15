@@ -150,15 +150,16 @@ const drizzlePrograms = new WeakMap<ProgramAdapter, boolean>();
 const drizzleImport = /['"]drizzle-orm(?:\/[^'"]*)?['"]/;
 
 function includesDrizzle(program: ProgramAdapter): boolean {
-  if (!program.getSourceFiles) return true;
   const known = drizzlePrograms.get(program);
   if (known !== undefined) return known;
   // The rule accepts signatures declared inside this package, or, when its types are not installed,
   // a project import of it (the model fallback in drizzle.cjs then decides). Cache per compiler
   // snapshot.
-  const included = program
-    .getSourceFiles()
-    .some(
+  const sources = program.getSourceFiles?.() ?? program.getToolingSourceFiles?.();
+  if (!sources) return true;
+  const included =
+    !!program.getSourceFileNames?.().some((file) => normalizeSlashes(file).includes('/node_modules/drizzle-orm/')) ||
+    sources.some(
       (source) =>
         normalizeSlashes(source.fileName).includes('/node_modules/drizzle-orm/') ||
         (!source.isDeclarationFile && drizzleImport.test(source.text)),
@@ -255,6 +256,7 @@ function scanFile(program: ProgramAdapter, sourceFile: SourceFile, policy: Perfo
       // Unary plus converts request text to a number the same way Number(...) does.
       checkStreamErrors(node, context);
     } else if (ts.isTaggedTemplateExpression(node)) {
+      checkIndexUsage(node, context);
       checkPrismaRawTemplate(node, context);
       checkPostgresJsTemplate(node, context);
       checkLibraryTransactionEscape(node, context);

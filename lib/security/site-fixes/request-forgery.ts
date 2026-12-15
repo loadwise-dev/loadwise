@@ -40,6 +40,7 @@ function pathImportEdit(sourceFile: SourceFile): TextEdit | false | undefined {
   const imports = sourceFile.statements.filter(ts.isImportDeclaration);
   if (imports.length) {
     const last = imports[imports.length - 1];
+    if (!/^[ \t]*(?:\r?\n|$)/.test(sourceFile.text.slice(last.end))) return false;
     return { start: last.end, end: last.end, text: "\nimport path from 'node:path';" };
   }
   let lastDirective: Statement | undefined;
@@ -48,6 +49,7 @@ function pathImportEdit(sourceFile: SourceFile): TextEdit | false | undefined {
     lastDirective = stmt;
   }
   if (lastDirective) {
+    if (!/^[ \t]*(?:\r?\n|$)/.test(sourceFile.text.slice(lastDirective.end))) return false;
     return { start: lastDirective.end, end: lastDirective.end, text: "\nimport path from 'node:path';" };
   }
   const prefix = /^\uFEFF?(?:#![^\n]*\n)?/.exec(sourceFile.text);
@@ -67,12 +69,14 @@ function uploadClientFilenameFix(input: SiteFixInput): FixResult | undefined {
     return;
   const importEdit = pathImportEdit(sourceFile);
   if (importEdit === false) return;
-  const checked = `((filename) => typeof filename === 'string' ? path.basename(filename) : filename)(${access.getText(sourceFile)})`;
+  const basename =
+    "path.win32.basename(filename).replace(/^\\.{0,2}$/, () => { throw new Error('Invalid filename'); })";
+  const checked = `((filename) => typeof filename === 'string' ? ${basename} : filename)(${access.getText(sourceFile)})`;
   const edits: TextEdit[] = [replaceNode(access, checked)];
   if (importEdit) edits.push(importEdit);
   return {
     edits,
-    note: 'Strips directory components with `path.basename(...)`; combine with an extension/allowlist check and a generated filename.',
+    note: 'Strips both path separator styles and rejects empty or dot names. Prefer a generated filename.',
   };
 }
 
@@ -80,6 +84,12 @@ function openRedirectFix({ node, sourceFile }: SiteFixInput): FixResult | undefi
   if (!node || !sourceFile) return;
   const call = calleeCall(node);
   if (!call || !call.arguments.length) return;
+  // Static Fetch and Next.js redirects require absolute URLs.
+  if (
+    ts.isPropertyAccessExpression(call.expression) &&
+    /(?:^|\.)(?:Next)?Response$/.test(call.expression.expression.getText(sourceFile))
+  )
+    return;
   const target =
     call.arguments.length >= 2 && ts.isNumericLiteral(call.arguments[0]) ? call.arguments[1] : call.arguments[0];
   if (!target || ts.isStringLiteralLike(target)) return;
@@ -128,7 +138,7 @@ function pathTraversalFix(input: SiteFixInput): FixResult | undefined {
 }
 
 const builders: Record<string, SiteFixBuilder> = {
-  'upload-client-filename': uploadClientFilenameFix,
+  'upload-client-filename': requireReview('Confirm that invalid upload names should throw.', uploadClientFilenameFix),
   'open-redirect': requireReview(
     'Rejects external URLs in redirects; confirm cross-origin redirects are not intended.',
     openRedirectFix,

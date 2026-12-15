@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ZED_DIR = 'integrations/zed';
 const MANIFEST = `${ZED_DIR}/extension.toml`;
 const CARGO_MANIFEST = `${ZED_DIR}/Cargo.toml`;
+const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export function manifestVersion(toml, section = '') {
   let table = '';
@@ -27,15 +28,20 @@ export function zedVersionError(changedFiles, previousManifest, currentManifest,
   if (previousManifest === undefined) return undefined;
   const previous = manifestVersion(previousManifest);
   if (!previous) return `Could not read the previous version of ${MANIFEST}.`;
-  if (previous !== current) return undefined;
-  return `${changedFiles.join(', ')} changed since the last release, but ${MANIFEST} still has version ${previous}. Bump its version.`;
+  if (!stableVersion.test(previous) || !stableVersion.test(current))
+    return 'Zed extension versions must use major.minor.patch.';
+  const before = previous.split('.').map(BigInt);
+  const after = current.split('.').map(BigInt);
+  const change = after.findIndex((part, index) => part !== before[index]);
+  if (change >= 0 && after[change] > before[change]) return undefined;
+  return `${changedFiles.join(', ')} changed since the last release. Bump ${MANIFEST} above ${previous}.`;
 }
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // HEAD is the tagged release commit, so the previous release tag is found from its parent.
-  const previousTag = git('describe', '--tags', '--abbrev=0', '--match', 'v*.*.*', 'HEAD^');
+  const previousTag = git('describe', '--tags', '--abbrev=0', '--match', 'v*.*.*', '--exclude', 'v*.*.*-*', 'HEAD^');
   const changedFiles = git('diff', '--name-only', previousTag, 'HEAD', '--', ZED_DIR).split('\n').filter(Boolean);
   let previousManifest;
   try {

@@ -280,8 +280,9 @@ function knexColumnOperations(
       return [make({ kind: 'rename-column', columnName, newName: stringArgument(rootCall.arguments[1]) })];
     case 'dropNullable':
       return [make({ kind: 'set-not-null', columnName })];
-    case 'setNullable':
     case 'dropIndex':
+      return [make({ kind: 'drop-index', index: stringArgument(rootCall.arguments[1]), concurrent: false })];
+    case 'setNullable':
     case 'dropForeign':
     case 'dropUnique':
     case 'dropPrimary':

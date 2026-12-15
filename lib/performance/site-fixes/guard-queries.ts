@@ -116,7 +116,7 @@ function fieldLines(names: LookupNames, typed: boolean): string[] {
 function helperLines(names: LookupNames, typed: boolean): string[] {
   const { cache, ttl, limit, loader } = names;
   const signature = typed
-    ? `private async ${loader}<T>(key: string, load: () => Promise<T>): Promise<T> {`
+    ? `private async ${loader}<T>(key: string, load: () => PromiseLike<T>): Promise<T> {`
     : `async ${loader}(key, load) {`;
   return [
     '',
@@ -146,6 +146,9 @@ function guardQueryFix({ node, sourceFile, text }: SiteFixInput): FixResult | un
   if (!node || !sourceFile || text === undefined) return;
   const call = calleeCall(node);
   if (!call || !ts.isPropertyAccessExpression(call.expression)) return;
+  let use: Node = call;
+  while (ts.isOuterExpression(use.parent)) use = use.parent;
+  if (ts.isPropertyAccessExpression(use.parent) || ts.isElementAccessExpression(use.parent)) return;
   const parts = lookupKey(call, call.expression);
   const label = receiverLabel(call.expression);
   const classNode = instanceMethodClass(call);

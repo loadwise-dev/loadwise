@@ -830,3 +830,36 @@ test('uninstalled workspace package directory indexes prefer index.js over index
     [],
   );
 });
+
+test('dual-format targets map to source trees and root entries', async () => {
+  const issues = await scanProject({
+    'package.json': '{"exports":{".":"./dist/main.js","./tools/*":"./dist/esm/tools/*.mjs"}}',
+    'main.ts': 'export const main = 1;',
+    'lib/tools/job.ts': 'export const job = 2;',
+    'src/tools/start.ts': 'export const start = 3;',
+    'lib/other.ts': 'export const other = 4;',
+  });
+  assert.deepEqual(summary(issues), ['unreferenced-file lib/other.ts']);
+});
+
+test('a public star export cannot keep a default export alive', async () => {
+  const issues = await scanProject({
+    'package.json': '{"main":"src/index.ts"}',
+    'src/index.ts': "export * from './lib';",
+    'src/lib.ts': 'export const used=1;export default function hidden() {}',
+  });
+  assert.deepEqual(summary(issues), ['unused-export src/lib.ts']);
+});
+
+test('config files follow local bases and tolerate non-array lists', async () => {
+  const findings = await scanProject({
+    'package.json': '{"main":"src/index.ts"}',
+    'src/index.ts': 'export const entry=1;',
+    'tsconfig.json': '{"extends":"./config/base"}',
+    'config/base.json': '{"files":["../src/run.ts"]}',
+    'tsconfig.other.json': '{"files":true}',
+    'src/run.ts': 'export const run=1;',
+    'src/other.ts': 'export const other=2;',
+  });
+  assert.deepEqual(summary(findings), ['unreferenced-file src/other.ts']);
+});

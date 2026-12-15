@@ -1,6 +1,7 @@
 import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
 import { fixedBatchSize, localInitializer, readProperty, sameBinding } from './query-loop-helpers.js';
 import { hasShortPageExit, isPageScan } from './query-loop-pagination.js';
+import { isSequentialByDesign } from './sequential-loops.js';
 import { isStandardArrayCall, outerExpression } from '../collections/repeated.js';
 import type { CallExpression, Expression, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
@@ -140,6 +141,38 @@ function iteratedCollection(value: Expression, owner: RepeatOwner, checker: Chec
   if (parameter && sameBinding(value, parameter, checker)) return callee.expression;
 }
 
+function sliceEnd(bound: Expression, receiver: Expression, checker: CheckerAdapter): Expression {
+  const value = ts.skipOuterExpressions(bound);
+  if (!ts.isCallExpression(value) || value.arguments.length !== 2 || !ts.isPropertyAccessExpression(value.expression))
+    return value;
+  const { name, expression } = value.expression;
+  if (name.text !== 'min' || !ts.isIdentifier(expression) || expression.text !== 'Math') return value;
+  const origin = checker.getSymbolAtLocation(expression)?.valueDeclaration;
+  if (!origin || !isDefaultLibrary(checker, origin.getSourceFile())) return value;
+  for (const [index, argument] of value.arguments.entries()) {
+    if (
+      ts.isPropertyAccessExpression(argument) &&
+      argument.name.text === 'length' &&
+      sameBinding(receiver, argument.expression, checker)
+    )
+      return ts.skipOuterExpressions(value.arguments[1 - index]);
+  }
+  return value;
+}
+
+// A bounded fetch in a drain loop can end on an empty page instead of a short page.
+function isDrainPage(initializer: Expression, owner: RepeatOwner, checker: CheckerAdapter): boolean {
+  if (!ts.isAwaitExpression(initializer)) return false;
+  const fetch = ts.skipOuterExpressions(initializer.expression);
+  return (
+    ts.isCallExpression(fetch) &&
+    ts.isPropertyAccessExpression(fetch.expression) &&
+    fetch.expression.name.text === 'findMany' &&
+    fixedBatchSize(readProperty(fetch.arguments[0], 'take'), checker) !== undefined &&
+    isSequentialByDesign(fetch, owner)
+  );
+}
+
 function isBatchCollection(
   expression: Expression | undefined,
   owner: RepeatOwner,
@@ -163,6 +196,7 @@ function isBatchCollection(
     const initializer = localInitializer(value, owner, checker);
     if (!initializer) return false;
     if (isPageScan(owner) && ts.isAwaitExpression(initializer) && hasShortPageExit(value, owner, checker)) return true;
+    if (isDrainPage(initializer, owner, checker)) return true;
     return follows(initializer);
   }
   if (
@@ -186,7 +220,8 @@ function isBatchCollection(
     owner.incrementor.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken &&
     value.arguments.length === 2
   ) {
-    const [start, end] = value.arguments;
+    const [start, bound] = value.arguments;
+    const end = sliceEnd(bound, value.expression.expression, checker);
     const stride = fixedBatchSize(owner.incrementor.right, checker);
     return (
       stride !== undefined &&
@@ -197,6 +232,17 @@ function isBatchCollection(
       fixedBatchSize(end.right, checker) === stride &&
       isStandardArrayCall(value, checker)
     );
+  }
+  if (
+    ts.isCallExpression(value) &&
+    ts.isPropertyAccessExpression(value.expression) &&
+    value.arguments.length === 1 &&
+    value.expression.name.text === 'from' &&
+    ts.isIdentifier(value.expression.expression) &&
+    value.expression.expression.text === 'Array'
+  ) {
+    const origin = checker.getSymbolAtLocation(value.expression.expression)?.valueDeclaration;
+    return !!origin && isDefaultLibrary(checker, origin.getSourceFile()) && follows(value.arguments[0]);
   }
   if (ts.isArrayLiteralExpression(value) && value.elements.length === 1 && ts.isSpreadElement(value.elements[0])) {
     return follows(value.elements[0].expression);
@@ -253,7 +299,9 @@ function isPrismaBatchProperty(
   if (name === 'AND') {
     const arms = ts.isArrayLiteralExpression(value) ? value.elements : [value];
     return arms.some(
-      (arm) => ts.isObjectLiteralExpression(arm) && batchPredicate(arm, owner, checker, 'Prisma', compoundDepth + 1),
+      (arm) =>
+        ts.isObjectLiteralExpression(ts.skipOuterExpressions(arm)) &&
+        batchPredicate(arm, owner, checker, 'Prisma', compoundDepth + 1),
     );
   }
   if (name !== 'OR') return false;
@@ -316,6 +364,7 @@ function batchPredicate(
   compoundDepth = 0,
 ): boolean {
   if (!predicate) return false;
+  predicate = ts.skipOuterExpressions(predicate);
   if (family === 'Medusa' && ts.isIdentifier(predicate)) {
     const selector = singleUseConstValue(predicate, checker);
     return (
@@ -343,7 +392,7 @@ function batchPredicate(
       continue;
     }
     if (!ts.isPropertyAssignment(property)) continue;
-    const value = property.initializer;
+    const value = ts.skipOuterExpressions(property.initializer);
     if (family === 'Prisma' && isPrismaBatchProperty(name, value, owner, checker, compoundDepth)) return true;
     if (family === 'TypeORM' && isTypeormInProperty(value, owner, checker)) return true;
     if (family === 'Medusa' && isMedusaBatchProperty(name, value, owner, checker, compoundDepth)) return true;

@@ -13,9 +13,16 @@ class LoadwisePlugin(AbstractPlugin):
     def additional_variables(cls):
         try:
             runtime = json.loads(sublime.load_resource("Packages/LSP-loadwise/runtime.json"))
+            if isinstance(runtime, dict) and all(
+                isinstance(runtime.get(key), str) and runtime[key].strip()
+                for key in ("loadwise_node", "loadwise_cli")
+            ):
+                return runtime
         except (OSError, ValueError):
-            return {}
-        return runtime if isinstance(runtime, dict) else {}
+            pass
+        raise RuntimeError(
+            "Loadwise runtime.json is missing or invalid. Run npx loadwise editor setup --editor sublime again."
+        )
 
 
 def plugin_loaded():

@@ -1,5 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
-import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
+import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { findRepeatOwner, UNTYPED_COLLECTION_REASON, untypedIterationCallback } from '../collections/repeated.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
 import {
@@ -219,6 +219,17 @@ function checkPostgresCall(call: CallExpression, context: PerformanceRuleContext
 }
 
 function reportsLoopQuery(call: CallExpression, owner: RepeatOwner, context: PerformanceRuleContext) {
+  const parameters = call.arguments[1] && ts.skipOuterExpressions(call.arguments[1]);
+  if (
+    parameters &&
+    ts.isArrayLiteralExpression(parameters) &&
+    parameters.elements.length === 1 &&
+    /^\s*select\b[^;'"]*\bwhere\s+[\w.]+\s*=\s*any\s*\(\s*\$1\s*\)(?:\s*;)?$/i.test(
+      literalQueryText(call.arguments[0])?.trimEnd() ?? '',
+    ) &&
+    isBatchCollection(parameters.elements[0], owner, context.checker)
+  )
+    return false;
   return (
     !runsNonBatchableCommand(call.arguments[0]) &&
     !runsLoopItemAsSql(call, context.checker) &&

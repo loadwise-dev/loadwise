@@ -29,6 +29,8 @@ const stringResultMethods = [
   'toLocaleLowerCase',
   'toLocaleUpperCase',
   'normalize',
+  'charAt',
+  'repeat',
   'slice',
   'substring',
   'substr',
@@ -48,9 +50,19 @@ const receiverMethods = new Set([
   'map',
   'filter',
   'find',
+  'findLast',
+  'toReversed',
+  'toSpliced',
+  'sort',
+  'reverse',
+  'match',
+  'matchAll',
   'at',
   'flat',
   'flatMap',
+  'splice',
+  'toSorted',
+  'with',
   'shift',
   'pop',
 ]);
@@ -63,6 +75,11 @@ const globalFunctions = new Map<string, PropagationSource>([
   ['decodeURI', 'first'],
   ['decodeURIComponent', 'first'],
   ['encodeURI', 'first'],
+  ['encodeURIComponent', 'first'],
+  ['atob', 'first'],
+  ['btoa', 'first'],
+  ['escape', 'first'],
+  ['unescape', 'first'],
   ['structuredClone', 'keep'],
 ]);
 
@@ -72,12 +89,20 @@ const namespaceFunctions: Record<string, Record<string, PropagationSource>> = {
   // Parsing a whole body yields a whole object, which a Mongo filter can take as operators.
   globalThis: { structuredClone: 'keep' },
   JSON: { parse: 'keep', stringify: 'first' },
-  Buffer: { from: 'first' },
-  Promise: { resolve: 'keep', all: 'first', allSettled: 'first', race: 'first' },
+  Buffer: { from: 'first', concat: 'first' },
+  Promise: { resolve: 'keep', all: 'first', allSettled: 'first', race: 'first', any: 'first' },
   Array: { from: 'first' },
-  Object: { assign: 'keep-any', fromEntries: 'first', entries: 'first', keys: 'first', values: 'first' },
+  Object: {
+    assign: 'keep-any',
+    freeze: 'keep',
+    seal: 'keep',
+    fromEntries: 'first',
+    entries: 'first',
+    keys: 'first',
+    values: 'first',
+  },
   path: { join: 'any', resolve: 'any', normalize: 'first' },
-  url: { parse: 'first' },
+  url: { parse: 'first', resolve: 'any' },
   querystring: { parse: 'keep' },
   qs: { parse: 'keep' },
   yaml: { parse: 'keep' },
@@ -93,6 +118,7 @@ function ignoresElement(callback: Expression | undefined): boolean {
   const fn = callback && ts.skipOuterExpressions(callback);
   if (!fn || !(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) return false;
   const [element, , array] = fn.parameters;
+  if (ts.isFunctionExpression(fn) && /\barguments\b/.test(fn.body.getText())) return false;
   if (!element) return true;
   const elementNames = [element, array].filter((parameter) => parameter !== undefined);
   if (!elementNames.every((parameter) => ts.isIdentifier(parameter.name))) return false;
@@ -186,6 +212,7 @@ function ownLookup<T>(record: Record<string, T> | undefined, key: string): T | u
 }
 
 const builtinStringOwners = new Set(['String']);
+const builtinRegexOwners = new Set(['RegExp']);
 const builtinConcatOwners = new Set(['String', 'Array', 'ReadonlyArray']);
 
 function isBuiltinReceiverMethod(
@@ -209,6 +236,7 @@ function argumentSourcesOf(
   checker: CheckerAdapter,
 ): Propagation['argumentSources'] {
   if (method === 'concat') return isBuiltinReceiverMethod(callee, builtinConcatOwners, checker) ? 'all' : undefined;
+  if (method === 'with' && isBuiltinReceiverMethod(callee, builtinConcatOwners, checker)) return 1;
   if (method === 'replace' || method === 'replaceAll')
     return isBuiltinReceiverMethod(callee, builtinStringOwners, checker) ? 1 : undefined;
   return undefined;
@@ -233,6 +261,18 @@ function propagation(call: CallExpression, checker: CheckerAdapter): Propagation
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
   const receiver = ts.skipOuterExpressions(callee.expression);
+  if (
+    method === 'exec' &&
+    (ts.isRegularExpressionLiteral(receiver) || isBuiltinReceiverMethod(callee, builtinRegexOwners, checker))
+  )
+    return { from: 'first', name: method };
+  if (ts.isPropertyAccessExpression(receiver) && (receiver.name.text === 'posix' || receiver.name.text === 'win32')) {
+    const owner = importedFrom(receiver.expression, checker);
+    if (owner?.module === 'path' && (owner.exported === '*' || owner.exported === 'default')) {
+      const mode = ownLookup(namespaceFunctions.path, method);
+      if (mode) return { from: mode, name: method };
+    }
+  }
   if (ts.isIdentifier(receiver)) {
     const binding = importedFrom(receiver, checker);
     const namespace = binding
@@ -244,6 +284,15 @@ function propagation(call: CallExpression, checker: CheckerAdapter): Propagation
       return mode ? { from: mode, name: method } : undefined;
     }
   }
+  return receiverPropagation(call, callee, checker);
+}
+
+function receiverPropagation(
+  call: CallExpression,
+  callee: PropertyAccessExpression,
+  checker: CheckerAdapter,
+): Propagation | undefined {
+  const method = callee.name.text;
   const [callback] = call.arguments;
   if ((method === 'map' || method === 'flatMap') && (ignoresElement(callback) || mapsToNumbers(callback, checker)))
     return;
@@ -255,10 +304,14 @@ function propagation(call: CallExpression, checker: CheckerAdapter): Propagation
       name: method,
       stringResult:
         (stringResultMethodNames.has(method) || (method === 'concat' && argumentSources === 'all')) &&
-        (couldBeString(callee.expression, checker) || isBuiltinReceiverMethod(callee, builtinStringOwners, checker)),
+        ((method !== 'slice' &&
+          method !== 'concat' &&
+          method !== 'split' &&
+          couldBeString(callee.expression, checker)) ||
+          isBuiltinReceiverMethod(callee, builtinStringOwners, checker)),
       ...(argumentSources !== undefined ? { argumentSources } : {}),
     };
   }
 }
 
-export { propagation };
+export { ownLookup, propagation };

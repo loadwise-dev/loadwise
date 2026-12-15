@@ -1,4 +1,5 @@
 import { ts, functionWithBody } from './helpers.js';
+import { searchNodes } from '../analysis/walk.js';
 import type {
   BinaryExpression,
   BreakOrContinueStatement,
@@ -15,11 +16,10 @@ import type { Placement } from '../types/extract-block.js';
 // Calls nodes of `root` that run as part of it, skipping the bodies of nested functions and
 // classes.
 export function forOwnNodes(root: Node, visit: (node: Node) => boolean | void): void {
-  (function walk(node: Node): void {
-    if (visit(node) === false) return;
-    if (node !== root && (functionWithBody(node) || ts.isClassLike(node))) return;
-    ts.forEachChild(node, walk);
-  })(root);
+  searchNodes(root, (node) => {
+    if (visit(node) === false) return 'skip-children';
+    if (node !== root && (functionWithBody(node) || ts.isClassLike(node))) return 'skip-children';
+  });
 }
 
 export function contains(outer: Node, inner: Node): boolean {
@@ -104,16 +104,16 @@ function isMemberName(identifier: Identifier): boolean {
 // for this or super, 'blocked' for arguments or new.target, which a new function would answer
 // differently.
 export function receiverUse(statement: Statement): 'blocked' | 'this' | undefined {
-  let use: 'blocked' | 'this' | undefined;
-  (function walk(node: Node): void {
-    if (use === 'blocked') return;
-    if (node !== statement && ((functionWithBody(node) && !ts.isArrowFunction(node)) || ts.isClassLike(node))) return;
+  let usesReceiver = false;
+  const blocked = searchNodes(statement, (node) => {
+    if (node !== statement && ((functionWithBody(node) && !ts.isArrowFunction(node)) || ts.isClassLike(node)))
+      return 'skip-children';
     if (ts.isMetaProperty(node) || (ts.isIdentifier(node) && node.text === 'arguments' && !isMemberName(node)))
-      use = 'blocked';
-    else if (node.kind === ts.SyntaxKind.ThisKeyword || node.kind === ts.SyntaxKind.SuperKeyword) use = 'this';
-    ts.forEachChild(node, walk);
-  })(statement);
-  return use;
+      return 'stop';
+    if (node.kind === ts.SyntaxKind.ThisKeyword || node.kind === ts.SyntaxKind.SuperKeyword) usesReceiver = true;
+  });
+  if (blocked) return 'blocked';
+  return usesReceiver ? 'this' : undefined;
 }
 
 // Where the function goes. Inside a non-static class member it becomes a private method after that

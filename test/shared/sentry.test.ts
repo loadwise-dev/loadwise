@@ -12,6 +12,7 @@ import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 import {
   buildEnvelope,
+  describeCrash,
   isExpectedCliError,
   parseSentryDsn,
   reportCrash,
@@ -241,6 +242,27 @@ test('global crash handlers explain failures on stderr regardless of telemetry d
       assert.equal(child.stderr.trim(), 'Unexpected Loadwise error: fixture\uFFFD failed');
     }
   }
+});
+
+test('only the first fatal event reports during a concurrent crash flush', () => {
+  const moduleUrl = new URL('../../lib/shared/system/sentry.js', import.meta.url).href;
+  const script = [
+    'import {installGlobalCrashHandlers, parseSentryDsn} from ' + JSON.stringify(moduleUrl) + ';',
+    'globalThis.fetch = async () => ({ok:true});',
+    "installGlobalCrashHandlers('check', parseSentryDsn('http://test@127.0.0.1/1'));",
+    "process.emit('uncaughtException', new Error('first'));",
+    "process.emit('unhandledRejection', new Error('second'));",
+    "process.emit('uncaughtException', new Error('third'));",
+  ].join('\n');
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(child.status, 2, child.stderr);
+  assert.equal(child.stderr.trim(), 'Unexpected Loadwise error: first');
+});
+
+test('CLI error display and classification tolerate thrown values without a string conversion', () => {
+  const thrown = Object.create(null);
+  assert.equal(describeCrash(thrown), 'unprintable error value');
+  assert.equal(isExpectedCliError(thrown), false);
 });
 
 test('global crash handlers still exit with status 2 when the thrown value cannot be converted to a string', () => {

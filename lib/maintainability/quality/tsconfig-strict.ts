@@ -213,18 +213,19 @@ function strictIsOn(context: ScanContext, configFile: string): boolean {
   return strict === true;
 }
 
-// A check `strict` covers is on when the config sets it, or when it follows `strict` and strict mode is on.
-function checkIsOn(context: ScanContext, configFile: string, name: string): boolean {
+// A hidden preset can enable individual checks independently of strict.
+function checkIsOff(context: ScanContext, configFile: string, name: string): boolean {
   const value = resolvedOption(context, configFile, name);
-  return typeof value === 'boolean' ? value : strictIsOn(context, configFile);
+  if (value !== 'absent') return value === false;
+  return resolvedOption(context, configFile, 'strict') !== 'unknown' && !strictIsOn(context, configFile);
 }
 
 // What the checks that stay off let through, so the message names only those; undefined when none are off.
 function offChecksEffect(context: ScanContext, configFile: string): string | undefined {
-  const mainOff = LOOSENED_CHECKS.filter((name) => !checkIsOn(context, configFile, name));
+  const mainOff = LOOSENED_CHECKS.filter((name) => checkIsOff(context, configFile, name));
   if (mainOff.length === LOOSENED_CHECKS.length) return BOTH_MAIN_CHECKS_OFF_EFFECT;
   if (mainOff.length) return MAIN_CHECK_EFFECTS[mainOff[0]];
-  const familyOff = Object.keys(STRICT_FAMILY_EFFECTS).filter((name) => !checkIsOn(context, configFile, name));
+  const familyOff = Object.keys(STRICT_FAMILY_EFFECTS).filter((name) => checkIsOff(context, configFile, name));
   return familyOff.length ? familyOff.map((name) => STRICT_FAMILY_EFFECTS[name]).join('; ') : undefined;
 }
 
@@ -359,11 +360,23 @@ function strictFamilyProblem(
 
 function disabledProblem(context: ScanContext, configFile: string, node: ts.Node): StrictnessProblem | undefined {
   const effect = offChecksEffect(context, configFile);
+  if (
+    !effect &&
+    resolvedOption(context, configFile, 'strict') === false &&
+    LOOSENED_CHECKS.some((name) => resolvedOption(context, configFile, name) === 'unknown')
+  ) {
+    return {
+      node,
+      message:
+        'This tsconfig disables strict mode. The inherited checks could not be resolved. Review the base settings before enabling strict mode.',
+    };
+  }
   if (!effect) return;
   const overrides = LOOSENED_CHECKS.filter((name) => resolvedOption(context, configFile, name) === false);
   let advice = `Enable \`"strict": true\`, ${STEPWISE_ADVICE}`;
   if (overrides.length) {
-    if (!strictIsOn(context, configFile)) overrides.unshift('strict');
+    if (resolvedOption(context, configFile, 'strict') !== 'unknown' && !strictIsOn(context, configFile))
+      overrides.unshift('strict');
     const settings = overrides.map((name) => `\`"${name}": true\``).join(' and ');
     advice = `Set ${settings} in \`compilerOptions\`.`;
   }
@@ -537,7 +550,10 @@ function typecheckConfig(
 
 function strictnessPreview(finding: Finding, root: string, entry: LoadedFile): FixResult | undefined {
   const { absolute, text } = entry;
-  if (!isProductionTsconfig(root, 'tsconfig.json') || GENERATED_HEADER.test(text.slice(0, CONFIG_HEADER_LENGTH)))
+  if (
+    !isProductionTsconfig(root, path.relative(root, absolute)) ||
+    GENERATED_HEADER.test(text.slice(0, CONFIG_HEADER_LENGTH))
+  )
     return;
   const sourceFile = ts.parseJsonText(absolute, text);
   const options = compilerOptionsOf(sourceFile, true);

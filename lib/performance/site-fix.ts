@@ -201,7 +201,15 @@ function createFileCache(): SiteFixLoader {
     let entry: LoadedFile | null = null;
     try {
       const extension = path.extname(absolute).toLowerCase();
-      const text = extension === '.vue' ? readComponentSource(absolute, 'Vue') : fs.readFileSync(absolute, 'utf8');
+      const component =
+        extension === '.vue'
+          ? 'Vue'
+          : extension === '.svelte'
+            ? 'Svelte'
+            : extension === '.astro'
+              ? 'Astro'
+              : undefined;
+      const text = component ? readComponentSource(absolute, component) : fs.readFileSync(absolute, 'utf8');
       entry = { filename, absolute, text, lineStarts: lineStartsOf(text) };
       const scriptKind = scriptKinds[extension];
       if (scriptKind !== undefined) {

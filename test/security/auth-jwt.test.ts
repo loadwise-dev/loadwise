@@ -374,6 +374,18 @@ test('jwt-none-algorithm follows signing options and jose headers but ignores un
   assert.deepEqual(summary(lint("export const compression = { algorithms: ['none'] };"), 'jwt-none-algorithm'), []);
 });
 
+test('JWT shorthand lists and undefined expiry options preserve the actual values', () => {
+  const source = [
+    "import jwt from 'jsonwebtoken';",
+    "const algorithms = ['none'];",
+    "jwt.verify('token', 'key', { algorithms });",
+    "jwt.sign({ sub: '1' }, 'key', { expiresIn: undefined });",
+  ].join('\n');
+  const findings = lint(source, jwtTypes);
+  assert.deepEqual(summary(findings, 'jwt-none-algorithm'), [[2, false]]);
+  assert.deepEqual(summary(findings, 'jwt-sign-without-expiry'), [[4, false]]);
+});
+
 test('jwt-none-algorithm reports none in an algorithms list or a sign call, and nothing else', () => {
   const findings = lint(
     [

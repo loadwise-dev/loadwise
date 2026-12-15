@@ -29,7 +29,8 @@ function shouldReportLoopQuery(
   // Tagged templates such as a raw Prisma statement have no argument list.
   const options = ts.isCallExpression(call) ? call.arguments[0] : undefined;
   const bulkRead =
-    (family === 'Prisma' && (method === 'groupBy' || method === 'findMany')) ||
+    (family === 'Prisma' &&
+      (method === 'groupBy' || method === 'findMany' || method === 'deleteMany' || method === 'updateMany')) ||
     (family === 'TypeORM' && (method === 'find' || method === 'findBy'));
   if (!bulkRead || !options) return true;
   const filter = method === 'findBy' ? options : readProperty(options, 'where');

@@ -439,7 +439,10 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     const probe = inputs;
     // An aborted scan drops its subscription without adding a reaction to a pending probe.
     while (!probe.result) await once(probeEvents, 'settled', { signal: scanSignal });
-    if ('error' in probe.result) throw probe.result.error;
+    if ('error' in probe.result) {
+      if (inputs === probe) inputs = undefined;
+      throw probe.result.error;
+    }
     // Validate only the new paths, after debouncing, without blocking the editor's event handler.
     for (const filename of probe.created) {
       const visible = await isProbeFile(root, filename);
@@ -532,8 +535,13 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (!settings.useProjectCheckers && options.onPolicyFiles && (restart || !policyObserver)) {
       // Default scans keep their original checker selection and never wait for policy discovery.
       policyObserver?.abort();
-      policyObserver = new AbortController();
-      void readProjectCheckers(policyObserver.signal, options.onPolicyFiles).catch(() => {});
+      const observer = new AbortController();
+      policyObserver = observer;
+      void readProjectCheckers(observer.signal, options.onPolicyFiles).catch((error: unknown) => {
+        if (observer.signal.aborted || observer !== policyObserver) return;
+        policyObserver = undefined;
+        logError('project policy', errorMessage(error));
+      });
     }
     const selected = await selectedCheckers(settings, scanSignal);
     if (scanSignal.aborted || disposed.signal.aborted) return;

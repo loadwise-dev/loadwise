@@ -17,6 +17,49 @@ function fixture(context: TestContext, files: FileMap): string {
 }
 
 const perfRulesDir = packagePath('polyglot/performance/rules');
+
+test(
+  'Fixed Java flags and C# string accumulator declarations respect expression types',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'Flags.java': `import java.util.regex.Pattern;
+class Flags {
+  void read() {
+    while (more()) {
+      Pattern.compile("x", Pattern.CASE_INSENSITIVE);
+      Pattern.compile("x", true ? 1 : 2);
+      Pattern.compile("x", Pattern.flags());
+    }
+  }
+}`,
+      'Strings.cs': `using System;
+class Strings {
+  void Join(String first, string[] rows) {
+    System.String second = "";
+    var third = "";
+    var count = 0;
+    var fourth = string.Empty;
+    foreach (var row in rows) {
+      first += row;
+      second += row;
+      third += row;
+      fourth += row;
+      count += row.Length;
+    }
+  }
+}`,
+    });
+    const { findings } = await checkPolyglot([directory]);
+    assert.deepEqual(findings.map(({ ruleId, line }) => `${ruleId}:${line}`).sort(), [
+      'csharp-string-concat-in-loop:10',
+      'csharp-string-concat-in-loop:11',
+      'csharp-string-concat-in-loop:12',
+      'csharp-string-concat-in-loop:9',
+      'java-fixed-regex-in-loop:5',
+    ]);
+  },
+);
 const expectedNewRules: Record<string, readonly string[]> = {
   'python.yml': ['python-n-plus-one-orm-loop', 'python-unbounded-comprehension'],
   'go.yml': ['go-sql-query-in-loop', 'go-string-concat-in-loop'],

@@ -1,6 +1,7 @@
 // duplicate-implementation: keeps one top-level function and makes every other copy call it.
 // Applied only when each name the copies use resolves to the same binding, so the call runs exactly
 // the code the copy ran.
+import { canonicalKey } from '../quality/duplicates.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { lineEnd, newlineOf, ownsLines } from './helpers.js';
@@ -120,7 +121,7 @@ function shareOneProject(sites: readonly DuplicateSite[]): boolean {
   }
 }
 
-function buildDuplicate({ finding, load }: ProjectSiteFixInput): FixResult | undefined {
+function compatibleSites({ finding, load }: ProjectSiteFixInput): DuplicateSite[] | undefined {
   const related: readonly Finding[] = Array.isArray(finding.related) ? finding.related : [];
   const sites: DuplicateSite[] = [];
   for (const location of [finding, ...related]) {
@@ -129,6 +130,17 @@ function buildDuplicate({ finding, load }: ProjectSiteFixInput): FixResult | und
     sites.push(site);
   }
   if (!shareOneProject(sites)) return;
+  // Grouping folds non-null assertions into optional chains, but replacing one
+  // with the other can turn an exception into undefined or vice versa.
+  const keys = new Set(sites.map(({ fn, sourceFile }) => canonicalKey(fn, sourceFile, true)));
+  if (keys.has(undefined) || keys.size !== 1) return;
+  return sites;
+}
+
+function buildDuplicate(input: ProjectSiteFixInput): FixResult | undefined {
+  const sites = compatibleSites(input);
+  if (!sites) return;
+  const { load } = input;
   if (sites.every(isArrowSite)) return shareExportedArrows(sites) ?? shareConfigCallbacks(sites, load);
   if (sites.every(isMethodSite)) return shareClassMethods(sites, checkerFor(sites), load);
   const candidates = sites.filter(canonicalCandidate);

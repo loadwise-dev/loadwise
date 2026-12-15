@@ -382,7 +382,7 @@ function reportScriptInjections(
       );
     }
   }
-  reportEvaluatedVariables(step, environment, source.text, report);
+  reportEvaluatedVariables(step, environment, source, report);
 }
 
 // `eval echo "$TITLE"` or `bash -c "$TITLE"` parses a variable's value as shell code, so passing
@@ -425,17 +425,18 @@ const shellToken = new RegExp(String.raw`${quotedString}|\\(?:[\s\S]|$)|(?<!\S)#
 // of an `eval` or `sh -c` command are code. `echo 'x; eval "$TITLE"'` only prints.
 function executedShellText(script: string): string {
   const kept: string[] = [];
-  // The first characters of the current command, enough to tell whether it is an evaluator.
+  // Retain a bounded prefix for incomplete tokens and remember a recognized evaluator.
   let commandHead = '';
+  let evaluates = false;
   for (const [token] of script.matchAll(shellToken)) {
     const isComment = token.startsWith('#');
     const isQuoted = /^['"]/.test(token);
-    const part =
-      isComment || (isQuoted && !evaluatorCommand.test(commandHead)) ? token.replaceAll(/[^\n]/g, ' ') : token;
+    const part: string = isComment || (isQuoted && !evaluates) ? token.replaceAll(/[^\n]/g, ' ') : token;
     kept.push(part);
     const separators = isQuoted || token.startsWith('\\') ? [] : [...part.matchAll(commandSeparator)];
     const command = separators.length ? part.slice((separators.at(-1)?.index ?? 0) + 1) : commandHead + part;
-    // Indentation does not count toward the head, so a deeply indented `eval` is still seen.
+    // Test the full token first, since leading shell assignments can be long.
+    evaluates = (!separators.length && evaluates) || evaluatorCommand.test(command);
     commandHead = command.trimStart().slice(0, lookBehind);
   }
   return kept.join('');
@@ -460,10 +461,15 @@ function shellScriptOf(run: Scalar<string>, text: string): { script: string; off
   return quoted ? { script: run.value, offset: start } : { script: text.slice(start, end) };
 }
 
-function reportEvaluatedVariables(step: YAMLMap, environment: TaintedEnvironment, text: string, report: Report): void {
-  const run = stringNode(step.get('run', true));
-  if (!run?.range) return;
-  const { script, offset } = shellScriptOf(run, text);
+function reportEvaluatedVariables(
+  step: YAMLMap,
+  environment: TaintedEnvironment,
+  source: { text: string; document: Document },
+  report: Report,
+): void {
+  const run = stringAt(step.get('run', true), source.document);
+  if (!run?.scalar.range) return;
+  const { script, offset } = shellScriptOf(run.scalar, source.text);
   for (const match of executedShellText(script).matchAll(evaluatedCommand)) {
     const [, commandStart, operands, shellScriptText] = match;
     for (const name of evaluatedVariables(operands ?? shellScriptText)) {
@@ -472,7 +478,7 @@ function reportEvaluatedVariables(step: YAMLMap, environment: TaintedEnvironment
       if (tainted?.name !== name) continue;
       report(
         'github-actions-script-injection',
-        offset ?? run.range[0] + match.index + commandStart.length,
+        run.aliasAt ?? offset ?? run.scalar.range[0] + match.index + commandStart.length,
         `\`$${name}\` is set from \`${tainted.source}\` and the script evaluates it as shell code, so its author can inject commands. Use the variable as data instead of passing it to eval or sh -c.`,
       );
       break;
@@ -513,7 +519,7 @@ function reportPullRequestCheckout(
 // Whoever controls a tag or branch can point it at new code that runs with the workflow's token and secrets.
 function reportUnpinnedUse(uses: string, offset: number, report: Report): void {
   if (uses.startsWith('./') || uses.includes('${{')) return;
-  if (uses.startsWith('docker://')) {
+  if (/^docker:\/\//i.test(uses)) {
     if (imageDigest.test(uses)) return;
     report(
       'github-actions-unpinned-action',

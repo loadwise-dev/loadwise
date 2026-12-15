@@ -92,6 +92,7 @@ test('uncaught-exception-continues reads shutdown calls by whole words, not subs
   const reported = [
     "declare function reportCrash(error: unknown): void;\nprocess.on('uncaughtException', (error) => { console.error(error); reportCrash(error); });",
     "declare const stats: { recordStopwatch(): void };\nprocess.on('uncaughtException', (error) => { console.error(error); stats.recordStopwatch(); });",
+    "process.on('uncaughtException', () => { new AbortController().abort(); });",
     "declare const element: { closest(selector: string): void };\nprocess.on('uncaughtException', () => { element.closest('main'); });",
     "declare function die(): void;\nprocess.on('uncaughtException', () => { die(); });",
   ];
@@ -537,4 +538,10 @@ test('uncaught-exception-continues skips dead exits behind signed literals and i
     scanHandler(source).map(({ line }) => line),
     [1, 2, 3],
   );
+});
+
+test('pool construction allows trivia and a parenthesized constructor', () => {
+  for (const expression of ['new\nPool()', 'new/* connection */Pool()', 'new(Pool)()']) {
+    assert.equal(scanPool("import {Pool} from 'pg'; export const pool = " + expression + ';').length, 1, expression);
+  }
 });

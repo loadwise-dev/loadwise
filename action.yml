@@ -70,7 +70,20 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Check the runner Node.js version
+      id: runner-node
+      shell: bash
+      run: |
+        if command -v node >/dev/null && command -v npm >/dev/null && node -e '
+          const [major, minor] = process.versions.node.split(".").map(Number);
+          const supported = major > 22 || (major === 22 && minor >= 24);
+          process.exit(supported && process.features.typescript ? 0 : 1);
+        '; then
+          echo "supported=true" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Set up Node.js
+      if: steps.runner-node.outputs.supported != 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '24'
@@ -137,6 +150,8 @@ runs:
         if node "$stage_script" --restore-cache "$runtime" "$LOADWISE_RUNTIME_CACHE_KEY"; then
           runtime_cache=hit
         else
+          restore_status=$?
+          if [ "$restore_status" != 1 ]; then exit "$restore_status"; fi
           runtime_cache=miss
           npm --prefix "$runtime" ci --omit=dev --include=optional --ignore-scripts --no-audit --no-fund
           if [ ! -f "$runtime/dist/bin/github-action.js" ]; then

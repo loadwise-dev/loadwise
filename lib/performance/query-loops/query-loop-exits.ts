@@ -16,6 +16,15 @@ function exitsLoop(statement: Statement, owner: Node): boolean {
   );
 }
 
+function followedByExit(statements: readonly Statement[], current: Statement, owner: RepeatOwner): boolean {
+  for (let index = statements.indexOf(current) + 1; index < statements.length; index++) {
+    const next = statements[index];
+    if (exitsLoop(next, owner)) return true;
+    if (!ts.isVariableStatement(next) && !ts.isExpressionStatement(next)) return false;
+  }
+  return false;
+}
+
 function runsAtMostOnce(call: QueryCall, owner: RepeatOwner, checker: CheckerAdapter) {
   if (ts.isFunctionLike(owner)) return false;
   let exits = false;
@@ -28,8 +37,7 @@ function runsAtMostOnce(call: QueryCall, owner: RepeatOwner, checker: CheckerAda
     if (!checkedStatement && ts.isBlock(parent)) {
       checkedStatement = true;
       if (!ts.isVariableStatement(current) && !ts.isExpressionStatement(current)) continue;
-      const next = parent.statements[parent.statements.indexOf(current) + 1];
-      if (next && exitsLoop(next, owner)) exits = true;
+      if (followedByExit(parent.statements, current, owner)) exits = true;
     }
   }
   // An inner break still runs once per outer item. Keep the advisory in ambiguous nested loops.
@@ -75,6 +83,7 @@ function retriesUntilSuccess(call: QueryCall, owner: RepeatOwner, checker: Check
 // still runs per item.
 function probesUntilFree(call: QueryCall, owner: RepeatOwner, checker: CheckerAdapter) {
   if (!ts.isForStatement(owner) && !ts.isWhileStatement(owner) && !ts.isDoStatement(owner)) return false;
+  if ((ts.isForStatement(owner) && iteratedByCounter(owner)) || findRepeatOwner(owner, checker)) return false;
   let expression = outerExpression(call);
   if (ts.isAwaitExpression(expression.parent)) expression = outerExpression(expression.parent);
   const declaration = expression.parent;

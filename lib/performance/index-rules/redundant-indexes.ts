@@ -21,7 +21,7 @@ import type { SchemaIndex, SchemaTable } from '../types/schema-model.js';
 import { normalizeSlashes, relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
 
 const ruleId = 'index-redundant-prefix';
-const drizzleTableBuilders = new Set(['pgTable', 'mysqlTable', 'table']);
+const drizzleTableBuilders = new Set(['pgTable', 'mysqlTable', 'sqliteTable', 'singlestoreTable', 'table']);
 const classTableDecorators = new Set(['Entity', 'ChildEntity', 'Table']);
 // Per file analysis: tables already evaluated, since a table is reached through several of its own
 // calls and decorators, and classes whose indexes entities inherit, since each is reached through all
@@ -108,7 +108,7 @@ function keySignature({ column, direction, ...rest }: ComparableKey) {
 // serves only queries implying its predicate, an expression key serves only that expression, and
 // other methods answer different operators.
 function isComparable(index: ComparableIndex): boolean {
-  if (index.unreadable || index.predicate || (index.method ?? 'btree') !== 'btree') return false;
+  if (index.unreadable || index.predicate || (index.method ?? 'btree').toLowerCase() !== 'btree') return false;
   return index.keys.length > 0 && index.keys.every((key) => key.column && !key.expression);
 }
 
@@ -194,11 +194,12 @@ function capitalized(text: string) {
 // PostgreSQL drops a plain index CONCURRENTLY so writes to the table keep going; a constraint's
 // index goes with its constraint. MySQL drops either kind through ALTER TABLE.
 function dropSuggestion(index: ComparableIndex, tableName: string, dialect: string | undefined) {
-  if (!index.name) return;
+  if (!index.name || dialect === 'mongo' || dialect === 'sqlserver') return;
   const quote = dialect === 'mysql' ? '`' : '"';
   const name = quoteIdentifier(index.name, quote);
   if (dialect === 'mysql') return `ALTER TABLE ${quoteTable(tableName, quote)} DROP INDEX ${name};`;
   if (index.constraint) return `ALTER TABLE ${quoteTable(tableName, quote)} DROP CONSTRAINT ${name};`;
+  if (dialect === 'sqlite') return `DROP INDEX ${name};`;
   return `DROP INDEX CONCURRENTLY ${name};`;
 }
 

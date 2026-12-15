@@ -469,6 +469,26 @@ test('missing worktree config keeps shared filters disabled in main and linked c
   }
 });
 
+test('a fatal local config error does not permit an uninspected Git operation', (context) => {
+  const repository = temporaryRepository(context);
+  const originalSpawn = childProcess.spawnSync;
+  const spawnMock = context.mock.method(childProcess, 'spawnSync', (...call: Parameters<typeof originalSpawn>) => {
+    const [, args] = call;
+    if (Array.isArray(args) && args.includes('--local')) {
+      return { status: gitNotARepositoryStatus, stderr: 'fatal: bad config line' };
+    }
+    return originalSpawn(...call);
+  });
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawnMock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const result = runGit(repository, ['ls-files']);
+  assert.equal(result.ok, false);
+  assert.match(result.error?.message ?? '', /Check Git configuration and permissions: fatal: bad config line/);
+});
+
 test('a failed listing of an existing worktree config is an actionable refusal', (context) => {
   const repository = temporaryRepository(context);
   fixtureGit(repository, 'config', 'extensions.worktreeConfig', 'true');

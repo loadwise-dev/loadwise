@@ -14,3 +14,4 @@ function noteTaintLimits() {
 }
 
 export { noteTaintLimits };
+export { withTaintLimits } from './taint/limits.js';

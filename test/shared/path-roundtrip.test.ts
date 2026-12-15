@@ -8,6 +8,11 @@ import { unquoteGitPath } from '../../lib/shared/system/git-paths.js';
 import { optionArguments, quoteArgument } from '../../lib/shared/system/shell-argument.js';
 import { tempDirectory } from './temp-project.js';
 
+test('malformed Git quoting preserves the input instead of silently changing filenames', () => {
+  assert.equal(unquoteGitPath('"missing.ts'), '"missing.ts');
+  assert.equal(unquoteGitPath('"\\😃"'), '"\\😃"');
+});
+
 test('Git C-quoted paths round-trip Unicode bytes and literal astral characters', (context) => {
   const directory = tempDirectory(context, 'loadwise-git-path-');
   const names = ['café.ts', 'launch 🚀.ts'];

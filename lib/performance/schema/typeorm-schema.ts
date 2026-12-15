@@ -1,6 +1,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { allDefined, createTable, createColumn, createIndex, mergePrimaryKeys } from './model.js';
 import {
+  schemaCache,
   declaredInPackage,
   resolvedSymbol,
   stringValue,
@@ -26,7 +27,7 @@ interface JoinColumnInput {
   name: string;
   where: FileLocation;
   relation: DecoratorCall;
-  joinColumn: DecoratorCall;
+  joinColumn?: DecoratorCall;
 }
 
 const typeormPackages = ['typeorm'];
@@ -43,8 +44,8 @@ const relationDecorators = new Set(['ManyToOne', 'OneToOne']);
 // Each step up the class hierarchy is one declaration lookup; real entity bases are one or two
 // levels deep.
 const maxInheritanceDepth = 5;
-const tables = new WeakMap<ClassDeclaration, SchemaTable | undefined>();
-const rowTables = new WeakMap<ClassDeclaration, SchemaTable | undefined>();
+const tableCache = schemaCache();
+const rowCache = schemaCache();
 
 function typeormDecorators(node: Node, checker: CheckerAdapter): DecoratorCall[] {
   return decoratorsOf(node)
@@ -212,7 +213,7 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
       const index = createIndex({ keys: [{ column: name }], unique: true, line: where.line });
       table.indexes.push(withSource(index, 'unique: true', true));
     }
-  } else if (relation && joinColumn) {
+  } else if (relation && (joinColumn || relation.name === 'ManyToOne')) {
     readJoinColumn(table, { name, where, relation, joinColumn });
   }
   for (const decorator of decorators.filter((candidate) => candidate.name === 'Index')) {
@@ -226,9 +227,10 @@ function readProperty(table: SchemaTable, property: ClassElement, checker: Check
       table.complete = false;
       continue;
     }
+    const relationColumn = relation && [...table.columns.values()].find((field) => field.foreignKey?.property === name);
     const index = createIndex({
       name: stringValue(decorator.args[0]),
-      keys: [{ column: name }],
+      keys: [{ column: relationColumn?.name ?? name }],
       unique: booleanOption(options, 'unique'),
       method: indexMethod(options),
       predicate: wherePredicate(options),
@@ -265,7 +267,7 @@ function readSingleJoinColumn(
     explicitName: dbName !== undefined,
     property: propertyName,
   };
-  const existing = [...table.columns.values()].find((column) => dbName !== undefined && column.dbName === dbName);
+  const existing = [...table.columns.values()].find((column) => column.dbName === resolvedDbName);
   if (existing) existing.foreignKey = foreignKey;
   else {
     const column = createColumn({
@@ -286,7 +288,7 @@ function readJoinColumn(table: SchemaTable, { name, where, relation, joinColumn 
   const target = relation.args[0] && ts.skipOuterExpressions(relation.args[0]);
   const targetBody = target && ts.isArrowFunction(target) ? ts.skipOuterExpressions(target.body) : undefined;
   const targetName = targetBody && ts.isIdentifier(targetBody) ? targetBody.text : '';
-  const firstArg = joinColumn.args[0] && ts.skipOuterExpressions(joinColumn.args[0]);
+  const firstArg = joinColumn?.args[0] && ts.skipOuterExpressions(joinColumn.args[0]);
   if (firstArg && ts.isArrayLiteralExpression(firstArg)) {
     const optionObjects = firstArg.elements
       .map((element) => ts.skipOuterExpressions(element))
@@ -427,6 +429,7 @@ function buildTable(
 // The table an `@Entity()` class declares; undefined for any other class, views included.
 function typeormTable(declaration: Node | undefined, checker: CheckerAdapter): SchemaTable | undefined {
   if (!declaration || !ts.isClassDeclaration(declaration)) return;
+  const tables = tableCache(checker);
   if (!tables.has(declaration)) tables.set(declaration, buildTable(declaration, checker));
   return tables.get(declaration);
 }
@@ -436,6 +439,7 @@ function typeormRowTable(declaration: Node | undefined, checker: CheckerAdapter)
   if (!declaration || !ts.isClassDeclaration(declaration)) return;
   const entity = entityDecorator(declaration, checker);
   if (entity?.name === 'Entity') return typeormTable(declaration, checker);
+  const rowTables = rowCache(checker);
   if (!rowTables.has(declaration)) rowTables.set(declaration, buildTable(declaration, checker, true));
   return rowTables.get(declaration);
 }

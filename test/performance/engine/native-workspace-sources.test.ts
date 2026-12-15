@@ -51,6 +51,27 @@ test('an uninstalled sibling workspace package resolves to its source on both en
   assert.deepEqual(run('native'), javascript);
 });
 
+test('each project resolves uninstalled sibling names in its own workspace', async (context) => {
+  const { analyzeSources } = await import('../../../lib/performance/projects.js');
+  const root = tempDirectory(context, 'loadwise-separate-workspaces-');
+  const configs = ['sync', 'async'].map((mode) => {
+    const directory = path.join(root, mode);
+    write(directory, {
+      'package.json': '{"private":true,"workspaces":["packages/*"]}',
+      'tsconfig.json': '{"compilerOptions":{"target":"ES2022","strict":true},"include":["packages"]}',
+      'packages/common/package.json': '{"name":"@scope/common"}',
+      'packages/common/src/index.ts': mode === 'sync' ? 'export function send() {}' : 'export async function send() {}',
+      'packages/app/package.json': '{"name":"@scope/app"}',
+      'packages/app/src/use.ts': "import { send } from '@scope/common';\nexport async function run() { send(); }",
+    });
+    return path.join(directory, 'tsconfig.json');
+  });
+  const { findings } = analyzeSources({ project: configs, files: [] });
+  const floating = findings.filter((finding) => finding.ruleId === 'floating-promise');
+  assert.equal(floating.length, 1);
+  assert.match(floating[0].file ?? '', /\/async\/packages\/app\/src\/use\.ts$/);
+});
+
 test('workspace source paths are memoized within a scan and looked up again by the next one', async (context) => {
   const { withWorkspaceSources } = await import('../../../lib/performance/engine/native-workspaces.js');
   const directory = tempDirectory(context, 'loadwise-native-workspace-memo-');

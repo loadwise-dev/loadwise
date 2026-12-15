@@ -17,6 +17,7 @@ import { fixOf } from '../../types/finding-fix.js';
 import { fixNoteOf } from '../../types/fix-note.js';
 import { evaluateCommonJs as load, type EvaluatedFunction } from '../../types/evaluated-module.js';
 import { extractionEdit, ownStatements } from '../../../lib/maintainability/site-fixes/extract-block.js';
+import { forOwnNodes, receiverUse } from '../../../lib/maintainability/site-fixes/extract-block-ast.js';
 interface DayComparer {
   sameDay(first: string, second: string): boolean;
 }
@@ -849,6 +850,31 @@ test('a class method gets a private-style method called through this', (context)
     return [...index.build(groups)];
   };
   assert.deepEqual(run(text), run(source));
+});
+
+test('block extraction walks deep expressions and preserves subtree and receiver boundaries', () => {
+  const source = ts.createSourceFile(
+    'scope.ts',
+    `{
+    this.value${'+1'.repeat(5500)};
+    ignored(child);
+    const nested = () => inner;
+    function local(){ return arguments; }
+    last;
+  }
+  { const arrow = () => arguments; }`,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const [block, arrowBlock] = source.statements;
+  const names: string[] = [];
+  forOwnNodes(block, (node) => {
+    if (ts.isCallExpression(node)) return false;
+    if (ts.isIdentifier(node)) names.push(node.text);
+  });
+  assert.deepEqual(names, ['value', 'nested', 'last']);
+  assert.equal(receiverUse(block), 'this');
+  assert.equal(receiverUse(arrowBlock), 'blocked');
 });
 
 test('no extraction when the block returns, awaits, leaves an outer loop or is one line', (context) => {

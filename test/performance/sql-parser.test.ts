@@ -182,6 +182,12 @@ describe('postgres parser', () => {
       hasDataModifyingCte: false,
     });
     assert.equal(classify('SELECT * INTO copy FROM t').hasInto, true);
+    assert.equal(classify('SELECT 1 INTO copy UNION SELECT 2').hasInto, true);
+    assert.equal(classify('SELECT 1 UNION SELECT 2').hasInto, false);
+    assert.equal(
+      parseStatements('CREATE FUNCTION f(begin date) RETURNS date LANGUAGE sql AS $$ SELECT $1 $$; SELECT 1').length,
+      2,
+    );
     assert.equal(classify('SELECT * FROM t FOR UPDATE').hasLockingClause, true);
     assert.equal(classify('WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d').hasDataModifyingCte, true);
     assert.equal(classify('DELETE FROM t').kind, 'DeleteStmt');
@@ -201,6 +207,19 @@ describe('mysql tokenizer and recognizer', () => {
     assert.ok(isKind(statement, kind), `expected a ${kind} statement`);
     return statement;
   }
+
+  test('recognizes quoted table names and short unique and named primary keys', () => {
+    const statement = only1Of(
+      'ALTER TABLE "orders" ADD UNIQUE (a), ADD UNIQUE idx (b), ADD CONSTRAINT orders_pk PRIMARY KEY(id)',
+      'alter-table',
+    );
+    assert.equal(statement.table, 'orders');
+    assert.deepEqual(
+      statement.actions.map((action) => action.type),
+      ['add-index', 'add-index', 'add-constraint'],
+    );
+    assert.equal(statement.actions[2].type === 'add-constraint' && statement.actions[2].primaryKey, true);
+  });
 
   test('ALTER TABLE sub-commands', () => {
     const statement = only1Of(

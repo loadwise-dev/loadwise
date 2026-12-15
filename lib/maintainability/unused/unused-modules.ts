@@ -13,10 +13,11 @@ import { fileMatchImports } from './module-usage-file-match.js';
 import { unresolvedProjectPaths, unresolvedReason } from './unresolved-project-paths.js';
 import type { UnresolvedProjectPath } from './unresolved-project-paths.js';
 
+const namedExports = Symbol('all named exports');
 const everything = Symbol('every export');
 
 // A name wanted from a module: one export, or every export.
-type WantedName = string | typeof everything;
+type WantedName = string | typeof namedExports | typeof everything;
 type PendingMark = [file: string, name: WantedName];
 
 interface UsageIndex {
@@ -42,6 +43,7 @@ interface UnusedModulesInput {
   isEntryPoint(file: string): boolean;
   isToolingFile(file: string): boolean;
   workspacePackages: ReadonlyMap<string, string>;
+  workspaceEntries?: ReadonlyMap<string, string>;
   isPrivateApplication?(file: string): boolean;
   operatorScripts?: OperatorScripts;
   siblingUsages?: readonly ModuleImport[];
@@ -118,17 +120,26 @@ function createUsageIndex(files: readonly string[], usages: readonly ModuleUsage
     markEverything: (file: string) => mark(file, everything),
     isUsed(file: string, name: string): boolean {
       const names = used.get(file);
-      return names !== undefined && (names.has(everything) || names.has(name));
+      return (
+        names !== undefined &&
+        (names.has(everything) || names.has(name) || (name !== 'default' && names.has(namedExports)))
+      );
     },
   };
 }
 
 function queueReexportDependencies(wanted: WantedName, reexport: ModuleReexport, pending: PendingMark[]): void {
-  if (wanted === everything) {
-    if (reexport.pairs) for (const pair of reexport.pairs) pending.push([reexport.to, pair.local]);
-    else pending.push([reexport.to, everything]);
-  } else if (reexport.pairs) {
-    for (const pair of reexport.pairs) if (pair.exported === wanted) pending.push([reexport.to, pair.local]);
+  const all = wanted === everything || wanted === namedExports;
+  if (reexport.pairs) {
+    for (const pair of reexport.pairs) {
+      const needed = all ? wanted === everything || pair.exported !== 'default' : pair.exported === wanted;
+      if (needed) pending.push([reexport.to, pair.local]);
+    }
+    return;
+  }
+  if (all) {
+    if (reexport.star) pending.push([reexport.to, namedExports]);
+    else if (wanted === everything || reexport.namespace !== 'default') pending.push([reexport.to, everything]);
   } else if (reexport.namespace === wanted) pending.push([reexport.to, everything]);
   else if (reexport.star && wanted !== 'default') pending.push([reexport.to, wanted]);
 }
@@ -161,12 +172,15 @@ function workspaceSource(fileSet: ReadonlySet<string>, directory: string, subpat
 function createWorkspaceResolver(
   fileSet: ReadonlySet<string>,
   workspacePackages: ReadonlyMap<string, string>,
+  workspaceEntries?: ReadonlyMap<string, string>,
 ): WorkspaceResolver {
   const incompleteDirectories = new Set<string>();
   // Every consumer uses the same inventory. Reuse misses too, including external packages.
   const resolutions = new Map<string, string | undefined>();
   function resolveSpecifier(specifier: string): string | undefined {
     if (!workspacePackages.size) return;
+    const declared = workspaceEntries?.get(specifier);
+    if (declared && fileSet.has(declared)) return declared;
     if (!resolutions.has(specifier)) resolutions.set(specifier, lookup(specifier));
     return resolutions.get(specifier);
   }
@@ -191,12 +205,13 @@ function checkUnusedModules({
   isEntryPoint,
   isToolingFile,
   workspacePackages,
+  workspaceEntries,
   isPrivateApplication,
   operatorScripts,
   siblingUsages = [],
 }: UnusedModulesInput): Finding[] {
   const index = createUsageIndex(files, usages);
-  const workspace = createWorkspaceResolver(new Set(files), workspacePackages);
+  const workspace = createWorkspaceResolver(new Set(files), workspacePackages, workspaceEntries);
   const referenced = new Set<string>();
   function markImports({ imports, unresolved }: ImportBatch): void {
     for (const item of imports) {

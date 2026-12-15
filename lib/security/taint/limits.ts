@@ -1,5 +1,6 @@
 // Taint analysis stops at fixed depth and size limits rather than guessing. Each stop is counted per
 // program so a scan can say once that findings through deeper or larger code may be missing.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Node } from 'typescript';
 import type { ProgramAdapter } from '../../shared/types.js';
 
@@ -11,21 +12,30 @@ const limitMessages: Record<TaintLimitKind, (count: number) => string> = {
   callSiteCap: (count) => `capped the call sites examined for ${count} function${count === 1 ? '' : 's'}`,
 };
 
-// A node is counted once however often the analysis returns to it.
-const hitsByProgram = new WeakMap<ProgramAdapter, Record<TaintLimitKind, Set<Node>>>();
+function createLimits() {
+  return {
+    hitsByProgram: new WeakMap<ProgramAdapter, Record<TaintLimitKind, Set<Node>>>(),
+    pendingTotals: { callDepth: 0, helperSize: 0, callSiteCap: 0 },
+  };
+}
+
+const scanLimits = new AsyncLocalStorage<ReturnType<typeof createLimits>>();
+// Direct createTaint callers can still request a note without entering a CLI scan.
+const standaloneLimits = createLimits();
+export function withTaintLimits<Result>(scan: () => Result): Result {
+  return scanLimits.run(createLimits(), scan);
+}
 
 function hitsOf(program: ProgramAdapter): Record<TaintLimitKind, Set<Node>> {
+  const { hitsByProgram } = scanLimits.getStore() ?? standaloneLimits;
   let hits = hitsByProgram.get(program);
   if (!hits)
     hitsByProgram.set(program, (hits = { callDepth: new Set(), helperSize: new Set(), callSiteCap: new Set() }));
   return hits;
 }
 
-// Plain totals across every program since the last note. Holding numbers instead of programs keeps a
-// long-running watch session from retaining each rebuilt TypeScript program.
-const pendingTotals: Record<TaintLimitKind, number> = { callDepth: 0, helperSize: 0, callSiteCap: 0 };
-
 function recordTaintLimit(program: ProgramAdapter, kind: TaintLimitKind, node: Node): void {
+  const { pendingTotals } = scanLimits.getStore() ?? standaloneLimits;
   const nodes = hitsOf(program)[kind];
   if (nodes.has(node)) return;
   nodes.add(node);
@@ -44,6 +54,7 @@ function noteFor(totals: Record<TaintLimitKind, number>): string | undefined {
 // The coverage note for every limit reached since the previous call (all programs of a workspace scan
 // count), or undefined when none was; the counts start over afterwards.
 function takeTaintLimitNote() {
+  const { pendingTotals } = scanLimits.getStore() ?? standaloneLimits;
   const message = noteFor(pendingTotals);
   if (!message) return;
   const coverage = { status: 'incomplete' as const, ...pendingTotals };

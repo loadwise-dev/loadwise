@@ -1,4 +1,5 @@
 // The interval rule of the resource-leak checker: a `setInterval` whose handle is dropped or never cleared.
+import { resourceScope } from './resource-leak-paths.js';
 import { ts } from '../shared/analysis/compiler.js';
 import { calleeName } from '../performance/analysis/call-syntax.js';
 import { walkNodes } from './walk.js';
@@ -281,8 +282,9 @@ function intervalLeaks(call: CallExpression, checker: CheckerAdapter, handled: H
     const statement = declaringStatement(parent);
     if (!statement) return false;
     // Anything beyond reading a property of the handle, clearing or returning it, ends the search.
-    return referencesTo(parent, statement.parent, checker).every(
-      (reference) => referenceKind(reference, statement.parent, noMethods, new Set(['unref'])) === 'use',
+    const scope = resourceScope(statement);
+    return referencesTo(parent, scope, checker).every(
+      (reference) => referenceKind(reference, scope, noMethods, new Set(['unref'])) === 'use',
     );
   }
   if (

@@ -300,3 +300,17 @@ test('only fully evidenced Nest forwardRef cycles receive context', () => {
   ];
   assert.equal(checkGraph({ files: Object.keys(modules), edges })[0].contextualReason, undefined);
 });
+
+test('computed methods and decorated setter types are eager', () => {
+  for (const member of ['[key]() {}', 'get [key]() {return 1;}', '@decorator set prop(value:key) {}']) {
+    const result = fixture(
+      {
+        'a.ts': "import {key} from './b';export class A {" + member + '}',
+        'b.ts': "import {A} from './a'; export const key=A;",
+      },
+      [],
+      { emitDecoratorMetadata: true, experimentalDecorators: true },
+    );
+    assert.equal(result.findings[0]?.ruleId, 'dependency-cycle', member);
+  }
+});

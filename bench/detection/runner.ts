@@ -478,13 +478,13 @@ interface CheckerSummary {
   truePositives: number;
   missed: number;
   falsePositives: number;
-  recall: number;
-  precision: number;
+  recall: number | null;
+  precision: number | null;
 }
 
 // AGENTS.md asks for every rule under this labelled precision to be inspected; the report names them.
 const PRECISION_FLOOR = 0.8;
-const ratio = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 1000 : 1);
+const ratio = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 1000 : null);
 
 function summarizeCheckers(results: RuleResult[]): CheckerSummary[] {
   return [...new Set(results.map((result) => result.pillar))].map((pillar) => {
@@ -520,8 +520,8 @@ function printCheckers(summaries: CheckerSummary[]): void {
         String(summary.truePositives).padStart(5) +
         String(summary.missed).padStart(8) +
         String(summary.falsePositives).padStart(5) +
-        summary.recall.toFixed(3).padStart(8) +
-        summary.precision.toFixed(3).padStart(11),
+        (summary.recall?.toFixed(3) ?? '-').padStart(8) +
+        (summary.precision?.toFixed(3) ?? '-').padStart(11),
     );
   }
 }
@@ -569,7 +569,10 @@ async function main(argv: readonly string[]): Promise<number> {
       ruleId: result.ruleId,
       precision: ratio(result.hits, result.hits + result.falsePositives.length),
     }))
-    .filter((rule) => rule.precision < PRECISION_FLOOR);
+    .filter(
+      (rule): rule is { ruleId: string; precision: number } =>
+        rule.precision !== null && rule.precision < PRECISION_FLOOR,
+    );
   const caseCount = results.reduce((sum, result) => sum + result.expected + result.negatives, 0);
   const comparisonSet = `${rules.length} rules, ${pillarsByProject.size} projects, ${caseCount} cases`;
 
@@ -648,4 +651,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     },
   );
 }
-export { assertUniqueMarkers, detectionExitCode, inventoryChanges, main, markersInSource, parseArgs, pillarFindings };
+export {
+  assertUniqueMarkers,
+  detectionExitCode,
+  inventoryChanges,
+  main,
+  markersInSource,
+  parseArgs,
+  pillarFindings,
+  ratio,
+};

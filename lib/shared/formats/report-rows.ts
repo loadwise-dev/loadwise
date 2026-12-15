@@ -1,4 +1,4 @@
-import { findingLevel, localPath, repositoryPathFor } from './finding-location.js';
+import { findingLevel, repositoryFilePath, repositoryPathFor } from './finding-location.js';
 import { noSourceConfigReason } from '../reporting/checker-names.js';
 import type { Finding } from '../types.js';
 import type { FormatPillar, FormatReport, ReportCoverage, ReportEntry } from '../types/report-formats.js';
@@ -31,7 +31,7 @@ export function reportRows({ pillar, root, repositoryDirectory, report }: Report
   const repositoryPath = repositoryPathFor(root, repositoryDirectory);
   return (report?.findings ?? []).map((finding: Finding) => ({
     finding,
-    file: finding.file ? localPath(repositoryPath(finding.file)) : undefined,
+    file: repositoryFilePath(repositoryPath, finding.file),
     level: findingLevel(pillar, finding),
     pillar,
   }));
@@ -65,7 +65,8 @@ export function coverageNotes({ pillar, root, repositoryDirectory, report, cover
   }
   const repositoryPath = repositoryPathFor(root, repositoryDirectory);
   for (const { file, reason } of skippedFileNotes(report?.skippedFiles)) {
-    notes.push({ pillar, reason, ...(file && { file: localPath(repositoryPath(file)) }) });
+    const location = repositoryFilePath(repositoryPath, file);
+    notes.push({ pillar, reason, ...(location && { file: location }) });
   }
   return notes;
 }

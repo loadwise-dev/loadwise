@@ -178,9 +178,10 @@ function concurrentInTransaction(operation: MigrationOperation, unit: MigrationU
   const concurrentKinds = ['create-index', 'drop-index', 'table-rewrite-command'];
   if (!concurrentKinds.includes(operation.kind) || !operation.concurrent || !operation.inTransaction) return null;
   const label = concurrentCommandLabel(operation);
-  const fix = operation.explicitTransaction
-    ? LEAVE_TRANSACTION_FIX.sequelize
-    : LEAVE_TRANSACTION_FIX[frameworkKey(unit.framework)];
+  const fix =
+    operation.explicitTransaction && unit.framework !== 'sequelize'
+      ? 'Run it outside the explicit transaction callback and any enclosing migration transaction'
+      : LEAVE_TRANSACTION_FIX[frameworkKey(unit.framework)];
   return createFinding(operation, 'migration-concurrent-in-transaction', {
     message: `\`${label}\` cannot run inside a transaction block, so this migration fails when it runs. ${fix}. Each statement then commits on its own, so keep it idempotent (\`IF NOT EXISTS\`).`,
     suggestion: fix + '.',
@@ -448,12 +449,15 @@ function constraintNotValid(operation: MigrationOperation, unit: MigrationUnit):
 function constraintWithoutIndex(operation: MigrationOperation): MigrationFinding | null {
   if (!holdsRows(operation)) return null;
   if (operation.kind === 'add-column') {
-    if (!operation.inlineConstraints?.some((constraint) => constraint.constraintType === 'unique')) return null;
+    const key = operation.inlineConstraints?.find(
+      ({ constraintType }) => constraintType === 'primary' || constraintType === 'unique',
+    );
+    if (!key) return null;
+    const kind = key.constraintType === 'primary' ? 'PRIMARY KEY' : 'UNIQUE';
     const table = displayTable(operation);
-    const suggestion =
-      'Add the column without UNIQUE. In a separate migration outside a transaction, use CREATE UNIQUE INDEX CONCURRENTLY with the same uniqueness options, then attach it with ADD CONSTRAINT ... UNIQUE USING INDEX where supported.';
+    const suggestion = `Add the column without ${kind}. In a separate migration outside a transaction, use CREATE UNIQUE INDEX CONCURRENTLY with the same uniqueness options, then attach it with ADD CONSTRAINT ... ${kind} USING INDEX where supported.`;
     return createFinding(operation, 'migration-constraint-without-index', {
-      message: `\`ADD COLUMN ... UNIQUE\` on existing table \`${table}\` builds an index and blocks reads and writes for the whole build.`,
+      message: `\`ADD COLUMN ... ${kind}\` on existing table \`${table}\` builds an index and blocks reads and writes for the whole build.`,
       suggestion,
       example: { before: displaySql(operation.sql), after: `-- ${suggestion}` },
     });

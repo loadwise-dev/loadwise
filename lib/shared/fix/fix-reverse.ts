@@ -23,7 +23,12 @@ function executeReverse(root: string, { runId, apply, json }: ReverseFixOptions)
   }));
   if (apply) {
     receipt.setState('reversing');
-    writeFixUpdates(updates, () => receipt.setState('reversed'));
+    writeFixUpdates(
+      updates,
+      () => receipt.setState('reversed'),
+      undefined,
+      () => receipt.setState(receipt.state ?? 'applied'),
+    );
   }
   const patch = apply ? undefined : renderFixPatch(updates, root).toString('utf8');
   if (json) console.log(JSON.stringify({ runId, dryRun: !apply, files, ...(patch !== undefined && { patch }) }));

@@ -246,17 +246,19 @@ constraints:
   FLAGS:
     not:
       any:
+        - kind: call
+        - kind: conditional_expression
         - has: { kind: call, stopBy: end }
         - has: { kind: conditional_expression, stopBy: end }
         - all:
             - kind: identifier
-            - not: { regex: '^re$' }
+            - not: { pattern: $MODULE }
         - has:
             stopBy: end
             kind: identifier
             not:
               any:
-                - regex: '^re$'
+                - pattern: $MODULE
                 - inside:
                     kind: attribute
                     field: attribute

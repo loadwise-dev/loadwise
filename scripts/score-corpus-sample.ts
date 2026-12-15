@@ -64,11 +64,11 @@ export function sampleWarnings(
           site,
           rank: digest(JSON.stringify(site)),
         }))
-        .sort((a, b) => b.rank.localeCompare(a.rank)),
+        .sort((left, right) => (left.rank < right.rank ? 1 : left.rank > right.rank ? -1 : 0)),
     );
     const next = (queue: (typeof queues)[number], preferred?: string) => {
       while (queue.length) {
-        const index = preferred ? queue.findIndex(({ site }) => site.ruleId === preferred) : queue.length - 1;
+        const index = preferred ? queue.findLastIndex(({ site }) => site.ruleId === preferred) : queue.length - 1;
         if (index < 0) return false;
         const [{ site }] = queue.splice(index, 1);
         const key = siteKey(site.repo, site.pillar, site.ruleId, site.file, site.line);

@@ -27,7 +27,9 @@ const outsideSourceSignal = 'loadwise:outside-repository-source';
 // Program sources, the JSON modules they import (manifests and configs too), templates, Prisma schemas and migrations,
 // OpenAPI references and Protobuf imports can change findings. A read outside the repository counts unless the parent
 // keyed that exact file.
-const sourceExtension = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html?|jsonc?|ya?ml|toml|sql|prisma|proto)$/i;
+const sourceExtension = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html?|jsonc?|ya?ml|toml|sql|prisma|proto|tf|graphql|gql)$/i;
+const configurationSource =
+  /(?:^|[\\/])(?:\.npmrc|\.env(?:\.[^\\/]*)?|Jenkinsfile(?:\.[^\\/]*)?|(?:[^\\/]+\.)?Dockerfile(?:\.[^\\/]*)?)$/i;
 
 function keyedFilesFromEnvironment(): string[] {
   let listed: unknown;
@@ -104,7 +106,7 @@ function isOutsideSource(argument: unknown, roots: () => Roots): boolean {
   if (file === undefined) return false;
   // On Windows even realpath opens the pipe, consuming the native compiler's one connection.
   if (process.platform === 'win32' && /^\\\\[.?]\\pipe\\/i.test(file)) return false;
-  if (sourceExtension.test(file)) return isOutside(file, roots);
+  if (sourceExtension.test(file) || configurationSource.test(file)) return isOutside(file, roots);
   // A missing parent can stop module resolution. Existing markers such as pyvenv.cfg can
   // exclude a whole subtree, so their removal must invalidate the report too.
   const { topLevel } = roots();

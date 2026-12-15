@@ -5,6 +5,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { childEnvironment } from './child-environment.js';
 import { errorCode } from './error-code.js';
 import { fileKey } from './file-key.js';
 import { isPathInsideOrEqual } from './path-inside.js';
@@ -255,6 +256,7 @@ function withOrphanCleanup<Run extends { error?: Error; pid: number }>(executabl
 function readScopeEntries({ executable, directory, timeoutMs }: ProbeTarget, scope: string) {
   return withOrphanCleanup(executable, () =>
     spawnSync(executable, [...hardeningConfig, '-C', directory, 'config', scope, '--includes', '-z', '--list'], {
+      env: childEnvironment({ LC_ALL: 'C' }),
       encoding: 'utf8',
       timeout: timeoutMs,
       windowsHide: true,
@@ -306,7 +308,11 @@ function missingWorktreeConfig({ directory, timeoutMs }: ProbeTarget): boolean {
 function probeRepositoryConfig(target: ProbeTarget): FilterNeutralization | undefined {
   const local = readScopeEntries(target, '--local');
   if (local.error) return inspectionFailure(local.error);
-  if (local.status === gitFatalStatus) return undefined;
+  if (
+    local.status === gitFatalStatus &&
+    local.stderr.trim() === 'fatal: --local can only be used inside a git repository'
+  )
+    return undefined;
   if (!listedCleanly(local)) return inspectionRefusal(local.stderr.trim());
   const entries = configEntries(local.stdout);
   if (worktreeConfigEnabled(entries)) {
@@ -376,7 +382,9 @@ function prepareGit(directory: string, args: readonly string[], options: GitRunO
   if (asksOnlyAboutRepository(args)) return { executable, spawnArguments: gitArguments(directory, args, options) };
   const timeoutMs = options.timeoutMs ?? filterProbeTimeoutMs;
   const neutralization = probeRepositoryConfig({ executable, directory, timeoutMs }) ?? { arguments: [] };
-  if (neutralization.gitNotFound) return { failure: failedResult(missingGitError(), true) };
+  // A missing cwd would fail at spawn, while the configuration probe uses Git's -C option.
+  if (neutralization.gitNotFound || (neutralization.refusal && options.useCwd && !fs.existsSync(directory)))
+    return { failure: failedResult(missingGitError(), true) };
   if (neutralization.refusal !== undefined) return { failure: failedResult(new Error(neutralization.refusal), false) };
   return { executable, spawnArguments: gitArguments(directory, args, options, neutralization.arguments) };
 }

@@ -285,6 +285,12 @@ function analyzeFunctions(
       scope.deepest = node;
     }
     ts.forEachChild(node, (child) => {
+      // An else-if is a sibling decision at the current depth. Let the
+      // enclosing walk drain it instead of growing the call stack.
+      if (ts.isIfStatement(node) && child === node.elseStatement && ts.isIfStatement(child)) {
+        pushPending(child, scope, depth, node);
+        return;
+      }
       const alternative = ts.isIfStatement(node) && child === node.elseStatement && !ts.isIfStatement(child);
       const inLoop = child === nestedBody && ts.isIterationStatement(node, false);
       if (inLoop) scope.loops++;

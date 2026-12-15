@@ -41,6 +41,32 @@ const recordedFiles = (root: string, pillar: string) => [
   ...new Set(readBaseline(root).pillars[pillar].findings.map(({ file }: Finding) => file)),
 ];
 
+test('min-impact prunes only loaded declarative rules within the impact scope', (context) => {
+  const root = project(context, {});
+  const declarativeRules = [{ ruleId: 'project-example--ban' }];
+  const write = (findings: Finding[], minImpact?: string) =>
+    applyBaselineOptions({
+      options: { writeBaseline: {}, scope: { workspaces: [], ignoredRules: [], paths: [], minImpact } },
+      pillar: 'maintainability',
+      declarativeRules,
+      findings,
+      projectRoot: root,
+      absoluteFileOf: (item) => path.join(root, item.file ?? ''),
+    });
+  write(
+    ['ban', 'missing'].map((name) => ({
+      ruleId: 'project-example--' + name,
+      id: name,
+      file: name + '.ts',
+      message: name,
+    })),
+  );
+  write([], 'medium');
+  assert.deepEqual(recordedFiles(root, 'maintainability'), ['ban.ts', 'missing.ts']);
+  write([], 'low');
+  assert.deepEqual(recordedFiles(root, 'maintainability'), ['missing.ts']);
+});
+
 test('a write limited to scanned paths keeps entries outside them, a full write drops them', (context) => {
   const root = project(context, {});
   const finding = (file: string): Finding => ({

@@ -108,8 +108,8 @@ function mergePrimaryKeys(table: SchemaTable): void {
 }
 
 function namesOf(table: SchemaTable, column: string): Set<string> {
-  const declared = table.columns.get(column);
-  return new Set([column, declared?.dbName].filter((name): name is string => Boolean(name)));
+  const declared = table.columns.get(column) ?? [...table.columns.values()].find((field) => field.dbName === column);
+  return declared ? new Set([declared.name, declared.dbName]) : new Set([column]);
 }
 
 // Partial indexes help only queries whose predicate implies theirs, which a column name alone
@@ -207,6 +207,7 @@ function databaseDdl(table: SchemaTable, columns: string[], databaseColumns: str
   // MySQL has no CONCURRENTLY; stating the algorithm makes it fail instead of silently copying the
   // table.
   if (table.dialect === 'mysql') return `CREATE INDEX ${target} ALGORITHM=INPLACE LOCK=NONE;`;
+  if (table.dialect === 'sqlite' || table.dialect === 'sqlserver') return `CREATE INDEX ${target};`;
   return `CREATE INDEX CONCURRENTLY ${target};`;
 }
 
@@ -236,6 +237,7 @@ function fixFor(table: SchemaTable, columns: string[], orm: SchemaOrm | string):
 }
 
 export {
+  maxIdentifierLength,
   allDefined,
   createTable,
   createColumn,

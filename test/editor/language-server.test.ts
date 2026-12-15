@@ -1466,6 +1466,7 @@ test('edits known to affect only existing JS or TS files keep completed polyglot
   const workspace = createWorkspace(temporaryBase(), 'mixed', {
     'tsconfig.json': '{}',
     'orders.ts': ordersText,
+    'clean.ts': 'export {};',
     'queue.py': 'print("ready")\n',
   });
   const ordersUri = fileUri(workspace, 'orders.ts');
@@ -1481,6 +1482,14 @@ test('edits known to affect only existing JS or TS files keep completed polyglot
   await until(() => finishes() > 0 && polyglotStarts() === 3, 'the initial mixed scan to complete', rescanTimeoutMs);
   assert.deepEqual(codes(client.diagnostics.get(pythonUri)), [pythonRule]);
 
+  const clean = fileUri(workspace, 'clean.ts');
+  const beforeFirstSave = finishes();
+  client.notify('textDocument/didOpen', {
+    textDocument: { uri: clean, languageId: 'typescript', version: 1, text: 'export {};' },
+  });
+  client.notify('textDocument/didSave', { textDocument: { uri: clean } });
+  await until(() => finishes() > beforeFirstSave, 'first save without findings', rescanTimeoutMs);
+  assert.equal(polyglotStarts(), 3);
   const beforeSourceEdit = finishes();
   fs.appendFileSync(path.join(workspace.root, 'orders.ts'), '\n// TypeScript edit\n');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: ordersUri, type: 2 }] });
@@ -2429,7 +2438,10 @@ test('a late answer to an older settings request does not overwrite newer settin
 
     const before = refreshes();
     olderSettings.resolve([{ severity: 'error', cli: workspace.cli }]);
-    await until(() => refreshes() > before, 'the older settings response to be processed');
+    // Let the pending client response reach the server before the follow-up request.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await client.request('textDocument/hover', { textDocument: { uri }, position: { line: 0, character: 0 } });
+    assert.equal(refreshes(), before);
     assert.deepEqual(severities(), [4, 4, 4, 4]);
   } finally {
     olderSettings.resolve([null]);
@@ -2474,8 +2486,8 @@ test('opening and closing an unrelated tab skips the 100 files with findings', a
   fs.writeFileSync(reads, '');
   fs.writeFileSync(
     probe,
-    `const fs = require('node:fs'),path=require('node:path'), read=fs.readFileSync;
-    fs.readFileSync = (name,...rest) => {
+    `const fs = require('node:fs'),path=require('node:path'), read=fs.openSync;
+    fs.openSync = (name,...rest) => {
       if (typeof name==='string' && path.basename(name).startsWith('tracked-')) fs.appendFileSync(${JSON.stringify(reads)},path.basename(name)+'\\n');
       return read(name,...rest);
     };`,
@@ -2575,8 +2587,8 @@ test('only reads an opened text file from disk once a finding needs it', async (
   fs.writeFileSync(reads, '');
   fs.writeFileSync(
     probe,
-    `const fs = require('node:fs'); const read = fs.readFileSync;
-fs.readFileSync = (filename, ...rest) => {
+    `const fs = require('node:fs'); const read = fs.openSync;
+fs.openSync = (filename, ...rest) => {
   if (filename === ${JSON.stringify(tracked)}) fs.appendFileSync(${JSON.stringify(reads)}, 'tracked\\n');
   if (filename === ${JSON.stringify(external)}) fs.appendFileSync(${JSON.stringify(reads)}, 'external\\n');
   return read(filename, ...rest);
@@ -2782,8 +2794,8 @@ test('editor refreshes keep dirty diagnostics on their shifted lines', async (co
     probe,
     `
     const fs = require('node:fs');
-    const read = fs.readFileSync;
-    fs.readFileSync = function(file, ...args) {
+    const read = fs.openSync;
+    fs.openSync = function(file, ...args) {
       if (typeof file === 'string' && require('node:path').basename(file) === 'orders.ts') fs.appendFileSync(${JSON.stringify(reads)}, 'read\\n');
       return read.call(this, file, ...args);
     };`,

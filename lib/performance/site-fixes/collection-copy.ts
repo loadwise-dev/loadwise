@@ -64,7 +64,11 @@ function propertyTarget(property: ObjectLiteralElementLike, accumulator: string)
   if (!ts.isPropertyAssignment(property)) return;
   const { name } = property;
   const value = textOf(property.initializer);
-  if (ts.isComputedPropertyName(name)) return `${accumulator}[${textOf(name.expression)}] = ${value};`;
+  if (ts.isComputedPropertyName(name)) {
+    // Object spread defines an own data property even for "__proto__".
+    if (/\bObject\b/.test(property.getSourceFile().text)) return;
+    return `Object.defineProperty(${accumulator}, ${textOf(name.expression)}, { value: ${value}, writable: true, enumerable: true, configurable: true });`;
+  }
   if (ts.isIdentifier(name) && name.text !== '__proto__') return `${accumulator}.${name.text} = ${value};`;
   if (ts.isStringLiteralLike(name) && name.text !== '__proto__') return `${accumulator}[${textOf(name)}] = ${value};`;
 }
@@ -136,7 +140,7 @@ function typesAccumulator(reduce: CallExpression, accumulator: AccumulatorParame
   return (
     accumulator.hasType ||
     Boolean(reduce.typeArguments) ||
-    !ts.isObjectLiteralExpression(skipParentheses(reduce.arguments[1]))
+    skipParentheses(reduce.arguments[1]) !== skipOuterExpressionsOf(reduce.arguments[1])
   );
 }
 
@@ -147,7 +151,16 @@ function initialValueAllowsRewrite(
 ): boolean {
   const initial = skipOuterExpressionsOf(reduce.arguments[1]);
   if (wantsArray ? !ts.isArrayLiteralExpression(initial) : !ts.isObjectLiteralExpression(initial)) return false;
-  return wantsArray || !typeScriptFile.test(reduce.getSourceFile().fileName) || typesAccumulator(reduce, accumulator);
+  const typeSources = [
+    reduce.arguments[1],
+    ...(reduce.typeArguments ?? []),
+    reduce.arguments[0] && ts.isFunctionLike(reduce.arguments[0]) ? reduce.arguments[0].parameters[0]?.type : undefined,
+  ];
+  if (
+    typeSources.some((node) => node && /\b(?:readonly|Readonly|ReadonlyArray|const|satisfies)\b/.test(node.getText()))
+  )
+    return false;
+  return !typeScriptFile.test(reduce.getSourceFile().fileName) || typesAccumulator(reduce, accumulator);
 }
 
 function blockBodyFix(
@@ -223,7 +236,7 @@ export function reduceCopyFix({ node }: SiteFixInput): FixResult | undefined {
 function accumulatorNote(wantsArray: boolean): string {
   return wantsArray
     ? 'The accumulator is now one fresh array that is changed in place; the initial [] is created per reduce call.'
-    : 'The accumulator is now one fresh object that is changed in place. A computed key of "__proto__" would set the prototype instead of an own property.';
+    : 'The accumulator is now one fresh object that is changed in place. Computed keys, including "__proto__", are defined as own data properties.';
 }
 
 function skipOuterExpressionsOf(node: Node): Node {
@@ -350,7 +363,7 @@ export function loopCopyFix({ node }: SiteFixInput): FixResult | undefined {
   };
 }
 
-// `acc = { ...acc, [key]: value }` becomes `acc[key] = value`. Several added keys are withheld
+// Define a computed key directly on the accumulator. Several added keys are withheld
 // because a later value could read a key the in-place version has already written.
 function loopObjectCopyFix(
   assignment: BinaryExpression,
@@ -367,6 +380,6 @@ function loopObjectCopyFix(
   if (!found || !onlyLocalReads(found.scope, name, assignment, literal)) return;
   return {
     edits: [{ start: assignment.getStart(), end: assignment.end, text: statement.slice(0, -1) }],
-    note: `${name} is only ever read, returned or extended here, so assigning the key in place keeps the same result without copying it each time. A computed key of "__proto__" would set the prototype instead of an own property.`,
+    note: `${name} is only ever read, returned or extended here, so assigning the key in place keeps the same result without copying it each time. Computed keys, including "__proto__", are defined as own data properties.`,
   };
 }

@@ -311,6 +311,44 @@ rule:
 id: python-requests-tls-verify-disabled
 language: Python
 severity: warning
+utils:
+  scope:
+    any: [{ kind: function_definition }, { kind: class_definition }, { kind: lambda }]
+  module-import:
+    kind: import_statement
+    has:
+      any:
+        - kind: dotted_name
+          regex: '^requests$'
+          has: { kind: identifier, pattern: $MODULE }
+        - kind: aliased_import
+          all:
+            - has: { field: name, regex: '^requests$' }
+            - has: { field: alias, pattern: $MODULE }
+  shadows-import:
+    any:
+      - any: [{ kind: parameters }, { kind: lambda_parameters }]
+        has:
+          any:
+            - kind: identifier
+              pattern: $MODULE
+            - any: [{ kind: typed_parameter }, { kind: list_splat_pattern }, { kind: dictionary_splat_pattern }]
+              has: { kind: identifier, pattern: $MODULE }
+            - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
+              has: { field: name, pattern: $MODULE }
+      - any: [{ kind: assignment }, { kind: for_statement }]
+        has:
+          field: left
+          any:
+            - kind: identifier
+              pattern: $MODULE
+            - any: [{ kind: pattern_list }, { kind: tuple_pattern }, { kind: list_pattern }]
+              has: { kind: identifier, pattern: $MODULE }
+      - kind: as_pattern_target
+        has: { kind: identifier, pattern: $MODULE }
+      - kind: aliased_import
+        has: { field: alias, pattern: $MODULE }
+        not: { has: { field: name, regex: '^requests$' } }
 message: Disabling TLS certificate verification with verify=False exposes requests to man-in-the-middle attacks. Keep verify=True or pass an explicit CA bundle path.
 ignores:
   - '**/test_*.py'
@@ -319,15 +357,7 @@ ignores:
   - '**/test/**'
 rule:
   all:
-    - any:
-        - pattern: requests.get($$$ARGS)
-        - pattern: requests.post($$$ARGS)
-        - pattern: requests.put($$$ARGS)
-        - pattern: requests.patch($$$ARGS)
-        - pattern: requests.delete($$$ARGS)
-        - pattern: requests.head($$$ARGS)
-        - pattern: requests.options($$$ARGS)
-        - pattern: requests.request($$$ARGS)
+    - pattern: $MODULE.$METHOD($$$ARGS)
     - has:
         stopBy: neighbor
         kind: argument_list
@@ -336,25 +366,21 @@ rule:
           kind: keyword_argument
           regex: '^verify\s*=\s*False$'
     - inside:
-        kind: module
+        any: [{ kind: module }, { kind: function_definition }]
         stopBy: end
         has:
-          stopBy: end
-          any:
-            - kind: import_statement
-              regex: '\brequests\b'
-            - kind: aliased_import
-              regex: '\bas\s+requests$'
+          stopBy: { matches: scope }
+          matches: module-import
     - not:
         inside:
-          any:
-            - kind: block
-            - kind: module
+          any: [{ kind: module }, { matches: scope }]
           stopBy: end
           has:
-            stopBy: neighbor
-            kind: expression_statement
-            regex: '^requests\s*='
+            stopBy: { matches: scope }
+            matches: shadows-import
+constraints:
+  MODULE: { kind: identifier }
+  METHOD: { regex: '^(get|post|put|patch|delete|head|options|request)$' }
 
 ---
 id: python-sqlite-unbound-value

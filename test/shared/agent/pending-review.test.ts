@@ -98,3 +98,12 @@ test('a receipt swapped for a file whose id rounds to the same number is ignored
   openedId = otherId;
   assert.deepEqual(await pendingReviews(project), []);
 });
+
+test('a workspace still sees its original inbox after a shared repository inbox is added', async (context) => {
+  const { project, child, save } = await fixture(context);
+  const nested = await save(child);
+  await fs.mkdir(path.join(project, '.git'));
+  const shared = await save(project);
+  assert.deepEqual(new Set(await pendingReviews(child)), new Set([nested.file, shared.file]));
+  assert.equal((await readPendingReview(child, path.basename(path.dirname(nested.file))))?.directory, child);
+});

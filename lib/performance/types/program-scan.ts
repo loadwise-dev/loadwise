@@ -3,7 +3,7 @@ import type { SkippedFile } from '../../shared/types.js';
 import type { PerformancePolicy } from './performance-policy.js';
 import type { SourceAnalyzer } from './source-analyzer.js';
 
-export type AnalyzerSkips = Partial<Record<SourceAnalyzer['pillar'], SkippedFile[]>>;
+export type AnalyzerSkips = Partial<Record<SourceAnalyzer['pillar'] | 'standaloneReliability', SkippedFile[]>>;
 
 /** What `analyzeProgram` scans and how; everything but the program has a default. */
 export interface ProgramScanOptions {

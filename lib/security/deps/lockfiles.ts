@@ -272,11 +272,18 @@ function npmDependencyTraces(
 
 function parsePackageLock(text: string, { root, filename }: ParseContext): LockfilePackage[] {
   const lock: PackageLockFile = JSON.parse(text);
+  if (!lock || typeof lock !== 'object' || Array.isArray(lock)) throw new Error('Expected a package lock object.');
   if (!lock.packages || ![2, 3].includes(lock.lockfileVersion ?? 0))
     throw new Error(
       `${path.basename(filename)} lockfileVersion ${lock.lockfileVersion ?? 'unknown'} is not supported; use npm lockfile version 2 or 3.`,
     );
   const lines = lineIndex(text, /^\s*"((?:[^"]+\/)?node_modules\/[^"]+)":\s*\{/);
+  if (
+    typeof lock.packages !== 'object' ||
+    Array.isArray(lock.packages) ||
+    !Object.values(lock.packages).every(isRecord)
+  )
+    throw new Error('Expected package lock entries to be objects.');
   const owners = npmManifestOwners(lock.packages, root);
   const traces = npmDependencyTraces(lock.packages, owners, root);
   const packages = new Map<string, LockfilePackage>();
@@ -330,7 +337,8 @@ function populateFlowMap(node: YamlNode, rawValue: string, indent: number, line:
   const inner = rawValue.slice(1, -1).trim();
   if (!inner) return;
   for (const part of splitFlowEntries(inner)) {
-    const colon = part.indexOf(':');
+    const quotedKey = /^\s*(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*")\s*:/.exec(part);
+    const colon = quotedKey ? quotedKey[0].length - 1 : part.indexOf(':');
     if (colon === -1) continue;
     const rawKey = part.slice(0, colon).trim();
     const key = unquote(rawKey);

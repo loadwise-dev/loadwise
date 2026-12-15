@@ -1,6 +1,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { allDefined, createTable, createColumn, createIndex } from './model.js';
 import {
+  schemaCache,
   declaredInPackage,
   calleeName,
   initializerOf,
@@ -27,7 +28,12 @@ interface TableOrigin {
   schemaName?: string;
 }
 
-const tableConstructors: Record<string, string> = { pgTable: 'postgres', mysqlTable: 'mysql' };
+const tableConstructors: Record<string, string> = {
+  pgTable: 'postgres',
+  mysqlTable: 'mysql',
+  sqliteTable: 'sqlite',
+  singlestoreTable: 'mysql',
+};
 const schemaConstructors: Record<string, string> = { pgSchema: 'postgres', mysqlSchema: 'mysql' };
 const indexBuilders = new Set(['index', 'uniqueIndex', 'unique', 'primaryKey']);
 // Extras that never create an index; anything else unknown makes the table's index list incomplete.
@@ -35,7 +41,7 @@ const nonIndexExtras = new Set(['check', 'foreignKey', 'pgPolicy', 'policy']);
 const booleanBuilders = new Set(['boolean']);
 const enumBuilders = new Set(['mysqlEnum', 'pgEnum']);
 const drizzlePackages = ['drizzle-orm'];
-const tables = new WeakMap<CallExpression, SchemaTable | undefined>();
+const tableCache = schemaCache();
 
 // `pgTable(...)`, `mysqlTable(...)` or `pgSchema('auth').table(...)` imported from drizzle-orm.
 function tableDialect(call: CallExpression, checker: CheckerAdapter): TableOrigin | undefined {
@@ -124,8 +130,9 @@ function readColumn(table: SchemaTable, property: ObjectLiteralElementLike, chec
   return true;
 }
 
-function tableColumnName(expression: Expression, parameter: string): string | undefined {
+function tableColumnName(expression: Expression, parameter: string | Map<string, string>): string | undefined {
   const value = ts.skipOuterExpressions(expression);
+  if (typeof parameter !== 'string') return ts.isIdentifier(value) ? parameter.get(value.text) : undefined;
   if (
     ts.isPropertyAccessExpression(value) &&
     ts.isIdentifier(value.expression) &&
@@ -135,7 +142,11 @@ function tableColumnName(expression: Expression, parameter: string): string | un
   }
 }
 
-function templateText(template: TemplateLiteral, table: SchemaTable, parameter: string): string | undefined {
+function templateText(
+  template: TemplateLiteral,
+  table: SchemaTable,
+  parameter: string | Map<string, string>,
+): string | undefined {
   if (ts.isNoSubstitutionTemplateLiteral(template)) return template.text;
   let text = template.head.text;
   for (const span of template.templateSpans) {
@@ -147,7 +158,11 @@ function templateText(template: TemplateLiteral, table: SchemaTable, parameter: 
 }
 
 // `t.a`, `t.a.desc()`, `t.a.op('gin_trgm_ops')` or `sql\`lower(${t.a})\``.
-function indexKey(expression: Expression, table: SchemaTable, parameter: string): SchemaIndexKey | undefined {
+function indexKey(
+  expression: Expression,
+  table: SchemaTable,
+  parameter: string | Map<string, string>,
+): SchemaIndexKey | undefined {
   let value: Expression = ts.skipOuterExpressions(expression);
   const key: SchemaIndexKey = {};
   while (ts.isCallExpression(value) && ts.isPropertyAccessExpression(value.expression)) {
@@ -181,7 +196,12 @@ function importedName(call: CallExpression, checker: CheckerAdapter): string | u
   return symbol && declaredInPackage(call.expression, checker, drizzlePackages) ? symbol.name : undefined;
 }
 
-function readExtra(table: SchemaTable, expression: Expression, parameter: string, checker: CheckerAdapter): boolean {
+function readExtra(
+  table: SchemaTable,
+  expression: Expression,
+  parameter: string | Map<string, string>,
+  checker: CheckerAdapter,
+): boolean {
   const chain = builderChain(expression);
   if (!chain.length) return false;
   const [builder, ...steps] = chain;
@@ -237,9 +257,26 @@ function readExtras(table: SchemaTable, argument: Expression | undefined, checke
   if (!callback) return true;
   if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return false;
   const parameter = callback.parameters[0]?.name;
-  if (!parameter || !ts.isIdentifier(parameter)) return callback.parameters.length === 0;
+  if (!parameter) return callback.parameters.length === 0;
+  const names = new Map<string, string>();
+  if (ts.isObjectBindingPattern(parameter)) {
+    for (const element of parameter.elements) {
+      const key = element.propertyName ?? element.name;
+      if (
+        element.dotDotDotToken ||
+        element.initializer ||
+        !ts.isIdentifier(element.name) ||
+        !(ts.isIdentifier(key) || ts.isStringLiteral(key))
+      )
+        return false;
+      names.set(element.name.text, key.text);
+    }
+  } else if (!ts.isIdentifier(parameter)) return false;
   const entries = extrasEntries(callback);
-  return entries !== undefined && entries.every((entry) => readExtra(table, entry, parameter.text, checker));
+  return (
+    entries !== undefined &&
+    entries.every((entry) => readExtra(table, entry, ts.isIdentifier(parameter) ? parameter.text : names, checker))
+  );
 }
 
 function buildTable(
@@ -269,6 +306,7 @@ function buildTable(
 
 // Returns the table a `pgTable(...)` call declares, or undefined for any other call.
 function drizzleTableFromCall(call: CallExpression, checker: CheckerAdapter): SchemaTable | undefined {
+  const tables = tableCache(checker);
   if (tables.has(call)) return tables.get(call);
   const origin = ts.isCallExpression(call) ? tableDialect(call, checker) : undefined;
   const table = origin && buildTable(call, origin.dialect, origin.schemaName, checker);

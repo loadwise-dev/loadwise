@@ -21,8 +21,8 @@ const SOLID_UNMOUNT_HOOKS = new Set(['onCleanup']);
 const LIT_BASE_CLASSES = new Set(['LitElement', 'ReactiveElement']);
 // Lit runs these once per attach to the document; disconnectedCallback is their teardown.
 const LIT_SETUP_METHODS = new Set(['connectedCallback', 'firstUpdated']);
-// Svelte 5 runes are compiler globals that exist only in `.svelte.ts` and `.svelte.js` modules.
-const SVELTE_RUNE_MODULE = /\.svelte\.[cm]?[jt]s$/;
+// Svelte 5 runes are compiler globals that exist in component scripts and rune modules.
+const SVELTE_RUNE_MODULE = /\.svelte(?:\.loadwise-script)?\.[cm]?[jt]sx?$/i;
 const SVELTE_EFFECT_RUNES = new Set(['$effect', '$effect.pre']);
 
 // A global from a declaration file that no import or local function shadows.

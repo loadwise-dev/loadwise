@@ -427,8 +427,10 @@ test('a local mentioned only in JSDoc is kept', () => {
 });
 
 test('removing the only import line at the very end of the file stays inside the text', () => {
-  const [result] = fixed("import { a } from 'x';\n", 'unused-import');
-  assert.equal(result?.after, '\n');
+  for (const ending of ['', '\n', '\r\n']) {
+    const [result] = fixed("import { a } from 'x';" + ending, 'unused-import');
+    assert.equal(result?.after, ending);
+  }
 });
 
 // `loadwise fix` stages every finding of a file together, so identical edits from findings of one
@@ -900,4 +902,15 @@ test('reviewed batch fixes preserve JavaScript statement boundaries across a rem
   const after = execute();
   assert.equal(after.status, 0, after.stderr);
   assert.equal(after.stdout, before.stdout);
+});
+
+test('mapped and inferred type names and typeof parameters shadow imports', () => {
+  for (const body of [
+    'type M = { [T in "a"]: T }',
+    'type M<S> = S extends (infer T)[] ? T : never',
+    'function f(T: string): typeof T { return T; }',
+  ]) {
+    assert.ok(names("import { T } from './dep'; export " + body).includes('unused-import:T'));
+  }
+  assert.deepEqual(names("import { T } from './dep'; export type M = typeof T"), []);
 });

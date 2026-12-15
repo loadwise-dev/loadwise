@@ -64,8 +64,8 @@ const drizzleMessage =
   'This drizzle() call builds a pg pool without connectionTimeoutMillis, whose default of 0 waits forever. Pass `connection` options with a timeout, or a pool configured with one.';
 
 function checkWrappedPoolTimeouts(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
-  const typeorm = /['"]typeorm['"]/.test(sourceFile.text);
-  const drizzle = /['"]drizzle-orm\/node-postgres['"]/.test(sourceFile.text);
+  const typeorm = /['"]typeorm['"]|\bDataSource\b/.test(sourceFile.text);
+  const drizzle = /['"]drizzle-orm\/node-postgres['"]|\bdrizzle\b/.test(sourceFile.text);
   if (!typeorm && !drizzle) return [];
   const findings: Finding[] = [];
   walkNodes(sourceFile, (node) => {

@@ -10,7 +10,7 @@ import {
   exitsBeforeRelease,
   insideNestedFunction,
   isRequiredReleaseCall,
-  ownedPoolScope,
+  resourceScope,
   protectedReleaseScope,
 } from './resource-leak-paths.js';
 import type {
@@ -391,10 +391,11 @@ const streamOpeningMethods: ReadonlySet<string> = new Set([
 // A stream opener hands ownership on unless the call keeps autoClose off (or, for readableWebStream, leaves it at its default).
 function streamOpenerKind(method: string, call: Node, access: Node): ReferenceKind {
   if (!ts.isCallExpression(call) || call.expression !== access) return 'handoff';
-  if (ts.findAncestor(call, ts.isReturnStatement) || isBoundToVariable(call)) return 'handoff';
   const autoClose = autoCloseSetting(call);
+  if (autoClose === 'false') return 'use';
+  if (ts.findAncestor(call, ts.isReturnStatement) || isBoundToVariable(call)) return 'handoff';
   if (method === 'readableWebStream' && autoClose === 'omitted') return 'use';
-  return autoClose === 'false' ? 'use' : 'handoff';
+  return 'handoff';
 }
 
 function referenceKind(
@@ -508,7 +509,7 @@ function leakState(acquisition: Acquisition, checker: CheckerAdapter): LeakState
   if (!statement || isUsingDeclaration(declaration)) return;
   // A module-level resource is a singleton that lives as long as the process.
   const databasePool = acquisition.ruleId === 'db-pool-client-not-released';
-  const container = databasePool ? ownedPoolScope(statement) : statement.parent;
+  const container = resourceScope(statement);
   if (ts.isSourceFile(container)) return;
   const references = referencesTo(declaration, container, checker);
   const kinds = references.map((reference) =>

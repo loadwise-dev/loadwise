@@ -71,6 +71,8 @@ function openSqlQuote(text: string): number {
   for (let index = 0; index < text.length; index++) {
     const char = text[index];
     if (open < 0) {
+      // Decline SQL comments. A placeholder inside one would consume no parameter.
+      if (text.startsWith('--', index) || text.startsWith('/*', index) || char === '#') return index;
       if (char === "'" || char === '"' || char === '`') open = index;
     } else if (char === '\\' || (char === text[open] && text[index + 1] === char)) index++;
     else if (char === text[open]) open = -1;

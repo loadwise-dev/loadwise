@@ -33,13 +33,42 @@ const pythonMainQuotes = `(?:'__main__'|"__main__"|'''__main__'''|"""__main__"""
 const pythonMainLiteral = String.raw`(?:\(\s*)*${pythonStringPrefix}${pythonMainQuotes}(?:\s*\))*`;
 const pythonMainGuard = String.raw`^(?:\(\s*)*(?:${pythonMainName}\s*==\s*${pythonMainLiteral}|${pythonMainLiteral}\s*==\s*${pythonMainName})(?:\s*\))*$`;
 
+// A preceding sibling of an enclosing statement is visible in this block. Imports in
+// other functions and branches must not authorize an unrelated debugger call.
+function afterDebuggerImport(pattern: string) {
+  return { inside: { stopBy: 'end', follows: { pattern, stopBy: 'end' } } };
+}
+
 const pythonDebugEvidence = [
   {
     id: 'python-debugger-call',
-    rule: { any: [{ pattern: 'breakpoint($$$ARGS)' }, { pattern: 'pdb.set_trace($$$ARGS)' }] },
+    rule: {
+      any: [
+        { pattern: 'breakpoint($$$ARGS)' },
+        { pattern: 'pdb.set_trace($$$ARGS)', ...afterDebuggerImport('import pdb') },
+        { pattern: 'set_trace($$$ARGS)', ...afterDebuggerImport('from pdb import set_trace') },
+      ],
+    },
   },
-  { id: 'python-debugger-binding', rule: { kind: 'identifier', regex: '^(?:breakpoint|pdb)$' } },
-  { id: 'python-debugger-import', rule: { pattern: 'import pdb', inside: { kind: 'module' } } },
+  {
+    id: 'python-debugger-binding',
+    rule: {
+      kind: 'identifier',
+      regex: '^(?:breakpoint|pdb|set_trace)$',
+      not: {
+        any: [
+          { inside: { kind: 'attribute', field: 'attribute' } },
+          { inside: { kind: 'attribute', field: 'object' } },
+          { inside: { kind: 'call', field: 'function' } },
+          { inside: { kind: 'keyword_argument', field: 'name' } },
+        ],
+      },
+    },
+  },
+  {
+    id: 'python-debugger-import',
+    rule: { any: [{ pattern: 'import pdb' }, { pattern: 'from pdb import set_trace' }] },
+  },
   { id: 'python-debugger-wildcard-import', rule: { kind: 'wildcard_import' } },
   {
     id: 'python-debugger-script-guard',

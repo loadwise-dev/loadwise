@@ -245,3 +245,14 @@ test('build-output folder names are skipped only at the root or beside a manifes
     'src/vendor/client.ts',
   ]);
 });
+
+test('solution references resolve aliases for files in the corresponding project', (context) => {
+  const root = fixture(context, {
+    'tsconfig.json': '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',
+    'tsconfig.app.json': '{"compilerOptions":{"paths":{"@/*":["./src/*"]}},"include":["src"]}',
+    'src/app.ts': '',
+    'src/lib.ts': '',
+  });
+  const resolve = createResolver(root, ['src/app.ts', 'src/lib.ts']);
+  assert.equal(resolve('@/lib', path.join(root, 'src/app.ts')), 'src/lib.ts');
+});

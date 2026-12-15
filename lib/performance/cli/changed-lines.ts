@@ -9,7 +9,7 @@ import { fileKey } from '../../shared/system/file-key.js';
 import type { Finding } from '../../shared/types.js';
 import type { LineRange } from '../../shared/types/changed-lines.js';
 
-const sourceSuffixes = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'prisma'];
+const sourceSuffixes = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'prisma', 'vue', 'svelte'];
 const sourcePathspecs = sourceSuffixes.map((suffix) => `:(icase)*.${suffix}`);
 /** Resolved file key to its changed new-side line ranges. */
 type ChangedLines = Map<string, LineRange[]>;
@@ -33,7 +33,7 @@ function collectChangedLines(
   const changed: ChangedLines = new Map();
   for (const [file, ranges] of changes) {
     const key = fileKey(path.join(directory, file));
-    if (allFiles || isSourceInput(key) || key.endsWith('.prisma')) changed.set(key, ranges);
+    if (allFiles || isSourceInput(key) || /\.(?:prisma|vue|svelte)$/i.test(key)) changed.set(key, ranges);
   }
   return changed;
 }

@@ -111,12 +111,9 @@ function isSizeCapCheck(access: PropertyAccessExpression): boolean {
   }
   const parent = current.parent;
   if (!parent) return false;
-  if (ts.isBinaryExpression(parent) && COMPARISON_TOKENS.has(parent.operatorToken.kind)) return true;
-  if (ts.isPrefixUnaryExpression(parent) && parent.operator === ts.SyntaxKind.ExclamationToken) return true;
-  return (
-    (ts.isIfStatement(parent) || ts.isWhileStatement(parent) || ts.isDoStatement(parent)) &&
-    parent.expression === current
-  );
+  if (!ts.isBinaryExpression(parent) || !COMPARISON_TOKENS.has(parent.operatorToken.kind)) return false;
+  const bound = ts.skipOuterExpressions(parent.left === current ? parent.right : parent.left);
+  return !ts.isNumericLiteral(bound) || Number(bound.text) > 0;
 }
 
 function isLiteralKey(key: Expression | undefined): boolean {

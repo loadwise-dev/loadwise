@@ -8,7 +8,12 @@ const message =
   'This archive entry name is joined into a write path without a containment check. Resolve the path and skip entries that leave the destination directory.';
 
 const fsModules = new Set(['fs', 'fs/promises', 'fs-extra', 'graceful-fs']);
+const destinationSecond = new Set(['copyFile', 'rename', 'symlink', 'link']);
 const writeFunctions = new Set([
+  ...destinationSecond,
+  'open',
+  'outputJson',
+  'outputJSON',
   'appendFile',
   'createWriteStream',
   'ensureDir',
@@ -37,7 +42,11 @@ function checkArchiveWrite(call: CallExpression, context: SecurityRuleContext) {
     !writeFunctions.has(writeName)
   )
     return;
-  const [target] = call.arguments;
+  if (writeName === 'open') {
+    const flags = strip(call.arguments[1]);
+    if (!flags || !ts.isStringLiteralLike(flags) || !/^(?:[wa]|r[s]?\+)/.test(flags.text)) return;
+  }
+  const target = call.arguments[destinationSecond.has(writeName) ? 1 : 0];
   const trace = target && context.taint.trace(target, 'archive-path');
   if (!trace) return;
   if (isContainedPath(call, target, context)) return;

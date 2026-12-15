@@ -116,6 +116,10 @@ const examples: Record<string, RuleExample> = {
     ],
     after: ["import { readFile } from 'node:fs/promises';", 'const text = await readFile(path, "utf8");'],
   },
+  'python-interactive-debugger': {
+    before: ['def run():', '    breakpoint()', '    return load()'],
+    after: ['def run():', '    return load()'],
+  },
   'query-mutates-state': {
     before: ['/** @maintainabilityQuery */', 'current() { this.count += 1; return this.count; }'],
     after: ['/** @maintainabilityQuery */', 'current() { return this.count; }', 'increment() { this.count += 1; }'],

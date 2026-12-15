@@ -22,6 +22,19 @@ const mongooseTypes = `
   export declare function model<T>(name: string, schema: object): Model<T>;
 `;
 
+test('aggregate ID matching depends on whether earlier stages preserve the original ID', () => {
+  const source = `import {Model} from 'mongoose';
+    declare const User: Model<object>;
+    User.aggregate([{$group:{_id:'$status'}}, {$match:{_id:'active'}}]);
+    User.aggregate([{$project:{_id:'$status'}}, {$match:{_id:'active'}}]);
+    User.aggregate([{$project:{_id:1}}, {$match:{_id:'abc'}}]);`;
+  const findings = lint(source, { 'node_modules/mongoose/index.d.ts': mongooseTypes });
+  assert.deepEqual(
+    findings.filter((finding) => finding.ruleId === 'mongoose-aggregate-uncast-id').map((finding) => finding.line),
+    [5],
+  );
+});
+
 const sequelizeTypes = `
   export declare class Model {
     static findOne(options?: object): Promise<Model | null>;

@@ -313,7 +313,11 @@ function alignedExplanations(text: string): string {
 
 function consumedSources({ sourceFiles, usages, declarations, entryPoints }: ExerciseEvidence) {
   const consumed = new Set(entryPoints.operatorScripts.commands);
-  const workspace = createWorkspaceResolver(new Set(sourceFiles), entryPoints.workspacePackages);
+  const workspace = createWorkspaceResolver(
+    new Set(sourceFiles),
+    entryPoints.workspacePackages,
+    entryPoints.workspaceEntries,
+  );
   const directories = [...entryPoints.workspacePackages.values()];
   for (const { to } of fileMatchImports(sourceFiles, usages, directories)) consumed.add(to);
   for (const { to } of entryPoints.siblingUsages) consumed.add(to);

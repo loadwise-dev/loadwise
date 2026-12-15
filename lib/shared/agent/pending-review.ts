@@ -97,30 +97,33 @@ async function readReceipt(inbox: HistoryStorage, name: string): Promise<Pending
   }
 }
 
+async function availableReceipt(inbox: HistoryStorage, name: string): Promise<PendingReceipt | undefined> {
+  try {
+    return await readReceipt(inbox, name);
+  } catch (error) {
+    if (!isIgnorableReceiptError(error)) throw error;
+  }
+}
+
 async function pendingReviews(directory: string): Promise<string[]> {
-  const inbox = pendingReviewStorage(directory, false);
-  if (!inbox) return [];
   const receipts: string[] = [];
-  for (const name of (await fs.readdir(inbox.directory)).sort()) {
-    if (!receiptIdPattern.test(name)) continue;
-    try {
-      const entry = await readReceipt(inbox, name);
+  for (const inbox of pendingReviewStorage(directory, false)) {
+    for (const name of (await fs.readdir(inbox.directory)).sort()) {
+      if (!receiptIdPattern.test(name)) continue;
+      const entry = await availableReceipt(inbox, name);
       if (entry) receipts.push(entry.receipt);
-    } catch (error) {
-      if (!isIgnorableReceiptError(error)) throw error;
     }
   }
-  return receipts;
+  return receipts.sort((left, right) =>
+    path.basename(path.dirname(left)).localeCompare(path.basename(path.dirname(right))),
+  );
 }
 
 async function readPendingReview(directory: string, id: unknown): Promise<ReviewEvent | undefined> {
   if (typeof id !== 'string' || !receiptIdPattern.test(id)) return;
-  const inbox = pendingReviewStorage(directory, false);
-  if (!inbox) return;
-  try {
-    return (await readReceipt(inbox, id))?.event;
-  } catch (error) {
-    if (!isIgnorableReceiptError(error)) throw error;
+  for (const inbox of pendingReviewStorage(directory, false)) {
+    const receipt = await availableReceipt(inbox, id);
+    if (receipt) return receipt.event;
   }
 }
 

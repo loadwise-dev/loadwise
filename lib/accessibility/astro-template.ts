@@ -4,6 +4,7 @@ import type { AttributeNode, ElementNode, Node, Point } from '@astrojs/compiler/
 import { intrinsicTagPattern } from './markup.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 import { textTrackedTags } from './template-element-model.js';
+import { normalizeAttribute } from './template-attributes.js';
 
 const require = createRequire(import.meta.url);
 const maximumMarkupDepth = 500;
@@ -32,9 +33,19 @@ function opaqueMarkup(point: Pick<Point, 'line' | 'column'> | undefined): Markup
   ];
 }
 
+function parseTemplate(text: string) {
+  try {
+    const { parse }: { parse: typeof parseAstro } = require('@astrojs/compiler/sync');
+    return parse(text, { position: true });
+  } catch {
+    return undefined;
+  }
+}
+
 function astroDocument(file: string, text: string): MarkupDocument | undefined {
-  const { parse }: { parse: typeof parseAstro } = require('@astrojs/compiler/sync');
-  const { ast, diagnostics } = parse(text, { position: true });
+  const parsed = parseTemplate(text);
+  if (!parsed) return;
+  const { ast, diagnostics } = parsed;
   if (diagnostics.some(({ severity }) => severity === errorSeverity)) return;
   const lineStarts = [0, ...Array.from(text.matchAll(/\n/g), (match) => match.index + 1)];
 
@@ -64,7 +75,7 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
       case 'fragment':
         return staticChildren(node, depth, contentDirective(node.attributes));
       case 'element': {
-        if (!intrinsicTagPattern.test(node.name)) return opaqueMarkup(node.position?.start);
+        if (!intrinsicTagPattern.test(node.name.toLowerCase())) return opaqueMarkup(node.position?.start);
         const elementLocation = location(node.position?.start, '<' + node.name);
         return elementLocation ? [staticElement(node, elementLocation, depth)] : [];
       }
@@ -89,6 +100,7 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
     depth: number,
   ): MarkupElement {
     const attributes: MarkupAttribute[] = [];
+    const tagName = node.name.toLowerCase();
     let hasSpreadAttributes = false;
     for (const attribute of node.attributes) {
       const at = location(attribute.position?.start, attribute.name);
@@ -98,6 +110,11 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
       }
       // The compiler includes inner whitespace in the name and starts the column just after the opening brace.
       const name = attribute.kind === 'shorthand' ? attribute.name.trim() : attribute.name;
+      if (name.toLowerCase() === 'onclick' && (attribute.kind === 'quoted' || attribute.kind === 'empty')) {
+        const click = normalizeAttribute('html', name, attribute.value, false);
+        if (click.kind === 'attribute') attributes.push({ ...click, ...at });
+        continue;
+      }
       attributes.push({
         name: name.toLowerCase(),
         value:
@@ -110,7 +127,7 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
     const directive = contentDirective(node.attributes);
     const staticText =
       !directive &&
-      (node.name === 'a' || node.name === 'title') &&
+      (tagName === 'a' || tagName === 'title' || tagName === 'caption') &&
       node.children.every((child) => child.type === 'text')
         ? node.children.map((child) => (child.type === 'text' ? child.value : '')).join('')
         : undefined;
@@ -118,11 +135,11 @@ function astroDocument(file: string, text: string): MarkupDocument | undefined {
     // keeps a button it may name unreported, and an Astro button with no children at all stays open.
     const hasOnlyElementChildren =
       !directive &&
-      textTrackedTags.has(node.name) &&
-      (node.name !== 'button' || node.children.some((child) => child.type === 'element')) &&
+      textTrackedTags.has(tagName) &&
+      (tagName !== 'button' || node.children.some((child) => child.type === 'element')) &&
       !node.children.some((child) => child.type === 'text' && child.value.trim());
     return {
-      tagName: node.name,
+      tagName,
       isIntrinsic: true,
       attributes,
       hasSpreadAttributes,

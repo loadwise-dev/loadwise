@@ -41,8 +41,12 @@ function importedHttpModule(expression: Node, checker: CheckerAdapter): boolean 
 
 function isHttpRequest(call: CallExpression, context: PerformanceRuleContext): boolean {
   const described = describeCall(call);
-  if (described?.library === 'fetch') return isGlobalFetch(described.receiver, context);
-  if (described) return isDefaultAxios(described.receiver, context);
+  if (
+    described?.library === 'fetch'
+      ? isGlobalFetch(described.receiver, context)
+      : described && isDefaultAxios(described.receiver, context)
+  )
+    return true;
   const callee = ts.skipOuterExpressions(call.expression);
   if (ts.isIdentifier(callee)) {
     const binding = importedFrom(callee, context.checker);

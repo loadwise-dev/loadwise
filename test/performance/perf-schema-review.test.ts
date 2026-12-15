@@ -96,6 +96,12 @@ describe('OpenAPI comparison budget', () => {
 });
 
 describe('GraphQL contracts', () => {
+  test('changing a named type to another kind is breaking even when its fields match', () => {
+    const before = 'type Account { id: ID! }';
+    for (const after of ['interface Account { id: ID! }', 'input Account { id: ID! }', 'scalar Account']) {
+      assert.deepEqual(ruleIds(compareGraphql(before, after)), ['api-type-changed']);
+    }
+  });
   const federation = `extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key"])
 type Query { user(id: ID!): User  orders: [Int] }
 type User @key(fields: "id") { id: ID! name: String }

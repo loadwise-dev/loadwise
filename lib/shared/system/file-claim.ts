@@ -33,8 +33,18 @@ const maxOwnerBytes = 64;
 function currentOwner(claim: string): string | undefined {
   const info = fs.lstatSync(claim, { throwIfNoEntry: false });
   if (!info) return;
-  if (!info.isFile() || info.size > maxOwnerBytes) throw busy(claim);
-  return fs.readFileSync(claim, 'utf8');
+  if (!info.isFile() || info.size > maxOwnerBytes || info.nlink !== 1) throw busy(claim);
+  const descriptor = fs.openSync(claim, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const opened = fs.fstatSync(descriptor);
+    if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino || opened.nlink !== 1) throw busy(claim);
+    const buffer = Buffer.alloc(maxOwnerBytes + 1);
+    const count = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
+    if (count !== info.size || count !== opened.size) throw busy(claim);
+    return buffer.toString('utf8', 0, count);
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
 
 function acquire(claim: string): string {
@@ -76,12 +86,18 @@ function reclaimDeadOwner(claim: string): void {
 
 export function withFileClaim<Result>(directory: string, filename: string, run: () => Result): Result {
   const claim = path.join(directory, filename);
-  let owner: string;
   try {
     reclaimDeadOwner(claim);
-    owner = acquire(claim);
   } catch (error) {
     if (errorCode(error) === 'EEXIST' || errorCode(error) === 'ENOENT') throw busy(claim);
+    throw error;
+  }
+  let owner: string;
+  try {
+    owner = acquire(claim);
+  } catch (error) {
+    // Exclusive creation cannot lose a prior claim. ENOENT here means the parent is missing.
+    if (errorCode(error) === 'EEXIST') throw busy(claim);
     throw error;
   }
   try {

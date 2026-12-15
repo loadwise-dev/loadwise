@@ -61,7 +61,8 @@ function fieldOf(
   if (receiver.schema?.kind === 'object') {
     const fieldSchema = name === undefined ? undefined : receiver.schema.fields?.get(name);
     schema = fieldSchema && schemaShape(fieldSchema, checker, 0, sinkKind);
-    if ((!fieldSchema && !receiver.schema.keepsUnknownFields) || schema?.kind === 'closed') return;
+    if ((name !== undefined && !fieldSchema && !receiver.schema.keepsUnknownFields) || schema?.kind === 'closed')
+      return;
   }
   const part = partOf(receiver);
   return part && { ...part, schema, dto: undefined };

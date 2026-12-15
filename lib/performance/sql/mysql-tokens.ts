@@ -160,7 +160,9 @@ function readQualifiedName(tokens: MysqlToken[], position: number): QualifiedNam
   const parts: string[] = [];
   let cursor = position;
   while (isNameToken(tokens[cursor])) {
-    parts.push(tokens[cursor].value);
+    // ANSI_QUOTES applies in name positions. Keep double-quoted values as strings in the shared lexer.
+    const token = tokens[cursor];
+    parts.push(token.type === 'string' ? token.value.slice(1, -1).replaceAll('""', '"') : token.value);
     if (tokens[cursor + 1]?.value === '.' && isNameToken(tokens[cursor + 2])) cursor += 2;
     else {
       cursor += 1;
@@ -172,7 +174,12 @@ function readQualifiedName(tokens: MysqlToken[], position: number): QualifiedNam
 }
 
 function isNameToken(token: MysqlToken | undefined): token is MysqlToken {
-  return token !== undefined && (token.type === 'ident' || token.type === 'word');
+  return (
+    token !== undefined &&
+    (token.type === 'ident' ||
+      token.type === 'word' ||
+      (token.type === 'string' && token.value.startsWith('"') && token.value.endsWith('"')))
+  );
 }
 
 function skipWords(tokens: MysqlToken[], position: number, words: ReadonlySet<string>): number {
@@ -234,12 +241,12 @@ function describeAddColumn(tokens: MysqlToken[], position: number): AlterAction 
 function describeAdd(tokens: MysqlToken[]): AlterAction {
   const afterAdd = 1;
   const next = tokens[afterAdd]?.upper;
-  const afterUnique = tokens[afterAdd + 1]?.upper;
+  const constraint = next === 'CONSTRAINT' ? tokens[afterAdd + 1]?.upper : next;
+  const namedConstraint = next === 'CONSTRAINT' && isNameToken(tokens[afterAdd + 1]) && tokens[afterAdd + 2]?.upper;
   if (['INDEX', 'KEY', 'FULLTEXT', 'SPATIAL'].includes(next)) return { type: 'add-index', unique: false };
-  if (next === 'UNIQUE' && ['INDEX', 'KEY', undefined].includes(afterUnique))
-    return { type: 'add-index', unique: true };
-  if (['CONSTRAINT', 'PRIMARY', 'UNIQUE', 'FOREIGN', 'CHECK', 'PARTITION'].includes(next)) {
-    return { type: 'add-constraint', primaryKey: next === 'PRIMARY' };
+  if (next === 'UNIQUE') return { type: 'add-index', unique: true };
+  if (['CONSTRAINT', 'PRIMARY', 'FOREIGN', 'CHECK', 'PARTITION'].includes(next)) {
+    return { type: 'add-constraint', primaryKey: constraint === 'PRIMARY' || namedConstraint === 'PRIMARY' };
   }
   return describeAddColumn(tokens, afterAdd);
 }

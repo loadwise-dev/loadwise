@@ -335,7 +335,11 @@ function migrationEnforcesUnique(table: SchemaTable, fieldNames: readonly string
       (index) => index.unique && index.predicate === undefined && index.keys.every((key) => hasColumn(key.column)),
     ) ||
     entry.others.some(
-      (index) => !index.partial && index.keys.some((key) => hasColumn(key.column) || key.columns?.some(hasColumn)),
+      (index) =>
+        index.unique &&
+        !index.partial &&
+        index.keys.length > 0 &&
+        index.keys.every((key) => hasColumn(key.column) || (!!key.columns?.length && key.columns.every(hasColumn))),
     )
   );
 }

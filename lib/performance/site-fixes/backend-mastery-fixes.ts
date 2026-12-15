@@ -41,8 +41,8 @@ function isPlainConstItem(loop: ForOfStatement): boolean {
   return Boolean(loop.initializer.flags & ts.NodeFlags.Const) && ts.isIdentifier(declaration.name);
 }
 
-// Rewrites `for (const item of items) { await fetch(...); }` into `await
-// Promise.all(Array.from(items).map(...))`.
+// Keep parallel requests in small batches even when callers supply a long iterable.
+const requestBatchSize = 8;
 // `Array.from` keeps the rewrite valid for any iterable the loop could walk, not only arrays.
 function sequentialHttpFix({ node, sourceFile }: SiteFixInput): FixResult | undefined {
   if (!node || !sourceFile) return;
@@ -54,15 +54,27 @@ function sequentialHttpFix({ node, sourceFile }: SiteFixInput): FixResult | unde
   const itemName = loop.initializer.declarations[0].name.getText(sourceFile);
   const collection = loop.expression.getText(sourceFile);
   const body = loop.statement.getText(sourceFile);
+  const items = freshName(sourceFile, 'requestItems');
+  const offset = freshName(sourceFile, 'requestOffset');
+  if (!items || !offset) return;
+  const indent = indentationAt(sourceFile.text, loop.getStart(sourceFile));
+  const newline = sourceFile.text.includes('\r\n') ? '\r\n' : '\n';
   return {
     edits: [
       {
         start: loop.getStart(sourceFile),
         end: loop.end,
-        text: `await Promise.all(Array.from(${collection}).map(async (${itemName}) => ${body}));`,
+        text: [
+          '{',
+          `  const ${items} = Array.from(${collection});`,
+          `  for (let ${offset} = 0; ${offset} < ${items}.length; ${offset} += ${requestBatchSize}) {`,
+          `    await Promise.all(${items}.slice(${offset}, ${offset} + ${requestBatchSize}).map(async (${itemName}) => ${body}));`,
+          '  }',
+          '}',
+        ].join(newline + indent),
       },
     ],
-    note: 'Runs every request at once with Promise.all. For large lists wrap the callback in a bounded pool such as p-limit.',
+    note: `Runs up to ${requestBatchSize} requests concurrently. Verify the service rate limits and the cost of materializing the iterable.`,
   };
 }
 
@@ -147,7 +159,7 @@ function hasConfiguredCompression(sourceFile: SourceFile, bindings: ReadonlySet<
     if (ts.isCallExpression(node)) {
       const callee = ts.skipOuterExpressions(node.expression);
       const required = moduleSpecifier(node);
-      if (required && COMPRESSION_MODULES.has(required)) {
+      if (required && COMPRESSION_MODULES.has(required) && !ts.isVariableDeclaration(node.parent)) {
         found = true;
         return;
       }
@@ -324,7 +336,10 @@ function importEdit(
   );
   // The declaration must precede the middleware, which is inserted right after the app creation.
   const requires = allRequires.filter((statement) => statement.end <= appStart);
-  if (allRequires.length && !requires.length) {
+  if (
+    !requires.length &&
+    (allRequires.length || /\.c[jt]s$/i.test(sourceFile.fileName) || /\brequire\s*\(/.test(text))
+  ) {
     const indent = indentationAt(text, appStart);
     return { start: appStart, end: appStart, text: `const ${bindingName} = require('compression');${eol}${indent}` };
   }
@@ -356,6 +371,8 @@ function expressMissingCompressionFix({ node, sourceFile, text }: SiteFixInput):
   const creation = findUnambiguousAppCreation(sourceFile, listenCall, appName);
   if (!creation) return;
   const compressionState = collectCompressionBindings(sourceFile, creation.statement.getStart(sourceFile));
+  // A later CommonJS binding cannot be moved before app creation or safely redeclared.
+  if (compressionState.bindings.size && !compressionState.callableDefault) return;
   if (hasConfiguredCompression(sourceFile, compressionState.bindings)) return;
   const compressionName = compressionState.callableDefault ?? freshName(sourceFile, 'compression');
   if (!compressionName) return;

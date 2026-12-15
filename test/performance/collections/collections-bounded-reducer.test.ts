@@ -14,6 +14,33 @@ function copyingReducers(source: string) {
   return lint(source).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
 }
 
+test('generic field projections are contextual while dictionaries and unrelated keys stay actionable', () => {
+  const reports = copyingReducers(`
+    export function pick<T extends object, Keys extends (keyof T)[]>(source: T, keys: Keys, names: string[]) {
+      keys.reduce((out, key) => ({ ...out, [key]: source[key] }), {});
+      keys.reduce((out, key) => {
+        const value = String(source[key]);
+        return { ...out, [key]: value };
+      }, {});
+      keys.reduce((out, key, i) => ({ ...out, [i]: source[key] }), {});
+      keys.reduce((out, key) => ({ ...out, [key]: true }), {});
+      keys.reduce((out, key) => [...out, source[key]], [] as unknown[]);
+      names.reduce((out, key) => ({ ...out, [key]: source[key as keyof T] }), {});
+    }
+    export function dictionary<T extends Record<string, unknown>>(source: T, keys: (keyof T)[]) {
+      keys.reduce((out, key) => ({ ...out, [key]: source[key] }), {});
+    }
+  `);
+  assert.deepEqual(
+    reports.map(({ line }) => line),
+    [3, 6, 8, 9, 10, 11, 14],
+  );
+  assert.deepEqual(
+    reports.filter(({ contextualReason }) => contextualReason).map(({ line }) => line),
+    [3, 6],
+  );
+});
+
 test('a fixed index can copy only once, while other branches and reused indices still grow', () => {
   const source = [
     'export function build(items: number[]) {',

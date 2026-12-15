@@ -79,7 +79,7 @@ function policyArgs(directory: string): string[] {
   const args: string[] = [];
   const config = configFile(directory);
   if (config) args.push('--config', config);
-  if (LOADWISE_BASELINE) args.push('--baseline', path.resolve(directory, LOADWISE_BASELINE));
+  if (LOADWISE_BASELINE) args.push(`--baseline=${path.resolve(directory, LOADWISE_BASELINE)}`);
   if (LOADWISE_SKIP) args.push(...optionArguments('--skip', LOADWISE_SKIP));
   if (LOADWISE_MIN_IMPACT) args.push(...optionArguments('--min-impact', LOADWISE_MIN_IMPACT));
   if (LOADWISE_INCLUDE_CONTEXTUAL === 'true') args.push('--include-contextual');

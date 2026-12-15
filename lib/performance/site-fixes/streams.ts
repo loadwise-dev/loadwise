@@ -34,10 +34,11 @@ function isPipeCall(node: Node): node is MethodCall {
   );
 }
 
-function pipeChain(call: MethodCall): Node[] {
+function pipeChain(call: MethodCall): Node[] | undefined {
   const streams: Node[] = [];
   let current: Node = call;
   while (isPipeCall(current)) {
+    if (ts.isOptionalChain(current)) return;
     streams.unshift(current.arguments[0]);
     current = ts.skipOuterExpressions(current.expression.expression);
   }
@@ -53,7 +54,13 @@ function importsPipeline(statement: Statement): boolean {
       STREAM_PROMISES.has(statement.moduleSpecifier.text) &&
       !!bindings &&
       ts.isNamedImports(bindings) &&
-      bindings.elements.some((element) => element.name.text === 'pipeline')
+      !statement.importClause?.isTypeOnly &&
+      bindings.elements.some(
+        (element) =>
+          !element.isTypeOnly &&
+          (!element.propertyName || element.propertyName.text === 'pipeline') &&
+          element.name.text === 'pipeline',
+      )
     );
   }
   if (!ts.isVariableStatement(statement)) return false;
@@ -70,7 +77,13 @@ function importsPipeline(statement: Statement): boolean {
     return (
       isRequire &&
       ts.isObjectBindingPattern(declaration.name) &&
-      declaration.name.elements.some((element) => ts.isIdentifier(element.name) && element.name.text === 'pipeline')
+      declaration.name.elements.some(
+        (element) =>
+          !element.dotDotDotToken &&
+          (!element.propertyName || element.propertyName.getText() === 'pipeline') &&
+          ts.isIdentifier(element.name) &&
+          element.name.text === 'pipeline',
+      )
     );
   });
 }
@@ -106,7 +119,9 @@ function pipelineFix({ node, sourceFile }: SiteFixInput): FixResult | undefined 
     (parent) => ts.isFunctionLike(parent) || ts.isClassStaticBlockDeclaration(parent),
   );
   if (!owner || !ts.isFunctionLike(owner) || !isAsyncFunction(owner)) return;
-  const streams = pipeChain(call).map(textOf);
+  const chain = pipeChain(call);
+  if (!chain || chain.some((stream) => ts.isSpreadElement(stream) || ts.isOptionalChain(stream))) return;
+  const streams = chain.map(textOf);
   const edits: TextEdit[] = [
     { start: statement.getStart(), end: statement.end, text: `await pipeline(${streams.join(', ')});` },
   ];
