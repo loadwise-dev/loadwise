@@ -5,14 +5,12 @@ import { classifyExecutionContext } from '../../shared/analysis/execution-contex
 import { allProjectCallers, callersOf, inspectCaller } from '../../shared/analysis/hot-path-graph.js';
 import {
   constantListLimit,
-  constantTableLimit,
   fallbackOperators,
   finiteDomainLimit,
   isConstAssertion,
   listsProperties,
   maxBoundDepth,
   mayChange,
-  mayChangeBefore,
   resolvedSymbol,
   sameIdentifier,
   smallLiteralLimit,
@@ -22,7 +20,9 @@ import {
   writtenBindings,
 } from './collection-bindings.js';
 import { arraySizeBound, enumeratedArgument, isLiteralList } from './collection-bounds.js';
+import { enumeratesConstantTable, selectsDeclaredFields } from './table-reduce.js';
 import { metadataReduceReason } from './metadata-reduce.js';
+import { localProjectionReason } from './local-projection-reduce.js';
 import {
   addsAnotherItem,
   addsDynamicKey,
@@ -156,38 +156,6 @@ function hasSmallConstantObjectEnumeration(input: Expression, checker: CheckerAd
     return hasSmallConstantObjectEnumeration(ts.skipOuterExpressions(input.expression.expression), checker, depth + 1);
   }
   return enumeratesConstantTable(input, checker);
-}
-
-function enumeratesConstantTable(input: Expression, checker: CheckerAdapter): boolean {
-  const argument = enumeratedArgument(input, checker);
-  const identifier = argument && ts.skipOuterExpressions(argument);
-  if (!identifier || !ts.isIdentifier(identifier)) return false;
-  const symbol = checker.getSymbolAtLocation(identifier);
-  const declarationSymbol = resolvedSymbol(identifier, checker);
-  const binding = declarationSymbol?.valueDeclaration;
-  const literal =
-    binding && ts.isVariableDeclaration(binding) && binding.initializer
-      ? ts.skipOuterExpressions(binding.initializer)
-      : undefined;
-  if (
-    !binding ||
-    !ts.isVariableDeclaration(binding) ||
-    !(binding.parent.flags & ts.NodeFlags.Const) ||
-    !literal ||
-    !ts.isObjectLiteralExpression(literal) ||
-    literal.properties.length > constantTableLimit ||
-    literal.properties.some(ts.isSpreadAssignment)
-  )
-    return false;
-  const declaringScope = ts.findAncestor(binding, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
-  if (!declaringScope) return false;
-  const inSameFile = declaringScope.getSourceFile() === input.getSourceFile();
-  return (
-    !writtenBindings(declaringScope, checker).aliases.has(binding.name.getText()) &&
-    (inSameFile || !writtenBindings(input.getSourceFile(), checker).aliases.has(identifier.text)) &&
-    !mayChangeBefore(declarationSymbol, declaringScope, inSameFile ? input.pos : Infinity, checker) &&
-    !mayChangeBefore(symbol, input.getSourceFile(), input.pos, checker)
-  );
 }
 
 // A const-asserted tuple is readonly, so no code can grow it after its short literal.
@@ -490,8 +458,12 @@ function boundedReduceReason(
     hasSmallDeclaredShape(input, checker)
   )
     return smallInputReason;
+  if (selectsDeclaredFields(input, checker))
+    return 'Projects fields from literal declarations computed at module load. Review if callers extend the lists at runtime.';
   const metadataReason = metadataReduceReason(input, checker);
   if (metadataReason) return metadataReason;
+  const projection = localProjectionReason(input, checker);
+  if (projection) return projection;
   if (isDecoratorArgument(input, checker)) return decoratorArgumentReason;
   if (hasShortListCallers(input, checker, program)) return shortCallerListsReason;
   if (isTestSource(input.getSourceFile().fileName)) return testSourceReason;

@@ -105,6 +105,12 @@ test('delegated updates stay visible when payload preparation preserves the pass
   const reasons = (text: string) => passwordFindings(text).map((finding) => !!finding.contextualReason);
   assert.deepEqual(reasons(source), [false]);
   assert.match(passwordFindings(source)[0].message, /project update method/);
+  const multiStep = source.replace(
+    'return db.update(transform(fields))',
+    'const copy = { ...fields }; return db.update(transform(copy))',
+  );
+  assert.deepEqual(reasons(multiStep), [false]);
+  assert.match(passwordFindings(multiStep)[0].message, /forwarded to updateMany/);
   const unrelated = source.replace(
     'return db.update(transform(fields))',
     'db.insert(fields); return db.update(transform({ status: 1 }))',

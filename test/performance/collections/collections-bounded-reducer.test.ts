@@ -14,6 +14,80 @@ function copyingReducers(source: string) {
   return lint(source).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
 }
 
+test('enum-style const tables preserve the finite domain limit without widening the arbitrary table limit', () => {
+  const fields = (size: number) => Array.from({ length: size }, (_, index) => `k${index}: 'k${index}'`).join(',');
+  assert.deepEqual(
+    reducerContexts(`
+    const names = { ${fields(43)} } as const;
+    const open = { ${fields(43)} };
+    const mixed = { ${fields(43)}, extra: "value" } as const;
+    const large = { ${fields(65)} } as const;
+    export function select() {
+      Object.keys(names).reduce((out, key) => ({...out, [key]: true}), {});
+      Object.keys(open).reduce((out, key) => ({...out, [key]: true}), {});
+      Object.keys(mixed).reduce((out, key) => ({...out, [key]: true}), {});
+      Object.keys(large).reduce((out, key) => ({...out, [key]: true}), {});
+    }
+  `),
+    [
+      [7, true],
+      [8, false],
+      [9, false],
+      [10, false],
+    ],
+  );
+});
+
+test('precomputed field lists stay bounded only when each registry row is literal and projections cannot expand it', () => {
+  const source = `
+    import { mapped, listed, dynamic, expanded, mutable } from './registry';
+    export function project(kind: 'record', additional: string[]) {
+      const keys: readonly string[] = mapped[kind];
+      keys.reduce((out,key) => ({...out,[key]: true}), {});
+      listed[kind].reduce((out,key) => ({...out,[key]: true}), {});
+      dynamic[kind].reduce((out,key) => ({...out,[key]: true}), {});
+      expanded[kind].reduce((out,key) => ({...out,[key]: true}), {});
+      mutable[kind].push(...additional);
+      mutable[kind].reduce((out,key) => ({...out,[key]: true}), {});
+    }
+  `;
+  const registry = `
+    declare const extra: Record<string, boolean>;
+    declare const values: string[];
+    const kinds = { record: 'record' } as const;
+    const definitions = {record: {field: true}} as const;
+    const userDefinitions = {record: {...extra}} as const;
+    const fields = (kind: 'record') => {
+      const row = definitions[kind];
+      return Object.entries(row).filter(([,enabled]) => enabled).map(([name]) => name);
+    };
+    const choose = (kind: 'record') => {
+      const row = definitions[kind];
+      return Object.entries(row).flatMap(([name,enabled]) => enabled ? [name] : []);
+    };
+    const unrestricted = (kind: 'record') => {
+      const row = userDefinitions[kind];
+      return Object.entries(row).filter(([,enabled]) => enabled).map(([name]) => name);
+    };
+    const expand = (kind: 'record') => {
+      const row = definitions[kind];
+      return Object.entries(row).flatMap(([,enabled]) => enabled ? [...values] : []);
+    };
+    export const mapped = Object.values(kinds).reduce((all,kind) => ({...all, [kind]: fields(kind)}), {} as Record<'record', string[]>);
+    export const listed = {record: choose('record')};
+    export const dynamic = {record: unrestricted('record')};
+    export const expanded = {record: expand('record')};
+    export const mutable = {record: choose('record')};
+  `;
+  assert.deepEqual(reducerContexts(source, { 'registry.ts': registry }), [
+    [5, true],
+    [6, true],
+    [7, false],
+    [8, false],
+    [10, false],
+  ]);
+});
+
 test('generic field projections are contextual while dictionaries and unrelated keys stay actionable', () => {
   const reports = copyingReducers(`
     export function pick<T extends object, Keys extends (keyof T)[]>(source: T, keys: Keys, names: string[]) {

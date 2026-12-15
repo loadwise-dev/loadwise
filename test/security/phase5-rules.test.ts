@@ -188,6 +188,49 @@ test('vm-sandbox-escape: distinguish a static parser call from execution of cont
   );
 });
 
+test('vm-sandbox-escape: contextualize fixed XML parsing only for a verified module and unchanged sandbox', () => {
+  const source = [
+    "import vm from 'node:vm';",
+    "import express from 'express'; const app = express();",
+    "const load = new Function('name', 'return import(name)');",
+    'let cached;',
+    'async function parser() {',
+    "  if (cached == null) cached = (async () => { const library = await load('libxml2-wasm'); return library; })();",
+    '  return await cached;',
+    '}',
+    "app.post('/', async (req, res) => {",
+    '  const xml = await parser();',
+    '  const data = req.body.text;',
+    '  const option = xml.ParseOption.XML_PARSE_NOBLANKS;',
+    '  const sandbox = { xml, data, option };',
+    '  vm.createContext(sandbox);',
+    '  vm.runInContext("xml.XmlDocument.fromString(data, { option })", sandbox, { timeout: 1000 });',
+    '});',
+  ].join('\n');
+  const classifications = (sample: string) =>
+    scan(sample, 'vm-sandbox-escape').map((finding) => !!finding.contextualReason);
+  assert.deepEqual(classifications(source), [true]);
+  const arrowLoader = source.replace('async function parser()', 'const parser = async () =>');
+  assert.deepEqual(classifications(arrowLoader), [true]);
+  assert.deepEqual(classifications(arrowLoader.replace('const parser', 'let parser')), [false]);
+  assert.deepEqual(classifications(arrowLoader.replace('libxml2-wasm', 'unknown-parser')), [false]);
+  assert.deepEqual(classifications(source.replace('await parser()', "await import('libxml2-wasm')")), [true]);
+  const imported = "import * as xml from 'libxml2-wasm';\n" + source.replace('const xml = await parser();', '');
+  assert.deepEqual(classifications(imported), [true]);
+  for (const [original, replacement] of [
+    ['libxml2-wasm', 'unknown-parser'],
+    ['return import(name)', 'return custom(name)'],
+    ['return await cached', 'cached = other; return await cached'],
+    ['vm.createContext(sandbox);', 'sandbox.xml = custom;'],
+    ['vm.createContext(sandbox);', 'xml.XmlDocument.fromString = custom;'],
+    ['{ xml, data, option }', '{ xml, data, option, extra: req.body }'],
+    ['xml.ParseOption.XML_PARSE_NOBLANKS', 'req.body.options'],
+    ['fromString(data, { option })', 'fromString(evaluate(data))'],
+  ]) {
+    assert.deepEqual(classifications(source.replace(original, replacement)), [false], replacement);
+  }
+});
+
 test('vm-sandbox-escape: allows static vm literals without context and isolated-vm', () => {
   assert.deepEqual(scan('import vm from "node:vm";\nvm.runInNewContext("1 + 1");', 'vm-sandbox-escape'), []);
   assert.deepEqual(scan('import vm from "node:vm";\nnew vm.Script("return 42;");', 'vm-sandbox-escape'), []);
