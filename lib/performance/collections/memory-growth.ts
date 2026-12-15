@@ -5,6 +5,7 @@ import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.
 import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { checkWholePayload } from './whole-payload.js';
+import { configuredCacheKey } from './cache-key-context.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -277,7 +278,7 @@ function keyVerdict(write: WriteUse, checker: CheckerAdapter): KeyVerdict {
   const key = write.member === 'push' ? undefined : write.key;
   if (!key) return 'request';
   if (isBoundedType(checker.getTypeAtLocation(key)) || collectionKeyIsBounded(write, checker)) return 'bounded';
-  return derivesFromRequest(key, checker) ? 'request' : 'other';
+  return derivesFromRequest(key, checker) && !configuredCacheKey(key, checker) ? 'request' : 'other';
 }
 
 // The first write that grows an unevicted collection, or undefined when the collection looks

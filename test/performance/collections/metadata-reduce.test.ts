@@ -11,6 +11,112 @@ function copyReasons(source: string, locations: [number, number][]) {
   return reports.map(({ contextualReason }) => contextualReason);
 }
 
+test('option-state updates distinguish action pages from caller-sized batches', () => {
+  const reasons = copyReasons(
+    `
+    'use client';
+    type Option = {label: string; value: string; options?: Option[]};
+    type Page = {docs: Option[]; limit: number; totalPages: number; hasNextPage: boolean};
+    type Action = {type: 'add'; page: Page; batch: {docs: Option[]}} | {type: 'clear'};
+    export const update = (state: Option[], action: Action): Option[] => {
+      if (action.type === 'clear') return [];
+      const { page, batch } = action;
+      const options = page.docs.reduce((out, entry) => [...out, entry], [] as Option[]);
+      const rows = batch.docs.reduce((out, entry) => [...out, entry], [] as Option[]);
+      return [...state, ...options, ...rows];
+    };
+  `,
+    [
+      [9, 57],
+      [10, 55],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
+test('a localized breadcrumb formatter differs from serializing an arbitrary list', () => {
+  const source = `
+    import type { IntlShape } from 'react-intl';
+    export const crumb = (parts: string[]) =>
+      parts.reduce((out, part) => [...out, part.trim()], [] as string[]).join(' › ');
+    export const csv = (parts: string[]) =>
+      parts.reduce((out, part) => [...out, part.trim()], [] as string[]).join(',');
+  `;
+  const positions: [number, number][] = [
+    [4, 36],
+    [6, 36],
+  ];
+  assert.deepEqual(copyReasons(source, positions).map(Boolean), [true, false]);
+  assert.deepEqual(copyReasons(source.replace('react-intl', 'other'), positions).map(Boolean), [false, false]);
+});
+
+test('model attribute projections require metadata at every local call', () => {
+  const reasons = copyReasons(
+    `
+    type Model = { uid: string; indexes: string[]; foreignKeys: string[]; tableName: string; attributes: Record<string, unknown> };
+    const fields = (input: Record<string, unknown>) =>
+      Object.entries(input).reduce((out, [key]) => ({ ...out, [key]: true }), {});
+    const mixed = (input: Record<string, unknown>) =>
+      Object.entries(input).reduce((out, [key]) => ({ ...out, [key]: true }), {});
+    export function render(model: Model, row: { attributes: Record<string, unknown> }) {
+      return [fields(model.attributes), mixed(model.attributes), mixed(row.attributes)];
+    }
+  `,
+    [
+      [4, 55],
+      [6, 55],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
+test('groups of model identifiers and conditionally registered literal names exclude runtime lists', () => {
+  const reasons = copyReasons(
+    `
+    type Model = { uid: string; attributes: object; indexes: string[]; foreignKeys: string[] };
+    const counts = (keys: string[]) => keys.reduce((out, key) => ({ ...out, [key]: 0 }), {});
+    const runtime = (keys: string[]) => keys.reduce((out, key) => ({ ...out, [key]: 0 }), {});
+    export function setup(models: Model[], dynamic: string) {
+      const ids = models.map(model => model.uid);
+      const optional: string[] = [];
+      if (dynamic) { optional.push('cache'); }
+      const rows: string[] = [];
+      if (dynamic) { rows.push(dynamic); }
+      return [counts([...ids]), counts(optional), runtime([...ids]), runtime(rows)];
+    }
+  `,
+    [
+      [3, 69],
+      [4, 70],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
+test('typed extension lookups differ from arbitrary arrays of callbacks', () => {
+  const reasons = copyReasons(
+    `
+    import get from 'lodash/get';
+    type Factory = () => string[];
+    type Group = { form: { sections: Factory[] } };
+    class Registry {
+      types!: { component: Group; contentType: Group; attribute: Record<string, Group> };
+      load(path: string[], callbacks: Factory[]) {
+        const handlers = get(this.types, [...path, 'form', 'sections'], []) as Factory[];
+        const configured = handlers.reduce((all, fn) => [...all, ...fn()], [] as string[]);
+        const runtime = callbacks.reduce((all, fn) => [...all, ...fn()], [] as string[]);
+        return [configured, runtime];
+      }
+    }
+  `,
+    [
+      [9, 58],
+      [10, 56],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
 test('recursive field declarations are contextual, but lists of runtime objects stay actionable', () => {
   const reasons = copyReasons(
     `

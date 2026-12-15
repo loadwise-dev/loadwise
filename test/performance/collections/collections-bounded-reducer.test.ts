@@ -14,6 +14,150 @@ function copyingReducers(source: string) {
   return lint(source).filter(({ ruleId }) => ruleId === 'reduce-copy-accumulator');
 }
 
+test('schema selectors distinguish TypeORM conflict paths from ordinary runtime keys', () => {
+  const source = `
+    import type { FindOptionsWhere } from 'typeorm';
+    import type { UpsertOptions } from 'typeorm/repository/UpsertOptions';
+    export function targets<T>(rows: T[], options: string[] | UpsertOptions<T>, keys: string[]) {
+      const paths = Array.isArray(options) ? options : (options.conflictPaths ?? []);
+      const names = Array.isArray(paths) ? paths : Object.keys(paths);
+      return rows.map(row => {
+        keys.reduce<FindOptionsWhere<T>>((out,key) => ({...out,[key]:row[key]}), {});
+        return names.reduce<FindOptionsWhere<T>>((out,key) => ({...out,[key]:row[key]}), {});
+      });
+    }
+  `;
+  assert.deepEqual(reducerContexts(source), [
+    [8, false],
+    [9, true],
+  ]);
+  assert.deepEqual(reducerContexts(source.replace('typeorm/repository/UpsertOptions', 'other')), [
+    [8, false],
+    [9, false],
+  ]);
+});
+
+test('destructured field lists follow non-expanding projections of fixed registry rows only', () => {
+  const source = `
+    import { table } from './tables';
+    const build = ({ fields }: { fields: {name:string}[] }) =>
+      fields.reduce((out,field) => ({...out,[field.name]:true}), {});
+    export function run(kind: 'small'|'large', extra:{name:string}[]) {
+      const names = Object.values(table[kind]);
+      const fields = names.filter(Boolean).flatMap(name => {
+        const field = {name};
+        return [field];
+      });
+      if (!fields.length) return;
+      return build({fields});
+    }
+  `;
+  const files = { 'tables.ts': "export const table = {small:{a:'a'},large:{a:'a',b:'b'}} as const;" };
+  assert.deepEqual(reducerContexts(source, files), [[4, true]]);
+  for (const dynamic of [
+    source.replace('return [field]', 'return [field,...extra]'),
+    source.replace('return build', 'fields.push(...extra); return build'),
+    source.replace('return build', 'build({fields: extra}); return build'),
+    source.replace('const build', 'export const build'),
+  ])
+    assert.deepEqual(reducerContexts(dynamic, files), [[4, false]]);
+});
+
+test('catalog entries projected by a private helper stay contextual only when all rows have fixed fields', () => {
+  const source = `
+    import { rules, tags } from './catalog';
+    const project = (fields: Record<string,string>) =>
+      Object.entries(fields).reduce((out,[key,value]) => ({...out,[key]:value}), {});
+    export function render(kind: 'one'|'two', enabled: boolean) {
+      const selected = enabled ? rules[kind] : undefined;
+      project(selected?.fields ?? {});
+      project(tags[kind].fields);
+    }
+  `;
+  const catalog = `
+    const types = {one:'one',two:'two'} as const;
+    export const rules = {
+      [types.one]: {fields:{label:'text'}}, [types.two]: {fields:{}}
+    } as const satisfies Record<string,unknown>;
+    export const tags = {one:{fields:{}}, two:{fields:{href:'link'}}} as const;
+    export const hasRule = (kind:string) => Object.prototype.hasOwnProperty.call(rules,kind);
+  `;
+  assert.deepEqual(reducerContexts(source, { 'catalog.ts': catalog }), [[4, true]]);
+  const dynamic = catalog.replace("href:'link'", '...external');
+  assert.deepEqual(reducerContexts(source, { 'catalog.ts': dynamic }), [[4, false]]);
+  assert.deepEqual(reducerContexts(source, { 'catalog.ts': catalog + 'mutate(rules);' }), [[4, false]]);
+});
+
+test('catalog entries with local overrides reject runtime writes and aliases', () => {
+  const source = `
+    const project = (fields: Record<string,string>) =>
+      Object.entries(fields).reduce((out,[key,value]) => ({...out,[key]:value}), {});
+    export function render(kind: 'one'|'two', extra: string) {
+      const rules = { one: {label:'text'}, two: {href:'link'} };
+      project(rules[kind]);
+      project({...rules['one'], text: extra});
+    }
+  `;
+  assert.deepEqual(reducerContexts(source), [[3, true]]);
+  for (const mutation of [
+    'rules[kind][extra] = extra;',
+    'const row = rules[kind]; row[extra] = extra;',
+    'mutate(rules);',
+  ]) {
+    assert.deepEqual(
+      reducerContexts(source.replace('project(rules', mutation + ' project(rules')),
+      [[3, false]],
+      mutation,
+    );
+  }
+});
+
+test('projecting keys of one indexed object can transform fields through local constants', () => {
+  const source = `
+    export function compare<T extends object, K extends keyof T>(row: T[K], keys: (keyof T[K])[]) {
+      keys.reduce((out, key) => {
+        const current = row[key];
+        if (current) {
+          const ordered = String(current);
+          return { ...out, [key]: JSON.stringify(ordered) };
+        }
+        return { ...out, [key]: current };
+      }, {});
+      keys.reduce((out, key) => {
+        let current = row[key];
+        return { ...out, [key]: current };
+      }, {});
+    }
+  `;
+  assert.deepEqual(reducerContexts(source), [
+    [7, true],
+    [13, false],
+  ]);
+});
+
+test('filtered keyof projections allow the source as alternative seed, but reject unrelated or dictionary seeds', () => {
+  const source = `
+    type Names<T> = Extract<keyof T, string>;
+    type TextKeys<T> = { [K in Names<T>]: T[K] extends string ? K : never }[Names<T>];
+    export function trim<T, Keys extends TextKeys<T>[]>(obj: T, keys: Keys, pick: boolean, other: T) {
+      keys.reduce((out, key) => {
+        const value = obj[key];
+        if (typeof value !== "string") return out;
+        return { ...out, [key]: String(value) };
+      }, pick ? ({} as T) : obj);
+      keys.reduce((out, key) => ({ ...out, [key]: obj[key] }), pick ? ({} as T) : other);
+    }
+    export function open<T extends Record<string, string>>(obj: T, keys: TextKeys<T>[]) {
+      keys.reduce((out, key) => ({ ...out, [key]: obj[key] }), {});
+    }
+  `;
+  assert.deepEqual(reducerContexts(source), [
+    [8, true],
+    [10, false],
+    [13, false],
+  ]);
+});
+
 test('enum-style const tables preserve the finite domain limit without widening the arbitrary table limit', () => {
   const fields = (size: number) => Array.from({ length: size }, (_, index) => `k${index}: 'k${index}'`).join(',');
   assert.deepEqual(

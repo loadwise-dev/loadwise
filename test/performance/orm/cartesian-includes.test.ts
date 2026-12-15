@@ -174,6 +174,36 @@ test('reports Sequelize includes of two collection associations', () => {
   );
 });
 
+test('Sequelize joins used only as root filters keep a contextual warning without separate loading advice', () => {
+  const [filtered, projected, unrelated, nested] = findings(`
+    declare const Op: { or: symbol };
++    export const a = () => Author.findAll({
+      where: { [Op.or]: [{ '$posts.id$': 1 }, { '$tags.id$': 2 }] },
+      include: [{ association: 'posts', attributes: [] }, { association: 'tags', attributes: [] }],
+    });
+    export const b = () => Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [{ association: 'posts', attributes: [] }, { association: 'tags', attributes: ['id'] }],
+    });
+    export const c = () => Author.findAll({
+      where: { '$posts.id$': 1, '$other.id$': 2 },
+      include: [{ association: 'posts', attributes: [] }, { association: 'tags', attributes: [] }],
+    });
+    export const d = () => Author.findAll({
+      where: { '$posts.id$': 1, '$tags.id$': 2 },
+      include: [
+        { association: 'posts', attributes: [], include: [{ association: 'comments', attributes: ['id'] }] },
+        { association: 'tags', attributes: [] },
+      ],
+    });
+  `);
+  assert.ok(filtered.contextualReason);
+  assert.doesNotMatch(filtered.message, /separate: true/);
+  assert.equal(projected.contextualReason, undefined);
+  assert.equal(unrelated.contextualReason, undefined);
+  assert.equal(nested.contextualReason, undefined);
+});
+
 test('accepts separate includes, a single collection and to-one includes', () => {
   assert.deepEqual(
     findings(`export const a = () => Author.findAll({ include: [{ model: Post, separate: true }, { model: Tag }] });

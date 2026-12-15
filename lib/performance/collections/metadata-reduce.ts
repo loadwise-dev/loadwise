@@ -1,9 +1,15 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
-import { referencesOf, resolveImportedBinding, singleUseConstValue } from '../../shared/analysis/ast-semantics.js';
+import { hasUseClientDirective } from '../../shared/analysis/execution-context.js';
+import {
+  constInitializer,
+  referencesOf,
+  resolveImportedBinding,
+  singleUseConstValue,
+} from '../../shared/analysis/ast-semantics.js';
 import { isStandardArrayCall } from './repeated.js';
 import { enumeratedArgument } from './collection-bounds.js';
-import { fallbackOperators, typeParts } from './collection-bindings.js';
+import { fallbackOperators, mayChange, smallLiteralLimit, syncCallback, typeParts } from './collection-bindings.js';
 import type { Expression } from 'typescript';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 
@@ -208,9 +214,156 @@ function typeLiteralMembers(input: Expression, checker: CheckerAdapter): boolean
   return factory?.module === 'typescript' && factory.exported === 'factory';
 }
 
+// A helper can erase the column type with Record<string, any> or string[].
+// Require direct calls and no reassignment of the parameter.
+function allLocalInputs(
+  fields: Expression,
+  checker: CheckerAdapter,
+  accepts: (argument: Expression) => boolean,
+): boolean {
+  if (!ts.isIdentifier(fields)) return false;
+  const parameter = checker.getSymbolAtLocation(fields)?.valueDeclaration;
+  if (!parameter || !ts.isParameter(parameter) || !ts.isIdentifier(parameter.name)) return false;
+  const owner = parameter.parent;
+  if (!ts.isArrowFunction(owner) || owner.parameters.length !== 1 || parameter.initializer || parameter.dotDotDotToken)
+    return false;
+  if (referencesOf(parameter.name, owner.body, checker).length !== 1) return false;
+  const declaration = owner.parent;
+  if (
+    !ts.isVariableDeclaration(declaration) ||
+    !ts.isIdentifier(declaration.name) ||
+    !(declaration.parent.flags & ts.NodeFlags.Const)
+  )
+    return false;
+  const calls = referencesOf(declaration.name, fields.getSourceFile(), checker);
+  return (
+    calls.length > 0 &&
+    calls.every((reference) => {
+      const call = reference.parent;
+      if (!ts.isCallExpression(call) || call.expression !== reference) return false;
+      const [argument] = call.arguments;
+      return !!argument && accepts(argument);
+    })
+  );
+}
+
+function modelIdentifiers(list: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(list)) return false;
+  const map = constInitializer(list, checker);
+  if (
+    !map ||
+    !ts.isCallExpression(map) ||
+    !ts.isPropertyAccessExpression(map.expression) ||
+    map.expression.name.text !== 'map' ||
+    !isStandardArrayCall(map, checker)
+  )
+    return false;
+  const callback = syncCallback(map.arguments[0]);
+  if (!callback || !ts.isPropertyAccessExpression(callback.body) || callback.body.name.text !== 'uid') return false;
+  const model = callback.body.expression;
+  if (
+    !callback.parameters.length ||
+    !ts.isIdentifier(model) ||
+    checker.getSymbolAtLocation(model)?.valueDeclaration !== callback.parameters[0]
+  )
+    return false;
+  const type = checker.getTypeAtLocation(model);
+  if (!hasFields(type, ['attributes', 'indexes', 'foreignKeys'])) return false;
+  const block = ts.findAncestor(map, ts.isBlock);
+  return !!block && !mayChange(checker.getSymbolAtLocation(list), block, checker);
+}
+
+// A list may be initialized empty and populated with optional literal names.
+// Only direct conditional pushes are safe, never loops, callbacks or aliases.
+function literalNames(list: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(list)) return false;
+  const initial = constInitializer(list, checker);
+  if (!initial || !ts.isArrayLiteralExpression(initial) || initial.elements.length) return false;
+  const block = ts.findAncestor(initial, ts.isBlock);
+  if (!block || !ts.isBlock(block)) return false;
+  if (
+    ts.findAncestor(list, ts.isBlock) !== block ||
+    ts.findAncestor(list, ts.isFunctionLike) !== ts.findAncestor(initial, ts.isFunctionLike)
+  )
+    return false;
+  const uses = referencesOf(list, block, checker).filter((use) => use.pos >= initial.end && use.pos < list.pos);
+  return (
+    uses.length <= smallLiteralLimit &&
+    uses.every((use) => {
+      const method = use.parent;
+      if (!ts.isPropertyAccessExpression(method) || method.expression !== use || method.name.text !== 'push')
+        return false;
+      const call = method.parent;
+      if (!ts.isCallExpression(call) || call.arguments.length !== 1 || !ts.isStringLiteralLike(call.arguments[0]))
+        return false;
+      const branch = call.parent.parent;
+      return (
+        ts.isExpressionStatement(call.parent) &&
+        ts.isBlock(branch) &&
+        ts.isIfStatement(branch.parent) &&
+        branch.parent.parent === block
+      );
+    })
+  );
+}
+
+function modelNameGroups(input: Expression, checker: CheckerAdapter): boolean {
+  if (arrayElement(checker.getTypeAtLocation(input), checker)?.flags !== ts.TypeFlags.String) return false;
+  let hasModels = false;
+  return (
+    allLocalInputs(input, checker, (argument) => {
+      if (!ts.isArrayLiteralExpression(argument)) return literalNames(argument, checker);
+      hasModels = true;
+      return (
+        argument.elements.length > 0 &&
+        argument.elements.every(
+          (element) => ts.isSpreadElement(element) && modelIdentifiers(element.expression, checker),
+        )
+      );
+    }) && hasModels
+  );
+}
+
+// A typed list of extension factories read from an instance's registry.
+// A dynamically selected list of records lacks the factory signature.
+function extensionFactories(source: Expression, input: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(source) || source.arguments.length !== 3) return false;
+  const [registry, path, fallback] = source.arguments;
+  if (
+    !ts.isPropertyAccessExpression(registry) ||
+    registry.expression.kind !== ts.SyntaxKind.ThisKeyword ||
+    !ts.isArrayLiteralExpression(path) ||
+    !ts.isArrayLiteralExpression(fallback) ||
+    fallback.elements.length
+  )
+    return false;
+  const lookup = resolveImportedBinding(source.expression, checker);
+  if (lookup?.module !== 'lodash/get' || lookup.exported !== 'default') return false;
+  const factory = arrayElement(checker.getTypeAtLocation(input), checker);
+  const signatures = factory?.getCallSignatures();
+  if (signatures?.length !== 1 || !checker.isArrayType(checker.getReturnTypeOfSignature(signatures[0]))) return false;
+  const registryType = checker.getTypeAtLocation(registry);
+  const category = registryType.getProperty('component')?.valueDeclaration;
+  const content = registryType.getProperty('contentType')?.valueDeclaration;
+  if (!category || !content || !factory?.aliasSymbol) return false;
+  let group = checker.getTypeAtLocation(category);
+  if (!group.getSymbol() || group.getSymbol() !== checker.getTypeAtLocation(content).getSymbol()) return false;
+  const [prefix, ...segments] = path.elements;
+  if (!prefix || !ts.isSpreadElement(prefix) || !segments.length) return false;
+  for (const segment of segments) {
+    if (!ts.isStringLiteral(segment)) return false;
+    const property = group.getProperty(segment.text)?.valueDeclaration;
+    if (!property) return false;
+    group = checker.getTypeAtLocation(property);
+  }
+  return arrayElement(group, checker)?.aliasSymbol === factory.aliasSymbol;
+}
+
 function dictionaryReason(original: Expression, checker: CheckerAdapter): string | undefined {
   const input = singleUseConstValue(original, checker) ?? original;
   if (!ts.isCallExpression(input)) return;
+  if (extensionFactories(input, original, checker))
+    return 'Combines sections supplied by registered extensions. Review the copy cost if extensions produce many sections.';
   const source =
     ts.isPropertyAccessExpression(input.expression) &&
     ['filter', 'sort'].includes(input.expression.name.text) &&
@@ -229,6 +382,18 @@ function dictionaryReason(original: Expression, checker: CheckerAdapter): string
       ? ts.skipOuterExpressions(value.left)
       : value;
   const indexes = checker.getIndexInfosOfType(checker.getTypeAtLocation(fields));
+  if (
+    indexes.length &&
+    allLocalInputs(
+      fields,
+      checker,
+      (argument) =>
+        ts.isPropertyAccessExpression(argument) &&
+        argument.name.text === 'attributes' &&
+        hasFields(checker.getTypeAtLocation(argument.expression), ['uid', 'tableName', 'indexes', 'foreignKeys']),
+    )
+  )
+    return 'Local callers pass model attribute declarations. Review the copy cost if other callers supply runtime dictionaries.';
   for (const { keyType, type } of indexes) {
     if (!hasBitFlag(keyType.flags, ts.TypeFlags.String)) continue;
     if (attributeDefinition(type) || layoutDictionary(fields, type, checker)) return schemaReason;
@@ -236,7 +401,73 @@ function dictionaryReason(original: Expression, checker: CheckerAdapter): string
   }
 }
 
+// A paginated action supplies one page to an option-state reducer. A batch of
+// documents passed directly by a caller can instead contain every selected row.
+function paginatedOptions(input: Expression, checker: CheckerAdapter): boolean {
+  if (
+    !ts.isPropertyAccessExpression(input) ||
+    !['docs', 'items', 'results'].includes(input.name.text) ||
+    !hasUseClientDirective(input.getSourceFile())
+  )
+    return false;
+  const page = input.expression;
+  if (!ts.isIdentifier(page) || !hasFields(checker.getTypeAtLocation(page), ['limit', 'totalPages', 'hasNextPage']))
+    return false;
+  const field = checker.getSymbolAtLocation(page)?.valueDeclaration;
+  if (!field || !ts.isBindingElement(field) || !ts.isObjectBindingPattern(field.parent)) return false;
+  const declaration = field.parent.parent;
+  if (!ts.isVariableDeclaration(declaration) || !declaration.initializer || !ts.isIdentifier(declaration.initializer))
+    return false;
+  const reducer = ts.findAncestor(input, ts.isFunctionLike);
+  if (!reducer || !ts.isArrowFunction(reducer) || !reducer.type || reducer.parameters.length !== 2) return false;
+  const [state, action] = reducer.parameters;
+  if (
+    !checker.getTypeAtLocation(action).isUnion() ||
+    checker.getSymbolAtLocation(declaration.initializer)?.valueDeclaration !== action
+  )
+    return false;
+  const option = arrayElement(checker.getTypeAtLocation(state), checker);
+  const output = arrayElement(checker.getTypeAtLocation(reducer.type), checker);
+  return (
+    !!option &&
+    !!option.getSymbol() &&
+    option.getSymbol() === output?.getSymbol() &&
+    hasFields(option, ['label', 'value', 'options'])
+  );
+}
+
+// Restrict this hint to a formatter returning a breadcrumb directly. Joining
+// arbitrary rows or returning the intermediate array is a different workload.
+function breadcrumbLabel(input: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(input)) return false;
+  const join = input.parent.parent.parent;
+  if (!ts.isPropertyAccessExpression(join) || join.name.text !== 'join' || !ts.isCallExpression(join.parent))
+    return false;
+  const [separator] = join.parent.arguments;
+  if (!separator || !ts.isStringLiteralLike(separator) || !/^\s+[›»>]\s+$/.test(separator.text)) return false;
+  const formatter = join.parent.parent;
+  if (
+    !ts.isArrowFunction(formatter) ||
+    formatter.parameters.length !== 1 ||
+    checker.getSymbolAtLocation(input)?.valueDeclaration !== formatter.parameters[0]
+  )
+    return false;
+  if (arrayElement(checker.getTypeAtLocation(input), checker)?.flags !== ts.TypeFlags.String) return false;
+  return input
+    .getSourceFile()
+    .statements.some(
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        ['react-intl', 'vue-i18n', 'react-i18next'].includes(statement.moduleSpecifier.text),
+    );
+}
+
 export function metadataReduceReason(input: Expression, checker: CheckerAdapter): string | undefined {
+  if (paginatedOptions(input, checker))
+    return 'Builds UI options from a paginated action. Check page sizes and whether the API can return all options at once.';
+  if (breadcrumbLabel(input, checker))
+    return 'Formats a breadcrumb for display. Review the copy cost for deep paths or formatting repeated across many entries.';
   if (
     nestedFields(input, checker) ||
     constraintColumns(input, checker) ||
@@ -245,5 +476,7 @@ export function metadataReduceReason(input: Expression, checker: CheckerAdapter)
   )
     return schemaReason;
   if (configuredNames(input, checker)) return configurationReason;
+  if (ts.isIdentifier(input) && modelNameGroups(input, checker))
+    return 'Local calls enumerate model identifiers and fixed names. Review copy costs for large or generated schemas.';
   return dictionaryReason(input, checker);
 }

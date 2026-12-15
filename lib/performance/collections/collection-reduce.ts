@@ -23,6 +23,8 @@ import { arraySizeBound, enumeratedArgument, isLiteralList } from './collection-
 import { enumeratesConstantTable, selectsDeclaredFields } from './table-reduce.js';
 import { metadataReduceReason } from './metadata-reduce.js';
 import { localProjectionReason } from './local-projection-reduce.js';
+import { configurationReduceReason } from './configuration-reduce.js';
+import { fieldRead, projectsKeys, projectsObject, projectsConflictPaths } from './field-projection.js';
 import {
   addsAnotherItem,
   addsDynamicKey,
@@ -351,25 +353,29 @@ function refersToParameter(value: Expression, parameter: ParameterDeclaration, c
 }
 
 // Like Object.keys(source), a caller-selected (keyof T)[] can project fields from one object.
-function projectsGenericFields(call: CallExpression, spread: Node, checker: CheckerAdapter): boolean {
+function fieldProjectionReason(
+  call: CallExpression,
+  input: Expression,
+  spread: Node,
+  checker: CheckerAdapter,
+): string | undefined {
   const literal = spread.parent;
-  if (!ts.isObjectLiteralExpression(literal) || literal.properties.length !== 2) return false;
+  if (!ts.isObjectLiteralExpression(literal) || literal.properties.length !== 2) return;
   const field = literal.properties.find((entry) => entry !== spread);
-  if (!field || !ts.isPropertyAssignment(field) || !ts.isComputedPropertyName(field.name)) return false;
+  if (!field || !ts.isPropertyAssignment(field) || !ts.isComputedPropertyName(field.name)) return;
   const key = field.name.expression;
-  if (!(checker.getTypeAtLocation(key).flags & ts.TypeFlags.Index)) return false;
+  const generic = projectsKeys(checker.getTypeAtLocation(key), checker);
+  if (!generic && !projectsConflictPaths(call, input, checker)) return;
   const callback = syncCallback(call.arguments[0]);
   const item = callback?.parameters[1];
-  if (!callback || !item || !refersToParameter(key, item, checker)) return false;
-  if (!call.arguments[1] || !isEmptyObjectLiteral(call.arguments[1])) return false;
-  if (mayChange(checker.getSymbolAtLocation(callback.parameters[0].name), callback.body, checker)) return false;
-  const value = ts.skipOuterExpressions(field.initializer);
-  const initial = ts.isIdentifier(value) ? unchangedConstant(value, checker)?.binding.initializer : value;
-  const read = initial && ts.isCallExpression(initial) ? initial.arguments[0] : initial;
-  if (!read || !ts.isElementAccessExpression(read) || !refersToParameter(read.argumentExpression, item, checker))
-    return false;
-  const source = checker.getTypeAtLocation(read.expression);
-  return !!(source.flags & ts.TypeFlags.TypeParameter) && !checker.getIndexInfosOfType(source).length;
+  if (!callback || !item || !refersToParameter(key, item, checker)) return;
+  if (!call.arguments[1]) return;
+  if (mayChange(checker.getSymbolAtLocation(callback.parameters[0].name), callback.body, checker)) return;
+  const read = fieldRead(field.initializer, checker);
+  if (!read || !refersToParameter(read.argumentExpression, item, checker)) return;
+  if (generic) return projectsObject(read, call.arguments[1], checker) ? genericObjectReason : undefined;
+  if (isEmptyObjectLiteral(call.arguments[1]))
+    return 'Projects one TypeORM upsert conflict target. Review if many conflict columns are copied for every entity.';
 }
 
 function fixedMembershipList(list: Expression, checker: CheckerAdapter): boolean {
@@ -464,12 +470,15 @@ function boundedReduceReason(
   if (metadataReason) return metadataReason;
   const projection = localProjectionReason(input, checker);
   if (projection) return projection;
+  const configuration = configurationReduceReason(call, input, checker);
+  if (configuration) return configuration;
   if (isDecoratorArgument(input, checker)) return decoratorArgumentReason;
   if (hasShortListCallers(input, checker, program)) return shortCallerListsReason;
   if (isTestSource(input.getSourceFile().fileName)) return testSourceReason;
   if (runsAtModuleLoad(call)) return moduleLoadReason;
-  if (enumeratesGenericObject(input, checker) || projectsGenericFields(call, spread, checker))
-    return genericObjectReason;
+  if (enumeratesGenericObject(input, checker)) return genericObjectReason;
+  const fields = fieldProjectionReason(call, input, spread, checker);
+  if (fields) return fields;
   if (combinesTableEntries(call, spread, checker)) return enumListReason;
   if (hasBoundedKeyWrites(call, input, spread, checker)) return repeatedKeyReason;
   if (enumeratesSchemaProperties(input, checker)) return schemaPropertiesReason;

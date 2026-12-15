@@ -325,6 +325,50 @@ export function read(id: string) { return lookup.get(id) ?? 0; }`;
   assert.deepEqual(cacheFindings(constantTable), []);
 });
 
+test('configured cache keys require every component to use a checked value or literal fallback', () => {
+  const source = `import settings from './languages.config';
+const bundles = ['messages'];
+const translationCache = new Map<string, object>();
+export function translate(input: string, name: string) {
+  let locale = input;
+  locale = settings.locales.includes(locale) ? locale : 'en';
+  const bundle = bundles.includes(name) ? name : 'messages';
+  const key = \`\${locale}/\${bundle}\`;
+  const hit = translationCache.get(key);
+  if (hit) return hit;
+  translationCache.set(key, {});
+}`;
+  assert.ok(cacheFindings(source)[0].contextualReason);
+  for (const change of [
+    source.replace('? name', '? input'),
+    source.replace("'messages';", 'input;'),
+    source.replace('const key', 'locale = input; const key'),
+    source.replace('locale = settings', 'if (name) locale = settings'),
+    source.replace('settings.locales', 'input'),
+  ])
+    assert.equal(cacheFindings(change)[0].contextualReason, undefined);
+});
+
+test('private locale cache only inherits context from exclusively configured callers', () => {
+  const source = `import settings from './settings';
+const cache = new Map<string, object>();
+function read(language: string) {
+  const hit = cache.get(language);
+  if (hit) return hit;
+  cache.set(language, new Intl.Collator(language));
+}
+export function show() { return read(settings.language || 'en'); }`;
+  assert.ok(cacheFindings(source)[0].contextualReason);
+  for (const change of [
+    source + 'export { read };',
+    source + 'export function raw(input: string) { return read(input); }',
+    source.replace('const hit', 'language = getInput(); const hit'),
+    source.replace('settings.language', 'settings.userId'),
+    source.replace('new Intl.Collator(language)', '{}'),
+  ])
+    assert.equal(cacheFindings(change)[0].contextualReason, undefined);
+});
+
 test('unbounded locale key is firm on server even when resource lookup is normalized', () => {
   const unbounded = cacheFindings(`type SupportedLocale = 'en' | 'fr';
 declare function normalizeLocale(input: string): SupportedLocale;
