@@ -15,14 +15,15 @@ const editor = workflow('editor-package');
 const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
-test('Ubuntu compatibility shards pin the runner and respect the Node engine minimum', () => {
+test('Ubuntu compatibility shards cannot use a cached Node release below the engine minimum', () => {
   const job = check.jobs['check-compat'];
-  const shards = job.strategy.matrix.include.filter(({ os }) => os.startsWith('ubuntu-'));
-  const minimum = manifest.engines.node.replace(/^>=/, '');
+  const shards = job.strategy.matrix.include.filter(({ os }) => os === 'ubuntu-latest');
   assert.deepEqual(
-    shards,
-    [1, 2, 3, 4].map((shard) => ({ os: 'ubuntu-24.04', node: '^' + minimum, shard })),
+    shards.map(({ shard }) => shard),
+    [1, 2, 3, 4],
   );
+  const minimum = manifest.engines.node.replace(/^>=/, '');
+  for (const shard of shards) assert.equal(shard.node, '^' + minimum);
   const setup = job.steps.find(({ uses }) => uses?.startsWith('actions/setup-node@'));
   assert.equal(setup.with['node-version'], '${{ matrix.node }}');
 });

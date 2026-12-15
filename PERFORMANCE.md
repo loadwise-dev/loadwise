@@ -1,6 +1,6 @@
 # Checker performance
 
-The Windows x64 measurements below describe the versions listed in each section. The latest timing table covers 0.11.0 development. Use the commands below to measure on your own code and hardware.
+The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements). Use the commands below to measure on your own code and hardware.
 
 ## Profiling checker processes and reliability checks
 

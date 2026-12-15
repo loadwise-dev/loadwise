@@ -19,12 +19,15 @@ test('npm Git dependency preparation builds only the resolved checkout and propa
   fs.mkdirSync(path.dirname(compiler), { recursive: true });
   fs.copyFileSync(source, script);
   fs.writeFileSync(compiler, 'console.log(process.argv.slice(2).join(" ")); process.exit(3);');
-  const run = (resolved) =>
+  const run = (resolved, ignoreScripts = 'false') =>
     spawnSync(process.execPath, [script], {
-      env: { ...process.env, npm_package_resolved: resolved },
+      env: { ...process.env, npm_package_resolved: resolved, npm_config_ignore_scripts: ignoreScripts },
       encoding: 'utf8',
     });
   assert.equal(run(path.dirname(directory)).status, 0);
+  const ignored = run(directory, 'true');
+  assert.equal(ignored.status, 0, ignored.stderr);
+  assert.equal(ignored.stdout, '');
   const packed = run(directory);
   assert.equal(packed.status, 3, packed.stderr);
   assert.equal(packed.stdout.trim(), '-p tsconfig.json');

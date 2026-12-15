@@ -90,6 +90,7 @@ test('a baseline file hides the findings it records', async (context) => {
   );
   assert.ok(fs.existsSync(`${directory}/base.json`), written.stderr);
   const after = await scan({ directory, checkers: ['performance'], baseline: 'base.json' });
+  assert.equal(after.status, 'complete', after.notes);
   assert.equal(reportOf(after)?.performance?.findings.length, 0);
 });
 

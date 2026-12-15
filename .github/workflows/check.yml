@@ -325,11 +325,10 @@ jobs:
       matrix:
         include:
           # A bare major can select a cached runner version below engines.node.
-          # Node 22 CLI subprocesses intermittently fail ESM imports on Ubuntu 26.04.
-          - { os: ubuntu-24.04, node: '^22.24.0', shard: 1 }
-          - { os: ubuntu-24.04, node: '^22.24.0', shard: 2 }
-          - { os: ubuntu-24.04, node: '^22.24.0', shard: 3 }
-          - { os: ubuntu-24.04, node: '^22.24.0', shard: 4 }
+          - { os: ubuntu-latest, node: '^22.24.0', shard: 1 }
+          - { os: ubuntu-latest, node: '^22.24.0', shard: 2 }
+          - { os: ubuntu-latest, node: '^22.24.0', shard: 3 }
+          - { os: ubuntu-latest, node: '^22.24.0', shard: 4 }
           - { os: windows-latest, node: 24, shard: 1 }
           - { os: windows-latest, node: 24, shard: 2 }
           - { os: windows-latest, node: 24, shard: 3 }
