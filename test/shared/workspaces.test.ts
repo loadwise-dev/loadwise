@@ -648,6 +648,14 @@ test('recursive workspace globs share overlapping suffixes and collapse adjacent
   assert.deepEqual(names(root), ['nested']);
 });
 
+test('plain workspace globs keep embedded hashes and trim whitespace before comments', (context) => {
+  const root = monorepo(context, {
+    'pnpm-workspace.yaml': 'packages:\n  - packages/a#b   # selected\n',
+    ...packageFiles('packages/a#b', 'selected'),
+  });
+  assert.deepEqual(names(root), ['selected']);
+});
+
 test('pnpm block entries reject YAML scalars that are not plain string globs', (context) => {
   const root = monorepo(context, { 'pnpm-workspace.yaml': 'packages:\n  - true\n' });
   assert.throws(() => names(root), /Invalid unquoted workspace glob/);

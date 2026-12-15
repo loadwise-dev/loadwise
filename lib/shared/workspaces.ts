@@ -85,7 +85,8 @@ function pnpmFlowPatterns(text: string, filename: string): string[] {
 
 function pnpmBlockPattern(value: string, filename: string): string {
   if (!/^['"]/.test(value)) {
-    const pattern = value.replace(/\s+#.*$/, '');
+    const comment = value.search(/\s#/);
+    const pattern = comment < 0 ? value : value.slice(0, comment).trimEnd();
     if (!isPlainWorkspaceGlob(pattern)) throw new Error('Invalid unquoted workspace glob in ' + filename);
     return pattern;
   }

@@ -11,6 +11,7 @@ import {
   mentionsIdentifier,
   requireReview,
 } from './helpers.js';
+import { hasBitMask } from '../../shared/analysis/ast-helpers.js';
 import { drizzleScopeUnverified, drizzleUnfilteredWrite } from './integrity-drizzle.js';
 import { eolOf, formatterNote, unitFor, wrapStatements } from './integrity-wrap.js';
 import {
@@ -455,7 +456,11 @@ function soleConstStatement(
   const list = declaration.parent;
   if (!ts.isVariableDeclarationList(list)) return;
   const statement = list.parent;
-  if (!(list.flags & ts.NodeFlags.Const) || list.declarations.length !== 1 || !ts.isVariableStatement(statement))
+  if (
+    !hasBitMask(list.flags, ts.NodeFlags.Const, ts.NodeFlags.Const) ||
+    list.declarations.length !== 1 ||
+    !ts.isVariableStatement(statement)
+  )
     return;
   const scope = statement.parent;
   if (!ts.isBlock(scope) || statement.modifiers?.length) return;

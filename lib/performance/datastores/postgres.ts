@@ -224,8 +224,8 @@ function reportsLoopQuery(call: CallExpression, owner: RepeatOwner, context: Per
     parameters &&
     ts.isArrayLiteralExpression(parameters) &&
     parameters.elements.length === 1 &&
-    /^\s*select\b[^;'"]*\bwhere\s+[\w.]+\s*=\s*any\s*\(\s*\$1\s*\)\s*;?\s*$/i.test(
-      literalQueryText(call.arguments[0]) ?? '',
+    /^\s*select\b[^;'"]*\bwhere\s+[\w.]+\s*=\s*any\s*\(\s*\$1\s*\)(?:\s*;)?$/i.test(
+      literalQueryText(call.arguments[0])?.trimEnd() ?? '',
     ) &&
     isBatchCollection(parameters.elements[0], owner, context.checker)
   )
