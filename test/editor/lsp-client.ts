@@ -52,13 +52,19 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
     errors += error.message + '\n';
   };
   child.on('error', recordError);
-  child.stdin.on('error', recordError);
+  function rejectRequests(error: Error): void {
+    closed = error;
+    for (const request of pending.values()) request.reject(error);
+    pending.clear();
+  }
+  child.stdin.on('error', (error) => {
+    recordError(error);
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) rejectRequests(error);
+  });
   // Close follows the final stdout response and stderr, including when startup fails.
   const exited = new Promise<number | null>((resolve) => {
     child.once('close', (code, signal) => {
-      closed = new Error(`Language server closed with ${signal ?? `code ${code}`}.\n${errors}`);
-      for (const request of pending.values()) request.reject(closed);
-      pending.clear();
+      rejectRequests(new Error(`Language server closed with ${signal ?? `code ${code}`}.\n${errors}`));
       resolve(code);
     });
   });

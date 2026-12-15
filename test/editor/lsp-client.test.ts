@@ -31,3 +31,22 @@ test('a request fails immediately when the server is alive but its input is clos
   await assert.rejects(client.request('initialize'), /input is closed/);
   await client.exited;
 });
+
+test('a failed input stream rejects outstanding requests before the server exits', async (context) => {
+  const client = startLspClient(tempDirectory(context), 'server', ['-e', 'process.stdin.resume()']);
+  try {
+    const first = client.request('initialize');
+    const second = client.request('shutdown');
+    client.child.stdin.emit('error', new Error('broken input'));
+    const rejected = Promise.all([assert.rejects(first, /broken input/), assert.rejects(second, /broken input/)]);
+    const beforeClose = await Promise.race([
+      rejected.then(() => true),
+      new Promise((resolve) => setImmediate(resolve, false)),
+    ]);
+    assert.equal(beforeClose, true);
+    await assert.rejects(client.request('shutdown'), /broken input/);
+  } finally {
+    client.child.kill();
+    await client.exited;
+  }
+});
