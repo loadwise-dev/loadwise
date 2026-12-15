@@ -1,5 +1,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
-import { referencesOf } from '../../shared/analysis/ast-semantics.js';
+import { constInitializer, referencesOf } from '../../shared/analysis/ast-semantics.js';
+import { isProjectFunction, returnStatements } from '../../shared/analysis/function-syntax.js';
+import { importedFrom } from '../bindings.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { methodName, unwrapAwaited } from './literals.js';
 import type { CallExpression, Identifier, Node, Block, Expression } from 'typescript';
@@ -23,13 +25,14 @@ function forwardedUse(use: Identifier, checker: CheckerAdapter) {
   const object = ts.isShorthandPropertyAssignment(use.parent) ? use.parent.parent : undefined;
   const argument = object ?? use;
   const call = argument.parent;
-  if (!ts.isCallExpression(call) || call.arguments.some(ts.isSpreadElement)) return;
+  if (!ts.isCallExpression(call) || call.arguments.some((argument) => ts.isSpreadElement(argument))) return;
   const method = checker.getResolvedSignature(call)?.declaration;
   if (!method || !ts.isMethodDeclaration(method) || !method.body) return;
   const parameter = method.parameters[call.arguments.indexOf(argument)]?.name;
   if (!parameter) return;
   if (!object) return ts.isIdentifier(parameter) ? soleUse(parameter, method.body, checker) : undefined;
-  if (!ts.isObjectBindingPattern(parameter) || object.properties.some(ts.isSpreadAssignment)) return;
+  if (!ts.isObjectBindingPattern(parameter) || object.properties.some((property) => ts.isSpreadAssignment(property)))
+    return;
   const binding = parameter.elements.find(
     ({ propertyName, name }) => !propertyName && ts.isIdentifier(name) && name.text === use.text,
   );
@@ -145,16 +148,49 @@ function scopedRedirect(use: Identifier, request: Identifier, checker: CheckerAd
   );
 }
 
+function jwtVerification(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (call.arguments.length < 2 || call.arguments.some((argument) => ts.isSpreadElement(argument))) return false;
+  const callee = call.expression;
+  if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'verify') {
+    const source = importedFrom(callee.expression, checker);
+    return source?.module === 'jsonwebtoken' && (source.exported === '*' || source.exported === 'default');
+  }
+  const source = importedFrom(callee, checker);
+  return source?.module === 'jsonwebtoken' && source.exported === 'verify';
+}
+
+// A wrapper may choose different signing keys, but every return path must
+// supply claims verified from the same token, including fallback paths.
+function returnsVerifiedClaims(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (jwtVerification(call, checker)) return true;
+  const target = checker.getResolvedSignature(call)?.declaration;
+  if (!isProjectFunction(target)) return false;
+  const token = target.parameters[0];
+  if (!token || !ts.isIdentifier(token.name) || token.dotDotDotToken || token.initializer) return false;
+  if (referencesOf(token.name, target.body, checker).some((use) => ts.isAssignmentTarget(use))) return false;
+  const returns = returnStatements(target);
+  return (
+    returns.length > 0 &&
+    returns.every(({ expression }) => {
+      const value = unwrapAwaited(expression);
+      if (value && ts.isIdentifier(value)) {
+        const binding = checker.getSymbolAtLocation(value)?.valueDeclaration;
+        if (!binding || !ts.isVariableDeclaration(binding) || !ts.isIdentifier(binding.name)) return false;
+        const reads = referencesOf(binding.name, target.body, checker);
+        if (reads.length !== 1 || reads[0] !== value) return false;
+      }
+      const verification = value && ts.isIdentifier(value) ? constInitializer(value, checker) : value;
+      if (!verification || !ts.isCallExpression(verification) || !jwtVerification(verification, checker)) return false;
+      return checker.getSymbolAtLocation(verification.arguments[0])?.valueDeclaration === token;
+    })
+  );
+}
+
 function scopedDownload(use: Identifier, checker: CheckerAdapter) {
   const service = forwardedUse(use, checker);
   const verifier = service && forwardedUse(service, checker);
   const call = verifier?.parent;
-  if (
-    !call ||
-    !ts.isCallExpression(call) ||
-    call.arguments[0] !== verifier ||
-    !/^verify(?:Jwt)?(?:Token)?$/.test(methodName(call) ?? '')
-  )
+  if (!call || !ts.isCallExpression(call) || call.arguments[0] !== verifier || !returnsVerifiedClaims(call, checker))
     return false;
   const result = resultOf(call);
   if (!result) return false;

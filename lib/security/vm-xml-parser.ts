@@ -1,4 +1,5 @@
 import { ts } from '../shared/analysis/compiler.js';
+import { isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import {
   isUnshadowedGlobal,
   referencesOf,
@@ -63,10 +64,7 @@ function moduleBinding(identifier: Identifier, context: SecurityRuleContext, dep
       resolveImportedBinding(identifier, context.checker)?.module === 'libxml2-wasm'
     );
   }
-  if (
-    declaration.initializer &&
-    (!(declaration.parent.flags & ts.NodeFlags.Const) || !references.every(readsParseOption))
-  )
+  if (declaration.initializer && (!isConstDeclaration(declaration) || !references.every(readsParseOption)))
     return false;
   const source = declaration.initializer ?? cachedImport(references);
   return !!source && xmlModule(source, context, depth + 1);
@@ -94,7 +92,7 @@ function xmlModule(expression: Expression, context: SecurityRuleContext, depth =
   if (
     ts.isFunctionDeclaration(loader) &&
     loader.name &&
-    referencesOf(loader.name, context.sourceFile, checker).some(ts.isAssignmentTarget)
+    referencesOf(loader.name, context.sourceFile, checker).some((reference) => ts.isAssignmentTarget(reference))
   )
     return false;
   const returned = returnedExpressions(loader);

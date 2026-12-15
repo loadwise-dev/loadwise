@@ -197,6 +197,7 @@ test('download and authorization responses inform advice without proving token l
 
 test('a download must reject a wrong purpose on the verified query token', () => {
   const source = [
+    "import * as jwt from 'jsonwebtoken';",
     "import { Controller, Query, Get } from '@nestjs/common';",
     "import type { Response } from 'express';",
     '@Controller() class Files {',
@@ -205,14 +206,24 @@ test('a download must reject a wrong purpose on the verified query token', () =>
     '  }',
     '  async open({key}: {key:string}) {return await this.read(fileId,key);}',
     '  async read(id:string,proof:string) {',
-    '    const claims = await this.jwt.verify(proof);',
+    '    const claims = await this.verify(proof);',
     "    if (claims.purpose !== 'download' || claims.fileId !== id) throw Error();",
     '    return claims;',
     '  }',
+    '  verify(token:string) {const verified = jwt.verify(token, signingKey); return verified;}',
     '}',
   ].join('\n');
   assert.ok(findingsOf(ruleId, source)[0].contextualReason);
+  assert.ok(
+    findingsOf(ruleId, source.replace('this.verify(proof)', 'jwt.verify(proof, signingKey)'))[0].contextualReason,
+  );
   for (const control of [
+    source.replace('jwt.verify(token, signingKey)', 'jwt.decode(token)'),
+    source.replace('jwt.verify(token, signingKey)', 'jwt.verify(other, signingKey)'),
+    source.replace('return verified;', 'if (fallback) return jwt.decode(token); return verified;'),
+    source.replace('return verified;', 'verified.purpose = "download"; return verified;'),
+    source.replace('const verified =', 'const jwt = localDecoder; const verified ='),
+    source.replace('this.verify(proof)', 'this.unknown.verify(proof)'),
     source.replace("'download'", "'session'"),
     source.replace('verify(proof)', 'verify(other)'),
     source.replace('claims.purpose', 'other.purpose'),
