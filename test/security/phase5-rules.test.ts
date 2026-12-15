@@ -210,6 +210,10 @@ test('vm-sandbox-escape: contextualize fixed XML parsing only for a verified mod
   const classifications = (sample: string) =>
     scan(sample, 'vm-sandbox-escape').map((finding) => !!finding.contextualReason);
   assert.deepEqual(classifications(source), [true]);
+  const arrowLoader = source.replace('async function parser()', 'const parser = async () =>');
+  assert.deepEqual(classifications(arrowLoader), [true]);
+  assert.deepEqual(classifications(arrowLoader.replace('const parser', 'let parser')), [false]);
+  assert.deepEqual(classifications(arrowLoader.replace('libxml2-wasm', 'unknown-parser')), [false]);
   assert.deepEqual(classifications(source.replace('await parser()', "await import('libxml2-wasm')")), [true]);
   const imported = "import * as xml from 'libxml2-wasm';\n" + source.replace('const xml = await parser();', '');
   assert.deepEqual(classifications(imported), [true]);

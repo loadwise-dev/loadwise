@@ -85,7 +85,7 @@ function xmlModule(expression: Expression, context: SecurityRuleContext, depth =
       specifier.text === 'libxml2-wasm' &&
       nativeImport(value.expression, context)
     );
-  const callee = ts.skipOuterExpressions(value.expression);
+  const callee = resolveConstant(value.expression, checker);
   const loader = ts.isIdentifier(callee) ? checker.getSymbolAtLocation(callee)?.valueDeclaration : callee;
   if (!loader || !(ts.isArrowFunction(loader) || ts.isFunctionDeclaration(loader)) || loader.parameters.length)
     return false;

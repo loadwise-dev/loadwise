@@ -39,7 +39,7 @@ function forwardedUse(use: Identifier, checker: CheckerAdapter) {
   return binding && ts.isIdentifier(binding.name) ? soleUse(binding.name, method.body, checker) : undefined;
 }
 
-function resultOf(call: CallExpression) {
+function resultOf(call: CallExpression, scope: 'route' | 'verifier') {
   const value = ts.isAwaitExpression(call.parent) ? call.parent : call;
   const result = value.parent;
   if (!ts.isVariableDeclaration(result) || !ts.isIdentifier(result.name) || !isConstDeclaration(result)) return;
@@ -48,7 +48,8 @@ function resultOf(call: CallExpression) {
   const next = statement.parent.statements[statement.parent.statements.indexOf(statement) + 1];
   if (!next || !ts.isIfStatement(next)) return;
   const exit = ts.isBlock(next.thenStatement) ? next.thenStatement.statements.at(-1) : next.thenStatement;
-  if (!exit || !(ts.isThrowStatement(exit) || (ts.isReturnStatement(exit) && !exit.expression))) return;
+  if (!exit || (!ts.isThrowStatement(exit) && !(scope === 'route' && ts.isReturnStatement(exit) && !exit.expression)))
+    return;
   return { name: result.name, condition: next.expression };
 }
 
@@ -114,7 +115,7 @@ function expiringLookup(call: CallExpression, checker: CheckerAdapter) {
 }
 
 function hasLifetime(set: CallExpression, ttl: Expression | undefined, checker: CheckerAdapter) {
-  if (!ttl || !ts.isIdentifier(ttl)) return false;
+  if (!ttl) return false;
   // A resolved two-argument Map.set ignores a third value. For packages
   // without declarations, require an explicit imported lifetime instead.
   const signature = checker.getResolvedSignature(set)?.declaration;
@@ -122,15 +123,23 @@ function hasLifetime(set: CallExpression, ttl: Expression | undefined, checker: 
   if (signature) {
     if (!ts.isMethodDeclaration(signature) && !ts.isMethodSignature(signature)) return false;
     const parameter = signature.parameters[2]?.name;
-    return !!parameter && ts.isIdentifier(parameter) && lifetime.test(parameter.text);
+    if (!parameter || !ts.isIdentifier(parameter) || !lifetime.test(parameter.text)) return false;
+    if (ts.isNumericLiteral(ttl)) return Number(ttl.text) > 0;
+    if (ts.isBinaryExpression(ttl) && ttl.operatorToken.kind === ts.SyntaxKind.AsteriskToken)
+      return ts.isIdentifier(ttl.left) && ts.isNumericLiteral(ttl.right) && Number(ttl.right.text) > 0;
+    return ts.isIdentifier(ttl) && ttl.text !== 'undefined';
   }
-  return lifetime.test(ttl.text) && checker.getSymbolAtLocation(ttl)?.declarations?.some(ts.isImportSpecifier);
+  return (
+    ts.isIdentifier(ttl) &&
+    lifetime.test(ttl.text) &&
+    checker.getSymbolAtLocation(ttl)?.declarations?.some(ts.isImportSpecifier)
+  );
 }
 
 function scopedRedirect(use: Identifier, request: Identifier, checker: CheckerAdapter) {
   const call = use.parent;
   if (!ts.isCallExpression(call) || call.arguments[0] !== use || call.arguments.length !== 1) return false;
-  const result = resultOf(call);
+  const result = resultOf(call, 'route');
   return (
     !!result &&
     rejectsMismatch(
@@ -192,7 +201,7 @@ function scopedDownload(use: Identifier, checker: CheckerAdapter) {
   const call = verifier?.parent;
   if (!call || !ts.isCallExpression(call) || call.arguments[0] !== verifier || !returnsVerifiedClaims(call, checker))
     return false;
-  const result = resultOf(call);
+  const result = resultOf(call, 'verifier');
   if (!result) return false;
   const verifierMethod = ts.findAncestor(call, ts.isMethodDeclaration);
   if (!verifierMethod) return false;

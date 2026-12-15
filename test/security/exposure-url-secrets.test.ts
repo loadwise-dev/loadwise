@@ -228,6 +228,7 @@ test('a download must reject a wrong purpose on the verified query token', () =>
     source.replace('verify(proof)', 'verify(other)'),
     source.replace('claims.purpose', 'other.purpose'),
     source.replace(' || claims.fileId !== id', ''),
+    source.replace('throw Error()', 'return'),
     source.replace('throw Error()', 'warn()'),
     source.replace('await this.open', 'authenticate(key); await this.open'),
   ])
@@ -254,7 +255,11 @@ test('an authorization redirect needs a resource check and an expiring lookup on
   ].join('\n');
   const reasons = (text: string) => findingsOf(ruleId, text).map((finding) => finding.contextualReason);
   assert.ok(reasons(source)[0]);
+  assert.ok(reasons(source.replace('LINK_TTL', '300'))[0]);
+  assert.ok(reasons(source.replace('LINK_TTL', 'LINK_TTL * 1000'))[0]);
   for (const control of [
+    source.replace('LINK_TTL', '0'),
+    source.replace('LINK_TTL', 'undefined'),
     source.replace(', LINK_TTL', ''),
     source.replace('ttl:number', 'flags:number'),
     source.replace(
@@ -265,8 +270,11 @@ test('an authorization redirect needs a resource check and an expiring lookup on
     source.replace('intent.subjectId', 'other.subjectId'),
     source.replace('this.index(input)', 'this.index(other)'),
     source.replace('this.lookup(key)', 'this.lookup(other)'),
-  ])
-    assert.ok(reasons(control).every((reason) => !reason));
+  ]) {
+    const findings = reasons(control);
+    assert.ok(findings.length > 0);
+    assert.ok(findings.every((reason) => !reason));
+  }
 });
 
 test('outgoing URLs and axios params with credentials are reported', () => {
