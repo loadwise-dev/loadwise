@@ -130,3 +130,103 @@ test('edit and list descriptors must match the layouts on the owning configurati
   );
   assert.deepEqual(reasons.map(Boolean), [true, false]);
 });
+
+test('configured locales and schema components keep ordinary runtime arrays actionable', () => {
+  const reasons = copyReasons(
+    `
+    type Field = { type: string; visible: boolean; required: boolean; configurable: boolean; writable: boolean; components?: string[] };
+    type Localization = { localeCodes: string[]; locales: string[]; defaultLocale: string };
+    export function index(config: Localization, field: Field, runtime: { localeCodes: string[]; components: string[] }) {
+      config.localeCodes.reduce((out, code) => ({ ...out, [code]: true }), {});
+      (field.components || []).reduce((out, key) => ({ ...out, [key]: true }), {});
+      runtime.localeCodes.reduce((out, code) => ({ ...out, [code]: true }), {});
+      runtime.components.reduce((out, key) => ({ ...out, [key]: true }), {});
+    }
+  `,
+    [
+      [5, 51],
+      [6, 56],
+      [7, 52],
+      [8, 50],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, true, false, false]);
+});
+
+test('generated type members require the TypeScript factory rather than a similarly named runtime method', () => {
+  const reasons = copyReasons(
+    `
+    import * as ts from 'typescript';
+    const { factory } = ts;
+    export function generate(schema: Record<string, string>, runtime: { createTypeLiteralNode(values: string[]): unknown }) {
+      const entries = Object.entries(schema).sort();
+      const members = entries.reduce((out, [key]) => [...out, factory.createPropertyDeclaration(undefined, key)], [] as any[]);
+      const values = Object.entries(schema).sort().reduce((out, [key]) => [...out, key], [] as string[]);
+      return [factory.createTypeLiteralNode(members), runtime.createTypeLiteralNode(values)];
+    }
+  `,
+    [
+      [6, 55],
+      [7, 76],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
+test('a polymorphic field declares relation targets independently of the selected records', () => {
+  const reasons = copyReasons(
+    `
+    type Selection = { hasMany: true; value: string[] } | { hasMany: false; value: string };
+    export function map({ relationTo, value }: { relationTo: string[] } & Selection) {
+      relationTo.reduce((out, key) => ({ ...out, [key]: [] }), {});
+      if (Array.isArray(value)) value.reduce((out, key) => ({ ...out, [key]: [] }), {});
+    }
+    export function runtime({ relationTo }: { relationTo: string[] }) {
+      relationTo.reduce((out, key) => ({ ...out, [key]: [] }), {});
+    }
+  `,
+    [
+      [4, 42],
+      [5, 63],
+      [8, 42],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false, false]);
+});
+
+test('router factories must return the registered router type', () => {
+  const reasons = copyReasons(
+    `
+    interface Router { routes: string[]; prefix?: string; type: string }
+    type Registry<T> = Record<string, Router | (() => T)>;
+    export function resolve(routers: Registry<Router>, runtime: Registry<string>) {
+      const entries = Object.entries(routers);
+      entries.reduce((out, [name]) => ({ ...out, [name]: true }), {});
+      Object.entries(runtime).reduce((out, [name]) => ({ ...out, [name]: true }), {});
+    }
+  `,
+    [
+      [6, 42],
+      [7, 58],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
+
+test('per-entry options need the corresponding configuration key on the output', () => {
+  const reasons = copyReasons(
+    `
+    type Plugins = { config: object; enabled?: boolean; collections: Partial<Record<string, true | { region: string }>> };
+    export function prepare(options: Plugins) {
+      const prepared: Plugins['collections'] = Object.entries(options.collections).reduce((out, [name]) => ({ ...out, [name]: true }), {});
+      const keys = Object.entries(options.collections).reduce((out, [name]) => ({ ...out, [name]: true }), {});
+      return { prepared, keys };
+    }
+  `,
+    [
+      [4, 111],
+      [5, 83],
+    ],
+  );
+  assert.deepEqual(reasons.map(Boolean), [true, false]);
+});
