@@ -42,7 +42,7 @@ import { enableCompileCache } from 'node:module';
 import { noteOffline, main as mainCli } from './deps/cli.js';
 import { scanDependencies, incompleteDependencyCoverage } from './deps/scan.js';
 import { analyzeFile as analyzeSecurityFile } from './analyze.js';
-import { noteTaintLimits } from './taint-limit-note.js';
+import { noteTaintLimits, withTaintLimits } from './taint-limit-note.js';
 import { kubernetesScanFilter, scanDockerfiles, scanProjectFiles } from './files/index.js';
 import { templateRawHtmlRule } from './files/component-markup.js';
 import { templateJavaScriptUrlRule } from './files/template-url-bindings.js';
@@ -490,7 +490,9 @@ async function main(args: readonly string[], dependencyScanOptions?: Vulnerabili
   assertBaselineAndScopeCompatible(baselineOptions, values, scope);
   const format = resolveFormat(values);
   if (printEmptyChangedScope(values, scope, format)) return 0;
-  const { workspace, project, directory, filesOnly, result } = await scanProjectSources(values, positionals, scope);
+  const { workspace, project, directory, filesOnly, result } = await withTaintLimits(() =>
+    scanProjectSources(values, positionals, scope),
+  );
   const sourceScannedFiles = result.scannedFiles;
   await addDependencyFindings(result, values, scope, directory, dependencyScanOptions);
   const fileReport = scanFiles(values, positionals, workspace, scope?.isChangedFile);

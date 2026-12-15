@@ -638,3 +638,9 @@ test('a request value reaches a file sink in an anonymous default export or a mo
   ).filter((finding: LocatedFinding) => finding.ruleId === ruleId);
   assert.equal(cjsFindings.length, 1);
 });
+test('checking a reassigned path does not protect a copy of the original value', () => {
+  const source = expressRoute(
+    'const root = "/safe"; let filePath=path.resolve(root,req.params.name); const copy=filePath; filePath=path.resolve(root,"known"); if (!filePath.startsWith(root+path.sep)) return; await readFile(copy);',
+  );
+  assert.equal(findings(source).length, 1);
+});

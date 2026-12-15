@@ -403,7 +403,7 @@ function isOakRouterHandler(fn: SignatureDeclaration, checker: CheckerAdapter): 
 }
 
 // `.query(({ input }) => ...)` or `.mutation(...)` on a chain that declared `.input(schema)`.
-function isTrpcResolver(fn: SignatureDeclaration) {
+export function isTrpcResolver(fn: SignatureDeclaration) {
   const call = fn.parent;
   if (!ts.isCallExpression(call) || call.arguments[0] !== fn || !ts.isPropertyAccessExpression(call.expression))
     return false;

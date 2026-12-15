@@ -73,7 +73,12 @@ function corsCredentialsOriginFix({ node }: SiteFixInput): FixResult | undefined
   const literal = unwrap(property.initializer);
   if (!literal || (!isTrue(literal) && !(ts.isStringLiteralLike(literal) && literal.text === '*'))) return;
   return {
-    edits: [replaceNode(literal, "(process.env.ALLOWED_ORIGINS?.split(',') ?? [])")],
+    edits: [
+      replaceNode(
+        literal,
+        "(process.env.ALLOWED_ORIGINS?.split(',').map(origin => origin.trim()).filter(Boolean) ?? [])",
+      ),
+    ],
     note: 'Replaces wildcard/reflecting origin with an explicit `ALLOWED_ORIGINS` env allowlist.',
   };
 }

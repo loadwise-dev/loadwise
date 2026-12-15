@@ -188,7 +188,8 @@ function localPathCopySource(argument: Expression, sink: CallExpression, checker
     return argument;
   const source = strip(declaration.initializer);
   if (!source || !ts.isIdentifier(source)) return argument;
-  const sourceDeclaration = checker.getSymbolAtLocation(source)?.valueDeclaration;
+  const sourceBinding = checker.getSymbolAtLocation(source);
+  const sourceDeclaration = sourceBinding?.valueDeclaration;
   const owner = ts.findAncestor(sink, ts.isFunctionLike);
   if (
     !sourceDeclaration ||
@@ -198,7 +199,8 @@ function localPathCopySource(argument: Expression, sink: CallExpression, checker
     !owner.body ||
     ts.findAncestor(declaration, ts.isFunctionLike) !== owner ||
     ts.findAncestor(sourceDeclaration, ts.isFunctionLike) !== owner ||
-    isReassigned(owner.body, binding, checker)
+    isReassigned(owner.body, binding, checker) ||
+    isReassigned(owner.body, sourceBinding, checker)
   )
     return argument;
   return source;

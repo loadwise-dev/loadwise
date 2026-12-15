@@ -19,8 +19,8 @@ const hostPattern =
 // What may follow the host before `$`: a port, a trailing slash and group closings.
 const portSuffixPattern = /^(?:[():?]|\\d|\[0-9\]|[+*]|\{\d+(?:,\d*)?\}|\\\/|\\:)*$/;
 // A group such as `(www\.)?` can be absent, so check the boundary before it.
-const boundaryBeforeHost = /(?:\^|\\\/\\\/|\/\/|\\\.|\[\.\]|\)\+?)$/;
-const optionalSubdomain = /\([^()]*\)[?*]$/;
+const boundaryBeforeHost = /(?:\^|\\\/\\\/|\/\/|\\\.|\[\.\]|(?:\\\.|\[\.\])\)\+?)$/;
+const optionalSubdomain = /\([^()]*(?:\\\.|\[\.\])\)[?*]$/;
 const originNamePattern = /^(?:req(?:uest)?)?origin$/i;
 const originHeaderPattern = /headers(?:\.origin|\[\s*['"]origin['"]\s*\])|\.(?:get|header)\(\s*['"]origin['"]\s*\)/i;
 // A `new RegExp(...)` argument named like a pattern is meant to be a regex, so its author owns the

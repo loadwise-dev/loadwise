@@ -145,7 +145,12 @@ function checkArgon2(call: CallExpression, module: string, context: SecurityRule
   const defaults = argon2Defaults[module];
   const memoryCost = memoryNode ? numericValue(memoryNode, context.checker) : defaults.memoryCost;
   const timeCost = timeNode ? numericValue(timeNode, context.checker) : defaults.timeCost;
-  if (memoryCost === undefined || timeCost === undefined || timeCost < 1) return;
+  if (timeCost === undefined) return;
+  if (!Number.isInteger(timeCost) || timeCost < 1) {
+    context.report(reported, ruleId, 'argon2 timeCost must be a positive integer. Set a valid number of passes.');
+    return;
+  }
+  if (memoryCost === undefined) return;
   const minimum = configuredMinimums(context).argon2MemoryCost;
   const tableMemory = owaspArgon2MemoryByTimeCost[Math.min(timeCost, owaspArgon2MemoryByTimeCost.length) - 1];
   const required = Math.ceil((tableMemory * minimum) / defaultMinimumArgon2MemoryCost);
@@ -163,6 +168,14 @@ function checkPbkdf2(call: CallExpression, context: SecurityRuleContext) {
     call.arguments[pbkdf2DigestIndex] && resolveConstant(call.arguments[pbkdf2DigestIndex], context.checker);
   if (!iterationsNode || !digestNode || !ts.isStringLiteralLike(digestNode)) return;
   const digest = digestNode.text.toLowerCase().replace('-', '');
+  if (digest === 'md5' || digest === 'ripemd160') {
+    context.report(
+      digestNode,
+      ruleId,
+      'Use PBKDF2 with SHA-256 and an appropriate work factor instead of this legacy digest.',
+    );
+    return;
+  }
   const tableIterations = owaspPbkdf2Iterations[digest];
   const iterations = numericValue(iterationsNode, context.checker);
   if (tableIterations === undefined || iterations === undefined) return;

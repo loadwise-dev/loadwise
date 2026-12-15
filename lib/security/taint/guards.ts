@@ -54,10 +54,8 @@ function isLiteral(node: Expression) {
 }
 
 function equalityKind(operator: SyntaxKind): 'equal' | 'unequal' | undefined {
-  if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken || operator === ts.SyntaxKind.EqualsEqualsToken)
-    return 'equal';
-  if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken || operator === ts.SyntaxKind.ExclamationEqualsToken)
-    return 'unequal';
+  if (operator === ts.SyntaxKind.EqualsEqualsEqualsToken) return 'equal';
+  if (operator === ts.SyntaxKind.ExclamationEqualsEqualsToken) return 'unequal';
 }
 
 // The guarded value is `root[.path]`, or `String(root[.path])`, and nothing else.

@@ -19,7 +19,7 @@ interface CommentSyntax {
 const hashComments: CommentSyntax = { directive: hashDirective, standaloneComment: hashComment };
 const hashOrSlashComments: CommentSyntax = { directive: hashOrSlashDirective, standaloneComment: hashOrSlashComment };
 
-function insideQuotedValue(line: string, end: number) {
+function insideQuotedValue(line: string, end: number, slashComments: boolean) {
   let quote: string | undefined;
   for (let index = 0; index < end; index++) {
     const character = line[index];
@@ -27,7 +27,7 @@ function insideQuotedValue(line: string, end: number) {
       if (character === '\\') index++;
       else if (character === quote) quote = undefined;
     } else if (character === '"' || character === "'") quote = character;
-    else if (character === '#') break;
+    else if (character === '#' || (slashComments && character === '/' && line[index + 1] === '/')) break;
   }
   return quote !== undefined;
 }
@@ -35,7 +35,7 @@ function insideQuotedValue(line: string, end: number) {
 function directiveFor(line: string | undefined, ruleId: string, { directive }: CommentSyntax) {
   if (line === undefined) return;
   const match = directive.exec(line);
-  if (match && insideQuotedValue(line, match.index)) return;
+  if (match && insideQuotedValue(line, match.index, directive === hashOrSlashDirective)) return;
   return match?.[1] === ruleId ? match[2].trimEnd() : undefined;
 }
 

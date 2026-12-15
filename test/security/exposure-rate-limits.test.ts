@@ -135,6 +135,13 @@ app.post('/login', loginHandler);`;
   assert.equal(reported(source).all.length, 0);
 });
 
+test('a limiter on a separate path does not protect login', () => {
+  const source = `${express}import rateLimit from 'express-rate-limit';
+app.use('/health', rateLimit({ max: 100 }));
+app.post('/login', loginHandler);`;
+  assert.equal(reported(source).all.length, 1);
+});
+
 test('a global limiter in another file is accepted', () => {
   const files = {
     'limits.ts':

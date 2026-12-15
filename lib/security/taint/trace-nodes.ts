@@ -79,7 +79,8 @@ export function arrayOfElementCallback(fn: Node, index: number, checker: Checker
   const callee = strip(call.expression);
   if (!ts.isPropertyAccessExpression(callee)) return;
   const method = callee.name.text;
-  const elementIndex = method === 'reduce' ? 1 : elementCallbackMethods.has(method) ? 0 : undefined;
+  const elementIndex =
+    method === 'reduce' || method === 'reduceRight' ? 1 : elementCallbackMethods.has(method) ? 0 : undefined;
   if (index !== elementIndex) return;
   const receiver = checker.getTypeAtLocation(callee.expression);
   const cases = receiver.isUnion() ? (receiver.types ?? []) : [receiver];

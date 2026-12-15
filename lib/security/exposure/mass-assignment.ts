@@ -1,4 +1,5 @@
 // mass-assignment: the whole request body is written to the database.
+import { isTrpcResolver } from '../taint/sources.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { typeFromPackage } from '../../performance/analysis/package-types.js';
@@ -160,7 +161,10 @@ function isValidatedDto(traced: Trace, checker: CheckerAdapter) {
 
 // tRPC `input` was parsed by the procedure's schema.
 function isSchemaInput(traced: Trace) {
-  return /^(?:opts\.)?input\b|^tRPC$/.test(traced.label);
+  return (
+    traced.label === 'tRPC' ||
+    !!ts.findAncestor(traced.sourceNode, (node) => ts.isFunctionLike(node) && isTrpcResolver(node))
+  );
 }
 
 function checkData(expression: Expression, context: SecurityRuleContext) {

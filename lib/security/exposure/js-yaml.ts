@@ -77,8 +77,11 @@ function enablesConstructors(schema: Expression, version: number, context: Secur
   return (
     ts.isPropertyAccessExpression(callee) &&
     callee.name.text === 'extend' &&
-    importedMember(callee.expression, 'js-yaml', context) === 'DEFAULT_SCHEMA' &&
-    importedMember(value.arguments[0], 'js-yaml-js-types', context) === 'all'
+    ['DEFAULT_SCHEMA', 'JSON_SCHEMA', 'CORE_SCHEMA', 'FAILSAFE_SCHEMA'].includes(
+      importedMember(callee.expression, 'js-yaml', context) ?? '',
+    ) &&
+    !!value.arguments[0] &&
+    ['all', 'function'].includes(importedMember(value.arguments[0], 'js-yaml-js-types', context) ?? '')
   );
 }
 

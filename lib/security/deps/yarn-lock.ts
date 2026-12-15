@@ -43,7 +43,9 @@ function yarnEntries(text: string): YarnEntry[] {
     if (/^\S.*:$/.test(line) && !line.startsWith('#')) {
       const selectors = line
         .slice(0, -1)
-        .split(',')
+        // Berry quotes a whole group, while Classic quotes individual selectors.
+        // A comma in a range or locator is not followed by a package descriptor.
+        .split(/,(?=\s*"?@?[^@",\s]+@)/)
         .map((part) => part.trim().replaceAll(/^"|"$/g, ''));
       entry = {
         selectors,
@@ -119,6 +121,15 @@ function resolveYarnTarget(parsed: {
   return { name: aliasTarget?.name ?? parsed.name, patched: false };
 }
 
+function registryTarget(entry: YarnEntry) {
+  if (!entry.version) return;
+  for (const selector of entry.selectors) {
+    const parsed = packageSelector(selector);
+    const target = parsed && resolveYarnTarget(parsed);
+    if (target) return target;
+  }
+}
+
 export function yarnPackages(text: string, root: string, manifest: YarnManifest | undefined): LockfilePackage[] {
   const entries = yarnEntries(text);
   const bySelector = new Map<string, YarnEntry>();
@@ -142,8 +153,7 @@ export function yarnPackages(text: string, root: string, manifest: YarnManifest 
   const complete = production.complete && !(manifest?.workspaces && !/^__metadata:/m.test(text));
   const patchSources = new Set<string>();
   for (const entry of entries) {
-    const parsed = packageSelector(entry.selectors[0]);
-    const source = parsed && entry.version ? resolveYarnTarget(parsed)?.source : undefined;
+    const source = registryTarget(entry)?.source;
     if (source) patchSources.add(source);
   }
   // Peer requirements inherit their provider from an ancestor, so they never install the source entry themselves.
@@ -153,8 +163,7 @@ export function yarnPackages(text: string, root: string, manifest: YarnManifest 
     entry.selectors.some((selector) => patchSources.has(selector.replace(/@npm:/, '@'))) &&
     !entry.selectors.some((selector) => referencedSelectors.has(selector.replace(/@npm:/, '@')));
   return entries.flatMap((entry) => {
-    const parsed = packageSelector(entry.selectors[0]);
-    const target = parsed && entry.version ? resolveYarnTarget(parsed) : undefined;
+    const target = registryTarget(entry);
     if (!target || (!target.patched && isPatchSourceOnly(entry))) return [];
     const names = entry.selectors.flatMap((selector) => {
       const declared = packageSelector(selector);

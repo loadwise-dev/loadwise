@@ -38,6 +38,7 @@ import type {
   ParameterDeclaration,
   PropertyAccessExpression,
   PropertyAssignment,
+  ShorthandPropertyAssignment,
   SignatureDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
@@ -201,8 +202,11 @@ function isTruthinessCheck(reference: Node) {
 // also verifies the token.
 function isHousekeepingRead(claim: PropertyAccessExpression, isVerified: () => boolean) {
   if (!harmlessClaims.has(claim.name.text)) return false;
-  if (claim.name.text === 'header') return true;
   let current: Node = claim;
+  if (claim.name.text === 'header') {
+    while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current)
+      current = current.parent;
+  }
   while (
     ts.isParenthesizedExpression(current.parent) ||
     ts.isBinaryExpression(current.parent) ||
@@ -470,9 +474,12 @@ function isNoneLiteral(node: Node) {
   return ts.isStringLiteralLike(node) && node.text.toLowerCase() === noneAlgorithm;
 }
 
-function checkJwtNone(property: PropertyAssignment, context: SecurityRuleContext) {
+function checkJwtNone(property: PropertyAssignment | ShorthandPropertyAssignment, context: SecurityRuleContext) {
   if (propertyKeyName(property.name) !== 'algorithms' || !fileMentions(context.sourceFile, jwtOptionLibraries)) return;
-  const value = resolveConstant(property.initializer, context.checker);
+  const value = resolveConstant(
+    ts.isPropertyAssignment(property) ? property.initializer : property.name,
+    context.checker,
+  );
   if (!ts.isArrayLiteralExpression(value)) return;
   const none = value.elements.find(isNoneLiteral);
   if (none) context.report(none, 'jwt-none-algorithm', messages.none);
@@ -492,7 +499,7 @@ function checkSigningAlgorithm(
 // local preview; on a server it issues or accepts unsigned tokens.
 function checkUnsecuredJwt(call: CallExpression, context: SecurityRuleContext) {
   if (!isUnsecuredJwtDecode(call, context) && !joseBuilderCall(call, 'UnsecuredJWT', 'encode', context)) return;
-  if (isClientSideFile(context.sourceFile, context.checker)) return;
+  if (!isServerHandler(call, context) && isClientSideFile(context.sourceFile, context.checker)) return;
   context.report(call, 'jwt-none-algorithm', messages.unsecured);
 }
 
@@ -598,7 +605,7 @@ function checkFastJwtSigner(call: CallExpression, context: SecurityRuleContext) 
   if (!isFastJwtFactory(call, 'createSigner', context)) return;
   const options = optionsArgument(call, 0, context);
   checkSigningAlgorithm(options.literal, 'algorithm', context);
-  if (options.opaque || (options.literal && findProperty(options.literal, 'expiresIn'))) return;
+  if (options.opaque || (options.literal && setsExpiryClaim(options.literal, context.checker, ['expiresIn']))) return;
   const calls = signerCalls(call, context);
   if (!calls?.length || !calls.every((signing) => payloadLacksExpiry(signing, context))) return;
   context.report(call, 'jwt-sign-without-expiry', messages.expiry);
@@ -613,7 +620,7 @@ function checkJsonwebtokenSign(call: CallExpression, context: SecurityRuleContex
   if (!nestService && !(info?.module === 'jsonwebtoken' && name === 'sign' && call.arguments.length >= 2)) return;
   const options = optionsArgument(call, nestService ? 1 : 2, context);
   checkSigningAlgorithm(options.literal, 'algorithm', context);
-  if (options.opaque || (options.literal && findProperty(options.literal, 'expiresIn'))) return;
+  if (options.opaque || (options.literal && setsExpiryClaim(options.literal, context.checker, ['expiresIn']))) return;
   const moduleExpiry = nestService ? injectedModuleOptions(call, context)?.expiry : false;
   if (moduleExpiry === true) return;
   if (assignsExpiryBeforeCall(call, call.arguments[0], context.checker)) return;

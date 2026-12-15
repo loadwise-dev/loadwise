@@ -41,7 +41,7 @@ const missingIndexTests = new Set(['=== -1', '== -1', '< 0']);
 function isAlwaysAllowCallback(origin: Expression) {
   if (!ts.isArrowFunction(origin) && !ts.isFunctionExpression(origin)) return false;
   const [originParameter, callbackParameter] = origin.parameters;
-  if (!originParameter || !callbackParameter || !ts.isIdentifier(callbackParameter.name)) return false;
+  if (!originParameter) return false;
   let bodyExpression: Expression | undefined;
   if (ts.isBlock(origin.body)) {
     if (origin.body.statements.length !== 1) return false;
@@ -50,7 +50,13 @@ function isAlwaysAllowCallback(origin: Expression) {
       bodyExpression = onlyStatement.expression;
   } else bodyExpression = origin.body;
   const statement = unwrap(bodyExpression);
-  if (!statement || !ts.isCallExpression(statement)) return false;
+  if (!statement) return false;
+  if (!callbackParameter)
+    return (
+      (!ts.isBlock(origin.body) || ts.isReturnStatement(origin.body.statements[0])) &&
+      (isTrue(statement) || (ts.isIdentifier(statement) && statement.text === originParameter.name.getText()))
+    );
+  if (!ts.isIdentifier(callbackParameter.name) || !ts.isCallExpression(statement)) return false;
   const [error, allowed] = statement.arguments;
   const answersCallback =
     ts.isIdentifier(statement.expression) && statement.expression.text === callbackParameter.name.text;
@@ -238,6 +244,7 @@ function passesOrigin(call: CallExpression, { text: originText, checker }: Origi
     (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))
   ) {
     const receiver = unwrap(callee.expression);
+    if (checker.getTypeAtLocation(receiver).flags & ts.TypeFlags.StringLike) return false;
     const list = ts.isIdentifier(receiver) ? unwrap(constInitializer(receiver, checker)) : receiver;
     if (list && (ts.isStringLiteralLike(list) || ts.isTemplateExpression(list))) return false;
   }

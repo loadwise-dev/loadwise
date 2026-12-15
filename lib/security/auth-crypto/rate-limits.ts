@@ -45,10 +45,10 @@ const limiterPackages = [
 const limiterModules = new Set(limiterPackages);
 const limiterImport = new RegExp(`['"](?:${limiterPackages.map((name) => name.replace('/', '\\/')).join('|')})['"]`);
 const limiterName = /rate-?limit|limiter|slow-?down|throttl/i;
-// `app.use(limiter)`, `app.use('/api', rateLimit(...))`, `fastify.register(rateLimit)` in a file
+// Only a limiter mounted at the application root can cover every route in a file
 // that imports a limiter.
 const globalUse =
-  /\.(?:use|register)\(\s*(?:['"`][^'"`]*['"`]\s*,\s*)?(?:await\s+)?[\w.]*(?:ratelimit|limiter|slowdown|throttl)/i;
+  /\.(?:use|register)\(\s*(?:['"`](?:\/|\*|\/\*)['"`]\s*,\s*)?(?:await\s+)?[\w.]*(?:ratelimit|limiter|slowdown|throttl)/i;
 const nestApplicationType = /Nest\w*Application/;
 const nestGlobalGuard = /APP_GUARD[\s\S]{0,120}Throttler|Throttler[\s\S]{0,120}APP_GUARD/;
 const middlewareCall = /\.(?:use|register)\s*\(/;
@@ -215,7 +215,7 @@ function recordUse(
 ) {
   for (const argument of call.arguments) {
     if (isLimiter(argument, context)) {
-      if (isNestApplication(target) && isPathScoped(call)) continue;
+      if (isPathScoped(call)) continue;
       setFor(limited, target).add(call.getSourceFile().fileName);
       continue;
     }

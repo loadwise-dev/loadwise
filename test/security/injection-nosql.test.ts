@@ -41,6 +41,10 @@ function nosqlLines(source: string, files = packages) {
     .map((finding: LocatedFinding) => [finding.line, finding.contextualReason ? 'C' : 'D']);
 }
 
+test('a request supplied aggregate pipeline is checked as a whole', () => {
+  assert.deepEqual(nosqlLines(route('User.aggregate(req.body.pipeline);', 'User.aggregate([]);')), [[5, 'D']]);
+});
+
 test('known operator positions distinguish an element query from an equality value', () => {
   const source = route(
     'const $where = String(req.body.label);',

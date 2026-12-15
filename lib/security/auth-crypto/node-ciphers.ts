@@ -7,7 +7,7 @@ import { hasRandomFill, mayChangeBeforeUse } from './value-changes.js';
 import type { CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
-const brokenCipher = /^(?:des|des-ede|rc4|rc2|bf)|-ecb$/i;
+const brokenCipher = /^(?:des|des-ede|rc4|rc2|bf|blowfish|idea|cast5|rc5|seed)|-ecb$/i;
 const cipherFunctions = new Set(['createCipher', 'createDecipher', 'createCipheriv', 'createDecipheriv']);
 const aesKeyWrapAlgorithm = /^(?:id-)?aes(?:128|192|256)-wrap$/i;
 const ivArgumentIndex = 2;
@@ -23,8 +23,35 @@ function isNodeBuffer(receiver: Expression, checker: CheckerAdapter) {
 function isStaticInitializationVector(node: Expression, context: SecurityRuleContext) {
   const value = resolveConstant(node, context.checker);
   if (ts.isStringLiteralLike(value)) return true;
+  if (ts.isNewExpression(value) && isUnshadowedGlobal(value.expression, 'Uint8Array', context.checker)) {
+    const input = value.arguments?.[0];
+    return (
+      !!input &&
+      (ts.isNumericLiteral(input) ||
+        (ts.isArrayLiteralExpression(input) && input.elements.every((element) => ts.isNumericLiteral(element))))
+    );
+  }
   if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
   const { expression: receiver, name } = value.expression;
+  if (
+    name.text === 'fill' &&
+    value.arguments.length === 1 &&
+    ts.isNumericLiteral(value.arguments[0]) &&
+    ts.isCallExpression(receiver) &&
+    ts.isPropertyAccessExpression(receiver.expression) &&
+    receiver.expression.name.text === 'allocUnsafe' &&
+    isNodeBuffer(receiver.expression.expression, context.checker)
+  )
+    return true;
+  if (isUnshadowedGlobal(receiver, 'Uint8Array', context.checker)) {
+    const input = value.arguments[0];
+    return (
+      name.text === 'from' &&
+      value.arguments.length === 1 &&
+      ts.isArrayLiteralExpression(input) &&
+      input.elements.every((element) => ts.isNumericLiteral(element))
+    );
+  }
   if (!isNodeBuffer(receiver, context.checker)) return false;
   if (name.text === 'alloc') return true;
   const source = value.arguments[0] && ts.skipOuterExpressions(value.arguments[0]);

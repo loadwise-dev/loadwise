@@ -20,7 +20,6 @@ import type {
   CallExpression,
   Expression,
   Node,
-  PropertyAssignment,
   StringLiteralLike,
   TemplateHead,
   TemplateLiteralLikeNode,
@@ -67,8 +66,6 @@ const strongPlaceholderFragments = [
   'insert',
   'redacted',
   'fake',
-  '<',
-  '>',
   '${',
   '***',
   '...',
@@ -138,8 +135,17 @@ function isUrlOrPath(value: string) {
 }
 
 function hasStrongPlaceholder(value: string) {
+  if (/^<[^<>]+>$/.test(value)) return true;
   const lowered = value.toLowerCase();
-  return strongPlaceholderFragments.some((fragment) => lowered.includes(fragment));
+  return strongPlaceholderFragments.some((fragment) => {
+    if (!/^[a-z]/.test(fragment)) return lowered.includes(fragment);
+    return (
+      lowered.startsWith(fragment) ||
+      lowered.endsWith(fragment) ||
+      lowered.includes('-' + fragment + '-') ||
+      lowered.includes('_' + fragment + '_')
+    );
+  });
 }
 
 // Self-describing test text such as 'ci-test-app-secrets-key-32-chars-min': an explicit label
@@ -430,7 +436,7 @@ function isDocumentationSample(literal: Node, context: SecurityRuleContext) {
   if (sampleFileName.test(context.sourceFile.fileName.split(/[\\/]/).pop() ?? '')) return true;
   return Boolean(
     ts.findAncestor(literal, (node: Node) => {
-      if (ts.isDecorator(node) || isSampleObjectLiteral(node)) return true;
+      if (isSampleObjectLiteral(node)) return true;
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) return isSampleName(node.name.text);
       if (ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node))
         return isSampleName(propertyKeyName(node.name));
@@ -524,14 +530,20 @@ function checkSigningKey(call: CallExpression, context: SecurityRuleContext) {
   if (!info?.module) return;
   if (info.module === 'express-session') {
     const options = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
-    const property =
-      options &&
-      ts.isObjectLiteralExpression(options) &&
-      options.properties.find(
-        (member): member is PropertyAssignment =>
-          ts.isPropertyAssignment(member) && propertyKeyName(member.name) === 'secret',
-      );
-    if (property) reportSigningKey(property.initializer, context);
+    if (!options || !ts.isObjectLiteralExpression(options)) return;
+    const property = options.properties.findLast(
+      (member) =>
+        (ts.isPropertyAssignment(member) || ts.isShorthandPropertyAssignment(member)) &&
+        propertyKeyName(member.name) === 'secret',
+    );
+    if (!property || (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property))) return;
+    const value = resolveConstant(
+      ts.isPropertyAssignment(property) ? property.initializer : property.name,
+      context.checker,
+    );
+    if (ts.isArrayLiteralExpression(value)) {
+      for (const element of value.elements) reportSigningKey(element, context);
+    } else reportSigningKey(value, context);
     return;
   }
   const name = libraryFunction(call, context, Object.keys(signingKeyCalls));

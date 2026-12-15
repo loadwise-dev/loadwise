@@ -340,10 +340,12 @@ function checkSessionCall(call: CallExpression, context: SecurityRuleContext) {
     ? { node: call, options: session.options }
     : (() => {
         const cookie = findProperty(session.options, 'cookie');
+        if (!cookie && (session.module === 'express-session' || session.module === '@fastify/session'))
+          return { node: call, options: undefined };
         const options = cookie && objectLiteralOf(cookie.value, context.checker);
         return options && { node: cookie.property, options };
       })();
-  if (!flagged || !isFullyLiteral(flagged.options)) return;
+  if (!flagged || (flagged.options && !isFullyLiteral(flagged.options))) return;
   const undefinedKeepsDefault = undefinedKeepsDefaultModules.has(session.module);
   report(
     flagged.node,

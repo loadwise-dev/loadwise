@@ -156,6 +156,19 @@ test('PostHog and modern PyPI credential shapes omit placeholders and public ide
   assert.ok(!report.includes(posthog) && !report.includes(pypi));
 });
 
+test('session secrets support shorthand and rotated keys', () => {
+  const source = [
+    "import session from 'express-session';",
+    "const secret = 'keyboard cat session';",
+    'session({ secret });',
+    "session({ secret: [process.env.KEY, 'keyboard cat retired'] });",
+  ].join('\n');
+  assert.deepEqual(
+    secretFindings(source).map((finding: Finding) => finding.line),
+    [2, 4],
+  );
+});
+
 test('signing keys written as string literals are reported', () => {
   const source = [
     "import jwt from 'jsonwebtoken';",

@@ -26,7 +26,7 @@ test('OSV querybatch pages are followed with page_token for the packages that ha
     const results = queries.map((query) => {
       if (query.package.name !== 'alpha') return {};
       return query.page_token === 'page-2'
-        ? { vulns: [{ id: 'GHSA-late' }] }
+        ? { vulns: [{ id: 'GHSA-early' }, { id: 'GHSA-late' }] }
         : { vulns: [{ id: 'GHSA-early' }], next_page_token: 'page-2' };
     });
     return answer({ results });

@@ -254,6 +254,12 @@ function checkWhere(where: Expression, context: SecurityRuleContext, traversal: 
   traversal.active.delete(literal);
 }
 
+function checkWhereProperty(property: Node, call: CallExpression, context: SecurityRuleContext) {
+  const traversal: WhereTraversal = { query: call, active: new Set() };
+  if (ts.isPropertyAssignment(property)) checkWhere(property.initializer, context, traversal);
+  else if (ts.isShorthandPropertyAssignment(property)) checkWhere(property.name, context, traversal);
+}
+
 function check(call: CallExpression, context: SecurityRuleContext) {
   const method = methodName(call);
   if (!method || !filterMethods.has(method) || !call.arguments.length) return;
@@ -266,15 +272,15 @@ function check(call: CallExpression, context: SecurityRuleContext) {
   if (!where) return;
   if (where === 'unknown') {
     for (const property of options.properties.toReversed()) {
-      if (staticPropertyName(property.name) === 'where') break;
+      if (staticPropertyName(property.name) === 'where') {
+        return checkWhereProperty(property, call, context);
+      }
       if (ts.isSpreadAssignment(property) && !localLiteral(property.expression, context))
         reportWhole(property.expression, context);
     }
     return;
   }
-  const traversal: WhereTraversal = { query: call, active: new Set() };
-  if (ts.isPropertyAssignment(where)) checkWhere(where.initializer, context, traversal);
-  else if (ts.isShorthandPropertyAssignment(where)) checkWhere(where.name, context, traversal);
+  checkWhereProperty(where, call, context);
 }
 
 export { check };

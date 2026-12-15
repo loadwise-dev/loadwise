@@ -4,7 +4,7 @@
 // types.
 import { ts } from '../../shared/analysis/compiler.js';
 import { tokenizeRange } from '../../performance/sql/mysql-tokens.js';
-import { effectiveProperty, importedMember } from '../../shared/analysis/ast-semantics.js';
+import { effectiveProperty, importedMember, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { importedFrom, isRequireCall, moduleName } from '../bindings.js';
 import { initializerOf } from '../injection/shared.js';
 import { sqlAndValues, boundList, listBindings } from '../injection/mysql-object-placeholder.js';
@@ -199,8 +199,12 @@ function mikroOrmData(call: CallExpression, method: string, context: SecurityRul
 function updateDocumentData(update: ObjectLiteralExpression): Expression[] {
   const spreads = update.properties.filter(ts.isSpreadAssignment).map((property) => property.expression);
   const operands = mongodbFieldOperators.flatMap((operator) => {
-    const property = effectiveProperty(update, operator);
-    if (!property || property === 'unknown') return [];
+    const effective = effectiveProperty(update, operator);
+    const property =
+      effective === 'unknown'
+        ? update.properties.findLast((member) => staticPropertyName(member.name) === operator)
+        : effective;
+    if (!property) return [];
     if (ts.isPropertyAssignment(property)) return [property.initializer];
     return ts.isShorthandPropertyAssignment(property) ? [property.name] : [];
   });

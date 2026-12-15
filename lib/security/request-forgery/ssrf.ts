@@ -576,6 +576,21 @@ function hasFilteringAgent(
 ): boolean {
   const required = requiredTransports(candidates, client, context);
   if (!required.size) return false;
+  // Redirect-following clients may switch transport after the initial URL.
+  if (client.module === 'axios' || client.module === '@nestjs/axios' || client.module === 'got') {
+    const last = call.arguments.at(-1);
+    const options = last && optionsObject(last, context);
+    const limit = options && effectiveOption(options, 'maxRedirects', context);
+    const disabled =
+      (limit && ts.isNumericLiteral(limit) && Number(limit.text) === 0) ||
+      (client.module === 'got' &&
+        options &&
+        effectiveOption(options, 'followRedirect', context)?.kind === ts.SyntaxKind.FalseKeyword);
+    if (!disabled) {
+      required.add('http');
+      required.add('https');
+    }
+  }
   const covered = coveredTransports(call, client, context);
   return [...required].every((transport) => covered.has(transport));
 }

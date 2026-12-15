@@ -358,3 +358,15 @@ test('joi, yup and valibot schemas narrow the same way', () => {
   assert.equal(tracedLabel(expressRoute(valibot, valibotBody('q')), schemaFiles), 'req.body');
   assert.equal(tracedLabel(expressRoute(valibot, valibotBody('id')), schemaFiles), null);
 });
+test('schema field projections distinguish dynamic keys and dynamic choices from literal checks', () => {
+  const schema = 'const parser = z.object({id:z.number(), q:z.string()}); declare const key:string;';
+  assert.equal(tracedLabel(expressRoute(schema, 'sink(parser.parse(req.body)[key]);'), schemaFiles), 'req.body');
+  assert.equal(tracedLabel(expressRoute(schema, 'sink(parser.parse(req.body).id);'), schemaFiles), null);
+  assert.equal(
+    tracedLabel(expressRoute('declare const choices:string[];', 'sink(z.enum(choices).parse(req.body));'), schemaFiles),
+    'req.body',
+  );
+  const imports = "import {parse as decode, pipe, uuid, string} from 'valibot';";
+  assert.equal(tracedLabel(expressRoute(imports, 'sink(decode(string(),req.body));'), schemaFiles), 'req.body');
+  assert.equal(tracedLabel(expressRoute(imports, 'sink(decode(pipe(string(),uuid()),req.body));'), schemaFiles), null);
+});

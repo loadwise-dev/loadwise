@@ -784,6 +784,27 @@ requests.get("https://example.com", verify="/etc/ssl/ca.pem")
 requests.get("https://example.com", params=dict(verify=False), verify=True)
 custom_client.get("https://example.com", verify=False)
 `,
+      'aliases.py': `import requests as http
+http.get(url, verify=False)
+def run(http: Client):
+  http.get(url, verify=False)
+def iterator():
+  for http in clients:
+    http.get(url, verify=False)
+def resource():
+  with open_client() as http:
+    http.get(url, verify=False)
+def annotated():
+  http: Client = custom()
+  http.get(url, verify=False)
+def local():
+  import requests as local_http
+  local_http.post(url, verify=False)
+`,
+      'other.py': `import my_pkg.requests
+import fake as requests
+requests.get(url, verify=False)
+`,
       'shadowed_requests.py': `def run(requests):
   requests.get("https://example.com", verify=False)
 def local_obj():
@@ -900,6 +921,8 @@ fn fixture() {
       .map((finding) => `${path.basename(finding.file)}:${finding.line}:${finding.column}:${finding.ruleId}`)
       .sort();
     assert.deepEqual(findings, [
+      'aliases.py:16:3:python-requests-tls-verify-disabled',
+      'aliases.py:2:1:python-requests-tls-verify-disabled',
       'client.go:4:11:go-tls-insecure-skip-verify',
       'client.py:2:1:python-requests-tls-verify-disabled',
       'client.rs:38:11:rust-reqwest-danger-accept-invalid-certs',

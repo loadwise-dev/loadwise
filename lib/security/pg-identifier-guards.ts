@@ -13,6 +13,7 @@ const openAlphabet = /[.'"`;\s]|\[\^|\\[SWDsbxupPtnrvfc0-7]/;
 const escapedPunctuation = /\\[\\^$.*+?()[\]{}|/-]/g;
 // The characters openAlphabet rejects, which a class range such as `[!-~]` covers without writing.
 const openCharacters = [...'.\'"`; \t\n\v\f\r'];
+const sqlCharacters = [...openCharacters, ...'-/*$(),='];
 
 function operandsOf(query: Expression): Expression[] {
   const value = ts.skipOuterExpressions(query);
@@ -37,10 +38,10 @@ function hasTopLevelAlternation(source: string) {
   return false;
 }
 
-function spansOpenCharacter(first: string, last: string) {
+function spansOpenCharacter(first: string, last: string, forbidden: string[]) {
   const low = first.codePointAt(0) ?? 0;
   const high = last.codePointAt(0) ?? 0;
-  return openCharacters.some((char) => {
+  return forbidden.some((char) => {
     const code = char.codePointAt(0) ?? 0;
     return code >= low && code <= high;
   });
@@ -52,7 +53,7 @@ function escapedLiteral(char: string | undefined) {
 }
 
 // A range inside a character class whose span includes a quote, semicolon, dot or whitespace.
-function hasOpenRange(source: string) {
+function hasOpenRange(source: string, forbidden: string[]) {
   let inClass = false;
   let previous: string | undefined;
   let rangeStart: string | undefined;
@@ -73,7 +74,9 @@ function hasOpenRange(source: string) {
       continue;
     }
     const literal = char === '\\' ? escapedLiteral(source[++index]) : char;
-    if (rangeStart !== undefined && literal !== undefined && spansOpenCharacter(rangeStart, literal)) return true;
+    if (literal !== undefined && forbidden.includes(literal)) return true;
+    if (rangeStart !== undefined && literal !== undefined && spansOpenCharacter(rangeStart, literal, forbidden))
+      return true;
     previous = rangeStart === undefined ? literal : undefined;
     rangeStart = undefined;
   }
@@ -91,7 +94,7 @@ function constantValue(node: Expression, checker: CheckerAdapter): Expression | 
 }
 
 // A fully anchored pattern over a closed alphabet.
-function isClosedAnchoredRegex(node: Expression, checker: CheckerAdapter) {
+function isClosedAnchoredRegex(node: Expression, checker: CheckerAdapter, forbidden = openCharacters) {
   const value = constantValue(node, checker);
   if (!value || !ts.isRegularExpressionLiteral(value)) return false;
   const literal = value.text;
@@ -102,11 +105,11 @@ function isClosedAnchoredRegex(node: Expression, checker: CheckerAdapter) {
   // entire identifier made of two simple, unescaped ranges, never a union or complement.
   if (flags.includes('v')) {
     const intersection = /^\^\[\[([^\\[\]^]-[^\\[\]^])\]&&\[([^\\[\]^]-[^\\[\]^])\]\][+*]?\$$/.exec(source);
-    if (intersection) return intersection.slice(1).some((range) => !spansOpenCharacter(range[0], range[2]));
+    if (intersection) return intersection.slice(1).some((range) => !spansOpenCharacter(range[0], range[2], forbidden));
   }
   return (
     !hasTopLevelAlternation(source) &&
-    !hasOpenRange(source) &&
+    !hasOpenRange(source, forbidden) &&
     !openAlphabet.test(source.replaceAll(escapedPunctuation, ''))
   );
 }
@@ -287,7 +290,7 @@ function isValidation(condition: Expression, name: string | Identifier, checker:
   if (call.arguments.length !== 1 || !isNamed(call.arguments[0], name, checker)) return false;
   const method = call.expression.name.text;
   const receiver = call.expression.expression;
-  if (method === 'test') return isClosedAnchoredRegex(receiver, checker);
+  if (method === 'test') return isClosedAnchoredRegex(receiver, checker, sqlCharacters);
   return (method === 'includes' || method === 'has') && isLiteralList(receiver, checker);
 }
 

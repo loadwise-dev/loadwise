@@ -12,7 +12,7 @@ const composeName = /^(?:docker-)?compose(?:[.-].+)?\.ya?ml$|\.compose\.ya?ml$/i
 const datastoreImage =
   /^\s*image:\s*["']?(?:[\w.-]+\/)*[\w.-]*(?:postgres|mysql|mariadb|mongo|redis|oracle|mssql|sqlserver|cockroach|minio|rustfs|localstack|rabbitmq|clickhouse|elasticsearch|opensearch)/i;
 const environmentHeader = /^(\s*)environment:\s*(?:#.*)?$/;
-const flowEnvironment = /^\s*environment:\s*\{/;
+const flowEnvironment = /^\s*environment:\s*(?:\{|\[)/;
 // A list item or mapping value that opens a literal or folded block scalar; its deeper lines are text, not entries.
 const blockScalarStart = /[:-]\s+[|>][+-]?\d?[+-]?\s*(?:#.*)?$/;
 const sequenceLine = /^\s*-(?:\s|$)/;
@@ -32,16 +32,21 @@ interface EnvironmentEntry {
 function yamlEntries(lines: readonly string[], start: number, indent: number, flow: boolean): EnvironmentEntry[] {
   let end = start + 1;
   while (end < lines.length && (!lines[end].trim() || indentOf(lines[end]) > indent)) end++;
-  if (flow && lines[end]?.trimStart().startsWith('}')) end++;
+  if (flow && /^(?:\}|\])/.test(lines[end]?.trimStart() ?? '')) end++;
   const lineCounter = new LineCounter();
   const document = parseDocument(lines.slice(start, end).join('\n'), { lineCounter, logLevel: 'silent' });
   if (document.errors.length) return [];
   const entries = flow ? document.get('environment', true) : document.contents;
   const location = { line: start + 1, column: indent + 1 };
   if (isSeq(entries)) {
-    const item = entries.items[0];
-    const match = isScalar(item) && typeof item.value === 'string' && listEntry.exec(item.value.trimEnd());
-    return match ? [{ key: match[1], value: match[2], ...location }] : [];
+    return entries.items.flatMap((item) => {
+      if (!isScalar(item) || typeof item.value !== 'string' || !item.range) return [];
+      const match = listEntry.exec(item.value.trimEnd());
+      if (!match) return [];
+      const position = lineCounter.linePos(item.range[0]);
+      const coordinates = flow ? { line: start + position.line, column: position.col } : location;
+      return [{ key: match[1], value: match[2], ...coordinates }];
+    });
   }
   if (!isMap(entries)) return [];
   return entries.items.flatMap(({ key, value }) => {

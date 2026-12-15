@@ -6,7 +6,7 @@ import test, { mock } from 'node:test';
 import { sinkArgument, stubs } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
 import { createTaint } from '../../lib/security/taint/index.js';
-import { takeTaintLimitNote } from '../../lib/security/taint/limits.js';
+import { recordTaintLimit, takeTaintLimitNote, withTaintLimits } from '../../lib/security/taint/limits.js';
 import { noteTaintLimits } from '../../lib/security/taint-limit-note.js';
 import { resetCoverageNotes } from '../../lib/shared/reporting/coverage-notes.js';
 import type { SourceFile } from 'typescript';
@@ -110,4 +110,33 @@ test('standalone and shared security JSON identify only the limited taint scan',
   assert.deepEqual(standalone.taintCoverage, { status: 'incomplete', callDepth: 1, helperSize: 0, callSiteCap: 0 });
   assert.deepEqual(combined.security.taintCoverage, standalone.taintCoverage);
   assert.equal(combined.performance.taintCoverage, undefined);
+});
+
+test('aborted and concurrent scans keep independent taint limits even on a reused program', async () => {
+  const { program, node } = withProgram('export {};', {}, (program, node) => ({ program, node }));
+  assert.throws(
+    () =>
+      withTaintLimits(() => {
+        recordTaintLimit(program, 'helperSize', node);
+        throw new Error('cancelled');
+      }),
+    /cancelled/,
+  );
+  const first = withTaintLimits(async () => {
+    recordTaintLimit(program, 'helperSize', node);
+    await Promise.resolve();
+    recordTaintLimit(program, 'helperSize', node);
+    return takeTaintLimitNote();
+  });
+  const second = withTaintLimits(async () => {
+    recordTaintLimit(program, 'callDepth', node);
+    await Promise.resolve();
+    return takeTaintLimitNote();
+  });
+  assert.deepEqual((await first)?.coverage, { status: 'incomplete', helperSize: 1, callDepth: 0, callSiteCap: 0 });
+  assert.deepEqual((await second)?.coverage, { status: 'incomplete', helperSize: 0, callDepth: 1, callSiteCap: 0 });
+  assert.equal(
+    withTaintLimits(() => takeTaintLimitNote()),
+    undefined,
+  );
 });

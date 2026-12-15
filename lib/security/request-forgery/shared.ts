@@ -387,12 +387,17 @@ function isProjectValidated(
   kinds: readonly string[],
   context: SecurityRuleContext,
 ): boolean {
-  return referencedValues(expression).some(
-    (value) =>
-      isGuardedByCondition(
-        sink,
-        (condition, truth) => truth && validatesValue(strip(condition), value, kinds, ['boolean', 'throws'], context),
-      ) || precededByAssertion(sink, value, kinds, context),
+  const sinkKind = kinds.includes('path') ? 'path' : 'redirect';
+  const inputs = referencedValues(expression).filter((value) => context.taint.trace(value, sinkKind));
+  return (
+    inputs.length > 0 &&
+    inputs.every(
+      (value) =>
+        isGuardedByCondition(
+          sink,
+          (condition, truth) => truth && validatesValue(strip(condition), value, kinds, ['boolean', 'throws'], context),
+        ) || precededByAssertion(sink, value, kinds, context),
+    )
   );
 }
 
@@ -586,7 +591,13 @@ function isAllowedOriginPrefix(sink: Node, expression: Expression, checker: Chec
 
 // Reject characters the URL parser treats as alternate separators or removes before interpreting
 // the path.
-const redirectSeparators = /[\\\t\r\n]/;
+function rejectsRedirectSeparators(pattern: string): boolean {
+  if (!pattern.startsWith('/[') || !pattern.endsWith(']/')) return false;
+  const body = pattern.slice(2, -2);
+  if (!/^(?:\\[\\trn])+$/.test(body)) return false;
+  const escapes = new Set(body.match(/\\[\\trn]/g));
+  return escapes.size === 4;
+}
 
 // A guard reads the redirect target when it names the same const or parameter, or the same property
 // chain on a root that nothing reassigns, writes a property of or hands to a call before the redirect.
@@ -621,7 +632,7 @@ function isRelativeRedirect(sink: Node, expression: Expression, context: Securit
     const pattern = strip(found.receiver);
     return (
       ts.isRegularExpressionLiteral(pattern) &&
-      pattern.text === redirectSeparators.toString() &&
+      rejectsRedirectSeparators(pattern.text) &&
       matches(found.call.arguments[0])
     );
   };

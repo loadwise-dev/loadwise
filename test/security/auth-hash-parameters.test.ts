@@ -17,6 +17,20 @@ function findingLines(source: string, id = ruleId) {
   return lines(typed, id);
 }
 
+test('invalid argon2 passes and legacy PBKDF2 digests are reported', () => {
+  const source = [
+    "import argon2 from 'argon2';",
+    "import { pbkdf2Sync } from 'node:crypto';",
+    'export async function store(password: string) {',
+    '  await argon2.hash(password, { timeCost: 0 });',
+    '  await argon2.hash(password, { timeCost: 1.5 });',
+    "  pbkdf2Sync(password, 'salt', 600000, 32, 'md5');",
+    "  pbkdf2Sync(password, 'salt', 600000, 32, 'ripemd160');",
+    '}',
+  ].join('\n');
+  assert.deepEqual(findingLines(source), [4, 5, 6, 7]);
+});
+
 test('argon2 memory and time costs below the OWASP table and argon2d are reported', () => {
   const source = [
     "import argon2 from 'argon2';",

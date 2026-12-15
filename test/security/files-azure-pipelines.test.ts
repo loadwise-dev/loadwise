@@ -9,6 +9,10 @@ function rules(text: string, file = pipeline) {
   return checkAzurePipelines(file, text).map(({ ruleId, line }) => `${ruleId}:${line}`);
 }
 
+test('unknown Azure task names do not read inherited script inputs', () => {
+  assert.deepEqual(rules('steps:\n  - task: constructor@1\n    inputs:\n      script: echo hello'), []);
+});
+
 test('Azure Pipelines paths are recognised by name', () => {
   for (const file of ['azure-pipelines.yml', 'build/azure-pipelines.yaml', '.azure-pipelines\\release.yml'])
     assert.ok(isAzurePipelinesFile(file), file);

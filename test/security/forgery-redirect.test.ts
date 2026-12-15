@@ -39,6 +39,8 @@ test('relative paths, fixed origins and checked targets are not reported', () =>
     'res.redirect(next);',
   ].join(' ');
   assert.equal(findings(expressRoute(relativeGuard)).length, 0);
+  const reordered = relativeGuard.replace(String.raw`[\\\t\r\n]`, String.raw`[\r\n\\\t]`);
+  assert.equal(findings(expressRoute(reordered)).length, 0);
   const allowlist = 'const next = req.query.next as string; if (!ALLOWED.includes(next)) return; res.redirect(next);';
   assert.equal(findings(expressRoute(allowlist, "const ALLOWED = ['https://a.example.com'];")).length, 0);
   assert.equal(findings(expressRoute("res.redirect(process.env.APP_URL ?? '/');")).length, 0);

@@ -548,6 +548,27 @@ test('env values set from event text are reported when the script expands them',
   assert.match(findings[1].message, /env\.COPY.*set from `github\.event\.comment\.body`/);
 });
 
+test('long command assignments and aliased run scripts retain the evaluated environment', () => {
+  const assignments = 'MODE=' + 'a'.repeat(70);
+  const text = runStep(
+    '      - run: &script eval "$TITLE"',
+    '      - env:',
+    '          TITLE: ${{ github.event.issue.title }}',
+    '        run: *script',
+    '      - env:',
+    '          TITLE: ${{ github.event.issue.title }}',
+    '        run: |',
+    '          ' + assignments + ' sh -c "$TITLE"',
+    '          ' + assignments + ' echo "$TITLE"',
+    '      - uses: DOCKER://alpine:latest',
+  );
+  assert.deepEqual(rules(text), [
+    'github-actions-script-injection:9',
+    'github-actions-script-injection:13',
+    'github-actions-unpinned-action:15',
+  ]);
+});
+
 test('an env value set from event text and evaluated by eval or sh -c is reported', () => {
   const text = runStep(
     '      - env:',

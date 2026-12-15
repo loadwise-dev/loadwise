@@ -19,7 +19,7 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, importedMember, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { parameterSource, h3SourceCall } from './sources.js';
 import { archiveParameter, archiveLoopEntry } from './archive-sources.js';
-import { propagation } from './propagate.js';
+import { ownLookup, propagation } from './propagate.js';
 import {
   isNumericCall,
   isPrunedType,
@@ -83,7 +83,7 @@ import type {
   TaintState,
   Trace,
 } from '../../shared/types.js';
-import type { Propagation } from '../types/propagation.js';
+import { createCallInputs, first } from './call-inputs.js';
 import type { SchemaCall } from '../types/schema-call.js';
 
 const sinkKinds = new Set<string>([
@@ -91,6 +91,7 @@ const sinkKinds = new Set<string>([
   'nosql',
   'ldap',
   'shell',
+  'secret-comparison',
   'executable',
   'code',
   'regex',
@@ -130,10 +131,15 @@ function createTaint(program: ProgramAdapter): TaintApi {
   const checker = program.getTypeChecker();
   const summaries = summariesOf(program, maxHops);
   const resolveCached = createResolutionCache(
-    (expression, state) => (isPrunedType(expression, checker) ? undefined : resolveExpression(expression, state)),
+    // Type annotations on aliases, fields and return values do not validate input at runtime.
+    (expression, state) =>
+      ts.isBinaryExpression(expression) && isPrunedType(expression, checker)
+        ? undefined
+        : resolveExpression(expression, state),
     summaries.incompleteEvents,
     summaries.summaryDepth,
   );
+  const { mappedCapture, resolvePropagation, returnedArgument } = createCallInputs(checker, maxHops, resolve);
   const shapes = createShapeFlows({ checker, summaries, resolve, step });
 
   function source(taint: TaintResult['taint'], label: string, node: Node, hops: number): TaintResult {
@@ -147,13 +153,6 @@ function createTaint(program: ProgramAdapter): TaintApi {
 
   function withStep(result: TaintResult | undefined, node: Node): TaintResult | undefined {
     return result && { ...result, steps: [...result.steps, step(node)] };
-  }
-
-  function first(nodes: readonly Expression[], resolveNode: ResolveNext, keepWhole?: boolean): TaintResult | undefined {
-    for (const node of nodes) {
-      const result = partOf(resolveNode(node), keepWhole);
-      if (result) return result;
-    }
   }
 
   function resolve(node: Expression | undefined, state: TaintState): TaintResult | undefined {
@@ -217,7 +216,9 @@ function createTaint(program: ProgramAdapter): TaintApi {
     if (receiver.objectFields) return withStep(objectField(receiver, name), expression);
     if (receiver.container) {
       const field =
-        name === undefined || /^\d+$/.test(name) ? receiver.container.element : receiver.container.fields?.[name];
+        name === undefined || /^\d+$/.test(name)
+          ? receiver.container.element
+          : ownLookup(receiver.container.fields, name);
       if (!field) return;
       const label = expression.getText();
       if (field.taint)
@@ -387,7 +388,9 @@ function createTaint(program: ProgramAdapter): TaintApi {
       }
       if (result.container) {
         const field =
-          name === undefined || /^\d+$/.test(name) ? result.container.element : result.container.fields?.[name];
+          name === undefined || /^\d+$/.test(name)
+            ? result.container.element
+            : ownLookup(result.container.fields, name);
         if (!field) return;
         result = field.taint
           ? {
@@ -537,7 +540,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
     const callee = strip(call.expression);
     if (ts.isPropertyAccessExpression(callee)) {
       const receiver = resolve(callee.expression, state);
-      const returned = receiver?.container?.calls?.[callee.name.text];
+      const returned = ownLookup(receiver?.container?.calls, callee.name.text);
       if (receiver && returned)
         return {
           ...source(returned.taint, call.getText(), call, receiver.hops),
@@ -553,6 +556,8 @@ function createTaint(program: ProgramAdapter): TaintApi {
     const validated = schemaCall(call, checker);
     if (validated) return resolveValidated(call, validated, state);
     if (isSanitizingCall(call, state.sinkKind, program)) return;
+    const captured = mappedCapture(call, callee, state);
+    if (captured) return withStep(captured, call);
     const propagated = propagation(call, checker);
     if (propagated) return resolvePropagation(call, callee, propagated, state);
     const fn = summaries.localCallee(call);
@@ -563,8 +568,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
       Boolean(resolve(expression, { sinkKind: state.sinkKind, hops: 0, summary: { fn, index } })),
     );
     for (const index of indexes) {
-      const argument = call.arguments[index];
-      const result = argument && partOf(resolve(argument, state), true);
+      const result = returnedArgument(call, fn, index, state);
       if (result) return withStep(result, call);
     }
     if (state.summary) return;
@@ -583,29 +587,6 @@ function createTaint(program: ProgramAdapter): TaintApi {
     if (state.sinkKind === 'mass-assignment' && shape?.kind === 'object' && shape.keepsUnknownFields === false) return;
     const result = partOf(resolve(input, state) ?? resolve(shape?.fallback, state), true);
     return result && withStep({ ...result, schema: shape, wrapper, dto: undefined }, call);
-  }
-
-  function resolvePropagation(
-    call: CallExpression,
-    callee: Expression,
-    { from, name, stringResult, argumentSources }: Propagation,
-    state: TaintState,
-  ): TaintResult | undefined {
-    if (stringIsSafe(state.sinkKind) && (name === 'String' || stringResult)) return;
-    if (from === 'receiver') {
-      if (!ts.isPropertyAccessExpression(callee)) return;
-      const receiverResult = partOf(resolve(callee.expression, state));
-      if (receiverResult) return receiverResult;
-      if (argumentSources === 'all') return first(call.arguments, (node) => resolve(node, state));
-      if (typeof argumentSources === 'number') {
-        const argument = call.arguments[argumentSources];
-        return argument ? partOf(resolve(argument, state)) : undefined;
-      }
-      return;
-    }
-    const keepWhole = from === 'keep' || from === 'keep-any';
-    const inputs = from === 'any' || from === 'keep-any' ? call.arguments : call.arguments.slice(0, 1);
-    return first(inputs, (node) => resolve(node, state), keepWhole);
   }
 
   function trace(expression: Expression, sinkKind: SinkKind, parameterModel?: TaintParameterModel): Trace | undefined {
