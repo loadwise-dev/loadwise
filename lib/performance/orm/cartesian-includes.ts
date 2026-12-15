@@ -449,7 +449,22 @@ function countIncludedCollections(
   return count;
 }
 
+// objectProperty reads the first literal assignment. Only rely on it when
+// spreads, computed keys and duplicate fields cannot change that value.
+function hasUnambiguousOptions(options: Expression): boolean {
+  if (!ts.isObjectLiteralExpression(options)) return false;
+  const names = new Set<string>();
+  for (const property of options.properties) {
+    if (!ts.isPropertyAssignment(property)) return false;
+    const name = propertyName(property);
+    if (name === undefined || names.has(name)) return false;
+    names.add(name);
+  }
+  return true;
+}
+
 function omitsJoinedAttributes(entry: Expression): boolean {
+  if (!hasUnambiguousOptions(entry)) return false;
   const attributes = objectProperty(entry, 'attributes');
   return (
     !!attributes &&
@@ -494,7 +509,7 @@ function checkSequelizeInclude(call: MethodCall, context: PerformanceRuleContext
   const include = objectProperty(options, 'include');
   if (!include) return;
   if (countIncludedCollections(call.expression.expression, include, context.checker) < MIN_COLLECTIONS) return;
-  if (filterOnlyIncludes(include, objectProperty(options, 'where'))) {
+  if (hasUnambiguousOptions(options) && filterOnlyIncludes(include, objectProperty(options, 'where'))) {
     return context.report(
       call.expression.name,
       RULE_ID,

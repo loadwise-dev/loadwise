@@ -5,7 +5,7 @@ import {
   resolveImportedBinding,
   isUnshadowedGlobal,
 } from '../../shared/analysis/ast-semantics.js';
-import { writtenBindings, unchangedConstant } from './collection-bindings.js';
+import { typeParts, writtenBindings, unchangedConstant } from './collection-bindings.js';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { Expression, Identifier } from 'typescript';
 
@@ -62,11 +62,13 @@ function importedLocale(value: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isBinaryExpression(value) || !ts.isStringLiteralLike(value.right)) return false;
   const operator = value.operatorToken.kind;
   if (operator !== ts.SyntaxKind.BarBarToken && operator !== ts.SyntaxKind.QuestionQuestionToken) return false;
-  return (
-    ts.isPropertyAccessExpression(value.left) &&
-    /^(?:language|locale)$/.test(value.left.name.text) &&
-    !!resolveImportedBinding(value.left.expression, checker)
-  );
+  const setting = value.left;
+  if (!ts.isPropertyAccessExpression(setting) || !/^(?:language|locale)$/.test(setting.name.text)) return false;
+  if (!resolveImportedBinding(setting.expression, checker)) return false;
+  // Imported objects may expose a per-request getter. Require a finite set of
+  // strings after the fallback, including when the module has no declarations.
+  const choices = typeParts(checker.getTypeAtLocation(value));
+  return choices.length > 0 && choices.every((choice) => !!(choice.flags & ts.TypeFlags.StringLiteral));
 }
 
 // A private helper can look request-keyed even when its only input is an imported

@@ -70,7 +70,7 @@ function contextualReason(target: NavigationTarget, fileName: string): string | 
   if (inPrivatePackage(fileName)) return PRIVATE_APP_REASON;
   // A public route named /examples is different from a standalone example package.
   const root = nearestPackageRoot(path.dirname(path.resolve(fileName)));
-  if (root && path.basename(path.dirname(root)) === 'examples')
+  if (root && (path.basename(root) === 'examples' || path.basename(path.dirname(root)) === 'examples'))
     return 'This navigation belongs to an example package. Check whether it is published as a crawlable site.';
 }
 

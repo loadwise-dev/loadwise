@@ -9,7 +9,14 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import { isStandardArrayCall } from './repeated.js';
 import { enumeratedArgument } from './collection-bounds.js';
-import { fallbackOperators, mayChange, smallLiteralLimit, syncCallback, typeParts } from './collection-bindings.js';
+import {
+  fallbackOperators,
+  mayChange,
+  smallLiteralLimit,
+  syncCallback,
+  typeParts,
+  writtenBindings,
+} from './collection-bindings.js';
 import type { Expression } from 'typescript';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 
@@ -232,7 +239,9 @@ function allLocalInputs(
   if (
     !ts.isVariableDeclaration(declaration) ||
     !ts.isIdentifier(declaration.name) ||
-    !(declaration.parent.flags & ts.NodeFlags.Const)
+    !(declaration.parent.flags & ts.NodeFlags.Const) ||
+    !ts.isExternalModule(fields.getSourceFile()) ||
+    hasBitFlag(ts.getCombinedModifierFlags(declaration), ts.ModifierFlags.Export)
   )
     return false;
   const calls = referencesOf(declaration.name, fields.getSourceFile(), checker);
@@ -270,7 +279,11 @@ function modelIdentifiers(list: Expression, checker: CheckerAdapter): boolean {
   const type = checker.getTypeAtLocation(model);
   if (!hasFields(type, ['attributes', 'indexes', 'foreignKeys'])) return false;
   const block = ts.findAncestor(map, ts.isBlock);
-  return !!block && !mayChange(checker.getSymbolAtLocation(list), block, checker);
+  return (
+    !!block &&
+    !writtenBindings(block, checker).aliases.has(list.text) &&
+    !mayChange(checker.getSymbolAtLocation(list), block, checker)
+  );
 }
 
 // A list may be initialized empty and populated with optional literal names.
@@ -286,7 +299,10 @@ function literalNames(list: Expression, checker: CheckerAdapter): boolean {
     ts.findAncestor(list, ts.isFunctionLike) !== ts.findAncestor(initial, ts.isFunctionLike)
   )
     return false;
-  const uses = referencesOf(list, block, checker).filter((use) => use.pos >= initial.end && use.pos < list.pos);
+  const references = referencesOf(list, block, checker);
+  const owner = ts.findAncestor(initial, ts.isFunctionLike);
+  if (references.some((use) => ts.findAncestor(use, ts.isFunctionLike) !== owner)) return false;
+  const uses = references.filter((use) => use.pos >= initial.end && use.pos < list.pos);
   return (
     uses.length <= smallLiteralLimit &&
     uses.every((use) => {
@@ -324,6 +340,61 @@ function modelNameGroups(input: Expression, checker: CheckerAdapter): boolean {
   );
 }
 
+function literalMembers(type: TypeAdapter) {
+  const declaration = type.getSymbol()?.declarations?.[0];
+  if (declaration && ts.isTypeLiteralNode(declaration)) return declaration.members;
+}
+
+// The spread can select any registry branch, including an indexed subgroup.
+// Require one shared group type with no deeper registries hidden under it.
+function sharedFactoryGroup(registry: TypeAdapter, section: string, slot: string, checker: CheckerAdapter) {
+  const members = literalMembers(registry);
+  if (!members || registry.getProperty(section)) return;
+  let group: TypeAdapter | undefined;
+  for (const member of members) {
+    if (!ts.isPropertySignature(member) || !member.type || member.questionToken) return;
+    let branch = checker.getTypeAtLocation(member.type);
+    const entries = literalMembers(branch);
+    if (entries?.length === 1 && ts.isIndexSignatureDeclaration(entries[0]) && entries[0].type)
+      branch = checker.getTypeAtLocation(entries[0].type);
+    if (!branch.getSymbol() || (group && group.getSymbol() !== branch.getSymbol())) return;
+    group = branch;
+  }
+  if (!group || group.getProperty(slot)) return;
+  const callbacks = (type: TypeAdapter) => arrayElement(type, checker)?.getCallSignatures().length === 1;
+  const fields = literalMembers(group);
+  if (
+    !fields?.every((field) => {
+      if (!ts.isPropertySignature(field) || !ts.isIdentifier(field.name) || !field.type) return false;
+      const type = checker.getTypeAtLocation(field.type);
+      if (field.name.text !== section) return callbacks(type);
+      return literalMembers(type)?.every(
+        (entry) => ts.isPropertySignature(entry) && entry.type && callbacks(checker.getTypeAtLocation(entry.type)),
+      );
+    })
+  )
+    return;
+  return group;
+}
+
+function registryGroup(registry: TypeAdapter, prefix: Expression, segments: Expression[], checker: CheckerAdapter) {
+  let key = prefix;
+  if (ts.isSpreadElement(prefix)) {
+    const branch = singleUseConstValue(prefix.expression, checker);
+    if (!branch) {
+      const [section, slot] = segments;
+      if (segments.length !== 2 || !ts.isStringLiteral(section) || !ts.isStringLiteral(slot)) return;
+      if (arrayElement(checker.getTypeAtLocation(prefix.expression), checker)?.flags !== ts.TypeFlags.String) return;
+      return sharedFactoryGroup(registry, section.text, slot.text, checker);
+    }
+    if (!ts.isArrayLiteralExpression(branch) || branch.elements.length !== 1) return;
+    key = branch.elements[0];
+  }
+  if (!ts.isStringLiteral(key)) return;
+  const property = registry.getProperty(key.text)?.valueDeclaration;
+  if (property) return checker.getTypeAtLocation(property);
+}
+
 // A typed list of extension factories read from an instance's registry.
 // A dynamically selected list of records lacks the factory signature.
 function extensionFactories(source: Expression, input: Expression, checker: CheckerAdapter): boolean {
@@ -343,13 +414,10 @@ function extensionFactories(source: Expression, input: Expression, checker: Chec
   const signatures = factory?.getCallSignatures();
   if (signatures?.length !== 1 || !checker.isArrayType(checker.getReturnTypeOfSignature(signatures[0]))) return false;
   const registryType = checker.getTypeAtLocation(registry);
-  const category = registryType.getProperty('component')?.valueDeclaration;
-  const content = registryType.getProperty('contentType')?.valueDeclaration;
-  if (!category || !content || !factory?.aliasSymbol) return false;
-  let group = checker.getTypeAtLocation(category);
-  if (!group.getSymbol() || group.getSymbol() !== checker.getTypeAtLocation(content).getSymbol()) return false;
   const [prefix, ...segments] = path.elements;
-  if (!prefix || !ts.isSpreadElement(prefix) || !segments.length) return false;
+  if (!prefix || !segments.length || !factory?.aliasSymbol) return false;
+  let group = registryGroup(registryType, prefix, segments, checker);
+  if (!group) return false;
   for (const segment of segments) {
     if (!ts.isStringLiteral(segment)) return false;
     const property = group.getProperty(segment.text)?.valueDeclaration;
@@ -418,6 +486,8 @@ function paginatedOptions(input: Expression, checker: CheckerAdapter): boolean {
   const declaration = field.parent.parent;
   if (!ts.isVariableDeclaration(declaration) || !declaration.initializer || !ts.isIdentifier(declaration.initializer))
     return false;
+  if (!ts.isVariableDeclarationList(declaration.parent) || !(declaration.parent.flags & ts.NodeFlags.Const))
+    return false;
   const reducer = ts.findAncestor(input, ts.isFunctionLike);
   if (!reducer || !ts.isArrowFunction(reducer) || !reducer.type || reducer.parameters.length !== 2) return false;
   const [state, action] = reducer.parameters;
@@ -436,8 +506,50 @@ function paginatedOptions(input: Expression, checker: CheckerAdapter): boolean {
   );
 }
 
-// Restrict this hint to a formatter returning a breadcrumb directly. Joining
-// arbitrary rows or returning the intermediate array is a different workload.
+// A numeric path segment is displayed as a one-based index on the preceding
+// label. A separator or an unrelated localization import is insufficient.
+function formatsPathIndex(reduce: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(reduce)) return false;
+  const callback = syncCallback(reduce.arguments[0]);
+  if (!callback || !ts.isBlock(callback.body)) return false;
+  const segment = callback.parameters[1]?.name;
+  if (!segment || !ts.isIdentifier(segment)) return false;
+  const [branch] = callback.body.statements;
+  if (!branch || !ts.isIfStatement(branch) || !ts.isCallExpression(branch.expression)) return false;
+  const test = branch.expression.expression;
+  if (
+    !ts.isPropertyAccessExpression(test) ||
+    test.name.text !== 'test' ||
+    !ts.isRegularExpressionLiteral(test.expression) ||
+    test.expression.text !== '/^\\d+$/'
+  )
+    return false;
+  const uses = referencesOf(segment, callback.body, checker);
+  if (uses[0] !== branch.expression.arguments[0]) return false;
+  return uses.some((use) => {
+    const call = use.parent;
+    if (
+      !ts.isCallExpression(call) ||
+      !ts.isIdentifier(call.expression) ||
+      call.expression.text !== 'Number' ||
+      call.arguments[0] !== use ||
+      use.pos < branch.thenStatement.pos ||
+      use.end > branch.thenStatement.end
+    )
+      return false;
+    const sum = call.parent;
+    return (
+      ts.isBinaryExpression(sum) &&
+      sum.left === call &&
+      sum.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+      ts.isNumericLiteral(sum.right) &&
+      sum.right.text === '1' &&
+      ts.isTemplateSpan(sum.parent) &&
+      ts.isArrayLiteralExpression(sum.parent.parent.parent)
+    );
+  });
+}
+
 function breadcrumbLabel(input: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isIdentifier(input)) return false;
   const join = input.parent.parent.parent;
@@ -453,14 +565,7 @@ function breadcrumbLabel(input: Expression, checker: CheckerAdapter): boolean {
   )
     return false;
   if (arrayElement(checker.getTypeAtLocation(input), checker)?.flags !== ts.TypeFlags.String) return false;
-  return input
-    .getSourceFile()
-    .statements.some(
-      (statement) =>
-        ts.isImportDeclaration(statement) &&
-        ts.isStringLiteral(statement.moduleSpecifier) &&
-        ['react-intl', 'vue-i18n', 'react-i18next'].includes(statement.moduleSpecifier.text),
-    );
+  return formatsPathIndex(join.expression, checker);
 }
 
 export function metadataReduceReason(input: Expression, checker: CheckerAdapter): string | undefined {

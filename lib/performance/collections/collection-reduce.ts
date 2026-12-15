@@ -24,6 +24,7 @@ import { enumeratesConstantTable, selectsDeclaredFields } from './table-reduce.j
 import { metadataReduceReason } from './metadata-reduce.js';
 import { localProjectionReason } from './local-projection-reduce.js';
 import { configurationReduceReason } from './configuration-reduce.js';
+import { styleProjection } from './style-projection.js';
 import { fieldRead, projectsKeys, projectsObject, projectsConflictPaths } from './field-projection.js';
 import {
   addsAnotherItem,
@@ -364,6 +365,8 @@ function fieldProjectionReason(
   const field = literal.properties.find((entry) => entry !== spread);
   if (!field || !ts.isPropertyAssignment(field) || !ts.isComputedPropertyName(field.name)) return;
   const key = field.name.expression;
+  if (styleProjection(call, input, key, field.initializer, checker))
+    return 'Projects component style options. Review many style dimensions or repeated copies across large variant sets.';
   const generic = projectsKeys(checker.getTypeAtLocation(key), checker);
   if (!generic && !projectsConflictPaths(call, input, checker)) return;
   const callback = syncCallback(call.arguments[0]);

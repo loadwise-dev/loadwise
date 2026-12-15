@@ -1,4 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
+import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
 import {
   constInitializer,
   isUnshadowedGlobal,
@@ -81,6 +82,8 @@ function settingsObject(argument: Identifier, name: string, checker: CheckerAdap
     )
   )
     return false;
+  const owner = enclosingFunction(properties);
+  if (enclosingFunction(argument) !== owner) return false;
   return (
     properties.properties.every(
       (property) =>
@@ -89,7 +92,8 @@ function settingsObject(argument: Identifier, name: string, checker: CheckerAdap
         settingRead(property.initializer, checker),
     ) &&
     referencesOf(properties.parent.name, argument.getSourceFile(), checker).every(
-      (use) => use.pos >= argument.pos || comparisonOnly(use, checker),
+      // A nested function declared later can run before the parser is called.
+      (use) => (use.pos >= argument.pos && enclosingFunction(use) === owner) || comparisonOnly(use, checker),
     )
   );
 }

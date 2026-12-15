@@ -1,7 +1,7 @@
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, referencesOf, resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
-import { maxBoundDepth, unchangedConstant } from './collection-bindings.js';
+import { listsProperties, maxBoundDepth, mayChangeBefore, unchangedConstant } from './collection-bindings.js';
 import { enumeratedArgument } from './collection-bounds.js';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 import type { CallExpression, ConditionalExpression, ElementAccessExpression, Expression, TypeNode } from 'typescript';
@@ -56,6 +56,7 @@ function comesFromConflictOptions(paths: ConditionalExpression, checker: Checker
   const declaration = parameter.valueDeclaration;
   if (!declaration || !ts.isParameter(declaration) || !declaration.type || !ts.isUnionTypeNode(declaration.type))
     return false;
+  if (mayChangeBefore(parameter, declaration.parent, paths.pos, checker)) return false;
   return declaration.type.types.some((part) => {
     if (!ts.isTypeReferenceNode(part)) return false;
     const type = resolveImportedBinding(part.typeName, checker);
@@ -115,6 +116,12 @@ export function projectsObject(read: ElementAccessExpression, seed: Expression, 
   if (!hasBitFlag(source.flags, ts.TypeFlags.TypeParameter) && !hasBitFlag(source.flags, ts.TypeFlags.IndexedAccess))
     return false;
   if (checker.getIndexInfosOfType(source).length) return false;
+  // An unresolved T[K] can still be instantiated with a runtime dictionary.
+  if (
+    hasBitFlag(source.flags, ts.TypeFlags.IndexedAccess) &&
+    (!listsProperties(source) || !source.getProperties().length)
+  )
+    return false;
   const initial = ts.skipOuterExpressions(seed);
   if (ts.isObjectLiteralExpression(initial)) return initial.properties.length === 0;
   if (!ts.isConditionalExpression(initial) || !ts.isIdentifier(read.expression)) return false;

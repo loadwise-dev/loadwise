@@ -1,4 +1,4 @@
-import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, identifiersByName, symbolOf } from '../../shared/analysis/ast-semantics.js';
 import {
   finiteDomainLimit,
@@ -7,7 +7,6 @@ import {
   unchangedConstant,
   writtenBindings,
   mayChange,
-  isConstAssertion,
 } from './collection-bindings.js';
 import { enumeratedArgument } from './collection-bounds.js';
 import { isStandardArrayCall } from './repeated.js';
@@ -69,35 +68,7 @@ function readsRow(use: Identifier, checker: CheckerAdapter): boolean {
   });
 }
 
-function importedRegistry(name: Identifier, checker: CheckerAdapter) {
-  const binding = resolvedSymbol(name, checker)?.valueDeclaration;
-  if (!binding || !ts.isVariableDeclaration(binding) || !ts.isIdentifier(binding.name) || !binding.initializer) return;
-  if (binding.getSourceFile() === name.getSourceFile()) return;
-  const value = ts.isSatisfiesExpression(binding.initializer) ? binding.initializer.expression : binding.initializer;
-  if (!isConstAssertion(value)) return;
-  for (const use of references(binding.name, checker)) {
-    const parent = use.parent;
-    if (ts.isTypeQueryNode(parent)) continue;
-    if (
-      ts.isElementAccessExpression(parent) &&
-      ts.isPropertyAccessExpression(parent.parent) &&
-      ts.isBinaryExpression(parent.parent.parent) &&
-      parent.parent.parent.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
-    )
-      continue;
-    if (
-      !ts.isCallExpression(parent) ||
-      parent.arguments[0] !== use ||
-      parent.expression.getText() !== 'Object.prototype.hasOwnProperty.call'
-    )
-      return;
-    const declaration = checker.getSymbolAtLocation(parent.expression)?.valueDeclaration;
-    if (!declaration || !isDefaultLibrary(checker, declaration.getSourceFile())) return;
-  }
-  return constInitializer(binding.name, checker);
-}
-
-function projectsAnotherRow(use: Identifier, caller: CallExpression, checker: CheckerAdapter): boolean {
+function projectsAnotherRow(use: Identifier, caller: CallExpression, index: number, checker: CheckerAdapter): boolean {
   const read = use.parent;
   if (!ts.isElementAccessExpression(read) || read.expression !== use) return false;
   const argument = ts.isSpreadAssignment(read.parent) ? read.parent.parent : read;
@@ -105,22 +76,24 @@ function projectsAnotherRow(use: Identifier, caller: CallExpression, checker: Ch
   return (
     ts.isCallExpression(other) &&
     ts.isIdentifier(other.expression) &&
+    other.arguments[index] === argument &&
     checker.getSymbolAtLocation(other.expression) === checker.getSymbolAtLocation(caller.expression)
   );
 }
 
 function fixedRegistry(name: Identifier, caller: CallExpression, checker: CheckerAdapter) {
   const source = unchangedConstant(name, checker);
-  const literal =
-    source && !source.imported ? ts.skipOuterExpressions(source.binding.initializer) : importedRegistry(name, checker);
-  if (!literal) return;
+  // Other importers can mutate a shared row even when its declaration uses "as const".
+  if (!source || source.imported || ts.getCombinedModifierFlags(source.binding)) return;
+  const literal = ts.skipOuterExpressions(source.binding.initializer);
   if (!ts.isObjectLiteralExpression(literal) || !literal.properties.length) return;
-  const scope = source && !source.imported ? source.scope : name.getSourceFile();
+  const scope = source.scope;
   const writes = writtenBindings(scope, checker);
   if (writes.aliases.has(name.text) || writes.mutated.has(checker.getSymbolAtLocation(name))) return;
+  const index = caller.arguments.findIndex((argument) => argument.pos <= name.pos && argument.end >= name.end);
   for (const use of references(name, checker)) {
-    if (use === source?.binding.name || ts.isImportSpecifier(use.parent)) continue;
-    if (projectsAnotherRow(use, caller, checker)) continue;
+    if (use === source.binding.name) continue;
+    if (projectsAnotherRow(use, caller, index, checker)) continue;
     if (!readsRow(use, checker)) return;
   }
   return literal;
@@ -261,10 +234,11 @@ export function localProjectionReason(input: Expression, checker: CheckerAdapter
   if (!ts.isExternalModule(name.getSourceFile())) return;
   if (!ts.isVariableStatement(statement) || statement.modifiers?.length || constInitializer(name, checker) !== owner)
     return;
+  const uses = references(argument, checker).filter((use) => use !== parameter.name);
   if (
     ts.findAncestor(argument, ts.isFunctionLike) !== owner ||
     ts.findAncestor(argument, (node) => ts.isIterationStatement(node, false)) ||
-    references(argument, checker).some((use) => use !== parameter.name && use.pos < argument.pos)
+    uses.some((use) => use.pos < argument.pos)
   )
     return;
   const index = owner.parameters.indexOf(parameter);
@@ -274,7 +248,12 @@ export function localProjectionReason(input: Expression, checker: CheckerAdapter
     const call = use.parent;
     if (!ts.isCallExpression(call) || call.expression !== use || call.arguments.some(ts.isSpreadElement)) return;
     const value = call.arguments[index];
-    if (!value || (!fixedArgument(value, checker) && !fixedRowArgument(value, checker))) return;
+    // A borrowed row may be enumerated again after this call. Even a later
+    // write or escape through the parameter invalidates its literal width.
+    if (!value) return;
+    if (fixedArgument(value, checker)) continue;
+    if (!ts.isObjectLiteralExpression(value) && uses.length) return;
+    if (!fixedRowArgument(value, checker)) return;
   }
   return 'This local helper enumerates only fixed fields supplied by its callers. Review if it starts accepting arbitrary records.';
 }

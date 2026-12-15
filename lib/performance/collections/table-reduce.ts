@@ -85,8 +85,23 @@ function listArgument(input: Identifier, checker: CheckerAdapter) {
   const name = owner.parent.name;
   if (!ts.isIdentifier(name) || constInitializer(name, checker) !== owner || ts.getCombinedModifierFlags(owner.parent))
     return;
+  if (exportedByName(name, checker)) return;
   if (!ts.isExternalModule(input.getSourceFile()) || referencesOf(input, owner.body, checker).length) return;
   return selectedArgument(name, binding, checker);
+}
+
+function exportedByName(name: Identifier, checker: CheckerAdapter): boolean {
+  const symbol = checker.getSymbolAtLocation(name);
+  return name.getSourceFile().statements.some(
+    (statement) =>
+      ts.isExportDeclaration(statement) &&
+      !!statement.exportClause &&
+      ts.isNamedExports(statement.exportClause) &&
+      statement.exportClause.elements.some((entry) => {
+        const local = entry.propertyName ?? entry.name;
+        return ts.isIdentifier(local) && resolvedSymbol(local, checker) === symbol;
+      }),
+  );
 }
 
 function selectedArgument(name: Identifier, binding: BindingElement, checker: CheckerAdapter) {
@@ -154,13 +169,12 @@ function filteredRowValues(filtered: Expression, checker: CheckerAdapter): boole
     source = constant.binding.initializer;
   }
   const row = enumeratedArgument(ts.skipOuterExpressions(source), checker);
-  return (
-    !!row &&
-    ts.isElementAccessExpression(row) &&
-    ts.isIdentifier(row.expression) &&
-    onlyRegistryRead(row.expression, checker) &&
-    hasLiteralRows(row.expression, checker)
-  );
+  if (!row || !ts.isElementAccessExpression(row) || !ts.isIdentifier(row.expression)) return false;
+  const table = unchangedConstant(row.expression, checker);
+  // A third module can extend imported or exported rows before this enumeration.
+  if (!table || table.imported || ts.getCombinedModifierFlags(table.binding) || exportedByName(row.expression, checker))
+    return false;
+  return onlyRegistryRead(row.expression, checker) && hasLiteralRows(row.expression, checker);
 }
 
 function arrayMethod(value: Expression, name: string, checker: CheckerAdapter): value is MethodCall {
@@ -214,6 +228,7 @@ function onlyRegistryRead(name: Identifier, checker: CheckerAdapter): boolean {
     if (
       ts.isIdentifier(node) &&
       node !== name &&
+      node.parent !== symbol?.valueDeclaration &&
       node.text === name.text &&
       checker.getSymbolAtLocation(node) === symbol
     )

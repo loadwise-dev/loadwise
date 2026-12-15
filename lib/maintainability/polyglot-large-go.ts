@@ -3,17 +3,18 @@ import { once } from 'node:events';
 import { constants, promises as fs } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
-import { parseAstGrepMatch, syntaxError } from '../shared/analysis/polyglot-compatibility.js';
+import { syntaxError } from '../shared/analysis/polyglot-compatibility.js';
+import type { SpannedMatch } from './types/polyglot-scan.js';
 
-type AstGrepMatch = NonNullable<ReturnType<typeof parseAstGrepMatch>>;
-
-// ast-grep's path scanner skips long files. Stdin parses the entire unit, but
-// the JSON stream can be much larger than the source because it repeats context.
+// ast-grep buffers stdin results before writing. SARIF emits only the matched
+// region, unlike JSON which repeats entire lines and ancestor captures per
+// parameter. Limit the number of records in the parser itself as well.
 const mebibyte = 1024 * 1024;
 const maxInputBytes = 24 * mebibyte;
-const maxOutputBytes = 192 * mebibyte;
+const maxLineBytes = 16 * 1024;
+const maxOutputBytes = 64 * mebibyte;
 const maxMatchBytes = mebibyte;
-const maxMatches = 65_536;
+const parserResultLimit = 65_535;
 const timeoutMs = 45_000;
 const packageRule = {
   id: 'go-package-clause',
@@ -23,45 +24,87 @@ const packageRule = {
   message: 'Go package declaration.',
 };
 
-async function* boundedLines(output: Readable): AsyncGenerator<string> {
-  let bytes = 0;
-  let pending = '';
-  for await (const chunk of output.setEncoding('utf8')) {
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > maxOutputBytes) throw new RangeError('Go parser output exceeds the retry limit');
-    const lines = (pending + chunk).split('\n');
-    pending = lines.pop() ?? '';
-    if (Buffer.byteLength(pending) > maxMatchBytes) throw new RangeError('Go parser match exceeds the retry limit');
-    for (const line of lines) {
-      if (Buffer.byteLength(line) > maxMatchBytes) throw new RangeError('Go parser match exceeds the retry limit');
-      yield line;
-    }
-  }
-  if (pending) throw new Error('Incomplete Go parser output');
+interface GoRegion {
+  byteOffset: number;
+  byteLength: number;
+  startLine: number;
+  startColumn: number;
+  endLine: number;
+  endColumn: number;
+  snippet: { text: string };
 }
 
-async function readGoMatches(output: Readable): Promise<AstGrepMatch[] | undefined> {
-  const matches: AstGrepMatch[] = [];
-  let packageSeen = false;
-  let bodyBytes = 0;
-  for await (const line of boundedLines(output)) {
-    const match = parseAstGrepMatch(line);
-    if (!match) continue;
-    if (match.ruleId === packageRule.id) {
-      packageSeen = true;
-      continue;
+interface GoResult {
+  ruleId: string;
+  message: { text: string };
+  locations: { physicalLocation: { region: GoRegion } }[];
+}
+
+// A signature with thousands of names on one line can spend the whole
+// timeout resolving positions. Stop feeding stdin before the parser starts.
+async function* boundedSource(input: AsyncIterable<Buffer>) {
+  let length = 0;
+  for await (const chunk of input) {
+    let offset = 0;
+    while (offset < chunk.length) {
+      const newline = chunk.indexOf('\n', offset);
+      length += (newline < 0 ? chunk.length : newline) - offset;
+      if (length > maxLineBytes) throw new RangeError('Go source line exceeds the retry limit');
+      if (newline < 0) break;
+      length = 0;
+      offset = newline + 1;
     }
-    if (matches.length >= maxMatches) throw new RangeError('Too many Go parser matches');
-    // Discard repeated source lines and captures. Only body comparisons need the match text.
-    const { file, ruleId, message, range } = match;
-    const text = ruleId === 'duplicate-body-candidate' ? match.text : '';
-    bodyBytes += Buffer.byteLength(text);
-    if (bodyBytes > maxInputBytes) throw new RangeError('Go duplicate evidence exceeds the retry limit');
-    matches.push({ file, ruleId, message, range, text });
+    yield chunk;
   }
-  // Unlike path scans, stdin emits no per-file status. Require positive
-  // evidence of a Go parse, even for a clean file with no diagnostics.
-  return packageSeen || matches.some(syntaxError) ? matches : undefined;
+}
+
+function goMatch({ ruleId, message, locations }: GoResult, sourceBytes: number): SpannedMatch {
+  const region = locations[0].physicalLocation.region;
+  const { byteOffset, byteLength, startLine, startColumn, endLine, endColumn, snippet } = region;
+  const positions = [startLine, startColumn, endLine, endColumn];
+  if (
+    typeof ruleId !== 'string' ||
+    typeof message.text !== 'string' ||
+    typeof snippet.text !== 'string' ||
+    !positions.every((position) => Number.isSafeInteger(position) && position > 0) ||
+    !Number.isSafeInteger(byteOffset) ||
+    byteOffset < 0 ||
+    byteLength !== Buffer.byteLength(snippet.text) ||
+    byteLength > maxMatchBytes ||
+    byteOffset + byteLength > sourceBytes
+  )
+    throw new Error('Invalid Go parser result');
+  return {
+    ruleId,
+    file: 'STDIN',
+    message: message.text,
+    text: ruleId === 'duplicate-body-candidate' ? snippet.text : '',
+    range: {
+      start: { line: startLine - 1, column: startColumn - 1 },
+      end: { line: endLine - 1, column: endColumn - 1 },
+      byteOffset: { start: byteOffset, end: byteOffset + byteLength },
+    },
+  };
+}
+
+async function readGoMatches(output: Readable, sourceBytes: number): Promise<SpannedMatch[] | undefined> {
+  let bytes = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of output) {
+    bytes += chunk.length;
+    if (bytes > maxOutputBytes) throw new RangeError('Go parser output exceeds the retry limit');
+    chunks.push(chunk);
+  }
+  const { runs } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (!Array.isArray(runs) || runs.length !== 1) return;
+  const results: GoResult[] = runs[0].results;
+  // At the limit we cannot distinguish a complete run from truncated output.
+  if (!Array.isArray(results) || results.length >= parserResultLimit) return;
+  const matches = results.map((result) => goMatch(result, sourceBytes));
+  if (matches.reduce((total, match) => total + Buffer.byteLength(match.text), 0) > maxInputBytes) return;
+  // Stdin emits no per-file status. Require evidence even for a clean file.
+  if (!matches.some((match) => match.ruleId === packageRule.id || syntaxError(match))) return;
+  return matches.filter((match) => match.ruleId !== packageRule.id);
 }
 
 export async function retryLargeGo(
@@ -69,7 +112,7 @@ export async function retryLargeGo(
   config: string,
   rules: string,
   filename: string,
-): Promise<AstGrepMatch[] | undefined> {
+): Promise<SpannedMatch[] | undefined> {
   if (!(await fs.stat(filename)).isFile()) return;
   const source = await fs.open(filename, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
@@ -87,22 +130,22 @@ export async function retryLargeGo(
         rules + '\n---\n' + JSON.stringify(packageRule),
         '--custom-languages',
         'ignore',
-        '--json=stream',
+        '--format=sarif',
+        '--max-results=' + parserResultLimit,
+        '--inspect=summary',
         '--stdin',
       ],
       { windowsHide: true, timeout: timeoutMs },
     );
-    let failed = false;
-    child.stderr.on('data', () => {
-      failed = true;
-    });
+    // Inspection and other non-fatal diagnostics go to stderr even on success.
+    child.stderr.resume();
     try {
       const [[code], matches] = await Promise.all([
         once(child, 'close'),
-        readGoMatches(child.stdout),
-        pipeline(input, child.stdin),
+        readGoMatches(child.stdout, size),
+        pipeline(input, boundedSource, child.stdin),
       ]);
-      if (!failed && code === 0 && input.bytesRead === size) return matches;
+      if (code === 0 && input.bytesRead === size) return matches;
     } catch {
       if (child.exitCode === null && child.signalCode === null) child.kill();
       // Keep the size-limit warning; partial output cannot establish coverage.

@@ -8,7 +8,7 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import { smallLiteralLimit, syncCallback } from './collection-bindings.js';
 import { enumeratedArgument } from './collection-bounds.js';
-import type { CallExpression, Expression, Identifier, ParameterDeclaration } from 'typescript';
+import type { CallExpression, Expression, Identifier, ParameterDeclaration, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 function projectsName(result: Expression, field: Identifier): boolean {
@@ -145,6 +145,84 @@ function methodDocs(call: CallExpression, input: Expression, checker: CheckerAda
   );
 }
 
+function schemaParameter(input: Expression, checker: CheckerAdapter): ParameterDeclaration | undefined {
+  if (!ts.isIdentifier(input)) return;
+  const parameter = checker.getSymbolAtLocation(input)?.valueDeclaration;
+  if (!parameter || !ts.isParameter(parameter) || !parameter.type || !ts.isArrayTypeNode(parameter.type)) return;
+  const item = parameter.type.elementType;
+  if (!ts.isTypeReferenceNode(item) || !ts.isIdentifier(item.typeName)) return;
+  const specifier = checker.getSymbolAtLocation(item.typeName)?.declarations?.find(ts.isImportSpecifier);
+  if (specifier && /(?:Field|Column)Metadata$/.test((specifier.propertyName ?? specifier.name).text)) return parameter;
+}
+
+function fieldProperty(expression: Expression, item: Identifier, name: string): boolean {
+  return (
+    ts.isPropertyAccessExpression(expression) &&
+    expression.name.text === name &&
+    ts.isIdentifier(expression.expression) &&
+    expression.expression.text === item.text
+  );
+}
+
+function appendedValue(statement: Statement): Expression | undefined {
+  if (!ts.isReturnStatement(statement)) return;
+  const list = statement.expression;
+  if (!list || !ts.isArrayLiteralExpression(list) || list.elements.length !== 2) return;
+  if (ts.isSpreadElement(list.elements[0])) return list.elements[1];
+}
+
+function compositeCondition(guard: Statement, item: Identifier, checker: CheckerAdapter): boolean {
+  if (!ts.isIfStatement(guard) || guard.elseStatement) return false;
+  const predicate = guard.expression;
+  if (
+    !ts.isCallExpression(predicate) ||
+    !ts.isIdentifier(predicate.expression) ||
+    !predicate.arguments.some((arg) => fieldProperty(arg, item, 'type'))
+  )
+    return false;
+  const branch = guard.thenStatement;
+  if (!ts.isBlock(branch) || branch.statements.length !== 1) return false;
+  const output = appendedValue(branch.statements[0]);
+  if (
+    !output ||
+    !ts.isSpreadElement(output) ||
+    !isMemberCall(output.expression) ||
+    output.expression.expression.name.text !== 'entries'
+  )
+    return false;
+  const formatted = enumeratedArgument(output.expression, checker);
+  return !!formatted && ts.isCallExpression(formatted) && ts.isIdentifier(formatted.expression);
+}
+
+// The field selects a condition from a separate input. Iterating query results
+// or constructing one operation per record is a different cost profile.
+function schemaConditions(call: CallExpression, input: Expression, checker: CheckerAdapter): boolean {
+  const parameter = schemaParameter(input, checker);
+  if (!parameter) return false;
+  const callback = syncCallback(call.arguments[0]);
+  const item = callback?.parameters[1]?.name;
+  if (!callback || !item || !ts.isIdentifier(item) || !ts.isBlock(callback.body)) return false;
+  const statements = callback.body.statements;
+  const [guard, result] = statements;
+  if (statements.length !== 2 || !compositeCondition(guard, item, checker)) return false;
+  const pair = appendedValue(result);
+  if (!pair || !ts.isArrayLiteralExpression(pair) || pair.elements.length !== 2) return false;
+  const [name, value] = pair.elements;
+  if (
+    !fieldProperty(name, item, 'name') ||
+    !ts.isElementAccessExpression(value) ||
+    !fieldProperty(value.argumentExpression, item, 'name')
+  )
+    return false;
+  const condition = value.expression;
+  if (!ts.isPropertyAccessExpression(condition) || condition.name.text !== 'where') return false;
+  let root = condition.expression;
+  while (ts.isPropertyAccessExpression(root)) root = root.expression;
+  if (!ts.isIdentifier(root)) return false;
+  const source = checker.getSymbolAtLocation(root)?.valueDeclaration;
+  return !!source && source !== parameter && ts.isParameter(source) && source.parent === parameter.parent;
+}
+
 export function metadataProjectionReason(
   call: CallExpression,
   input: Expression,
@@ -156,4 +234,6 @@ export function metadataProjectionReason(
     return 'Merges batches of source files found per glob pattern. Review many patterns or large overlapping result sets.';
   if (methodDocs(call, input, checker))
     return 'Indexes method documentation for one entry in an imported registry. Review generated registries with many methods.';
+  if (schemaConditions(call, input, checker))
+    return 'Projects schema fields into conditions for one where clause. Review wide schemas and frequently repeated projections.';
 }

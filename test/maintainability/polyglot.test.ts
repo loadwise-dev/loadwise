@@ -100,6 +100,30 @@ test(
   },
 );
 
+test(
+  'Go retries retain wide signatures despite inspection output and discard capped results',
+  nativeOnly,
+  async (context) => {
+    const { root, files, write } = fixture(context);
+    const filler = '// generated filler\n'.repeat(201_000);
+    // JSON would repeat the entire signature for each parameter before writing stdout.
+    const parameters = Array.from({ length: 1_000 }, (_, index) => 'p' + index).join(',');
+    const signature = 'package demo\nfunc inspect(' + parameters + ' int) {}\n';
+    write('wide.go', signature + filler);
+    // Each use of new is a grammar candidate. A truncated run must discard the earlier finding.
+    write('capped.go', signature + 'var _ = new(int)\n'.repeat(66_000) + filler);
+    const hugeList = Array.from({ length: 20_000 }, (_, index) => 'p' + index).join(',');
+    write('extreme.go', 'package demo\nfunc inspect(' + hugeList + ' int) {}\n' + filler);
+    const { findings, unparsable } = await analyzePolyglot({ root, files });
+    assert.deepEqual(
+      findings.map(({ file, ruleId }) => [file, ruleId]),
+      [['wide.go', 'long-parameter-list']],
+    );
+    assert.match(findings[0].message, /1000 parameters/);
+    assert.deepEqual(unparsable.map(({ file }) => file).sort(), ['capped.go', 'extreme.go']);
+  },
+);
+
 test('maintainability reports the cause when Go exceeds the whole-file retry budget', nativeOnly, async (context) => {
   const { root, files, write } = fixture(context);
   write('generated.go', 'package demo\n' + ('//' + 'x'.repeat(128) + '\n').repeat(201_000));

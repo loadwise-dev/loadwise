@@ -472,6 +472,8 @@ test('frontend-navigation-without-link distinguishes example packages from publi
   const found = findings(
     context,
     {
+      'examples/package.json': nextPackage,
+      'examples/src/pages/nav.tsx': page,
       'examples/basic/package.json': nextPackage,
       'examples/basic/src/pages/nav.tsx': page,
       'pages/examples/basic/nav.tsx': page,
@@ -480,6 +482,7 @@ test('frontend-navigation-without-link distinguishes example packages from publi
   );
   assert.deepEqual(found, [
     { at: ['examples/basic/src/pages/nav.tsx', 4], contextual: true },
+    { at: ['examples/src/pages/nav.tsx', 4], contextual: true },
     { at: ['pages/examples/basic/nav.tsx', 4], contextual: false },
   ]);
 });

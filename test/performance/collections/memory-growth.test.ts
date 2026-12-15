@@ -7,6 +7,9 @@ import { reasonOf } from '../../types/finding-reason.js';
 const CACHE_RULE = 'unbounded-module-cache';
 const PAYLOAD_RULE = 'whole-payload-in-memory';
 const files = {
+  'settings.ts': "export default { language: 'fr', userId: 'fixed' } as const;",
+  'request.ts':
+    'declare function currentLocale(): string; export default { get language() { return currentLocale(); } };',
   'node_modules/@nestjs/common/index.d.ts': `export declare function Controller(path?: string): ClassDecorator;
     export declare function Get(path?: string): MethodDecorator;
     export declare function Injectable(options?: object): ClassDecorator;
@@ -343,6 +346,8 @@ export function translate(input: string, name: string) {
     source.replace('? name', '? input'),
     source.replace("'messages';", 'input;'),
     source.replace('const key', 'locale = input; const key'),
+    source.replace('const key', '[locale] = [input]; const key'),
+    source.replace('const key', '({ locale } = { locale: input }); const key'),
     source.replace('locale = settings', 'if (name) locale = settings'),
     source.replace('settings.locales', 'input'),
   ])
@@ -363,7 +368,11 @@ export function show() { return read(settings.language || 'en'); }`;
     source + 'export { read };',
     source + 'export function raw(input: string) { return read(input); }',
     source.replace('const hit', 'language = getInput(); const hit'),
+    source.replace('const hit', '[language] = [getInput()]; const hit'),
+    source.replace('const hit', '({ input: [language] } = getInput()); const hit'),
     source.replace('settings.language', 'settings.userId'),
+    source.replace('./settings', './request'),
+    source.replace('./settings', './missing'),
     source.replace('new Intl.Collator(language)', '{}'),
   ])
     assert.equal(cacheFindings(change)[0].contextualReason, undefined);

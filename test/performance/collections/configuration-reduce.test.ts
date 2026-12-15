@@ -8,6 +8,33 @@ function reasons(source: string) {
     .map((finding) => finding.contextualReason);
 }
 
+test('schema projections select one external where clause, while row and query batches stay actionable', () => {
+  const source = `
+    import type { ColumnMetadata as Field, Row } from './schema';
+    export function conditions(fields: Field[], lookup: any) {
+      return fields.reduce((out, field) => {
+        if (isComposite(field.type)) {
+          return [...out, ...Object.entries(expand(lookup.where[field.name]))];
+        }
+        return [...out, [field.name, lookup.where[field.name]]];
+      }, [] as unknown[]);
+    }
+  `;
+  assert.match(reasons(source)[0] ?? '', /schema fields/);
+  for (const variant of [
+    source.replace('fields: Field[]', 'fields: Row[]'),
+    source.replaceAll('lookup.where', 'field.where'),
+    source.replaceAll('lookup.where', 'lookup.values'),
+    source.replace('if (isComposite', 'db.findMany({ where: field }); if (isComposite'),
+    source.replace(
+      'return [...out, [field.name, lookup.where[field.name]]]',
+      'return [...out, db.findMany({ where: field })]',
+    ),
+  ]) {
+    assert.deepEqual(reasons(variant), [undefined]);
+  }
+});
+
 test('named field tuples stay actionable when variadic or extended before projection', () => {
   const results = reasons(`
     type Field = {name: string; values: string[]};

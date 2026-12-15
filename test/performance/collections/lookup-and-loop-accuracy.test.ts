@@ -77,6 +77,10 @@ test('static configuration passed to a private list parser retains advice unless
     source.replace('const collect', 'export const collect'),
     source.replace('return collect', 'collect(previous); return collect'),
     source.replace('return collect', 'settings.names = key; return collect'),
+    source.replace(
+      'return collect(settings);',
+      'update(); return collect(settings); function update() { settings.names = key; }',
+    ),
     source.replace('previous.names === current.names', '(current.names = previous.names)'),
     source.replace('const found', "explicit.push('other'); const found"),
   ]) {
