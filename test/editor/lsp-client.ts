@@ -63,8 +63,11 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
     });
   });
 
-  function send(message: object): void {
-    if (!closed && child.stdin.writable) child.stdin.write(frame(message));
+  function send(message: object): boolean {
+    if (closed || !child.stdin.writable) return false;
+    // A false write result signals backpressure. The frame is still queued.
+    child.stdin.write(frame(message));
+    return true;
   }
   function answer(id: unknown, method: string, params: unknown): void {
     serverRequests.push({ method, params });
@@ -113,7 +116,12 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
     request(method, params) {
       if (closed) return Promise.reject(closed);
       const id = nextId++;
-      send({ id, method, params });
+      if (!send({ id, method, params })) {
+        // A failed spawn has no pid. Wait for close to include the spawn error.
+        if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
+          return exited.then(() => Promise.reject(closed));
+        return Promise.reject(new Error('Language server input is closed.'));
+      }
       return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
     },
     notify(method, params) {

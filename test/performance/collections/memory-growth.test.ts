@@ -7,6 +7,7 @@ import { reasonOf } from '../../types/finding-reason.js';
 const CACHE_RULE = 'unbounded-module-cache';
 const PAYLOAD_RULE = 'whole-payload-in-memory';
 const files = {
+  'languages.config.ts': 'declare function loadLocales(): string[]; export default { locales: loadLocales() };',
   'settings.ts': "export default { language: 'fr', userId: 'fixed' } as const;",
   'request.ts':
     'declare function currentLocale(): string; export default { get language() { return currentLocale(); } };',
@@ -329,12 +330,12 @@ export function read(id: string) { return lookup.get(id) ?? 0; }`;
 });
 
 test('configured cache keys require every component to use a checked value or literal fallback', () => {
-  const source = `import settings from './languages.config';
+  const source = `const locales = ['fr', 'en'];
 const bundles = ['messages'];
 const translationCache = new Map<string, object>();
 export function translate(input: string, name: string) {
   let locale = input;
-  locale = settings.locales.includes(locale) ? locale : 'en';
+  locale = locales.includes(locale) ? locale : 'en';
   const bundle = bundles.includes(name) ? name : 'messages';
   const key = \`\${locale}/\${bundle}\`;
   const hit = translationCache.get(key);
@@ -348,8 +349,9 @@ export function translate(input: string, name: string) {
     source.replace('const key', 'locale = input; const key'),
     source.replace('const key', '[locale] = [input]; const key'),
     source.replace('const key', '({ locale } = { locale: input }); const key'),
-    source.replace('locale = settings', 'if (name) locale = settings'),
-    source.replace('settings.locales', 'input'),
+    source.replace('locale = locales', 'if (name) locale = locales'),
+    source.replace('locales.includes', 'input.includes'),
+    `import settings from './languages.config';\n${source.replace('locales.includes', 'settings.locales.includes')}`,
   ])
     assert.equal(cacheFindings(change)[0].contextualReason, undefined);
 });

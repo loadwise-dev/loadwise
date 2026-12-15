@@ -11,7 +11,7 @@ import {
   rulesFor,
 } from '../../polyglot/maintainability/rules.js';
 import { createDuplicateIndex } from './polyglot-duplicates.js';
-import { retryLargeGo } from './polyglot-large-go.js';
+import { createLargeGoRetry } from './polyglot-large-go.js';
 import {
   syntaxError,
   compatibilityMatch,
@@ -43,6 +43,7 @@ interface ScanSinks {
   duplicates: DuplicateIndex;
   unparsable: UnparsableFile[];
   parameterLimit(file: string): number;
+  retryLargeGo: ReturnType<typeof createLargeGoRetry>;
 }
 
 interface FileMatches {
@@ -533,7 +534,7 @@ async function scanBatch(
   async function recordSkippedFile(file: string, skipped: string | undefined) {
     if (skipped === 'fileTooLarge' && language === 'Go') {
       // A file removed or made unreadable after the first pass is still unverified.
-      const matches = await retryLargeGo(binary, config, rules, path.resolve(root, file)).catch(() => undefined);
+      const matches = await sinks.retryLargeGo(rules, path.resolve(root, file)).catch(() => undefined);
       if (matches) return recordFileMatches(binary, { language, rules }, { root, file, matches }, sinks);
     }
     const reason =
@@ -580,7 +581,7 @@ async function analyzePolyglot({
     return { findings, languageCounts, unparsable };
   }
   const duplicates = createDuplicateIndex();
-  const sinks = { findings, duplicates, unparsable, parameterLimit };
+  const sinks = { findings, duplicates, unparsable, parameterLimit, retryLargeGo: createLargeGoRetry(binary, config) };
   for (const [language, inputs] of groups) {
     const rules = rulesFor(language, { includeDuplicates });
     const args = [

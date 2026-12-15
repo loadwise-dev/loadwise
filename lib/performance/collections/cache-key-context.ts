@@ -10,10 +10,6 @@ import type { CheckerAdapter } from '../../shared/types.js';
 import type { Expression, Identifier } from 'typescript';
 
 function configuredList(list: Expression, checker: CheckerAdapter): boolean {
-  if (ts.isPropertyAccessExpression(list)) {
-    const binding = resolveImportedBinding(list.expression, checker);
-    return !!binding && /(?:^|[/.-])config(?:\.[cm]?js|\.json)?$/i.test(binding.module);
-  }
   const literal = ts.isIdentifier(list) ? unchangedConstant(list, checker)?.binding.initializer : list;
   return !!literal && ts.isArrayLiteralExpression(literal) && literal.elements.every(ts.isStringLiteralLike);
 }

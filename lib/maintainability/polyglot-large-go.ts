@@ -15,7 +15,7 @@ const maxLineBytes = 16 * 1024;
 const maxOutputBytes = 64 * mebibyte;
 const maxMatchBytes = mebibyte;
 const parserResultLimit = 65_535;
-const timeoutMs = 45_000;
+const retryBudgetMs = 45_000;
 const packageRule = {
   id: 'go-package-clause',
   language: 'Go',
@@ -107,11 +107,24 @@ async function readGoMatches(output: Readable, sourceBytes: number): Promise<Spa
   return matches.filter((match) => match.ruleId !== packageRule.id);
 }
 
-export async function retryLargeGo(
+// Share the deadline across batches, without charging ordinary scans before
+// the first oversized Go file needs a retry.
+export function createLargeGoRetry(binary: string, config: string) {
+  let deadline: number | undefined;
+  return async (rules: string, filename: string) => {
+    const now = performance.now();
+    deadline ??= now + retryBudgetMs;
+    if (now >= deadline) return;
+    return retryLargeGo(binary, config, rules, filename, deadline);
+  };
+}
+
+async function retryLargeGo(
   binary: string,
   config: string,
   rules: string,
   filename: string,
+  deadline: number,
 ): Promise<SpannedMatch[] | undefined> {
   if (!(await fs.stat(filename)).isFile()) return;
   const source = await fs.open(filename, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
@@ -119,6 +132,8 @@ export async function retryLargeGo(
     const stat = await source.stat();
     const { size } = stat;
     if (!stat.isFile() || size > maxInputBytes || !size) return;
+    const timeout = Math.floor(deadline - performance.now());
+    if (timeout <= 0) return;
     const input = source.createReadStream({ autoClose: false, end: size });
     const child = spawn(
       binary,
@@ -135,7 +150,7 @@ export async function retryLargeGo(
         '--inspect=summary',
         '--stdin',
       ],
-      { windowsHide: true, timeout: timeoutMs },
+      { windowsHide: true, timeout },
     );
     // Inspection and other non-fatal diagnostics go to stderr even on success.
     child.stderr.resume();

@@ -24,3 +24,10 @@ test('a server spawn failure settles its pending request and exit promise', asyn
   await assert.rejects(client.request('initialize'), /ENOENT/);
   await client.exited;
 });
+
+test('a request fails immediately when the server is alive but its input is closed', async (context) => {
+  const client = startLspClient(tempDirectory(context), 'server', ['-e', 'process.stdin.resume()']);
+  client.child.stdin.end();
+  await assert.rejects(client.request('initialize'), /input is closed/);
+  await client.exited;
+});

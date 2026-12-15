@@ -124,6 +124,30 @@ test(
   },
 );
 
+test('oversized Go retries share a deadline across batches and reset for a new scan', nativeOnly, async (context) => {
+  const { root, files, write } = fixture(context);
+  let now = 0;
+  context.mock.method(performance, 'now', () => now);
+  const source = 'package demo\nfunc inspect(value int) {}\n' + '// generated filler\n'.repeat(201_000);
+  write('first.go', source);
+  // The next oversized file must be handled by a separate parser batch.
+  for (let i = 0; i < 399; i++) write('small' + i + '.go', 'package demo\n');
+  write('next.go', source);
+  const { unparsable } = await analyzePolyglot({
+    root,
+    files,
+    parameterLimit(file) {
+      if (file === 'first.go') now += 45_000;
+      return 5;
+    },
+  });
+  assert.deepEqual(unparsable, [
+    { file: 'next.go', parseError: 'next.go: The file exceeds the Go parser size limit.' },
+  ]);
+  const fresh = await analyzePolyglot({ root, files: ['next.go'] });
+  assert.deepEqual(fresh.unparsable, []);
+});
+
 test('maintainability reports the cause when Go exceeds the whole-file retry budget', nativeOnly, async (context) => {
   const { root, files, write } = fixture(context);
   write('generated.go', 'package demo\n' + ('//' + 'x'.repeat(128) + '\n').repeat(201_000));
