@@ -84,7 +84,7 @@ function configuredLocaleFormatter(key: Identifier, checker: CheckerAdapter): bo
     fn.parameters.length !== 1 ||
     parameter.dotDotDotToken ||
     parameter.initializer ||
-    ts.getCombinedModifierFlags(fn) & ts.ModifierFlags.Export
+    (ts.getCombinedModifierFlags(fn) & ts.ModifierFlags.Export) !== 0
   )
     return false;
   const formatsLocale = referencesOf(parameter.name, fn.body, checker).some((ref) => {
