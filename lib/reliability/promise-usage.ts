@@ -211,9 +211,19 @@ function returnsThenable(expression: Expression, checker: CheckerAdapter): boole
   return members.some((member) => definitelyThenable(member, checker));
 }
 
+function failureLocation(node: Node, executor: ExecutorFunction): 'finally' | 'pending' {
+  for (let current = node; current !== executor; current = current.parent) {
+    if (ts.isTryStatement(current.parent) && current.parent.finallyBlock === current) return 'finally';
+  }
+  return 'pending';
+}
+
 // The async executor adopts a returned thenable after leaving local try/catch. It can also reject after its catch
 // settles the outer promise. Those rejections remain unhandled, even though they cannot strand callers.
-function classifyEscapingFailure(executor: ExecutorFunction, scan: FailureScan): 'pending' | 'settled' | undefined {
+function classifyEscapingFailure(
+  executor: ExecutorFunction,
+  scan: FailureScan,
+): 'pending' | 'settled' | 'finally' | undefined {
   const body = executor.body;
   if (!body) return;
   if (!ts.isBlock(body) && returnsThenable(body, scan.checker)) return 'pending';
@@ -232,7 +242,7 @@ function classifyEscapingFailure(executor: ExecutorFunction, scan: FailureScan):
         (ts.isForOfStatement(node) && node.awaitModifier) ||
         (ts.isAwaitExpression(node) && !awaitsPlainDelay(node, scan.checker)));
     if (adopts || raises) {
-      if (!settled) return 'pending';
+      if (!settled) return failureLocation(node, executor);
       afterSettlement = true;
     }
     const tryStatement = ts.isTryStatement(node) ? node : undefined;
@@ -426,6 +436,7 @@ function armsSettlingTimer(executor: ExecutorFunction, scan: FailureScan): boole
 
 interface IgnoredExecutor {
   executor: Expression;
+  failureInFinally?: boolean;
   contextualReason?: string;
 }
 
@@ -480,7 +491,7 @@ function ignoredAsyncExecutor(
           'Only Promise.race consumes this promise. A separate timer provides a fallback unless it adopts a pending thenable. An executor rejection is still unhandled.',
       };
     }
-    if (!armsSettlingTimer(definition, scan)) return { executor };
+    if (!armsSettlingTimer(definition, scan)) return { executor, failureInFinally: failure === 'finally' };
     return {
       executor,
       contextualReason:
@@ -519,7 +530,9 @@ function checkPromiseUsage(
         file,
         ignored.executor,
         'async-promise-executor',
-        'The Promise constructor ignores the promise returned by its async executor. If that executor rejects without forwarding the error, callers can stay pending.',
+        ignored.failureInFinally
+          ? 'A failure in finally can reject the ignored executor promise. That rejection can go unhandled even if a separate callback settles the outer promise. Handle cleanup failures explicitly.'
+          : 'The Promise constructor ignores the promise returned by its async executor. If that executor rejects without forwarding the error, callers can stay pending.',
       );
       findings.push(ignored.contextualReason ? { ...finding, contextualReason: ignored.contextualReason } : finding);
     }

@@ -91,6 +91,100 @@ test('finite value types do not bound repeated appends or keys derived from the 
   ]);
 });
 
+test('a literal membership test bounds distinct keys even when input values repeat', () => {
+  const source = [
+    'export function collect(keys: string[]) {',
+    "  keys.filter(key => ['red', 'green'].includes(key)).reduce((out, key) => ({ ...out, [key]: true }), {});",
+    "  keys.reduceRight((out, key) => ['red', 'green'].includes(key) ? { ...out, [key]: true } : out, {});",
+    '  keys.reduce((out, key, index) => ({ ...out, [index % 4]: key }), {});',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reducerContexts(source), [
+    [2, true],
+    [3, true],
+    [4, true],
+  ]);
+});
+
+test('an assignment before the spread can grow a reducer with otherwise bounded keys', () => {
+  const source = [
+    'export function collect(keys: string[]) {',
+    '  keys.reduce<Record<string, boolean>>((out, key, index) => ({ [index % 4]: (out[key] = true), ...out }), {});',
+    "  keys.filter(key => ['red'].includes(key)).reduce<Record<string, boolean>>((out, key, index) => ({ [key]: (out[index] = true), ...out }), {});",
+    "  keys.reduce<Record<string, boolean>>((out, key, index) => ['red'].includes(key) ? { [key]: (out[index] = true), ...out } : out, {});",
+    '}',
+  ];
+  const reports = copyingReducers(source.join('\n'));
+  assert.deepEqual(
+    reports.map(({ line, column, contextualReason }) => [line, column, contextualReason]),
+    [2, 3, 4].map((line) => [line, source[line - 1].indexOf('...out') + 1, undefined]),
+  );
+});
+
+test('a filtered key list is bounded only when the membership table stays unchanged', () => {
+  const source = [
+    'export function project(fields: Record<string, string>, more: string[]) {',
+    "  const fixed = ['first', 'second'];",
+    "  const growing = ['first'];",
+    '  growing.push(...more);',
+    "  const escaped = ['first'];",
+    '  const alias = escaped;',
+    '  alias.push(...more);',
+    ...['fixed', 'growing', 'escaped'].map(
+      (list) =>
+        `  Object.keys(fields).filter(key => ${list}.includes(key)).reduce((out, key) => { return { ...out, [key]: fields[key] }; }, {});`,
+    ),
+    '}',
+  ].join('\n');
+  assert.deepEqual(reducerContexts(source), [
+    [8, true],
+    [9, false],
+    [10, false],
+  ]);
+});
+
+test('filtering keys from a constant table preserves its bound across immutable local bindings', () => {
+  const source = [
+    "const fixed = { first: ['one'], second: ['two'] };",
+    'export function collect(selected: string[], dynamic: Record<string, string[]>) {',
+    '  const names = Object.keys(fixed);',
+    '  const keep = names.filter(name => selected.includes(name));',
+    '  keep.reduce<string[]>((out, key) => [...out, ...fixed[key]], []);',
+    '  const others = Object.keys(dynamic).filter(name => selected.includes(name));',
+    '  others.reduce<string[]>((out, key) => [...out, ...dynamic[key]], []);',
+    '  const mutable = Object.keys(fixed).filter(name => selected.includes(name));',
+    '  mutable.push(...selected);',
+    '  mutable.reduce<string[]>((out, key) => [...out, ...fixed[key]], []);',
+    '}',
+  ].join('\n');
+  assert.deepEqual(reducerContexts(source), [
+    [5, true],
+    [7, false],
+    [10, false],
+  ]);
+});
+
+test('a value check does not bound other keys, appended items, or unguarded writes', () => {
+  const source = [
+    'export function collect(keys: string[], allowed: string[], start: Record<string, string>) {',
+    "  keys.filter(key => ['red'].includes(key)).reduce((out, key, index) => ({ ...out, [index]: key }), {});",
+    "  keys.filter(key => ['red'].includes(key)).reduce<string[]>((out, key) => [...out, key], []);",
+    "  keys.reduce((out, key) => ({ ...out, [key]: ['red'].includes(key) ? key : undefined }), {});",
+    "  keys.reduce((out, key) => ['red'].includes(key) ? out : { ...out, [key]: true }, {});",
+    '  keys.filter(key => allowed.includes(key)).reduce((out, key) => ({ ...out, [key]: true }), {});',
+    "  keys.filter(async key => ['red'].includes(key)).reduce((out, key) => ({ ...out, [key]: true }), {});",
+    "  keys.filter(key => ['red'].includes(key)).reduce((out, key) => ({ ...out, [key]: key }), start);",
+    '  keys.reduce((out, key, index) => ({ ...out, [index % keys.length]: key }), {});',
+    '  keys.reduce((out, key, index) => ({ ...out, [index % 4]: key, [key]: true }), {});',
+    '  keys.reduce((out, key) => ({ ...out, [Number(key) % 4]: key }), {});',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    reducerContexts(source),
+    Array.from({ length: 10 }, (_, index) => [index + 2, false]),
+  );
+});
+
 test('a later nested-array copy stays visible even when a simpler UI branch returns first', () => {
   const file = 'components/Groups.tsx';
   const source = [

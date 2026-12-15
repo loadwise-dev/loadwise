@@ -179,6 +179,41 @@ test('a filtered standalone sweep skips oversized sources and continues at the 1
   );
 });
 
+test('standalone coverage keeps code around oversized inline images and counts generated paths as excluded', (context) => {
+  const payload = 'A'.repeat(2 ** 20);
+  const image = `const icon = <img\r\n  src="data:image/png;base64,${payload}"\r\n/>;\r\n`;
+  const directory = repository(context, {
+    'icon.tsx': image + emptyCatch,
+    'safe.tsx': image + 'function run() { try { work(); } catch (error) { throw error; } }',
+    'broken.tsx': image + 'const = ;',
+    'truncated.tsx': image.slice(0, -9),
+    'remaining.tsx': image + emptyCatch.padEnd(payload.length + 1),
+    'too-large.tsx': '',
+    'generated/routes.mjs': 'export const routes = "' + payload + '"',
+  });
+  fs.truncateSync(path.join(directory, 'too-large.tsx'), 8 * payload.length + 1);
+  const coverage = { checked: 0, skipped: 0, excluded: 0 };
+  const skippedFiles: { file: string; reason: string }[] = [];
+  context.mock.method(console, 'error', () => {});
+  const findings = standaloneFindings({
+    roots: [directory],
+    isScanned: () => false,
+    skippedFiles,
+    coverage,
+  });
+  assert.deepEqual(coverage, { checked: 2, skipped: 4, excluded: 1 });
+  assert.deepEqual([...new Set(skippedFiles.map(({ file }) => path.basename(file)))].sort(), [
+    'broken.tsx',
+    'remaining.tsx',
+    'too-large.tsx',
+    'truncated.tsx',
+  ]);
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [[path.join(directory, 'icon.tsx'), 7]],
+  );
+});
+
 test('malformed standalone reliability files are reported as skipped', (context) => {
   const directory = repository(context, {
     'tsconfig.json': '{"compilerOptions":{"allowJs":true},"include":["src"]}',

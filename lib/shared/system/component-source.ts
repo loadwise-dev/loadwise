@@ -11,7 +11,9 @@ function resolveSourcePath(file: string): string {
   }
 }
 
-export function readBoundedSourceBytes(file: string, description: string): Buffer {
+type OversizedReader = (descriptor: number, size: number, limit: number) => Buffer | undefined;
+
+export function readBoundedSourceBytes(file: string, description: string, readOversized?: OversizedReader): Buffer {
   // Follow a link to its target first, so a link to a device, a FIFO or a folder is rejected before it is opened,
   // while a link to a regular project file reads like the file itself.
   const target = resolveSourcePath(file);
@@ -20,7 +22,14 @@ export function readBoundedSourceBytes(file: string, description: string): Buffe
   try {
     const stat = fs.fstatSync(descriptor);
     if (!stat.isFile()) throw new Error(`${description} source is not a regular file`);
-    if (stat.size > maxComponentSourceBytes) throw new RangeError(`${description} source exceeds the 1 MiB size limit`);
+    if (stat.size > maxComponentSourceBytes) {
+      const compact = readOversized?.(descriptor, stat.size, maxComponentSourceBytes);
+      if (!compact || compact.length > maxComponentSourceBytes)
+        throw new RangeError(`${description} source exceeds the 1 MiB size limit`);
+      if (fs.fstatSync(descriptor).size !== stat.size)
+        throw new Error(`${description} source changed size while being read`);
+      return compact;
+    }
 
     // Read at most one byte past the observed size to detect growth without reading an unbounded file.
     const bytes = Buffer.alloc(stat.size + 1);

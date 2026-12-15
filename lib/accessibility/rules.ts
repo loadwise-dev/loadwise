@@ -514,9 +514,13 @@ function isPersonalDataName(rawName: string | undefined): boolean {
 
 // A `name` that says nothing about the data must not hide an `id` that does, so either one may match.
 function hasPersonalDataName(element: MarkupElement): boolean {
-  return (
-    isPersonalDataName(staticAttributeText(element, 'name')) || isPersonalDataName(staticAttributeText(element, 'id'))
-  );
+  const id = staticAttributeText(element, 'id');
+  if (isPersonalDataName(staticAttributeText(element, 'name')) || isPersonalDataName(id)) return true;
+  // A suffixed id such as emailControl needs an independent match from the Angular form binding.
+  const field = id?.replace(/[-_]?control$/i, '').toLowerCase();
+  if (!field || !isPersonalDataName(field)) return false;
+  if (staticAttributeText(element, 'formcontrolname')?.toLowerCase() === field) return true;
+  return element.attributes.some(({ value }) => value.kind === 'dynamic' && value.boundField?.toLowerCase() === field);
 }
 
 // A computed value that the field writes back as the user types (`value={email} onChange={…}`, `v-model`,

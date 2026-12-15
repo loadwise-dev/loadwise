@@ -630,5 +630,69 @@
     "line": 38,
     "verdict": "fp",
     "note": "The vm runs a constant libxml2 parse call only to enforce a timeout. The untrusted input is XML data, not JavaScript (its XXE risk belongs to a separate rule)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequelize-missing-raw",
+    "file": "routes/address.ts",
+    "line": 11,
+    "verdict": "tp",
+    "note": "AddressModel.findAll constructs instances solely for the JSON response. No address instance methods are used."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequelize-missing-raw",
+    "file": "routes/address.ts",
+    "line": 18,
+    "verdict": "tp",
+    "note": "The ID lookup checks for null and serializes the address directly, without using model methods."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequelize-missing-raw",
+    "file": "routes/passkey.ts",
+    "line": 247,
+    "verdict": "tp",
+    "note": "Passkey rows are mapped to plain scalar response fields after findAll without any instance operations."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequelize-missing-raw",
+    "file": "routes/securityQuestion.ts",
+    "line": 22,
+    "verdict": "tp",
+    "note": "The security question is loaded by primary key and immediately passed to res.json without instance operations."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "routes/passkey.ts",
+    "line": 148,
+    "verdict": "missed",
+    "note": "The lookup by credentialID at line 140 and insert at line 148 are separate operations. models/passkey.ts defines credentialID as a plain string with no unique key, so concurrent inserts can duplicate it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "frontend/src/app/photo-wall/photo-wall.component.html",
+    "line": 94,
+    "verdict": "fp",
+    "note": "The photo-wall submitButton is the intended submit control, labelled BTN_SUBMIT. save() uploads the memory and the reactive form has no second submit handler. The adjacent file picker explicitly uses type=button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "frontend/src/app/forgot-password/forgot-password.component.html",
+    "line": 25,
+    "verdict": "tp",
+    "note": "The account recovery input explicitly asks for the user's own email, binds forgotPasswordForm.email and lacks an autocomplete token."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "frontend/src/app/register/register.component.html",
+    "line": 16,
+    "verdict": "missed",
+    "note": "The registration emailControl text input binds registerForm.email and declares Email address field. The component validates and submits that personal email for the new account. There is no autocomplete attribute."
   }
 ]

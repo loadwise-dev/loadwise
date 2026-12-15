@@ -1006,5 +1006,125 @@
     "line": 72,
     "verdict": "fp",
     "note": "Both callers supply a fixed GitHub archive origin to the local scaffolding CLI downloader. Repository selection only populates the archive path."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "enterprise/workers/thalamus-observer/src/live-replies.ts",
+    "line": 65,
+    "verdict": "fp",
+    "note": "open stores the timer in reply.ping. Both end() and the disconnected-writer catch call detach(), which clears reply.ping at line 102. open also rejects a second writer."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "parse-failure-resets-file",
+    "file": "scripts/novu-dev-local.mjs",
+    "line": 31,
+    "verdict": "missed",
+    "note": "loadConfig returns defaults on malformed JSON at lines 45-46. The wizard in scripts/novu-dev-config.mjs loads them at line 69 and saves over the same local preferences file at line 142."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "playground/nextjs/src/pages/api/human-interaction.ts",
+    "line": 65,
+    "verdict": "tp",
+    "note": "The handler checks only truthiness of kind before using title and prompt as strings. A non-null number passes the cast and fails at trim on line 73."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "apps/api/scripts/clickhouse-seeder/inserter.ts",
+    "line": 46,
+    "verdict": "tp",
+    "note": "insertWorkflowRuns accepts any[] and forwards it for date conversion and ClickHouse insertion without a row shape."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "apps/inbound-mail/src/server/index.ts",
+    "line": 162,
+    "verdict": "tp",
+    "note": "validateViaDNS uses dns.resolveMx with a callback for both address lookup and rejection."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "scripts/jarvis.js",
+    "line": 20,
+    "verdict": "tp",
+    "note": "reInstallProject awaits inquirer.prompt(...).then(async ...) and branches inside the callback before calling setupProject."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "apps/dashboard/src/components/onboarding/claude-agent-preview-illustration.tsx",
+    "line": 65,
+    "verdict": "tp",
+    "note": "ClaudeAgentPreviewIllustration appears only at its declaration. The module exports a separate AgentCard component."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "libs/maily-core/src/editor/plugins/drag-handle/drag-handle-plugin.ts",
+    "line": 423,
+    "verdict": "tp",
+    "note": "The locally modified drag handle plugin declares var t in view and assigns it the parent element before use. No hoisting is needed."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "apps/api/src/app/partner-integrations/usecases/process-vercel-webhook/process-vercel-webhook.usecase.ts",
+    "line": 125,
+    "verdict": "fp",
+    "note": "The controller returns the use case directly. The global AllExceptionsFilter installed in bootstrap.ts maps InternalServerErrorException to a generic 500 response and error ID. The repository error message stays out of the response."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "apps/human-dashboard/src/app/(account)/(dashboard)/contacts/actions.ts",
+    "line": 166,
+    "verdict": "tp",
+    "note": "The server action tests an address after trimming without a length cap. The overlapping domain and suffix classes both accept the dot separator, allowing repeated rescans."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
+    "line": 182,
+    "verdict": "fp",
+    "note": "The playground edits simulated thread senders. defaultMessages preloads and alternates addresses between participants. This field is not collecting the current user's email."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "playground/nextjs/src/pages/send-email/index.tsx",
+    "line": 120,
+    "verdict": "fp",
+    "note": "The To field sets the recipient sent to /api/send-email, with SMTP_TO as fallback. Autofilling the current user's personal email is inappropriate."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-aria-role-missing-checked",
+    "file": "apps/dashboard/src/components/workflow-editor/steps/digest-delay-tabs/days-of-week.tsx",
+    "line": 47,
+    "verdict": "tp",
+    "note": "The keyboard-focusable day label declares role=checkbox and forwards Space to a hidden sibling input. Only the input receives checked, leaving the exposed checkbox without aria-checked."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "libs/maily-core/src/editor/components/ui/link-input-popover.tsx",
+    "line": 110,
+    "verdict": "tp",
+    "note": "The variable-edit button in the link form changes editing mode and requests focus. It has no explicit type or click cancellation even though the separate form submit path commits the value."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/js/src/ui/components/Notification/DefaultNotification.tsx",
+    "line": 91,
+    "verdict": "tp",
+    "note": "The notification root is an anchor without href. Its controller handles marking items read and navigation in handleClick, so actions are bound only to a click."
   }
 ]

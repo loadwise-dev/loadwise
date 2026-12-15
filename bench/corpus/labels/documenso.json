@@ -355,9 +355,9 @@
     "pillar": "perf",
     "ruleId": "prisma-query-in-loop",
     "file": "packages/trpc/server/embedding-router/create-embedding-template.ts",
-    "line": 54,
-    "verdict": "missed",
-    "note": "recipient.create per item inside a Promise.all map"
+    "line": 56,
+    "verdict": "tp",
+    "note": "The recipients.map callback calls prisma.recipient.create once per recipient at line 56. Line 54 starts the surrounding Promise.all."
   },
   {
     "pillar": "perf",
@@ -854,5 +854,45 @@
     "line": 33,
     "verdict": "fp",
     "note": "This is an admin-only route, and the offset runs over the seal-document jobs of a single document, only a handful of rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "packages/lib/server-only/team/get-team-members.ts",
+    "line": 17,
+    "verdict": "tp",
+    "note": "Loads all organisation groups and teamGroups for each selected member, then filters teamGroups to one team in memory."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "packages/trpc/server/admin-router/email-transport/find-email-transports.ts",
+    "line": 27,
+    "verdict": "tp",
+    "note": "The paged transports query requests relation counts for both subscriptionClaims and organisationClaims. The list limit applies to transports."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "packages/trpc/server/admin-router/find-email-domains.ts",
+    "line": 51,
+    "verdict": "tp",
+    "note": "The paged domain list includes an emails relation count for each domain, with no limit on related emails."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "packages/trpc/server/enterprise-router/find-organisation-email-domain.ts",
+    "line": 82,
+    "verdict": "tp",
+    "note": "A paginated organisation domain read selects _count.emails and maps it to emailCount for each result."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "docker/Dockerfile",
+    "line": 50,
+    "verdict": "fp",
+    "note": "The installer stage provides a dummy hex placeholder for building Remix. The runner starts from base and does not inherit that build argument or environment."
   }
 ]

@@ -86,5 +86,181 @@
     "line": 2,
     "verdict": "tp",
     "note": "The documentation login page contains visible labels and instructions inside an HTML root with no language attribute."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-manager/admin/src/hooks/useDocumentLayout.ts",
+    "line": 405,
+    "verdict": "fp",
+    "note": "The edit layout map enumerates a single content type's declared attribute metadata."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-manager/admin/src/hooks/useDocumentLayout.ts",
+    "line": 513,
+    "verdict": "fp",
+    "note": "The list layout projects metadata once per field defined on one content type, independently of its row count."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-manager/admin/src/pages/formatComponentConfigurationEditLayout.ts",
+    "line": 66,
+    "verdict": "fp",
+    "note": "Edit configuration formatting projects the metadata for a single component schema."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-manager/admin/src/utils/validation.ts",
+    "line": 113,
+    "verdict": "fp",
+    "note": "Builds validation rules from declared attributes. Repeatable content becomes a Yup array schema without iterating the repeated values."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-manager/server/src/controllers/utils/clone.ts",
+    "line": 49,
+    "verdict": "fp",
+    "note": "Finds prohibited clone fields by walking the model's relation and component declarations, not the records to clone."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-manager/server/src/services/utils/populate.ts",
+    "line": 92,
+    "verdict": "fp",
+    "note": "The population map is keyed by component types allowed in the dynamic zone schema. Adding component instances leaves these keys unchanged."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-releases/admin/src/utils/fieldErrors.ts",
+    "line": 32,
+    "verdict": "fp",
+    "note": "The copied labels are segments of a single field's breadcrumb path, independent of the number of form errors."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-type-builder/admin/src/utils/formAPI.ts",
+    "line": 148,
+    "verdict": "fp",
+    "note": "Combines sections supplied by registered advanced-form factories for one editor configuration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/core/src/services/entity-validator/index.ts",
+    "line": 585,
+    "verdict": "fp",
+    "note": "The reducer merges defaults by enumerating model.attributes, whose names are fixed by the content type."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/core/src/services/server/register-routes.ts",
+    "line": 129,
+    "verdict": "fp",
+    "note": "The entries are configured route factories or literal definitions resolved during route registration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/core/src/utils/transform-content-types-to-models.ts",
+    "line": 178,
+    "verdict": "fp",
+    "note": "Model transformation visits a content type's declared attributes in schema initialization."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/data-transfer/src/strapi/providers/local-destination/strategies/restore/index.ts",
+    "line": 151,
+    "verdict": "fp",
+    "note": "useResults initializes counters for the selected content types and models once per restore, independent of rows deleted."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/data-transfer/src/strapi/queries/link.ts",
+    "line": 607,
+    "verdict": "fp",
+    "note": "The selected keys are owner-side relations of one declared model. The loop never iterates related records."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/utils/src/convert-query-params.ts",
+    "line": 545,
+    "verdict": "tp",
+    "note": "convertPopulateObject enumerates caller-provided populate entries. Each true boolean option copies the accumulated selected keys before any model field lookup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/utils/src/convert-query-params.ts",
+    "line": 609,
+    "verdict": "tp",
+    "note": "Each user-supplied on fragment adds its type to the map with a full object spread. The key set is derived from query data."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/utils/src/route-serialization.ts",
+    "line": 26,
+    "verdict": "fp",
+    "note": "This serializes the configured route groups. The inner route arrays are handled separately and do not determine the number of top-level map copies."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/utils/src/sanitize/visitors/expand-wildcard-populate.ts",
+    "line": 11,
+    "verdict": "fp",
+    "note": "Wildcard population enumerates the declared attributes of one schema to select relation and component names."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/utils/typescript/src/generators/common/models/utils.ts",
+    "line": 134,
+    "verdict": "fp",
+    "note": "Generates TypeScript property declarations from schema definitions in developer tooling, outside request processing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "packages/providers/upload-local/src/index.ts",
+    "line": 152,
+    "verdict": "tp",
+    "note": "The local upload provider calls fs.unlink with a callback in its replacement flow to resolve or reject a manually wrapped promise."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/core/admin/shared/contracts/admin-token.ts",
+    "line": 26,
+    "verdict": "tp",
+    "note": "Create.Request.query uses {}, which accepts non-nullish scalars despite being a query object with no declared keys."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-verify-without-algorithms",
+    "file": "packages/cli/cloud/src/services/token.ts",
+    "line": 79,
+    "verdict": "tp",
+    "note": "The CLI verifies the ID token through a JWKS callback without passing an algorithm allowlist. The separate expiry check does not restrict the algorithm."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "packages/core/content-type-builder/admin/src/components/AIChat/lib/aiClient.ts",
+    "line": 73,
+    "verdict": "tp",
+    "note": "The AI client stores the entire token response in sessionStorage, including the JWT. The expiry check limits reuse but leaves it readable by page scripts."
   }
 ]

@@ -22,6 +22,7 @@ import {
   writtenBindings,
 } from './collection-bindings.js';
 import { arraySizeBound, enumeratedArgument, isLiteralList } from './collection-bounds.js';
+import { metadataReduceReason } from './metadata-reduce.js';
 import {
   addsAnotherItem,
   addsDynamicKey,
@@ -52,6 +53,8 @@ const genericObjectReason =
   'Reduces over the keys of a generic object whose shape each caller fixes, such as one form or config value, so it holds the handful of keys that caller declares; assess only if callers pass dictionaries keyed by stored data.';
 const finiteKeyReason =
   'Every key the accumulator gains comes from a finite literal or enum type, so the copied object stays bounded by that type; assess only if the copy per step matters.';
+const repeatedKeyReason =
+  'The reducer can write only a small fixed set of keys. Repeated writes replace previous values, so the copied object stays bounded.';
 const closedAccumulatorReason =
   'The accumulator is typed as an object with a fixed set of named keys and no index signature, so the copied object stays bounded by that type; assess only if the copy per step matters.';
 const schemaPropertiesReason =
@@ -129,9 +132,33 @@ function hasSmallDeclaredShape(input: Node, checker: CheckerAdapter): boolean {
   );
 }
 
-// Object.keys/values/entries of an unchanged constant object literal. The constant is written by
-// hand, so it stays short.
-function hasSmallConstantObjectEnumeration(input: Node, checker: CheckerAdapter): boolean {
+function localListInitializer(name: Identifier, checker: CheckerAdapter): Expression | undefined {
+  const constant = unchangedConstant(name, checker);
+  if (!constant || constant.imported) return;
+  const writes = writtenBindings(constant.scope, checker);
+  if (writes.aliases.has(name.text) || writes.passed.has(checker.getSymbolAtLocation(name))) return;
+  return ts.skipOuterExpressions(constant.binding.initializer);
+}
+
+// Filtering can remove entries from a fixed table's keys but cannot add new ones.
+function hasSmallConstantObjectEnumeration(input: Expression, checker: CheckerAdapter, depth = 0): boolean {
+  if (depth >= maxBoundDepth) return false;
+  if (ts.isIdentifier(input)) {
+    const list = localListInitializer(input, checker);
+    return !!list && hasSmallConstantObjectEnumeration(list, checker, depth + 1);
+  }
+  if (
+    ts.isCallExpression(input) &&
+    ts.isPropertyAccessExpression(input.expression) &&
+    input.expression.name.text === 'filter' &&
+    isStandardArrayCall(input, checker)
+  ) {
+    return hasSmallConstantObjectEnumeration(ts.skipOuterExpressions(input.expression.expression), checker, depth + 1);
+  }
+  return enumeratesConstantTable(input, checker);
+}
+
+function enumeratesConstantTable(input: Expression, checker: CheckerAdapter): boolean {
   const argument = enumeratedArgument(input, checker);
   const identifier = argument && ts.skipOuterExpressions(argument);
   if (!identifier || !ts.isIdentifier(identifier)) return false;
@@ -350,6 +377,83 @@ function hasClosedAccumulatorType(spread: Node, callback: CallbackFunction, chec
   return keyCount > 0 && keyCount <= finiteDomainLimit;
 }
 
+function refersToParameter(value: Expression, parameter: ParameterDeclaration, checker: CheckerAdapter): boolean {
+  const reference = ts.skipOuterExpressions(value);
+  return ts.isIdentifier(reference) && checker.getSymbolAtLocation(reference)?.valueDeclaration === parameter;
+}
+
+function fixedMembershipList(list: Expression, checker: CheckerAdapter): boolean {
+  const literal = ts.isIdentifier(list) ? localListInitializer(list, checker) : list;
+  return !!literal && ts.isArrayLiteralExpression(literal) && isLiteralList(literal, smallLiteralLimit);
+}
+
+function testsLiteralMembership(test: Expression, item: ParameterDeclaration, checker: CheckerAdapter): boolean {
+  const call = ts.skipOuterExpressions(test);
+  if (!ts.isCallExpression(call) || call.arguments.length !== 1 || !ts.isPropertyAccessExpression(call.expression))
+    return false;
+  const list = ts.skipOuterExpressions(call.expression.expression);
+  return (
+    call.expression.name.text === 'includes' &&
+    fixedMembershipList(list, checker) &&
+    refersToParameter(call.arguments[0], item, checker) &&
+    isStandardArrayCall(call, checker)
+  );
+}
+
+function filtersLiteralKeys(input: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isCallExpression(input) || !ts.isPropertyAccessExpression(input.expression)) return false;
+  if (input.expression.name.text !== 'filter' || !isStandardArrayCall(input, checker)) return false;
+  const predicate = syncCallback(input.arguments[0]);
+  if (!predicate || ts.isBlock(predicate.body) || predicate.parameters.length !== 1) return false;
+  const [item] = predicate.parameters;
+  return !item.initializer && !item.dotDotDotToken && testsLiteralMembership(predicate.body, item, checker);
+}
+
+// Only the native reducer index is known to be a nonnegative integer. A general number
+// modulo a small divisor can still produce arbitrarily many distinct fractional keys.
+function cyclesIndex(key: Expression, index: ParameterDeclaration | undefined, checker: CheckerAdapter): boolean {
+  if (!index || !ts.isBinaryExpression(key) || key.operatorToken.kind !== ts.SyntaxKind.PercentToken) return false;
+  const divisor = ts.skipOuterExpressions(key.right);
+  if (!ts.isNumericLiteral(divisor) || !refersToParameter(key.left, index, checker)) return false;
+  const size = Number(divisor.text);
+  return Number.isInteger(size) && size > 0 && size <= smallLiteralLimit;
+}
+
+function directReducerBody(callback: CallbackFunction): Expression | undefined {
+  if (!ts.isArrowFunction(callback) || callback.parameters.length > 3) return;
+  if (callback.parameters.some((parameter) => parameter.initializer || parameter.dotDotDotToken)) return;
+  if (!ts.isBlock(callback.body)) return ts.skipOuterExpressions(callback.body);
+  const [statement] = callback.body.statements;
+  if (callback.body.statements.length === 1 && ts.isReturnStatement(statement) && statement.expression)
+    return ts.skipOuterExpressions(statement.expression);
+}
+
+// A filtered list can still have arbitrarily many elements. Bound only a direct object
+// write from an empty seed, with no other source of keys or access to the filtered array.
+function hasBoundedKeyWrites(call: CallExpression, input: Expression, spread: Node, checker: CheckerAdapter): boolean {
+  const literal = spread.parent;
+  if (!ts.isObjectLiteralExpression(literal) || literal.properties.length !== 2) return false;
+  const property = literal.properties.find((entry) => entry !== spread);
+  if (!property?.name || !ts.isComputedPropertyName(property.name)) return false;
+  if (!call.arguments[1] || !isEmptyObjectLiteral(call.arguments[1])) return false;
+  const callback = syncCallback(call.arguments[0]);
+  if (!callback) return false;
+  const [accumulator, item, index] = callback.parameters;
+  const body = directReducerBody(callback);
+  // A value expression can add unrelated keys before the accumulator is spread.
+  if (!body || mayChange(checker.getSymbolAtLocation(accumulator.name), body, checker)) return false;
+  const key = ts.skipOuterExpressions(property.name.expression);
+  if (body === literal && cyclesIndex(key, index, checker)) return true;
+  if (!item || !refersToParameter(key, item, checker)) return false;
+  if (body === literal) return filtersLiteralKeys(input, checker);
+  return (
+    ts.isConditionalExpression(body) &&
+    ts.skipOuterExpressions(body.whenTrue) === literal &&
+    refersToParameter(body.whenFalse, accumulator, checker) &&
+    testsLiteralMembership(body.condition, item, checker)
+  );
+}
+
 function boundedReduceReason(
   call: CallExpression,
   input: Expression,
@@ -364,12 +468,15 @@ function boundedReduceReason(
     hasSmallDeclaredShape(input, checker)
   )
     return smallInputReason;
+  const metadataReason = metadataReduceReason(input, checker);
+  if (metadataReason) return metadataReason;
   if (isDecoratorArgument(input, checker)) return decoratorArgumentReason;
   if (hasShortListCallers(input, checker, program)) return shortCallerListsReason;
   if (isTestSource(input.getSourceFile().fileName)) return testSourceReason;
   if (runsAtModuleLoad(call)) return moduleLoadReason;
   if (enumeratesGenericObject(input, checker)) return genericObjectReason;
   if (combinesTableEntries(call, spread, checker)) return enumListReason;
+  if (hasBoundedKeyWrites(call, input, spread, checker)) return repeatedKeyReason;
   if (enumeratesSchemaProperties(input, checker)) return schemaPropertiesReason;
   const fileName = call.getSourceFile().fileName;
   const runtime = classifyExecutionContext(call.getSourceFile()).runtime;

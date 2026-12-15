@@ -534,5 +534,29 @@
     "line": 695,
     "verdict": "fp",
     "note": "updateOne goes through PayloadService, where the hash special on directus_users.password applies generateHash (argon2) on update."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "orm-unfiltered-write",
+    "file": "api/src/database/helpers/schema/types.ts",
+    "line": 124,
+    "verdict": "fp",
+    "note": "changeToTypeByCopy creates a temporary column, copies the original value for every existing row, then drops and renames columns. Filtering the update would discard values for omitted rows."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/composables/src/use-custom-selection.ts",
+    "line": 132,
+    "verdict": "tp",
+    "note": "useCustomSelectionMultiple takes Ref<any[]> and reads each item.value at line 148 with no checked item shape."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-aria-role-missing-checked",
+    "file": "app/src/components/v-checkbox.vue",
+    "line": 113,
+    "verdict": "tp",
+    "note": "Both the div and button variants declare role=checkbox and set aria-pressed. Neither supplies the required aria-checked state."
   }
 ]

@@ -465,6 +465,12 @@ function hasDomOnlyTsconfig(
   return !types.includes('node') && !types.some((entry) => entry.includes('vitest') || entry.includes('jest'));
 }
 
+const generatedName = /(?:^|\/)(?:__generated__|generated)\/|(?:^|\.)(?:generated|gen)\.[cm]?[jt]sx?$|\.min\.js$/i;
+
+export function isGeneratedPath(fileName: string): boolean {
+  return generatedName.test(normalizeSlashes(fileName));
+}
+
 function isVendoredMinified(fileName: string): boolean {
   const normalized = normalizeSlashes(fileName);
   return VENDORED_MINIFIED_PATTERN.test(normalized);

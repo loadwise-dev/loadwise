@@ -107,11 +107,7 @@ function bodyReadDownload(
 
 // The expressions that read the body field of an awaited response: `(await call).data`, `res.data`
 // or a destructured `data`. Undefined when the response is used in a way the rule cannot follow.
-function bodyFieldReads(call: CallExpression, field: string, context: PerformanceRuleContext): Node[] | undefined {
-  let awaited: Node = call;
-  while (ts.isParenthesizedExpression(awaited.parent)) awaited = awaited.parent;
-  if (!ts.isAwaitExpression(awaited.parent)) return;
-  let response: Node = awaited.parent;
+function bodyFieldReads(response: Node, field: string, context: PerformanceRuleContext): Node[] | undefined {
   while (ts.isParenthesizedExpression(response.parent)) response = response.parent;
   const holder = response.parent;
   if (ts.isPropertyAccessExpression(holder) && holder.name.text === field) return [holder];
@@ -152,6 +148,10 @@ function bufferResponseType(options: Expression | undefined, expected: string, c
 
 // `await axios.get(url, { responseType: 'arraybuffer' })` and `await got(url, { responseType: 'buffer' })`.
 function responseTypeDownload(call: CallExpression, context: PerformanceRuleContext): ClientDownload | undefined {
+  // Only awaited responses can reach bodyFieldReads. Avoid resolving imports for unrelated calls.
+  let awaited: Node = call;
+  while (ts.isParenthesizedExpression(awaited.parent)) awaited = awaited.parent;
+  if (!ts.isAwaitExpression(awaited.parent)) return;
   const described = describeCall(call, (receiver) => isDefaultAxios(receiver, context));
   const axios = described?.library === 'axios' ? described : undefined;
   const got = axios ? undefined : describeTimeoutCall(call, resolver(context));
@@ -165,7 +165,7 @@ function responseTypeDownload(call: CallExpression, context: PerformanceRuleCont
       ]
     : ['buffer', 'body', '`await pipeline(got.stream(url), createWriteStream(path))` (`node:stream/promises`).'];
   const property = bufferResponseType(call.arguments[client.optionsIndex], expected, context);
-  const values = property && bodyFieldReads(call, field, context);
+  const values = property && bodyFieldReads(awaited.parent, field, context);
   if (!property || !values?.length) return;
   return { values, anchor: property, textOnly: false, message: bufferedMessage(property.getText(), advice) };
 }

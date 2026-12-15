@@ -12,6 +12,7 @@ import {
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
 import { constantDeclaration } from './request-forgery/shared.js';
+import { effectiveDataProperty, isFullyLiteral } from './exposure/literals.js';
 import { findLexicalDeclaration } from './lexical-declaration.js';
 import { checkMercuriusBatching } from './mercurius-batching.js';
 import { checkRouteActions } from './route-action-routes.js';
@@ -272,6 +273,21 @@ function resolveVmBinding(node: CallExpression | NewExpression, context: Securit
   return { module: receiver.module, exported: member };
 }
 
+// A single static parser call can receive untrusted data without executing it as JavaScript.
+// Keep it visible for review, since the parser itself can still execute code.
+const parserCall =
+  /^([\w$]+)(?:\.[\w$]+)*\.(?:parse|parseString|fromString)\(\s*([\w$]+)(?:\s*,\s*\{\s*[\w$]+\s*\})?\s*\);?$/;
+
+function onlyParserInput(code: string | undefined, sandbox: Expression, context: SecurityRuleContext) {
+  const match = code && parserCall.exec(code.trim());
+  if (!match) return false;
+  const scope = resolveConstant(sandbox, context.checker);
+  if (!ts.isObjectLiteralExpression(scope) || !isFullyLiteral(scope)) return false;
+  const receiver = effectiveDataProperty(scope, match[1])?.value;
+  const input = effectiveDataProperty(scope, match[2])?.value;
+  return !!receiver && !!input && !context.taint.trace(receiver, 'code') && !!context.taint.trace(input, 'code');
+}
+
 function checkVmCall(node: CallExpression | NewExpression, context: SecurityRuleContext): void {
   // Avoid resolving bindings in files that cannot reference a VM module; cached per file, since this
   // runs on every call.
@@ -302,6 +318,15 @@ function checkVmCall(node: CallExpression | NewExpression, context: SecurityRule
   const trace =
     (codeArg && context.taint.trace(codeArg, 'code')) ?? (contextArg && context.taint.trace(contextArg, 'code'));
   if (!trace && (isStaticStringLike(code) || isStaticStringLike(initializer))) return;
+  if (trace && contextArg && onlyParserInput(getStringLiteral(initializer ?? code), contextArg, context)) {
+    return context.report(
+      node,
+      'vm-sandbox-escape',
+      'This fixed VM script forwards untrusted data to a parser. Check that the parser cannot execute it as code.',
+      undefined,
+      { taint: trace },
+    );
+  }
 
   context.report(
     node,

@@ -306,12 +306,45 @@ function fsFindings(source: string) {
   return lint(source).filter((diagnostic) => diagnostic.ruleId === 'node-sync-fs-in-async');
 }
 
-function pathFsFindings(fileName: string, source: string) {
+function pathFsFindings(fileName: string, source: string, ruleId = 'node-sync-fs-in-async') {
   return withProgram('export {};', { [fileName]: source }, (program: ProgramAdapter) => {
     const sourceFile = findSourceFile(program, (candidate) => candidate.fileName.endsWith(fileName));
-    return analyzeFile(program, sourceFile).filter((diagnostic) => diagnostic.ruleId === 'node-sync-fs-in-async');
+    return analyzeFile(program, sourceFile).filter((diagnostic) => diagnostic.ruleId === ruleId);
   });
 }
+
+test(
+  'only direct nonrepeated work in a dedicated Lambda handler gets invocation context',
+  { skip: process.env.PERF_CHECK_TEST_NATIVE === '1' },
+  () => {
+    const reason = (body: string, fileName = 'src/compress-lambda.handler.ts') => {
+      const source = "import { gzipSync } from 'node:zlib';\n" + body;
+      const findings = pathFsFindings(fileName, source, 'node-sync-compression-in-async');
+      assert.equal(findings.length, 1);
+      return findings[0].contextualReason;
+    };
+    const entry = 'export const handler = async (input: string) => { return gzipSync(input); };';
+    assert.match(reason(entry) ?? '', /Lambda handler/);
+    assert.match(
+      reason('export async function handler(input: string) { return gzipSync(input); }', 'src/lambda/handler.ts') ?? '',
+      /Lambda handler/,
+    );
+    assert.equal(reason(entry, 'src/request.handler.ts'), undefined);
+    assert.equal(reason(entry.replace('handler', 'helper')), undefined);
+    assert.equal(
+      reason(entry.replace('input: string', 'req, res').replace('gzipSync(input)', 'gzipSync(req.body)')),
+      undefined,
+    );
+    assert.equal(reason(entry.replace('export ', '')), undefined);
+    assert.equal(reason(entry + '\napp.post("/", handler);'), undefined);
+    assert.equal(reason(entry.replace('return', 'void processNext(); return')), undefined);
+    assert.equal(
+      reason(entry.replace('return gzipSync(input)', 'for (const chunk of chunks) gzipSync(chunk)')),
+      undefined,
+    );
+    assert.equal(reason(entry.replace('gzipSync(input)', 'Promise.all([fetch(url), gzipSync(input)])')), undefined);
+  },
+);
 
 test('sync file calls while configuring the Nest application are contextual', () => {
   const source = [

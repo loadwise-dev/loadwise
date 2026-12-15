@@ -168,6 +168,33 @@ test('a token read beside an expiry query is a signed link, everything else stil
   );
 });
 
+test('download and authorization responses inform advice without proving token lifetime or scope', () => {
+  const source = [
+    "import { Controller, Get, Post, Query } from '@nestjs/common';",
+    "import type { Request, Response } from 'express';",
+    '@Controller() class Links {',
+    "  @Get() download(@Query('token') token: string, res: Response) { res.attachment('items.csv'); }",
+    "  @Get('/authorize') login(req: Request, res: Response) { consume(req.query.token); res.redirect(target); }",
+    '  @Get() ordinary(req: Request, res: Response) { consume(req.query.token); res.redirect(target); }',
+    '  @Post() upload(req: Request, res: Response) { consume(req.query.token); res.attachment(); }',
+    '  @Get() nested(req: Request, res: Response) { consume(req.query.token); return () => res.attachment(); }',
+    '  @Get() other(req: Request, result: any) { consume(req.query.token); result.attachment(); }',
+    '  @Get() exportData(req: Request, res: Response) { consume(req.query.apiKey); res.attachment(); }',
+    '  @Get() local(req: Request) { consume(req.query.token); const other: Response = mock(); other.download(path); }',
+    '}',
+  ].join('\n');
+  const findings = findingsOf(ruleId, source);
+  assert.deepEqual(
+    findings.map((finding) => finding.line),
+    [4, 5, 6, 7, 8, 9, 10, 11],
+  );
+  assert.deepEqual(
+    findings.filter((finding) => finding.message.includes('short-lived token')).map((finding) => finding.line),
+    [4, 5],
+  );
+  assert.ok(findings.every((finding) => !finding.contextualReason));
+});
+
 test('outgoing URLs and axios params with credentials are reported', () => {
   const source = [
     header,

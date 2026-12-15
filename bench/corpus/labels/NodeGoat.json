@@ -198,5 +198,45 @@
     "line": 38,
     "verdict": "tp",
     "note": "The public signup POST provisions a user and session without a per-route or application-level request limiter in the shipped code. Signup is within the documented rule scope."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-npm-install",
+    "file": "Dockerfile",
+    "line": 5,
+    "verdict": "tp",
+    "note": "The build stage copies both package manifests including package-lock.json, then runs npm install --production. The Docker ignore list excludes neither manifest."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "app/views/tutorial/a5.html",
+    "line": 50,
+    "verdict": "tp",
+    "note": "The NodeGoat tutorial links to the Node.js vulnerability feed with only \"here\". The product name is in the preceding sentence, outside the anchor."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "app/views/tutorial/a5.html",
+    "line": 51,
+    "verdict": "tp",
+    "note": "The Express security updates link in the tutorial is named only \"here\", indistinguishable from the preceding Node.js link when listed out of context."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/views/tutorial/a8.html",
+    "line": 42,
+    "verdict": "tp",
+    "note": "The embedded tutorial video has a source but no title or ARIA name. The attack mechanics heading labels the surrounding section only."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/views/tutorial/a1.html",
+    "line": 79,
+    "verdict": "tp",
+    "note": "The tutorial embeds a video with no title or ARIA name. The preceding bold description is outside the frame and has no programmatic association."
   }
 ]

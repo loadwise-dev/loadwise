@@ -8,13 +8,14 @@ import { withSyntax } from '../shared/analysis/compiler.js';
 import { relativeToProject, reviewedReason, reviewMarkers } from '../performance/analysis/review-context.js';
 import { listFiles } from '../shared/system/project-files.js';
 import { fileKey } from '../shared/system/file-key.js';
-import { isVendoredMinified } from '../shared/analysis/execution-context.js';
+import { isGeneratedPath, isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { checkSwallowedErrors, swallowedErrorApplies } from './swallowed-errors.js';
 import { recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import { errorCode } from '../shared/system/error-code.js';
-import { readBoundedSource } from '../shared/system/component-source.js';
+import { readBoundedSourceBytes } from '../shared/system/component-source.js';
+import { compactInlineImages } from './standalone-images.js';
 import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js';
@@ -80,7 +81,7 @@ function sweptFolders({ config, scope, explicit, fileNames }: VisitedConfig): st
 function checkStandaloneFile(absolute: string, skippedFiles: SkippedFile[]): Finding[] {
   let text: string;
   try {
-    text = readBoundedSource(absolute, 'Standalone');
+    text = readBoundedSourceBytes(absolute, 'Standalone', compactInlineImages).toString('utf8');
   } catch (error) {
     const file = relativePosix(process.cwd(), absolute);
     const code = errorCode(error);
@@ -160,7 +161,7 @@ function standaloneFindings({
       const key = standaloneKey(absolute);
       if (checked.has(key) || isScanned(absolute) || isVendoredMinified(absolute)) continue;
       checked.add(key);
-      if (onlyFiles && !onlyFiles(absolute)) {
+      if ((onlyFiles && !onlyFiles(absolute)) || isGeneratedPath(relativeToProject(absolute))) {
         coverage.excluded++;
         continue;
       }

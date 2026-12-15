@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { isGeneratedPath, testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { childBuffer, bufferChildren } from './child-buffer.js';
@@ -26,7 +26,6 @@ const maximumKeyLength = 128 * 1024;
 const keyDigestAlgorithm = 'sha256';
 const minifiedLineLength = 2000;
 const minifiedStatementCount = 50;
-const generatedName = /(?:^|\/)(?:__generated__|generated)\/|(?:^|\.)(?:generated|gen)\.[cm]?[jt]sx?$|\.min\.js$/i;
 // Standalone demo apps, fixtures, seed data and migrations are copied on purpose and cannot share
 // code with the main app. Per-release folders such as upgrade-commands/2-34/ freeze each release's
 // code the same way migrations do.
@@ -59,7 +58,7 @@ function minifiedText(text: string): boolean {
 }
 
 function generatedSource(file: SourceFile, path: string): boolean {
-  if (file.isDeclarationFile || generatedName.test(path) || minifiedText(file.text)) return true;
+  if (file.isDeclarationFile || isGeneratedPath(path) || minifiedText(file.text)) return true;
   const header = file.text.slice(0, 2048);
   return Boolean(
     ts.getLeadingCommentRanges(header, 0)?.some((range) => generatedComment.test(header.slice(range.pos, range.end))),

@@ -422,5 +422,61 @@
     "line": 587,
     "verdict": "fp",
     "note": "The serializer already escapes every backslash at the start of esc before the table-specific delimiter pass."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "app/stores/FileOperationsStore.ts",
+    "line": 20,
+    "verdict": "tp",
+    "note": "The file operation store scans its entire data map and spreads all previous import records for each matching operation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "app/stores/FileOperationsStore.ts",
+    "line": 33,
+    "verdict": "tp",
+    "note": "All stored export operations can accumulate in this list. Each matching file operation recopies the prefix before sorting."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "shared/editor/lib/filterExcessSeparators.ts",
+    "line": 18,
+    "verdict": "fp",
+    "note": "Removes redundant separators in one editor menu of command or embed descriptors. This is a UI configuration list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "shared/editor/nodes/Heading.ts",
+    "line": 173,
+    "verdict": "fp",
+    "note": "Generates keyboard shortcuts for the editor's configured heading levels, independent of the number of headings in a document."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-cartesian-include",
+    "file": "server/models/User.ts",
+    "line": 500,
+    "verdict": "fp",
+    "note": "The direct membership include is constrained to one user and the group branch checks the same user. These are access predicates and removing a join would change which collection IDs are returned."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "file": "shared/editor/nodes/TableHeader.ts",
+    "line": 171,
+    "verdict": "tp",
+    "note": "The drag handler calls getBoundingClientRect for each header cell on every document mousemove before checking whether the target changed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "file": "shared/editor/nodes/TableRow.ts",
+    "line": 156,
+    "verdict": "tp",
+    "note": "The row drag handler queries all table rows and reads each rectangle per mousemove. Mouseup cleanup does not bound work during dragging."
   }
 ]

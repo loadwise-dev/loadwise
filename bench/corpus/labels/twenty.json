@@ -430,5 +430,293 @@
     "line": 39,
     "verdict": "tp",
     "note": "The query-complexity integration suite uses it.only for the too-many-root-resolvers test, leaving its peer tests unfocused."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/ai-chat/threads/utils/mergeAiChatThreadParticipants.ts",
+    "line": 17,
+    "verdict": "tp",
+    "note": "Merging chat participants copies the thread map for every new or newer incoming participant. Distinct thread IDs grow the copied map."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/object-record/graphql/record-gql-fields/utils/generateDepthRecordGqlFieldsFromFields.ts",
+    "line": 65,
+    "verdict": "tp",
+    "note": "Workspace field metadata determines how many GraphQL selections are generated. Each qualifying junction copies all earlier selected fields."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/object-record/record-column-lookup/utils/addLookupTargetsToRecordGqlFields.ts",
+    "line": 24,
+    "verdict": "tp",
+    "note": "Each lookup into an existing relation copies the full selection and its relation fields, adding a nested target key. Both target count and selection width can grow."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/object-record/record-field/ui/utils/getCoreRecordReferenceFieldsRecordGqlFields.ts",
+    "line": 13,
+    "verdict": "fp",
+    "note": "WorkspaceAppProviders supplies WORKFLOW_RUN_CORE_RECORD_REFERENCE_FIELDS to the context and getMatchingCoreRecordReferenceFields only filters this declared list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/object-record/record-group/states/selectors/recordGroupDefinitionsComponentSelector.ts",
+    "line": 30,
+    "verdict": "tp",
+    "note": "Iterates record group IDs in component state, copying all previously resolved definitions for each existing group."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector.ts",
+    "line": 38,
+    "verdict": "tp",
+    "note": "The index selector recopies every preceding group's row IDs as it adds each group's rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/object-record/spreadsheet-import/utils/buildRecordFromImportedStructuredRow.ts",
+    "line": 46,
+    "verdict": "fp",
+    "note": "Keys are the defined constituent properties of a single composite field. Extra imported spreadsheet rows do not widen that field."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/validation-rules/utils/computeDraftValidationRuleViolations.ts",
+    "line": 155,
+    "verdict": "tp",
+    "note": "The reducer adds missing relation references to an evaluation record by copying the whole record per applicable workspace relation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-front/src/modules/validation-rules/utils/computeValidationRuleEditorSegments.ts",
+    "line": 37,
+    "verdict": "tp",
+    "note": "Each field token in a user-authored expression copies earlier editor segments. More terms can grow both token and segment counts."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/core-modules/open-api/utils/components.util.ts",
+    "line": 67,
+    "verdict": "tp",
+    "note": "The OpenAPI example generator spreads the accumulated node once per required field from workspace metadata. More custom fields increase the number of copies."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/core-modules/open-api/utils/components.util.ts",
+    "line": 178,
+    "verdict": "tp",
+    "note": "The OpenAPI schema generator copies the built property map per nonempty field in the supplied flat field metadata list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/core-modules/record-crud/services/update-record.service.ts",
+    "line": 60,
+    "verdict": "tp",
+    "note": "Object.keys(objectRecord) also supplies the default update list. A wide custom record can therefore spread the map for every key."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/core-modules/record-transformer/services/record-input-transformer.service.ts",
+    "line": 119,
+    "verdict": "tp",
+    "note": "The input transformer copies every previous subfield for each key of the supplied value, including keys outside the composite metadata lookup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/core-modules/record-transformer/services/record-input-transformer.service.ts",
+    "line": 149,
+    "verdict": "tp",
+    "note": "The inverse transform enumerates the entire supplied value. Both parsed JSON fields and ordinary entries spread the growing object."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/metadata-modules/flat-entity/constant/create-empty-all-flat-entity-maps.constant.ts",
+    "line": 15,
+    "verdict": "fp",
+    "note": "The source is the static ALL_METADATA_NAME registry. Creating more metadata instances cannot increase its key count."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/metadata-modules/flat-entity/utils/prune-dangling-foreign-key-aggregators-in-all-flat-entity-maps-through-mutation.util.ts",
+    "line": 60,
+    "verdict": "fp",
+    "note": "The reduce step handles declared aggregator properties per metadata kind. The variable child-ID arrays are values and do not widen this object."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/dispatch-update-to-authored-override.util.ts",
+    "line": 93,
+    "verdict": "fp",
+    "note": "Keys come from the overridable-property registry for a metadata kind. The code updates one author's override entry at a time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/resolve-effective-flat-entity.util.ts",
+    "line": 29,
+    "verdict": "fp",
+    "note": "This loops over the listed overridable properties of a single metadata type, independent of the number of entities."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/resolve-effective-translated-flat-entity.util.ts",
+    "line": 31,
+    "verdict": "fp",
+    "note": "Translation checks operate on the overridable properties defined for one metadata kind. Adding languages does not widen this list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/resolve-effective-universal-flat-entity.util.ts",
+    "line": 32,
+    "verdict": "fp",
+    "note": "This combines one universal entity's override fields from the per-type property registry."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/twenty-orm/utils/compute-relation-connect-query-configs.util.ts",
+    "line": 309,
+    "verdict": "fp",
+    "note": "Appends components of the declared fields in one unique constraint rather than visiting all candidate records."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository.ts",
+    "line": 407,
+    "verdict": "fp",
+    "note": "The copied object is one upsert conflict target and has one key per conflict path in the unique key definition."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/workspace-manager/workspace-migration/services/workspace-migration-build-orchestrator.service.ts",
+    "line": 387,
+    "verdict": "fp",
+    "note": "The outer map has one slot per metadata kind. More rows within an entity map do not increase this reducer's key count."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-server/src/engine/workspace-manager/workspace-migration/universal-flat-entity/utils/transform-universal-flat-entity-for-comparison.util.ts",
+    "line": 44,
+    "verdict": "fp",
+    "note": "This selects the named comparison properties of one universal metadata entity. Ordered nested values are stored under a single property each."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-shared/src/utils/compute-diff-between-objects.ts",
+    "line": 18,
+    "verdict": "fp",
+    "note": "Both production callers pass declared editable property lists for one flat page layout tab or widget. Neither list grows with the number of records."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-shared/src/utils/extractAndSanitizeObjectStringFields.ts",
+    "line": 35,
+    "verdict": "tp",
+    "note": "Recursively processes Object.keys on a nested value and copies all earlier output entries per key. The recursion depth check does not limit object width."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-shared/src/utils/extractAndSanitizeObjectStringFields.ts",
+    "line": 57,
+    "verdict": "fp",
+    "note": "The outer projection visits only the typed field names the caller requests. Arbitrary nested object keys are handled by a separate reducer."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-shared/src/utils/tiptap/transform-email-document-strings.ts",
+    "line": 38,
+    "verdict": "fp",
+    "note": "transformAttributes is driven by the email node definition's string attribute contexts. Document node count does not widen one definition."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-shared/src/utils/trim-and-remove-duplicated-whitespaces-from-object-string-properties.ts",
+    "line": 37,
+    "verdict": "fp",
+    "note": "All 33 named production callers pass literal field lists of at most seven keys. More rows do not increase the number of copies per object."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "packages/twenty-server/src/engine/core-modules/logic-function/logic-function-drivers/drivers/lambda/services/lambda-tool-functions.service.ts",
+    "line": 397,
+    "verdict": "tp",
+    "note": "The asynchronous Lambda SDK generator compresses the full schema synchronously before checking the payload size."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "file-handle-not-closed",
+    "file": "packages/twenty-cli/src/config/with-config-lock.ts",
+    "line": 59,
+    "verdict": "tp",
+    "note": "tryCreateLock opens the lock exclusively, then awaits writeFile before close. A failed write reaches the catch and is rethrown without closing the descriptor."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "packages/twenty-utils/fix-docs-tags.ts",
+    "line": 143,
+    "verdict": "missed",
+    "note": "addTranslation casts an external JSON error response. A non-null numeric message survives the nullish fallback and throws at errorMsg.includes on line 147 instead of returning false."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "packages/twenty-website/src/app/api/enterprise/seats/route.ts",
+    "line": 38,
+    "verdict": "tp",
+    "note": "The field checks run after destructuring the parsed body. A valid JSON null body throws at line 43, reaches the generic 500 response at line 126 and bypasses the intended 400 validation."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "packages/twenty-server/src/engine/core-modules/logic-function/logic-function-resource/constants/seed-project/src/index.mjs",
+    "line": 1,
+    "verdict": "fp",
+    "note": "LogicFunctionResourceService.seedSourceFiles classifies this .mjs file as built output. Its matching index.ts source already declares export const main."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "nest-validation-without-whitelist",
+    "file": "packages/twenty-server/src/engine/metadata-modules/object-metadata/controllers/object-metadata.controller.ts",
+    "line": 72,
+    "verdict": "tp",
+    "note": "The object metadata controller applies an unconfigured ValidationPipe and forwards the request DTO to createOneObject. No global whitelist pipe was found."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "nest-validation-without-whitelist",
+    "file": "packages/twenty-server/src/engine/core-modules/application/application-oauth/controllers/oauth-registration.controller.ts",
+    "line": 57,
+    "verdict": "tp",
+    "note": "The registration endpoint uses a default ValidationPipe on OAuthRegisterInput. The handler selects specific fields, but the pipe still accepts undeclared properties."
   }
 ]

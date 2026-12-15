@@ -694,5 +694,485 @@
     "line": 163,
     "verdict": "tp",
     "note": "This deprecated but still executable node runs workflow-authored functionCode in a vm2 NodeVM inside the n8n process."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/ai-utilities/src/utils/helpers.ts",
+    "line": 17,
+    "verdict": "fp",
+    "note": "The reducer reads the named metadata filters configured on one workflow node. Input item count does not widen that filter map."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/backend-common/src/utils/path-util.ts",
+    "line": 46,
+    "verdict": "fp",
+    "note": "The reducer processes segments of one filesystem path. A directory with more files does not increase the number of copies."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/nodes-langchain/nodes/llms/LMChatOpenAi/common.ts",
+    "line": 23,
+    "verdict": "fp",
+    "note": "OpenAI request preparation passes prompt and text format option objects with preselected keys to this helper."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v2/actions/text/helpers/responses.ts",
+    "line": 24,
+    "verdict": "fp",
+    "note": "The helper filters properties on individual OpenAI option objects such as prompt and reasoning, independent of message count."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
+    "line": 1187,
+    "verdict": "tp",
+    "note": "Each qualified table generates a separate loadTableRecords promise. Flattening those result sets spreads all previous table records."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
+    "line": 1190,
+    "verdict": "tp",
+    "note": "Qualified tables each produce an index lookup. The result flattening recopies accumulated index rows for each lookup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
+    "line": 693,
+    "verdict": "fp",
+    "note": "Entity metadata initialization concatenates relation declarations of embedded classes for one entity, independent of table rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
+    "line": 723,
+    "verdict": "fp",
+    "note": "This joins embedded column declarations for one entity during metadata construction. Extra records do not change the number of embedded classes."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
+    "line": 727,
+    "verdict": "fp",
+    "note": "The list comes from one entity's embedded class declarations while registering its lifecycle listeners."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
+    "line": 764,
+    "verdict": "fp",
+    "note": "This composes declared index metadata for embedded fields of a single entity at schema build time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
+    "line": 768,
+    "verdict": "fp",
+    "note": "Uniqueness declarations are merged per declared embedded field while building entity metadata."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
+    "line": 290,
+    "verdict": "fp",
+    "note": "The recursion walks declared child embeddings to assemble column definitions for one embedded class."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
+    "line": 297,
+    "verdict": "fp",
+    "note": "The relation tree is determined by declared child embeddings during metadata initialization."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
+    "line": 304,
+    "verdict": "fp",
+    "note": "Registered lifecycle listeners are collected across the embedded class definition, independent of records processed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
+    "line": 311,
+    "verdict": "fp",
+    "note": "Child embeddings determine how many times the index metadata is concatenated while building this schema."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
+    "line": 318,
+    "verdict": "fp",
+    "note": "Only the class's declared child embeddings contribute unique constraint metadata."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
+    "line": 325,
+    "verdict": "fp",
+    "note": "Relation-ID metadata is concatenated once per declared child embedding during schema setup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
+    "line": 332,
+    "verdict": "fp",
+    "note": "The child list used for relation-count metadata comes from the embedded class definition."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/EntityMetadata.ts",
+    "line": 987,
+    "verdict": "fp",
+    "note": "Registering one column refreshes the entity's columns from its declared embedded classes."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/IndexMetadata.ts",
+    "line": 221,
+    "verdict": "fp",
+    "note": "Flattens join columns for the property paths of one declared composite index. Row count cannot widen that index."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/metadata/UniqueMetadata.ts",
+    "line": 143,
+    "verdict": "fp",
+    "note": "The reducer expands fields of one declared uniqueness constraint into column metadata."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/schema-builder/RdbmsSchemaBuilder.ts",
+    "line": 624,
+    "verdict": "tp",
+    "note": "Concatenates the entire accumulated list per dropped view's dependency chain before deduplication. Both the number of affected views and their dependencies can grow."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/@n8n/typeorm/src/util/DirectoryExportedClassesLoader.ts",
+    "line": 31,
+    "verdict": "fp",
+    "note": "The outer list consists of application-configured directory globs. Per-file matches are returned in batches, not reduced one by one."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/frontend/editor-ui/src/experiments/personalizedTemplates/stores/personalizedTemplates.store.ts",
+    "line": 36,
+    "verdict": "fp",
+    "note": "The selected nodes are filtered from the fixed PREDEFINED_TEMPLATES_BY_NODE keys, with three template IDs per key."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/frontend/editor-ui/src/features/shared/editors/plugins/codemirror/completions/datatype.completions.ts",
+    "line": 334,
+    "verdict": "fp",
+    "note": "The copied dictionary contains registered expression extensions for one type, independent of editor document size."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/Cisco/Webex/GenericFunctions.ts",
+    "line": 133,
+    "verdict": "fp",
+    "note": "Each Webex attachment contributes a separate options object. The reducer handles its declared attachment fields, not the attachment list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/CompareDatasets/GenericFunctions.ts",
+    "line": 205,
+    "verdict": "tp",
+    "note": "CompareDatasets gathers matching rows from the second input, copying all earlier matches each time another row matches."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/FacebookLeadAds/FacebookLeadAdsTrigger.node.ts",
+    "line": 283,
+    "verdict": "fp",
+    "note": "Builds a single lead's response object from its form field definitions. Receiving more leads does not increase the form width."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/ItemLists/V1/ItemListsV1.node.ts",
+    "line": 1055,
+    "verdict": "tp",
+    "note": "ItemLists V1 copies the collected output for every nonempty projected input item."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/ItemLists/V2/ItemListsV2.node.ts",
+    "line": 1098,
+    "verdict": "tp",
+    "note": "ItemLists V2 concats each retained projected row to the previous result array as workflow input grows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/ItemLists/V3/actions/itemList/concatenateItems.operation.ts",
+    "line": 378,
+    "verdict": "tp",
+    "note": "Concatenating workflow items copies all previous projected items on each retained row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/Merge/v2/utils.ts",
+    "line": 65,
+    "verdict": "tp",
+    "note": "Merge V2 searches the other dataset and concatenates a new object to every preceding match. Duplicate match keys can produce many matches."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/Merge/v3/helpers/utils.ts",
+    "line": 68,
+    "verdict": "tp",
+    "note": "Merge V3 copies the growing matches array as it collects qualifying entries of the second dataset."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/Microsoft/Entra/descriptions/GroupDescription.ts",
+    "line": 1178,
+    "verdict": "fp",
+    "note": "separateProperties permits only allowExternalSenders and autoSubscribeNewMembers, so at most two keys reach this reducer."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/Microsoft/Entra/descriptions/UserDescription.ts",
+    "line": 2127,
+    "verdict": "fp",
+    "note": "The Entra user projection filters keys through a literal allowlist of eight profile properties before reducing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/MySql/v1/MySqlV1.node.ts",
+    "line": 410,
+    "verdict": "tp",
+    "note": "Flattening MySQL insert parameters copies all previous bound values per inserted row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts",
+    "line": 147,
+    "verdict": "tp",
+    "note": "Appends column keys for every input item by copying the previous keys before deduplication. Repeated column names still enlarge the array."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts",
+    "line": 171,
+    "verdict": "tp",
+    "note": "Builds a growing array of insert column names from each insert item and only deduplicates after concatenating."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts",
+    "line": 186,
+    "verdict": "tp",
+    "note": "Each inserted row's values are concatenated onto all earlier bound parameters in this multi-row insert."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/Transform/Aggregate/Aggregate.node.ts",
+    "line": 412,
+    "verdict": "tp",
+    "note": "The Aggregate node copies prior results each time a projected workflow item survives its filter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "packages/frontend/editor-ui/index.html",
+    "line": 10,
+    "verdict": "tp",
+    "note": "The classic external base-path.js blocks parser progress before the editor shell. Its early configuration role constrains changes to execution order."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "packages/frontend/editor-ui/index.html",
+    "line": 11,
+    "verdict": "tp",
+    "note": "The head loads posthog.init.js synchronously after base-path.js, introducing another blocking fetch before editor markup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-watch-missing-cleanup",
+    "file": "packages/frontend/@n8n/design-system/src/components/N8nRecycleScroller/RecycleScroller.vue",
+    "line": 118,
+    "verdict": "tp",
+    "note": "RecycleScroller attaches a window resize listener on mount without removing it on teardown."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "packages/frontend/editor-ui/src/features/core/dataTable/components/AddDataTableModal.vue",
+    "line": 448,
+    "verdict": "tp",
+    "note": "The CSV mapping form keys editable column checkboxes and text inputs by position rather than column identity."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "retry-without-backoff",
+    "file": "packages/quality/environments/containers/services/sandbox.ts",
+    "line": 190,
+    "verdict": "tp",
+    "note": "deleteHostedSandbox retries the DELETE twice with no pause after either an HTTP failure or a thrown network error. The per-request timeout does not delay a fast failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "packages/core/src/errors/error-reporter.ts",
+    "line": 222,
+    "verdict": "tp",
+    "note": "The uncaughtException listener delegates to error(), which wraps and reports the error at lines 439-443 and returns. Neither path rethrows or shuts down the process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts",
+    "line": 3561,
+    "verdict": "tp",
+    "note": "When projectId is missing, the code throws No project selected unconditionally at line 3560. The return directly below cannot execute."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "vue-async-effect-callback",
+    "file": "packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/FilterConditions.vue",
+    "line": 128,
+    "verdict": "fp",
+    "note": "The effect explicitly tracks node parameters and type options before awaiting. The later state.paramValue.options comparison avoids writing its own output twice. Separate watchers at lines 134 and 144 handle input changes and deep state updates."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "arguments-object",
+    "file": "packages/@n8n/typeorm/test/functional/entity-subscriber/transaction-flow/entity-subscriber-transaction-flow.ts",
+    "line": 29,
+    "verdict": "tp",
+    "note": "afterInsert reads arguments[0].queryRunner.data and forwards the untyped arguments object to a Sinon spy. The hook can declare its event."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "arguments-object",
+    "file": "packages/@n8n/typeorm/src/util/OrmUtils.ts",
+    "line": 167,
+    "verdict": "tp",
+    "note": "deepCompare already declares ...args but still uses arguments.length and indexes arguments to compare objects."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "arguments-object",
+    "file": "packages/@n8n/typeorm/test/functional/entity-subscriber/transaction-flow/entity-subscriber-transaction-flow.ts",
+    "line": 38,
+    "verdict": "tp",
+    "note": "afterTransactionCommit forwards arguments to a Sinon spy. Assertions check call order, with no dependence on the special arguments object."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/@n8n/typeorm/src/driver/postgres/PostgresQueryRunner.ts",
+    "line": 222,
+    "verdict": "tp",
+    "note": "PostgresQueryRunner.query accepts any[] and returns Promise<any>, passing unchecked parameters to the database driver."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "packages/@n8n/typeorm/src/util/ImportUtils.ts",
+    "line": 54,
+    "verdict": "tp",
+    "note": "getNearestPackageJson wraps fs.stat in a callback, then nests fs.readFile or recurses on failure."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/nodes-base/nodes/RabbitMQ/GenericFunctions.ts",
+    "line": 267,
+    "verdict": "tp",
+    "note": "handleMessage awaits responsePromise.promise.then(async ...), nesting acknowledgement decisions inside an async handler."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/@n8n/typeorm/src/query-runner/QueryRunner.ts",
+    "line": 132,
+    "verdict": "tp",
+    "note": "QueryRunner.stream declares both onEnd and onError as Function without specifying their argument types."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "packages/@n8n/eslint-plugin-community-nodes/src/rules/webhook-lifecycle-complete.ts",
+    "line": 76,
+    "verdict": "tp",
+    "note": "isMethodProperty occurs only in its definition. The ESLint rule does not call this helper."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "terraform-admin-port-open-to-world",
+    "file": "packages/quality/efficiency/scale/benchmark/infra/modules/benchmark-vm/vm.tf",
+    "line": 32,
+    "verdict": "tp",
+    "note": "The benchmark VM associates a network security group that allows inbound TCP on port 22 from any source address."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/frontend/editor-ui/src/app/components/WorkflowPreview.vue",
+    "line": 224,
+    "verdict": "tp",
+    "note": "The preview message listener destructures only data and dispatches UI commands after parsing. It checks neither the sender origin nor the source window."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettings.vue",
+    "line": 939,
+    "verdict": "tp",
+    "note": "The feature-request anchor sets target but no href. onFeatureRequestClick opens the URL in script, leaving no native keyboard link."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "packages/@n8n/instance-ai/evaluations/fixtures/providers/slack/apps.html",
+    "line": 50,
+    "verdict": "fp",
+    "note": "The h1 to h4 gap is in a mock Slack provider served by the instance-ai evaluation harness. The fixture is test input for provider simulations."
   }
 ]

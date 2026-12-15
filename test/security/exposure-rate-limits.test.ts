@@ -66,6 +66,26 @@ export class AuthController {
   assert.equal(reported(source).defaults.length, 1);
 });
 
+test('a public setup decorator alone does not establish a one-time registration guard', () => {
+  const source = [
+    "import { Controller, Post } from '@nestjs/common';",
+    "import { Authenticated } from './auth';",
+    "@Controller('accounts') class Accounts {",
+    "  @Post('sign-up') @Authenticated({ public: true, setup: true }) initial() {}",
+    "  @Post('register') @Authenticated({ public: true, setup: false }) regular() {}",
+    "  @Post('login') @Authenticated({ public: true, setup: true }) login() {}",
+    "  @Post('sign-up') @Authenticated({ public: true, setup: true, ...options }) uncertain() {}",
+    '}',
+  ].join('\n');
+  const { defaults, all } = reported(source);
+  assert.deepEqual(
+    defaults.map(({ line }) => line),
+    [4, 5, 6, 7],
+  );
+  assert.equal(all.length, 4);
+  assert.match(all[0].message, /setup/i);
+});
+
 test('Nest compound token routes are reported only when the handler takes input', () => {
   const controller = (route: string, parameters: string) => `import { Controller, Post, Body } from '@nestjs/common';
 @Controller('queue')

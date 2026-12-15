@@ -8,8 +8,8 @@ export type MarkupAttributeValue =
    * in braces (`tabIndex={1}`, `alt={"Logo"}`) counts as static too.
    */
   | { kind: 'static'; text: string }
-  /** A value computed at runtime: a JSX expression, `:alt="x"`, `[alt]="x"`, `alt={x}` or an interpolated string. */
-  | { kind: 'dynamic' };
+  /** A computed value. For a direct Angular form binding, boundField names the final property in the path. */
+  | { kind: 'dynamic'; boundField?: string };
 
 export interface MarkupAttribute {
   /**

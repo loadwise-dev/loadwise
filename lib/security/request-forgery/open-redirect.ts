@@ -23,6 +23,7 @@ import { isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/as
 import { isGuardedByCondition } from '../taint/guards.js';
 import { trustedBindingAt, withBindingGuidance } from '../trusted-bindings.js';
 import { isUrlConstructor } from '../taint/url-parts.js';
+import { step } from '../taint/trace-nodes.js';
 import { queryOnlyRedirect } from './open-redirect-query.js';
 import { isParsedHostAllowlisted } from './parsed-host-guard.js';
 import { frameworkRedirectTarget } from './open-redirect-frameworks.js';
@@ -296,6 +297,37 @@ function isPassedToNamedValidator(sink: Node, target: Expression, checker: Check
   );
 }
 
+// Both parts of a split URL have the same source. Only the first binding carries the path.
+function usesRequestPathBinding(trace: Trace): boolean {
+  const source = trace.sourceNode;
+  if (!ts.isPropertyAccessExpression(source) || source.name.text !== 'url' || !ts.isIdentifier(source.expression))
+    return false;
+  const member = source.parent;
+  if (!ts.isPropertyAccessExpression(member) || member.name.text !== 'split') return false;
+  const split = member.parent;
+  if (!ts.isCallExpression(split) || split.expression !== member) return false;
+  const [separator] = split.arguments;
+  if (!separator || !ts.isStringLiteralLike(separator) || separator.text !== '?') return false;
+  const declaration = split.parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isArrayBindingPattern(declaration.name)) return false;
+  const [first] = declaration.name.elements;
+  if (
+    !first ||
+    !ts.isBindingElement(first) ||
+    !ts.isIdentifier(first.name) ||
+    first.dotDotDotToken ||
+    first.initializer
+  )
+    return false;
+  const origin = step(source);
+  const binding = step(first);
+  const index = trace.steps.findIndex(
+    ({ line, file, text }) => line === origin.line && file === origin.file && text === origin.text,
+  );
+  const next = trace.steps[index + 1];
+  return index >= 0 && next?.line === binding.line && next.file === binding.file && next.text === binding.text;
+}
+
 function contextualReasonFor(node: Node, target: Expression, trace: Trace, context: SecurityRuleContext) {
   if (isPassedToNamedValidator(node, target, context.checker)) return namedValidationReason;
   if (requestPathLabel.test(trace.label)) return requestPathReason;
@@ -499,7 +531,11 @@ function reportTarget(node: Node, target: Expression, context: SecurityRuleConte
     configuredPredicate(node, target, context),
     'is checked before this redirect. Verify that it rejects destinations outside the allowed origins.',
   );
-  context.report(node, ruleId, guidance, reason, { taint: trace });
+  const advice =
+    !reason && usesRequestPathBinding(trace)
+      ? `${guidance} Removing the query string does not constrain the redirect origin.`
+      : guidance;
+  context.report(node, ruleId, advice, reason, { taint: trace });
 }
 
 function checkRedirectCall(call: CallExpression, context: SecurityRuleContext) {
