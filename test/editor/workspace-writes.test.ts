@@ -527,6 +527,45 @@ test('direct and bulk edits discard a plan if its directory link changes during 
   }
 });
 
+test('a dirty deleted target makes its fix stale without throwing', (context) => {
+  const root = tempDirectory(context, 'loadwise-writes-');
+  const filename = path.join(root, 'gone.ts');
+  const workspace = diskWorkspace(root);
+  workspace.documentFor = () => createEditorDocument(filename, 'one();', { isDirty: true });
+  const fix: WorkspaceFix = {
+    changes: [{ file: 'gone.ts', filename, line: 1, before: 'one();', after: 'two();' }],
+    note: undefined,
+    requiresReview: false,
+  };
+  assert.match(String(fixEdit(fix, workspace).error), /changed since the last scan/);
+  assert.equal(fixAllEdit([fix], workspace).applied, 0);
+});
+
+test('a snapshot-only link cannot read beyond the workspace during fix planning', (context) => {
+  const base = tempDirectory(context, 'loadwise-writes-');
+  const root = path.join(base, 'root');
+  const other = path.join(base, 'other');
+  fs.mkdirSync(root);
+  fs.mkdirSync(other);
+  linkFolder(other, path.join(root, 'link'));
+  const filename = path.join(root, 'main.ts');
+  fs.writeFileSync(filename, 'one();');
+  const workspace = diskWorkspace(root);
+  let reads = 0;
+  workspace.snapshotText = () => {
+    reads++;
+    return 'test';
+  };
+  const fix: WorkspaceFix = {
+    changes: [{ file: 'main.ts', filename, line: 1, before: 'one();', after: 'two();' }],
+    note: undefined,
+    requiresReview: false,
+    sourceSnapshot: { files: [path.join(root, 'link', 'other.ts')], hash: '0'.repeat(64) },
+  };
+  assert.equal(fixAllEdit([fix], workspace).applied, 0);
+  assert.equal(reads, 0);
+});
+
 test('a fix whose own changes touch the same lines is refused', (context) => {
   const root = tempDirectory(context, 'loadwise-writes-');
   const filename = path.join(root, 'orders.ts');

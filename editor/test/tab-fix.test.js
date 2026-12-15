@@ -12,7 +12,7 @@ function fixture() {
   const position = { line: 4, character: 9 };
   const editor = {
     document: {
-      uri: { scheme: 'file' },
+      uri: { scheme: 'file', toString: () => 'file:active.ts' },
       version: 1,
       lineAt: (line) => ({ range: { start: { line, character: 0 }, end: { line, character: 45 } } }),
     },
@@ -27,7 +27,7 @@ function fixture() {
     languages: {
       getDiagnostics: () => [problem],
       onDidChangeDiagnostics: (callback) => {
-        handlers.set('diagnostics', callback);
+        handlers.set('diagnostics', (event = { uris: [editor.document.uri] }) => callback(event));
         return disposable;
       },
     },
@@ -39,7 +39,7 @@ function fixture() {
       },
       onDidChangeActiveTextEditor: () => disposable,
       onDidChangeTextEditorSelection: (callback) => {
-        handlers.set('selection', callback);
+        handlers.set('selection', (event = { textEditor: editor }) => callback(event));
         return disposable;
       },
     },
@@ -47,8 +47,14 @@ function fixture() {
       isTrusted: true,
       getConfiguration: () => ({ get: (_name, fallback) => fallback }),
       onDidChangeTextDocument: () => disposable,
-      onDidSaveTextDocument: () => disposable,
-      onDidChangeConfiguration: () => disposable,
+      onDidSaveTextDocument: (callback) => {
+        handlers.set('save', callback);
+        return disposable;
+      },
+      onDidChangeConfiguration: (callback) => {
+        handlers.set('config', callback);
+        return disposable;
+      },
       applyEdit: async (value) => {
         requests.push(['edit', value]);
         return true;
@@ -71,6 +77,26 @@ function fixture() {
   registerTabFix(vscode, disposables);
   return { vscode, editor, requests, handlers, context, ready, action, edit, disposables };
 }
+
+test('Tab preserves leading indentation and ignores background events', async () => {
+  const { handlers, context, ready, requests, editor } = fixture();
+  const lineAt = editor.document.lineAt;
+  editor.document.lineAt = (line) => ({ ...lineAt(line), firstNonWhitespaceCharacterIndex: 3 });
+  await handlers.get('selection')();
+  handlers.get('selection')({ textEditor: {} });
+  handlers.get('diagnostics')({ uris: ['file:other.ts'] });
+  handlers.get('save')({});
+  handlers.get('config')({ affectsConfiguration: () => false });
+  assert.equal(context.get(ready), true);
+  editor.document.isDirty = true;
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(requests.at(-1), ['tab']);
+  editor.document.isDirty = false;
+  editor.selections[0].active.character = 1;
+  await handlers.get('selection')();
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(requests.at(-1), ['tab']);
+});
 
 test('one Tab applies the preferred Loadwise edit and preserves normal Tab when stale', async () => {
   const { editor, requests, handlers, context, ready, edit } = fixture();
@@ -148,6 +174,27 @@ test('Tab cannot apply a withdrawn diagnostic during the refresh delay', async (
   await handlers.get('loadwise.acceptTabAutofix')();
   assert.deepEqual(requests.at(-1), ['tab']);
   await updated;
+  assert.equal(context.get(ready), false);
+});
+
+test('disposing while a Tab context update is in flight clears the key after that update', async () => {
+  const { vscode, handlers, context, ready, disposables } = fixture();
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const executeCommand = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (name, ...args) => {
+    if (name === 'setContext' && args[1]) {
+      started.resolve();
+      await release.promise;
+    }
+    return executeCommand(name, ...args);
+  };
+  const pending = handlers.get('selection')();
+  await started.promise;
+  for (const disposable of disposables) disposable.dispose();
+  release.resolve();
+  await pending;
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(context.get(ready), false);
 });
 

@@ -20,7 +20,7 @@ import {
   validateRange,
   wordRangeAt,
 } from './editor-document.js';
-import { insideRoot, isRealPathInside, realPathChecker } from './workspace-paths.js';
+import { fileKey, insideRoot, isRealPathInside, realPathChecker } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
 import { ruleDocUrl } from '../shared/reporting/rule-docs.js';
 import { hoverMarkdown, readable } from './hover-markdown.js';
@@ -130,7 +130,10 @@ function sourceRange(site: Pick<LocatedSite, 'line' | 'column'>, document: Edito
   if (document && polyglotLanguages.has(document.languageId) && line < document.lineCount && column > 0) {
     column = utf16Column(document, line, column);
   }
-  const anchor = { start: { line, character: column }, end: { line, character: column + 1 } };
+  const text = document && line >= 0 && line < document.lineCount ? document.lineAt(line).text : '';
+  if (column > 0 && (text.codePointAt(column - 1) ?? 0) > 0xffff) column--;
+  const width = (text.codePointAt(column) ?? 0) > 0xffff ? 2 : 1;
+  const anchor = { start: { line, character: column }, end: { line, character: column + width } };
   if (!document) return anchor;
   const range = validateRange(document, anchor);
   const word = wordRangeAt(document, range.start);
@@ -241,7 +244,8 @@ function findingFixIsApplied(entry: PublishedFinding, document: EditorDocument |
   const original = publishedSources.get(entry)?.document;
   if (!document || !original || original === document || entry.anchor.fix?.changes.length !== 1) return false;
   const [change] = entry.anchor.fix.changes;
-  if (change.create || change.filename !== entry.filename || change.before === change.after) return false;
+  if (change.create || fileKey(change.filename) !== fileKey(entry.filename) || change.before === change.after)
+    return false;
   const row = change.line - 1;
   const before = change.before.split(/\r?\n/);
   const after = change.after.split(/\r?\n/);
@@ -313,7 +317,10 @@ function resolveWorkspaceFix(
   }
   const sourceSnapshot = resolveSourceSnapshot(
     fix.sourceSnapshot,
-    (file) => insideRoot(rootPath, file, true),
+    (file) => {
+      const filename = insideRoot(rootPath, file, true);
+      return filename && isInsideFolder(filename) ? filename : undefined;
+    },
     editorSnapshotFileLimit,
   );
   if (fix.sourceSnapshot !== undefined && !sourceSnapshot) return;
@@ -587,7 +594,7 @@ function buildDiagnostics(
   const matchingLines = new Map<string, DiagnosticAnchor[]>();
   for (const { anchor } of entries) {
     const { file, ruleId, lineText } = anchor.dismissal;
-    const key = JSON.stringify([file, ruleId, lineText]);
+    const key = JSON.stringify([fileKey(file), ruleId, lineText]);
     const matches = matchingLines.get(key);
     if (matches) matches.push(anchor);
     else matchingLines.set(key, [anchor]);

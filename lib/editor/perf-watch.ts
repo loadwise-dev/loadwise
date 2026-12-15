@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { isFindingsList } from './checker-run.js';
+import { stopChildGracefully } from '../shared/reporting/spawn-checker.js';
+import { isFindingsList, startEditorChecker } from './checker-run.js';
 import type { Finding } from '../shared/types.js';
 import { editorWatchSecurityVariable } from '../shared/system/environment.js';
 
@@ -80,11 +80,10 @@ function startPerfWatch({
   onError,
   onExit,
 }: PerfWatchOptions): PerfWatchHandle {
-  const child = spawn(process.execPath, [script, 'perf', '-p', project, '--watch', '--json'], {
-    cwd,
-    env: { ...env, LOADWISE_EDITOR_WATCH_EVENTS: '1', ...(security && { [editorWatchSecurityVariable]: '1' }) },
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const child = startEditorChecker([script, 'perf', '-p', project, '--watch', '--json'], cwd, {
+    ...env,
+    LOADWISE_EDITOR_WATCH_EVENTS: '1',
+    ...(security && { [editorWatchSecurityVariable]: '1' }),
   });
   const maxPendingBytes = 64 * 1024 * 1024;
   let stopped = false;
@@ -111,11 +110,11 @@ function startPerfWatch({
   const reports = createLineSplitter(readReport);
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
-    if (child.killed) return;
+    if (stopped || child.killed) return;
     if (reports.bufferedLength() + chunk.length > maxPendingBytes) {
       reports.reset();
       onError(new Error('Watch mode output exceeded maximum buffer size.'), true);
-      child.kill('SIGKILL');
+      stopChildGracefully(child);
       return;
     }
     reports.push(chunk);
@@ -124,16 +123,17 @@ function startPerfWatch({
   const warnings = createLineSplitter((line) => onError(new Error(line), false));
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (text: string) => {
-    if (child.killed) return;
+    if (stopped || child.killed) return;
     if (warnings.bufferedLength() + text.length > maxPendingBytes) warnings.reset();
     warnings.push(text);
   });
   child.stderr.on('end', () => {
-    if (!child.killed) warnings.flush();
+    if (!stopped && !child.killed) warnings.flush();
   });
   function finish(error: Error): void {
     if (stopped) return;
     stopped = true;
+    stopChildGracefully(child);
     onExit(error);
   }
   child.on('error', finish);
@@ -143,11 +143,7 @@ function startPerfWatch({
     stop() {
       if (stopped) return;
       stopped = true;
-      child.kill();
-      const killTimer = setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      }, 2000);
-      killTimer.unref();
+      stopChildGracefully(child);
     },
   };
 }

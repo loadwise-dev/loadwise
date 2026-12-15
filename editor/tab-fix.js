@@ -26,10 +26,20 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
   const availableKey = command + '.available';
   // The context key lives in the editor process, so it is only sent when its value changes.
   let available = false;
-  async function setAvailable(value) {
-    if (value === available) return;
-    available = value;
-    await vscode.commands.executeCommand('setContext', availableKey, value);
+  // A clear (including on disposal) must run after any outstanding enable has completed.
+  let contextUpdate = Promise.resolve();
+  function setAvailable(value) {
+    contextUpdate = contextUpdate
+      .then(async () => {
+        if (value === available) return;
+        await vscode.commands.executeCommand('setContext', availableKey, value);
+        available = value;
+      })
+      .catch(() => {
+        // A failed write leaves the editor state unknown. Retry on the next refresh.
+        available = undefined;
+      });
+    return contextUpdate;
   }
   let revision = 0;
   let pendingFix;
@@ -43,6 +53,8 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
     const { document } = editor;
     if (
       document.uri.scheme !== 'file' ||
+      document.isDirty ||
+      selection.active.character < document.lineAt(selection.active.line).firstNonWhitespaceCharacterIndex ||
       !vscode.workspace.getConfiguration('loadwise', document.uri).get('tabAutofix', true)
     )
       return;
@@ -114,7 +126,9 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
       const { resolve } = pendingRefresh;
       pendingRefresh = undefined;
       refresh(request)
-        .catch(() => {})
+        .catch((error) => {
+          if (request === revision) console.warn('Loadwise could not refresh the Tab fix', error);
+        })
         .finally(resolve);
     }, refreshDelayMs);
     return pendingRefresh.promise;
@@ -122,14 +136,23 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
   subscriptions.push(
     vscode.commands.registerCommand(command, accept),
     vscode.window.onDidChangeActiveTextEditor(update),
-    vscode.window.onDidChangeTextEditorSelection(update),
+    vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
+      if (textEditor === vscode.window.activeTextEditor) return update();
+    }),
     // Output channels and background documents change too; only the active editor's text matters.
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
       if (document === vscode.window.activeTextEditor?.document) void update();
     }),
-    vscode.workspace.onDidSaveTextDocument(update),
-    vscode.workspace.onDidChangeConfiguration(update),
-    vscode.languages.onDidChangeDiagnostics(update),
+    vscode.workspace.onDidSaveTextDocument((document) => {
+      if (document === vscode.window.activeTextEditor?.document) return update();
+    }),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('loadwise', vscode.window.activeTextEditor?.document.uri)) return update();
+    }),
+    vscode.languages.onDidChangeDiagnostics(({ uris }) => {
+      const active = vscode.window.activeTextEditor?.document.uri.toString();
+      if (uris.some((uri) => uri.toString() === active)) return update();
+    }),
     {
       dispose: () => {
         clearTimeout(refreshTimer);

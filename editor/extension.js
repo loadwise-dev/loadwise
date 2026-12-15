@@ -14,6 +14,14 @@ let commentBoxes;
 
 const inlayHintMethod = 'textDocument/inlayHint';
 
+async function stopCandidate(candidate) {
+  try {
+    await candidate.stop();
+  } catch (error) {
+    console.warn('Loadwise could not stop the pending language client', error);
+  }
+}
+
 function logLine(message) {
   (client ?? startingCandidate)?.outputChannel.appendLine(message);
 }
@@ -51,7 +59,7 @@ function provideInlayHints(document, range, token, next) {
 
 // Makes the editor request this document's inlay hints again through the language client's own provider.
 function refreshInlayHints(document) {
-  client?.getFeature(inlayHintMethod).getProvider(document)?.onDidChangeInlayHints.fire();
+  client?.getFeature(inlayHintMethod)?.getProvider(document)?.onDidChangeInlayHints?.fire();
 }
 
 async function recommendationsFor(document) {
@@ -109,8 +117,8 @@ export function activate(context) {
       .then(
         async () => {
           // A stop() issued by deactivate() mid-startup can be a no-op, so stop the finished candidate here.
-          if (deactivated) {
-            await candidate.stop().catch(() => {});
+          if (deactivated || startingCandidate !== candidate) {
+            await stopCandidate(candidate);
           } else {
             client = candidate;
             candidate.onNotification('loadwise/showOutput', () => candidate.outputChannel.show(true));
@@ -118,10 +126,9 @@ export function activate(context) {
           }
         },
         async (error) => {
-          client = undefined;
           startFailed = true;
           // Stopping disables the default error handler's restart so a failed attempt cannot leave an unowned client running.
-          await candidate.stop().catch(() => {});
+          await stopCandidate(candidate);
           throw error;
         },
       )
@@ -192,7 +199,7 @@ export function activate(context) {
     return checking;
   }
   const retryStart = () => {
-    startWhenReady()?.catch(() => {});
+    startWhenReady()?.catch((error) => console.warn('Loadwise language client retry failed', error));
   };
   // Each failed start can bring the language client's own error popup. Opening or creating another
   // file cannot fix it, so after a failure only trust, folder and setting changes or the Rescan
@@ -229,7 +236,12 @@ export function activate(context) {
       if (
         !token.isCancellationRequested &&
         vscode.workspace.workspaceFolders?.some(
-          (folder) => folder.uri.scheme === 'file' && event.affectsConfiguration('loadwise.project', folder.uri),
+          (folder) =>
+            folder.uri.scheme === 'file' &&
+            (event.affectsConfiguration('loadwise.project', folder.uri) ||
+              (startFailed &&
+                (event.affectsConfiguration('loadwise.cli', folder.uri) ||
+                  event.affectsConfiguration('loadwise.enabled', folder.uri)))),
         )
       ) {
         retryAfterChange();
@@ -255,5 +267,5 @@ export async function deactivate() {
   starting = undefined;
   startingCandidate = undefined;
   // Stop an unsettled startup directly instead of waiting on it, which may never resolve.
-  await Promise.all([active?.stop(), pending?.stop().catch(() => {})]);
+  await Promise.all([active?.stop(), pending && stopCandidate(pending)]);
 }

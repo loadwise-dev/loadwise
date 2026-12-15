@@ -1,16 +1,15 @@
 // `loadwise lsp`: the language server every editor uses. It runs the checkers on each workspace
 // folder, publishes their findings as diagnostics, and offers hovers, fixes, dismissals and code
 // lenses over the Language Server Protocol on stdin and stdout.
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cliEntryPath, packageManifest } from '../shared/package-root.js';
 import {
-  CodeActionKind,
   DidChangeConfigurationNotification,
   DidChangeWatchedFilesNotification,
   FileChangeType,
   RegistrationRequest,
-  TextDocumentSyncKind,
   TextDocuments,
   UnregistrationRequest,
   createConnection,
@@ -26,7 +25,8 @@ import type {
   WorkDoneProgressServerReporter,
   WorkspaceFolder,
 } from 'vscode-languageserver/node';
-import { codeActions, codeLenses, commands, fixAllKind } from './actions.js';
+import { codeActions, codeLenses } from './actions.js';
+import { parseArguments, serverCapabilities } from './server-protocol.js';
 import { hoverFor } from './diagnostics.js';
 import { inlayHints, recommendationRows } from './line-recommendations.js';
 import { inlineFix, suggestFix } from './inline-fix.js';
@@ -73,28 +73,7 @@ export interface ServerContext {
   republishAll(): void;
 }
 
-const usage = 'Usage: loadwise lsp [--stdio]';
 const recommendationsRequest = 'loadwise/recommendations';
-function parseArguments(args: readonly string[]): void {
-  // Editors pass the transport flag; the parent process id is read by the protocol library itself.
-  const unknown = args.filter((arg) => arg !== '--stdio' && !arg.startsWith('--clientProcessId'));
-  if (unknown.length) throw new Error(usage);
-}
-
-function serverCapabilities(clientCapabilities: ClientCapabilities): InitializeResult['capabilities'] {
-  return {
-    textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental, save: { includeText: false } },
-    hoverProvider: true,
-    codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix, fixAllKind] },
-    codeLensProvider: { resolveProvider: false },
-    inlayHintProvider: true,
-    ...(clientCapabilities.textDocument?.inlineCompletion
-      ? { inlineCompletionProvider: true }
-      : { completionProvider: {} }),
-    executeCommandProvider: { commands: Object.values(commands) },
-    workspace: { workspaceFolders: { supported: true, changeNotifications: true } },
-  };
-}
 
 function startServer(connection: Connection): void {
   const documents = new TextDocuments(TextDocument);
@@ -102,6 +81,9 @@ function startServer(connection: Connection): void {
   const openUris = new Map<string, string[]>();
   const savedVersions = new Map<string, number>();
   const pendingDiskChecks = new Map<string, number>();
+  const existingOnOpen = new Set<string>();
+  let configurationVersion = 0;
+  const previousScanSettings = new Map<FolderState, string>();
   const folders = new Map<string, FolderState>();
   // The latest workspace/configuration request per folder; an older answer arriving later is dropped.
   const settingsRequests = new Map<FolderState, { promise: Promise<void>; resolve(): void }>();
@@ -143,7 +125,7 @@ function startServer(connection: Connection): void {
       if (initialVersion === open.version) {
         const owner = folderFor(filename);
         const saved = owner && isRealPathInside(owner.root, filename) ? readDiskDocument(diskFile) : undefined;
-        if (saved?.getText() === text) savedVersions.set(open.uri, initialVersion);
+        if (saved?.getText() === text.replace(/^\uFEFF/, '')) savedVersions.set(open.uri, initialVersion);
       }
     }
     const snapshot = createEditorDocument(filename, text, {
@@ -169,6 +151,7 @@ function startServer(connection: Connection): void {
     refreshAppliedFixes,
   } = createWorkspaceDiagnostics({
     connection,
+    logError: (message) => connection.console.error(message),
     folders,
     capabilities: () => capabilities,
     settingsFor,
@@ -199,6 +182,7 @@ function startServer(connection: Connection): void {
   }
 
   function updateProgress(): void {
+    if (disposed) return;
     flushPresentationRefresh();
     const scanning = anyFolderScanning();
     if (!scanning && progress) {
@@ -210,6 +194,10 @@ function startServer(connection: Connection): void {
     connection.window.createWorkDoneProgress().then(
       (reporter) => {
         progressStarting = false;
+        if (disposed || !anyFolderScanning()) {
+          reporter.done();
+          return;
+        }
         progress = reporter;
         reporter.begin('Loadwise', undefined, 'Scanning');
         updateProgress();
@@ -352,6 +340,8 @@ function startServer(connection: Connection): void {
   }
   function disposeAll(): void {
     disposed = true;
+    progress?.done();
+    progress = undefined;
     for (const folder of folders.values()) folder.session.dispose();
     folders.clear();
     inheritedPolicyWatches.clear();
@@ -436,6 +426,9 @@ function startServer(connection: Connection): void {
     const aliases = openUris.get(key) ?? [];
     openUris.set(key, [...aliases.filter((uri) => uri !== document.uri), document.uri]);
     pendingDiskChecks.set(document.uri, document.version);
+    existingOnOpen.delete(document.uri);
+    const owner = folderFor(filename);
+    if (owner && isRealPathInside(owner.root, filename) && fs.existsSync(filename)) existingOnOpen.add(document.uri);
     savedVersions.delete(document.uri);
     republishDocument(filename);
   }
@@ -448,6 +441,7 @@ function startServer(connection: Connection): void {
     if (remaining.length) openUris.set(key, remaining);
     else openUris.delete(key);
     pendingDiskChecks.delete(uri);
+    existingOnOpen.delete(uri);
     savedVersions.delete(uri);
     if (aliases.at(-1) === uri) republishDocument(filename);
   }
@@ -519,28 +513,35 @@ function startServer(connection: Connection): void {
       pendingDiskChecks.delete(alias);
       savedVersions.delete(alias);
     }
-    const knownExisting = savedVersions.has(document.uri);
+    const knownExisting = existingOnOpen.delete(document.uri) || savedVersions.has(document.uri);
     pendingDiskChecks.delete(document.uri);
     savedVersions.set(document.uri, document.version);
     filesChanged([{ filename, type: FileChangeType.Changed }], { knownExisting });
   });
   connection.onDidChangeWatchedFiles(({ changes }) => filesChanged(watchedFileEvents(changes)));
   connection.onDidChangeConfiguration(async ({ settings }) => {
-    const scanSettings = new Map([...folders.values()].map((folder) => [folder, scanSettingsKey(settingsFor(folder))]));
+    const version = ++configurationVersion;
+    // Changes can overlap while the client resolves folder settings. Compare with the last applied configuration.
+    for (const folder of folders.values()) {
+      if (!previousScanSettings.has(folder)) previousScanSettings.set(folder, scanSettingsKey(settingsFor(folder)));
+    }
     if (settings !== null && settings !== undefined) pushedSettings = settingsFrom(settings);
     await Promise.all([...folders.values()].map(pullSettings));
+    if (disposed || version !== configurationVersion) return;
     republishAll();
     for (const folder of folders.values()) {
       updateProjectWatch(folder);
-      const previous = scanSettings.get(folder);
+      const previous = previousScanSettings.get(folder);
       // A folder added while the settings were read scans on its own.
       if (previous !== undefined && previous !== scanSettingsKey(settingsFor(folder))) {
         folder.session.schedule({ restart: true });
       }
     }
+    previousScanSettings.clear();
   });
 
-  connection.onHover(({ textDocument, position }) => {
+  connection.onHover(({ textDocument, position }, token) => {
+    if (token.isCancellationRequested) return null;
     const findings = entriesFor(textDocument.uri);
     if (!findings.length) return null;
     const filename = filenameOf(textDocument.uri);
@@ -551,12 +552,14 @@ function startServer(connection: Connection): void {
     const hover = hoverFor(document, findings, position, folder.root);
     return hover ? { contents: { kind: 'markdown', value: hover.markdown }, range: hover.range } : null;
   });
-  connection.onCodeAction((params) => {
+  connection.onCodeAction((params, token) => {
+    if (token.isCancellationRequested) return [];
     const findings = entriesFor(params.textDocument.uri);
     const folder = findings.length ? folderFor(findings[0].filename) : undefined;
     return folder ? codeActions(findings, params, fixWorkspace(), folder.root) : [];
   });
-  connection.languages.inlayHint.on(({ textDocument, range }) => {
+  connection.languages.inlayHint.on(({ textDocument, range }, token) => {
+    if (token.isCancellationRequested) return [];
     const findings = entriesFor(textDocument.uri);
     if (!findings.length) return [];
     const folder = folderFor(findings[0].filename);
@@ -567,7 +570,8 @@ function startServer(connection: Connection): void {
     return inlayHints(document, findings, range, folder.root, tabAutofix);
   });
   // The boxes have their own client-side setting, but turning off inline recommendations turns off the boxes too.
-  connection.onRequest(recommendationsRequest, (params: unknown) => {
+  connection.onRequest(recommendationsRequest, (params: unknown, token) => {
+    if (token.isCancellationRequested) return [];
     if (!isRecord(params) || !isRecord(params.textDocument) || typeof params.textDocument.uri !== 'string') return [];
     const findings = entriesFor(params.textDocument.uri);
     if (!findings.length) return [];

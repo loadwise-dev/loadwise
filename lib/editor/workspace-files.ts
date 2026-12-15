@@ -177,7 +177,7 @@ async function isProbeFile(root: string, filename: string): Promise<boolean> {
   let directory = root;
   try {
     for (const name of segments.slice(0, -1)) {
-      if (ignoredFolders.has(name)) return false;
+      if (matchesPathName(directory, name, (candidate) => ignoredFolders.has(candidate))) return false;
       directory = path.join(directory, name);
       if (!(await fs.lstat(directory)).isDirectory()) return false;
     }
@@ -224,7 +224,11 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
     }
     signal.throwIfAborted();
     for (const entry of entries) {
-      if (entry.isDirectory() && !ignoredFolders.has(entry.name)) pending.push(path.join(pending[index], entry.name));
+      if (
+        entry.isDirectory() &&
+        !matchesPathName(pending[index], entry.name, (candidate) => ignoredFolders.has(candidate))
+      )
+        pending.push(path.join(pending[index], entry.name));
       if (!entry.isFile()) continue;
       recordInputFile(inputs, pending[index], entry.name, includeKotlin);
       // Every security language supports all three scans, and performance markup is a subset

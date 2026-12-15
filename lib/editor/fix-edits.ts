@@ -163,7 +163,12 @@ function planReplace(
   }
   let targetLine = change.line;
   if (document.isDirty) {
-    const savedText = readBoundedFixText(diskFile, maxFixTextBytes);
+    let savedText: string | undefined;
+    try {
+      savedText = readBoundedFixText(diskFile, maxFixTextBytes);
+    } catch {
+      return { error: staleFixMessage };
+    }
     if (savedText === undefined) return { error: staleFixMessage };
     const mapped = mappedDirtyLine(savedText, lines, change.line);
     if (mapped === undefined) return { error: staleFixMessage };
@@ -196,13 +201,19 @@ function planReplace(
 // create or pair of changes to the same lines rejects the whole fix, so a multi-file fix applies
 // all-or-nothing.
 function planFix(fix: WorkspaceFix, workspace: FixWorkspace, targets: ReadonlyMap<string, string>): FixPlan {
+  function snapshotPath(filename: string) {
+    const root = workspace.rootFor(filename);
+    return root && resolvedPathInside(root, filename);
+  }
   function read(filename: string, maximumBytes: number) {
-    const diskFile = targets.get(filename) ?? filename;
+    const diskFile = targets.get(filename) ?? snapshotPath(filename);
+    if (!diskFile) return;
     return workspace.snapshotText
       ? workspace.snapshotText(filename, maximumBytes, diskFile)
       : readBoundedFixText(diskFile, maximumBytes);
   }
-  if (!sourceSnapshotMatches(fix.sourceSnapshot, boundedSnapshotReader(read))) return { error: staleSourceSnapshot };
+  if (!sourceSnapshotMatches(fix.sourceSnapshot, boundedSnapshotReader(read), snapshotPath))
+    return { error: staleSourceSnapshot };
   const operations: FixOperation[] = [];
   const claimed = new Map<string, ClaimedFile>();
   let alreadyApplied = 0;

@@ -17,6 +17,7 @@ type DiagnosticConnection = Pick<Connection, 'sendDiagnostics' | 'sendRequest'> 
 
 interface DiagnosticWorkspace {
   connection: DiagnosticConnection;
+  logError(message: string): void;
   folders: ReadonlyMap<string, FolderState>;
   capabilities(): ClientCapabilities;
   settingsFor(folder: FolderState): LoadwiseSettings;
@@ -65,6 +66,7 @@ function filesAffectedBy(root: string, reports: readonly CheckerReport[], change
 /** Own publication state for one server, including open buffers shared by nested folders. */
 export function createWorkspaceDiagnostics({
   connection,
+  logError,
   folders,
   capabilities,
   settingsFor,
@@ -113,8 +115,13 @@ export function createWorkspaceDiagnostics({
     if (!presentationRefreshPending || anyFolderScanning()) return;
     presentationRefreshPending = false;
     if (capabilities().workspace?.codeLens?.refreshSupport)
-      connection.sendRequest(CodeLensRefreshRequest.type).catch(() => {});
-    if (capabilities().workspace?.inlayHint?.refreshSupport) connection.languages.inlayHint.refresh().catch(() => {});
+      connection
+        .sendRequest(CodeLensRefreshRequest.type)
+        .catch((error: unknown) => logError('Could not refresh code lenses: ' + String(error)));
+    if (capabilities().workspace?.inlayHint?.refreshSupport)
+      connection.languages.inlayHint
+        .refresh()
+        .catch((error: unknown) => logError('Could not refresh inlay hints: ' + String(error)));
   }
   function refreshEditorPresentation(): void {
     presentationRefreshPending = true;
@@ -131,13 +138,17 @@ export function createWorkspaceDiagnostics({
     for (const uri of published.keys()) {
       if (next.has(uri)) continue;
       published.delete(uri);
-      connection.sendDiagnostics({ uri, diagnostics: [] }).catch(() => {});
+      connection.sendDiagnostics({ uri, diagnostics: [] }).catch((error: unknown) => {
+        logError('Could not clear diagnostics: ' + String(error));
+      });
     }
     for (const [uri, diagnostics] of next) {
       const text = JSON.stringify(diagnostics);
       if (published.get(uri) === text) continue;
       published.set(uri, text);
-      connection.sendDiagnostics({ uri, diagnostics }).catch(() => {});
+      connection.sendDiagnostics({ uri, diagnostics }).catch((error: unknown) => {
+        logError('Could not publish diagnostics: ' + String(error));
+      });
     }
     refreshEditorPresentation();
   }

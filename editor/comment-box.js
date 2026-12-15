@@ -123,7 +123,11 @@ export function registerCommentBox(
 
   function schedule(key, document) {
     clearTimeout(scheduled.get(key)?.timer);
-    const timer = setTimeout(() => refresh(key, document, timer).catch(() => {}), refreshDelayMilliseconds);
+    const timer = setTimeout(() => {
+      refresh(key, document, timer).catch((error) => {
+        if (scheduled.get(key)?.timer === timer) console.warn('Loadwise could not refresh recommendation boxes', error);
+      });
+    }, refreshDelayMilliseconds);
     scheduled.set(key, { document, timer });
   }
 
@@ -139,7 +143,8 @@ export function registerCommentBox(
     for (const [key, document] of visible) schedule(key, document);
   }
 
-  function configurationChanged() {
+  function configurationChanged(event) {
+    if (!event.affectsConfiguration('loadwise')) return;
     // A single notification refreshes all editors served by the file provider.
     const changed = vscode.window.visibleTextEditors.find(
       ({ document }) => document.uri.scheme === 'file' && enabled(document) !== scheduled.has(document.uri.toString()),

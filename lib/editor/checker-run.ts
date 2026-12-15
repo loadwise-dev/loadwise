@@ -1,30 +1,23 @@
 // One run of a checker CLI for the language server, read as a JSON findings report.
-import { execFile } from 'node:child_process';
-import type { ExecFileOptionsWithStringEncoding } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
+import { checkerGroupVariable } from '../shared/check-watch-process.js';
+import { ChildOutput } from '../shared/reporting/child-output.js';
+import { stopChildGracefully, trackCheckerChild } from '../shared/reporting/spawn-checker.js';
 import { errorMessage } from '../shared/system/error-code.js';
 import { hasRequiredFindingFields } from '../shared/reporting/scan-response.js';
 import type { Finding } from '../shared/types.js';
 
-/** A failed child process: `execFile` rejects with an Error that also carries the exit code and output. */
-interface ExecFailure {
-  message: string;
-  code: unknown;
-  stdout: string | undefined;
-  stderr: string | undefined;
-}
-
-const run = promisify(execFile);
-const maxReportBytes = 64 * 1024 * 1024;
-
-function execFailureOf(error: unknown): ExecFailure {
-  if (!(error instanceof Error)) throw error;
-  return {
-    message: error.message,
-    code: 'code' in error ? error.code : undefined,
-    stdout: 'stdout' in error && typeof error.stdout === 'string' ? error.stdout : undefined,
-    stderr: 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : undefined,
-  };
+export function startEditorChecker(args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
+  const detached = process.platform !== 'win32' && process.env[checkerGroupVariable] !== '1';
+  const child = spawn(process.execPath, args, {
+    cwd,
+    detached,
+    windowsHide: true,
+    env: { ...env, [checkerGroupVariable]: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  trackCheckerChild(child, detached);
+  return child;
 }
 
 export function isFindingsList(value: unknown): value is Finding[] {
@@ -44,31 +37,36 @@ export async function readFindings(
   signal: AbortSignal,
   env: NodeJS.ProcessEnv,
 ): Promise<{ findings: Finding[]; coverageNote?: string }> {
-  const options: ExecFileOptionsWithStringEncoding = {
-    cwd,
-    signal,
-    windowsHide: true,
-    maxBuffer: maxReportBytes,
-    encoding: 'utf8',
-    env,
-  };
-  let stdout: string;
-  try {
-    ({ stdout } = await run(process.execPath, [script, ...args, '--json'], options));
-  } catch (error) {
-    const failure = execFailureOf(error);
-    if (failure.code !== 1 && failure.code !== 2)
-      throw new Error(failure.stderr?.trim() || failure.message, { cause: error });
-    // Exit 1 means findings met the exit threshold, but Node also exits 1 for a missing script or a
-    // crash. Exit 2 means partial coverage or a failed invocation. Only a valid report is usable.
-    let findings: Finding[];
-    try {
-      findings = parseFindings(failure.stdout ?? '');
-    } catch (parseError) {
-      throw new Error(failure.stderr?.trim() || errorMessage(parseError), { cause: error });
+  signal.throwIfAborted();
+  const child = startEditorChecker([script, ...args, '--json'], cwd, env);
+  const output = new ChildOutput();
+  const diagnostics = new ChildOutput();
+  let overflow = false;
+  const stop = () => stopChildGracefully(child);
+  const collect = (stream: ChildOutput, text: string) => {
+    if (!overflow && stream.append(text)) {
+      overflow = true;
+      stop();
     }
-    if (failure.code === 1) return { findings };
-    return { findings, coverageNote: failure.stderr?.trim() || 'The checker reported incomplete coverage.' };
+  };
+  child.stdout.setEncoding('utf8').on('data', (text: string) => collect(output, text));
+  child.stderr.setEncoding('utf8').on('data', (text: string) => collect(diagnostics, text));
+  signal.addEventListener('abort', stop, { once: true });
+  const code = await new Promise<number | null>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  }).finally(() => signal.removeEventListener('abort', stop));
+  signal.throwIfAborted();
+  if (overflow) throw new Error('Checker output exceeded maximum buffer size.');
+  const stderr = diagnostics.value.trim();
+  if (code !== 0 && code !== 1 && code !== 2)
+    throw new Error(stderr || 'Checker exited with ' + (child.signalCode ?? code));
+  try {
+    const findings = parseFindings(output.value);
+    return code === 2
+      ? { findings, coverageNote: stderr || 'The checker reported incomplete coverage.' }
+      : { findings };
+  } catch (error) {
+    throw new Error(stderr || errorMessage(error), { cause: error });
   }
-  return { findings: parseFindings(stdout) };
 }

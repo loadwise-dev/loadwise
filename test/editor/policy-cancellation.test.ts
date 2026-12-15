@@ -177,14 +177,27 @@ test('editor project policy validates custom rule IDs against the declared pack'
   await assert.rejects(read(), /Cannot find rule pack/);
 });
 
-test('editor project policy closes oversized pack files without parsing them', async (context) => {
+test('editor project policy rejects oversized packs before opening them', async (context) => {
   const settings = { checkers: ['maint'], rulePacks: [packPath] };
   const root = tempProject(context, { 'loadwise.config.json': JSON.stringify(settings), [packPath]: pack });
   const filename = await fs.realpath(path.join(root, packPath));
   await fs.truncate(filename, 1024 * 1024 + 1);
   const open = fs.open;
+  context.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+    assert.notEqual(args[0], filename);
+    return open(...args);
+  });
+  await assert.rejects(createProjectCheckerReader(root)(new AbortController().signal), /at most 1 MiB/);
+});
+
+test('editor project policy closes packs that grow between inspection and open', async (context) => {
+  const settings = { checkers: ['maint'], rulePacks: [packPath] };
+  const root = tempProject(context, { 'loadwise.config.json': JSON.stringify(settings), [packPath]: pack });
+  const filename = await fs.realpath(path.join(root, packPath));
+  const open = fs.open;
   let closed = false;
   context.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+    if (args[0] === filename) await fs.truncate(filename, 1024 * 1024 + 1);
     const file = await open(...args);
     if (args[0] === filename) {
       context.mock.method(file, 'read', () => assert.fail('oversized pack was read'));

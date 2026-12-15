@@ -132,13 +132,16 @@ test('switching between boxes and hints refreshes the inlay provider in both dir
   const { threads, refresh, settle, state, listenersByEvent } = fixture([proseRow]);
   await refresh();
   state.enabled = false;
-  listenersByEvent.configuration();
+  listenersByEvent.configuration({ affectsConfiguration: () => false });
+  await settle();
+  assert.equal(threads[0].disposed, false);
+  listenersByEvent.configuration({ affectsConfiguration: (section) => section === 'loadwise' });
   await settle();
   assert.equal(threads[0].disposed, true);
   assert.equal(state.requests, 1);
   assert.deepEqual(state.fallbackChanges, ['file:a.ts']);
   state.enabled = true;
-  listenersByEvent.configuration();
+  listenersByEvent.configuration({ affectsConfiguration: () => true });
   await settle();
   assert.equal(threads.length, 2);
   assert.deepEqual(state.fallbackChanges, ['file:a.ts', 'file:a.ts']);

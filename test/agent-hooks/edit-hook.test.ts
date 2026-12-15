@@ -576,6 +576,35 @@ if (basename(process.argv[1] ?? '') === 'check-edited-file.mjs') {
   ]);
 });
 
+test('the hook checks Astro and Jinja HTML templates without matching unrelated Jinja files', (context) => {
+  const root = makeProject(
+    context,
+    `
+const [, , checker, file] = process.argv;
+require('node:fs').appendFileSync('template-checks.log', checker + '\\n');
+console.log(JSON.stringify({ findings: [{file, line:1, id:'template', ruleId:'a11y-img-missing-alt', message:'Missing alt'}] }));
+`,
+  );
+  const templates = [
+    'view.astro',
+    'view.html.jinja',
+    'view.htm.jinja',
+    'view.html.jinja2',
+    'view.htm.jinja2',
+    'view.html.j2',
+    'view.HTM.J2',
+  ];
+  for (const name of [...templates, 'plain.jinja', 'view.xml.j2']) {
+    const file = 'src/' + name;
+    fs.writeFileSync(path.join(root, file), '<img src="image.png">');
+    const result = runHook(root, file);
+    assert.equal(result.status, 0, result.stderr);
+    if (templates.includes(name)) assert.match(result.stdout, /#template a11y-img-missing-alt/, name);
+    else assert.equal(result.stdout, '');
+  }
+  assert.equal(fs.readFileSync(path.join(root, 'template-checks.log'), 'utf8'), 'a11y\n'.repeat(templates.length));
+});
+
 test('the hook scopes polyglot and infrastructure checks to the edited file', (context) => {
   const root = makeProject(
     context,
@@ -584,10 +613,10 @@ const path = require('node:path');
 const fs = require('node:fs');
 const [, , checker, subcommand, file, format] = process.argv;
 fs.appendFileSync('checker-runs.log', checker + ' ' + subcommand + '\\n');
-const polyglot = checker === 'perf' && subcommand === 'polyglot' && format === '--json';
+const polyglot = (checker === 'perf' || ['.kt','.kts'].includes(path.extname(file ?? ''))) && subcommand === 'polyglot' && format === '--json';
 const migration = checker === 'rel' && subcommand === 'migrations' && format === '--json';
 const docker = checker === 'sec' && subcommand === 'dockerfile' && file === 'Dockerfile' && format === '--json';
-if (checker === 'rel' && subcommand === 'polyglot') process.exit(2);
+if (!polyglot && checker === 'rel' && subcommand === 'polyglot') process.exit(2);
 const findings = polyglot || migration || docker ? [
   { file: docker ? 'Dockerfile' : path.resolve(file), line: 1, id: 'scoped', ruleId: 'scoped-rule', message: 'Edited input', fixable: true },
   { file: 'src/unrelated.py', line: 1, id: 'other', ruleId: 'scoped-rule', message: 'Unrelated input' }
@@ -601,6 +630,10 @@ console.log(JSON.stringify({ findings }));
   fs.writeFileSync(path.join(root, 'db/drizzle/meta/_journal.json'), '{"entries":[]}');
   for (const [file, commands] of [
     ['src/edited.py', ['perf polyglot', 'rel polyglot', 'sec polyglot']],
+    ['src/edited.php', ['perf polyglot']],
+    ['src/edited.rb', ['perf polyglot']],
+    ['src/edited.kt', ['rel polyglot']],
+    ['src/edited.kts', ['rel polyglot']],
     ['db/migrations/001-edit.sql', ['rel migrations']],
     ['db/drizzle/0000_edit.sql', ['rel migrations']],
     ['Dockerfile', ['sec dockerfile']],
@@ -1323,6 +1356,19 @@ test(
     assert.deepEqual(fs.readdirSync(markers), []);
   },
 );
+
+test('an expired edit marker is renewed once and the renewal claim is released', (context) => {
+  const root = makeProject(context, FAKE_WITH_FINDINGS);
+  const markers = path.join(root, 'markers');
+  const environment = { LOADWISE_HOOK_DEDUPE_MS: '10000', LOADWISE_HOOK_MARKER_DIR: markers };
+  const run = () => runHook(root, 'src/a.ts', environment);
+  assert.match(run().stdout, /#abc123/);
+  const old = new Date(Date.now() - 30000);
+  fs.utimesSync(path.join(markers, fs.readdirSync(markers)[0]), old, old);
+  assert.match(run().stdout, /#abc123/);
+  assert.equal(fs.readdirSync(markers).length, 1);
+  assert.equal(run().stdout, '');
+});
 
 test('the stale-marker sweep removes only marker-named files from a private marker folder', (context) => {
   const root = makeProject(context, FAKE_WITH_FINDINGS);
