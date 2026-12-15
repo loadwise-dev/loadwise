@@ -58,6 +58,12 @@ test('security scans retain read access to check out a private repository', () =
   }
 });
 
+test('manual signing requires the default branch and release environment', () => {
+  const sign = workflow('sign-published-release').jobs.sign;
+  assert.equal(sign.if, "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
+  assert.equal(sign.environment, 'release');
+});
+
 test('signing and resumption accept the same release tag pattern', () => {
   const sign = workflow('sign-published-release').jobs.sign.steps;
   const validate = sign.find((step) => step.name === 'Validate the release tag');

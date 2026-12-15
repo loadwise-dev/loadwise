@@ -10,6 +10,26 @@ const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const setupScript = 'scripts/setup-dev-hooks.mjs';
 const source = path.join(repositoryRoot, setupScript);
 
+test('npm Git dependency preparation builds only the resolved checkout and propagates compiler failures', (context) => {
+  const directory = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'loadwise-git-prepare-'));
+  context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const script = path.join(directory, setupScript);
+  const compiler = path.join(directory, 'node_modules/typescript/bin/tsc');
+  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.mkdirSync(path.dirname(compiler), { recursive: true });
+  fs.copyFileSync(source, script);
+  fs.writeFileSync(compiler, 'console.log(process.argv.slice(2).join(" ")); process.exit(3);');
+  const run = (resolved) =>
+    spawnSync(process.execPath, [script], {
+      env: { ...process.env, npm_package_resolved: resolved },
+      encoding: 'utf8',
+    });
+  assert.equal(run(path.dirname(directory)).status, 0);
+  const packed = run(directory);
+  assert.equal(packed.status, 3, packed.stderr);
+  assert.equal(packed.stdout.trim(), '-p tsconfig.json');
+});
+
 test('dependency setup respects local and inherited hooks, clean clones, and non-repository installs', (context) => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-dev-hooks-'));
   context.after(() => fs.rmSync(temporary, { recursive: true, force: true }));

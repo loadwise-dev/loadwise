@@ -15,6 +15,9 @@ test('reads the extension version from the manifest', () => {
 });
 
 test('a release fails when the Zed extension changed without a version bump', () => {
+  const changed = ['integrations/zed/src/lib.rs'];
+  assert.match(zedVersionError(changed, manifest('0.10.0'), manifest('0.9.9'), cargo('0.9.9')), /above 0.10.0/);
+  assert.equal(zedVersionError(changed, manifest('0.9.9'), manifest('0.10.0'), cargo('0.10.0')), undefined);
   const error = zedVersionError(['integrations/zed/src/lib.rs'], manifest('0.2.0'), manifest('0.2.0'), cargo('0.2.0'));
   assert.match(error, /integrations\/zed\/src\/lib\.rs/);
   assert.match(error, /0\.2\.0/);

@@ -76,7 +76,8 @@ jobs:
             node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/4 \
               --experimental-test-coverage \
               --test-coverage-include='dist/lib/**' --test-coverage-include='dist/bin/**' \
-              --test-coverage-include='dist/scripts/**' --test-coverage-exclude='dist/test/**' \
+              --test-coverage-include='dist/scripts/**' --test-coverage-include='dist/polyglot/**' \
+              --test-coverage-exclude='dist/test/**' \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=lcov --test-reporter-destination=coverage/shard-${{ matrix.shard }}.info 2>&1 |
               tee "$RUNNER_TEMP/shard.log"

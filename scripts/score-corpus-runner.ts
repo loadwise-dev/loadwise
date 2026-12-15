@@ -334,7 +334,7 @@ export async function runLoadwiseCombinedAsync({
   repoDir,
   repoName,
   saveReportsDir,
-  maxOutputBytes = MAX_OUTPUT_BYTES * 5,
+  maxOutputBytes = MAX_OUTPUT_BYTES,
   pillars = Object.keys(PILLARS),
 }: RunLoadwiseOptions & { pillars?: readonly string[] }): Promise<{ outputs: UnitOutput[]; timing: UnitTiming }> {
   const label = `loadwise check on ${repoDir}`;

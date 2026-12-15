@@ -3,6 +3,21 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
 const root = realpathSync.native(path.resolve(import.meta.dirname, '..'));
+
+// npm's directory packer runs prepare, but skips prepack when packing a Git dependency.
+// It supplies the resolved checkout directory only for that packing step.
+const resolved = process.env.npm_package_resolved;
+if (resolved && path.isAbsolute(resolved) && path.relative(root, resolved) === '') {
+  const compiler = path.join(root, 'node_modules/typescript/bin/tsc');
+  const build = spawnSync(process.execPath, [compiler, '-p', 'tsconfig.json'], {
+    cwd: root,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (build.error) throw build.error;
+  process.exit(build.status ?? 1);
+}
+
 const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
 const gitPath = (result) => realpathSync.native(result.stdout.replace(/\r?\n$/, ''));
 
