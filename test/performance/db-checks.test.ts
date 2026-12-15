@@ -69,6 +69,20 @@ function byRule(findings: Finding[], ruleId: string) {
   return findings.filter((finding: Finding) => finding.ruleId === ruleId);
 }
 
+test('FK index suggestions reserve unique UTF-8 names after truncation', () => {
+  const name = 'é'.repeat(30);
+  const findings = byRule(
+    findingsFor({
+      tables: [table(name)],
+      foreignKeys: [foreignKey(name, 'owner', ['account_owner']), foreignKey(name, 'admin', ['account_admin'])],
+    }),
+    'db-unindexed-foreign-key',
+  );
+  const names = findings.map(({ message }) => /CONCURRENTLY "([^"]+)"/.exec(message)?.[1]);
+  assert.equal(new Set(names).size, 2);
+  assert.ok(names.every((value) => value && Buffer.byteLength(value) <= 63));
+});
+
 test('an FK with no index starting with its columns is reported with the CREATE INDEX fix', () => {
   const findings = byRule(
     findingsFor({

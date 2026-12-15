@@ -129,7 +129,10 @@ function runsUnconditionally(parse: CallExpression, statement: Statement): boole
       current.right === child &&
       (current.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
         current.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
-        current.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+        current.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+        current.operatorToken.kind === ts.SyntaxKind.QuestionQuestionEqualsToken ||
+        current.operatorToken.kind === ts.SyntaxKind.BarBarEqualsToken ||
+        current.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandEqualsToken)
     )
       return false;
   }

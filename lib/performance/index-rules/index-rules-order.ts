@@ -137,7 +137,7 @@ export function orderGap(site: QuerySite, infos: ReadonlyMap<SchemaTable, TableI
     site.conditions.filter((condition) => condition.kind === 'eq').map((condition) => condition.column),
   );
   const fullyMatched = ({ index, keys }: OrderableIndex) =>
-    (index.unique || index.primary) && keys.length > 0 && keys.every((key) => equalValues.has(key));
+    !index.predicate && (index.unique || index.primary) && keys.length > 0 && keys.every((key) => equalValues.has(key));
   if (indexes.some(fullyMatched)) return;
   const sortNames = sortColumns.map((column) => lowerNames(info.table, column));
   if (indexes.some(({ keys }) => servesOrder(keys, equality, sortNames))) return;

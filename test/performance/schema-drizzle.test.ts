@@ -53,6 +53,7 @@ export const memberships = pgTable(
 const auth = pgSchema('auth');
 export const sessions = auth.table('sessions', { id: uuid().primaryKey(), token: text() });
 export const opaque = pgTable('opaque', { id: uuid().primaryKey() }, (table) => [makeIndexes(table)]);
+export const contacts = pgTable('contacts', { email: text('email') }, ({email: address}) => [index('contact_email').on(address)]);
 declare function makeIndexes(table: unknown): unknown;
 export const abandonedCarts = mysqlTable(
   'abandoned_carts',
@@ -92,6 +93,14 @@ function withSchema(main: string, callback: (scan: SchemaScan) => void): void {
     return callback({ tables, checker, sourceFile });
   });
 }
+
+test('destructured Drizzle extra keys preserve the original column', () => {
+  withSchema('', ({ tables }) => {
+    const table = requireTable(tables, 'contacts');
+    assert.equal(table.complete, true);
+    assert.equal(coverage(table, 'email'), 'leading');
+  });
+});
 
 test('reads columns, chained constraints and the extras array', () => {
   withSchema('export {};', ({ tables }) => {

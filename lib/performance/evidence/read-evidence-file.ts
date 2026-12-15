@@ -37,7 +37,9 @@ function looksLikeBinary(content: Buffer) {
   const head = content.subarray(0, BINARY_SNIFF_BYTES);
   if (head.includes(0)) return true;
   // The sniffed window can end inside a multibyte character of valid text.
-  if (TRAILING_CUT_LENGTHS.some((cut) => isUtf8(head.subarray(0, head.length - cut)))) return false;
+  if (head.length === content.length) {
+    if (isUtf8(head)) return false;
+  } else if (TRAILING_CUT_LENGTHS.some((cut) => isUtf8(head.subarray(0, head.length - cut)))) return false;
   const controlBytes = head.reduce((count, byte) => count + (isControlByte(byte) ? 1 : 0), 0);
   return controlBytes / head.length > MAX_TEXT_CONTROL_FRACTION;
 }

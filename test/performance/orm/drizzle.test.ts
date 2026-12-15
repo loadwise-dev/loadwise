@@ -33,6 +33,28 @@ export class Relations {findFirst(options: object): Query; findMany(options: obj
   };
 }
 
+test('Drizzle accepts imported inArray on chunks while retaining singleton probes and raw SELECTs', () => {
+  const source = `import {Database} from 'drizzle-orm/pg-core/db';
+    import {inArray as includesIds} from 'drizzle-orm';
+    import {sql} from 'drizzle-orm/sql/sql';
+    export async function run(db: Database, ids: number[]) {
+      for (let offset = 0; offset < ids.length; offset += 50) {
+        const chunk = ids.slice(offset, Math.min(ids.length, offset + 50));
+        await db.select().from('users').where(includesIds('id', Array.from(new Set(chunk))));
+        await db.select().from('users').where(includesIds('id', [ids[offset]]));
+        await db.execute(sql\`select id from users where id = \${ids[offset]} ;\`);
+      }
+    }`;
+  const findings = lint(source, {
+    ...fixtures('pg-core'),
+    'node_modules/drizzle-orm/index.d.ts': 'export declare function inArray(field: string, ids: number[]): unknown;',
+  });
+  assert.deepEqual(
+    findings.filter((finding) => finding.ruleId === 'drizzle-query-in-loop').map((finding) => finding.line),
+    [8, 9],
+  );
+});
+
 test('Drizzle raw SELECT execution uses existing repeated-query controls', () => {
   const source = `import { Database } from 'drizzle-orm/pg-core/db';
     import { sql } from 'drizzle-orm/sql/sql';

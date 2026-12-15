@@ -31,6 +31,7 @@ function prismaDelegate(model: string) {
 const prismaClient = `${['User', 'Store', 'Product', 'Order', 'OrderSummary'].map(prismaDelegate).join('\n')}
 export declare class PrismaClient {
   user: UserDelegate; store: StoreDelegate; product: ProductDelegate; order: OrderDelegate; orderSummary: OrderSummaryDelegate;
+  $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
   $queryRawUnsafe(query: string, ...values: unknown[]): Promise<unknown>;
 }`;
 

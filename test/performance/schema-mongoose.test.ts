@@ -37,6 +37,7 @@ auditLogSchema.index({ resource: 'text' });
 export const AuditLog = mongoose.model('AuditLog', auditLogSchema);
 
 const customerSchema = new mongoose.Schema({ name: String }, { collection: 'clients' });
+customerSchema.index({name: 1}).index({name: -1});
 customerSchema.plugin(() => undefined);
 export const Customer = model('Customer', customerSchema);
 
@@ -89,6 +90,7 @@ test('reads field indexes, schema.index calls and timestamps', () => {
     assert.equal(requireColumn(auditLog, 'action').type, 'enum');
     assert.equal(requireColumn(auditLog, 'archived').type, 'boolean');
     assert.equal(auditLog.columns.has('location'), false, 'nested paths are not top-level columns');
+    assert.equal(auditLog.columns.has('location.city'), true);
     assert.equal(auditLog.columns.has('createdAt'), true);
   });
 });
@@ -97,6 +99,7 @@ test('records plugins, collection names and exported schemas', () => {
   withModels((table, find) => {
     const customer = table('Customer');
     assert.equal(customer.dbName, 'clients');
+    assert.equal(customer.indexes.filter((index) => index.keys[0]?.column === 'name').length, 2);
     assert.equal(customer.plugins, true);
     const invoice = table('Invoice');
     assert.equal(invoice.dbName, 'billing');

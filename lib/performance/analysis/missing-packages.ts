@@ -140,7 +140,7 @@ function formatUninstalledDependencyNote(packageName: string): string {
 
 function missingPackageNotes(
   entries: readonly ScanEntry[],
-  workspacePackages: ReadonlyMap<string, string> | undefined,
+  workspaceFor: (directory: string) => ReadonlyMap<string, string>,
   unresolved: ReadonlySet<string>,
 ): string[] {
   const notes = Array.from(unresolved, formatMissingPackagesNote);
@@ -148,7 +148,7 @@ function missingPackageNotes(
   // A shared workspace dependency has the same manifest and resolution base for every consumer.
   const visited = new Set<string>();
   for (const scope of new Set(entries.map(({ config, scope }) => scope ?? path.dirname(config)))) {
-    collectUninstalledDependencies(scope, workspacePackages, uninstalled, visited);
+    collectUninstalledDependencies(scope, workspaceFor(scope), uninstalled, visited);
   }
   for (const name of uninstalled) {
     if (!unresolved.has(name)) notes.push(formatUninstalledDependencyNote(name));

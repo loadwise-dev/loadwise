@@ -7,7 +7,7 @@ import { loadPrismaSchema } from './prisma-schema.js';
 import { projectRootOf, projectDialect } from './project-indexes.js';
 import { declaredInPackage, resolvedSymbol, stringValue } from './ts-helpers.js';
 import type { A_Expr, Alias, RangeVar } from '@pgsql/types';
-import type { CallExpression, PropertyAccessExpression } from 'typescript';
+import type { CallExpression, PropertyAccessExpression, TaggedTemplateExpression } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 import type { PgStatementNode } from '../types/pg-statements.js';
 import type { ConditionKind, QueryOrderEntry, QuerySite } from '../types/query-site.js';
@@ -136,8 +136,12 @@ function snapshotTable(relation: TableReference): SchemaTable | undefined {
 
 function resolveTable(relation: TableReference, root: string): ResolvedTable {
   const schema = loadPrismaSchema(root);
-  const model = [...(schema?.models.values() ?? [])].find((candidate) => candidate.dbName === relation.relname);
-  if (model && !relation.schemaname) return { table: model, byDbName: dbNameIndex(model) };
+  const qualified = relation.schemaname ? relation.schemaname + '.' + relation.relname : relation.relname;
+  const models = [...(schema?.models.values() ?? [])];
+  const model =
+    models.find((candidate) => candidate.dbName === qualified) ??
+    (relation.schemaname === 'public' ? models.find((candidate) => candidate.dbName === relation.relname) : undefined);
+  if (model) return { table: model, byDbName: dbNameIndex(model) };
   const fromSnapshot = snapshotTable(relation);
   if (fromSnapshot) return { table: fromSnapshot };
   const table = createTable({ name: relation.relname, dialect: 'postgres' });
@@ -227,8 +231,14 @@ function readPattern(site: QuerySite, context: RawContext, expression: A_Expr): 
     return;
   }
   const insensitive = expression.kind === 'AEXPR_ILIKE';
-  const kind = start.startsWith('%') ? 'pattern' : 'other';
-  addCondition(site, context, { column, kind, operator: insensitive ? 'ILIKE' : 'LIKE', insensitive });
+  const kind = /^[%_]/.test(start) ? 'pattern' : 'other';
+  addCondition(site, context, {
+    column,
+    kind,
+    operator: insensitive ? 'ILIKE' : 'LIKE',
+    insensitive,
+    expression: start.startsWith('_') ? '_' : undefined,
+  });
 }
 
 function readComparison(site: QuerySite, context: RawContext, expression: A_Expr): void {
@@ -291,11 +301,18 @@ function readOrder(site: QuerySite, context: RawContext, sort: PgStatementNode[]
   return order;
 }
 
-function rawSqlSite(call: CallExpression, checker: CheckerAdapter): QuerySite | undefined {
-  const access = call.expression;
-  if (!ts.isPropertyAccessExpression(access) || !Object.hasOwn(rawMethods, access.name.text)) return;
-  const text = stringValue(call.arguments[0]);
-  if (!text || !/^\s*(?:select|update|delete)\b/i.test(text)) return;
+function rawSqlSite(call: CallExpression | TaggedTemplateExpression, checker: CheckerAdapter): QuerySite | undefined {
+  const tagged = ts.isTaggedTemplateExpression(call);
+  const access = tagged ? call.tag : call.expression;
+  if (!ts.isPropertyAccessExpression(access)) return;
+  if (tagged ? !['$queryRaw', '$executeRaw'].includes(access.name.text) : !Object.hasOwn(rawMethods, access.name.text))
+    return;
+  const argument = tagged ? call.template : call.arguments[0];
+  const text =
+    tagged && ts.isTemplateExpression(argument)
+      ? argument.head.text + argument.templateSpans.map((span, index) => '$' + (index + 1) + span.literal.text).join('')
+      : stringValue(argument);
+  if (!text || !/^\s*(?:(?:select|update|delete)\b|--|\/\*)/i.test(text)) return;
   const root = projectRootOf(rootFile(access, checker));
   if (rawDialect(access, rawMethods[access.name.text], root, checker) !== 'postgres') return;
   const parts = statementParts(parse(text));
@@ -308,7 +325,7 @@ function rawSqlSite(call: CallExpression, checker: CheckerAdapter): QuerySite | 
   const context: RawContext = { table, byDbName, qualifiers };
   const site: QuerySite = {
     orm: table.orm,
-    node: call.arguments[0],
+    node: argument,
     conditions: [],
     order: undefined,
     limited: parts.limited,

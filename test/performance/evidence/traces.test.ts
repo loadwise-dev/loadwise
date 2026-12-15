@@ -733,6 +733,25 @@ test('reused non-database layouts still check all values, span IDs, status and l
   assert.equal(cacheFindings([first, next, ...keyed])[0]?.ruleId, 'duplicate-key-read');
 });
 
+test('a separate plain SELECT preserves duplicate reads without becoming a candidate', () => {
+  const reads = [span(1, sqlKeyRead), span(2, sqlKeyRead)];
+  const withQuery = (query: string) => cacheFindings([...reads, span(3, { ...sqlKeyRead, 'db.query.text': query })]);
+  for (const query of ['SELECT * FROM t', 'SELECT id FROM t LIMIT 1', 'SELECT a.id FROM a JOIN b ON a.id = b.id']) {
+    assert.deepEqual(
+      withQuery(query).map(({ ruleId, count }) => [ruleId, count]),
+      [['duplicate-key-read', 2]],
+    );
+  }
+  for (const query of [
+    'SELECT * INTO copy FROM t',
+    'SELECT * FROM t FOR UPDATE',
+    'SELECT f() FROM t',
+    'SELECT * FROM t; COMMIT',
+  ]) {
+    assert.deepEqual(withQuery(query), []);
+  }
+});
+
 test('writes, transactions, missing evidence and errors suppress caching across the trace in any export order', () => {
   const reads = [span(1, redisKeyRead), span(2, redisKeyRead), span(3, sqlKeyRead), span(4, sqlKeyRead)];
   const others = [
@@ -743,6 +762,8 @@ test('writes, transactions, missing evidence and errors suppress caching across 
     span(6, { ...redisKeyRead, 'db.transaction.id': 'private' }),
     span(6, { ...sqlKeyRead, 'db.query.text': 'UPDATE users SET value = $1' }, { parentSpanId: 'e'.repeat(16) }),
     span(6, { ...sqlKeyRead, 'db.query.text': 'BEGIN' }),
+    span(6, { ...sqlKeyRead, 'db.query.parameter.0': 'redacted' }),
+    span(6, { ...sqlKeyRead, 'db.query.text': 'SELECT * FROM t', 'server.address': '' }),
     span(6, redisKeyRead, { status: { code: 2 } }),
   ];
   for (const other of others) {

@@ -104,9 +104,9 @@ test('measure the native property and index lookup calls across separate program
   const nextType = next.checker.getTypeAtLocation(location);
   assert.equal(next.checker.getPropertyOfType(nextType, 'first')?.name, 'updated');
   assert.equal(next.checker.getIndexInfosOfType(nextType)[0].type, nextType);
-  assert.deepEqual(calls, { properties: ['first', 'second', 'absent'], indexes: 2 });
+  assert.deepEqual(calls, { properties: ['first', 'second', 'absent'], indexes: 1 });
   assert.deepEqual(next.calls, { properties: ['first'], indexes: 1 });
-  context.diagnostic('native adapter calls: existing program 3 property / 2 index; fresh program 1 property / 1 index');
+  context.diagnostic('native adapter calls: existing program 3 property / 1 index; fresh program 1 property / 1 index');
 });
 
 test('every type checker method a rule calls exists on the native checker adapter', () => {

@@ -1,5 +1,7 @@
 import path from 'node:path';
-import { ts } from '../../shared/analysis/compiler.js';
+import { isDefaultLibrary, ts } from '../../shared/analysis/compiler.js';
+import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import { isArrayType, readProperty, sameBinding } from '../query-loops/query-loop-helpers.js';
 import { prismaClientReceiver } from '../models/client-imports.js';
 import { schemaDelegates, schemaOwnerDirectories } from '../schema/prisma-owners.js';
 import { findPrismaSchemaFiles, loadPrismaSchema } from '../schema/prisma-schema.js';
@@ -13,7 +15,8 @@ import {
   outsideWrappers,
 } from '../query-loops/query-results.js';
 import { findRepeatOwner, UNTYPED_COLLECTION_REASON, untypedIterationCallback } from '../collections/repeated.js';
-import { shouldReportLoopQuery } from '../query-loops/query-loops.js';
+import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
+import type { RepeatOwner } from '../types/repeat-owner.js';
 import { awaitedWriteConstraint } from '../query-loops/query-write-context.js';
 import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
 import { isUnboundedTrpcArray } from '../request/request-inputs.js';
@@ -178,11 +181,12 @@ function modelIdField(sourceFile: SourceFile, modelName: string): string | undef
 
 // An await earlier in the same callback defers the call past the tick in which the other items'
 // calls start.
-function awaitsBefore(call: CallExpression, owner: Node): boolean {
+function crossesAwait(call: CallExpression, owner: Node): boolean {
+  const callback = ts.isFunctionLike(owner);
   let found = false;
   (function visit(node: Node) {
-    if (found || node.pos >= call.pos || (node !== owner && ts.isFunctionLike(node))) return;
-    if (ts.isAwaitExpression(node) && node.end <= call.pos) found = true;
+    if (found || (callback && node.pos >= call.pos) || (node !== owner && ts.isFunctionLike(node))) return;
+    if (ts.isAwaitExpression(node) && (!callback || node.end <= call.pos)) found = true;
     else ts.forEachChild(node, visit);
   })(owner);
   return found;
@@ -248,6 +252,8 @@ function projectsField(call: CallExpression, field: string): boolean {
 }
 
 function repeatedOperationAdvice(operation: string) {
+  if (operation === 'deleteMany' || operation === 'updateMany')
+    return 'Combine per-row filters into one set-based write when scope, values and transaction semantics permit.';
   if (SINGLE_ROW_WRITES.has(operation)) {
     return 'Use `createMany`, `updateMany` or `deleteMany` with an `in` filter if validation, ordering and transaction semantics allow it.';
   }
@@ -261,6 +267,79 @@ function repeatedOperationAdvice(operation: string) {
 function topKQueryAdvice(direction: 'ASC' | 'DESC' | undefined): string {
   const order = direction ? `'${direction.toLowerCase()}'` : "'asc' or 'desc'";
   return `orderBy: { field: ${order} }, take: limit`;
+}
+
+// A Map of singleton lists is still per-item. Look for accumulation into a previous bucket.
+function appendsToBucket(map: Identifier, loop: Node, checker: CheckerAdapter): boolean {
+  const scope = loop.parent;
+  if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return false;
+  function visit(node: Node): boolean {
+    if (node.pos >= loop.pos || ts.isFunctionLike(node)) return false;
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === 'push' &&
+      node.arguments.length &&
+      ts.isIdentifier(node.expression.expression)
+    ) {
+      const bucket = constInitializer(node.expression.expression, checker);
+      return (
+        !!bucket &&
+        ts.isCallExpression(bucket) &&
+        ts.isPropertyAccessExpression(bucket.expression) &&
+        bucket.expression.name.text === 'get' &&
+        sameBinding(bucket.expression.expression, map, checker)
+      );
+    }
+    return !!ts.forEachChild(node, (child) => visit(child) || undefined);
+  }
+  return visit(scope);
+}
+
+function groupedBindings(owner: RepeatOwner) {
+  if (
+    !ts.isForOfStatement(owner) ||
+    !ts.isVariableDeclarationList(owner.initializer) ||
+    !(owner.initializer.flags & ts.NodeFlags.Const) ||
+    !ts.isIdentifier(owner.expression)
+  )
+    return;
+  const pattern = owner.initializer.declarations[0]?.name;
+  if (!pattern || !ts.isArrayBindingPattern(pattern)) return;
+  const [key, ids] = pattern.elements;
+  if (
+    !key ||
+    !ids ||
+    !ts.isBindingElement(key) ||
+    !ts.isBindingElement(ids) ||
+    ids.dotDotDotToken ||
+    !ts.isIdentifier(key.name) ||
+    !ts.isIdentifier(ids.name)
+  )
+    return;
+  return { key: key.name, ids: ids.name, map: owner.expression };
+}
+
+function updatesByGroup(call: CallExpression, owner: RepeatOwner, checker: CheckerAdapter): boolean {
+  const bindings = groupedBindings(owner);
+  if (!bindings) return false;
+  const { map, key, ids } = bindings;
+  const where = readProperty(call.arguments[0], 'where');
+  const data = readProperty(call.arguments[0], 'data');
+  const group = readProperty(data, key.text);
+  if (!group || !sameBinding(group, key, checker) || !where || !ts.isObjectLiteralExpression(where)) return false;
+  const grouped = where.properties.some((property) => {
+    if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)) return false;
+    const values = readProperty(readProperty(where, property.name.text), 'in');
+    return !!values && sameBinding(values, ids, checker);
+  });
+  if (!grouped || !isArrayType(checker.getTypeAtLocation(ids), checker)) return false;
+  const symbol = checker.getTypeAtLocation(map).getSymbol();
+  return (
+    symbol?.name === 'Map' &&
+    !!symbol.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile())) &&
+    appendsToBucket(map, owner, checker)
+  );
 }
 
 function reportPrismaLoopQuery(
@@ -294,7 +373,30 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
   const access = call.expression;
   if (!ts.isPropertyAccessExpression(access)) return;
   const operation = access.name.text;
-  if (!READ_OPERATIONS.has(operation) && !SINGLE_ROW_WRITES.has(operation)) return;
+  if (operation === '$queryRawUnsafe' || operation === '$executeRawUnsafe') {
+    const owner = findRepeatOwner(call, context.checker);
+    if (
+      owner &&
+      isPrismaClientMember(access.name, context.checker) &&
+      consumesPrismaQuery(call, context.checker) &&
+      !isSequentialByDesign(call, owner) &&
+      shouldReportLoopQuery(call, context.checker, { owner })
+    ) {
+      context.report(
+        access.name,
+        'prisma-query-in-loop',
+        'This raw Prisma statement adds a round trip per iteration. Use one parameterized set-based statement if ordering and results allow.',
+      );
+    }
+    return;
+  }
+  if (
+    !READ_OPERATIONS.has(operation) &&
+    !SINGLE_ROW_WRITES.has(operation) &&
+    operation !== 'deleteMany' &&
+    operation !== 'updateMany'
+  )
+    return;
 
   const awaited = operation === 'findMany' && awaitedResult(call);
   const readsCount = awaited && readsResultLength(awaited) && hasOnlyOptions(call, COUNT_OPTIONS);
@@ -308,10 +410,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
   // Same-tick findUnique calls can share Prisma's dataloader: callbacks run synchronously up to
   // their first await, so only an await before the call, or a sequential await in a loop, defeats
   // it.
-  const mayBatch =
-    operation.startsWith('findUnique') &&
-    repeatOwner &&
-    (ts.isFunctionLike(repeatOwner) ? !awaitsBefore(call, repeatOwner) : !awaitedResult(call));
+  const mayBatch = operation.startsWith('findUnique') && repeatOwner && !crossesAwait(call, repeatOwner);
   const inLoop = repeatOwner && !mayBatch && consumesPrismaQuery(call, context.checker);
   if (!readsCount && !readsFirst && !testsExistence && !canPushDown && !inLoop) return;
 
@@ -363,6 +462,15 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
     !isSequentialByDesign(call, repeatOwner) &&
     shouldReportLoopQuery(call, context.checker, { family: 'Prisma', method: operation, owner: repeatOwner })
   ) {
+    if (operation === 'updateMany' && updatesByGroup(call, repeatOwner, context.checker)) {
+      context.report(
+        access.name,
+        'prisma-query-in-loop',
+        'Prisma updateMany() writes a group of IDs in one statement per map key.',
+        'The loop already groups IDs by the value being written. Review round trips if the number of distinct groups grows with the input.',
+      );
+      return;
+    }
     reportPrismaLoopQuery(call, access, operation, untypedOwner, context);
   }
 }
@@ -377,6 +485,24 @@ function isPrismaClientMember(name: MemberName, checker: CheckerAdapter) {
     );
 }
 
+function batchedRawTemplate({ template }: TaggedTemplateExpression, owner: RepeatOwner, checker: CheckerAdapter) {
+  if (!ts.isTemplateExpression(template)) return false;
+  return template.templateSpans.some(({ expression, literal }, index) => {
+    const prefix = index === 0 ? template.head.text : template.templateSpans[index - 1].literal.text;
+    if (!/^\s*\)/.test(literal.text)) return false;
+    if (/=\s*ANY\s*\(\s*$/i.test(prefix)) return isBatchCollection(expression, owner, checker);
+    if (!/\bIN\s*\(\s*$/i.test(prefix) || !ts.isCallExpression(expression) || expression.arguments.length !== 1)
+      return false;
+    const join = expression.expression;
+    return (
+      ts.isPropertyAccessExpression(join) &&
+      join.name.text === 'join' &&
+      isPrismaClientMember(join.name, checker) &&
+      isBatchCollection(expression.arguments[0], owner, checker)
+    );
+  });
+}
+
 // Raw statements are tagged templates such as tx.$executeRaw`...`, not calls, so checkPrismaCall
 // never sees them.
 function checkPrismaRawTemplate(node: TaggedTemplateExpression, context: PerformanceRuleContext) {
@@ -384,7 +510,12 @@ function checkPrismaRawTemplate(node: TaggedTemplateExpression, context: Perform
   if (!ts.isPropertyAccessExpression(tag) || !RAW_TEMPLATE_TAGS.has(tag.name.text)) return;
   const owner = findRepeatOwner(node, context.checker);
   if (!owner || !consumesLazyQuery(node, context.checker) || !isPrismaClientMember(tag.name, context.checker)) return;
-  if (isSequentialByDesign(node, owner) || !shouldReportLoopQuery(node, context.checker, { owner })) return;
+  if (
+    batchedRawTemplate(node, owner, context.checker) ||
+    isSequentialByDesign(node, owner) ||
+    !shouldReportLoopQuery(node, context.checker, { owner })
+  )
+    return;
   context.report(
     tag.name,
     'prisma-query-in-loop',

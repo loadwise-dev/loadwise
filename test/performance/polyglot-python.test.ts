@@ -19,6 +19,24 @@ async function findingsFor(context: TestContext, files: FileMap) {
   return findings.map(({ ruleId, line }) => [ruleId, line]);
 }
 
+test('Python fixed regex flags follow the actual module binding', nativeOnly, async (context) => {
+  const found = await findingsFor(context, {
+    'flags.py': `import re as regex
+def run(rows):
+    for row in rows:
+        regex.compile("a", regex.I | regex.M)
+        regex.compile("b", flags=regex.I)
+        regex.compile("c", re)
+        regex.compile("d", 1 if True else 2)
+        regex.compile("e", regex.I())
+`,
+  });
+  assert.deepEqual(found, [
+    ['python-fixed-regex-in-loop', 4],
+    ['python-fixed-regex-in-loop', 5],
+  ]);
+});
+
 test(
   'python-sync-requests-in-async reports blocking requests calls directly inside async def',
   nativeOnly,

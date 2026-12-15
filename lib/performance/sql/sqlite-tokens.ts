@@ -155,8 +155,9 @@ function isSingleRowSelect(groups: SqliteGroup, outer: string[]): boolean {
 }
 
 export function isSqliteSelect(sql: string): boolean {
-  if (!/^WITH\b/i.test(sql)) return /^SELECT\b/i.test(sql);
-  return sqliteGroups(sql)?.find((token) => typeof token === 'string' && sqliteResultCommand.test(token)) === 'SELECT';
+  const first = sqliteGroups(sql);
+  if (first?.[0] !== 'WITH') return first?.[0] === 'SELECT';
+  return first.find((token) => typeof token === 'string' && sqliteResultCommand.test(token)) === 'SELECT';
 }
 
 export function sqliteSelectMayReadMultipleRows(sql: string): boolean {

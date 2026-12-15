@@ -30,7 +30,7 @@ const replacement = '[redacted]';
 const socketErrorTarget = /\b((?:connect|getaddrinfo|querySrv|queryTxt)\s+E[A-Z]+)\s+\S+/g;
 const ipv4Address = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g;
 const bracketedIpv6Address = /\[[0-9a-fA-F:.]+\](?::\d+)?/g;
-const bareIpv6Candidate = /(?<![\w:])[a-f\d:]*:[a-f\d:]+(?:\.\d+){0,3}(?:%[\w-]+)?/gi;
+const bareIpv6Candidate = /(?<![\w:])[a-f\d]*:[a-f\d:]+(?:\.\d+){0,3}(?:%[\w-]+)?/gi;
 const minimumLabelsForParentDomain = 3;
 const minimumSubstringSecretLength = 4;
 
@@ -136,10 +136,12 @@ function beforeConnectionOptions(rest: string): string {
   const optionStart = rest.search(/\?[^?/@&=]*[&=]/);
   if (optionStart === -1) return rest;
   const prefix = rest.slice(0, optionStart);
-  // A nonnumeric port indicates user:password, even when the password contains a query-like '?key=value'.
-  if (!prefix.startsWith('[') && /^[^:/@?,]+:[^/@?,]*$/.test(prefix) && !/:\d+$/.test(prefix)) {
-    const at = rest.indexOf('@', optionStart);
-    if (at !== -1) return rest.slice(0, at + 1);
+  // Before the first slash, the last @ can delimit credentials even after a numeric password prefix.
+  if (!prefix.startsWith('[') && /^[^:/@?,]+:[^/@?,]*$/.test(prefix)) {
+    const slash = rest.indexOf('/');
+    const authority = slash === -1 ? rest : rest.slice(0, slash);
+    const at = authority.lastIndexOf('@');
+    if (at > optionStart) return authority.slice(0, at + 1);
   }
   return prefix;
 }
@@ -176,12 +178,17 @@ function parseConnectionUrl(url: string | undefined): ParsedConnectionUrl | unde
     .split(',')
     .map((entry) => /^\[([^\]]*)\]/.exec(entry)?.[1] ?? entry.replace(/:\d*$/, ''))
     .filter(Boolean);
+  const secrets = queryStart === -1 ? [] : querySecrets(rest.slice(queryStart + 1));
+  // A host:port followed by a query containing @ is ambiguous with an unescaped password.
+  // Redact the host and option values under both interpretations.
+  const ambiguous = /^([^:/@?,]+):\d+\?/.exec(userInfo);
+  if (ambiguous) secrets.push(ambiguous[1], ...querySecrets(rest.slice(userInfo.indexOf('?') + 1)));
   return {
     scheme: scheme.toLowerCase(),
     user: decode(colon === -1 ? userInfo : userInfo.slice(0, colon)),
     rawUserInfo: userInfo,
     password: colon === -1 ? '' : decode(userInfo.slice(colon + 1)),
-    querySecrets: queryStart === -1 ? [] : querySecrets(rest.slice(queryStart + 1)),
+    querySecrets: secrets,
     hosts,
     database: decode(pathname.split('/')[0] ?? ''),
   };

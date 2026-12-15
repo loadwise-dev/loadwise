@@ -23,7 +23,7 @@ export function rebuildLookupFix({ node, sourceFile }: SiteFixInput): FixResult 
   if (!placement) return;
   return {
     edits: [
-      ...placement.edits(`const ${lookupName} = new ${kind}(${source.text});`),
+      ...placement.edits(`const ${lookupName} = ${constructed.getText(sourceFile)};`),
       { start: constructed.getStart(), end: constructed.end, text: lookupName },
     ],
     note: `${source.text} must not change while the iteration runs; ${lookupName} is a snapshot taken before it.`,

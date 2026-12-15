@@ -119,7 +119,7 @@ export function membershipFix({ node, sourceFile }: SiteFixInput): FixResult | u
     const rest = source.slice(root.text.length);
     if (calls.length > 1 || !/^\.[\w$.]+$/.test(rest)) return;
     if (!onlyGuardedChainReads(placement.region, root.text, source)) return;
-    built = `${root.text}?${rest}`;
+    built = root.text + rest.replaceAll('.', '?.');
   }
   // A plain name that the iteration never changes can be read early: `new Set()` accepts any array,
   // null or undefined. A property chain stays lazy because reading it early could run a getter or

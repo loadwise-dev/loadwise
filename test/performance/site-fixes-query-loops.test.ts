@@ -826,7 +826,7 @@ test('createMany over a Map keeps every name the row reads, spreads included', (
   );
 });
 
-test('Redis DELs and SETs become one DEL and one pipeline; a guarded get skips missing keys', (context) => {
+test('Redis DELs and SETs become batched DELs and one pipeline; a guarded get skips missing keys', (context) => {
   const findings = fixesFor(
     context,
     redisFiles,
@@ -848,7 +848,9 @@ export async function run(names: string[], sessions: { token: string }[]) {
     'redis-command-in-loop',
   );
   assert.deepEqual(findings.map(afterTexts), [
-    ['  const keysToDelete = names.splice(0);\n  if (keysToDelete.length) await redis.del(...keysToDelete);'],
+    [
+      '  const keysToDelete = names.splice(0);\n  for (let deleteOffset = 0; deleteOffset < keysToDelete.length; deleteOffset += 1000) await redis.del(...keysToDelete.slice(deleteOffset, deleteOffset + 1000));',
+    ],
     [
       "  await redis.pipeline(names.map((key) => ['set', key, 'stale', 'EX', 60])).exec().then((replies) => (replies ?? []).map(([error, reply]) => { if (error) throw error; return reply; }));",
     ],

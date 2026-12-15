@@ -794,6 +794,9 @@ describe('Postgres column rules', () => {
       ],
     );
     assertFindingShape(findings[0]);
+    const identity = findings[2];
+    assert.match(identity.suggestion, /NOT NULL.*identity.*sequence/);
+    assert.doesNotMatch([identity.message, identity.suggestion, identity.example.after].join(' '), /SET DEFAULT/);
     assert.equal(
       findings[0].message,
       '`DEFAULT gen_random_uuid()` is volatile, so `ADD COLUMN "publicId"` rewrites the whole `"Order"` table under an ' +
@@ -1133,6 +1136,15 @@ describe('Postgres constraint rules', () => {
     assert.match(findings[1].message, /primary key also needs NOT NULL columns/);
   });
 
+  test('an inline primary key builds a blocking index on an existing table', () => {
+    const findings = only(
+      checkSql('ALTER TABLE orders ADD COLUMN reference text PRIMARY KEY;'),
+      'migration-constraint-without-index',
+    );
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].message, /PRIMARY KEY/);
+  });
+
   test('an inline UNIQUE on an added column builds a blocking index on an existing table', () => {
     const existing = only(
       checkSql(
@@ -1156,6 +1168,20 @@ describe('Postgres constraint rules', () => {
       ),
       [],
     );
+  });
+
+  test('Knex builder index drops and explicit transactions keep their own guidance', () => {
+    const drop = checkCode(
+      "exports.up = async (knex) => { await knex.schema.alterTable('orders', (t) => { t.dropIndex(['code']); }); };",
+      'm.js',
+    );
+    assert.ok(rules(drop).includes('migration-index-not-concurrent'));
+    const transaction = checkCode(
+      "exports.up = async (knex) => { await knex.transaction(async (trx) => { await trx.raw('CREATE INDEX CONCURRENTLY idx ON orders (code)'); }); };",
+      'm.js',
+    );
+    const [finding] = only(transaction, 'migration-concurrent-in-transaction');
+    assert.doesNotMatch(finding.suggestion, /sequelize/);
   });
 
   test('Knex unique() and TypeORM createForeignKey are builder constraints', () => {

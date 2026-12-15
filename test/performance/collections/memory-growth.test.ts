@@ -69,6 +69,17 @@ export function c(key: string) { return memoCache.get(key); }`).length,
   );
 });
 
+test('checking whether the cache is empty does not bound insertions', () => {
+  for (const condition of ['!userCache.size', 'userCache.size === 0', 'userCache.size > 0']) {
+    assert.equal(
+      cacheFindings(`const userCache=new Map<string,number>();
+export function remember(key:string){ if(${condition}) console.log('status'); userCache.set(key,1); }`).length,
+      1,
+      condition,
+    );
+  }
+});
+
 test('stays silent when the collection is evicted, measured, reset, exported or handed elsewhere', () => {
   assert.deepEqual(
     cacheFindings(`declare function track(value: unknown): void;

@@ -558,6 +558,20 @@ test('stays silent when express-async-errors is imported anywhere in the program
   assert.equal(findings.length, 0);
 });
 
+test('mentions of express-async-errors do not load the patch', onBundledEngine, (context) => {
+  for (const text of [
+    "// import 'express-async-errors'",
+    "export const name = 'express-async-errors';",
+    "import type { Patch } from 'express-async-errors';",
+  ]) {
+    assert.equal(routeFindings(context, unguardedRoute, { extra: { 'server.ts': text } }).length, 1);
+  }
+  assert.equal(
+    routeFindings(context, unguardedRoute, { extra: { 'server.ts': "require('express-async-errors');" } }).length,
+    0,
+  );
+});
+
 test('the route fix adds next and forwards the error', onBundledEngine, (context) => {
   const [finding] = routeFindings(context, unguardedRoute);
   assert.equal(fixHelpers().requireFix(finding).requiresReview, true);

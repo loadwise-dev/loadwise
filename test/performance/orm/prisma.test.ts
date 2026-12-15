@@ -21,6 +21,72 @@ const legacyFiles = {
     delegateDeclaration + 'export declare class PrismaClient { user: UserDelegate }',
 };
 
+test('Prisma group updates need the accumulated map value and the matching group key', () => {
+  const source = `import { PrismaClient } from '@prisma/client';
+    export async function sync(db: PrismaClient, rows: {id: string; status: string}[], other: string[]) {
+      const groups = new Map<string,string[]>();
+      const singletons = new Map<string,string[]>();
+      for (const {id,status} of rows) {
+        const prior = groups.get(status);
+        if (prior) prior.push(id);
+        else groups.set(status,[id]);
+        singletons.set(id,[id]);
+      }
+      for (const [status, ids] of groups) {
+        await db.user.updateMany({where:{id:{in:ids}},data:{status}});
+        await db.user.updateMany({where:{id:{in:other}},data:{status}});
+        await db.user.updateMany({where:{id:{in:ids}},data:{status:'other'}});
+      }
+      for (const [status, ids] of singletons) {
+        await db.user.updateMany({where:{id:{in:ids}},data:{status}});
+      }
+    }`;
+  const findings = lint(source, {
+    'node_modules/@prisma/client/index.d.ts': `
+    export interface UserDelegate { updateMany(options: object): Promise<number> }
+    export declare class PrismaClient { user: UserDelegate }`,
+  });
+  assert.deepEqual(
+    findings
+      .filter((finding) => finding.ruleId === 'prisma-query-in-loop')
+      .map((finding) => [finding.line, !!finding.contextualReason]),
+    [
+      [12, true],
+      [13, false],
+      [14, false],
+      [17, false],
+    ],
+  );
+});
+
+test('Prisma distinguishes actual raw batches and per-item mutations', () => {
+  const source = `import {PrismaClient, Prisma} from '@prisma/client';
+    export async function run(db: PrismaClient, ids: number[]) {
+      for(let index=0;index<ids.length;index+=50) {
+        const chunk = ids.slice(index,index+50);
+        await db.$queryRaw\`SELECT id FROM users WHERE id = ANY(\${chunk})\`;
+        await db.$queryRaw\`SELECT id FROM users WHERE id IN (\${Prisma.join(chunk)})\`;
+        await db.$queryRawUnsafe('SELECT id FROM users WHERE id = $1',ids[index]);
+        await db.user.deleteMany({where: ({id: ({in:chunk})})});
+        await db.user.deleteMany({where: {id:ids[index]}});
+      }
+    }`;
+  const findings = lint(source, {
+    'node_modules/@prisma/client/index.d.ts': `
+    export interface UserDelegate {deleteMany(options: object): Promise<number>}
+    export declare class PrismaClient {
+      user: UserDelegate;
+      $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
+      $queryRawUnsafe(query: string, ...values: unknown[]): Promise<unknown>;
+    }
+    export declare namespace Prisma {function join(ids: number[]): string}`,
+  });
+  assert.deepEqual(
+    findings.filter((finding) => finding.ruleId === 'prisma-query-in-loop').map((finding) => finding.line),
+    [7, 9],
+  );
+});
+
 test('Prisma loop advice qualifies per-item effect and result dependencies', () => {
   const source = `import type {PrismaClient} from '@prisma/client';
     declare function upload(value: number): Promise<{ key: string }>;

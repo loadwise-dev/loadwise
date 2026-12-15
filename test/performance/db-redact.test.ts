@@ -31,6 +31,15 @@ test('passwords containing query-like characters end at the authority separator'
   assert.equal(parsed?.database, 'app');
 });
 
+test('query-like passwords allow numeric prefixes and embedded @ before the host', () => {
+  for (const candidate of ['12345?a=1', 'p?a=1@b']) {
+    const parsed = parseConnectionUrl(`postgres://user:${candidate}@db.internal:5432/app?token=x@y`);
+    assert.equal(parsed?.password, candidate);
+    assert.deepEqual(parsed?.hosts, ['db.internal']);
+    assert.equal(parsed?.database, 'app');
+  }
+});
+
 test('an unencoded @ in the password stays in the user info', () => {
   const parsed = parseConnectionUrl('mysql://root:a@b@db.local/app');
   assert.ok(parsed);

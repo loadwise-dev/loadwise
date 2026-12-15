@@ -27,6 +27,9 @@ function isInert(guard: Node): boolean {
     if (
       ts.isCallExpression(node) ||
       ts.isTaggedTemplateExpression(node) ||
+      ts.isAwaitExpression(node) ||
+      ts.isYieldExpression(node) ||
+      ts.isDeleteExpression(node) ||
       ts.isFunctionLike(node) ||
       isWriteOperator(node) ||
       (ts.isNewExpression(node) && !buildsError)
@@ -119,11 +122,16 @@ function readsOnlyEarlierValues(guard: Node, awaited: AwaitExpression): boolean 
     if (ts.isIdentifier(node) && isReference(node)) {
       const local = declarations.get(node.text);
       earlier =
-        !local ||
-        local.every(
-          ({ kind, declaration }) =>
-            kind === 'parameter' || (kind === 'const' && declaration.end <= awaited.getStart()),
-        );
+        (ts.isNewExpression(node.parent) &&
+          node.parent.expression === node &&
+          errorTypeName.test(node.text) &&
+          !local) ||
+        node.text === 'undefined' ||
+        (!!local &&
+          local.every(
+            ({ kind, declaration }) =>
+              kind === 'parameter' || (kind === 'const' && declaration.end <= awaited.getStart()),
+          ));
     }
     ts.forEachChild(node, visit);
   })(guard);

@@ -1,4 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
+import { importedMember } from '../../shared/analysis/ast-semantics.js';
 import { modelFallback } from '../models/index.js';
 import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import { findRepeatOwner } from '../collections/repeated.js';
@@ -112,7 +113,11 @@ function rawRead(call: CallExpression, checker: CheckerAdapter): TaggedTemplateE
   if (!argument || !ts.isTaggedTemplateExpression(argument) || !isDrizzleSql(argument, checker)) return;
   const template = argument.template;
   const leading = ts.isNoSubstitutionTemplateLiteral(template) ? template.text : template.head.text;
-  if (/^\s*select\b/i.test(leading) && !template.getText().includes(';')) return argument;
+  if (
+    /^\s*(?:select|with)\b/i.test(leading) &&
+    !template.getText().slice(1, -1).trimEnd().replace(/;$/, '').includes(';')
+  )
+    return argument;
 }
 
 function isBatchedRawRead(
@@ -393,6 +398,18 @@ function checkTerminalCall(call: CallExpression, chain: DrizzleChain, context: P
   }
 }
 
+function batchWhere(query: DrizzleQuery, owner: RepeatOwner, checker: CheckerAdapter): boolean {
+  const predicate = query.steps.find((step) => step.name === 'where')?.call.arguments[0];
+  const condition = predicate && ts.skipOuterExpressions(predicate);
+  if (!condition || !ts.isCallExpression(condition) || condition.arguments.length !== 2) return false;
+  const helper = importedMember(condition.expression, checker);
+  return (
+    helper?.module === 'drizzle-orm' &&
+    helper.exported === 'inArray' &&
+    isBatchCollection(condition.arguments[1], owner, checker)
+  );
+}
+
 function checkDrizzleCall(call: CallExpression, context: PerformanceRuleContext): void {
   const chain = chainCall(call, false);
   if (!chain) return;
@@ -411,10 +428,12 @@ function checkDrizzleCall(call: CallExpression, context: PerformanceRuleContext)
     repeated && query.root.text === 'insert'
       ? query.steps.find((step) => step.name === 'values')?.call.arguments[0]
       : undefined;
+  const owner = repeated && findRepeatOwner(call, context.checker);
   if (
-    repeated &&
-    !isSequentialByDesign(call, findRepeatOwner(call, context.checker)) &&
-    shouldReportLoopQuery(call, context.checker, { insertRows })
+    owner &&
+    !isSequentialByDesign(call, owner) &&
+    !batchWhere(query, owner, context.checker) &&
+    shouldReportLoopQuery(call, context.checker, { insertRows, owner })
   ) {
     context.report(
       query.root,

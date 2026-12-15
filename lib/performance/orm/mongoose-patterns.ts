@@ -162,11 +162,41 @@ function isUncastStringId(value: Expression, checker: CheckerAdapter): boolean {
   return isStringTypedOrLiteral(value, checker);
 }
 
+const replacesDocumentId = new Set([
+  '$group',
+  '$bucket',
+  '$bucketAuto',
+  '$replaceRoot',
+  '$replaceWith',
+  '$count',
+  '$facet',
+  '$sortByCount',
+]);
+
+function changesId(element: Expression): boolean {
+  const stage = ts.skipOuterExpressions(element);
+  if (!ts.isObjectLiteralExpression(stage)) return true;
+  return stage.properties.some((property) => {
+    const name = propertyName(property);
+    if (!name || replacesDocumentId.has(name)) return true;
+    if (!['$project', '$set', '$addFields'].includes(name) || !ts.isPropertyAssignment(property)) return false;
+    const projection = ts.skipOuterExpressions(property.initializer);
+    if (!ts.isObjectLiteralExpression(projection)) return true;
+    return projection.properties.some((field) => {
+      if (propertyName(field) !== '_id') return ts.isSpreadAssignment(field);
+      if (name !== '$project' || !ts.isPropertyAssignment(field)) return true;
+      const value = ts.skipOuterExpressions(field.initializer);
+      return value.kind !== ts.SyntaxKind.TrueKeyword && !(ts.isNumericLiteral(value) && value.text === '1');
+    });
+  });
+}
+
 function checkAggregateUncastId(call: CallExpression, context: PerformanceRuleContext): void {
   const pipeline = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
   if (!pipeline || !ts.isArrayLiteralExpression(pipeline)) return;
   if (modelSchemaMatches(call, context.checker, STRING_ID_SCHEMA)) return;
   for (const element of pipeline.elements) {
+    if (changesId(element)) break;
     const filter = matchFilter(element);
     if (!filter) continue;
     for (const prop of filter.properties) {

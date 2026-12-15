@@ -20,6 +20,18 @@ function projectWith(context: TestContext, files: FileMap) {
   return root;
 }
 
+test('Goose and dbmate rollback sections do not remove forward indexes', (context) => {
+  const root = projectWith(context, {
+    '001.sql': 'CREATE TABLE users (email text, KEY by_email (email));\n-- +goose Down\nDROP TABLE users;',
+    '002.sql': 'CREATE INDEX by_name ON accounts(name);\n-- migrate:down\nDROP INDEX by_name;',
+  });
+  const tables = migrationIndexes(root);
+  const email = requireEntry(tables, 'users').indexes[0];
+  assert.equal(email.keys[0].column, 'email');
+  assert.equal(email.unique, false);
+  assert.equal(requireEntry(tables, 'accounts').indexes[0].keys[0].column, 'name');
+});
+
 test('an expression index does not mark its plain column as mentioned', (context) => {
   const root = projectWith(context, {
     '001_users.sql': 'CREATE UNIQUE INDEX "ux_users_email" ON users (lower("email"));',

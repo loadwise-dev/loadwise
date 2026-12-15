@@ -1,14 +1,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { localStatements } from '../sql/local-statements.js';
-import { isSqliteSelect } from '../sql/sqlite-tokens.js';
+import { isSqliteSelect, sqliteTokens } from '../sql/sqlite-tokens.js';
 import { createPositionIndex } from '../sql/locations.js';
 import type { DbFinding } from '../types/db-model.js';
 import type { DatabaseSync } from 'node:sqlite';
 
 const largeTableRows = 1_000;
 const sqliteScanRule = 'db-sqlite-large-scan';
-const unaliasedFilteredTable = /^SELECT\s[\w.*\s,]+\sFROM\s+([a-z_]\w*)\s+WHERE\b/i;
+// Only bind a scan to an unaliased outer table. An alias or CTE can shadow a real table.
+function unaliasedFilteredTable(sql: string): string | undefined {
+  const outer: string[] = [];
+  let depth = 0;
+  for (const { trivia, punctuation, text } of sqliteTokens(sql)) {
+    if (trivia) continue;
+    if (punctuation === '(') depth++;
+    if (depth === 0) outer.push(text.toLowerCase());
+    if (punctuation === ')') depth--;
+  }
+  const select = outer.indexOf('select');
+  const from = outer.indexOf('from', select + 1);
+  if (select < 0 || from < 0 || outer[from + 2] !== 'where') return;
+  const unquote = (token: string) => token.replaceAll(/^(?:"|`|\[)|(?:"|`|\])$/g, '');
+  const name = unquote(outer[from + 1]);
+  if (outer.slice(0, select).some((token) => unquote(token) === name)) return;
+  return name;
+}
 const asciiTableName = /^[a-z_]\w*$/i;
 const tableAccess = /^(?:SCAN|SEARCH)\b/;
 
@@ -73,7 +90,7 @@ export async function inspectSqlite(directory: string, databaseFile: string, que
         // scanned. Other entries (USE TEMP B-TREE FOR ORDER BY) read no table.
         const accesses = details.filter((detail) => tableAccess.test(detail));
         if (accesses.length !== 1) continue;
-        const filteredTable = unaliasedFilteredTable.exec(statement.text)?.[1]?.toLowerCase();
+        const filteredTable = unaliasedFilteredTable(statement.text);
         const scannedTable = /^SCAN (?:TABLE )?([a-z_]\w*)$/i.exec(accesses[0])?.[1]?.toLowerCase();
         if (!filteredTable || scannedTable !== filteredTable) continue;
         const table = tables.get(filteredTable);

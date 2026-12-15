@@ -32,18 +32,19 @@ import {
 import type { ScanEntry, WorkspaceSourceOwnership } from './analysis/source-inputs.js';
 import { fileKey } from '../shared/system/file-key.js';
 import { relativeToWorkingDirectory } from '../shared/system/posix-path.js';
+import { isRecord } from '../shared/system/is-record.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import { noteFlowSkips, recordUnparsedFile } from '../shared/reporting/flow-skips.js';
 import { withCallNameInventory } from '../shared/analysis/caller-name-inventory.js';
 import * as components from '../shared/analysis/component-scripts.js';
 import { addComponentScriptFindings } from './analysis/component-script-findings.js';
-import { missingPackageBase, workspacePackagesAround, workspaceSourceEntry } from '../shared/workspaces.js';
+import { missingPackageBase, workspacePackagesAround } from '../shared/workspaces.js';
 import { existingRootFiles } from '../shared/config-root-files.js';
 import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
-import { packageNameOf } from '../shared/system/text-helpers.js';
+import { cacheWorkspaceEntries, resolveWorkspaceSources, type WorkspaceEntryFinder } from './workspace-sources.js';
 import { createSharedLibs } from './shared-libs.js';
 import type { SharedLibs } from './shared-libs.js';
-import type { CompilerHost, CompilerOptions, Diagnostic, ParsedCommandLine, Program, SourceFile } from 'typescript';
+import type { CompilerOptions, Diagnostic, ParsedCommandLine, Program, SourceFile } from 'typescript';
 import type { BatchedConfig, Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import type { PerformancePolicy } from './types/performance-policy.js';
 import type { AnalyzerSkips, ProgramScanOptions } from './types/program-scan.js';
@@ -56,9 +57,6 @@ interface HostProbes {
   directoryExists(directory: string): boolean;
   readFile(filename: string): string | undefined;
 }
-
-// The parsed lib.*.d.ts files that several programs of one run share.
-type WorkspaceEntryFinder = (directory: string, subpath: string) => string | undefined;
 
 // What a caller passes: one config or several, or explicit files; `onlyFiles` keeps just the
 // changed ones.
@@ -144,54 +142,6 @@ async function preReadSources({
   };
   await Promise.all(Array.from({ length: Math.min(preReadConcurrency, entries.length) }, worker));
   return result;
-}
-
-// A workspace entry is looked up for every unresolved import of the package, and each lookup probes
-// many candidate files.
-function cacheWorkspaceEntries(): WorkspaceEntryFinder {
-  const entries = new Map<string, string | undefined>();
-  return (directory: string, subpath: string) => {
-    const key = `${directory}\0${subpath}`;
-    if (!entries.has(key)) entries.set(key, workspaceSourceEntry(directory, subpath));
-    return entries.get(key);
-  };
-}
-
-// Imports of a sibling workspace package whose built entry is missing (or that is not linked into
-// node_modules) fall back to its source, so rules still see the types it exports. Packages outside
-// the repository are never guessed.
-function resolveWorkspaceSources(
-  host: CompilerHost,
-  settings: CompilerOptions,
-  workspacePackages: ReadonlyMap<string, string>,
-  findWorkspaceEntry: WorkspaceEntryFinder,
-) {
-  const cache = ts.createModuleResolutionCache(host.getCurrentDirectory(), host.getCanonicalFileName, settings);
-  host.resolveModuleNameLiterals = (literals, containingFile, redirectedReference, options, containingSource) =>
-    literals.map((literal) => {
-      const mode = ts.getModeForUsageLocation(containingSource, literal, options);
-      const resolution = ts.resolveModuleName(
-        literal.text,
-        containingFile,
-        options,
-        host,
-        cache,
-        redirectedReference,
-        mode,
-      );
-      if (resolution.resolvedModule || /^[./]/.test(literal.text) || path.isAbsolute(literal.text)) return resolution;
-      const name = packageNameOf(literal.text);
-      const directory = workspacePackages.get(name);
-      const resolvedFileName = directory && findWorkspaceEntry(directory, literal.text.slice(name.length + 1));
-      if (!resolvedFileName) return resolution;
-      return {
-        resolvedModule: {
-          resolvedFileName,
-          extension: ts.extensionFromPath(resolvedFileName),
-          isExternalLibraryImport: false,
-        },
-      };
-    });
 }
 
 function createHost(
@@ -305,6 +255,13 @@ function runAnalyzers({
     }
     for (const finding of analyzerFindings) {
       finding.file = relativeToWorkingDirectory(finding.file ?? source.fileName);
+      if (Array.isArray(finding.related)) {
+        finding.related = finding.related.map((location: unknown) =>
+          isRecord(location) && typeof location.file === 'string' && path.isAbsolute(location.file)
+            ? { ...location, file: relativeToWorkingDirectory(location.file) }
+            : location,
+        );
+      }
       if (analyzers.length > 1) finding.pillar = sourcePillarOf(finding.ruleId, analyzer.pillar);
       findings.push(finding);
     }
@@ -371,7 +328,7 @@ function scanProgram({
       continue;
     }
     collectUnresolvedPackages(program, source, unresolvedPackages);
-    findings.push(...analyze(file));
+    for (const finding of analyze(file)) findings.push(components.toComponentFinding(finding, source.fileName));
     // Symlinked entry paths can resolve their relative imports differently.
     scanned.add(canonicalFileName(path.resolve(directory, source.fileName)));
     localFiles.add(source);
@@ -436,7 +393,20 @@ function scanSources({
   // Findings merge and schema tooling follow project references, not mere lib sharing.
   let usesReferences = false;
   const entries = files.length ? [] : scanEntries(project, ownership);
-  const workspacePackages = entries.length ? workspacePackagesAround(path.dirname(entries[0].config)) : undefined;
+  const packagesByRoot = new Map<string, Map<string, string>>();
+  const packagesByDirectory = new Map<string, Map<string, string>>();
+  function workspaceFor(directory: string): Map<string, string> {
+    const known = packagesByDirectory.get(directory);
+    if (known) return known;
+    const packages = workspacePackagesAround(directory, packagesByRoot);
+    packagesByDirectory.set(directory, packages);
+    return packages;
+  }
+  function commonWorkspace() {
+    if (!entries.length) return;
+    const first = workspaceFor(path.dirname(entries[0].config));
+    if (entries.every((entry) => workspaceFor(path.dirname(entry.config)) === first)) return first;
+  }
   // Several configs can include the same file, which must report once.
   const sharesFilesAcrossConfigs = [project].flat().length > 1;
   const mergesFindings = sharesFilesAcrossConfigs || entries.some(({ companion }) => companion);
@@ -461,6 +431,9 @@ function scanSources({
     const { roots, inputs } = componentScripts.select(configRoots, analyzes, isSourceInput);
     if (!inputs.length) return;
     const settings = { ...withoutEmitOptions(options), ...analysisOptions };
+    // A standalone sweep can cover multiple configs. Only use a shared package map if
+    // every config belongs to that workspace.
+    const workspacePackages = config ? workspaceFor(path.dirname(config)) : commonWorkspace();
     const allInputs = new Set(inputs);
     const { batches, retainedFacts } = config
       ? batchedInputs(roots, inputs, allInputs, config)
@@ -620,7 +593,7 @@ function scanSources({
     scan([...leftOut.files, ...configless], standaloneOptions);
     leftOut.note();
   }
-  for (const note of missingPackageNotes(entries, workspacePackages, unresolvedPackages)) console.error(note);
+  for (const note of missingPackageNotes(entries, workspaceFor, unresolvedPackages)) console.error(note);
   for (const finding of referenceFindings.values()) findings.push(finding);
   schemaTooling.clear(findings);
   emails.clear(findings);
@@ -643,7 +616,7 @@ function scanSources({
   if (!checkedFiles && !onlyFiles && !skippedFiles.length && !allowNoSourceFiles)
     throw new CliUsageError('No JavaScript or TypeScript source files to check.');
   if (analyzerSkips && skippedFiles.length > firstStandaloneReliabilitySkip)
-    (analyzerSkips.reliability ??= []).push(...skippedFiles.splice(firstStandaloneReliabilitySkip));
+    (analyzerSkips.standaloneReliability ??= []).push(...skippedFiles.splice(firstStandaloneReliabilitySkip));
   return {
     ...countsWithStandalone(scanned.size, standaloneCoverage),
     findings: findings.sort(compareFindings),

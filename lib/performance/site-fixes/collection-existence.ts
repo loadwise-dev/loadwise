@@ -4,7 +4,7 @@ import { ts, calleeCall } from './helpers.js';
 import type { BinaryExpression, CallExpression, Node, PropertyAccessExpression, SyntaxKind } from 'typescript';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
 import { skipParentheses } from '../analysis/call-syntax.js';
-import { outerParenthesized } from './collection-helpers.js';
+import { outerParenthesized, typeScriptFile } from './collection-helpers.js';
 
 interface ExistenceRewrite {
   replaced: Node;
@@ -196,12 +196,13 @@ export function sortExtremeFix({ node, finding }: SiteFixInput): FixResult | und
   const comparison = (wantsMinimum ? '<' : '>') + (end.last ? '=' : '');
   const best = wantsMinimum ? 'min' : 'max';
   const array = source.text;
+  const assertion = typeScriptFile.test(call.getSourceFile().fileName) ? '!' : '';
   return {
     edits: [
       {
         start: end.value.getStart(),
         end: end.value.end,
-        text: `${array}.reduce((${best}, value) => (value ${comparison} ${best} ? value : ${best}), ${array}[0])`,
+        text: `${array}.reduce((${best}, value) => (value ${comparison} ${best} ? value : ${best}), ${array}[0]${assertion})`,
       },
     ],
     requiresReview: true,

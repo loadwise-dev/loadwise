@@ -63,6 +63,15 @@ test('bounded retry and probe loops are not per-item queries, but unbounded or c
         await repo.findOne({ where: { id: found } });
         found++;
       }
+      let conditional = 0;
+      while (conditional < 3) {
+        if (await repo.findOne({ where: { id: conditional } })) conditional++; // loop
+      }
+      let unrelated = 0;
+      while (unrelated < 3) {
+        await repo.findOne({ where: { id: unrelated } }); // loop
+        unrelated = index + 1;
+      }
       let neverAdvances = 0;
       while (neverAdvances < 3) {
         await repo.findOne({ where: { id: neverAdvances } }); // loop

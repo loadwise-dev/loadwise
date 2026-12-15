@@ -120,7 +120,17 @@ function loopingMembers(classNode: ClassDeclaration, checker: CheckerAdapter): M
 // The text after an opening parenthesis up to its matching close.
 function parenthesized(text: string, start: number): string {
   let depth = 1;
+  let quote = '';
   for (let index = start; index < text.length; index++) {
+    if (quote) {
+      if (text[index] === '\\') index++;
+      else if (text[index] === quote) quote = '';
+      continue;
+    }
+    if (text[index] === "'" || text[index] === '"' || text[index] === '`') {
+      quote = text[index];
+      continue;
+    }
     if (text[index] === '(') depth++;
     else if (text[index] === ')' && --depth === 0) return text.slice(start, index);
   }

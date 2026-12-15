@@ -84,13 +84,23 @@ function indexNamesInSchema(model: SchemaModel, schema: string) {
   return names;
 }
 
+function identifierPrefix(value: string, byteLimit: number) {
+  let prefix = '';
+  for (const character of value) {
+    byteLimit -= Buffer.byteLength(character);
+    if (byteLimit < 0) break;
+    prefix += character;
+  }
+  return prefix;
+}
+
 // `<table>_<columns>_idx` is PostgreSQL's own default, so a partial or invalid index that does not
 // serve the lookup may already hold it; a numeric suffix follows PostgreSQL's own convention.
 function generatedIndexName(table: string, columns: readonly string[], takenNames: ReadonlySet<string>) {
   const base = `${table}_${columns.join('_')}_idx`;
-  let name = base.slice(0, maxIdentifierLength);
+  let name = identifierPrefix(base, maxIdentifierLength);
   for (let suffix = 1; takenNames.has(name); suffix += 1) {
-    name = base.slice(0, maxIdentifierLength - String(suffix).length) + suffix;
+    name = identifierPrefix(base, maxIdentifierLength - String(suffix).length) + suffix;
   }
   return name;
 }
@@ -99,9 +109,11 @@ function generatedIndexName(table: string, columns: readonly string[], takenName
 function createIndexSql(
   table: Pick<TableModel, 'schema' | 'name' | 'partitioned'>,
   columns: readonly string[],
-  takenNames: ReadonlySet<string> = new Set(),
+  takenNames: Set<string> = new Set(),
 ) {
-  const name = quoteIdent(generatedIndexName(table.name, columns, takenNames));
+  const indexName = generatedIndexName(table.name, columns, takenNames);
+  takenNames.add(indexName);
+  const name = quoteIdent(indexName);
   const create = table.partitioned ? 'CREATE INDEX' : 'CREATE INDEX CONCURRENTLY';
   return `${create} ${name} ON ${qualified(table.schema, table.name)} (${columns.map(quoteIdent).join(', ')});`;
 }
@@ -210,11 +222,19 @@ function servesLookupsOn(index: IndexModel, columns: readonly string[]) {
 }
 
 function unindexedForeignKeys(model: SchemaModel) {
+  const reserved = new Map<string, Set<string>>();
+  for (const table of model.values()) {
+    const names = reserved.get(table.schema) ?? new Set<string>();
+    names.add(table.name);
+    for (const index of table.indexes) names.add(index.name);
+    reserved.set(table.schema, names);
+  }
   const findings: DbFinding[] = [];
   for (const table of model.values()) {
     for (const foreignKey of table.foreignKeys) {
       if (table.indexes.some((index) => servesLookupsOn(index, foreignKey.columns))) continue;
-      const fix = createIndexSql(table, foreignKey.columns, indexNamesInSchema(model, table.schema));
+      const names = reserved.get(table.schema) ?? new Set<string>();
+      const fix = createIndexSql(table, foreignKey.columns, names);
       const columnList = foreignKey.columns.map((column) => `\`${column}\``).join(', ');
       findings.push({
         target: postgresTableKey(table.schema, table.name),
@@ -427,10 +447,13 @@ function removableMysqlIndex(model: SchemaModel, schema: string, tableName: stri
 // InnoDB needs an index that starts with a foreign key's columns, and its key checks are not
 // counted as reads, so the only such index looks unused yet cannot be dropped (error 1553).
 function backsForeignKeyAlone(table: TableModel, index: IndexModel) {
+  const supports = (candidate: IndexModel, columns: readonly string[]) =>
+    servesLookupsOn(candidate, columns) &&
+    columns.every((column, position) => candidate.keys[position].column === column);
   return table.foreignKeys.some(
     (foreignKey) =>
-      servesLookupsOn(index, foreignKey.columns) &&
-      !table.indexes.some((other) => other !== index && servesLookupsOn(other, foreignKey.columns)),
+      supports(index, foreignKey.columns) &&
+      !table.indexes.some((other) => other !== index && supports(other, foreignKey.columns)),
   );
 }
 
@@ -463,7 +486,7 @@ function mysqlRedundantIndexes(model: SchemaModel, rows: MysqlRedundantIndexRow[
   const findings: DbFinding[] = [];
   for (const row of rows) {
     const found = removableMysqlIndex(model, row.schema_name, row.table_name, row.redundant_index_name);
-    if (!found) continue;
+    if (!found || backsForeignKeyAlone(found.table, found.index)) continue;
     const fix = mysqlDropIndexSql(found.table, found.index.name);
     findings.push({
       target: tableKey(found.table.schema, found.table.name),

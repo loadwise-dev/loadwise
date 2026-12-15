@@ -177,7 +177,8 @@ function mergeRegistrations(target: Registrations, source: Registrations): void 
 // second time.
 function programSources(program: ProgramAdapter): Map<string, SourceFile> {
   const sources = new Map<string, SourceFile>();
-  for (const file of program?.getSourceFiles?.() ?? []) sources.set(path.resolve(file.fileName), file);
+  for (const file of program?.getSourceFiles?.() ?? program?.getToolingSourceFiles?.() ?? [])
+    sources.set(path.resolve(file.fileName), file);
   return sources;
 }
 
@@ -537,16 +538,31 @@ function markReachedCallbacks(
   }
 }
 
-function insideUnusedLocalFunction(call: Node, method: FunctionLikeDeclaration, checker: CheckerAdapter): boolean {
-  if (!method.body) return false;
-  const callbacks = collectLocalCallbacks(method.body, checker);
+const callbackReachability = new WeakMap<CheckerAdapter, WeakMap<Node, Set<Node>>>();
+
+function reachedCallbacks(body: Node, checker: CheckerAdapter): Set<Node> {
+  let cache = callbackReachability.get(checker);
+  if (!cache) {
+    cache = new WeakMap();
+    callbackReachability.set(checker, cache);
+  }
+  const cached = cache.get(body);
+  if (cached) return cached;
+  const callbacks = collectLocalCallbacks(body, checker);
   const reached = new Set<Node>();
-  let frontier: Node[] = [method.body];
+  let frontier: Node[] = [body];
   for (let depth = 0; depth < MAX_LOCAL_CALLBACK_HOPS && frontier.length > 0; depth += 1) {
     const nextFrontier: Node[] = [];
     for (const body of frontier) markReachedCallbacks(body, callbacks, reached, nextFrontier, checker);
     frontier = nextFrontier;
   }
+  cache.set(body, reached);
+  return reached;
+}
+
+function insideUnusedLocalFunction(call: Node, method: FunctionLikeDeclaration, checker: CheckerAdapter): boolean {
+  if (!method.body) return false;
+  const reached = reachedCallbacks(method.body, checker);
   for (let node: Node | undefined = call.parent; node && node !== method; node = node.parent) {
     if (localCallbackTarget(node, checker) && !reached.has(node)) return true;
   }

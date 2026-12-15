@@ -228,6 +228,7 @@ test('MySQL before 8.0.13 and MariaDB are refused with the version they report',
         error.message === `perf db needs MySQL 8.0.13 or newer; this server reports version ${version}.`,
       version,
     );
+    assert.ok(!adapter.sent.some(({ text }) => text.includes('max_execution_time')), version);
     assert.ok(!adapter.sent.some(({ text }) => text === mysqlCatalog.statements.indexes), version);
   }
   const { gateway } = setup({ serverInfo: [{ version: '8.0.13', database_name: 'shop' }] });
@@ -248,6 +249,17 @@ test('MySQL keeps an unused index that is the only one behind a foreign key', ()
     },
   ];
   const unusedIndexes = [{ schema_name: 'shop', table_name: 'orders', index_name: 'fk_orders_user' }];
+  const composite = buildMysqlModel({
+    tables,
+    foreignKeys: [...foreignKeys, { ...foreignKeys[0], column_name: 'team_id', referenced_column: 'team_id' }],
+    indexes: [
+      mysqlIndexRow('fk_orders_user', 'user_id'),
+      mysqlIndexRow('fk_orders_user', 'team_id'),
+      mysqlIndexRow('reversed', 'team_id'),
+      mysqlIndexRow('reversed', 'user_id'),
+    ],
+  });
+  assert.deepEqual(mysqlCatalogFindings(composite, { uptimeDays: 30, unusedIndexes }), []);
   const alone = buildMysqlModel({ tables, foreignKeys, indexes: [mysqlIndexRow('fk_orders_user', 'user_id')] });
   assert.deepEqual(mysqlCatalogFindings(alone, { uptimeDays: 30, unusedIndexes }), []);
   const covered = buildMysqlModel({

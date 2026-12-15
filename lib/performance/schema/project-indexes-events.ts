@@ -74,14 +74,21 @@ function splitTopLevel(text: string): string[] {
 // `"col" text_pattern_ops DESC` -> { column, opclass }; anything with parentheses is an expression.
 function readKey(item: string): ParsedKey {
   if (item.includes('(')) {
-    const columns = [...item.matchAll(/[`"]?([A-Za-z_]\w*)[`"]?/g)].map((match) => match[1].toLowerCase());
+    const columns = [...item.matchAll(/[`"]?([A-Za-z_]\w*)[`"]?/g)]
+      .filter((match) => !/^\s*\(/.test(item.slice(match.index + match[0].length)))
+      .map((match) => match[1].toLowerCase());
     return { expression: item, columns };
   }
   const [name, ...rest] = item.split(/\s+/);
+  const collationAt = rest.findIndex((word) => /^collate$/i.test(word));
+  const collation = collationAt === -1 ? [] : rest.splice(collationAt, 2);
   const opclass = rest.find((word) => !/^(?:asc|desc|nulls|first|last|collate)$/i.test(word));
   // Order and collation do not change coverage, but they decide whether one index can stand in for
   // another.
-  const ordering = rest.filter((word) => /^(?:desc|nulls|first|last|collate)$/i.test(word)).join(' ');
+  const ordering = [
+    ...collation.slice(1),
+    ...rest.filter((word) => /^(?:desc|nulls|first|last)$/i.test(word)).map((word) => word.toLowerCase()),
+  ].join(' ');
   return {
     column: unquote(name).toLowerCase(),
     spelling: identifierSpelling(name),
@@ -118,7 +125,7 @@ const createTablePattern =
 // A table-level `[CONSTRAINT name] UNIQUE [KEY|INDEX] [name] (...)` or `PRIMARY KEY (...)` inside
 // CREATE TABLE.
 const tableConstraintPattern =
-  /^(?:CONSTRAINT\s+([`"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY)\s*(?:([`"\w]+)\s*)?\(/i;
+  /^(?:CONSTRAINT\s+([`"\w]+)\s+)?(UNIQUE(?:\s+(?:KEY|INDEX))?|PRIMARY\s+KEY|INDEX|KEY)\s*(?:([`"\w]+)\s*)?\(/i;
 // Definitions inside CREATE TABLE that are not columns.
 const nonColumnDefinition = /^(?:CONSTRAINT|CHECK|FOREIGN|EXCLUDE|LIKE|INDEX|KEY|FULLTEXT|SPATIAL|PERIOD)\b/i;
 // Sequelize `addIndex`, n8n's migration DSL and TypeORM's `queryRunner.createIndex` share this call
@@ -161,7 +168,7 @@ const rollbackStart = /\bdown\s*(?:\(|[:=]\s*(?:async\b|function\b|\())/;
 const forwardStart = /\bup\s*(?:\(|[:=]\s*(?:async\b|function\b|\())/;
 
 // The character range of a code migration's `down` step. It undoes the migration and never runs on
-// a migrated database, so its statements must not count. SQL files have no such step.
+// a migrated database, so its statements must not count. Goose and dbmate use SQL directives.
 function rollbackRange(text: string, filename: string): TextRange | undefined {
   if (filename.endsWith('.sql')) return;
   const down = rollbackStart.exec(text);
@@ -199,6 +206,13 @@ function withoutComments(text: string, filename: string): string {
     if (text.startsWith(lineComment, position)) {
       const newline = text.indexOf('\n', position);
       end = newline < 0 ? text.length : newline;
+      // Read whole-line rollback directives while comments and strings are still distinct.
+      if (
+        sql &&
+        /^--[ \t]*(?:\+goose[ \t]+down|migrate:down)\b/i.test(text.slice(position, end)) &&
+        !text.slice(text.lastIndexOf('\n', position) + 1, position).trim()
+      )
+        return result;
     } else if (text.startsWith('/*', position)) {
       const close = text.indexOf('*/', position + 2);
       end = close < 0 ? text.length : close + 2;
@@ -275,12 +289,21 @@ function createEvents(text: string): MigrationEvent[] {
     const close = closingParenthesis(text, open);
     if (close < 0) continue;
     const keys = splitTopLevel(text.slice(open + 1, close)).map(readKey);
-    const tail = text.slice(close + 1, close + 200);
+    const tail = text.slice(close + 1);
+    const include = /^\s*INCLUDE\s*\(/i.test(tail);
     const partial = /^\s*(?:INCLUDE\s*\([^)]*\)\s*)?(?:WITH\s*\([^)]*\)\s*)?WHERE\b/i.test(tail);
     const unique = Boolean(match[1]);
     events.push({
       at: match.index,
-      create: { table: match[3], ...namedIndex(match[2]), keys, unique, method: match[4], partial },
+      create: {
+        table: match[3],
+        ...namedIndex(match[2]),
+        keys,
+        unique,
+        method: match[4]?.toLowerCase(),
+        partial,
+        ...(include ? { plainKeys: false } : {}),
+      },
     });
   }
   for (const match of text.matchAll(alterConstraintPattern)) {
@@ -330,11 +353,15 @@ function tableConstraint(
   const close = closingParenthesis(definition, open);
   if (close < 0) return;
   const keys = splitTopLevel(definition.slice(open + 1, close)).map(readKey);
-  return { ...namedIndex(match[1] ?? match[3]), keys, constraint: true, primary: /PRIMARY/i.test(match[2]) };
+  return {
+    ...namedIndex(match[1] ?? match[3]),
+    keys,
+    constraint: /^(?:UNIQUE|PRIMARY\s+KEY)$/i.test(match[2]),
+    primary: /PRIMARY/i.test(match[2]),
+  };
 }
 
-// `CREATE TABLE t (..., UNIQUE (a, b), PRIMARY KEY (id))` and column-level `UNIQUE` / `PRIMARY
-// KEY`: each is a unique btree index on the new table.
+// A MySQL inline KEY or INDEX is non-unique unless explicitly qualified.
 function createTableEvents(text: string): MigrationEvent[] {
   const events: MigrationEvent[] = [];
   for (const match of text.matchAll(createTablePattern)) {
@@ -343,7 +370,11 @@ function createTableEvents(text: string): MigrationEvent[] {
     if (close < 0) continue;
     for (const definition of splitTopLevel(text.slice(open + 1, close))) {
       const constraint = tableConstraint(definition) ?? columnConstraint(definition);
-      if (constraint) events.push({ at: match.index, create: { table: match[1], ...constraint, unique: true } });
+      if (constraint)
+        events.push({
+          at: match.index,
+          create: { table: match[1], ...constraint, unique: !/^(?:INDEX|KEY)\b/i.test(definition) },
+        });
     }
   }
   return events;

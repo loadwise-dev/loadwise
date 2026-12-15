@@ -38,7 +38,7 @@ import { sourceHistoryProject } from '../../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from './fix-cli.js';
 import { loadSnapshot, useSnapshot } from '../schema/context.js';
 import { appendPrismaSchemaFindings } from './prisma-schema-findings.js';
-import { noteTaintLimits } from '../../security/taint-limit-note.js';
+import { noteTaintLimits, withTaintLimits } from '../../security/taint-limit-note.js';
 import * as sourceReport from '../../shared/reporting/source-report.js';
 import * as security from '../../security/cli.js';
 import { sharedSecurityInputs } from './shared-security-inputs.js';
@@ -65,7 +65,13 @@ import { errorMessage, parseCommand, showHelp } from './cli-arguments.js';
 import { reliabilityUsage } from '../../reliability/usage.js';
 import { accessibilityUsage } from '../../accessibility/usage.js';
 import { hasFrontendSources, mayHavePerfMarkup, withFrontendListings } from '../../accessibility/frontend-detect.js';
-import { appendMarkupFindings, hasMarkupCoverage, isVueFile, markupScan, partitionMarkupInputs } from './cli-markup.js';
+import {
+  appendMarkupFindings,
+  hasMarkupCoverage,
+  isPerfMarkupFile,
+  markupScan,
+  partitionMarkupInputs,
+} from './cli-markup.js';
 import {
   assignFindingIds,
   findingRoot,
@@ -256,18 +262,20 @@ async function runCodeCheck(
   });
   const policy = policyForSettings(values.settings);
   if (withCommands.length)
-    return checkWithPillars({
-      values,
-      positionals,
-      policy,
-      scope,
-      workspace,
-      project,
-      baselineOptions,
-      inferredFiles,
-      commands,
-      markupFiles,
-    });
+    return withTaintLimits(() =>
+      checkWithPillars({
+        values,
+        positionals,
+        policy,
+        scope,
+        workspace,
+        project,
+        baselineOptions,
+        inferredFiles,
+        commands,
+        markupFiles,
+      }),
+    );
   if (values.watch) {
     const { watchSource } = await import('./watch-source.js');
     const watched = { pillar, analyzers: analyzersByCommand[pillar.command] };
@@ -555,11 +563,11 @@ async function checkWithPillars({
       ...values,
       project,
       baselineOptions,
-      // A standalone perf run accepts only Vue templates among the markup files, so other markup stays out of its fix command.
+      // Omit markup accepted only by the other pillars.
       fixCommand: sourceReport.fixAllCommand(
         command,
         project,
-        command === 'perf' ? [...positionals, ...markupFiles.filter(isVueFile)] : namedFiles,
+        command === 'perf' ? [...positionals, ...markupFiles.filter(isPerfMarkupFile)] : namedFiles,
         values,
       ),
       ...(command === 'rel' && { sourcePillar: 'reliability' }),

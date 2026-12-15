@@ -30,6 +30,14 @@ test('says JSON is required when the export is binary OTLP protobuf', (context) 
   );
 });
 
+test('short binary evidence cannot be mistaken for a split UTF-8 sequence', (context) => {
+  const file = path.join(tempDirectory(context, 'loadwise-evidence-'), 'trace.pb');
+  fs.writeFileSync(file, Buffer.from([0x01, 0xff]));
+  assert.throws(() => readEvidenceJson(file, 'Trace'), /Binary OTLP protobuf/);
+  fs.writeFileSync(file, Buffer.from([0xe9]));
+  assert.throws(() => readEvidenceJson(file, 'Trace'), /UTF-8 encoded JSON/);
+});
+
 test('keeps reporting damaged JSON as invalid JSON', (context) => {
   const file = path.join(tempDirectory(context, 'loadwise-evidence-'), 'plan.json');
   fs.writeFileSync(file, '{"Plan": ');

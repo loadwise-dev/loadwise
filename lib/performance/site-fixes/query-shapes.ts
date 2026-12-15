@@ -576,11 +576,37 @@ function retryLoop(node: Node): RetryLoop | undefined {
   }
 }
 
+// Keep exponential delays within the signed 32-bit timer range.
+const maxRetryAttempts = 24;
 function loopCounter(loop: ForStatement): string | undefined {
   const initializer = loop.initializer;
   if (!initializer || !ts.isVariableDeclarationList(initializer) || initializer.declarations.length !== 1) return;
   const [declaration] = initializer.declarations;
-  return ts.isIdentifier(declaration.name) && loop.incrementor ? declaration.name.text : undefined;
+  if (
+    !ts.isIdentifier(declaration.name) ||
+    !declaration.initializer ||
+    !ts.isNumericLiteral(declaration.initializer) ||
+    declaration.initializer.text !== '0'
+  )
+    return;
+  const { condition, incrementor } = loop;
+  if (
+    !condition ||
+    !ts.isBinaryExpression(condition) ||
+    condition.operatorToken.kind !== ts.SyntaxKind.LessThanToken ||
+    !ts.isNumericLiteral(condition.right) ||
+    Number(condition.right.text) > maxRetryAttempts ||
+    condition.left.getText() !== declaration.name.text
+  )
+    return;
+  if (
+    !incrementor ||
+    !(ts.isPrefixUnaryExpression(incrementor) || ts.isPostfixUnaryExpression(incrementor)) ||
+    incrementor.operator !== ts.SyntaxKind.PlusPlusToken ||
+    incrementor.operand.getText() !== declaration.name.text
+  )
+    return;
+  return declaration.name.text;
 }
 
 function isLogStatement(statement: Statement): boolean {
@@ -627,6 +653,8 @@ function insertWait({ block, before }: WaitPosition, line: string, text: string)
 function loopBackoffFix(call: CallExpression, text: string): FixResult | undefined {
   const found = retryLoop(call);
   if (!found) return;
+  if (found.catchClause.variableDeclaration && found.catchClause.variableDeclaration.name.getText() === found.counter)
+    return;
   const position = waitPosition(found.catchClause.block);
   if (!position) return;
   const { counter } = found;

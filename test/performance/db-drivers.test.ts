@@ -84,9 +84,11 @@ test('client query timeouts leave room for the server measurement limit', async 
   const adapter = await connect(mysql, resolveConnection({ env: mysqlParts }));
   assert.ok(adapter.engine === 'mysql');
   await adapter.query('SELECT ?', [1]);
+  const urls: string[] = [];
   const mongo: MongoDriver = {
     MongoClient: class {
-      constructor(_url: string, options: ConstructorParameters<MongoDriver['MongoClient']>[1]) {
+      constructor(url: string, options: ConstructorParameters<MongoDriver['MongoClient']>[1]) {
+        urls.push(url);
         timeouts.push(options.socketTimeoutMS);
       }
       async connect() {}
@@ -103,8 +105,25 @@ test('client query timeouts leave room for the server measurement limit', async 
   const database = await connect(mongo, resolveConnection({ env: { DATABASE_URL: 'mongodb://localhost/shop' } }));
   assert.ok(database.engine === 'mongo');
   assert.deepEqual(await database.cursor?.({ listCollections: 1 }), []);
-  assert.equal(timeouts.length, 3);
+  for (const host of ['::1', '[::1]']) {
+    await connect(mongo, resolveConnection({ env: { DB_HOST: host, DB_PORT: '27017', DB_NAME: 'shop' } }));
+  }
+  assert.deepEqual(urls, ['mongodb://localhost/shop', 'mongodb://[::1]:27017/shop', 'mongodb://[::1]:27017/shop']);
+  assert.equal(timeouts.length, 5);
   assert.ok(timeouts.every((timeout) => timeout > 30_000 && Number.isFinite(timeout)));
+});
+
+test('ambiguous authority credentials and query secrets are both redacted', () => {
+  for (const candidate of ['12345?a=1', 'p?a=1@b']) {
+    const connection = resolveConnection({
+      env: { DATABASE_URL: `postgres://user:${candidate}@db.internal:5432/app` },
+    });
+    assert.equal(connection.redact(candidate), '[redacted]');
+    assert.equal(connection.redact('db.internal'), '[redacted]');
+  }
+  const query = resolveConnection({ env: { DATABASE_URL: 'postgres://db.internal:5432?token=value@other' } });
+  assert.equal(query.redact('value@other'), '[redacted]');
+  assert.equal(query.redact('db.internal'), '[redacted]');
 });
 
 test('redacts unescaped question marks in passwords and sensitive query options', () => {

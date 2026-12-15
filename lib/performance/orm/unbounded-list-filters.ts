@@ -110,13 +110,19 @@ function drizzlePinsUniqueRow(whereCall: CallExpression | undefined, checker: Ch
 // `inArray(users.id, ids)`: the list of ids a unique column is matched against.
 function drizzleIdList(whereCall: CallExpression | undefined, checker: CheckerAdapter): Expression | undefined {
   const condition = whereCall && unwrap(whereCall.arguments[0]);
-  if (!condition || !ts.isCallExpression(condition) || !ts.isIdentifier(condition.expression)) return;
+  return condition && drizzleConditionIdList(condition, checker);
+}
+
+function drizzleConditionIdList(condition: Expression, checker: CheckerAdapter): Expression | undefined {
+  if (!ts.isCallExpression(condition) || !ts.isIdentifier(condition.expression)) return;
   if (condition.expression.text !== 'inArray' || condition.arguments.length < 2) return;
   const reference = drizzleColumn(condition.arguments[0], checker);
   return reference && isUniqueColumn(reference.table, reference.column) ? condition.arguments[1] : undefined;
 }
 
 export {
+  drizzleConditionPins,
+  drizzleConditionIdList,
   drizzleIdList,
   drizzlePinsUniqueRow,
   idListOf,

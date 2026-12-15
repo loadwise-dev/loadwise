@@ -354,7 +354,8 @@ function calleeOperations(call: CallExpression, callee: FunctionWithBody, checke
     const body = summarize(nested, checker);
     if (statements <= MAX_WRAPPER_STATEMENTS) operations.push(...body.operations);
     else if (body.operations.length) needsDeepSummary = true;
-    if (body.scopedReads.length) {
+    if (body.scopedReads.length && statements > MAX_WRAPPER_STATEMENTS) complete = false;
+    else if (body.scopedReads.length) {
       if (summary.memberCalls.get(nested)?.some((call) => isDirectCallOnDeclaringClass(call, nested, checker)))
         operations.push(...body.scopedReads);
       else complete = false;
@@ -447,6 +448,12 @@ function batchAdvice(operations: readonly LoopOperation[]): string {
 
 function operationNoun(families: ReadonlySet<string>, count: number): string {
   const plural = count === 1 ? '' : 's';
+  if (families.has('queue')) {
+    const kinds = ['queue'];
+    if (families.has('redis')) kinds.push('Redis');
+    if ([...families].some((family) => !cacheFamilies.has(family))) kinds.push('database');
+    return `${kinds.join(' and ')} call${plural}`;
+  }
   if ([...families].every((family) => cacheFamilies.has(family))) return `Redis command${plural}`;
   if ([...families].some((family) => cacheFamilies.has(family))) return `database and Redis call${plural}`;
   return `database call${plural}`;
@@ -556,8 +563,8 @@ function isReportedElsewhere(
   return operations.every((operation) => operation.family === 'queue') && wrappedQueueAdd(node, context) !== undefined;
 }
 
-function perItemCost(owner: RepeatOwner): string {
-  const combinator = promiseCombinatorOf(owner);
+function perItemCost(owner: RepeatOwner, checker: CheckerAdapter): string {
+  const combinator = promiseCombinatorOf(owner, checker);
   return combinator
     ? `Calls for different items passed to \`Promise.${combinator}\` can overlap and increase concurrent load.`
     : 'Calling it in the loop can repeat this work for multiple items.';
@@ -646,7 +653,7 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
   const families = new Set(operations.map((operation) => operation.family));
   const reachedVia = deep ? operationPath(operations) : undefined;
   const kind = `${count === 1 ? 'a ' : ''}${operationNoun(families, count)}`;
-  const cost = perItemCost(loopCall.owner);
+  const cost = perItemCost(loopCall.owner, context.checker);
   const { deepReason, payloadAdvice = '' } = reviewServiceOperationPath(
     node,
     loopCall.declaration,

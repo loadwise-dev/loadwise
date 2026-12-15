@@ -421,6 +421,10 @@ function compareGraphql(oldText: string, newText: string): ContractFinding[] {
       );
       continue;
     }
+    if (oldType.kind !== newType.kind) {
+      report('api-type-changed', 'new', newType, `${typeName} changed from ${oldType.kind} to ${newType.kind}.`);
+      continue;
+    }
     compareTypeFields(report, oldType, newType, roots.has(typeName));
     for (const [valueName, oldValue] of oldType.values) {
       if (newType.values.has(valueName)) continue;

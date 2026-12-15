@@ -132,8 +132,7 @@ export function notNullWithoutDefault(operation: MigrationOperation, unit: Migra
 function volatileDefaultReason(operation: MigrationOperation): { reason: string; call: string | null } | null {
   if (operation.serial)
     return { reason: `\`${operation.type?.name ?? 'serial'}\` adds a \`nextval()\` default`, call: 'nextval(...)' };
-  if (operation.identity)
-    return { reason: '`GENERATED ... AS IDENTITY` fills every existing row', call: 'an identity' };
+  if (operation.identity) return { reason: '`GENERATED ... AS IDENTITY` fills every existing row', call: null };
   if (operation.generatedStored)
     return { reason: 'A stored generated column is computed for every existing row', call: null };
   if (!operation.hasDefault || !operation.defaultExpression) return null;
@@ -150,6 +149,15 @@ export function volatileDefault(operation: MigrationOperation): MigrationFinding
   if (!volatile) return null;
   const table = displayTable(operation);
   const column = display(operation.columnName);
+  if (operation.identity) {
+    const suggestion =
+      'Add a nullable column, backfill distinct values in batches and enforce NOT NULL. Then add the original identity mode and start its sequence beyond the backfilled values.';
+    return createFinding(operation, 'migration-volatile-default', {
+      message: `${volatile.reason}, so adding ${column} rewrites ${table} under an ACCESS EXCLUSIVE lock. ${suggestion}`,
+      suggestion,
+      example: { before: displaySql(operation.sql), after: `-- ${suggestion}` },
+    });
+  }
   const setDefault = volatile.call
     ? `then \`ALTER TABLE ${table} ALTER COLUMN ${column} SET DEFAULT ${volatile.call};\` so only new rows get it, and backfill existing rows in batches`
     : 'then backfill it in batches';

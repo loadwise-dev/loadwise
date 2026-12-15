@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_YAML_ANCHOR_ALIAS_PAIRS, parseYamlOpenApi } from '../../lib/performance/contracts/openapi-yaml.js';
 
+test('recursive aliases are rejected before expansion even when an earlier anchor shares their name', () => {
+  for (const yaml of ['item: &item { child: *item }', 'old: &item {}\nitems: &item [*item]']) {
+    assert.throws(() => parseYamlOpenApi(yaml), /Recursive YAML alias/);
+  }
+});
+
 const sharedProperties = (count: number) =>
   Array.from({ length: count }, (_, index) => `    field${index}: {type: string}`).join('\n');
 const aliasUses = (count: number) => Array.from({ length: count }, (_, index) => `use${index}: *shared`).join('\n');

@@ -1,5 +1,10 @@
 import { ts } from '../../shared/analysis/compiler.js';
-import { effectiveProperty, isEffectivelySet, staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import {
+  effectiveProperty,
+  identifiersByName,
+  isEffectivelySet,
+  staticMemberName,
+} from '../../shared/analysis/ast-semantics.js';
 import { importedFrom } from '../../security/bindings.js';
 import { walkNodes } from '../../reliability/walk.js';
 import { checkFrameworkSessionStore } from './session-store-frameworks.js';
@@ -73,23 +78,13 @@ function hasOtherReferences(
 ): boolean {
   if (isExportedDeclaration(declaration)) return true;
   const symbol = context.checker.getSymbolAtLocation(reference);
-  let found = false;
-  const visit = (node: Node): void => {
-    if (found) return;
-    if (
-      ts.isIdentifier(node) &&
+  const references = identifiersByName(reference.getSourceFile()).get(reference.text);
+  return !!references?.some(
+    (node) =>
       node !== reference &&
       node !== declaration.name &&
-      node.text === reference.text &&
-      (ts.isExportSpecifier(node.parent) || referencedSymbol(node, context) === symbol)
-    ) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(reference.getSourceFile());
-  return found;
+      (ts.isExportSpecifier(node.parent) || referencedSymbol(node, context) === symbol),
+  );
 }
 
 function hasPrototypeProperty(object: ObjectLiteralExpression): boolean {
@@ -138,7 +133,9 @@ function withAliases(
   sourceFile: Node,
   context: PerformanceRuleContext,
 ): Set<SymbolAdapter | undefined> {
-  const targets = new Set<SymbolAdapter | undefined>([target]);
+  const targets = new Set<SymbolAdapter | undefined>();
+  if (!target) return targets;
+  targets.add(target);
   const declarations: Array<{ name: Identifier; source: Expression }> = [];
   walkNodes(sourceFile, (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
@@ -151,7 +148,7 @@ function withAliases(
     grew = false;
     for (const { name, source } of declarations) {
       const alias = context.checker.getSymbolAtLocation(name);
-      if (!ts.isIdentifier(source) || targets.has(alias)) continue;
+      if (!alias || !ts.isIdentifier(source) || targets.has(alias)) continue;
       if (!targets.has(context.checker.getSymbolAtLocation(source))) continue;
       targets.add(alias);
       grew = true;

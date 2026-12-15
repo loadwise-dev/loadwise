@@ -141,7 +141,7 @@ function isResolveOnlyNewPromise(value: Node): boolean {
   }
   const executor = value.arguments?.[0] && ts.skipOuterExpressions(value.arguments[0]);
   if (!executor || (!ts.isArrowFunction(executor) && !ts.isFunctionExpression(executor))) return false;
-  if (executor.parameters.length > 1) return false;
+  if (executor.parameters.length > 1 || executor.parameters[0]?.dotDotDotToken) return false;
   let throwsSync = false;
   (function visit(node: Node): void {
     if (throwsSync || (node !== executor && ts.isFunctionLike(node))) return;

@@ -72,6 +72,9 @@ const providerDialects: Record<string, string> = {
   postgres: 'postgres',
   cockroachdb: 'postgres',
   mysql: 'mysql',
+  sqlite: 'sqlite',
+  sqlserver: 'sqlserver',
+  mongodb: 'mongo',
 };
 const indexMethods: Record<string, string> = {
   btree: 'btree',
@@ -317,10 +320,12 @@ function buildModel(block: SchemaBlock, schema: PrismaSchema): SchemaTable | und
   const blockAttributes = block.entries.filter((entry) => entry.text.startsWith('@@'));
   if (blockAttributes.some((entry) => /^@@ignore\b/.test(entry.text))) return;
   const mapped = blockAttributes.find((entry) => /^@@map\b/.test(entry.text));
-  const tableName = mapped && mappedName(readAttributes(mapped.text)[0]);
+  const tableName = (mapped && mappedName(readAttributes(mapped.text)[0])) ?? block.name;
+  const qualifier = blockAttributes.find((entry) => /^@@schema\b/.test(entry.text));
+  const namespace = qualifier && mappedName(readAttributes(qualifier.text)[0]);
   const table = createTable({
     name: block.name,
-    dbName: tableName ?? block.name,
+    dbName: namespace ? namespace + '.' + tableName : tableName,
     dialect: schema.dialect,
     file: block.file,
     line: block.line,

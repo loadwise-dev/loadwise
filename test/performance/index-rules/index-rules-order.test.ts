@@ -80,7 +80,11 @@ test('TypeORM: order with take names the property fix and the redundant single-c
     await this.students.find({ where: { schoolId }, order: { gradeLevel: 'ASC' } });
   }
 }`);
-  assert.deepEqual(lines(findings), [[6, 'index-missing-order']]);
+  // The unique pair only applies to rows matching deleted_at IS NULL.
+  assert.deepEqual(lines(findings), [
+    [6, 'index-missing-order'],
+    [7, 'index-missing-order'],
+  ]);
   assert.match(findings[0].message, /Add `@Index\('\w+', \['schoolId', 'gradeLevel'\]\)` to entity `Student`/);
   assert.match(findings[0].message, /Then drop .*school/);
 });

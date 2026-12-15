@@ -91,6 +91,29 @@ function fallbacks(source: string, files = {}) {
     : withProgram(source, files, run, { experimentalDecorators: true });
 }
 
+test('package identities survive intersection extensions but not mixed unions', async () => {
+  const { typeFromPackage } = await import('../../lib/performance/analysis/package-types.js');
+  const source = `import { Client } from 'driver';
+declare const extended: Client & { tag: string };
+declare const mixed: Client | { tag: string };`;
+  const files = {
+    'node_modules/driver/index.d.ts': 'export declare class Client { query(): void }',
+    'node_modules/driver/package.json': '{"name":"driver","types":"index.d.ts"}',
+  };
+  const check = (program: ProgramAdapter, file: SourceFile) => {
+    const ts = loadSyntax();
+    const results: boolean[] = [];
+    for (const statement of file.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      const type = program.getTypeChecker().getTypeAtLocation(statement.declarationList.declarations[0].name);
+      results.push(typeFromPackage(type, ['driver'], ['Client']));
+    }
+    assert.deepEqual(results, [true, false]);
+  };
+  if (useNative) nativeProgram(source, files, check);
+  else withProgram(source, files, check);
+});
+
 test('TypeORM: a Repository of a project entity and getRepository(Entity) are recognised', () => {
   const found = fallbacks(
     `import { Repository, DataSource } from 'typeorm';
@@ -284,7 +307,7 @@ test('shared workspace dependencies are visited once per scan and import notes t
     );
     const entries = ['app', 'worker'].map((name) => ({ config: path.join(root, name, 'tsconfig.json') }));
     const lookups = context.mock.method(packages, 'get');
-    const notes = () => missingPackageNotes(entries, packages, new Set(['mongoose']));
+    const notes = () => missingPackageNotes(entries, () => packages, new Set(['mongoose']));
     assert.deepEqual(notes(), [
       formatMissingPackagesNote('mongoose'),
       formatUninstalledDependencyNote('pg'),

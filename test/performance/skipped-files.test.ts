@@ -143,6 +143,9 @@ test('shared scans attribute analyzer failures separately and share parser error
   assert.deepEqual(skips('reliability'), [parserSkip, performanceSkip, ['clean.ts', 'reliability failed']]);
   assert.deepEqual(skips('security'), [parserSkip, ['clean.ts', 'security failed']]);
   assert.deepEqual(skips('accessibility'), [parserSkip]);
+  assert.equal(pillarReport(result, 'reliability', analyzerSkips).scannedFiles, 1);
+  assert.equal(pillarReport(result, 'performance', analyzerSkips).scannedFiles, 1);
+  assert.equal(pillarReport(result, 'accessibility', analyzerSkips).scannedFiles, 2);
   delete result.skippedFiles;
   assert.equal(skips('accessibility'), undefined);
 });
@@ -171,6 +174,7 @@ test('a selected standalone file disappearing after inventory only affects relia
   });
   const reliability = pillarReport(result, 'reliability', analyzerSkips);
   assert.deepEqual(reliability.standaloneCoverage, { checked: 0, skipped: 1, excluded: 0 });
+  assert.equal(reliability.scannedFiles, 1);
   assert.equal(path.basename(reliability.skippedFiles?.[0].file ?? ''), 'script.ts');
   assert.match(reliability.skippedFiles?.[0].reason ?? '', /ENOENT/);
   const preserved = pillarReport(result, 'security', analyzerSkips);

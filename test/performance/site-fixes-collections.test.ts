@@ -454,10 +454,10 @@ test('sorted copy read at an end becomes a single reduce pass', (context) => {
     );
     assert.deepEqual(change, {
       before: `return ${before};`,
-      after: `return scores.reduce((${best}, value) => (value ${operator} ${best} ? value : ${best}), scores[0]);`,
+      after: `return scores.reduce((${best}, value) => (value ${operator} ${best} ? value : ${best}), scores[0]!);`,
     });
     const sorted = new Function('scores', change.before);
-    const reduced = new Function('scores', change.after);
+    const reduced = new Function('scores', ts.transpile(change.after));
     for (const scores of [[], [4, -3, 7], [-0, 0], [0, -0]]) {
       assert.equal(reduced(scores), sorted(scores), before);
     }
@@ -495,7 +495,7 @@ test('reduce object spread with a computed key assigns in place', (context) => {
   );
   assert.deepEqual(change, {
     before: `return { ...acc, [row.id]: row.name };`,
-    after: `acc[row.id] = row.name;
+    after: `Object.defineProperty(acc, row.id, { value: row.name, writable: true, enumerable: true, configurable: true });
 return acc;`,
   });
   assert.match(note ?? '', /__proto__/);

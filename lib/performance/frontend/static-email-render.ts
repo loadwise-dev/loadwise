@@ -17,6 +17,7 @@ import type {
   Node,
   SourceFile,
   VariableDeclaration,
+  FunctionDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, ProgramAdapter } from '../../shared/types.js';
 
@@ -226,16 +227,23 @@ export function recordEmailUses(program: ProgramAdapter, record: (file: string, 
   }
 }
 
-export function staticEmailReason(declaration: VariableDeclaration, { checker, program }: PerformanceRuleContext) {
+export function staticEmailReason(
+  declaration: VariableDeclaration | FunctionDeclaration,
+  { checker, program }: PerformanceRuleContext,
+) {
   const name = declaration.name;
-  if (!ts.isIdentifier(name) || !name.text.endsWith('Email')) return;
+  if (!name || !ts.isIdentifier(name) || !name.text.endsWith('Email')) return;
   const file = name.getSourceFile();
+  const statement = ts.isFunctionDeclaration(declaration)
+    ? declaration
+    : isConstDeclaration(declaration) && ts.isVariableStatement(declaration.parent.parent)
+      ? declaration.parent.parent
+      : undefined;
   if (
     !emailSource(file.fileName) ||
-    !isConstDeclaration(declaration) ||
-    !ts.isVariableStatement(declaration.parent.parent) ||
-    declaration.parent.parent.parent !== file ||
-    !declaration.parent.parent.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ||
+    !statement ||
+    statement.parent !== file ||
+    !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ||
     hasUseClientDirective(file) ||
     reexported(name) ||
     runtimeReferences(name, checker).length

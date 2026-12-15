@@ -39,6 +39,17 @@ import type {
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 import type { ModelFamily } from '../types/model-fallback.js';
 
+const selectExecutors = new Set([
+  'getMany',
+  'getOne',
+  'getOneOrFail',
+  'getRawOne',
+  'getRawMany',
+  'getCount',
+  'getExists',
+  'getManyAndCount',
+  'getRawAndEntities',
+]);
 const repoReads = new Set([
   'find',
   'findBy',
@@ -75,6 +86,7 @@ const typeormRawOwners = new Set(['TypeORM', 'TypeORM EntityManager', 'TypeORM D
 const rowChangingSql = /^\s*(?:update|delete)\b/i;
 const sequelizeReads = new Set(['findAll', 'findOne', 'findByPk', 'findAndCountAll', 'count', 'min', 'max', 'sum']);
 const mongoReads = new Set([
+  'aggregate',
   'find',
   'findOne',
   'findById',
@@ -151,6 +163,8 @@ const sqlTextOwners = new Set(['mysql2', 'postgres.js', '@vercel/postgres', 'Neo
 const UNKNOWN_WRITE_SHAPE_REASON =
   'The ORM package is not installed, so the written value may already be a list saved in one statement.';
 const candidateNames = new Set([
+  ...selectExecutors,
+  'findOrCreate',
   'del',
   ...repoReads,
   ...typeormWrites,
@@ -425,7 +439,7 @@ function reportLoopQuery(
       : owner === 'mysql2' && name === 'execute'
         ? MYSQL_PREPARED_READ
         : (batchReadExamples[owner] ?? '`In(ids)` or `$in`');
-  const combinator = promiseCombinatorOf(findRepeatOwner(call, context.checker));
+  const combinator = promiseCombinatorOf(findRepeatOwner(call, context.checker), context.checker);
   // Started together through a Promise combinator, the calls overlap instead of adding up.
   const cost = combinator
     ? `\`Promise.${combinator}\` starts them at once, so the waits overlap, but each item still costs its own round trip and pooled connection.`
@@ -530,6 +544,8 @@ function classifyExecution(call: CallExpression, shape: QueryShape, context: Per
     // to the standard library, so verify the receiver instead.
     return { ...none, owner: 'Knex', executes: true };
   }
+  if (owner === 'TypeORM SelectQueryBuilder' && selectExecutors.has(name)) return { ...none, executes: true };
+  if (owner === 'Sequelize' && name === 'findOrCreate') return { ...none, executes: true, write: true };
   if (owner === 'TypeORM' && repoReads.has(name)) return classifyTypeormRead(call, shape, context);
   // `manager.findOneBy(User, { id })`: the same reads with the entity named first.
   if (owner === 'TypeORM EntityManager' && repoReads.has(name)) return { ...none, executes: true };

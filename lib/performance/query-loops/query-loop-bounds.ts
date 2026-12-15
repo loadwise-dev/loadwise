@@ -38,7 +38,10 @@ function constantNumber(expression: Expression | undefined, checker: CheckerAdap
 }
 
 function isIncremented(counter: Identifier, loop: Node, checker: CheckerAdapter) {
-  return !!(function visit(node: Node): true | undefined {
+  function positiveStep(expression: Expression) {
+    return (constantNumber(expression, checker) ?? 0) >= 1;
+  }
+  function increments(node: Node): boolean {
     if (
       (ts.isPostfixUnaryExpression(node) || ts.isPrefixUnaryExpression(node)) &&
       node.operator === ts.SyntaxKind.PlusPlusToken &&
@@ -46,16 +49,44 @@ function isIncremented(counter: Identifier, loop: Node, checker: CheckerAdapter)
     )
       return true;
     if (ts.isBinaryExpression(node) && sameBinding(node.left, counter, checker)) {
-      if (node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) return true;
+      if (node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) return positiveStep(node.right);
       if (
         node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
         ts.isBinaryExpression(node.right) &&
-        node.right.operatorToken.kind === ts.SyntaxKind.PlusToken
+        node.right.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+        sameBinding(node.right.left, counter, checker) &&
+        positiveStep(node.right.right)
       )
         return true;
     }
-    return ts.forEachChild(node, visit);
-  })(loop);
+    return false;
+  }
+  function advancesOrExits(node: Node): boolean {
+    if (ts.isBlock(node)) return node.statements.length === 1 && advancesOrExits(node.statements[0]);
+    if (ts.isExpressionStatement(node)) return increments(node.expression);
+    return ts.isBreakStatement(node) || ts.isThrowStatement(node) || ts.isReturnStatement(node);
+  }
+  if (ts.isForStatement(loop) && loop.incrementor && increments(loop.incrementor)) return true;
+  if (!ts.isForStatement(loop) && !ts.isWhileStatement(loop) && !ts.isDoStatement(loop)) return false;
+  const body = loop.statement;
+  const statements = ts.isBlock(body) ? body.statements : [body];
+  for (const statement of statements) {
+    if (ts.isExpressionStatement(statement) && increments(statement.expression)) return true;
+    if (
+      ts.isIfStatement(statement) &&
+      statement.elseStatement &&
+      advancesOrExits(statement.thenStatement) &&
+      advancesOrExits(statement.elseStatement)
+    )
+      return true;
+    if (containsContinue(statement)) return false;
+  }
+  return false;
+}
+
+function containsContinue(node: Node): boolean {
+  if (ts.isFunctionLike(node)) return false;
+  return ts.isContinueStatement(node) || !!ts.forEachChild(node, (child) => containsContinue(child) || undefined);
 }
 
 // `while (attempts < maxAttempts)` with an incremented counter and a small constant bound: a retry

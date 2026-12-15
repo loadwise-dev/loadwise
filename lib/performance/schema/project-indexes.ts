@@ -5,6 +5,7 @@ import { migrationEvents, tableKey, tableSpelling } from './project-indexes-even
 import type { MigrationEvent } from './project-indexes-events.js';
 import type { Dirent } from 'node:fs';
 import type { IndexCreation, LiveIndex, MigrationDeclarations, MigrationTableEntry } from '../types/project-indexes.js';
+import { isPathInside } from '../../shared/system/path-inside.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
 import { MYSQL_PACKAGES, POSTGRES_PACKAGES } from '../migrations/driver-packages.js';
@@ -92,7 +93,12 @@ function recordIndex(
     entry.indexes.push({ keys: keys.map((key) => ({ column: key.column })), unique, primary: false, method: 'btree' });
     return;
   }
-  entry.others.push({ keys: keys.map((key) => ({ column: key.column, columns: key.columns })), method, partial });
+  entry.others.push({
+    unique,
+    keys: keys.map((key) => ({ column: key.column, columns: key.columns })),
+    method,
+    partial,
+  });
   for (const key of keys) {
     if (key.column) entry.mentioned.add(key.column);
     for (const column of key.columns ?? []) entry.expressionColumns.add(column);
@@ -162,7 +168,7 @@ function migrationFiles(directories: string[]): string[] {
 // are unrelated.
 function owningDirectory(directories: string[], filename: string): string | undefined {
   return directories
-    .filter((directory: string) => filename.startsWith(directory))
+    .filter((directory: string) => isPathInside(directory, filename))
     .sort((a, b) => b.length - a.length)[0];
 }
 

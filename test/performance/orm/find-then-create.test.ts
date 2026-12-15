@@ -299,6 +299,12 @@ test('TypeORM: partial unique indexes do not protect an unfiltered find and crea
     return findings.filter((finding) => finding.ruleId === rule);
   };
   assert.equal(findingsFor({}).length, 1);
+  for (const index of [
+    'CREATE INDEX by_handle ON account (lower(handle))',
+    'CREATE UNIQUE INDEX by_pair ON account (lower(handle), email)',
+  ]) {
+    assert.equal(findingsFor({ 'src/migrations/1700-add-handle.ts': 'export const up = `' + index + '`;' }).length, 1);
+  }
   for (const key of ['"handle"', 'lower("handle")']) {
     const index = `CREATE UNIQUE INDEX "ux_account_handle" ON "account" (${key})`;
     const migrated = (predicate: string) =>

@@ -20,8 +20,6 @@ interface MarkupScanInput {
 
 // Markup files sit outside the TypeScript program, so their findings come from reading the selected files. Markup
 // files named on the command line are the only ones read; otherwise every one under the scanned folders is.
-const isVueFile = (file: string) => path.extname(file).toLowerCase() === '.vue';
-
 function partitionMarkupInputs(namedFiles: readonly string[], commands: readonly SourceCommand[]) {
   const markupFilter = commands.includes('a11y')
     ? isMarkupFile
@@ -65,4 +63,4 @@ function hasMarkupCoverage(markup: ScanResult | undefined): boolean {
   return Boolean(markup?.scannedFiles || markup?.skippedFiles?.length);
 }
 
-export { appendMarkupFindings, hasMarkupCoverage, isVueFile, markupScan, partitionMarkupInputs };
+export { appendMarkupFindings, hasMarkupCoverage, isPerfMarkupFile, markupScan, partitionMarkupInputs };

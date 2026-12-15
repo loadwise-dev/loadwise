@@ -40,7 +40,11 @@ function schemaDefiningModel(fileName: string, model: string): PrismaSchema | un
   return declaring.size === 1 ? [...declaring.values()][0] : undefined;
 }
 
-// `extraProviders` names providers without a SQL dialect that the caller can still use, such as sqlite.
+// The shared query rules implement PostgreSQL and MySQL semantics. Recognizing
+// a schema provider for DDL does not make those query rules applicable.
+export function supportsPrismaQueries(table: SchemaTable): boolean {
+  return table.dialect === 'postgres' || table.dialect === 'mysql';
+}
 function prismaTableFor(
   access: PropertyAccessExpression,
   checker: CheckerAdapter,
@@ -53,7 +57,7 @@ function prismaTableFor(
     ? loadPrismaSchema(projectRootOf(declaration.getSourceFile().fileName))
     : schemaDefiningModel(access.getSourceFile().fileName, model);
   const table = schema?.models.get(model);
-  if (!schema || !table || !(schema.dialect || extraProviders.has(schema.provider ?? ''))) return;
+  if (!schema || !table || !(supportsPrismaQueries(table) || extraProviders.has(schema.provider ?? ''))) return;
   table.orm = 'prisma';
   return table;
 }

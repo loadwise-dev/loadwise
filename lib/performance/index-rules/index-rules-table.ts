@@ -141,7 +141,17 @@ export function isCovering(info: TableInfo, condition: IndexProbe): boolean {
   if (kind === 'pattern' || (kind === 'expression' && condition.operator === 'insensitive')) {
     return hasPatternIndex(info, column) || (info.dialect !== 'postgres' && migrationMentions(info, column));
   }
-  if (migrationMentions(info, column)) return true;
+  if (migrationMentions(info, column)) {
+    const names = lowerNames(table, column);
+    const applicable = info.migration?.others.some(({ method, keys }) => {
+      if (method === 'hash' && kind === 'range') return false;
+      // Plain equality and ranges require the leading B-tree key. Other access
+      // methods may support independent keys through operator classes.
+      const candidates = method === 'btree' ? keys.slice(0, 1) : keys;
+      return candidates.some((key) => key.column !== undefined && names.has(key.column));
+    });
+    if (applicable) return true;
+  }
   if (kind === 'eq' || kind === 'in' || kind === 'null' || kind === 'range') {
     if (coverage(table, column) === 'leading' || migrationLeads(info, column)) return true;
     if (partialLeads(table, column)) return true;

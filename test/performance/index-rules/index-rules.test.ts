@@ -188,6 +188,7 @@ test('TypeORM: reports through Repository<T>, getRepository and EntityManager; m
       [7, 'index-missing-filter'],
       [8, 'index-missing-filter'],
       [10, 'index-missing-filter'],
+      [11, 'index-missing-filter'],
     ],
   );
   assert.equal(
@@ -202,7 +203,7 @@ test('TypeORM: reports through Repository<T>, getRepository and EntityManager; m
     /^`Student.nationalId` is filtered here and no index starts with it/,
     'the partial unique index is not named',
   );
-  // Line 11 filters `guardianPhone`, which only the partial index in src/migrations covers: silent.
+  // Line 11 filters the second key of the partial (school_id, guardian_phone) index without school_id.
   // Line 15 filters `enrolledAt`, led only by a partial index whose predicate is not checked: silent.
 });
 

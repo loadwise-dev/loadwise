@@ -1,6 +1,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { allDefined, createTable, createColumn, createIndex, mergePrimaryKeys } from './model.js';
 import {
+  schemaCache,
   declaredInPackage,
   resolvedSymbol,
   calleeName,
@@ -34,7 +35,7 @@ interface ColumnSource {
 }
 
 const sequelizePackages = ['sequelize', 'sequelize-typescript', '@sequelize/core'];
-const tables = new WeakMap<Node, SchemaTable | undefined>();
+const tableCache = schemaCache();
 
 // Sequelize's default table name is the pluralized model name.
 function pluralize(name: string): string {
@@ -102,14 +103,14 @@ function optionIndex(entry: Expression, line: number): SchemaIndex | undefined {
   if (!ts.isObjectLiteralExpression(value)) return;
   const keys = indexKeys(objectProperty(value, 'fields'), stringValue(objectProperty(value, 'operator')));
   const type = stringValue(objectProperty(value, 'type'))?.toLowerCase();
-  if (!keys || (type && type !== 'unique')) return;
+  if (!keys || (type && !['unique', 'fulltext', 'spatial'].includes(type))) return;
   const using = stringValue(objectProperty(value, 'using') ?? objectProperty(value, 'method'));
   const where = objectProperty(value, 'where');
   const index = createIndex({
     name: stringValue(objectProperty(value, 'name')),
     keys,
     unique: isTrue(objectProperty(value, 'unique')) || type === 'unique',
-    method: (using ?? 'btree').toLowerCase(),
+    method: type === 'fulltext' || type === 'spatial' ? type : (using ?? 'btree').toLowerCase(),
     predicate: where ? where.getText() : undefined,
     line,
   });
@@ -138,6 +139,8 @@ function applyOptions(table: SchemaTable, options: ObjectLiteralExpression | und
   const explicit = stringValue(objectProperty(options, 'tableName'));
   const frozen = isTrue(objectProperty(options, 'freezeTableName'));
   table.dbName = explicit ?? (frozen ? modelName : pluralize(modelName));
+  const schema = stringValue(objectProperty(options, 'schema'));
+  if (schema) table.dbName = schema + '.' + table.dbName;
   table.underscored = isTrue(objectProperty(options, 'underscored'));
   const timestamps = objectProperty(options, 'timestamps');
   const extraColumns: string[] = timestamps?.kind === ts.SyntaxKind.FalseKeyword ? [] : ['createdAt', 'updatedAt'];
@@ -386,6 +389,7 @@ function buildTable(declaration: Node, checker: CheckerAdapter): SchemaTable | u
 }
 
 function tableForDeclaration(declaration: Node, checker: CheckerAdapter): SchemaTable | undefined {
+  const tables = tableCache(checker);
   if (!tables.has(declaration)) tables.set(declaration, buildTable(declaration, checker));
   return tables.get(declaration);
 }

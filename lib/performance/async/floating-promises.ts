@@ -118,14 +118,23 @@ function hasRejectionHandler(call: CallExpression, handlerIndex: number, checker
     : !(type.flags & nullishFlags);
 }
 
-// A rejection callback anywhere in the chain can own the failure. Missing and nullish callbacks
-// pass it through.
+// A handler on an earlier promise cannot catch a failure created by a later callback.
+function canStartRejection(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (!hasRejectionHandler(call, 0, checker)) return false;
+  const callback = ts.skipOuterExpressions(call.arguments[0]);
+  if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return true;
+  if (callback.parameters.some((parameter) => parameter.initializer || !ts.isIdentifier(parameter.name))) return true;
+  if (ts.isBlock(callback.body)) return escapesGuard(callback.body, checker, true);
+  return !primitiveValue(callback.body, checker);
+}
+
 function rejectionHandled(call: CallExpression, checker: CheckerAdapter): boolean {
   for (let current: Node = call; ts.isCallExpression(current);) {
     const callee = skipParentheses(current.expression);
     if (!ts.isPropertyAccessExpression(callee) || !chainMethods.has(callee.name.text)) return false;
     if (callee.name.text === 'catch' && hasRejectionHandler(current, 0, checker)) return true;
     if (callee.name.text === 'then' && hasRejectionHandler(current, 1, checker)) return true;
+    if (callee.name.text !== 'catch' && canStartRejection(current, checker)) return false;
     current = skipParentheses(callee.expression);
   }
   return false;

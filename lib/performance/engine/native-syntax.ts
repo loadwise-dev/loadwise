@@ -283,7 +283,7 @@ function isPartOfTypeNode(node: Node): boolean {
   const reference = typeReferenceContainer(node);
   if (!reference) return false;
   const parent = reference.parent;
-  // `typeof x` and `typeof import(...)` read the value at runtime.
+  // The query is erased, but its operand names a value. Match TypeScript's reference classification.
   if (guards.isTypeQueryNode(parent)) return false;
   if (guards.isImportTypeNode(parent)) return !parent.isTypeOf;
   if (guards.isExpressionWithTypeArguments(parent)) return isPartOfTypeExpressionWithTypeArguments(parent);

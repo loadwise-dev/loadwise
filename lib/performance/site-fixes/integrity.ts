@@ -354,11 +354,7 @@ function readableAtModuleScope(creation: Node, topLevel: Node, sourceFile: Sourc
     if (child.kind === ts.SyntaxKind.ThisKeyword || child.kind === ts.SyntaxKind.SuperKeyword) readable = false;
     else if (ts.isIdentifier(child) && isReference(child)) {
       const declaration = topLevelDeclaration(sourceFile, child.text);
-      const hoisted =
-        declaration &&
-        (ts.isImportDeclaration(declaration) ||
-          ts.isFunctionDeclaration(declaration) ||
-          (ts.isVariableStatement(declaration) && !(declaration.declarationList.flags & ts.NodeFlags.BlockScoped)));
+      const hoisted = declaration && (ts.isImportDeclaration(declaration) || ts.isFunctionDeclaration(declaration));
       if (local.has(child.text) || (declaration && !hoisted && declaration.pos >= topLevel.pos)) readable = false;
     }
     ts.forEachChild(child, visit);

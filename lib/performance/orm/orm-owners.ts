@@ -11,6 +11,7 @@ const typeormOwnerFamilies: ReadonlyMap<string, string> = new Map([
   ['EntityManager', 'TypeORM EntityManager'],
   ['DataSource', 'TypeORM DataSource'],
   ['QueryRunner', 'TypeORM QueryRunner'],
+  ['SelectQueryBuilder', 'TypeORM SelectQueryBuilder'],
 ]);
 // TypeORM and forks published under a scope, such as @n8n/typeorm; @nestjs/typeorm only wires
 // TypeORM into Nest.

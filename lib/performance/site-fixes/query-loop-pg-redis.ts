@@ -89,7 +89,7 @@ export function pgQueryInLoop({ node, sourceFile }: SiteFixInput): FixResult | u
   const keys = mapCollection(site.loop.expression, site.loopVariable, textOf(key));
   const rows = usableName(sourceFile, camelCase(lastSegment(table).toLowerCase()));
   const byKey = rows && usableName(sourceFile, `${rows}By${capitalized(camelCase(field))}`);
-  if (!projected || !keys || !byKey) return;
+  if (!projected || !keys || !byKey || rows === 'row') return;
   const quote = textOf(query)[0];
   const batched = `${quote}${head}ANY($1)${tail}${quote}`;
   const groupKey = `String(row.${field})`;
@@ -178,7 +178,9 @@ function mappedRedisCommands(call: MethodCall): MappedRedisCommands | undefined 
   return { mapCall, callback, all, client: textOf(client), parameter: callback.parameters[0].name.text };
 }
 
-// Awaited `Promise.all` of DELs as a statement becomes one variadic DEL, skipped when there is
+const deleteBatchSize = 1000;
+
+// Awaited `Promise.all` of DELs as a statement becomes bounded variadic DELs, skipped when there is
 // nothing to delete.
 function redisDelAll(call: MethodCall, sourceFile: SourceFile): FixResult | undefined {
   const mapped = mappedRedisCommands(call);
@@ -192,13 +194,15 @@ function redisDelAll(call: MethodCall, sourceFile: SourceFile): FixResult | unde
   const collection = textOf(mapped.mapCall.expression.expression);
   const keyText = textOf(key);
   const list = keyText === mapped.parameter ? collection : `${collection}.map((${mapped.parameter}) => ${keyText})`;
+  const offset = usableName(sourceFile, 'deleteOffset');
+  if (!offset) return;
   const keys = usableName(sourceFile, 'keysToDelete');
   if (!keys) return;
   return {
     edits: [
       replaceNode(
         awaited.parent,
-        `const ${keys} = ${list};\n${indentationOf(awaited.parent)}if (${keys}.length) await ${mapped.client}.del(...${keys});`,
+        `const ${keys} = ${list};\n${indentationOf(awaited.parent)}for (let ${offset} = 0; ${offset} < ${keys}.length; ${offset} += ${deleteBatchSize}) await ${mapped.client}.del(...${keys}.slice(${offset}, ${offset} + ${deleteBatchSize}));`,
       ),
     ],
     note: redisClusterNote,

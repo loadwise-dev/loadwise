@@ -24,6 +24,16 @@ function pg(body: string) {
 
 test.before(() => ensureLoaded());
 
+test('tagged Prisma statements retain bound parameters and resolve the public schema', () => {
+  const findings = prisma(
+    'export async function read(total: number) { await prisma.$queryRaw`/* list */ SELECT * FROM public.orders WHERE "totalEGP" = ${total}`; }',
+  );
+  assert.deepEqual(
+    findings.map((finding) => finding.ruleId),
+    ['index-missing-filter'],
+  );
+});
+
 test('raw SQL against a Prisma model gets the same rules and the schema fix', () => {
   const findings = prisma(`export async function raw(storeId: string, email: string, q: string) {
   await prisma.$queryRawUnsafe('SELECT * FROM orders WHERE "totalEGP" = $1', 5);

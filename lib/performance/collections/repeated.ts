@@ -134,7 +134,7 @@ function isRepeated(node: Node, checker: CheckerAdapter): boolean {
   return findRepeatOwner(node, checker) !== undefined;
 }
 
-const ITERATING_METHODS = new Set(['map', 'forEach', 'flatMap']);
+const ITERATING_METHODS = new Set(['map', 'forEach', 'flatMap', 'reduce', 'filter', 'some', 'every', 'find']);
 const UNTYPED_COLLECTION_REASON =
   'The iterated collection is untyped, so its size is unknown. Review whether it can grow large.';
 
@@ -184,7 +184,7 @@ function combinatorName(call: Node, argument: Node): string | undefined {
 // `Promise.all(items.map(async (item) => ...))`, directly or through `const pending =
 // items.map(...)`: the callbacks start together, so their awaits overlap instead of running one
 // after another.
-function promiseCombinatorOf(owner: Node | undefined): string | undefined {
+function promiseCombinatorOf(owner: Node | undefined, checker: CheckerAdapter): string | undefined {
   if (!owner || (!ts.isArrowFunction(owner) && !ts.isFunctionExpression(owner))) return;
   const iteration = outerExpression(owner).parent;
   if (
@@ -207,10 +207,17 @@ function promiseCombinatorOf(owner: Node | undefined): string | undefined {
   const scope = ts.findAncestor(declaration, (node: Node) => ts.isBlock(node) || ts.isSourceFile(node));
   if (!scope) return;
   const variableName = declaration.name;
+  const symbol = checker.getSymbolAtLocation(variableName);
+  if (!symbol) return;
   let found: string | undefined;
   (function visit(node: Node): void {
     if (found) return;
-    if (ts.isIdentifier(node) && node.text === variableName.text && node !== variableName) {
+    if (
+      ts.isIdentifier(node) &&
+      node.text === variableName.text &&
+      node !== variableName &&
+      checker.getSymbolAtLocation(node) === symbol
+    ) {
       mapped = outerExpression(node);
       found = combinatorName(mapped.parent, mapped);
       return;

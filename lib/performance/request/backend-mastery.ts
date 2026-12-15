@@ -48,8 +48,8 @@ const SINGLE_ROW_RE = /\bwhere\b[\s\S]*\bid\s*=|\blimit\s+1\b/i;
 
 const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'transactional', 'withTransaction']);
 const QUERY_CHAIN_PROXIES = new Set(['session', 'lean', 'select', 'exec', 'populate']);
-const compoundArithmetic = () => new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
-const arithmetic = () => new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
+const compoundArithmetic = new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
+const arithmetic = new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
 
 // ---- sql-select-star-in-query ----
 
@@ -181,7 +181,7 @@ function sameField(left: PropertyAccessExpression, right: PropertyAccessExpressi
 // `doc.balance - amount` or `amount + doc.balance`: arithmetic on the field that was read.
 function arithmeticOn(expression: Expression, field: PropertyAccessExpression, checker: CheckerAdapter): boolean {
   const value = computedValue(expression, checker);
-  if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
+  if (!ts.isBinaryExpression(value) || !arithmetic.has(value.operatorToken.kind)) return false;
   return [value.left, value.right].some((operand) => {
     const access = ts.skipOuterExpressions(operand);
     return ts.isPropertyAccessExpression(access) && sameField(access, field, checker);
@@ -197,7 +197,7 @@ function incrementedField(node: Node, checker: CheckerAdapter): PropertyAccessEx
   if (!ts.isBinaryExpression(node)) return;
   const field = fieldOfReadModel(node.left, checker);
   if (!field) return;
-  if (compoundArithmetic().has(node.operatorToken.kind)) return field;
+  if (compoundArithmetic.has(node.operatorToken.kind)) return field;
   const isAssignment = node.operatorToken.kind === ts.SyntaxKind.EqualsToken;
   return isAssignment && arithmeticOn(node.right, field, checker) ? field : undefined;
 }
@@ -240,12 +240,9 @@ function savedRecords(
   call: CallExpression,
   checker: CheckerAdapter,
 ): ((receiver: Identifier) => boolean) | undefined {
-  if (
-    callee.name.text === 'save' &&
-    ts.isIdentifier(callee.expression) &&
-    isUnlockedModelRead(callee.expression, checker)
-  )
-    return sameSymbol(callee.expression, checker);
+  const receiver = ts.skipOuterExpressions(callee.expression);
+  if (callee.name.text === 'save' && ts.isIdentifier(receiver) && isUnlockedModelRead(receiver, checker))
+    return sameSymbol(receiver, checker);
   if (isEntityWrite(callee, checker)) {
     const records = savedEntityArguments(call).filter(
       (argument): argument is Identifier => ts.isIdentifier(argument) && isUnlockedModelRead(argument, checker),
@@ -284,7 +281,7 @@ function writesArithmeticOnRead(
   checker: CheckerAdapter,
 ): boolean {
   const value = writtenValue(property, checker);
-  if (!ts.isBinaryExpression(value) || !arithmetic().has(value.operatorToken.kind)) return false;
+  if (!ts.isBinaryExpression(value) || !arithmetic.has(value.operatorToken.kind)) return false;
   return [
     [value.left, value.right],
     [value.right, value.left],

@@ -72,6 +72,12 @@ function enclosingHookCallback(node: Node, checker: CheckerAdapter): Node | unde
       ts.isCallExpression(current.parent)
     ) {
       const hookCallee = ts.skipOuterExpressions(current.parent.expression);
+      if (
+        ts.isPropertyAccessExpression(hookCallee) &&
+        (hookCallee.name.text === 'useEffect' || hookCallee.name.text === 'useLayoutEffect') &&
+        resolveImportedBinding(hookCallee, checker)?.module === 'react'
+      )
+        return current;
       if (ts.isIdentifier(hookCallee) && LIFECYCLE_HOOKS.has(hookCallee.text)) {
         return current;
       }
@@ -96,7 +102,10 @@ function hasListenerCleanup(
       if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
       const method = node.expression.name.text;
       if (method === 'removeAllListeners') return removesAllListeners(node, registration, checker);
-      return EVENT_REMOVE_METHODS.has(method) && (!matchesHandler || matchesCleanupTarget(node, registration));
+      return (
+        EVENT_REMOVE_METHODS.has(method) &&
+        (!matchesHandler || matchesCleanupTarget(node, registration, scope, checker))
+      );
     },
     false,
   );

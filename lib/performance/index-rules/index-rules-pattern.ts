@@ -1,4 +1,4 @@
-import { coverage, fixFor } from '../schema/model.js';
+import { coverage, fixFor, maxIdentifierLength } from '../schema/model.js';
 import type { PerformanceRuleContext } from '../../shared/types.js';
 import type { QueryCondition, QuerySite } from '../types/query-site.js';
 import type { SchemaOrm } from '../types/schema-model.js';
@@ -14,9 +14,15 @@ function variantSql(
   key: (list: string) => string,
 ): string {
   const { sql } = fixFor(info.table, [column], 'sql');
-  return sql.replace(/_idx" ON /, `_${suffix}_idx" ON `).replace(/ \(([^()]*)\);$/, (_match: string, list: string) => {
-    return `${method ? ` USING ${method}` : ''} (${key(list)});`;
-  });
+  const ending = `_${suffix}_idx`;
+  return sql
+    .replace(
+      /"([a-z0-9_]+)_idx" ON /,
+      (_match: string, base: string) => `"${base.slice(0, maxIdentifierLength - ending.length)}${ending}" ON `,
+    )
+    .replace(/ \(([^()]*)\);$/, (_match: string, list: string) => {
+      return `${method ? ` USING ${method}` : ''} (${key(list)});`;
+    });
 }
 
 function indexNameIn(sql: string): string | undefined {
@@ -63,7 +69,7 @@ function patternSubject(condition: QueryCondition, orm: SchemaOrm | undefined): 
     const mode = insensitive ? " with `mode: 'insensitive'`" : '';
     return `\`${operator}\`${mode} compiles to \`${insensitive ? 'ILIKE' : 'LIKE'} ${prismaPatterns[operator]}\``;
   }
-  return `\`${operator}\` with a leading \`%\``;
+  return `\`${operator}\` with a leading \`${condition.expression === '_' ? '_' : '%'}\``;
 }
 
 export function reportPattern(

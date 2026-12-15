@@ -127,7 +127,7 @@ function nodeHttpFix(call: CallExpression, target: HttpCallDescription, text: st
 function timeoutFix({ node, text }: SiteFixInput): FixResult | undefined {
   if (!node || text === undefined) return;
   const call = calleeCall(node);
-  if (!call) return;
+  if (!call || call.arguments.some(ts.isSpreadElement)) return;
   // The checker has already verified the receiver for this finding.
   const target = describeTimeoutCall(call, importedBindingInFile) ?? describeCall(call, () => true);
   if (!target) return;

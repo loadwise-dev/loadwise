@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
-import { keepChangedFindings, fileKey } from '../../../lib/performance/cli/changed-lines.js';
+import { collectChangedLines, keepChangedFindings, fileKey } from '../../../lib/performance/cli/changed-lines.js';
 import { parseReport } from '../../types/cli-report.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { fixAllCommand } from '../../../lib/shared/fix/fix-command.js';
@@ -48,6 +48,18 @@ function gitRepository(context: TestContext) {
     spawnSync(process.execPath, [bin, 'perf', ...args], { cwd: root, encoding: 'utf8' });
   return { root, git, run };
 }
+
+test('source-only changed ranges include Vue and Svelte scripts', (context) => {
+  const { root, git } = gitRepository(context);
+  for (const file of ['app.vue', 'other.svelte', 'plain.html'])
+    fs.writeFileSync(path.join(root, file), '<script>run()</script>\n');
+  assert.equal(git('add', '.').status, 0);
+  for (const selection of [{ staged: true }, { ref: 'HEAD' }]) {
+    const changed = collectChangedLines(selection, root);
+    assert.equal(changed.size, 2);
+    for (const file of ['app.vue', 'other.svelte']) assert.ok(changed.has(fileKey(path.join(root, file))));
+  }
+});
 
 test('a changed-line fix command cannot turn an explicit root config into a workspace scan', (context) => {
   const root = tempDirectory(context, 'loadwise-changed-workspaces-');

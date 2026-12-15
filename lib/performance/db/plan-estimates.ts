@@ -131,10 +131,15 @@ function resolveTable(model: SchemaModel, node: PlanNode): TableModel | undefine
   return matches.find((table) => table.schema === 'public');
 }
 
-function isLeadingInBtree(table: TableModel, column: string) {
-  return table.indexes.some(
-    (index) => index.method === 'btree' && !index.predicate && index.keys[0]?.column === column,
-  );
+function coversFilter(table: TableModel, equality: readonly string[], range: string | undefined) {
+  return table.indexes.some((index) => {
+    if (index.usable === false || index.method !== 'btree' || index.predicate) return false;
+    const leading = index.keys.slice(0, equality.length).map((key) => key.column);
+    return (
+      equality.every((column) => leading.includes(column)) &&
+      (range === undefined || index.keys[equality.length]?.column === range)
+    );
+  });
 }
 
 // Equality columns, then one range column: the composite order design 2.3 prescribes.
@@ -144,7 +149,7 @@ function candidateColumns(table: TableModel, filter: string) {
   const equalityColumns = equality.filter(known).slice(0, maxCandidateEqualityColumns);
   const rangeColumn = range.find(known);
   const columns = rangeColumn ? [...equalityColumns, rangeColumn] : equalityColumns;
-  if (columns.length === 0 || columns.some((column) => isLeadingInBtree(table, column))) return [];
+  if (columns.length === 0 || coversFilter(table, equalityColumns, rangeColumn)) return [];
   return columns;
 }
 

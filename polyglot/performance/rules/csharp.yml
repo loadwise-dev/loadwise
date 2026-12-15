@@ -314,6 +314,8 @@ language: CSharp
 severity: warning
 message: Concatenating strings inside a loop allocates intermediate string instances on every iteration. Use StringBuilder instead.
 utils:
+  string-type:
+    regex: '^(?:string|String|System\.String)$'
   function:
     any:
       - kind: method_declaration
@@ -372,7 +374,7 @@ rule:
               has:
                 kind: parameter
                 all:
-                  - has: { field: type, regex: '^string$' }
+                  - has: { field: type, matches: string-type }
                   - has: { field: name, pattern: $ACC }
         - inside:
             stopBy: { matches: function }
@@ -381,8 +383,20 @@ rule:
               kind: local_declaration_statement
               has:
                 kind: variable_declaration
-                all:
-                  - has: { field: type, regex: '^string$' }
-                  - has:
-                      kind: variable_declarator
-                      has: { field: name, pattern: $ACC }
+                any:
+                  - all:
+                      - has: { field: type, matches: string-type }
+                      - has:
+                          kind: variable_declarator
+                          has: { field: name, pattern: $ACC }
+                  - all:
+                      - has: { field: type, regex: '^var$' }
+                      - has:
+                          kind: variable_declarator
+                          all:
+                            - has: { field: name, pattern: $ACC }
+                            - has:
+                                any:
+                                  - matches: string-operand
+                                  - kind: member_access_expression
+                                    regex: '^(?:string|String|System\.String)\.Empty$'

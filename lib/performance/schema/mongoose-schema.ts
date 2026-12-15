@@ -1,6 +1,7 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { allDefined, createTable, createColumn, createIndex } from './model.js';
 import {
+  schemaCache,
   declaredInPackage,
   calleeName,
   initializerOf,
@@ -16,7 +17,7 @@ import type { SchemaIndex, SchemaIndexKey, SchemaTable } from '../types/schema-m
 
 const mongoosePackages = ['mongoose'];
 const keyMethods: Record<string, string> = { text: 'text', hashed: 'hash', '2dsphere': 'geo', '2d': 'geo' };
-const tables = new WeakMap<CallExpression, SchemaTable | undefined>();
+const tableCache = schemaCache();
 
 function isTrue(node: Node | undefined): boolean {
   return node?.kind === ts.SyntaxKind.TrueKeyword;
@@ -64,13 +65,14 @@ function fieldIndex(name: string, options: ObjectLiteralExpression, line: number
   if (isTrue(objectProperty(options, 'text'))) return createIndex({ keys: [{ column: name }], method: 'text', line });
 }
 
-function readFields(table: SchemaTable, definition: ObjectLiteralExpression): void {
+function readFields(table: SchemaTable, definition: ObjectLiteralExpression, prefix = ''): void {
   for (const property of definition.properties) {
-    const name = propertyName(property);
-    if (!name || !ts.isPropertyAssignment(property)) {
+    const field = propertyName(property);
+    if (!field || !ts.isPropertyAssignment(property)) {
       table.complete = false;
       continue;
     }
+    const name = prefix + field;
     let value: Expression = ts.skipOuterExpressions(property.initializer);
     // `tags: [{ type: String, index: true }]` indexes each array element.
     if (ts.isArrayLiteralExpression(value) && value.elements.length === 1) {
@@ -78,7 +80,10 @@ function readFields(table: SchemaTable, definition: ObjectLiteralExpression): vo
     }
     const options = ts.isObjectLiteralExpression(value) ? value : undefined;
     // An object without `type` is a nested path; its own fields are not top-level columns.
-    if (options && !objectProperty(options, 'type')) continue;
+    if (options && !objectProperty(options, 'type')) {
+      readFields(table, options, name + '.');
+      continue;
+    }
     const kind =
       options && objectProperty(options, 'enum') ? 'enum' : typeName(options ? objectProperty(options, 'type') : value);
     const where = location(property.name);
@@ -119,22 +124,37 @@ function schemaIndex(call: CallExpression): SchemaIndex | undefined {
   });
 }
 
-// Top-level `schema.index(...)`, `schema.plugin(...)` and `schema.add(...)` statements in the
-// schema's file.
+function applySchemaCall(table: SchemaTable, call: CallExpression): void {
+  if (!ts.isPropertyAccessExpression(call.expression)) return;
+  const method = call.expression.name.text;
+  if (method === 'index') {
+    const index = schemaIndex(call);
+    if (index) table.indexes.push(index);
+    else table.complete = false;
+  } else if (method === 'add') table.complete = false;
+  else if (method === 'plugin') table.plugins = true;
+}
+
+// Read fluent calls in the block declaring this schema. A same-named variable in
+// another factory is a different schema.
 function readSchemaStatements(table: SchemaTable, declaration: Node, schemaName: string): void {
-  for (const statement of declaration.getSourceFile().statements) {
+  const scope = declaration.parent.parent.parent;
+  if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return;
+  for (const statement of scope.statements) {
     if (!ts.isExpressionStatement(statement)) continue;
-    const call = ts.skipOuterExpressions(statement.expression);
-    if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) continue;
-    const receiver = call.expression.expression;
+    const calls: CallExpression[] = [];
+    let receiver = ts.skipOuterExpressions(statement.expression);
+    while (ts.isCallExpression(receiver) && ts.isPropertyAccessExpression(receiver.expression)) {
+      calls.push(receiver);
+      receiver = ts.skipOuterExpressions(receiver.expression.expression);
+    }
     if (!ts.isIdentifier(receiver) || receiver.text !== schemaName) continue;
-    const method = call.expression.name.text;
-    if (method === 'index') {
-      const index = schemaIndex(call);
-      if (index) table.indexes.push(index);
-      else table.complete = false;
-    } else if (method === 'add') table.complete = false;
-    else if (method === 'plugin') table.plugins = true;
+    if (
+      calls.length > 1 &&
+      calls.some((call) => !ts.isPropertyAccessExpression(call.expression) || call.expression.name.text !== 'index')
+    )
+      continue;
+    for (const call of calls.reverse()) applySchemaCall(table, call);
   }
 }
 
@@ -196,6 +216,7 @@ function mongooseTableOf(expression: Expression | undefined, checker: CheckerAda
   const call = initializerOf(value, checker);
   if (!call || !ts.isCallExpression(call) || calleeName(call) !== 'model') return;
   if (!declaredInPackage(call.expression, checker, mongoosePackages)) return;
+  const tables = tableCache(checker);
   if (!tables.has(call)) tables.set(call, buildTable(call, checker));
   return tables.get(call);
 }
