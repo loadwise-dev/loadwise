@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-15
+
+### Changed
+
+- Zed now requires explicit opt-in to run a project-local Loadwise CLI. For trusted projects, set `LOADWISE_USE_PROJECT_CLI` to `1` in `lsp.loadwise.binary.env`. Standalone reliability checks can read files up to 8 MiB when compacting inline image data leaves at most 1 MiB of source.
+- Performance checks treat more reductions over fixed declaration tables, schema metadata and local option objects as contextual. Use `--include-contextual` to review them.
+- Security checks distinguish purpose-bound links and fixed XML parser calls from general credential and script use. For delegated password writes, the diagnostic asks you to verify hashing in the downstream update.
+
+### Fixed
+
+- Performance scans keep more configuration, UI and metadata operations in contextual advice while preserving warnings for growing data sets.
+- Maintainability scans retry oversized Go files up to 24 MiB and continue to report incomplete coverage when the retry cannot verify the file.
+- Accessibility checks handle framework attributes, conditional markup, keyboard interaction and accessible names more consistently.
+- Editor integrations handle document changes, cancellation and path differences more reliably when showing diagnostics or applying edits.
+- Maintainability checks follow inherited TypeScript settings and component references more accurately, and avoid unsafe automatic changes.
+- Performance checks account for query shape, index coverage and binding identity. Suggested edits preserve evaluation order and skip unsafe rewrites. MongoDB scans now stop with an upgrade hint if the results require another batch and the driver lacks `runCursorCommand`.
+- Reliability checks distinguish terminal CLI errors and rethrows from swallowed errors, and handle callback, stream and asynchronous control flow more precisely.
+- Checks handle ambiguous paths, partial results and interrupted writes more safely. Fix rollback checks the lock owner and report output preserves more location and checker details.
+- Security checks follow request values through more expressions and recognize additional safe URL, password and framework handling patterns.
+- Benchmark tools report incomplete runs more consistently. The commit hook protects partially staged files, and automated review retries stay within the workflow time limit.
+- Report repeated Payload reads when an access denial is the only early exit and every successful path queries the database.
+- Explain eager promise allocation when a semaphore limits the main task but the error handler may schedule additional work.
+
 ## [0.12.1] - 2026-12-14
 
 ### Fixed
@@ -1620,7 +1643,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.12.1...main
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.12.2...main
+[0.12.2]: https://github.com/loadwise-dev/loadwise/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/loadwise-dev/loadwise/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/loadwise-dev/loadwise/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/loadwise-dev/loadwise/compare/v0.10.4...v0.11.0
