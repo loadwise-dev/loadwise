@@ -440,7 +440,8 @@ function hasBoundedKeyWrites(call: CallExpression, input: Expression, spread: No
   if (!callback) return false;
   const [accumulator, item, index] = callback.parameters;
   const body = directReducerBody(callback);
-  if (!body) return false;
+  // A value expression can add unrelated keys before the accumulator is spread.
+  if (!body || mayChange(checker.getSymbolAtLocation(accumulator.name), body, checker)) return false;
   const key = ts.skipOuterExpressions(property.name.expression);
   if (body === literal && cyclesIndex(key, index, checker)) return true;
   if (!item || !refersToParameter(key, item, checker)) return false;

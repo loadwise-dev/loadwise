@@ -86,8 +86,9 @@ test('hashed values and non-password fields are not reported', () => {
   assert.deepEqual(passwordFindings(source), []);
 });
 
-test('a project wrapper forwarding the payload to another project method is contextual', () => {
+test('delegated updates stay visible when payload preparation preserves the password', () => {
   const service = [
+    'function transform(fields) { return { ...fields }; }',
     'class Store {',
     '  updateOne(key, fields) { return this.updateMany([key], fields); }',
     '  updateMany(keys, fields) { return db.update(transform(fields)); }',
@@ -102,7 +103,16 @@ test('a project wrapper forwarding the payload to another project method is cont
     '});',
   ].join('\n');
   const reasons = (text: string) => passwordFindings(text).map((finding) => !!finding.contextualReason);
-  assert.deepEqual(reasons(source), [true]);
+  assert.deepEqual(reasons(source), [false]);
+  assert.match(passwordFindings(source)[0].message, /project update method/);
+  const unrelated = source.replace(
+    'return db.update(transform(fields))',
+    'db.insert(fields); return db.update(transform({ status: 1 }))',
+  );
+  const callLine = unrelated.split('\n').findIndex((line) => line.includes('await service.updateOne')) + 1;
+  const outer = passwordFindings(unrelated).find((finding) => finding.line === callLine);
+  assert.ok(outer && !outer.contextualReason);
+  assert.doesNotMatch(outer.message, /project update method/);
   assert.deepEqual(reasons(source.replace('this.updateMany', 'db.updateMany')), [false]);
   assert.deepEqual(reasons(source.replace('transform(fields)', 'fields')), [false]);
 });

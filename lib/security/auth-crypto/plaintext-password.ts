@@ -203,16 +203,11 @@ function checkStoredValue(value: Expression, context: SecurityRuleContext, deleg
   if (isHashedName(lastSegment(value)) || isHashedName(value.getText())) return;
   const traced = context.taint.trace(value, traceSinkKind);
   if (traced) {
-    if (delegated)
-      return context.report(
-        value,
-        ruleId,
-        `A password from ${traced.label} reaches a project update method. Confirm the payload is hashed before storage.`,
-        'The delegated write stores a transformed payload. The stored password value could not be verified.',
-        { taint: traced },
-      );
+    const message = delegated
+      ? `A password from ${traced.label} reaches a project update method. Confirm the payload is hashed before storage.`
+      : describeWrite(traced.label);
     const reason = traced.hops >= 2 ? secondHopReason : undefined;
-    return context.report(value, ruleId, describeWrite(traced.label), reason, { taint: traced });
+    return context.report(value, ruleId, message, reason, { taint: traced });
   }
   if (!context.taint.isUntracedParameter(value) || !isPasswordKey(lastSegment(value))) return;
   context.report(value, ruleId, describeWrite('a function parameter'), untracedReason);
@@ -301,14 +296,20 @@ function updatesThroughSetter(call: CallExpression, key: string, checker: Checke
   });
 }
 
-function writesTransformedPayload(body: Node, checker: CheckerAdapter) {
+function writesTransformedPayload(body: Node, parameter: Identifier, checker: CheckerAdapter) {
+  const forwarded = new Set<Node>(referencesOf(parameter, body, checker));
   let transformed = false;
   let direct = false;
   function visit(node: Node): void {
     if (ts.isCallExpression(node) && methodName(node) === 'update') {
       const payload = unwrapAwaited(node.arguments[0]);
       const source = payload && ts.isIdentifier(payload) ? unwrapAwaited(constInitializer(payload, checker)) : payload;
-      if (source && ts.isCallExpression(source)) transformed = true;
+      if (
+        source &&
+        ts.isCallExpression(source) &&
+        source.arguments.some((argument) => forwarded.has(ts.skipOuterExpressions(argument)))
+      )
+        transformed = true;
       else direct = true;
     }
     ts.forEachChild(node, visit);
@@ -333,7 +334,8 @@ function delegatesUpdate(call: CallExpression, index: number, checker: CheckerAd
   if (delegate.expression.name.text !== 'updateMany' || delegate.arguments[index] !== uses[0]) return false;
   const bulk = checker.getResolvedSignature(delegate)?.declaration;
   if (!bulk || !ts.isMethodDeclaration(bulk) || !bulk.body || !isProjectSource(bulk.getSourceFile())) return false;
-  return writesTransformedPayload(bulk.body, checker);
+  const fields = bulk.parameters[index]?.name;
+  return !!fields && ts.isIdentifier(fields) && writesTransformedPayload(bulk.body, fields, checker);
 }
 
 function checkWriteArgument(call: CallExpression, index: number, argument: Expression, context: SecurityRuleContext) {
