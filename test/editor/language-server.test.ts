@@ -1138,14 +1138,23 @@ test('ordinary watch stderr keeps valid diagnostics while a failed refresh clear
   seedOrders(workspace);
   const signal = path.join(workspace.reports, 'watch-signal.txt');
   fs.writeFileSync(signal, '');
+  // The first report may reach the client before the watcher starts listening for signals.
   fs.appendFileSync(
     workspace.cli,
     `
-    if (rest.includes('--watch')) fs.watchFile(${JSON.stringify(signal)}, {interval:50}, () => {
-      const text = fs.readFileSync(${JSON.stringify(signal)}, 'utf8');
-      if (text === 'note') process.stderr.write('Ordinary coverage note.\\n');
-      if (text === 'bad') console.log('{');
-    });
+    if (rest.includes('--watch')) {
+      let expected = 'note';
+      const timer = setInterval(() => {
+        if (fs.readFileSync(${JSON.stringify(signal)}, 'utf8') !== expected) return;
+        if (expected === 'note') {
+          process.stderr.write('Ordinary coverage note.\\n');
+          expected = 'bad';
+        } else {
+          clearInterval(timer);
+          console.log('{');
+        }
+      }, 50);
+    }
   `,
   );
   const client = await startServer(context, workspace);
