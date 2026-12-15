@@ -17,7 +17,7 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import
 
 test('Ubuntu compatibility shards cannot use a cached Node release below the engine minimum', () => {
   const job = check.jobs['check-compat'];
-  const shards = job.strategy.matrix.include.filter(({ os }) => os === 'ubuntu-latest');
+  const shards = job.strategy.matrix.include.filter(({ os }) => os === 'ubuntu-24.04');
   assert.deepEqual(
     shards.map(({ shard }) => shard),
     [1, 2, 3, 4],
