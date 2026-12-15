@@ -323,7 +323,7 @@ function checkVmCall(node: CallExpression | NewExpression, context: SecurityRule
       node,
       'vm-sandbox-escape',
       'This fixed VM script forwards untrusted data to a parser. Check that the parser cannot execute it as code.',
-      'The input reaches a parser argument in the context rather than the script text.',
+      undefined,
       { taint: trace },
     );
   }

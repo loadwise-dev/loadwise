@@ -530,7 +530,6 @@ function reportUnlimited(
       node,
       ruleId,
       'This registration endpoint has no visible rate limiter. Verify that it closes after initial setup.',
-      'The route declares public setup access. Confirm that a guard enforces one-time registration.',
     );
   else context.report(node, ruleId, routeMessage);
 }

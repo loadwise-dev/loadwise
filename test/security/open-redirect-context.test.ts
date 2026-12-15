@@ -21,7 +21,7 @@ test('a target that is the request own path is contextual, not silent', () => {
   assert.match(finding.contextualReason ?? '', /request's own path/);
 });
 
-test('splitting a request URL at the query separator only identifies the first part as its own path', () => {
+test('splitting a request URL identifies its path without proving same-origin redirection', () => {
   const source = [
     "const [path, search] = req.url.split('?', 2);",
     "let next: string; if (original) next = 'original'; else next = path;",
@@ -29,7 +29,10 @@ test('splitting a request URL at the query separator only identifies the first p
     'res.redirect(target);',
   ].join('\n');
   const [ownPath] = findings(source);
-  assert.match(ownPath?.contextualReason ?? '', /request's own path/);
+  assert.equal(ownPath.contextualReason, undefined);
+  assert.match(ownPath.message, /Removing the query string/);
+  const [sliced] = findings("const [path] = req.url.split('?', 2); res.redirect(path.slice(1));");
+  assert.ok(sliced && !sliced.contextualReason);
   for (const other of [
     source.replace('next = path', 'next = search'),
     source.replace('req.url', 'req.query.url'),
@@ -37,6 +40,7 @@ test('splitting a request URL at the query separator only identifies the first p
   ]) {
     const [finding] = findings(other);
     assert.ok(finding, other);
+    assert.doesNotMatch(finding.message, /Removing the query string/);
     assert.equal(finding.contextualReason, undefined, other);
   }
 });

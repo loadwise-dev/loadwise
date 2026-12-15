@@ -174,10 +174,12 @@ test('vm-sandbox-escape: distinguish a static parser call from execution of cont
     '  vm.runInContext(req.body.program, sandbox);',
     '});',
   ].join('\n');
+  const findings = scan(source, 'vm-sandbox-escape');
+  assert.match(findings[0].message, /parser/);
   assert.deepEqual(
-    scan(source, 'vm-sandbox-escape').map(({ line, contextualReason }) => [line, !!contextualReason]),
+    findings.map(({ line, contextualReason }) => [line, !!contextualReason]),
     [
-      [7, true],
+      [7, false],
       [8, false],
       [9, false],
       [10, false],

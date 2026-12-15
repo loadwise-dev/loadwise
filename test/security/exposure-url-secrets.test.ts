@@ -168,7 +168,7 @@ test('a token read beside an expiry query is a signed link, everything else stil
   );
 });
 
-test('browser link tokens need an actual download or authorization redirect on a GET response', () => {
+test('download and authorization responses inform advice without proving token lifetime or scope', () => {
   const source = [
     "import { Controller, Get, Post, Query } from '@nestjs/common';",
     "import type { Request, Response } from 'express';",
@@ -189,9 +189,10 @@ test('browser link tokens need an actual download or authorization redirect on a
     [4, 5, 6, 7, 8, 9, 10, 11],
   );
   assert.deepEqual(
-    findings.filter((finding) => finding.contextualReason).map((finding) => finding.line),
+    findings.filter((finding) => finding.message.includes('short-lived token')).map((finding) => finding.line),
     [4, 5],
   );
+  assert.ok(findings.every((finding) => !finding.contextualReason));
 });
 
 test('outgoing URLs and axios params with credentials are reported', () => {

@@ -184,6 +184,7 @@ test('standalone coverage keeps code around oversized inline images and counts g
   const image = `const icon = <img\r\n  src="data:image/png;base64,${payload}"\r\n/>;\r\n`;
   const directory = repository(context, {
     'icon.tsx': image + emptyCatch,
+    'safe.tsx': image + 'function run() { try { work(); } catch (error) { throw error; } }',
     'broken.tsx': image + 'const = ;',
     'truncated.tsx': image.slice(0, -9),
     'remaining.tsx': image + emptyCatch.padEnd(payload.length + 1),
@@ -200,7 +201,7 @@ test('standalone coverage keeps code around oversized inline images and counts g
     skippedFiles,
     coverage,
   });
-  assert.deepEqual(coverage, { checked: 1, skipped: 4, excluded: 1 });
+  assert.deepEqual(coverage, { checked: 2, skipped: 4, excluded: 1 });
   assert.deepEqual([...new Set(skippedFiles.map(({ file }) => path.basename(file)))].sort(), [
     'broken.tsx',
     'remaining.tsx',

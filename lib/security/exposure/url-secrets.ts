@@ -23,8 +23,8 @@ const message =
   'A credential is passed in a URL query string, so it ends up in access logs, browser history and the Referer header. Send it in a header or the request body.';
 const linkTokenReason =
   'Single-use link tokens (reset, verify, invite, unsubscribe) are normally carried in the URL. Confirm this is not a long-lived credential.';
-const browserLinkReason =
-  'This GET handler serves a download or redirects an authorization flow. Confirm the link token is narrowly scoped and short-lived.';
+const browserLinkMessage =
+  'A query token in a download or authorization handler can leak through logs and browser history. Use a narrowly scoped, short-lived token if a link is required.';
 const thirdPartyReason =
   'Some third-party APIs (for example Google Maps) only accept their key in the query string. Restrict the key to your domain or IP.';
 // Compared after lower-casing and dropping `_` and `-`, so `api_key`, `apiKey` and `api-key` match
@@ -332,7 +332,6 @@ function incomingReason(handler: RequestHandlerFunction, credentialName: string,
   if (normalize(credentialName) !== 'token') return;
   if (linkTokenHandlerPattern.test(handlerPurposeText(handler)) || readsExpiryQuery(handler, checker))
     return linkTokenReason;
-  if (hasBrowserLinkResponse(handler, checker)) return browserLinkReason;
 }
 
 function reportIncoming(
@@ -342,7 +341,10 @@ function reportIncoming(
   handler = enclosingRequestHandler(node),
 ) {
   if (!isCredentialName(credentialName) || !handler) return;
-  context.report(node, ruleId, message, incomingReason(handler, credentialName, context.checker));
+  const reason = incomingReason(handler, credentialName, context.checker);
+  const browserLink =
+    !reason && normalize(credentialName) === 'token' && hasBrowserLinkResponse(handler, context.checker);
+  context.report(node, ruleId, browserLink ? browserLinkMessage : message, reason);
 }
 
 function isWriteOnly(node: Node): boolean {

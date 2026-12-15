@@ -203,14 +203,19 @@ test('Angular form bindings corroborate personal-data control IDs on text inputs
   const rule = 'a11y-input-missing-autocomplete';
   const email =
     '<input id="emailControl" [formField]="registerForm.email" type="text" matInput aria-label="Email address field">';
+  const file = 'register.component.html';
+  for (const input of [
+    email,
+    '<input id="phone-control" [formControl]="account.controls.phone" aria-label="Phone">',
+    '<input id="firstNameControl" formControlName="firstName" aria-label="First name">',
+  ]) {
+    const locations = checkTemplateFile(file, '\n  ' + input).map(({ ruleId, line, column }) => [ruleId, line, column]);
+    assert.deepEqual(locations, [[rule, 2, 3]], input);
+  }
   assertTemplate(
-    'register.component.html',
+    file,
     rule,
-    [
-      email,
-      '<input id="phone-control" [formControl]="account.controls.phone" aria-label="Phone">',
-      '<input id="firstNameControl" formControlName="firstName" aria-label="First name">',
-    ],
+    [],
     [
       email.replace('registerForm.email', 'registerForm.contactFilter'),
       email.replace('registerForm.email', 'chooseField().email'),

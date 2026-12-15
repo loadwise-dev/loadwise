@@ -66,7 +66,7 @@ export class AuthController {
   assert.equal(reported(source).defaults.length, 1);
 });
 
-test('Nest setup registration is contextual, ordinary signup and login remain default', () => {
+test('a public setup decorator alone does not establish a one-time registration guard', () => {
   const source = [
     "import { Controller, Post } from '@nestjs/common';",
     "import { Authenticated } from './auth';",
@@ -80,10 +80,10 @@ test('Nest setup registration is contextual, ordinary signup and login remain de
   const { defaults, all } = reported(source);
   assert.deepEqual(
     defaults.map(({ line }) => line),
-    [5, 6, 7],
+    [4, 5, 6, 7],
   );
   assert.equal(all.length, 4);
-  assert.match(all[0].contextualReason ?? '', /setup/i);
+  assert.match(all[0].message, /setup/i);
 });
 
 test('Nest compound token routes are reported only when the handler takes input', () => {

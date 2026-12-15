@@ -330,7 +330,7 @@ function usesRequestPathBinding(trace: Trace): boolean {
 
 function contextualReasonFor(node: Node, target: Expression, trace: Trace, context: SecurityRuleContext) {
   if (isPassedToNamedValidator(node, target, context.checker)) return namedValidationReason;
-  if (requestPathLabel.test(trace.label) || usesRequestPathBinding(trace)) return requestPathReason;
+  if (requestPathLabel.test(trace.label)) return requestPathReason;
 }
 
 const originFields = new Set(['origin', 'hostname', 'host']);
@@ -531,7 +531,11 @@ function reportTarget(node: Node, target: Expression, context: SecurityRuleConte
     configuredPredicate(node, target, context),
     'is checked before this redirect. Verify that it rejects destinations outside the allowed origins.',
   );
-  context.report(node, ruleId, guidance, reason, { taint: trace });
+  const advice =
+    !reason && usesRequestPathBinding(trace)
+      ? `${guidance} Removing the query string does not constrain the redirect origin.`
+      : guidance;
+  context.report(node, ruleId, advice, reason, { taint: trace });
 }
 
 function checkRedirectCall(call: CallExpression, context: SecurityRuleContext) {
