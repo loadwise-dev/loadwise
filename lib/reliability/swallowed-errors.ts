@@ -568,24 +568,33 @@ function finalizerCleanup(call: CallExpression, receiver: Expression): boolean {
   );
 }
 
-// Attaching a logger to a caller-supplied promise leaves the original rejection visible to the caller.
+// A terminal background task has no success continuation. Require an explicit discard or a
+// timer callback and a logger that actually receives the rejection.
 function observesRejection(
   call: CallExpression,
   receiver: Expression,
   callback: ArrowFunction | FunctionExpression,
+  checker?: CheckerAdapter,
 ): boolean {
-  const statement = outermostExpression(call).parent;
-  if (!ts.isExpressionStatement(statement) || !ts.isIdentifier(receiver)) return false;
+  if (!logsRejection(callback)) return false;
+  const parent = outermostExpression(call).parent;
+  const statement = ts.isVoidExpression(parent) ? outermostExpression(parent).parent : parent;
+  if (!ts.isExpressionStatement(statement)) return false;
   const body = statement.parent;
-  if (!ts.isBlock(body) || body.statements.length !== 1) return false;
+  if (!ts.isBlock(body) || body.statements.at(-1) !== statement) return false;
   const owner = body.parent;
-  if (
-    !ts.isFunctionLike(owner) ||
-    owner.type?.kind !== ts.SyntaxKind.VoidKeyword ||
-    !declaresPromiseParameter(owner, receiver.text)
-  )
-    return false;
-  return logsRejection(callback);
+  if (!ts.isFunctionLike(owner)) return false;
+  if (ts.isVoidExpression(parent)) return true;
+  // Observing a caller-supplied promise leaves the original rejection visible to the caller.
+  if (body.statements.length === 1 && ts.isIdentifier(receiver) && owner.type?.kind === ts.SyntaxKind.VoidKeyword)
+    return declaresPromiseParameter(owner, receiver.text);
+  const timer = owner.parent;
+  return (
+    !!checker &&
+    ts.isCallExpression(timer) &&
+    timer.arguments[0] === owner &&
+    isUnshadowedGlobal(timer.expression, 'setTimeout', checker)
+  );
 }
 
 function logsRejection(callback: ArrowFunction | FunctionExpression): boolean {
@@ -647,7 +656,7 @@ function checkSwallowedErrors(
       );
       if (hasExplanatoryLeadingComment(sourceFile, statement?.pos ?? node.pos)) return;
       const kind = promiseSwallowKind(sourceFile, callback.body);
-      if (!kind || (kind === 'logs' && observesRejection(node, node.expression.expression, callback))) return;
+      if (!kind || (kind === 'logs' && observesRejection(node, node.expression.expression, callback, checker))) return;
       const receiver = node.expression.expression;
       if (
         hasExplanatoryLeadingComment(sourceFile, callback.pos) ||

@@ -51,6 +51,27 @@ function typedCheck(source: string) {
   );
 }
 
+test('terminal background loggers report the rejection without turning it into a success result', () => {
+  const scan = (body: string, parameters = '') =>
+    typedCheck(`
+    declare function recordAudit(): Promise<void>;
+    async function run(${parameters}) { ${body} }
+  `);
+  const log = "recordAudit().catch(error => logger.error('audit failed', error));";
+  assert.deepEqual(scan('await closeAccount(); void ' + log), []);
+  assert.deepEqual(scan('setTimeout(() => { ' + log + ' }, 1000);'), []);
+  for (const body of [
+    'void recordAudit().catch(() => {});',
+    'void recordAudit().catch(error => logger.error("audit failed"));',
+    'void ' + log + ' markSuccessful();',
+    'await ' + log,
+    'setTimeout(() => { ' + log + ' markSuccessful(); }, 1000);',
+    'setTimeout(() => { recordAudit().catch(() => {}); }, 1000);',
+  ])
+    assert.equal(scan(body).length, 1, body);
+  assert.equal(scan('setTimeout(() => { ' + log + ' }, 1000);', 'setTimeout: Function').length, 1);
+});
+
 test('cache expiration timestamps do not mask unrelated synchronous failures', () => {
   const source = `async function run() {
     try {

@@ -382,6 +382,28 @@ function refersToParameter(value: Expression, parameter: ParameterDeclaration, c
   return ts.isIdentifier(reference) && checker.getSymbolAtLocation(reference)?.valueDeclaration === parameter;
 }
 
+// Like Object.keys(source), a caller-selected (keyof T)[] can project fields from one object.
+function projectsGenericFields(call: CallExpression, spread: Node, checker: CheckerAdapter): boolean {
+  const literal = spread.parent;
+  if (!ts.isObjectLiteralExpression(literal) || literal.properties.length !== 2) return false;
+  const field = literal.properties.find((entry) => entry !== spread);
+  if (!field || !ts.isPropertyAssignment(field) || !ts.isComputedPropertyName(field.name)) return false;
+  const key = field.name.expression;
+  if (!(checker.getTypeAtLocation(key).flags & ts.TypeFlags.Index)) return false;
+  const callback = syncCallback(call.arguments[0]);
+  const item = callback?.parameters[1];
+  if (!callback || !item || !refersToParameter(key, item, checker)) return false;
+  if (!call.arguments[1] || !isEmptyObjectLiteral(call.arguments[1])) return false;
+  if (mayChange(checker.getSymbolAtLocation(callback.parameters[0].name), callback.body, checker)) return false;
+  const value = ts.skipOuterExpressions(field.initializer);
+  const initial = ts.isIdentifier(value) ? unchangedConstant(value, checker)?.binding.initializer : value;
+  const read = initial && ts.isCallExpression(initial) ? initial.arguments[0] : initial;
+  if (!read || !ts.isElementAccessExpression(read) || !refersToParameter(read.argumentExpression, item, checker))
+    return false;
+  const source = checker.getTypeAtLocation(read.expression);
+  return !!(source.flags & ts.TypeFlags.TypeParameter) && !checker.getIndexInfosOfType(source).length;
+}
+
 function fixedMembershipList(list: Expression, checker: CheckerAdapter): boolean {
   const literal = ts.isIdentifier(list) ? localListInitializer(list, checker) : list;
   return !!literal && ts.isArrayLiteralExpression(literal) && isLiteralList(literal, smallLiteralLimit);
@@ -474,7 +496,8 @@ function boundedReduceReason(
   if (hasShortListCallers(input, checker, program)) return shortCallerListsReason;
   if (isTestSource(input.getSourceFile().fileName)) return testSourceReason;
   if (runsAtModuleLoad(call)) return moduleLoadReason;
-  if (enumeratesGenericObject(input, checker)) return genericObjectReason;
+  if (enumeratesGenericObject(input, checker) || projectsGenericFields(call, spread, checker))
+    return genericObjectReason;
   if (combinesTableEntries(call, spread, checker)) return enumListReason;
   if (hasBoundedKeyWrites(call, input, spread, checker)) return repeatedKeyReason;
   if (enumeratesSchemaProperties(input, checker)) return schemaPropertiesReason;
