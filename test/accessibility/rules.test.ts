@@ -29,6 +29,40 @@ function ruleIds(jsx: string): string[] {
   return check(jsx).map(({ ruleId }) => ruleId);
 }
 
+test('capture clicks and ineffective focus exemptions keep their accessibility checks', () => {
+  assertFlags('a11y-clickable-non-interactive', ['<div onClickCapture={activate}>Open</div>']);
+  assertFlags('a11y-button-missing-type', ['<form><button onClickCapture={save}>Save</button></form>']);
+  assertFlags('a11y-img-missing-alt', ['<area href="/map" role="presentation" />']);
+  assertFlags('a11y-aria-hidden-focus', ['<div disabled aria-hidden="true" tabIndex={0} />']);
+  assertSilent(['<img role="presentation" />', '<button disabled aria-hidden="true" tabIndex={0}>Save</button>']);
+});
+
+test('Svelte event attributes distinguish first cancellation from a late or unrelated call', () => {
+  const button = (body: string) =>
+    checkTemplateFile('Panel.svelte', '<form><button onclick={(e) => { ' + body + ' }}>Save</button></form>').filter(
+      ({ ruleId }) => ruleId === 'a11y-button-missing-type',
+    );
+  assert.equal(button('e.preventDefault(); save();').length, 0);
+  assert.equal(button('save(); e.preventDefault();').length, 1);
+  assert.equal(button('other.preventDefault(); save();').length, 1);
+  const handler = '<div onclick={open} onkeydown={() => {}}>Open</div>';
+  assert.ok(
+    checkTemplateFile('Panel.svelte', handler).some(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive'),
+  );
+});
+
+test('Astro preserves components and counts mixed-case native tags after non-ASCII text', () => {
+  const markup = '🎉á<iMG SRC="logo.png"/><IMG/><img ALT="logo"/>';
+  const images = checkTemplateFile('Panel.astro', markup).filter(({ ruleId }) => ruleId === 'a11y-img-missing-alt');
+  assert.deepEqual(
+    images.map(({ column }) => column),
+    [4],
+  );
+  const controls =
+    '<div onclick="event.stopPropagation()">Box</div><form><button onclick="event.preventDefault(); save()">Save</button></form>';
+  assert.deepEqual(checkTemplateFile('Panel.astro', controls), []);
+});
+
 function assertFlags(ruleId: string, samples: readonly string[]): void {
   for (const sample of samples) assert.deepEqual(ruleIds(sample), [ruleId], sample);
 }

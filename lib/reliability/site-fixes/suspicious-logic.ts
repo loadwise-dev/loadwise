@@ -45,9 +45,10 @@ function nanFix({ node, text }: SiteFixInput): FixResult | undefined {
   const operand = comparison && nanComparedOperand(comparison);
   // The whole comparison is rebuilt from its operand, which would drop a comment inside it.
   if (!comparison || !operand || hasCommentBetween(text, comparison.getStart(), comparison.end)) return;
+  const prefix = /[\w$]/.test(text[comparison.getStart() - 1] ?? '') ? ' ' : '';
   const negated = isNegatedEquality(comparison.operatorToken.kind);
   return {
-    edits: [replaceNode(comparison, `${negated ? '!' : ''}Number.isNaN(${operand.getText()})`)],
+    edits: [replaceNode(comparison, `${prefix}${negated ? '!' : ''}Number.isNaN(${operand.getText()})`)],
     note: 'Number.isNaN is true only for the NaN value itself, which is what the comparison was meant to test.',
     // A comparison that was always false (or true) now varies, so a branch that never ran can start running.
     requiresReview: true,

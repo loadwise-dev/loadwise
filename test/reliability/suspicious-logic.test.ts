@@ -287,7 +287,7 @@ test('unreachable-code fix deletes the dead statements but keeps hoisted functio
   assert.equal(fix.requiresReview, true);
   assert.deepEqual(
     fix.changes.map(({ before, after }) => [before, after]),
-    [['  first();\n  function kept() {}\n  second();', '  function kept() {}\n']],
+    [['  first();\n  function kept() {}\n  second();\n}', '  function kept() {}\n}']],
   );
 });
 

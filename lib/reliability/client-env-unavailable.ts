@@ -212,7 +212,7 @@ function checkViteReads(sourceFile: SourceFile, file: string): Finding[] {
   const candidates = collectReads(sourceFile, isImportMetaEnv).filter(({ name }) => !viteBuiltInName.test(name));
   if (candidates.length === 0) return [];
   const project = nearestProject(sourceFile.fileName);
-  if (!project || declaredRange(project.manifest, 'vite') === undefined) return [];
+  if (!project || !projectOrWorkspaceDeclares(sourceFile.fileName, (name) => name === 'vite')) return [];
   if (declaresAny(project.manifest, viteEnvFrameworks) || declaresEnvPlugin(project.manifest)) return [];
   const viteConfig = viteConfigCache(project.directory, () => projectViteConfig(project));
   if (!viteConfig) return [];
@@ -258,7 +258,7 @@ function checkExpoReads(sourceFile: SourceFile, file: string, checker: CheckerAd
   const candidates = collectReads(sourceFile, isEnv).filter(isUninlinedExpoRead);
   if (candidates.length === 0) return [];
   const project = nearestProject(sourceFile.fileName);
-  if (!project || declaredRange(project.manifest, 'expo') === undefined) return [];
+  if (!project || !projectOrWorkspaceDeclares(sourceFile.fileName, (name) => name === 'expo')) return [];
   if (declaredRange(project.manifest, 'next') !== undefined || declaresEnvPlugin(project.manifest)) return [];
   if (
     babelConfigCache(project.directory, () => {

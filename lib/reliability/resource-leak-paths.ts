@@ -61,6 +61,20 @@ function inSiblingBranch(exit: Node, statement: VariableStatement): boolean {
   return false;
 }
 
+function jumpsPastRelease(node: Node, container: Node): boolean {
+  if (!ts.isBreakStatement(node) && !ts.isContinueStatement(node)) return false;
+  for (let owner = node.parent; owner; owner = owner.parent) {
+    if (owner === container) return true;
+    if (
+      node.label
+        ? ts.isLabeledStatement(owner) && owner.label.text === node.label.text
+        : ts.isIterationStatement(owner, false) || (ts.isBreakStatement(node) && ts.isSwitchStatement(owner))
+    )
+      return false;
+  }
+  return false;
+}
+
 function exitsBeforeRelease(
   statement: VariableStatement,
   release: Node,
@@ -72,7 +86,10 @@ function exitsBeforeRelease(
   let exits = false;
   walkNodes(container, (node: Node) => {
     if (exits || node.pos < start || node.end > end) return;
-    const abrupt = ts.isReturnStatement(node) || (ts.isThrowStatement(node) && !isCaughtThrow(node, container));
+    const abrupt =
+      jumpsPastRelease(node, container) ||
+      ts.isReturnStatement(node) ||
+      (ts.isThrowStatement(node) && !isCaughtThrow(node, container));
     if (
       abrupt &&
       !insideNestedFunction(node, container) &&
@@ -302,6 +319,19 @@ function completesPreviousGuard(statement: IfStatement, coverage: ReleaseCoverag
   return !!earlier && !!current && earlier.declaration === current.declaration && earlier.negated !== current.negated;
 }
 
+function switchSkipsRelease(parent: Node, releasedBranches: Set<Node>): boolean {
+  if (!ts.isCaseOrDefaultClause(parent)) return false;
+  releasedBranches.add(parent);
+  const clauses = parent.parent.clauses;
+  return !clauses.some(ts.isDefaultClause) || !clauses.every((clause) => releasedBranches.has(clause));
+}
+
+function releaseBranches(parent: Node) {
+  if (ts.isIfStatement(parent)) return [parent.expression, parent.thenStatement, parent.elseStatement] as const;
+  if (ts.isConditionalExpression(parent)) return [parent.condition, parent.whenTrue, parent.whenFalse] as const;
+  return undefined;
+}
+
 // On a normal path or in a finally block, a release in one branch still needs a release in the other.
 function protectedReleaseScope(release: Identifier, container: Node, coverage: ReleaseCoverage): Node | undefined {
   const { releasedBranches, references, checker } = coverage;
@@ -316,12 +346,9 @@ function protectedReleaseScope(release: Identifier, container: Node, coverage: R
       precedingCleanup(parent.statements, coverage, siblingCatchReleases(parent, coverage), child) === 'interrupted'
     )
       return;
+    if (switchSkipsRelease(parent, releasedBranches)) return;
     if (shortCircuitSkipsRelease(parent, child, checker, references) || loopSkipsBody(parent, child, checker)) return;
-    const branches = ts.isIfStatement(parent)
-      ? ([parent.expression, parent.thenStatement, parent.elseStatement] as const)
-      : ts.isConditionalExpression(parent)
-        ? ([parent.condition, parent.whenTrue, parent.whenFalse] as const)
-        : undefined;
+    const branches = releaseBranches(parent);
     if (!branches || child === branches[0]) continue;
     const [conditionExpression, whenTrue, whenFalse] = branches;
     const inTruthyBranch = child === whenTrue;
@@ -337,7 +364,7 @@ function protectedReleaseScope(release: Identifier, container: Node, coverage: R
   return protection;
 }
 
-function ownedPoolScope(statement: VariableStatement): Node {
+function resourceScope(statement: VariableStatement): Node {
   if (!hasBitMask(statement.declarationList.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.None))
     return statement.parent;
   const owner = enclosingFunction(statement);
@@ -345,4 +372,4 @@ function ownedPoolScope(statement: VariableStatement): Node {
   return statement.getSourceFile();
 }
 
-export { exitsBeforeRelease, insideNestedFunction, isRequiredReleaseCall, ownedPoolScope, protectedReleaseScope };
+export { exitsBeforeRelease, insideNestedFunction, isRequiredReleaseCall, resourceScope, protectedReleaseScope };

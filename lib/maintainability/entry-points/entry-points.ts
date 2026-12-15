@@ -123,14 +123,25 @@ function exportTargetMatcher(pattern: string): (stem: string) => boolean {
   };
 }
 
+function entryStems(stem: string): string[] {
+  const [first, ...rest] = stem.split('/');
+  const candidates = [stem, 'src/' + stem];
+  if (!outputFolders.has(first)) return candidates;
+  const outputs = [rest.join('/')];
+  if (rest.length > 1 && /^(esm|cjs|commonjs)$/.test(rest[0])) outputs.push(rest.slice(1).join('/'));
+  for (const output of outputs) {
+    candidates.push('src/' + output, 'lib/' + output);
+    // A bare star at the root would mark every nested file as public.
+    if (!output.startsWith('*')) candidates.push(output);
+  }
+  return candidates;
+}
+
 function addWildcardEntry(directory: string, entry: string, known: ReadonlySet<string>, explicit: Set<string>): void {
   const relative = path.posix.normalize(normalizeSlashes(entry));
   const extension = sourceExtensions.find((candidate) => relative.endsWith(candidate));
   const pattern = extension ? relative.slice(0, -extension.length) : relative;
-  const [first, ...rest] = pattern.split('/');
-  const candidates = [pattern, `src/${pattern}`];
-  if (outputFolders.has(first)) candidates.push(['src', ...rest].join('/'));
-  const matches = candidates.map((candidate) => exportTargetMatcher(path.posix.join(directory, candidate)));
+  const matches = entryStems(pattern).map((candidate) => exportTargetMatcher(path.posix.join(directory, candidate)));
   for (const file of known) {
     const stem = file.slice(0, -path.posix.extname(file).length);
     if (matches.some((match) => match(stem))) explicit.add(file);
@@ -363,6 +374,7 @@ function createEntryPoints(
   const packageDirectories = new Map<string, boolean>();
   const packageFrameworks = new Map<string, ReadonlySet<string>>();
   const privateApplications = new Set<string>();
+  const workspaceEntries = new Map<string, string>();
   const workspacePackages = new Map<string, string>();
 
   // The analysed files that a package entry such as `dist/main.js` or `queue/worker` can name.
@@ -371,11 +383,7 @@ function createEntryPoints(
     const relative = path.posix.normalize(normalizeSlashes(entry));
     const extension = path.posix.extname(relative);
     const stem = sourceExtensions.includes(extension) ? relative.slice(0, -extension.length) : relative;
-    const [firstSegment, ...rest] = stem.split('/');
-    // Build output such as dist/main.js comes from src/main.ts, and tools accept paths relative to
-    // src.
-    const stems = [stem, `src/${stem}`];
-    if (outputFolders.has(firstSegment)) stems.push(['src', ...rest].join('/'));
+    const stems = entryStems(stem);
     const extensions = [...(builtExtensions[extension] ?? []), ...sourceExtensions];
     const candidates = [relative];
     for (const base of stems) {
@@ -405,7 +413,22 @@ function createEntryPoints(
     if (manifest.private === true && !packageEntryKeys.some((key) => key in manifest))
       privateApplications.add(directory);
     const dependencies = { ...manifest.dependencies, ...manifest.devDependencies, ...manifest.peerDependencies };
-    if (typeof manifest.name === 'string' && directory !== '.') workspacePackages.set(manifest.name, directory);
+    if (typeof manifest.name === 'string' && directory !== '.') {
+      workspacePackages.set(manifest.name, directory);
+      const targets =
+        isRecord(manifest.exports) && Object.keys(manifest.exports).some((key) => key.startsWith('.'))
+          ? Object.entries(manifest.exports)
+          : [['.', manifest.exports ?? manifest.main ?? manifest.module] as const];
+      for (const [subpath, value] of targets) {
+        if (subpath !== '.' && !subpath.startsWith('./')) continue;
+        const matches = new Set(
+          stringValues(value)
+            .flatMap((target) => entryFiles(directory, target))
+            .filter((file) => file.startsWith(directory + '/')),
+        );
+        if (matches.size === 1) workspaceEntries.set(manifest.name + subpath.slice(1), [...matches][0]);
+      }
+    }
     packageDirectories.set(
       directory,
       Object.keys(dependencies).some((dependency) => routeFrameworks.test(dependency)),
@@ -503,6 +526,32 @@ function createEntryPoints(
   }
 
   // Each file kind names its entry points in its own way; the first kind that matches wins.
+  // A local base may have any filename. Respect the last-defined files list
+  // and resolve it relative to the config that declares it.
+  function addConfigEntries(file: string): void {
+    const pending = [file];
+    const visited = new Set<string>();
+    for (let config = pending.pop(); config; config = pending.pop()) {
+      if (visited.has(config)) continue;
+      visited.add(config);
+      const options = readConfig<{ files: unknown; extends: unknown }>(root, config);
+      const directory = path.posix.dirname(config);
+      if (Array.isArray(options.files)) {
+        addEntries(
+          directory,
+          options.files.filter((name): name is string => typeof name === 'string'),
+        );
+        return;
+      }
+      for (const parent of Array.isArray(options.extends) ? options.extends : [options.extends]) {
+        if (typeof parent !== 'string' || !parent.startsWith('.')) continue;
+        const target = path.posix.join(directory, normalizeSlashes(parent));
+        if (inventoryFiles.has(target)) pending.push(target);
+        else if (inventoryFiles.has(target + '.json')) pending.push(target + '.json');
+      }
+    }
+  }
+
   function addFileEntries(file: string): void {
     const directory = path.posix.dirname(file);
     const name = path.posix.basename(file);
@@ -510,8 +559,9 @@ function createEntryPoints(
     if (name === 'project.json')
       return addEntries(directory, commandPaths(stringValues(readConfig<Record<string, unknown>>(root, file))));
     if (name === 'nest-cli.json') return addEntries(directory, nestEntryPaths(readConfig<NestProject>(root, file)));
-    if (/^tsconfig(?:\..+)?\.json$/.test(name))
-      return addEntries(directory, readConfig<{ files?: string[] }>(root, file).files ?? []);
+    if (/^tsconfig(?:\..+)?\.json$/.test(name)) {
+      return addConfigEntries(file);
+    }
     if (githubWorkflow.test(file)) {
       for (const entry of workflowNodeEntries(ts.sys.readFile(path.join(root, file)) ?? '')) addKnownEntry(entry);
       return;
@@ -642,6 +692,7 @@ function createEntryPoints(
     siblingUsages,
     isToolingFile,
     workspacePackages,
+    workspaceEntries,
     isPrivateApplication: (file: string) => privateApplications.has(nearestPackage(file)),
   };
 }

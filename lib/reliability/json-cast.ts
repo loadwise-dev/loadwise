@@ -52,7 +52,7 @@ const NUMBER_PARSERS = new Set(['parseInt', 'parseFloat']);
 // Global functions whose names look like guards but only test a number.
 const BUILTIN_GLOBAL_PREDICATES = new Set(['isNaN', 'isFinite']);
 const BUILTIN_GLOBAL_RECEIVERS = new Set(['JSON', 'Number', 'Date', 'Object', 'Array', 'Reflect', 'Math', 'String']);
-const NARROWING_CHECK = /\btypeof\b|\binstanceof\b|\bisArray\(|\bisBuffer\(/;
+
 // Targets that claim nothing beyond what the parser already guarantees.
 const UNCLAIMED_TARGETS = syntaxKindSet(() => [
   ts.SyntaxKind.UnknownKeyword,
@@ -428,9 +428,30 @@ function routeValidates(handler: Node): boolean {
   );
 }
 
-function narrows(condition: Expression, castText: string): boolean {
-  const text = condition.getText();
-  return NARROWING_CHECK.test(text) && text.includes(castText);
+function narrows(condition: Expression, castText: string, positive = true): boolean {
+  const test = ts.skipOuterExpressions(condition);
+  if (ts.isPrefixUnaryExpression(test) && test.operator === ts.SyntaxKind.ExclamationToken)
+    return narrows(test.operand, castText, !positive);
+  const matches = (value: Expression) => ts.skipOuterExpressions(value).getText() === castText;
+  if (ts.isCallExpression(test) && ts.isPropertyAccessExpression(test.expression))
+    return (
+      positive &&
+      ['isArray', 'isBuffer'].includes(test.expression.name.text) &&
+      test.arguments.length === 1 &&
+      matches(test.arguments[0])
+    );
+  if (!ts.isBinaryExpression(test)) return false;
+  const operator = test.operatorToken.kind;
+  if (operator === (positive ? ts.SyntaxKind.AmpersandAmpersandToken : ts.SyntaxKind.BarBarToken))
+    return narrows(test.left, castText, positive) || narrows(test.right, castText, positive);
+  if (operator === ts.SyntaxKind.InstanceOfKeyword) return positive && matches(test.left);
+  const expected = positive
+    ? [ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken]
+    : [ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken];
+  if (!expected.includes(operator)) return false;
+  const checksType = (operand: Expression, kind: Expression) =>
+    ts.isTypeOfExpression(operand) && matches(operand.expression) && ts.isStringLiteralLike(kind);
+  return checksType(test.left, test.right) || checksType(test.right, test.left);
 }
 
 function exits(statement: Statement): boolean {
@@ -459,7 +480,7 @@ function hasRejectionGuardBefore(parent: Node, child: Node, castText: string): b
         ts.isIfStatement(statement) &&
         !statement.elseStatement &&
         exits(statement.thenStatement) &&
-        narrows(statement.expression, castText),
+        narrows(statement.expression, castText, false),
     );
 }
 

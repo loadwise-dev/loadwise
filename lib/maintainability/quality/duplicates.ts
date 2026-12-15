@@ -210,7 +210,7 @@ function foldedChainToken(node: Node): boolean {
 
 // Returns a digest of the body's token encoding: equal bodies give equal digests, and the scan keeps
 // and sends between threads a short digest instead of an encoding that can be larger than the source.
-function canonicalKey(fn: FunctionLikeDeclaration, file: SourceFile): string | undefined {
+function canonicalKey(fn: FunctionLikeDeclaration, file: SourceFile, forRewrite = false): string | undefined {
   const encoding = createHash(keyDigestAlgorithm);
   // UTF-8 would collapse distinct unpaired surrogates into the same replacement character.
   const append = (chunk: string) => encoding.update(chunk, 'utf16le');
@@ -263,7 +263,8 @@ function canonicalKey(fn: FunctionLikeDeclaration, file: SourceFile): string | u
         append('\0');
         continue;
       }
-      if (isChainOperand(node)) {
+      if (node.kind === ts.SyntaxKind.JSDoc) continue;
+      if (!forRewrite && isChainOperand(node)) {
         pending.push(node.expression);
         continue;
       }

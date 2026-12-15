@@ -142,13 +142,7 @@ const polyglotRules = [
 ];
 
 // One --ignore list is shared by every command, so a CI script can pass the same flags to each of them.
-const knownRules = new Set([
-  ...sourceRules,
-  ...migrationRules,
-  ...contractRules,
-  'go-http-call-without-deadline',
-  'python-requests-without-timeout',
-]);
+const knownRules = new Set([...sourceRules, ...migrationRules, ...contractRules, ...polyglotRules]);
 
 // Impact levels (see lib/shared/reporting/impact-levels.ts) for every rule id a reliability finding can carry. README criteria:
 // critical is data loss, an outage or a lock risk in production; high a crash, lost failure or race that a normal

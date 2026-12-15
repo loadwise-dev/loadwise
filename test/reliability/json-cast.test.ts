@@ -308,3 +308,15 @@ test('unchecked-json-cast accepts a narrowing guard that returns or throws befor
     { line: 11, level: 'default' },
   ]);
 });
+
+test('a guard must reject the wrong type on the same access path', () => {
+  const cast = (guard: string) =>
+    casts(
+      'export function run(req: {body:unknown,bodyExtra:unknown}) { if (' +
+        guard +
+        ') return; return req.body as {id:string}; }',
+    );
+  assert.equal(cast("typeof req.bodyExtra !== 'object'").length, 1);
+  assert.equal(cast("typeof req.body === 'object'").length, 1);
+  assert.equal(cast("typeof req.body !== 'object'").length, 0);
+});

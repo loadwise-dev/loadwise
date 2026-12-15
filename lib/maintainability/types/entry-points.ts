@@ -17,4 +17,5 @@ export interface EntryPoints {
   operatorScripts: OperatorScripts;
   siblingUsages: ModuleImport[];
   workspacePackages: ReadonlyMap<string, string>;
+  workspaceEntries?: ReadonlyMap<string, string>;
 }

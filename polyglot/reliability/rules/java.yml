@@ -208,13 +208,6 @@ rule:
           has:
             kind: modifiers
             all: [{ regex: '\bstatic\b' }, { regex: '\bsynchronized\b' }]
-    - not:
-        inside:
-          kind: method_declaration
-          stopBy: { kind: class_declaration }
-          has:
-            stopBy: end
-            matches: local-formatter-declaration
 constraints:
   FORMAT: { kind: identifier }
 

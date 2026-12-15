@@ -912,6 +912,8 @@ class Dates {
   String local(Date value) { return new SimpleDateFormat("yyyy").format(value); }
   String threadLocal(Date value) { return ISOLATED.get().format(value); }
   String shadowed(SimpleDateFormat SHARED, Date value) { return SHARED.format(value); }
+  void later(Date value) { SHARED.format(value); SimpleDateFormat SHARED = new SimpleDateFormat(); SHARED.format(value); }
+  void adjacent(Date value) { if (ready) { SimpleDateFormat SHARED = new SimpleDateFormat(); } SHARED.format(value); }
 }`,
   });
   const findings = (await reliabilityIds(directory)).filter((item) => item.endsWith(':java-shared-date-format'));
@@ -921,6 +923,8 @@ class Dates {
     'Dates.java:13:java-shared-date-format',
     'Dates.java:14:java-shared-date-format',
     'Dates.java:16:java-shared-date-format',
+    'Dates.java:20:java-shared-date-format',
+    'Dates.java:21:java-shared-date-format',
   ]);
 });
 

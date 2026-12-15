@@ -37,6 +37,11 @@ function analyzeFile(program: ProgramAdapter, sourceFile: SourceFile, policy?: R
     ...(hasAngularComponent ? inlineAngularTemplates(sourceFile, file, program.getTypeChecker()) : []),
   ];
   const findings = documents.flatMap((document) => checkMarkup(document));
+  // Markup references are always within this document. Frame witnesses added later may cross files.
+  for (const finding of findings) {
+    if (Array.isArray(finding.related))
+      finding.related = finding.related.map((location) => ({ ...location, file: sourceFile.fileName }));
+  }
   if (hasJsx) {
     contextualizeFrameViewports(findings, sourceFile, program);
     findings.push(...frameSpreadFindings(program, sourceFile));

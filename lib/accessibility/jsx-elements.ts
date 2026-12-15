@@ -37,7 +37,7 @@ function isElementNode(node: Node): node is JsxElementNode {
 function htmlAttributeName(jsxName: string): string {
   const name = htmlNameByJsxProp[jsxName] ?? jsxName.toLowerCase();
   const bubbling = name.endsWith('capture') ? name.slice(0, -'capture'.length) : name;
-  return keyboardHandlerNames.has(bubbling) ? bubbling : name;
+  return bubbling === 'onclick' || keyboardHandlerNames.has(bubbling) ? bubbling : name;
 }
 
 function unwrapExpression(expression: Expression): Expression {

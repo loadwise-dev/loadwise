@@ -220,7 +220,7 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
     if (!original) return;
     const binding = ownerBinding(input);
     if (!binding || checker.resolveName(binding.name, target, ts.SymbolFlags.Value, false) !== binding) return;
-    if (replacedSince(scope, original, binding, input.pos)) return;
+    if (replacedSince(scope, original, binding, input.pos, target)) return;
     return { name: owner.text, original };
   }
 
@@ -235,7 +235,13 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
     return owner && checker.getSymbolAtLocation(owner);
   }
 
-  function replacedSince(scope: Node, key: string, binding: SymbolAdapter, position: number): boolean {
+  function replacedSince(
+    scope: Node,
+    key: string,
+    binding: SymbolAdapter,
+    position: number,
+    read: Expression,
+  ): boolean {
     const targets = writes.get(scope);
     if (!targets) return false;
     let path = key;
@@ -245,6 +251,14 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
       for (let index = assignments.length - 1; index >= 0; index--) {
         const target = assignments[index];
         if (target.pos < position) break;
+        // An assignment stores its result only after evaluating the right-hand side.
+        if (
+          ts.isBinaryExpression(target.parent) &&
+          target.parent.left === target &&
+          target.parent.right.pos <= read.pos &&
+          read.end <= target.parent.right.end
+        )
+          continue;
         if (checker.resolveName(binding.name, target, ts.SymbolFlags.Value, false) === binding) return true;
       }
       const separator = path.lastIndexOf('.');
@@ -265,7 +279,7 @@ function createValidatedRootLookup(checker: CheckerAdapter, exitsEarly: (stateme
       if (!binding || binding !== ownerBinding(input)) return false;
       // Reading req.body.user.email also requires req.body.user itself to have survived validation.
       const receiver = memberPath(read.expression);
-      return receiver !== undefined && !replacedSince(scope, receiver, binding, input.pos);
+      return receiver !== undefined && !replacedSince(scope, receiver, binding, input.pos, read);
     }
     return false;
   }

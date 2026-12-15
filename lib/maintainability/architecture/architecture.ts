@@ -207,7 +207,7 @@ function metadataTypes(node: Node): readonly (TypeNode | undefined)[] {
   const member =
     ts.isPropertyDeclaration(node) || ts.isMethodDeclaration(node) || ts.isGetAccessor(node) || ts.isSetAccessor(node);
   if (!member || !ts.getDecorators(node)?.length || hasLazyTypeDecorator(node)) return [];
-  return ts.isMethodDeclaration(node)
+  return ts.isMethodDeclaration(node) || ts.isSetAccessor(node)
     ? [node.type, ...node.parameters.map((parameter) => parameter.type)]
     : [node.type];
 }
@@ -266,7 +266,10 @@ function alwaysEvaluatedChild(node: Node, child: Node): boolean {
     return child === node.expression;
   if (ts.isPropertyDeclaration(node))
     return child !== node.initializer || hasModifier(node, ts.SyntaxKind.StaticKeyword);
-  if (ts.isFunctionLike(node)) return ts.isDecorator(child) || (immediatelyInvoked(node) && child === node.body);
+  if (ts.isFunctionLike(node))
+    return (
+      ts.isDecorator(child) || ts.isComputedPropertyName(child) || (immediatelyInvoked(node) && child === node.body)
+    );
   if (ts.isForStatement(node)) return child === node.initializer || child === node.condition;
   if (ts.isConditionalExpression(node)) return child === node.condition;
   return ts.isBinaryExpression(node) && child === node.left;

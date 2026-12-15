@@ -101,6 +101,19 @@ function nameWords(name: string): string[] {
 
 function isShutdownCall(call: CallExpression, checker: CheckerAdapter): boolean {
   const name = processExport(call, checker) ?? calleeName(call);
+  // Cancelling an individual operation does not initiate process shutdown.
+  const callee = unwrapExpression(call.expression);
+  if (name === 'abort' && (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))) {
+    const receiver = unwrapExpression(callee.expression);
+    if (ts.isNewExpression(receiver) && isUnshadowedGlobal(receiver.expression, 'AbortController', checker))
+      return false;
+    const type = checker.getTypeAtLocation(receiver).getSymbol();
+    if (
+      type?.name === 'AbortController' &&
+      type.declarations?.some((declaration) => isDefaultLibrary(checker, declaration.getSourceFile()))
+    )
+      return false;
+  }
   return (
     name !== undefined && (name.toLowerCase() === 'crash' || nameWords(name).some((word) => shutdownWords.has(word)))
   );

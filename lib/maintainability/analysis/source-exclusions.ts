@@ -93,6 +93,12 @@ function eslintDisabledLines(
     const match = ESLINT_DIRECTIVE.exec(text.slice(comment.pos + 2, end));
     if (!match || (!includeOxlint && match[1] === 'oxlint')) continue;
     const [, , kind, ruleList] = match;
+    if (
+      match[1] === 'eslint' &&
+      comment.kind === ts.SyntaxKind.SingleLineCommentTrivia &&
+      (kind === 'disable' || kind === 'enable')
+    )
+      continue;
     if (!directiveCovers(ruleList, rules)) continue;
     const line =
       sourceFile.getLineAndCharacterOfPosition(kind === 'disable-next-line' ? comment.end : comment.pos).line + 1;

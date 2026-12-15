@@ -194,7 +194,7 @@ const imgMissingAlt: ElementRule = (element, context) => {
       ),
     ];
   }
-  if (isPresentationalRole(element)) return [];
+  if (isPresentationalRole(element) && !isKnownTabStop(element, ancestors)) return [];
   const message =
     element.tagName === 'area'
       ? 'This image-map link has no alternative text. Add alt text that describes its destination.'

@@ -499,6 +499,7 @@ function serializesObjectStack(
   visited: Set<Node>,
   seenKeys = new Set<string>(),
 ): boolean {
+  if (depth > 6) return false;
   for (const property of expr.properties.toReversed()) {
     if (ts.isSpreadAssignment(property)) {
       const spread = stableConstValue(property.expression, ctx.checker) ?? unwrapExpression(property.expression);

@@ -306,6 +306,7 @@ function filterAdvisories(
 
 async function processBaseline(
   report: MaintainabilityReport,
+  settings: LoadwiseSettings,
   {
     baselineOptions,
     root,
@@ -315,6 +316,7 @@ async function processBaseline(
 ): Promise<BaselineWritten | BaselineFiltered | undefined> {
   const { applyBaselineOptions, baselineForScan } = await import('../shared/reporting/baseline.js');
   const baseline = applyBaselineOptions({
+    declarativeRules: settings.declarativeRules,
     // A --graph scan covers the graph, not the folder, so only a folder scan limits the baseline to
     // it.
     options: baselineForScan(baselineOptions, values, values.graph === undefined ? [root] : []),
@@ -531,7 +533,7 @@ async function main(args: string[]): Promise<number> {
     );
   }
   filterAdvisories(report, minImpact, values['include-contextual']);
-  const baseline = await processBaseline(report, { baselineOptions, root, values, format });
+  const baseline = await processBaseline(report, settings, { baselineOptions, root, values, format });
   if (baseline && 'written' in baseline) return exitCodeWithSkips(report, 0);
   await prepareScanFixes(scan, root, values);
   if (values.fix) {

@@ -23,7 +23,9 @@ interface GraphInput {
 }
 
 function directory(value: string): string {
-  return path.posix.normalize(normalizeSlashes(value)).replace(/\/$/, '') || '.';
+  const normalized = path.posix.normalize(normalizeSlashes(value));
+  if (normalized === '/') return normalized;
+  return normalized.replace(/\/$/, '') || '.';
 }
 
 function within(file: string, folder: string): boolean {

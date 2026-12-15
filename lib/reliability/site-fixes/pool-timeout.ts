@@ -30,7 +30,7 @@ function poolTimeoutFix({ finding, node, text }: SiteFixInput): FixResult | unde
     return;
   const matching = literal.properties.filter((property) => {
     const name = property.name;
-    return name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === timeoutOption;
+    return name && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === timeoutOption;
   });
   const [existing] = matching;
   let edit;

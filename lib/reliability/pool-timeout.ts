@@ -63,7 +63,7 @@ function checkPoolTimeout(
 ): Finding[] {
   if (isIgnoredSource(sourceFile, file)) return [];
   const findings = checkWrappedPoolTimeouts(sourceFile, file, checker);
-  if (!sourceFile.text.includes('new ')) return findings;
+  if (!/\bnew\b/.test(sourceFile.text)) return findings;
   walkNodes(sourceFile, (node) => {
     if (!ts.isNewExpression(node)) return;
     const declaration = pgConstructor(node, checker);

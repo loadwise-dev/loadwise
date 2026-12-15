@@ -56,13 +56,46 @@ function callsOnVariable(statements: readonly Statement[], name: string, methods
 
 // `return handle.readFile();` hands back a promise that is still running when the finally block
 // closes the handle, so the release would come too early.
+function resourceEscapes(node: Node, name: string): boolean {
+  if (!ts.isIdentifier(node) || node.text !== name) return false;
+  const access = node.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== node) return true;
+  const call = access.parent;
+  if (!ts.isCallExpression(call) || call.expression !== access) return true;
+  if (ts.isAwaitExpression(call.parent)) return false;
+  const declaration = call.parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return true;
+  const statement = declaration.parent.parent;
+  if (
+    !ts.isVariableStatement(statement) ||
+    !ts.isBlock(statement.parent) ||
+    statement.declarationList.declarations.length !== 1
+  )
+    return true;
+  const siblings = statement.parent.statements;
+  const next = siblings[siblings.indexOf(statement) + 1];
+  const value = next && (ts.isReturnStatement(next) || ts.isExpressionStatement(next)) && next.expression;
+  return (
+    !value ||
+    !ts.isAwaitExpression(value) ||
+    !ts.isIdentifier(value.expression) ||
+    value.expression.text !== declaration.name.text
+  );
+}
+
 function unsafeToRelease(statements: readonly Statement[], resourceName: string): boolean {
   const pending = new Set<string>();
   let found = false;
   const visit = (node: Node): void => {
-    if (found || ts.isFunctionLike(node)) return;
+    if (found) return;
+    if (ts.isFunctionLike(node)) {
+      walkNodes(node, (child) => {
+        if (ts.isIdentifier(child) && child.text === resourceName) found = true;
+      });
+      return;
+    }
     // A stale finding can outlive a reassignment. The finally block must still own the same resource.
-    if (ts.isIdentifier(node) && node.text === resourceName && ts.isAssignmentTarget(node)) found = true;
+    if (resourceEscapes(node, resourceName)) found = true;
     if (ts.isVariableDeclarationList(node) && !hasBitFlag(node.flags, ts.NodeFlags.BlockScoped)) found = true;
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       if (containsUnawaitedCall(node.initializer, pending)) pending.add(node.name.text);

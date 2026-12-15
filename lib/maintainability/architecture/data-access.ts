@@ -84,19 +84,43 @@ function isRestrictedName(modules: ReadonlySet<string>, name: string): boolean {
   return false;
 }
 
-// Collects every `require` binding scope so a local function named require is not mistaken for
-// CommonJS.
-function requireShadowScopes(sourceFile: SourceFile): Set<Node | undefined> {
-  const scopes = new Set<Node | undefined>();
+// A top-level createRequire(import.meta.url) can have any local name. Keep
+// independent shadow scopes for each loader and the CommonJS module object.
+function runtimeLoaders(sourceFile: SourceFile) {
+  const loaders = new Set(['require']);
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { name } of statement.declarationList.declarations)
+      if (ts.isIdentifier(name) && isFileRequireBinding(name)) loaders.add(name.text);
+  }
+  const shadows = new Map<string, Set<Node | undefined>>();
   const pending: Node[] = [sourceFile];
   for (let node = pending.pop(); node; node = pending.pop()) {
-    if (ts.isIdentifier(node) && node.text === 'require' && introducesBinding(node) && !isFileRequireBinding(node))
-      scopes.add(bindingScope(node));
+    if (ts.isIdentifier(node) && (node.text === 'module' || loaders.has(node.text)) && introducesBinding(node)) {
+      if (!isFileRequireBinding(node)) {
+        const scopes = shadows.get(node.text) ?? new Set<Node | undefined>();
+        scopes.add(bindingScope(node));
+        shadows.set(node.text, scopes);
+      }
+    }
     ts.forEachChild(node, (child) => {
       pending.push(child);
     });
   }
-  return scopes;
+  function available(name: string, node: Node) {
+    const scopes = shadows.get(name);
+    return !scopes || !isShadowed(scopes, node);
+  }
+  return (callee: Expression) => {
+    if (ts.isIdentifier(callee)) return loaders.has(callee.text) && available(callee.text, callee);
+    return (
+      ts.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'require' &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === 'module' &&
+      available('module', callee)
+    );
+  };
 }
 
 function isShadowed(scopes: ReadonlySet<Node | undefined>, node: Node): boolean {
@@ -113,7 +137,7 @@ function erasesNamedItems(items: readonly (ImportSpecifier | ExportSpecifier)[],
 // loads.
 function runtimeLiterals(sourceFile: SourceFile, preserveImports: boolean): StringLiteralLike[] {
   const literals: (Expression | undefined)[] = [];
-  const shadowScopes = sourceFile.text.includes('require') ? requireShadowScopes(sourceFile) : undefined;
+  const isLoader = /require|createRequire/.test(sourceFile.text) ? runtimeLoaders(sourceFile) : undefined;
   const pending: Node[] = [sourceFile];
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (
@@ -144,13 +168,7 @@ function runtimeLiterals(sourceFile: SourceFile, preserveImports: boolean): Stri
       literals.push(node.moduleReference.expression);
     } else if (ts.isCallExpression(node)) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword) literals.push(node.arguments[0]);
-      else if (
-        ts.isIdentifier(node.expression) &&
-        node.expression.text === 'require' &&
-        node.arguments.length === 1 &&
-        (!shadowScopes || !isShadowed(shadowScopes, node.expression))
-      )
-        literals.push(node.arguments[0]);
+      else if (node.arguments.length === 1 && isLoader?.(node.expression)) literals.push(node.arguments[0]);
     }
   }
   return literals.filter(

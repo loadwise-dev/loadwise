@@ -916,3 +916,35 @@ test('an owned checkout makes direct truthiness and early falsy guards harmless'
     ],
   });
 });
+
+test('stale release fixes cannot close escaped or still busy handles', async (context) => {
+  await loadBuilders();
+  const file = path.join(tempDirectory(context, 'loadwise-leak-fix-'), 'main.ts');
+  const source = lines(
+    "import { open } from 'node:fs/promises';",
+    'export async function read(path:string){',
+    '  const handle = await open(path);',
+    '  await handle.stat();',
+    '}',
+  );
+  const [finding] = scan(source, file);
+  assert.ok(finding);
+  for (const use of ['return handle;', 'return () => handle.stat();', 'defer(handle);', 'handle.stat();']) {
+    fs.writeFileSync(file, source.replace('await handle.stat();', use));
+    assert.equal(buildFix({ ...finding, file }, createFileCache()), undefined, use);
+  }
+});
+
+test('a jump out of the owning loop and a partial switch can skip cleanup', () => {
+  const scanBody = (body: string) =>
+    ruleIds(
+      "import { open } from 'node:fs/promises'; export async function read(paths:string[]){ for (const path of paths) { const file=await open(path); " +
+        body +
+        ' } }',
+    );
+  for (const exit of ['continue', 'break'])
+    assert.deepEqual(scanBody('if (!path) ' + exit + '; await file.close();'), ['file-handle-not-closed']);
+  assert.deepEqual(scanBody("switch(path){case 'case': await file.close(); break;}"), ['file-handle-not-closed']);
+  assert.deepEqual(scanBody('const stream=file.createReadStream({autoClose:false});'), ['file-handle-not-closed']);
+  assert.deepEqual(scanBody('while(false){break;} await file.close();'), []);
+});

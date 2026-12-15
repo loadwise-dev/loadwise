@@ -296,3 +296,7 @@ test('node-callback-api: leaves a function that is itself a callback API, but no
   ].join('\n');
   assert.deepEqual(linesOf('node-callback-api', source), [14, 17]);
 });
+
+test('line comments cannot disable ESLint rules for the entire file', () => {
+  assert.deepEqual(linesOf('var-declaration', '// eslint-disable no-var\nexport var item=1;'), [2]);
+});

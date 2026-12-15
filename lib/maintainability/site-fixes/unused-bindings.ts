@@ -24,13 +24,13 @@ function statementRemoval(sourceFile: SourceFile, node: Node): TextEdit | undefi
     const breakStart = text[lineStart - 2] === '\r' ? lineStart - 2 : lineStart - 1;
     return { start: breakStart, end: node.end, text: '' };
   }
+  // Preserve the file's final terminator when this is its only statement.
+  if (nextBreak === text.length - 1) {
+    const end = text[nextBreak - 1] === '\r' ? nextBreak - 1 : nextBreak;
+    return { start, end, text: '' };
+  }
   const following = /^[ \t]*\r?\n[ \t]*/.exec(text.slice(node.end));
-  if (!following) return { start, end: node.end, text: '' };
-  // The next line's first character is rewritten in place so the edit reaches that row.
-  const reachedEnd = node.end + following[0].length;
-  // Nothing follows the line break, so there is no character to rewrite and the edit stops at the end.
-  if (reachedEnd >= text.length) return { start, end: text.length, text: '' };
-  return { start, end: reachedEnd + 1, text: text.slice(reachedEnd, reachedEnd + 1) };
+  return { start, end: node.end + (following?.[0].length ?? 0), text: '' };
 }
 
 const sharedLineNote =
@@ -237,7 +237,14 @@ function removeUnusedLocal({ node, sourceFile }: SiteFixInput): FixResult | unde
   if (!node || !sourceFile) return;
   const declaration = ts.findAncestor(node, ts.isVariableDeclaration);
   const statement = declaration && onlyStatementOf(declaration);
-  if (!declaration || !statement || !pureInitializer(declaration.initializer)) return;
+  if (
+    !declaration ||
+    !ts.isIdentifier(declaration.name) ||
+    declaration.name !== node ||
+    !statement ||
+    !pureInitializer(declaration.initializer)
+  )
+    return;
   const removal = unusedDeclarationRemoval(sourceFile, statement);
   if (!removal) return { edits: [], note: sharedLineNote };
   if (mayAssertType(declaration)) {

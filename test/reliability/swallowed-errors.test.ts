@@ -6,6 +6,7 @@ import type { TestContext } from 'node:test';
 import ts from 'typescript';
 import { analyzeSources, reliabilityAnalyzer } from '../../lib/performance/projects.js';
 import { checkSwallowedErrors } from '../../lib/reliability/swallowed-errors.js';
+import { withProgram } from '../performance/helpers.js';
 import { tempDirectory } from '../shared/temp-project.js';
 
 test('promise catches report concise logging but respect cleanup and explained fallbacks', () => {
@@ -43,6 +44,81 @@ test('a void helper attaching a logger to its promise parameter leaves that prom
 function check(source: string, file = 'src/example.ts') {
   return checkSwallowedErrors(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true), file);
 }
+
+function typedCheck(source: string) {
+  return withProgram(source, {}, (program, file) =>
+    checkSwallowedErrors(file, 'src/example.ts', false, program.getTypeChecker()),
+  );
+}
+
+test('cache expiration timestamps do not mask unrelated synchronous failures', () => {
+  const source = `async function run() {
+    try {
+      await setCacheValue(key, value);
+      await setCacheValue(expiration, { exp: Date.now() + ttl });
+    } catch (err) { logger.warn(err); }
+    done();
+  }`;
+  assert.deepEqual(typedCheck(source), []);
+  assert.equal(typedCheck(source.replace('Date.now()', 'computeExpiry()')).length, 1);
+  assert.equal(typedCheck(source.replace('run()', 'run(Date: { now(): number })')).length, 1);
+});
+
+test('awaited catches followed by a failure response distinguish successful fallthrough', () => {
+  const source = (guard: string) => `async function get(p: Promise<string>) {
+    const file = await p.catch(error => { console.error(error); });
+    ${guard}
+    return success();
+  }`;
+  for (const guard of [
+    'if (!file) return false;',
+    'if (!file) { return Response.json({ error: "missing" }, { status: 404 }); }',
+    'if (!file) throw new Error("missing");',
+  ])
+    assert.deepEqual(check(source(guard)), [], guard);
+  for (const guard of [
+    'if (!other) return false;',
+    'if (file) return false;',
+    'if (!file) return true;',
+    'if (!file) return Response.json({}, { status: 200 });',
+    'if (!file) return Response.json({}, { status: 404, ...options });',
+    'commit(); if (!file) return false;',
+  ])
+    assert.equal(check(source(guard)).length, 1, guard);
+  assert.deepEqual(check(source('if (!file) return false;').replace('console.error(error);', '')), []);
+});
+
+test('a documented rejection observer preserves a separately awaited promise', () => {
+  const source = `class Task {
+    complete = Promise.reject();
+    init() {
+      // Suppress unhandled rejection warning
+      this.complete.catch(() => {});
+    }
+    async wait() { await this.complete; }
+  }`;
+  assert.deepEqual(typedCheck(source), []);
+  assert.equal(typedCheck(source.replace('await this.complete;', '')).length, 1);
+  assert.equal(typedCheck(source.replace('this.complete.catch', 'this.complete = this.complete.catch')).length, 1);
+});
+
+test('promise handlers distinguish explained background work and cleanup from unexplained failures', () => {
+  const source = (body: string) => `function run(p: Promise<void>) {\n${body}\n}`;
+  for (const body of [
+    '// Fire-and-forget: refresh usage without blocking the response\np.catch(error => console.error(error));',
+    'p.catch(error => { logger.error(error, "Deferred the cleanup to the drain job"); });',
+    'p.then(done,\n// The span logs a failure.\n() => {});',
+    'p\n// The caller hears of any failure.\n.catch(() => {});',
+    'p.finally(() => file.cleanup().catch(error => { logger.warn(error); }));',
+  ])
+    assert.deepEqual(typedCheck('declare const file: { cleanup(): Promise<void> };\n' + source(body)), [], body);
+  for (const body of [
+    '// Background work\np.catch(error => console.error(error));',
+    'p.then(done,\n// Audit\n() => {});',
+    'p.finally(() => p.catch(error => { logger.warn(error); }));',
+  ])
+    assert.equal(check(source(body)).length, 1, body);
+});
 
 test('an empty catch block is reported at the catch clause', () => {
   const findings = check('async function save() {\n  try {\n    await write();\n  } catch {}\n}');
@@ -249,4 +325,13 @@ test('section headings above try do not excuse empty catches and empty Promise.c
     ),
     [],
   );
+});
+
+test('promise rejection callbacks respect shadowing and trailing explanations', () => {
+  const scan = (body: string) => check('function run(p: Promise<void>) { ' + body + ' }');
+  assert.equal(scan('p.then(save, () => {});').length, 1);
+  assert.equal(scan('p.catch(err => console.error(err) /* optional */);').length, 0);
+  assert.equal(scan('{ const p = registry; p.catch(() => {}); }').length, 0);
+  assert.equal(scan('function inner(p: Registry){p.catch(() => {});}').length, 0);
+  assert.equal(scan('try { save(); await cache.set(key,value); } catch {}').length, 1);
 });

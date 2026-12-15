@@ -97,7 +97,6 @@ function addPythonDebuggerFindings({ root, file, matches }: FileMatches, finding
     return;
   const calls = matches.filter(({ ruleId }) => ruleId === 'python-debugger-call');
   if (!calls.length) return;
-  const callStarts = new Set(calls.map(({ range }) => range.byteOffset.start));
   const imports = matches.filter(({ ruleId }) => ruleId === 'python-debugger-import');
   const hasStdlibImport = imports.length > 0 && !hasLocalPdb(root, file);
   const guards = matches.filter(({ ruleId }) => ruleId === 'python-debugger-script-guard');
@@ -108,9 +107,9 @@ function addPythonDebuggerFindings({ root, file, matches }: FileMatches, finding
   );
   const possibleShadows = new Set<string>();
   for (const match of matches) {
-    if (match.ruleId !== 'python-debugger-binding' || callStarts.has(match.range.byteOffset.start)) continue;
+    if (match.ruleId !== 'python-debugger-binding') continue;
     if (
-      match.text === 'pdb' &&
+      match.text !== 'breakpoint' &&
       imports.some(
         ({ range }) =>
           range.byteOffset.start <= match.range.byteOffset.start && range.byteOffset.end >= match.range.byteOffset.end,
@@ -120,14 +119,16 @@ function addPythonDebuggerFindings({ root, file, matches }: FileMatches, finding
     possibleShadows.add(match.text);
   }
   for (const call of calls) {
-    const moduleCall = call.text.startsWith('pdb');
-    const name = moduleCall ? 'pdb' : 'breakpoint';
+    const name = call.text;
     const offset = call.range.byteOffset.start;
     if (possibleShadows.has(name)) continue;
-    if (moduleCall) {
+    if (name !== 'breakpoint') {
       if (
         !hasStdlibImport ||
-        !imports.some(({ range }) => range.byteOffset.end < offset && range.byteOffset.start > wildcardImportEnd)
+        !imports.some(
+          ({ range, text }) =>
+            text === name && range.byteOffset.end < offset && range.byteOffset.start > wildcardImportEnd,
+        )
       )
         continue;
     } else if (wildcardImportEnd !== -1) {
@@ -276,9 +277,14 @@ function isPolyglotTestFile(file: string): boolean {
 }
 
 // Java annotations (`@RequestParam`) and C# attributes (`[FromQuery]`) hand the parameter to a framework.
+const javaInjectedParameter =
+  /@(?:\w+\.)*(?:RequestParam|RequestHeader|PathVariable|RequestBody|CookieValue|RequestPart|ModelAttribute|RequestAttribute|SessionAttribute|Autowired|Value|PathParam|QueryParam|HeaderParam|FormParam|CookieParam|Context)\b/;
+const csharpInjectedParameter =
+  /\[\s*(?:\w+\.)*(?:FromQuery|FromRoute|FromBody|FromForm|FromHeader|FromServices|FromKeyedServices|AsParameters)(?:Attribute)?\b/;
+
 function isCallerSuppliedSlot(extension: string, slot: AstGrepMatch): boolean {
-  if (extension === '.java') return !slot.text.includes('@');
-  if (extension === '.cs') return !slot.text.trimStart().startsWith('[');
+  if (extension === '.java') return !javaInjectedParameter.test(slot.text);
+  if (extension === '.cs') return !csharpInjectedParameter.test(slot.text);
   if (extension === '.py') return !injectedPythonParameter.test(slot.text);
   return true;
 }
@@ -453,8 +459,11 @@ async function recordFileMatches(
 }
 
 function compactDebuggerMatch({ file, ruleId, range, message, text }: AstGrepMatch): AstGrepMatch {
-  // Scope evidence needs only byte ranges. Calls need the receiver prefix, and bindings their identifier.
-  const evidence = ruleId === 'python-debugger-binding' ? text : text.slice(0, 'pdb'.length);
+  // Keep only the identifier that the call uses or the import supplies.
+  let evidence = '';
+  if (ruleId === 'python-debugger-binding') evidence = text;
+  if (ruleId === 'python-debugger-import') evidence = text.startsWith('from') ? 'set_trace' : 'pdb';
+  if (ruleId === 'python-debugger-call') evidence = text.match(/^\w+/)?.[0] ?? '';
   return { file, ruleId, range, message, text: evidence };
 }
 

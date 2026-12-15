@@ -124,10 +124,18 @@ function streamPair(call: CallExpression, checker: CheckerAdapter): readonly [Ex
   const target = exportOf(callee, checker);
   if (target?.name !== 'pipeline') return;
   if (target.module !== 'stream/promises' && target.module !== 'stream') return;
+  const first = call.arguments[0] && unwrapExpression(call.arguments[0]);
+  if (first && ts.isArrayLiteralExpression(first)) {
+    const streams = first.elements;
+    if (streams.length < 2 || streams.some(ts.isSpreadElement) || call.arguments.length > 2) return;
+    return [streams[0], streams[streams.length - 1]];
+  }
   const last = call.arguments.length - 1;
   if (last < 1) return;
   // Callback pipeline ends in a callback. Promise pipeline can end in a literal options object.
-  const hasTail = target.module === 'stream' || ts.isObjectLiteralExpression(unwrapExpression(call.arguments[last]));
+  const tail = unwrapExpression(call.arguments[last]);
+  const options = ts.isIdentifier(tail) ? constInitializer(tail, checker) : tail;
+  const hasTail = target.module === 'stream' || (options && ts.isObjectLiteralExpression(options));
   const destination = hasTail ? last - 1 : last;
   if (destination > 0) return [call.arguments[0], call.arguments[destination]];
 }
