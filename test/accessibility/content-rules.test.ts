@@ -199,6 +199,31 @@ test('input-missing-autocomplete flags personal-data inputs without autocomplete
   );
 });
 
+test('Angular form bindings corroborate personal-data control IDs on text inputs', () => {
+  const rule = 'a11y-input-missing-autocomplete';
+  const email =
+    '<input id="emailControl" [formField]="registerForm.email" type="text" matInput aria-label="Email address field">';
+  assertTemplate(
+    'register.component.html',
+    rule,
+    [
+      email,
+      '<input id="phone-control" [formControl]="account.controls.phone" aria-label="Phone">',
+      '<input id="firstNameControl" formControlName="firstName" aria-label="First name">',
+    ],
+    [
+      email.replace('registerForm.email', 'registerForm.contactFilter'),
+      email.replace('registerForm.email', 'chooseField().email'),
+      email.replace('emailControl', 'emailFilterControl'),
+      email.replace('[formField]="registerForm.email"', ''),
+      email.replace('matInput', 'autocomplete="email"'),
+      email.replace('matInput', 'disabled'),
+      email.replace('matInput', '[value]="existing"'),
+      `<form autocomplete="off">${email}</form>`,
+    ],
+  );
+});
+
 test('template forms and empty form references do not disable autocomplete', () => {
   for (const source of [
     '<template><form id="prefs" autocomplete="off"></form></template><form id="prefs"></form><input form="prefs" type="email" aria-label="Email">',

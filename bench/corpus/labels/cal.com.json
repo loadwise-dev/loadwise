@@ -1262,5 +1262,197 @@
     "line": 24,
     "verdict": "tp",
     "note": "The handler runs findFirst and then create on credential by userId and type with no unique constraint, so a double-submitted install creates duplicate credentials."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/app-store/office365calendar/lib/CalendarService.ts",
+    "line": 710,
+    "verdict": "tp",
+    "note": "Each successful calendar subresponse concats the prior busy periods. The fetch path follows nextLink pages before reducing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/app-store/office365calendar/lib/CalendarService.ts",
+    "line": 713,
+    "verdict": "tp",
+    "note": "Every non-free event in the response copies the busy-time array to append one more interval."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/features/calendars/lib/CalendarManager.ts",
+    "line": 357,
+    "verdict": "tp",
+    "note": "Copies all earlier availability intervals per result from the selected calendar credentials."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/lib/cva/cva.ts",
+    "line": 14,
+    "verdict": "fp",
+    "note": "The static style options are the non-array keys on a component variant declaration, independent of rendered items."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/lib/cva/cva.ts",
+    "line": 32,
+    "verdict": "fp",
+    "note": "One tuple contributes one value per declared style dimension. The reducer does not run across the Cartesian product itself."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/trpc/server/routers/viewer/eventTypes/getActiveOnOptions.handler.ts",
+    "line": 261,
+    "verdict": "tp",
+    "note": "Spreads all accumulated event options for each qualifying group. Both group and event counts come from the account."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/i18n/server.ts",
+    "line": 41,
+    "verdict": "fp",
+    "note": "The locale is constrained to i18n.locales with an English fallback and the only supported namespace is common."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/lib/dateTimeFormatter.ts",
+    "line": 34,
+    "verdict": "tp",
+    "note": "The exported date and weekday formatters accept locale strings and cache even unsupported locale tags without an allowlist or eviction."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "apps/web/pages/_document.tsx",
+    "line": 78,
+    "verdict": "fp",
+    "note": "The injected script is explicitly gated on a non-production Vercel preview. It does not block the deployed site."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "packages/embeds/embed-core/index.html",
+    "line": 12,
+    "verdict": "fp",
+    "note": "This is a developer playground loading playground-init.ts before inline setup, outside the production page path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "next-missing-route-metadata",
+    "file": "apps/web/app/(booking-page-wrapper)/booking-successful/[uid]/page.tsx",
+    "line": 9,
+    "verdict": "tp",
+    "note": "The booking success page exports no metadata. Its wrapper and root layout provide neither a document title nor a description. The card title is a component prop."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/modules/event-types/views/event-types-listing-view.tsx",
+    "line": 688,
+    "verdict": "tp",
+    "note": "This Edit dropdown item navigates exclusively through router.push. Its own target cannot be opened as a native link."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/modules/event-types/views/event-types-listing-view.tsx",
+    "line": 802,
+    "verdict": "tp",
+    "note": "The second Edit menu branch likewise uses an onClick router push without an href for the event type."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "packages/platform/examples/base/src/pages/[bookingUid].tsx",
+    "line": 144,
+    "verdict": "fp",
+    "note": "The reschedule button is in the platform base example project rather than a deployed booking page."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "packages/platform/examples/base/src/pages/bookings.tsx",
+    "line": 47,
+    "verdict": "fp",
+    "note": "This clickable booking row belongs to the platform example application's demonstration list."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-array-predicate",
+    "file": "packages/features/eventtypes/lib/getEventTypesByViewer.ts",
+    "line": 298,
+    "verdict": "tp",
+    "note": "filterByTeamIds is async at line 231. Array.filter keeps every event because even the false result on line 235 is wrapped in a truthy promise. The earlier membership filter is separate."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/app-store/salesforce/lib/CrmService.ts",
+    "line": 1019,
+    "verdict": "tp",
+    "note": "createAttendeeRecord returns an awaited Salesforce create chain with both then and catch handlers."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/performance-tests.yml",
+    "line": 28,
+    "verdict": "tp",
+    "note": "The performance workflow calls grafana/run-k6-action by the mutable v1 tag instead of a commit SHA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-script-injection",
+    "file": ".github/workflows/production-build-without-database.yml",
+    "line": 72,
+    "verdict": "tp",
+    "note": "The reusable build interpolates the branch expression into shell source in the cache loop. The PR workflow calls this step for qualifying changes."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "package-script-tls-verification-disabled",
+    "file": "apps/web/package.json",
+    "line": 13,
+    "verdict": "tp",
+    "note": "The dev-https script disables Node certificate verification for the whole Next development process. The effect is limited to this script."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "error-stack-in-response",
+    "file": "packages/app-store/vital/api/webhook.ts",
+    "line": 162,
+    "verdict": "fp",
+    "note": "The Vital webhook explicitly sets stack to undefined when IS_PRODUCTION is true. The imported flag checks CALCOM_ENV with a NODE_ENV fallback, so JSON omits the stack in production."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "packages/app-store/zohocrm/lib/CrmService.ts",
+    "line": 254,
+    "verdict": "tp",
+    "note": "The Zoho client passes the raw returned access token as a positional debug log argument. Debug output is configurable and the logger masks named properties."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-aria-hidden-focus",
+    "file": "apps/web/modules/bookings/views/bookings-single-view.tsx",
+    "line": 907,
+    "verdict": "tp",
+    "note": "The enabled Cancel button opens cancellation mode inside the booking dialog. The enclosing div at line 503 hides the dialog from assistive technology while the button remains tabbable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-aria-hidden-focus",
+    "file": "apps/web/modules/bookings/views/bookings-single-view.tsx",
+    "line": 1041,
+    "verdict": "tp",
+    "note": "The guest signup anchor has a static destination and no negative tabindex inside the same aria-hidden booking panel at line 503. Its guest-only rendering does not remove it from the tab order once shown."
   }
 ]

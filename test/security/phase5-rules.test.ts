@@ -159,6 +159,33 @@ test('vm-sandbox-escape: reports vm dynamic execution, untrusted context, and vm
   assert.equal(scan('import { NodeVM } from "vm2";\nnew NodeVM({ sandbox: {} });', 'vm-sandbox-escape').length, 1);
 });
 
+test('vm-sandbox-escape: distinguish a static parser call from execution of context data', () => {
+  const source = [
+    "import vm from 'node:vm';",
+    "import express from 'express'; const app = express();",
+    "app.post('/', (req, res) => {",
+    '  const data = req.body.text;',
+    '  const sandbox = { parser, data, options };',
+    '  vm.createContext(sandbox);',
+    '  vm.runInContext("parser.Document.fromString(data, { options })", sandbox);',
+    '  vm.runInNewContext("parser.parse(data)", req.body);',
+    '  vm.runInContext("evaluate(data)", sandbox);',
+    '  vm.runInContext("JSON.stringify(yaml.load(data))", sandbox);',
+    '  vm.runInContext(req.body.program, sandbox);',
+    '});',
+  ].join('\n');
+  assert.deepEqual(
+    scan(source, 'vm-sandbox-escape').map(({ line, contextualReason }) => [line, !!contextualReason]),
+    [
+      [7, true],
+      [8, false],
+      [9, false],
+      [10, false],
+      [11, false],
+    ],
+  );
+});
+
 test('vm-sandbox-escape: allows static vm literals without context and isolated-vm', () => {
   assert.deepEqual(scan('import vm from "node:vm";\nvm.runInNewContext("1 + 1");', 'vm-sandbox-escape'), []);
   assert.deepEqual(scan('import vm from "node:vm";\nnew vm.Script("return 42;");', 'vm-sandbox-escape'), []);

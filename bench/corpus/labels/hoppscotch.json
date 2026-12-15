@@ -662,5 +662,61 @@
     "line": 176,
     "verdict": "fp",
     "note": "The only await is getUserTeams, which goes through runGQLQuery and returns network and GraphQL failures as an Either left instead of rejecting."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "guard-query-per-request",
+    "file": "packages/hoppscotch-backend/src/guards/infra-token.guard.ts",
+    "line": 32,
+    "verdict": "tp",
+    "note": "InfraTokenGuard performs a token lookup on every syntactically valid authenticated request. Any reuse must respect expiry and revocation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-watch-missing-cleanup",
+    "file": "packages/hoppscotch-sh-admin/src/components/settings/ServerRestart.vue",
+    "line": 94,
+    "verdict": "tp",
+    "note": "The restart countdown clears its own interval only at zero. Earlier component removal leaves callbacks active until reload."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "packages/hoppscotch-common/src/components/lenses/HeadersRenderer.vue",
+    "line": 21,
+    "verdict": "tp",
+    "note": "Editable headers use their array index as identity while deleteHeader removes entries by position, shifting the surviving rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-v-for-missing-key",
+    "file": "packages/hoppscotch-sh-admin/src/components/onboarding/CompleteScreen.vue",
+    "line": 29,
+    "verdict": "tp",
+    "note": "The onboarding summary repeats config rows without keys even though each row has a configuration name."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-v-for-missing-key",
+    "file": "packages/hoppscotch-sh-admin/src/components/settings/OAuthProviderConfigurations.vue",
+    "line": 17,
+    "verdict": "tp",
+    "note": "Provider configuration controls are rendered without a key on their repeated wrapper despite having provider names."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/hoppscotch-common/src/helpers/functional/primtive.ts",
+    "line": 11,
+    "verdict": "fp",
+    "note": "TypeFromPrimitive maps typeof results for objHasProperty in object.ts. A function match cannot establish any particular call signature, as the nearby comment explains."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "packages/hoppscotch-common/src/services/oauth/flows/authCode.ts",
+    "line": 339,
+    "verdict": "tp",
+    "note": "The OAuth authorization code flow uses Math.random to select each character of its PKCE verifier."
   }
 ]

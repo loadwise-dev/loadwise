@@ -606,5 +606,61 @@
     "line": 96,
     "verdict": "tp",
     "note": "InputList creates Suggestions during render and mounts it while focused. Input updates that keep suggestions visible still replace the suggestions subtree."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "ghost/core/server/services/comments/comments-stats-service.js",
+    "line": 21,
+    "verdict": "tp",
+    "note": "Spreads the growing count map once for each requested post ID, including posts without results."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "apps/portal/src/utils/countries.ts",
+    "line": 49,
+    "verdict": "fp",
+    "note": "The portal country catalogue is a browser cache keyed by page language. The source documents at most one language switch per page."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "ghost/core/frontend/src/admin-auth/index.html",
+    "line": 4,
+    "verdict": "fp",
+    "note": "The admin authentication HTML consists of the script and no visible page content. There is no following user interface whose first paint it holds up."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "koenig/kg-simplemde/debug/simplemde.js",
+    "line": 14621,
+    "verdict": "tp",
+    "note": "The dictionary suggest method throws a string if the dictionary has not loaded. Callers get no Error instance or captured stack."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "ghost/core/server/services/members/members-api/controllers/member-controller.js",
+    "line": 260,
+    "verdict": "tp",
+    "note": "The subscription controller sends err.message as plain text for repository errors other than refused answers. getSubscription directly awaits member and subscription queries."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "apps/shade/src/docs/showcase/motion-gallery.tsx",
+    "line": 91,
+    "verdict": "tp",
+    "note": "The interactive AnimationGallery Storybook demo hides its only Play span with aria-hidden. Click to replay is an unassociated sibling and the button has no other name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "apps/shade/src/docs/showcase/motion-gallery.tsx",
+    "line": 54,
+    "verdict": "tp",
+    "note": "The EasingScale Storybook control toggles the animation but its only child is a decorative hidden span. The Click to toggle hint outside the button is not associated."
   }
 ]

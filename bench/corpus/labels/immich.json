@@ -342,5 +342,29 @@
     "line": 668,
     "verdict": "fp",
     "note": "The executor starts a timer that rejects the outer promise after the timeout, so callers settle even if isQueueEmpty rejects; this is an e2e test helper."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "web/src/lib/managers/memory-manager.svelte.ts",
+    "line": 236,
+    "verdict": "fp",
+    "note": "The private hourly refresh is scheduled only by the constructor of the single module-level memoryManager at line 241. The app disables SSR in routes/+layout.ts. The timer belongs to the browser app lifetime, with no repeated per-view registration."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-sign-without-expiry",
+    "file": "packages/e2e-auth-server/auth-server.ts",
+    "line": 71,
+    "verdict": "fp",
+    "note": "The test auth server signs a logout event used only by the OAuth end-to-end spec. It is a fixture for back-channel logout, outside the application credential flow."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/org-pr-require-conventional-commit.yml",
+    "line": 10,
+    "verdict": "tp",
+    "note": "The PR title check calls a reusable workflow in the organization’s devtools repository at the mutable main branch."
   }
 ]

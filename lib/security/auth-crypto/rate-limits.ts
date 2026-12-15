@@ -4,7 +4,7 @@ import { testRelativePath } from '../../performance/request/node-fs-context.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { trustedBindingAt, withBindingGuidance } from '../trusted-bindings.js';
-import { unwrap, methodName } from '../exposure/literals.js';
+import { unwrap, methodName, effectiveDataProperty, isTrue } from '../exposure/literals.js';
 import { isProjectSource } from '../taint/summaries.js';
 import type {
   CallExpression,
@@ -525,11 +525,34 @@ function reportUnlimited(
   if (summary.appliedFiles.has(fileName) || appliedInFile(summary, fileName))
     context.report(node, ruleId, routeMessage, otherReceiverReason);
   else if (limiterIsConnected(summary, fileName)) context.report(node, ruleId, routeMessage, elsewhereReason);
+  else if (isSetupRegistration(node, context.checker))
+    context.report(
+      node,
+      ruleId,
+      'This registration endpoint has no visible rate limiter. Verify that it closes after initial setup.',
+      'The route declares public setup access. Confirm that a guard enforces one-time registration.',
+    );
   else context.report(node, ruleId, routeMessage);
 }
 
 function decoratorsOf(node: Node) {
   return ts.canHaveDecorators(node) ? (ts.getDecorators(node) ?? []) : [];
+}
+
+function isSetupRegistration(node: Node, checker: CheckerAdapter) {
+  if (!ts.isCallExpression(node) || !ts.isDecorator(node.parent)) return false;
+  if (!/(?:^|[-/])(?:sign-?up|register)\/?$/i.test(pathOf(node.arguments[0]) ?? '')) return false;
+  return decoratorsOf(node.parent.parent).some(({ expression }) => {
+    if (!ts.isCallExpression(expression) || importedFrom(expression.expression, checker)?.exported !== 'Authenticated')
+      return false;
+    const options = unwrap(expression.arguments[0]);
+    return (
+      !!options &&
+      ts.isObjectLiteralExpression(options) &&
+      isTrue(effectiveDataProperty(options, 'public')?.value) &&
+      isTrue(effectiveDataProperty(options, 'setup')?.value)
+    );
+  });
 }
 
 function hasNestLimiter(node: Node) {

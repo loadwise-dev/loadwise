@@ -342,5 +342,29 @@
     "line": 315,
     "verdict": "fp",
     "note": "The response clone runs while batching historic rows in a one-off data migration, outside request handling."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/app/error.tsx",
+    "line": 58,
+    "verdict": "tp",
+    "note": "The error boundary's dashboard button assigns window.location.href directly, leaving no link destination for standard browser actions."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-cipher",
+    "file": "apps/web/scripts/docker/verify-runtime.mjs",
+    "line": 77,
+    "verdict": "fp",
+    "note": "verify-runtime.mjs encrypts and immediately decrypts a fixed smoke-test message to assert the runtime supports AES-GCM. The fixed test vectors never protect application data."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "apps/web/modules/ee/two-factor-auth/components/scan-qr-code.tsx",
+    "line": 26,
+    "verdict": "tp",
+    "note": "The two-factor setup screen renders an h1 immediately followed by an h3 for the QR instructions in the same unconditional container."
   }
 ]

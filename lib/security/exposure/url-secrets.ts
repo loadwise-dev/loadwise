@@ -23,6 +23,8 @@ const message =
   'A credential is passed in a URL query string, so it ends up in access logs, browser history and the Referer header. Send it in a header or the request body.';
 const linkTokenReason =
   'Single-use link tokens (reset, verify, invite, unsubscribe) are normally carried in the URL. Confirm this is not a long-lived credential.';
+const browserLinkReason =
+  'This GET handler serves a download or redirects an authorization flow. Confirm the link token is narrowly scoped and short-lived.';
 const thirdPartyReason =
   'Some third-party APIs (for example Google Maps) only accept their key in the query string. Restrict the key to your domain or IP.';
 // Compared after lower-casing and dropping `_` and `-`, so `api_key`, `apiKey` and `api-key` match
@@ -291,11 +293,46 @@ function readsExpiryQuery(handler: RequestHandlerFunction, checker: CheckerAdapt
   return visit(handler);
 }
 
-// A token read beside an expiry is a presigned-URL token, not a long-lived credential.
+function isResponseParameter(expression: Expression, handler: RequestHandlerFunction, checker: CheckerAdapter) {
+  if (!ts.isIdentifier(expression)) return false;
+  const parameter = checker.getSymbolAtLocation(expression)?.valueDeclaration;
+  if (!parameter || !ts.isParameter(parameter) || parameter.parent !== handler) return false;
+  const type = declaredTypeImport(expression, checker);
+  return type?.module === 'express' && type.exported === 'Response';
+}
+
+function hasBrowserLinkResponse(handler: RequestHandlerFunction, checker: CheckerAdapter): boolean {
+  if (!ts.isMethodDeclaration(handler) || !handler.body) return false;
+  const get = ts
+    .getDecorators(handler)
+    ?.map((decorator) => decorator.expression)
+    .find(
+      (expression): expression is CallExpression =>
+        ts.isCallExpression(expression) &&
+        ts.isIdentifier(expression.expression) &&
+        expression.expression.text === 'Get',
+    );
+  if (!get) return false;
+  const route = get.arguments[0];
+  const authorization = route && ts.isStringLiteralLike(route) && /(?:^|\/)authorize\/?$/i.test(route.text);
+  const visit = (node: Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const { name, expression } = node.expression;
+      const browserAction =
+        name.text === 'attachment' || name.text === 'download' || (authorization && name.text === 'redirect');
+      if (browserAction && isResponseParameter(expression, handler, checker)) return true;
+    }
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  return visit(handler.body);
+}
+
 function incomingReason(handler: RequestHandlerFunction, credentialName: string, checker: CheckerAdapter) {
   if (normalize(credentialName) !== 'token') return;
   if (linkTokenHandlerPattern.test(handlerPurposeText(handler)) || readsExpiryQuery(handler, checker))
     return linkTokenReason;
+  if (hasBrowserLinkResponse(handler, checker)) return browserLinkReason;
 }
 
 function reportIncoming(

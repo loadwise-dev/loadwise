@@ -86,6 +86,27 @@ test('hashed values and non-password fields are not reported', () => {
   assert.deepEqual(passwordFindings(source), []);
 });
 
+test('a project wrapper forwarding the payload to another project method is contextual', () => {
+  const service = [
+    'class Store {',
+    '  updateOne(key, fields) { return this.updateMany([key], fields); }',
+    '  updateMany(keys, fields) { return db.update(transform(fields)); }',
+    '}',
+    'const service = new Store();',
+  ].join('\n');
+  const source = [
+    expressHeader,
+    service,
+    "app.post('/a', async (req, res) => {",
+    '  await service.updateOne(1, { password: req.body.password });',
+    '});',
+  ].join('\n');
+  const reasons = (text: string) => passwordFindings(text).map((finding) => !!finding.contextualReason);
+  assert.deepEqual(reasons(source), [true]);
+  assert.deepEqual(reasons(source.replace('this.updateMany', 'db.updateMany')), [false]);
+  assert.deepEqual(reasons(source.replace('transform(fields)', 'fields')), [false]);
+});
+
 test('a project helper that hashes is followed', () => {
   const source = [
     expressHeader,

@@ -408,6 +408,24 @@ test('const aliases prove a global Promise write without confusing unrelated obj
   );
 });
 
+test('cleanup rejection escapes an async executor even if a separate callback settles the caller', () => {
+  const source = `
+    declare function start(callback: () => void): Promise<void>;
+    declare function cleanup(): Promise<void>;
+    new Promise<void>(async (resolve, reject) => {
+      try { await start(() => resolve()); } catch (error) { reject(error); }
+      finally { await cleanup(); }
+    });
+  `;
+  const findings = (body: string) => scan(body).filter(({ ruleId }) => ruleId === 'async-promise-executor');
+  const [cleanup] = findings(source);
+  assert.equal(cleanup.contextualReason, undefined);
+  assert.match(cleanup.message, /finally.*unhandled.*settle/i);
+  const [outside] = findings(source.replace('finally { await cleanup(); }', 'await cleanup();'));
+  assert.doesNotMatch(outside.message, /finally/);
+  assert.deepEqual(findings(source.replace('finally { await cleanup(); }', '')), []);
+});
+
 test('async executors keep reporting awaited work that can leave callers pending', () => {
   const findings = scan(`
     declare function subscribe(): Promise<void>;

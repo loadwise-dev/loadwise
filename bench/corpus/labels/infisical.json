@@ -126,5 +126,13 @@
     "line": 30,
     "verdict": "fp",
     "note": "This beforeAll hook is in the dedicated e2e-test setup tree. Its narrow global testDb cast is test harness code, which the rule intends to skip."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "frontend/index.html",
+    "line": 23,
+    "verdict": "tp",
+    "note": "The browser must download and execute runtime-ui-env.js in the head before reaching the app root. Any scheduling change must preserve initialization order."
   }
 ]

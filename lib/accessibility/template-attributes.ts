@@ -34,6 +34,7 @@ const eventIgnoredPrefixes = ['class:', 'style:', 'transition:', 'in:', 'out:', 
 // Properties that fill the element at runtime. They stay in the model as dynamic attributes so a rule reading an
 // element's literal text can tell the runtime content replaces it.
 const angularContentProperties = new Set(['innerhtml', 'textcontent', 'innertext']);
+const angularFormFieldPath = /^(?:[a-z_$][\w$]*\.)+([a-z_$][\w$]*)$/i;
 const vueContentDirectives = new Set(['v-html', 'v-text']);
 const alpineNonContentDirective = /^x-(?:data|transition|ref|id|cloak|ignore)(?:[.:]|$)/;
 // Built-in directives that neither fill the element nor add attributes to it.
@@ -186,6 +187,17 @@ function propertyToAttributeName(property: string): string {
   return validAttributeNames.has(attributeName) ? attributeName : property;
 }
 
+function angularProperty(inner: string, rawValue: string | undefined): NormalizedAttribute {
+  if (inner === 'formfield' || inner === 'formcontrol') {
+    const boundField = rawValue && angularFormFieldPath.exec(rawValue.trim())?.[1];
+    if (boundField) return { kind: 'attribute', name: inner, value: { kind: 'dynamic', boundField } };
+  }
+  if (inner.startsWith('attr.')) return dynamicAttribute(inner.slice(5));
+  if (inner.startsWith('class.') || inner.startsWith('style.') || inner.startsWith('@')) return ignored;
+  if (angularContentProperties.has(inner)) return dynamicAttribute(inner);
+  return dynamicAttribute(propertyToAttributeName(inner));
+}
+
 function angularAttribute(
   name: string,
   rawValue: string | undefined,
@@ -198,13 +210,7 @@ function angularAttribute(
     const property = name.slice(2, -2);
     return property === 'value' ? twoWayBoundValue : dynamicAttribute(propertyToAttributeName(property));
   }
-  if (name.startsWith('[') && name.endsWith(']')) {
-    const inner = name.slice(1, -1);
-    if (inner.startsWith('attr.')) return dynamicAttribute(inner.slice(5));
-    if (inner.startsWith('class.') || inner.startsWith('style.') || inner.startsWith('@')) return ignored;
-    if (angularContentProperties.has(inner)) return dynamicAttribute(inner);
-    return dynamicAttribute(propertyToAttributeName(inner));
-  }
+  if (name.startsWith('[') && name.endsWith(']')) return angularProperty(name.slice(1, -1), rawValue);
   if (name.startsWith('(') && name.endsWith(')')) {
     const event = withoutModifiers(name.slice(1, -1));
     return event.startsWith('@') ? ignored : eventAttribute(event, rawValue, true);

@@ -199,10 +199,18 @@ function describeWrite(label: string) {
 
 // A value that reaches the write from the request is a finding; a bare password parameter is only
 // contextual.
-function checkStoredValue(value: Expression, context: SecurityRuleContext) {
+function checkStoredValue(value: Expression, context: SecurityRuleContext, delegated = false) {
   if (isHashedName(lastSegment(value)) || isHashedName(value.getText())) return;
   const traced = context.taint.trace(value, traceSinkKind);
   if (traced) {
+    if (delegated)
+      return context.report(
+        value,
+        ruleId,
+        `A password from ${traced.label} reaches a project update method. Confirm the payload is hashed before storage.`,
+        'The delegated write stores a transformed payload. The stored password value could not be verified.',
+        { taint: traced },
+      );
     const reason = traced.hops >= 2 ? secondHopReason : undefined;
     return context.report(value, ruleId, describeWrite(traced.label), reason, { taint: traced });
   }
@@ -293,12 +301,47 @@ function updatesThroughSetter(call: CallExpression, key: string, checker: Checke
   });
 }
 
+function writesTransformedPayload(body: Node, checker: CheckerAdapter) {
+  let transformed = false;
+  let direct = false;
+  function visit(node: Node): void {
+    if (ts.isCallExpression(node) && methodName(node) === 'update') {
+      const payload = unwrapAwaited(node.arguments[0]);
+      const source = payload && ts.isIdentifier(payload) ? unwrapAwaited(constInitializer(payload, checker)) : payload;
+      if (source && ts.isCallExpression(source)) transformed = true;
+      else direct = true;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(body);
+  return transformed && !direct;
+}
+
+// A thin project wrapper can forward the full patch to a bulk method that prepares
+// the stored payload. The wrapper itself is not proof of what reaches the database.
+function delegatesUpdate(call: CallExpression, index: number, checker: CheckerAdapter) {
+  if (methodName(call) !== 'updateOne') return false;
+  const method = checker.getResolvedSignature(call)?.declaration;
+  if (!method || !ts.isMethodDeclaration(method) || !method.body || !isProjectSource(method.getSourceFile()))
+    return false;
+  const parameter = method.parameters[index]?.name;
+  if (!parameter || !ts.isIdentifier(parameter)) return false;
+  const uses = referencesOf(parameter, method.body, checker);
+  if (uses.length !== 1) return false;
+  const delegate = uses[0].parent;
+  if (!isMemberCall(delegate) || delegate.expression.expression.kind !== ts.SyntaxKind.ThisKeyword) return false;
+  if (delegate.expression.name.text !== 'updateMany' || delegate.arguments[index] !== uses[0]) return false;
+  const bulk = checker.getResolvedSignature(delegate)?.declaration;
+  if (!bulk || !ts.isMethodDeclaration(bulk) || !bulk.body || !isProjectSource(bulk.getSourceFile())) return false;
+  return writesTransformedPayload(bulk.body, checker);
+}
+
 function checkWriteArgument(call: CallExpression, index: number, argument: Expression, context: SecurityRuleContext) {
   for (const literal of writtenObjects(argument, context.checker))
     for (const { key, value } of passwordValues(literal)) {
       if (literal === unwrap(argument) && callsHashingProjectFunction(call, index, key, context)) continue;
       if (literal === unwrap(argument) && updatesThroughSetter(call, key, context.checker)) continue;
-      checkStoredValue(value, context);
+      checkStoredValue(value, context, literal === unwrap(argument) && delegatesUpdate(call, index, context.checker));
     }
 }
 

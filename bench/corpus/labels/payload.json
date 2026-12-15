@@ -254,5 +254,133 @@
     "line": 42,
     "verdict": "fp",
     "note": "The replacer runs inside JSON.stringify for array and object props. The final JSON string representation escapes backslashes and delimiters."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/db-mongodb/src/models/buildSchema.ts",
+    "line": 699,
+    "verdict": "fp",
+    "note": "The locale schema map is built from configured language codes for a single field."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/db-mongodb/src/models/buildSchema.ts",
+    "line": 969,
+    "verdict": "fp",
+    "note": "This alternative field-schema branch also copies a locale map with one entry per configured language."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/drizzle/src/utilities/validateExistingBlockIsIdentical.ts",
+    "line": 39,
+    "verdict": "fp",
+    "note": "Recurses over declared child fields while checking one block schema, independent of stored block count."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/drizzle/src/utilities/validateExistingBlockIsIdentical.ts",
+    "line": 54,
+    "verdict": "fp",
+    "note": "The copied field list merges declared tab definitions for a single block schema comparison."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/storage-s3/src/index.ts",
+    "line": 145,
+    "verdict": "fp",
+    "note": "S3 adapter setup builds a configuration map from the configured collection slugs rather than uploaded objects."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/storage-s3/src/index.ts",
+    "line": 182,
+    "verdict": "fp",
+    "note": "The storage configuration is normalized per declared collection at plugin setup, independent of file volume."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/ui/src/elements/FieldSelect/reduceFieldOptions.ts",
+    "line": 148,
+    "verdict": "fp",
+    "note": "Flattens configured tabs for one schema field when constructing the field selector."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/ui/src/elements/WhereBuilder/Condition/Relationship/optionsReducer.ts",
+    "line": 31,
+    "verdict": "fp",
+    "note": "The WhereBuilder relationship fetch sets maxResultsPerRequest to 10 and reduces data.docs from that page only."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/ui/src/elements/WhereBuilder/Condition/Relationship/optionsReducer.ts",
+    "line": 53,
+    "verdict": "fp",
+    "note": "The grouped WhereBuilder branch also reduces a single page of at most ten document options."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/ui/src/fields/Relationship/createRelationMap.ts",
+    "line": 16,
+    "verdict": "fp",
+    "note": "This initializes arrays for the relationTo collection types configured on a field. The reducer does not process the related records."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/ui/src/fields/Relationship/optionsReducer.ts",
+    "line": 55,
+    "verdict": "tp",
+    "note": "The ADD action from Relationship/Input fetches up to idsToLoad.length documents and spreads earlier options for each one. This can exceed the ordinary ten-row search page."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/ui/src/forms/Form/rows.ts",
+    "line": 40,
+    "verdict": "tp",
+    "note": "A form row can contain nested indexed fields. Each subpath spreads all previously flattened subfields of that row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/ui/src/providers/TableColumns/getInitialColumns.ts",
+    "line": 23,
+    "verdict": "fp",
+    "note": "The reducer flattens the configured tabs of a schema to derive initial admin columns, independently of listed records."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "orm-unfiltered-write",
+    "file": "packages/db-mongodb/src/connect.ts",
+    "line": 59,
+    "verdict": "fp",
+    "note": "The explicitly selected useAlternativeDropDatabase implementation emulates Firestore database removal by deleting all documents in every collection. Filtering those deletes would leave records behind."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/drizzle/src/queries/getTableColumnFromPath.ts",
+    "line": 589,
+    "verdict": "tp",
+    "note": "The recursive getTableColumnFromPath call is returned unconditionally at line 572. The following break in the same case is unreachable."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "test/lexical/collections/Lexical/e2e/blocks/e2e.spec.ts",
+    "line": 2047,
+    "verdict": "tp",
+    "note": "dismissStaleDataModal occurs only at its local declaration in the Playwright spec. No test calls it."
   }
 ]

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { ts } from '../../shared/analysis/compiler.js';
+import { identifiersByName } from '../../shared/analysis/ast-semantics.js';
 import { runsOnlyInSchemaTooling, schemaToolingReason } from '../analysis/schema-tooling.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { isTempRoot, safeExists } from '../../shared/project-root.js';
@@ -25,6 +26,7 @@ const toolingPath = /(?:^|\/)(?:scripts?|tools?|tooling|bin|cli|e2e|startup|dock
 const oneOffTaskDirectory = /(?:^|\/)(?:[\w.-]*(?:release|generator|scaffold)[\w.-]*|create-[\w-]+)\//;
 const oneOffTaskFile = /(?:^|\/)(?:export|generate|make|backup|migrate|seed|release)[A-Z_.-][^/]*$/;
 const applicationType = /^(?:Nest\w*Application|INestApplication\w*)$/;
+const lambdaHandlerFile = /(?:^|[./_-])lambda[./-]handler\.[cm]?[jt]s$/i;
 const projectRootMarkers = ['package.json', 'tsconfig.json', 'jsconfig.json'];
 const MAX_CACHED_PATHS = 4096;
 const rootRelativePaths = new Map<string, string | null>();
@@ -426,6 +428,31 @@ function isUnitTestBody(owner: Node, checker: CheckerAdapter): boolean {
   return (ts.isFunctionExpression(owner) || ts.isArrowFunction(owner)) && serialTestBody(owner, checker);
 }
 
+function handlerStatement(owner: FunctionWithBody) {
+  if (ts.isFunctionDeclaration(owner)) return owner.name?.text === 'handler' ? owner : undefined;
+  const declaration = owner.parent;
+  if (
+    !ts.isVariableDeclaration(declaration) ||
+    !ts.isIdentifier(declaration.name) ||
+    declaration.name.text !== 'handler'
+  )
+    return;
+  const statement = declaration.parent.parent;
+  if (ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) return statement;
+}
+
+// A handler used elsewhere in its module may also serve concurrent work in a shared process.
+function isLambdaEntry(owner: FunctionWithBody): boolean {
+  const statement = handlerStatement(owner);
+  return (
+    !!statement &&
+    ts.isSourceFile(statement.parent) &&
+    !!statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) &&
+    lambdaHandlerFile.test(rootRelativePath(statement.parent.fileName)) &&
+    identifiersByName(statement.parent).get('handler')?.length === 1
+  );
+}
+
 const entryPointReason =
   'One operation directly in a private process entry point; assess startup cost or concurrent work.';
 
@@ -444,6 +471,9 @@ function singleOperationReason(
     return schemaToolingReason;
   }
   if ((isPrivateEntryDeclaration(owner) || isConstProcessEntry(owner)) && beforeDetachedWork) return entryPointReason;
+  if (beforeDetachedWork && isLambdaEntry(owner) && !enclosingRequestHandler(call)) {
+    return 'Direct operation in a Lambda handler. Check input size and whether the execution environment handles concurrent work.';
+  }
   if (isUnitTestBody(owner, checker)) {
     return 'One operation directly in a unit-test body or suite hook; assess test-worker contention.';
   }

@@ -21,6 +21,26 @@ test('a target that is the request own path is contextual, not silent', () => {
   assert.match(finding.contextualReason ?? '', /request's own path/);
 });
 
+test('splitting a request URL at the query separator only identifies the first part as its own path', () => {
+  const source = [
+    "const [path, search] = req.url.split('?', 2);",
+    "let next: string; if (original) next = 'original'; else next = path;",
+    "const target = next + '?' + new URLSearchParams(search).toString();",
+    'res.redirect(target);',
+  ].join('\n');
+  const [ownPath] = findings(source);
+  assert.match(ownPath?.contextualReason ?? '', /request's own path/);
+  for (const other of [
+    source.replace('next = path', 'next = search'),
+    source.replace('req.url', 'req.query.url'),
+    source.replace("split('?', 2)", "split('/', 2)"),
+  ]) {
+    const [finding] = findings(other);
+    assert.ok(finding, other);
+    assert.equal(finding.contextualReason, undefined, other);
+  }
+});
+
 test('a template that opens with a constant string keeps the site fixed', () => {
   const preamble =
     "const MOBILE_REDIRECT = 'app.example:///oauth';\nconst build = (url: string) => `${MOBILE_REDIRECT}?${url}`;";
