@@ -47,10 +47,24 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
   let buffer = Buffer.alloc(0);
   let errors = '';
   let nextId = 1;
-  const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
+  let closed: Error | undefined;
+  const recordError = (error: Error) => {
+    errors += error.message + '\n';
+  };
+  child.on('error', recordError);
+  child.stdin.on('error', recordError);
+  // Close follows the final stdout response and stderr, including when startup fails.
+  const exited = new Promise<number | null>((resolve) => {
+    child.once('close', (code, signal) => {
+      closed = new Error(`Language server closed with ${signal ?? `code ${code}`}.\n${errors}`);
+      for (const request of pending.values()) request.reject(closed);
+      pending.clear();
+      resolve(code);
+    });
+  });
 
   function send(message: object): void {
-    child.stdin.write(frame(message));
+    if (!closed && child.stdin.writable) child.stdin.write(frame(message));
   }
   function answer(id: unknown, method: string, params: unknown): void {
     serverRequests.push({ method, params });
@@ -97,6 +111,7 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
     serverRequests,
     exited,
     request(method, params) {
+      if (closed) return Promise.reject(closed);
       const id = nextId++;
       send({ id, method, params });
       return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
