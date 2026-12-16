@@ -105,7 +105,8 @@ export function visitsChildPipes(loop: Node, call: CallExpression, checker: Chec
   const [first, second] = pipes;
   if (!ts.isPropertyAccessExpression(first) || !ts.isPropertyAccessExpression(second)) return false;
   if (!ts.isIdentifier(first.expression) || !ts.isIdentifier(second.expression)) return false;
-  if ([first.name.text, second.name.text].sort().join(',') !== 'stderr,stdout') return false;
+  const names = [first.name.text, second.name.text];
+  if (!names.includes('stderr') || !names.includes('stdout')) return false;
   const child = valueSymbol(first.expression, checker)?.valueDeclaration;
   if (!child || valueSymbol(second.expression, checker)?.valueDeclaration !== child) return false;
   if (!ts.isVariableDeclaration(child) || child.parent.parent.parent !== loop.parent || child.end > loop.pos)

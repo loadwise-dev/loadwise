@@ -8,6 +8,34 @@ import type { CheckerAdapter, SymbolAdapter } from '../../shared/types.js';
 import { hasBitMask } from '../../shared/analysis/ast-helpers.js';
 import { resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
 
+const LIFECYCLE_HOOKS = new Set(['useEffect', 'useLayoutEffect', 'onMounted', 'onBeforeMount']);
+
+// React and Vue hooks by name; Svelte and Solid mount hooks through their import, and Svelte's `$effect` rune.
+export function enclosingHookCallback(node: Node, checker: CheckerAdapter): Node | undefined {
+  let current: Node | undefined = node.parent;
+  while (current) {
+    if (
+      (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) &&
+      current.parent &&
+      ts.isCallExpression(current.parent)
+    ) {
+      const hookCallee = ts.skipOuterExpressions(current.parent.expression);
+      if (
+        ts.isPropertyAccessExpression(hookCallee) &&
+        (hookCallee.name.text === 'useEffect' || hookCallee.name.text === 'useLayoutEffect') &&
+        resolveImportedBinding(hookCallee, checker)?.module === 'react'
+      )
+        return current;
+      if (ts.isIdentifier(hookCallee) && LIFECYCLE_HOOKS.has(hookCallee.text)) {
+        return current;
+      }
+      if (frameworkMountHook(current.parent, checker) || svelteEffectRune(current.parent, checker)) return current;
+    }
+    current = current.parent;
+  }
+  return undefined;
+}
+
 function mountedRef(registration: CallExpression, checker: CheckerAdapter): SymbolAdapter | undefined {
   const callee = registration.expression;
   if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) return;

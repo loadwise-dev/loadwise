@@ -6,8 +6,9 @@ import { isFreshLoopSocket } from './fresh-loop-socket.js';
 import { isFreshMappedElement } from './fresh-mapped-elements.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { isRequestLocalEmitter } from './request-local-emitters.js';
-import { frameworkMountHook, isFrameworkUnmountHook, svelteEffectRune } from '../frontend/lifecycle-frameworks.js';
+import { isFrameworkUnmountHook } from '../frontend/lifecycle-frameworks.js';
 import {
+  enclosingHookCallback,
   isNonEscapingLocalTarget,
   removesStoredSubscription,
   removesVueRefListener,
@@ -38,7 +39,6 @@ import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.
 
 const EVENT_ADD_METHODS = new Set(['on', 'addListener', 'addEventListener']);
 const EVENT_REMOVE_METHODS = new Set(['off', 'removeListener', 'removeEventListener', 'removeAllListeners']);
-const LIFECYCLE_HOOKS = new Set(['useEffect', 'useLayoutEffect', 'onMounted', 'onBeforeMount']);
 const UNMOUNT_HOOKS = new Set(['onBeforeUnmount', 'onUnmounted']);
 const REQUEST_SCOPED_EMITTERS = new Set([
   'req',
@@ -65,32 +65,6 @@ function hasOnceOrSignalOption(call: CallExpression): boolean {
     if (name === 'signal') return true;
     return name === 'once' && ts.isPropertyAssignment(prop) && prop.initializer.kind === ts.SyntaxKind.TrueKeyword;
   });
-}
-
-// React and Vue hooks by name; Svelte and Solid mount hooks through their import, and Svelte's `$effect` rune.
-function enclosingHookCallback(node: Node, checker: CheckerAdapter): Node | undefined {
-  let current: Node | undefined = node.parent;
-  while (current) {
-    if (
-      (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) &&
-      current.parent &&
-      ts.isCallExpression(current.parent)
-    ) {
-      const hookCallee = ts.skipOuterExpressions(current.parent.expression);
-      if (
-        ts.isPropertyAccessExpression(hookCallee) &&
-        (hookCallee.name.text === 'useEffect' || hookCallee.name.text === 'useLayoutEffect') &&
-        resolveImportedBinding(hookCallee, checker)?.module === 'react'
-      )
-        return current;
-      if (ts.isIdentifier(hookCallee) && LIFECYCLE_HOOKS.has(hookCallee.text)) {
-        return current;
-      }
-      if (frameworkMountHook(current.parent, checker) || svelteEffectRune(current.parent, checker)) return current;
-    }
-    current = current.parent;
-  }
-  return undefined;
 }
 
 // Outside a lifecycle hook any removal by handler counts, but `removeAllListeners` must always clear the
