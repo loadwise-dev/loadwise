@@ -261,7 +261,7 @@ test('message address fields need both a matching participant binding and a matc
   }
 });
 
-test('an apparent submit control still needs review if a second submit handler is present', () => {
+test('an apparent submit control is contextual only on a reactive form without a submission handler or action', () => {
   for (const [id, attributes, contextual] of [
     ['submitButton', '[formGroup]="model"', true],
     ['submit-btn', '[formGroup]="model" (ngSubmit)="send()"', false],
@@ -292,6 +292,23 @@ test('Vue wrappers only delegate a focus-only click to a matching keyboard-enabl
     const result = checkTemplateFile('editor.vue', source).find(
       ({ ruleId }) => ruleId === 'a11y-clickable-non-interactive',
     );
+    assert.ok(result);
+    assert.equal(!!result.contextualReason, contextual, source);
+  }
+});
+
+test('a file picker can use several class tokens unless a matching class conflicts with display:none', () => {
+  for (const [classes, css, contextual] of [
+    ['btn upload', '.btn { color: red } .upload { display: none }', true],
+    ['  upload\tbtn  ', '.upload { display: none }', true],
+    ['btn\u00a0upload', '.upload { display: none }', false],
+    ['btn uploader', '.upload { display: none }', false],
+    ['btn upload', '.upload { display: none } .btn { display: block }', false],
+    ['btn upload', '.upload { display: none } .btn { all: unset }', false],
+    ['btn upload', '.upload { display: none } .other { display: block }', true],
+  ] as const) {
+    const source = `<template><input class="${classes}" type="file" ref="picker" /></template><style scoped>${css}</style>`;
+    const result = checkTemplateFile('upload.vue', source).find(({ ruleId }) => ruleId === 'a11y-missing-form-label');
     assert.ok(result);
     assert.equal(!!result.contextualReason, contextual, source);
   }

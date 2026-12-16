@@ -95,8 +95,8 @@ export interface MarkupDocument {
   /** The template parser identified standalone HTML markup. */
   standaloneHtml?: boolean;
   componentStyles?: boolean;
-  /** Unconditional display:none declarations in a simple scoped Vue style block. */
-  hiddenClasses?: ReadonlySet<string>;
+  /** Static hiding rules and potential overrides in a flat scoped Vue style block. */
+  scopedDisplay?: { hidden: ReadonlySet<string>; overrides: ReadonlySet<string> };
   /** The top-level elements; each element carries its children. */
   roots: readonly MarkupElement[];
   /** Text for content checks. Escaped Angular literals are decoded here, while positions refer to the original source file. */

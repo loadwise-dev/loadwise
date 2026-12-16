@@ -81,14 +81,18 @@ function isMessageAddress(element: MarkupElement): boolean {
 }
 
 function isHiddenFilePicker(element: MarkupElement, document: MarkupDocument): boolean {
-  return (
-    element.tagName === 'input' &&
-    staticAttributeText(element, 'type')?.toLowerCase() === 'file' &&
-    !!staticAttributeText(element, 'ref') &&
-    !attributeNamed(element, 'style') &&
-    element.attributes.filter(({ name }) => name === 'class').length === 1 &&
-    document.hiddenClasses?.has(staticAttributeText(element, 'class') ?? '') === true
-  );
+  const display = document.scopedDisplay;
+  if (
+    !display ||
+    element.tagName !== 'input' ||
+    staticAttributeText(element, 'type')?.toLowerCase() !== 'file' ||
+    !staticAttributeText(element, 'ref') ||
+    attributeNamed(element, 'style') ||
+    element.attributes.filter(({ name }) => name === 'class').length !== 1
+  )
+    return false;
+  const classes = (staticAttributeText(element, 'class') ?? '').split(/[ \t\n\f\r]+/);
+  return classes.some((name) => display.hidden.has(name)) && !classes.some((name) => display.overrides.has(name));
 }
 
 export { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId, isMessageAddress, isHiddenFilePicker };
