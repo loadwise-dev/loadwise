@@ -1,0 +1,34 @@
+[
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "examples/demo/src/components/SnippetLang.jsx",
+    "line": 3,
+    "verdict": "tp",
+    "note": "The language selector supplies options but lacks an associated label or ARIA name."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "examples/starter/index.html",
+    "line": 9,
+    "verdict": "tp",
+    "note": "The external script in the head uses neither defer nor async."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "examples/demo/src/components/Scene.jsx",
+    "line": 224,
+    "verdict": "fp",
+    "note": "The effect returns a cleanup callback that removes the same window resize listener on the ordinary completion path."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "src/middleware/persist.ts",
+    "line": 48,
+    "verdict": "tp",
+    "note": "The persistence adapter asserts the JSON.parse result as StorageValue without a shape check."
+  }
+]

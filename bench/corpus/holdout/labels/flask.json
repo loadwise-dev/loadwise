@@ -1,0 +1,18 @@
+[
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "examples/celery/src/task_app/templates/index.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The Celery example has an html root without a language declaration."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "src/flask/helpers.py",
+    "line": 417,
+    "verdict": "tp",
+    "note": "The send_file API has eight parameters including seven optional values."
+  }
+]

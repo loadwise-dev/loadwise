@@ -1,0 +1,34 @@
+[
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "src/bin.ts",
+    "line": 76,
+    "verdict": "tp",
+    "note": "The version command directly asserts the parsed local package manifest as PackageJson before reading version."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "src/service.ts",
+    "line": 72,
+    "verdict": "tp",
+    "note": "deleteDependents linearly searches the same dependents array for each database key."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/app.ts",
+    "line": 30,
+    "verdict": "tp",
+    "note": "The request argument of parseListParams is explicitly typed any."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/adapters/normalized-adapter.ts",
+    "line": 30,
+    "verdict": "tp",
+    "note": "The numeric id check nests inside the item loop, array guard and collection loop."
+  }
+]

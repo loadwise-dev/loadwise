@@ -1,14 +1,12 @@
 // Inspect labelled discrepancies in a saved run. Never scan a checkout or write scores.
 import path from 'node:path';
-import { packagePath, packageRoot } from '../lib/shared/package-root.js';
-import { parseJsonFile } from '../lib/shared/system/read-json.js';
-import { computeLabelDigest, readLabels } from './score-corpus.js';
+import { packageRoot } from '../lib/shared/package-root.js';
+import { computeLabelDigest, readLabels, readManifest } from './score-corpus.js';
 import { parseArgs } from './score-corpus-args.js';
 import { collectUnits } from './score-corpus-collect.js';
 import { producer } from './score-corpus-evidence.js';
 import { checkerTotals, labelKey, normalizeFile, scoreUnits } from './score-corpus-metrics.js';
 import type { Label, ScanUnit } from './score-corpus-metrics.js';
-import type { CorpusRepo } from './score-corpus-runner.js';
 import { PILLARS } from './scorecard.js';
 
 const nearbyRadius = 3;
@@ -76,11 +74,11 @@ export function auditLabels(units: readonly ScanUnit[], labels: Record<string, L
 
 export async function auditReports(argv: string[]) {
   const options = parseArgs(argv);
-  if (!options.from?.trim() || Object.keys(options).length !== 1)
-    throw new Error('Usage: node dist/scripts/audit-corpus-labels.js --from <saved-reports>');
-  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(packagePath('bench', 'corpus', 'manifest.json'));
+  if (!options.from?.trim() || Object.keys(options).some((key) => key !== 'from' && key !== 'holdout'))
+    throw new Error('Usage: node dist/scripts/audit-corpus-labels.js [--holdout] --from <saved-reports>');
+  const manifest = readManifest(options.holdout);
   const names = manifest.repos.map(({ name }) => name);
-  const labels = readLabels(names);
+  const labels = readLabels(names, options.holdout);
   const source = producer(packageRoot, undefined, manifest, computeLabelDigest(labels, names));
   const { units, skipped, evidence } = await collectUnits({
     options,

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { packagePath } from '../../lib/shared/package-root.js';
 import type { Finding } from '../../lib/shared/types.js';
 
@@ -79,6 +80,7 @@ const maxFileBytes = 512 * 1024;
 const fetchTimeoutMs = 10_000;
 const scanTimeoutMs = 30_000;
 const maxFetchAttempts = 3;
+const initialRetryMs = 500;
 
 function verifyHash(bytes: Buffer, entry: Entry) {
   if (createHash('sha256').update(bytes).digest('hex') !== entry.sha256) {
@@ -86,24 +88,39 @@ function verifyHash(bytes: Buffer, entry: Entry) {
   }
 }
 
+async function boundedSource(response: Response): Promise<Buffer | undefined> {
+  if (Number(response.headers.get('content-length')) > maxFileBytes) {
+    await response.body?.cancel();
+    return;
+  }
+  if (!response.body) throw new Error('Source response body is missing');
+  const chunks: Uint8Array[] = [];
+  let receivedBytes = 0;
+  for await (const chunk of response.body) {
+    receivedBytes += chunk.byteLength;
+    if (receivedBytes > maxFileBytes) return;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function download(entry: Entry): Promise<Buffer> {
   const url = new URL(`/${entry.repository}/${entry.commit}/${entry.path}`, 'https://raw.githubusercontent.com');
   let failure: unknown;
   for (let attempt = 0; attempt < maxFetchAttempts; attempt++) {
+    if (attempt > 0) await delay(initialRetryMs * 2 ** (attempt - 1));
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(fetchTimeoutMs), redirect: 'error' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      if (Number(response.headers.get('content-length')) > maxFileBytes)
-        throw new Error('Source exceeds the byte limit');
-      if (!response.body) throw new Error('Source response body is missing');
-      const chunks: Uint8Array[] = [];
-      let receivedBytes = 0;
-      for await (const chunk of response.body) {
-        receivedBytes += chunk.byteLength;
-        if (receivedBytes > maxFileBytes) throw new Error('Source exceeds the byte limit');
-        chunks.push(chunk);
+      if (!response.ok) {
+        await response.body?.cancel();
+        failure = new Error(`HTTP ${response.status}`);
+        if (response.status < 500 && response.status !== 408 && response.status !== 429) break;
+        continue;
       }
-      return Buffer.concat(chunks);
+      const bytes = await boundedSource(response);
+      if (bytes) return bytes;
+      failure = new Error('Source exceeds the byte limit');
+      break;
     } catch (error) {
       failure = error;
     }

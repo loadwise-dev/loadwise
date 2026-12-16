@@ -13,6 +13,7 @@ const FLAG_NAMES_WITH_VALUE = new Set([
   'sample',
 ]);
 const FLAG_NAMES_BOOLEAN = new Set([
+  'holdout',
   'scorecard',
   'json',
   'write-scores',
@@ -38,6 +39,7 @@ export interface ScoreOptions {
   'save-reports'?: string;
   sample?: string;
   strict?: boolean;
+  holdout?: boolean;
   scorecard?: boolean;
   json?: boolean;
   'write-scores'?: boolean;
@@ -76,6 +78,10 @@ export function parseArgs(argv: readonly string[]): ScoreOptions {
     (!options.json || !Number.isSafeInteger(Number(options.sample)) || Number(options.sample) < 1)
   )
     throw new Error('--sample requires a positive integer and --json.');
+  if (options.holdout && (options.scorecard || options.strict || options['write-scores']))
+    throw new Error('--holdout is for independent measurements only. It cannot check or update the baseline.');
+  if (options.holdout && !options.from && !options.corpus?.trim())
+    throw new Error('--holdout requires --corpus <holdout-checkouts> or --from <saved-reports>.');
   if (options.from && options['save-reports']) throw new Error('Choose --from or --save-reports.');
   if (options['reviewed-legacy-baseline'] && !options['write-scores'])
     throw new Error('--reviewed-legacy-baseline requires --write-scores.');

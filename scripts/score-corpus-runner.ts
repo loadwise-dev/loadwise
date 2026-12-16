@@ -84,6 +84,7 @@ export async function runTiered<Result>(
 
 const incompleteExitCode = 2;
 const skippedFilesExitReason = `incomplete scan (exit status ${incompleteExitCode})`;
+const invalidFindingsReason = 'incomplete scan (invalid checker findings)';
 
 function incompleteExitReason(status: number | null, combined: boolean): string | undefined {
   // Combined check exit code 2 aggregates failures already represented in each pillar's coverage.
@@ -118,7 +119,7 @@ function readReportPaths(paths: Partial<ReportPaths> | undefined): ReportPaths |
 }
 
 interface CorpusReport extends Record<string, unknown> {
-  _coverage?: Record<string, { status?: unknown; exitCode?: unknown } | undefined>;
+  _coverage?: Record<string, { status?: unknown; exitCode?: unknown; reason?: unknown } | undefined>;
   _corpusIncompleteReason?: unknown;
   _corpusPaths?: Partial<ReportPaths>;
 }
@@ -165,12 +166,23 @@ function parsePillar(
         ? savedExit
         : 'incomplete scan (invalid saved exit evidence)';
   const exitReason = incompleteExitReason(status, combined);
+  // Skipped checkers emit null. Older saved reports replace null with an empty findings array.
+  if (
+    !exitReason &&
+    (!savedExitReason || savedExitReason === invalidFindingsReason || savedExitReason === skippedFilesExitReason) &&
+    (section === null || (isRecord(section) && Array.isArray(section.findings) && section.findings.length === 0))
+  ) {
+    if (pillar === 'a11y' && coverage?.status === 'not-applicable' && coverage.reason === 'no-frontend-sources')
+      return { findings: [], skippedFiles: 0, incompleteReason: 'not applicable (no frontend sources)' };
+    if (coverage?.status === 'incomplete' && coverage.reason === 'no-source-config')
+      return { findings: [], skippedFiles: 0, incompleteReason: 'incomplete scan (no source configuration)' };
+  }
   if (!isRecord(section) || !Array.isArray(section.findings) || !section.findings.every(isScoredFinding)) {
     const reason =
       savedExitReason ??
       exitReason ??
       (status === incompleteExitCode ? skippedFilesExitReason : undefined) ??
-      (section === undefined ? undefined : 'incomplete scan (invalid checker findings)');
+      (section === undefined ? undefined : invalidFindingsReason);
     if (reason) return { findings: [], skippedFiles: 0, incompleteReason: reason };
     return null;
   }
@@ -210,7 +222,9 @@ function parsePillar(
     (exitReason !== skippedFilesExitReason ? exitReason : undefined) ??
     (savedExitReason !== skippedFilesExitReason ? savedExitReason : undefined) ??
     fileNote ??
-    (coverage ? 'incomplete scan (coverage marked incomplete)' : (exitReason ?? savedExitReason));
+    exitReason ??
+    savedExitReason ??
+    (coverage ? 'incomplete scan (coverage marked incomplete)' : undefined);
   return {
     ...(engine && { engine }),
     findings: section.findings,

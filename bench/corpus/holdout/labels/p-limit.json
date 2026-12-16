@@ -1,0 +1,34 @@
+[
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/main.yml",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The checkout action uses the movable v4 tag."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/main.yml",
+    "line": 18,
+    "verdict": "tp",
+    "note": "The setup-node action uses the movable v4 tag."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "benchmark.js",
+    "line": 32,
+    "verdict": "fp",
+    "note": "The benchmark creates a simulated JSON response with a random sample id. It has no authentication role."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "index.js",
+    "line": 125,
+    "verdict": "fp",
+    "note": "The map helper schedules callbacks through generator and resumeNext enforces the configured concurrency. It does allocate the pending promises eagerly."
+  }
+]

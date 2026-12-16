@@ -8,7 +8,7 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import { pillarOfRule } from '../../lib/shared/rule-registry.js';
 import { tempProject } from './temp-project.js';
 
-function runHoldout(context: test.TestContext, incompleteNative = false) {
+function runHoldout(context: test.TestContext, incompleteNative = false, responseStatuses?: number[]) {
   const file = 'sample.ts';
   const text = 'const observed = true;\n';
   const digest = (input: string) => createHash('sha256').update(input).digest('hex');
@@ -58,12 +58,36 @@ console.log(JSON.stringify({ engine, scannedFiles: incomplete ? 0 : 1,
 if (incomplete) process.exitCode = 2;
 `,
   });
-  return spawnSync(process.execPath, [path.join(root, 'dist/bench/holdout/runner.js'), '--strict', '--json'], {
+  const args = [path.join(root, 'dist/bench/holdout/runner.js'), '--strict', '--json'];
+  if (responseStatuses) {
+    fs.unlinkSync(path.join(root, cacheBase, 'loadwise-heldout-upstream', digest(manifest), file));
+    fs.writeFileSync(
+      path.join(root, 'fetch.mjs'),
+      `const statuses = ${JSON.stringify(responseStatuses)};
+       globalThis.fetch = async () => {
+         console.error('source request');
+         return new Response(${JSON.stringify(text)}, { status: statuses.shift() ?? 500 });
+       };`,
+    );
+    args.unshift('--import', './fetch.mjs');
+    args.push('--fetch');
+  }
+  return spawnSync(process.execPath, args, {
     cwd: root,
     env: { ...process.env, HOME: root, TMPDIR: root, TEMP: root, TMP: root },
     encoding: 'utf8',
   });
 }
+
+test('holdout downloads retry transient failures and stop immediately on missing sources', (context) => {
+  const recovered = runHoldout(context, false, [503, 200]);
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.equal(recovered.stderr.match(/source request/g)?.length, 2);
+  const missing = runHoldout(context, false, [404]);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /HTTP 404/);
+  assert.equal(missing.stderr.match(/source request/g)?.length, 1);
+});
 
 test('the pinned holdout selects rules reported by each check’s selected checker', () => {
   const manifest: {

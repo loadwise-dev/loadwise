@@ -2,7 +2,7 @@
 // Usage: node dist/scripts/score-corpus.js [--from <dir>] [--loadwise <dir>] [--corpus <dir>] [--repos
 // a,b]
 //        [--rules a,b] [--concurrency n] [--heavy-concurrency n] [--min-precision <0..1>] [--write-scores]
-//        [--strict] [--save-reports <dir>] [--json] [--sample <n>] [--scorecard]
+//        [--strict] [--save-reports <dir>] [--json] [--sample <n>] [--scorecard] [--holdout]
 // --save-reports requires a new directory for each candidate. --write-scores promotes only
 // a reviewed --from batch, with all strict checks enabled.
 // For a legacy scores.json without provenance, first replay with --from <dir> --strict.
@@ -68,26 +68,27 @@ import {
 import type { Label, StatsByRule, StoredScores } from './score-corpus-metrics.js';
 
 const CORPUS_DIR = packagePath('bench', 'corpus');
-const MANIFEST_PATH = path.join(CORPUS_DIR, 'manifest.json');
-const LABELS_DIR = path.join(CORPUS_DIR, 'labels');
+const HOLDOUT_DIR = path.join(CORPUS_DIR, 'holdout');
 const SCORES_PATH = path.join(CORPUS_DIR, 'scores.json');
 const SCORECARD_PATH = path.join(CORPUS_DIR, 'scorecard.md');
 const FLOOR_EXCEPTIONS_PATH = path.join(CORPUS_DIR, 'precision-floor-exceptions.json');
 const RULE_COLUMN_WIDTH = 52;
 const NUMBER_COLUMN_WIDTH = 6;
 
-function readManifest() {
-  const manifest = parseJsonFile<{ repos: CorpusRepo[] }>(MANIFEST_PATH);
+function readManifest(holdout = false) {
+  const manifest = parseJsonFile<{ repos: (CorpusRepo & { url: string })[] }>(
+    path.join(holdout ? HOLDOUT_DIR : CORPUS_DIR, 'manifest.json'),
+  );
   const names = manifest.repos.map(({ name }) => name);
   if (!names.length || !names.every(validCorpusName) || new Set(names).size !== names.length)
     throw new Error('Invalid or duplicate corpus repository name.');
   return manifest;
 }
 
-function readLabels(repoNames: readonly string[]): Record<string, Label[]> {
+function readLabels(repoNames: readonly string[], holdout = false): Record<string, Label[]> {
   const labelsByRepo: Record<string, Label[]> = {};
   for (const repo of repoNames) {
-    const file = path.join(LABELS_DIR, `${repo}.json`);
+    const file = path.join(holdout ? HOLDOUT_DIR : CORPUS_DIR, 'labels', `${repo}.json`);
     labelsByRepo[repo] = fs.existsSync(file) ? parseJsonFile<Label[]>(file) : [];
   }
   return labelsByRepo;
@@ -226,7 +227,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     return 1;
   }
   if (options.scorecard) return await writeScorecard();
-  const manifest = readManifest();
+  const manifest = readManifest(options.holdout);
   let selectedRepos: CorpusRepo[];
   try {
     selectedRepos = selectCorpusRepos(manifest.repos, options.repos);
@@ -235,7 +236,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     return 1;
   }
   const repoNames = manifest.repos.map(({ name }) => name);
-  const allLabels = readLabels(repoNames);
+  const allLabels = readLabels(repoNames, options.holdout);
   const labelsByRepo = Object.fromEntries(selectedRepos.map(({ name }) => [name, allLabels[name]]));
   const labelDigest = computeLabelDigest(allLabels, repoNames);
   const strict = Boolean(options.strict || options['write-scores']);
@@ -305,7 +306,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
 
   let baseline: StoredScores;
   try {
-    baseline = readBaseline(scoresPath);
+    baseline = options.holdout ? { scanned: [], rules: {} } : readBaseline(scoresPath);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     console.error('The existing score snapshot is invalid JSON. Restore the reviewed baseline before comparing.');
@@ -371,7 +372,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
       ? `Timing comparison skipped because the baseline used ${baseline.timings.schedule} and this run used ${schedule}.`
       : undefined;
   const slowdowns = findSlowdowns(comparableTimings, baseline.timings, schedule);
-  const belowFloor = findBelowFloor(current.rules, readFloorExceptions());
+  const belowFloor = findBelowFloor(current.rules, options.holdout ? [] : readFloorExceptions());
   const incompleteRun = !options['allow-partial'] && failedChecks;
   const exitCode =
     regressions.length > 0 ||
@@ -435,6 +436,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     console.log(
       JSON.stringify(
         {
+          ...(options.holdout && { holdout: true }),
           ...coverage,
           checkers,
           partialCheckerTotals,
@@ -470,7 +472,8 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   for (const warning of slowdowns) console.log(`SLOWER ${warning}`);
   for (const note of skipped) console.log(`skipped ${note}`);
   for (const note of partialNotes) console.log(note);
-  if (!compareMetrics) console.log('Scan coverage differs from the baseline. Label checks apply where available.');
+  if (options.holdout) console.log('Independent holdout measurement. No baseline comparison.');
+  else if (!compareMetrics) console.log('Scan coverage differs from the baseline. Label checks apply where available.');
   for (const { rule, before, after } of deltas) console.log(`count delta ${rule}: ${before} -> ${after}`);
   for (const regression of regressions) console.log(`REGRESSION ${regression}`);
   if (unscoredRules.length) console.log(`No scanned corpus labels for ${unscoredRules.join(', ')}.`);
@@ -496,6 +499,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
     });
 
 export {
+  readManifest,
   readLabels,
   computeLabelDigest,
   normalizeFile,
