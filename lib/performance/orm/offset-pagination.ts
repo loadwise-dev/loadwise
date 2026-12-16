@@ -8,9 +8,11 @@ import { initializerOf, declaredInPackage, decoratorsOf, decoratorCall } from '.
 import {
   effectiveProperty,
   referencesOf,
+  staticMemberName,
   resolveImportedBinding,
   isUnshadowedGlobal,
 } from '../../shared/analysis/ast-semantics.js';
+import { hasTestCaseFileName } from '../../shared/analysis/execution-context.js';
 import { sqlCode } from './sql-statement-text.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
@@ -242,6 +244,49 @@ function lowerBoundOnly(field: Node, checker: CheckerAdapter): boolean {
   return minimum;
 }
 
+const customGlobalPipes = new WeakMap<PerformanceRuleContext['program'], boolean>();
+
+// A global pipe may clamp or replace the query before it reaches the handler.
+function hasCustomGlobalPipe({ program, checker }: PerformanceRuleContext): boolean {
+  const cached = customGlobalPipes.get(program);
+  if (cached !== undefined) return cached;
+  function validationPipe(pipe: Expression, useClass = false): boolean {
+    const value = ts.skipOuterExpressions(pipe);
+    const target = useClass ? value : ts.isNewExpression(value) && value.expression;
+    const binding = target && resolveImportedBinding(target, checker);
+    return !!binding && binding.module === '@nestjs/common' && binding.exported === 'ValidationPipe';
+  }
+  function visit(node: Node): boolean {
+    if (
+      ts.isCallExpression(node) &&
+      staticMemberName(node.expression) === 'useGlobalPipes' &&
+      node.arguments.some((pipe) => !validationPipe(pipe))
+    )
+      return true;
+    if (ts.isObjectLiteralExpression(node)) {
+      const token = optionValue(node, 'provide');
+      const binding = token && resolveImportedBinding(token, checker);
+      if (binding?.module === '@nestjs/core' && binding.exported === 'APP_PIPE') {
+        const provider = optionValue(node, 'useClass');
+        const instance = optionValue(node, 'useValue');
+        return provider ? !validationPipe(provider, true) : !instance || !validationPipe(instance);
+      }
+    }
+    return !!ts.forEachChild(node, visit);
+  }
+  const files = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
+  const result = files.some(
+    (file) =>
+      !file.isDeclarationFile &&
+      !/[\\/]node_modules[\\/]/i.test(file.fileName) &&
+      !hasTestCaseFileName(file.fileName) &&
+      (file.text.includes('useGlobalPipes') || file.text.includes('APP_PIPE')) &&
+      visit(file),
+  );
+  customGlobalPipes.set(program, result);
+  return result;
+}
+
 function directQueryOffset(
   argument: Expression,
   value: Expression,
@@ -342,7 +387,8 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
       if (!statusesOf(requestSources, handler, context).includes('unbounded')) continue;
       if (
         !call.arguments.slice(0, source.parameterIndex).some(ts.isSpreadElement) &&
-        directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, context.checker)
+        directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, context.checker) &&
+        !hasCustomGlobalPipe(context)
       )
         return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`));
       const reason =

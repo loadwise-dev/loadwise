@@ -229,8 +229,20 @@ test('one-hop Nest DTO offsets distinguish lower bounds, caps and unknown valida
     @Controller('users') class ControllerClass {
       @Get() list(@Query() input: Pager) { return service.list(input); }
     }`;
-  const contexts = (code: string) => findings(code).map((finding) => Boolean(finding.contextualReason));
+  const contexts = (code: string, setup = 'app.useGlobalPipes(new ValidationPipe({ transform: true }));') =>
+    lint(header + code, {
+      ...files,
+      'bootstrap.ts': `import { ValidationPipe } from '@nestjs/common';
+        import { APP_PIPE as globalPipe } from '@nestjs/core';
+        declare const app: any;
+        ${setup}`,
+    })
+      .filter((finding: Finding) => finding.ruleId === RULE_ID)
+      .map((finding) => Boolean(finding.contextualReason));
   assert.deepEqual(contexts(source), [false]);
+  assert.deepEqual(contexts(source, 'app.useGlobalPipes(new ValidationPipe(), new CapOffsetPipe());'), [true]);
+  assert.deepEqual(contexts(source, 'const provider = { provide: globalPipe, useClass: CapOffsetPipe };'), [true]);
+  assert.deepEqual(contexts(source, 'const provider = { provide: globalPipe, useClass: ValidationPipe };'), [false]);
   assert.deepEqual(contexts(source.replace('@Min(0)', '@Min(0) @Max(250)')), []);
   assert.deepEqual(contexts(source.replace('@Min(0)', '@Min(0) @ValidateRange()')), [true]);
   assert.deepEqual(contexts(source.replace('return prisma', 'normalize(pager); return prisma')), [true]);
