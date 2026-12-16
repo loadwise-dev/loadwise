@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { Worker } from 'node:worker_threads';
 import { listFiles, createResolver } from './cli/inputs.js';
 import { createDuplicateIndex } from './quality/duplicates.js';
-import { archivedCopies, sourceContext } from './analysis/snapshot-context.js';
+import { archivedCopies, createSourceGroups, sourceContext } from './analysis/snapshot-context.js';
 import { exerciseSnapshot } from './analysis/exercise-snapshot.js';
 import { checkGraph } from './architecture/architecture.js';
 import { createEntryPoints } from './entry-points/entry-points.js';
@@ -197,9 +197,10 @@ function attachContextualReasons(
   findings: Finding[],
   snapshots: ReadonlySet<string>,
   generated: ReadonlySet<string>,
+  bundles: ReadonlySet<string>,
 ): void {
   for (const finding of findings) {
-    const reason = finding.contextualReason || sourceContext(finding, snapshots, generated, root);
+    const reason = finding.contextualReason || sourceContext(finding, snapshots, generated, root, bundles);
     if (reason) finding.contextualReason = reason;
   }
 }
@@ -294,7 +295,7 @@ async function scan(
   const constEnums = new Map<string, string[]>();
   const usages: ModuleUsage[] = [];
   const findings: Finding[] = checkPlacement(inventory, policy.placement);
-  const generated = new Set<string>();
+  const groups = createSourceGroups();
   const identifierIndex = createIdentifierIndex(root, indexIdentifiers);
   const fileFacts = new Map<string, SourceFacts>();
   const { analyses, polyglot } = await analyzeWithPolyglot(root, jsFiles, otherSources, parallelFrom, {
@@ -316,7 +317,7 @@ async function scan(
       usages.push(analysis.usage);
       continue;
     }
-    if (analysis.generated) generated.add(file);
+    groups.record(file, analysis);
     duplicates.addExtracted(file, analysis.duplicates);
     for (const finding of analysis.findings) findings.push(finding);
     for (const edge of analysis.edges) edges.push(edge);
@@ -356,7 +357,7 @@ async function scan(
   }))
     findings.push(finding);
   const snapshots = archivedCopies([...jsFiles, ...otherSources]);
-  attachContextualReasons(root, findings, snapshots, generated);
+  attachContextualReasons(root, findings, snapshots, groups.generated, groups.bundles);
   return {
     mode: 'source',
     ...sourceCoverage({

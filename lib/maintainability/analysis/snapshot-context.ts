@@ -5,6 +5,18 @@ import { readBoundedFixText } from '../../shared/fix/read-fix-text.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { isVendoredSourcePath } from './source-exclusions.js';
 import type { Finding } from '../../shared/types.js';
+import type { AnalyzedSource } from '../types/source-analysis.js';
+
+export function createSourceGroups() {
+  const generated = new Set<string>();
+  const bundles = new Set<string>();
+  function record(file: string, analysis: AnalyzedSource): void {
+    if (analysis.generated) generated.add(file);
+    if (analysis.bundled) bundles.add(file);
+  }
+  return { generated, bundles, record };
+}
+
 // A before/after tree in an archive is useful evidence only when a live counterpart exists.
 function archivedCopies(files: readonly string[]): Set<string> {
   const snapshots = new Map<string, string>();
@@ -75,6 +87,7 @@ function sourceContext(
   snapshots: ReadonlySet<string>,
   generated: ReadonlySet<string>,
   root?: string,
+  bundles?: ReadonlySet<string>,
 ): string | undefined {
   if (setupSourceRules.has(finding.ruleId)) {
     const reason = setupSourceContext(finding.file ?? '', root);
@@ -84,6 +97,8 @@ function sourceContext(
   if (finding.ruleId === 'duplicate-implementation') {
     const related: readonly Finding[] = Array.isArray(finding.related) ? finding.related : [];
     const sites = [finding, ...related];
+    if (bundles?.size && sites.length > 1 && sites.filter((site) => !bundles.has(site.file ?? '')).length < 2)
+      return 'Attributed library bundles account for the duplicate group.';
     if (
       sites.every((site) => !snapshots.has(site.file ?? '')) ||
       sites.filter((site) => !snapshots.has(site.file ?? '')).length >= 2
@@ -91,6 +106,7 @@ function sourceContext(
       return;
     return 'Historical snapshot locations account for the duplicate group.';
   }
+  if (bundles?.has(finding.file ?? '')) return 'This source appears to be a bundled library with upstream attribution.';
   if (generated.has(finding.file ?? '')) return 'This source is marked as generated; review the generator.';
   if (snapshots.has(finding.file ?? '')) return 'Archived before/after source has a corresponding live project file.';
   if (isVendoredFlowSource(finding.file ?? '', root)) return 'This source is vendored or minified.';

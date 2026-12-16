@@ -128,6 +128,23 @@ test('redundant-promise-wrapper: leaves real work, async executors and a shadowe
   assert.deepEqual(linesOf('redundant-promise-wrapper', shadowed), []);
 });
 
+test('var-declaration: a lowered arrow export needs a matching TypeScript source to be contextual', () => {
+  const file = 'seed/index.mjs';
+  function reason(text: string, sibling?: string) {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const findings = checkModernSyntax(source, file, (specifier) => (specifier === './index.ts' ? sibling : undefined));
+    const finding = findings.find(({ ruleId }) => ruleId === 'var-declaration');
+    assert.ok(finding);
+    return finding.contextualReason;
+  }
+  const emitted = 'var main = async (input) => input; export { main };';
+  assert.ok(reason(emitted, 'seed/index.ts'));
+  assert.equal(reason(emitted), undefined);
+  assert.equal(reason(emitted, 'other/index.ts'), undefined);
+  assert.equal(reason('var main = 1; export { main };', 'seed/index.ts'), undefined);
+  assert.equal(reason('var main = () => 1; export { other };', 'seed/index.ts'), undefined);
+});
+
 test('var-declaration: reports var in modules and inside TypeScript functions', () => {
   const source = ['export var a = 1;', 'export function b() {', '  for (var i = 0; i < 2; i++) {}', '}'].join('\n');
   assert.deepEqual(linesOf('var-declaration', source), [1, 3]);

@@ -10,6 +10,17 @@ function findings(source: string, file = 'src/module.ts'): { line?: number; leve
     .map((finding) => ({ line: finding.line, level: finding.contextualReason ? 'contextual' : 'default' }));
 }
 
+for (const [name, condition, level] of [
+  ['typeof mapping', 'T extends "string" ? string : T extends "function" ? Function : unknown', 'contextual'],
+  ['custom tag', 'T extends "handler" ? Function : never', 'default'],
+  ['fallback branch', 'T extends "function" ? string : Function', 'default'],
+  ['mixed wide types', 'T extends "function" ? Function : Object', 'default'],
+] as const) {
+  test(`unsafe-wide-type: ${name} receives ${level} guidance`, () => {
+    assert.deepEqual(findings(`export type Mapping<T> = ${condition};`), [{ line: 1, level }]);
+  });
+}
+
 test('unsafe-wide-type: reports the positive example at its source location', () => {
   const source = [
     'export function on(event: string, callback: Function): void {}',

@@ -49,7 +49,10 @@ const LOCAL_REASON = 'Used inside this module only, not in an exported signature
 const ESLINT_REASON = 'The project switched the matching lint rule off for this line.';
 const EXISTENTIAL_REASON =
   'Used as a type argument or type parameter default, where `unknown` often fails variance checks.';
+const CONSTRUCTOR_FALLBACK_REASON =
+  'The constructor helper accepts arbitrary arguments in the fallback when no constructor signature can be inferred.';
 const METADATA_REASON = 'Decorator and metadata APIs take class constructors typed as `Function`.';
+const FUNCTION_TAG_REASON = 'A typeof tag identifies a function without specifying its parameters or return type.';
 // `target: Function`, `entityClass: Function` and `type EntityClassOrSchema = Function | ...` hold class constructors.
 const CLASS_HOLDER_NAME = /^target$|class|constructor|ctor/i;
 
@@ -378,12 +381,34 @@ function collectEscapes(sourceFile: SourceFile): Escape[] {
   return [...escapes.values()];
 }
 
+function isConstructorFallback(typeNode: Node): boolean {
+  const { parent } = typeNode;
+  if (!ts.isArrayTypeNode(parent) || !ts.isParameter(parent.parent) || !parent.parent.dotDotDotToken) return false;
+  const signature = parent.parent.parent;
+  if (!ts.isConstructorTypeNode(signature) || signature.type.kind !== ts.SyntaxKind.UnknownKeyword) return false;
+  const conditional = signature.parent;
+  return (
+    ts.isConditionalTypeNode(conditional) &&
+    conditional.falseType === signature &&
+    ts.isConstructorTypeNode(conditional.extendsType) &&
+    ts.isConstructorTypeNode(conditional.trueType) &&
+    conditional.extendsType.parameters.some((parameter) => parameter.type && ts.isInferTypeNode(parameter.type))
+  );
+}
+
 function isExistentialPosition(typeNode: Node): boolean {
   const { parent } = typeNode;
   if (ts.isTypeParameterDeclaration(parent)) return parent.default === typeNode;
   if (!ts.isTypeReferenceNode(parent) && !ts.isExpressionWithTypeArguments(parent)) return false;
   const name = ts.isTypeReferenceNode(parent) ? parent.typeName : parent.expression;
   return !(ts.isIdentifier(name) && CONTAINER_TYPES.has(name.text));
+}
+
+function mapsFunctionTag(node: Node): boolean {
+  const conditional = node.parent;
+  if (!ts.isConditionalTypeNode(conditional) || conditional.trueType !== node) return false;
+  const tag = conditional.extendsType;
+  return ts.isLiteralTypeNode(tag) && ts.isStringLiteral(tag.literal) && tag.literal.text === 'function';
 }
 
 function namesClassConstructor({ typeNodes }: Escape): boolean {
@@ -424,6 +449,9 @@ function contextOf(
   if (lines.some(disabled)) return ESLINT_REASON;
   if (!isPublicSurface(escape.owner, exportedNames)) return LOCAL_REASON;
   if (escape.ruleId === 'explicit-any' && escape.typeNodes.every(isExistentialPosition)) return EXISTENTIAL_REASON;
+  if (escape.ruleId === 'explicit-any' && escape.typeNodes.every(isConstructorFallback))
+    return CONSTRUCTOR_FALLBACK_REASON;
+  if (escape.typeText === 'Function' && escape.typeNodes.every(mapsFunctionTag)) return FUNCTION_TAG_REASON;
   if (escape.typeText === 'Function' && (METADATA_API.test(sourceFile.text) || namesClassConstructor(escape))) {
     return METADATA_REASON;
   }

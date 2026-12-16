@@ -40,6 +40,30 @@ function isBundledLibrary(sourceFile: SourceFile): boolean {
   );
 }
 
+export function isAttributedBundle(source: SourceFile, file: string): boolean {
+  if (!/\.[cm]?js$/i.test(file) || source.text.length <= LARGE_LICENSED_FILE_CHARACTERS) return false;
+  const normalized = normalizeSlashes(file);
+  if (!/(?:^|\/)(?:assets|debug|dist|vendor)\//i.test(normalized)) return false;
+  const header = source.text.slice(0, LICENSE_HEADER_CHARACTERS);
+  const banner = ts
+    .getLeadingCommentRanges(header, 0)
+    ?.find((range) => range.kind === ts.SyntaxKind.MultiLineCommentTrivia);
+  if (!banner) return false;
+  const notice = header.slice(banner.pos, banner.end);
+  if (LIBRARY_LICENSE_MARKER.test(notice) && /@link\s+https?:\/\//.test(notice))
+    return (
+      /\bcopyright\b/i.test(notice) &&
+      /\bv?\d+\.\d+\.\d+\b/.test(notice) &&
+      header.includes('module.exports') &&
+      header.includes('define.amd')
+    );
+  return (
+    /(?:^|\/)assets\//i.test(normalized) &&
+    /@author\b[^\n]*https?:\/\//.test(notice) &&
+    /\b(?:REVISION|VERSION)\s*:\s*['"]\d/.test(header)
+  );
+}
+
 export function commentRangesOf(sourceFile: SourceFile): ts.CommentRange[] {
   const seenPositions = new Set<number>();
   const ranges = new Map<number, ts.CommentRange>();

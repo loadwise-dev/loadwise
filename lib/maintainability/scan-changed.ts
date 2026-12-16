@@ -4,7 +4,7 @@
 // duplicate-implementation, and dependency cycles that pass through unchanged files. Folder
 // boundaries and placement rules still run, since they only need the changed files' imports.
 import { listFiles, createResolver } from './cli/inputs.js';
-import { archivedCopies, sourceContext } from './analysis/snapshot-context.js';
+import { archivedCopies, createSourceGroups, sourceContext } from './analysis/snapshot-context.js';
 import { checkGraph } from './architecture/architecture.js';
 import { checkPlacement } from './architecture/layout.js';
 import { checkTsconfigStrictness } from './quality/tsconfig-strict.js';
@@ -65,7 +65,7 @@ async function scanChangedFiles(
   const findings: Finding[] = checkPlacement(inventory, policy.placement);
   const edges: ModuleEdge[] = [];
   const constEnums = new Map<string, string[]>();
-  const generated = new Set<string>();
+  const groups = createSourceGroups();
   targets.forEach((file, index: number) => {
     const analysis = analyzeSource(root, file, entries[index].text, resolve, {
       ...policy,
@@ -73,7 +73,7 @@ async function scanChangedFiles(
       limits: policy.limitsFor?.(file) ?? policy.limits,
     });
     if (analysis.parseErrors !== undefined) return reportUnparsable(root, skippedFiles, file, analysis.parseErrors);
-    if (analysis.generated) generated.add(file);
+    groups.record(file, analysis);
     for (const finding of analysis.findings) findings.push(finding);
     for (const edge of analysis.edges) edges.push(edge);
     constEnums.set(file, analysis.constEnums);
@@ -112,7 +112,8 @@ async function scanChangedFiles(
     findings.push(finding);
   const snapshots = archivedCopies(inventory);
   for (const finding of findings) {
-    const reason = finding.contextualReason || sourceContext(finding, snapshots, generated, root);
+    const reason =
+      finding.contextualReason || sourceContext(finding, snapshots, groups.generated, root, groups.bundles);
     if (reason) finding.contextualReason = reason;
   }
   return {

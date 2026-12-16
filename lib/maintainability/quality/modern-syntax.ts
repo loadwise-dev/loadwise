@@ -11,6 +11,7 @@ import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { eslintDisabledLines, isBundledLibrary } from '../analysis/source-exclusions.js';
 import type { Expression, Node, SignatureDeclaration, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';
+import type { SpecifierResolver } from '../types/module-resolver.js';
 
 const TYPESCRIPT_FILE = /\.[cm]?tsx?$/i;
 // `.mjs`, `.cjs`, `.mts` and `.cts` files always get their own scope, so a top-level `var` is not a global.
@@ -315,7 +316,30 @@ function thenChainContext(shape: ChainShape, isTest: boolean): string | undefine
   if (shape === 'settled') return SETTLED_CHAIN_CONTEXT;
 }
 
-function checkModernSyntax(sourceFile: SourceFile, file: string): Finding[] {
+// A bundler may lower an exported const arrow to a var and a trailing export list.
+// Require a matching TypeScript source in the scan before treating it as output.
+function emittedArrowContext(
+  node: ts.VariableDeclarationList,
+  source: SourceFile,
+  file: string,
+  resolve?: SpecifierResolver,
+): string | undefined {
+  if (!resolve || !file.endsWith('.mjs') || source.statements.length !== 2 || node.declarations.length !== 1) return;
+  const [statement, trailing] = source.statements;
+  if (node.parent !== statement || !ts.isExportDeclaration(trailing) || trailing.moduleSpecifier) return;
+  const { name, initializer } = node.declarations[0];
+  if (!ts.isIdentifier(name) || !initializer || !ts.isArrowFunction(initializer)) return;
+  const clause = trailing.exportClause;
+  if (!clause || !ts.isNamedExports(clause) || clause.elements.length !== 1) return;
+  const [entry] = clause.elements;
+  if (entry.propertyName || entry.name.text !== name.text) return;
+  const sibling = normalizeSlashes(file).replace(/\.mjs$/, '.ts');
+  const specifier = './' + sibling.slice(sibling.lastIndexOf('/') + 1);
+  if (resolve(specifier, source.fileName) === sibling)
+    return 'This module resembles bundled output beside a TypeScript source. Review the source before editing it.';
+}
+
+function checkModernSyntax(sourceFile: SourceFile, file: string, resolve?: SpecifierResolver): Finding[] {
   if (isExcludedSource(file, sourceFile) || BUILD_OUTPUT_PATH.test(normalizeSlashes(file))) return [];
   if (isBundledLibrary(sourceFile)) return [];
   const scope = fileScopeOf(sourceFile, file);
@@ -331,7 +355,7 @@ function checkModernSyntax(sourceFile: SourceFile, file: string): Finding[] {
     if (isRedundantPromiseWrapper(node)) wrappers.push(node);
     if (!scope.modernFile) return;
     if (isFunctionScopedVar(node) && isReportableVar(node, sourceFile, { ...scope, isTest, varDisabled }))
-      findings.push(findingAt(sourceFile, file, node, varRule));
+      findings.push(findingAt(sourceFile, file, node, varRule, emittedArrowContext(node, sourceFile, file, resolve)));
     if (isArgumentsReference(node) && isReportableArguments(node, sourceFile, restParamsDisabled)) {
       const owner = argumentsOwner(node);
       if (owner && !declaresNamedParameter(owner) && !argumentsOwners.has(owner)) argumentsOwners.set(owner, node);

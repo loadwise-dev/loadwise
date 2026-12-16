@@ -50,6 +50,7 @@ export interface AnalyzedSource {
   parseErrors?: undefined;
   failure?: undefined;
   generated: boolean;
+  bundled: boolean;
   duplicates: ExtractedImplementations | undefined;
   findings: Finding[];
   edges: ModuleEdge[];

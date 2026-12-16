@@ -10,6 +10,20 @@ function findings(source: string, file = 'src/module.ts'): { line?: number; leve
     .map((finding) => ({ line: finding.line, level: finding.contextualReason ? 'contextual' : 'default' }));
 }
 
+test('explicit-any: an inferred constructor fallback is contextual but a concrete constructor still warns', () => {
+  const source = [
+    'export type Constructor<T> = T extends new (...args: infer P) => infer V',
+    '  ? new (...args: P) => V : new (...args: any[]) => unknown;',
+    'export type Factory = new (...args: any[]) => unknown;',
+    'export type Other<T> = T extends string ? never : new (...args: any[]) => unknown;',
+  ].join('\n');
+  assert.deepEqual(findings(source), [
+    { line: 1, level: 'contextual' },
+    { line: 3, level: 'default' },
+    { line: 4, level: 'default' },
+  ]);
+});
+
 test('explicit-any: reports the positive example at its source location', () => {
   const source = [
     'export function load(id: any, options: Record<string, any>): Promise<any> { return id; }',

@@ -5,6 +5,7 @@ import { extractImplementations, generatedSource } from '../quality/duplicates.j
 import { checkDeclarativeImports } from '../quality/declarative-imports.js';
 import { analyzeFunctions } from '../quality/functions.js';
 import { collectEdges, exportedConstEnums } from '../architecture/architecture.js';
+import { isAttributedBundle } from './source-exclusions.js';
 import { checkDataAccess } from '../architecture/data-access.js';
 import { checkSizeLimits } from '../quality/size-limits.js';
 import { collectModuleUsage } from '../unused/module-usage.js';
@@ -87,6 +88,7 @@ function analyzeSource(
   if (generated) usage.dynamicUnresolved = [];
   return {
     generated,
+    bundled: isAttributedBundle(source, file),
     duplicates: extractImplementations(source, file, generated, limits?.minDuplicateNodes),
     findings: [
       ...analyzeFunctions(source, file, limits),
@@ -97,7 +99,7 @@ function analyzeSource(
       ...checkStrayConsole(source, file, compilerOptions ?? {}, limits?.allowedConsoleMethods, resolve),
       ...checkDeprecatedApis(source, file),
       ...checkTypeSafetyHygiene(source, file),
-      ...checkModernSyntax(source, file),
+      ...checkModernSyntax(source, file, resolve),
     ],
     edges: collectEdges(source, file, resolve, compilerOptions),
     constEnums: exportedConstEnums(source),
