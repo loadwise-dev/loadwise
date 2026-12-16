@@ -424,7 +424,8 @@ const descriptionByRule = {
   'java-string-concat-in-loop': 'String concatenation in a Java loop allocates repeatedly; use StringBuilder.',
   'js-fixed-regexp-in-loop': 'A stateless RegExp is repeatedly constructed from fixed arguments.',
   'json-roundtrip-clone': 'A value is deep-cloned with JSON.parse(JSON.stringify(...)) on a request path.',
-  'json-stringify-in-loop': 'JSON.stringify runs inside a loop instead of serializing once or streaming.',
+  'json-stringify-in-loop':
+    'JSON.stringify runs in a loop. Serialize an unchanged value once and keep changing values inside the loop.',
   'known-reads-awaited-serially':
     'Two independent reads from a configured parallelReads group are awaited one after the other.',
   'list-count-per-request': 'A list endpoint runs a full count query on every request.',
