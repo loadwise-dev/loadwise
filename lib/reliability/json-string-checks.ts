@@ -22,11 +22,13 @@ function testedParameter(declaration: SignatureDeclaration): Identifier | undefi
   const value = ts.isBlock(body)
     ? body.statements.length === 1 && ts.isReturnStatement(body.statements[0]) && body.statements[0].expression
     : body;
-  // A conjunction can only succeed if its first check succeeded. The same
-  // implication does not hold for a disjunction.
+  // Skip plain flags only. An earlier assignment or call could change the
+  // parameter before the typeof check, invalidating it for the caller.
   let test = value && ts.skipOuterExpressions(value);
-  while (test && ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
-    test = ts.skipOuterExpressions(test.left);
+  while (test && ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+    const left = ts.skipOuterExpressions(test.left);
+    test = ts.isIdentifier(left) ? ts.skipOuterExpressions(test.right) : left;
+  }
   if (!test || !ts.isBinaryExpression(test) || test.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken)
     return;
   const [operand, kind] = ts.isTypeOfExpression(test.left) ? [test.left, test.right] : [test.right, test.left];

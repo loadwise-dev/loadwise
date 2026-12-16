@@ -133,6 +133,7 @@ test('custom string predicates protect only their checked argument', () => {
     source,
     source.replace('if (isString(message))', 'if (!isString(message)) return;'),
     source.replace(': value is string', ''),
+    source.replace(': value is string', '').replace('return typeof value', 'return other && typeof value'),
     source.replace(': value is string', '').replace("=== 'string'", "=== 'string' && value.length > 0"),
     source.replace(
       "function isString(value: unknown): value is string { return typeof value === 'string'; }",
@@ -174,6 +175,13 @@ test('only an unconditional string assertion on the fallback protects later meth
     check(message);
     return message.trim();
   }`;
+  const property = source
+    .replace('const message =', 'check(data.message); const message =')
+    .replace('check(message);', '');
+  assert.deepEqual(casts(property), [{ line: 2, level: 'contextual' }]);
+  assert.deepEqual(casts(property.replace('check(data.message)', 'check(data.other)')), [
+    { line: 2, level: 'default' },
+  ]);
   const alternate = source.replace('check(value:', 'check(label: unknown, value:');
   for (const candidate of [
     source,

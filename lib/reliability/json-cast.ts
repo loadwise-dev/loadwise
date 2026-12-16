@@ -493,8 +493,7 @@ function exits(statement: Statement): boolean {
 }
 
 function assertsString(statement: Statement, target: GuardTarget): boolean {
-  if (typeof target === 'string' || !ts.isIdentifier(target.reference) || !ts.isExpressionStatement(statement))
-    return false;
+  if (typeof target === 'string' || !ts.isExpressionStatement(statement)) return false;
   const call = ts.skipOuterExpressions(statement.expression);
   if (
     !ts.isCallExpression(call) ||
@@ -515,8 +514,9 @@ function hasRejectionGuardBefore(parent: Node, child: Node, target: GuardTarget)
   return statements
     .slice(0, index)
     .some(
-      (statement) =>
-        assertsString(statement, target) ||
+      (statement, position) =>
+        ((position === index - 1 || (typeof target !== 'string' && ts.isIdentifier(target.reference))) &&
+          assertsString(statement, target)) ||
         (ts.isIfStatement(statement) &&
           !statement.elseStatement &&
           exits(statement.thenStatement) &&
