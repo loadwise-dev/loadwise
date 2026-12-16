@@ -1,4 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
+import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import { constInitializer, effectiveProperty, referencesOf } from '../../shared/analysis/ast-semantics.js';
 import { uncappedCallSites } from '../taint/index.js';
 import { isGuardedByCondition, isReassigned } from '../taint/guards.js';
@@ -151,7 +152,7 @@ function guardedByListing(
   if (
     !ts.isVariableDeclaration(declaration) ||
     declaration.initializer !== trace.sourceNode ||
-    !(declaration.parent.flags & ts.NodeFlags.Const)
+    !isConstDeclaration(declaration)
   )
     return false;
   return isGuardedByCondition(call, (condition, truth) => {
