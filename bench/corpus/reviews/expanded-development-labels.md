@@ -15,12 +15,14 @@ The scorecard at b3416ddce used 1,131 labels. Relative to that version the new s
 
 Replaying the [release reports](0.12.2.md) on the original scorecard labels produced no regression. The same reports on the expanded sample give the following starting point for a matched comparison.
 
-| Checker         | True positives | False positives | Missed | Precision |  Recall |
-| --------------- | -------------: | --------------: | -----: | --------: | ------: |
-| Performance     |            312 |              55 |      3 |    85.01% |  99.05% |
-| Reliability     |            181 |              31 |      3 |    85.38% |  98.37% |
-| Maintainability |            272 |              11 |      0 |    96.11% | 100.00% |
-| Security        |            169 |              20 |      9 |    89.42% |  94.94% |
-| Accessibility   |            131 |              11 |      0 |    92.25% | 100.00% |
+The table includes all 1,685 measured sites. A true negative is a reviewed negative example with no default warning. That includes cases available only as contextual advice. The 477 true negatives stay outside both precision and recall. Precision uses the 1,193 default warnings. Recall uses the 1,080 reviewed positives, including 15 misses.
+
+| Checker         | True positives | False positives | Missed | True negatives | Measured | Precision |  Recall |
+| --------------- | -------------: | --------------: | -----: | -------------: | -------: | --------: | ------: |
+| Performance     |            312 |              55 |      3 |            253 |      623 |    85.01% |  99.05% |
+| Reliability     |            181 |              31 |      3 |             63 |      278 |    85.38% |  98.37% |
+| Maintainability |            272 |              11 |      0 |             16 |      299 |    96.11% | 100.00% |
+| Security        |            169 |              20 |      9 |            136 |      334 |    89.42% |  94.94% |
+| Accessibility   |            131 |              11 |      0 |              9 |      151 |    92.25% | 100.00% |
 
 Reviewed sites include examples selected from checker output and targeted investigations. These results describe that sample. They cannot establish how many unlabelled defects a checker might miss.
