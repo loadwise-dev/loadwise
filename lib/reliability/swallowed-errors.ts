@@ -1,106 +1,46 @@
+import { swallowedRejection } from './swallowed-rejections.js';
 import { ts } from '../shared/analysis/compiler.js';
-import { isUnshadowedGlobal, outermostExpression, referencesOf } from '../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
 import { walkNodes } from './walk.js';
 import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
 import { vendoredFolder } from './source-helpers.js';
 import type {
-  ArrowFunction,
   Block,
   CallExpression,
   CatchClause,
   Expression,
-  FunctionExpression,
   Node,
   ParameterDeclaration,
   SignatureDeclaration,
   SourceFile,
   Statement,
-  TypeNode,
   TryStatement,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { enclosingFunction } from '../shared/analysis/ast-helpers.js';
+import {
+  loggerNames,
+  callOf,
+  withoutWrappers,
+  calleeNames,
+  isLoggingCall,
+  isCleanupCall,
+  hasComment,
+  insideCleanupPath,
+  nextStatement,
+  messageText,
+  logExplainsFallback,
+  hasExplanatoryLeadingComment,
+  advice,
+  reportsFailure,
+} from './swallowed-error-helpers.js';
 
 const javaScriptFile = /\.[cm]?jsx?$/i;
 const bundleVersion = /^\/\*+!?\s*(?:\*\s*)?(?:@license\s+)?[\w@][\w@./-]*[ \t]+v?\d+\.\d+\.\d+\b/i;
 // The whole comment webpack's minifier writes when it extracts licenses; the same words in prose are authored.
 const bundleLicenseNotice = /^\/\*! For license information please see \S+\.LICENSE\.txt(?:\?\S*)? \*\/$/;
-const loggerNames = new Set(['console', 'logger', 'log']);
-const loggingMethods = new Set(['log', 'info', 'warn', 'error', 'debug', 'trace', 'fatal', 'dir', 'table']);
-const cleanupMethods = new Set([
-  'close',
-  'destroy',
-  'release',
-  'rollback',
-  'disconnect',
-  'end',
-  'unlink',
-  'rm',
-  'kill',
-]);
-
-function callOf(statement: Statement): CallExpression | undefined {
-  if (!ts.isExpressionStatement(statement)) return;
-  const expression = ts.isAwaitExpression(statement.expression)
-    ? statement.expression.expression
-    : statement.expression;
-  return ts.isCallExpression(expression) ? expression : undefined;
-}
-
-// Parentheses, casts and non-null assertions do not change which function is called.
-function withoutWrappers(expression: Expression): Expression {
-  while (
-    ts.isParenthesizedExpression(expression) ||
-    ts.isAsExpression(expression) ||
-    ts.isNonNullExpression(expression) ||
-    ts.isTypeAssertionExpression(expression) ||
-    ts.isSatisfiesExpression(expression)
-  )
-    expression = expression.expression;
-  return expression;
-}
-
-// Names along a call's receiver chain, base first: `this.logger.warn(...)` gives ['this', 'logger',
-// 'warn'].
-function calleeNames(call: CallExpression): string[] {
-  const names: string[] = [];
-  let receiver = withoutWrappers(call.expression);
-  while (ts.isPropertyAccessExpression(receiver)) {
-    names.unshift(receiver.name.text);
-    receiver = withoutWrappers(receiver.expression);
-  }
-  if (ts.isIdentifier(receiver)) names.unshift(receiver.text);
-  else if (receiver.kind === ts.SyntaxKind.ThisKeyword) names.unshift('this');
-  return names;
-}
-
-function isLoggingCall(statement: Statement | CallExpression) {
-  const call = ts.isCallExpression(statement) ? statement : callOf(statement);
-  if (!call) return false;
-  const names = calleeNames(call);
-  const [base, owner] = names;
-  const method = names.at(-1) ?? '';
-  if (!loggingMethods.has(method)) return false;
-  return loggerNames.has(base) || (base === 'this' && /^_?(?:logger|log)$/i.test(owner ?? ''));
-}
-
-function isCleanupCall(statement: Statement) {
-  const call = callOf(statement);
-  return call !== undefined && cleanupMethods.has(calleeNames(call).at(-1) ?? '');
-}
-
-// Comments can follow the opening brace or any statement, on the same line or the next.
-function hasComment(sourceFile: SourceFile, block: Block): boolean {
-  const text = sourceFile.text;
-  const positions = [block.getStart(sourceFile) + 1, ...block.statements.map((statement: Statement) => statement.end)];
-  return positions.some(
-    (position) =>
-      ts.getLeadingCommentRanges(text, position)?.length || ts.getTrailingCommentRanges(text, position)?.length,
-  );
-}
-
 // `try { require('optional-dependency') } catch {}` is how an optional feature is detected.
 function probesOptionalModule(tryBlock: Block): boolean {
   let found = false;
@@ -111,15 +51,6 @@ function probesOptionalModule(tryBlock: Block): boolean {
       found = true;
   });
   return found;
-}
-
-// A failed cleanup in a finally or catch block must not hide the error that is already propagating.
-function insideCleanupPath(node: Node) {
-  for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isFunctionLike(parent)) return false;
-    if (ts.isCatchClause(parent) || (ts.isTryStatement(parent) && parent.finallyBlock === child)) return true;
-  }
-  return false;
 }
 
 // A per-item log inside a loop is a common way to keep going, so only a later statement in the same
@@ -171,12 +102,6 @@ function assignsOverDefault(tryStatement: TryStatement): boolean {
   if (!targets?.length || !ts.isBlock(tryStatement.parent)) return false;
   const earlier = tryStatement.parent.statements.slice(0, tryStatement.parent.statements.indexOf(tryStatement));
   return targets.every((target) => earlier.some((statement: Statement) => declaresWithDefault(statement, target)));
-}
-
-function nextStatement(statement: Statement): Statement | undefined {
-  const parent = statement.parent;
-  if (!ts.isBlock(parent) && !ts.isSourceFile(parent)) return;
-  return parent.statements[parent.statements.indexOf(statement) + 1];
 }
 
 // `try { ... } catch {} return null;`: the caller receives a typed fallback result.
@@ -239,6 +164,33 @@ function hasDeclaredFallback(tryStatement: TryStatement): boolean {
 // `try { return parse(); } catch {} throw new Error()`, or a loop that tries each server and throws
 // once all have
 // failed: the failure still reaches the caller.
+function rejectsMissingAssignment(statement: TryStatement, checker?: CheckerAdapter): boolean {
+  const block = statement.parent;
+  if (!checker || !ts.isBlock(block) || statement.finallyBlock || statement.tryBlock.statements.length !== 1)
+    return false;
+  const [target] = plainAssignments(statement.tryBlock.statements) ?? [];
+  const previous = block.statements[block.statements.indexOf(statement) - 1];
+  if (
+    !target ||
+    !previous ||
+    !ts.isVariableStatement(previous) ||
+    !previous.declarationList.declarations.some(
+      (entry) => !entry.initializer && ts.isIdentifier(entry.name) && entry.name.text === target,
+    )
+  )
+    return false;
+  const guard = nextStatement(statement);
+  if (!guard || !ts.isIfStatement(guard) || !reportsFailure(guard.thenStatement)) return false;
+  const condition = guard.expression;
+  return (
+    ts.isBinaryExpression(condition) &&
+    condition.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+    ts.isIdentifier(condition.left) &&
+    condition.left.text === target &&
+    isUnshadowedGlobal(condition.right, 'undefined', checker)
+  );
+}
+
 function throwsAfter(tryStatement: TryStatement): boolean {
   const body = tryStatement.parent;
   const loop =
@@ -277,11 +229,34 @@ function passesToNext(tryStatement: TryStatement): boolean {
 
 // A cache read or write that fails falls back to the source of truth, so only cache calls may be
 // awaited.
+function projectsKeys(node: CallExpression): boolean {
+  const map = node.expression;
+  const projection = node.arguments[0];
+  if (
+    !ts.isPropertyAccessExpression(map) ||
+    map.name.text !== 'map' ||
+    !projection ||
+    !ts.isArrowFunction(projection) ||
+    projection.parameters.length !== 1 ||
+    !ts.isPropertyAccessExpression(projection.body) ||
+    !ts.isIdentifier(projection.body.expression)
+  )
+    return false;
+  const [{ name }] = projection.parameters;
+  return ts.isIdentifier(name) && projection.body.expression.text === name.text;
+}
+
 function onlyAwaitsCache(tryBlock: Block, checker?: CheckerAdapter): boolean {
   const awaited: Expression[] = [];
   let otherCall = false;
   walkNodes(tryBlock, (node: Node) => {
     if (ts.isCallExpression(node) && !calleeNames(node).some((name) => /cache/i.test(name))) {
+      if (
+        projectsKeys(node) &&
+        ts.isCallExpression(node.parent) &&
+        calleeNames(node.parent).some((name) => /cache/i.test(name))
+      )
+        return;
       // Cache entries often carry an expiration timestamp.
       const callee = node.expression;
       if (
@@ -303,26 +278,6 @@ function onlyAwaitsCache(tryBlock: Block, checker?: CheckerAdapter): boolean {
   );
 }
 
-const fallbackWording =
-  /\b(?:continu|without\b|will recover|fall(?:ing|s)? ?back|skipp|best[- ]effort|ignor|non[- ]blocking|will retry|waiting for|deferred\b[^.\n]*\bto (?:the )?\w+ job\b)/i;
-
-function messageText(call: CallExpression): string {
-  const parts: string[] = [];
-  walkNodes(call, (node: Node) => {
-    if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) parts.push(node.text);
-  });
-  return parts.join(' ');
-}
-
-// `logger.warn('refresh failed, the existing token will continue to work')` explains the fallback
-// like a comment.
-function logExplainsFallback(statements: readonly Statement[]): boolean {
-  return statements.some((statement: Statement) => {
-    const call = callOf(statement);
-    return call !== undefined && fallbackWording.test(messageText(call));
-  });
-}
-
 function onlySerializesTelemetry(tryBlock: Block): boolean {
   if (!tryBlock.statements.length) return false;
   let hasStringify = false;
@@ -337,12 +292,33 @@ function onlySerializesTelemetry(tryBlock: Block): boolean {
   return hasStringify && !hasOtherCall;
 }
 
-const explanatoryComment =
-  /\b(?:error|errors|exception|exceptions|fails?|failed|failing|failure|failures|throw|throws|thrown|reject|rejects|rejected|safe|ignore|ignored|ignoring|fall back|fallback|optional|best[- ]effort|non[- ]blocking|without blocking|never block|retry|retries|swallow|swallowed|expected|benign|harmless|no[- ]?op|will recover|defaults?|missing|continu\w*|skipp\w*|lint|eslint|loadwise)\b/i;
-
-function hasExplanatoryLeadingComment(sourceFile: SourceFile, pos: number): boolean {
-  const ranges = ts.getLeadingCommentRanges(sourceFile.text, pos);
-  return Boolean(ranges?.some((range) => explanatoryComment.test(sourceFile.text.slice(range.pos, range.end))));
+function usesErrorFallback(statement: TryStatement): boolean {
+  const statements = statement.tryBlock.statements;
+  if (!ts.isBlock(statement.parent) || statements.length !== 2) return false;
+  const [read, assignment] = statements;
+  if (!ts.isVariableStatement(read) || read.declarationList.declarations.length !== 1) return false;
+  const [response] = read.declarationList.declarations;
+  const value = response.initializer;
+  if (
+    !value ||
+    !ts.isAwaitExpression(value) ||
+    !ts.isCallExpression(value.expression) ||
+    calleeNames(value.expression).at(-1) !== 'json' ||
+    !ts.isIdentifier(response.name)
+  )
+    return false;
+  const targets = plainAssignments([assignment]);
+  if (!targets?.length || !ts.isExpressionStatement(assignment) || !ts.isBinaryExpression(assignment.expression))
+    return false;
+  const field = assignment.expression.right;
+  if (
+    !ts.isPropertyAccessExpression(field) ||
+    !ts.isIdentifier(field.expression) ||
+    field.expression.text !== response.name.text
+  )
+    return false;
+  const previous = statement.parent.statements[statement.parent.statements.indexOf(statement) - 1];
+  return !!previous && declaresWithDefault(previous, targets[0]);
 }
 
 function swallowKind(
@@ -357,10 +333,17 @@ function swallowKind(
   if (hasExplanatoryLeadingComment(sourceFile, tryStatement.pos)) return;
   if (probesOptionalModule(tryStatement.tryBlock) || insideCleanupPath(tryStatement)) return;
   if (tryStatement.tryBlock.statements.length && tryStatement.tryBlock.statements.every(isCleanupCall)) return;
-  if (assignsOverDefault(tryStatement) || throwsAfter(tryStatement) || returnsEmptyAfter(tryStatement)) return;
+  if (
+    assignsOverDefault(tryStatement) ||
+    throwsAfter(tryStatement) ||
+    returnsEmptyAfter(tryStatement) ||
+    rejectsMissingAssignment(tryStatement, checker)
+  )
+    return;
   if (retriesInLoop(tryStatement) || passesToNext(tryStatement)) return;
   if (onlyAwaitsCache(tryStatement.tryBlock, checker) || onlySerializesTelemetry(tryStatement.tryBlock)) return;
-  if (!statements.length) return hasDeclaredFallback(tryStatement) ? undefined : 'empty';
+  if (!statements.length)
+    return hasDeclaredFallback(tryStatement) || usesErrorFallback(tryStatement) ? undefined : 'empty';
   if (statements.every(isLoggingCall) && continuesAfter(tryStatement) && !logExplainsFallback(statements))
     return 'logs';
 }
@@ -391,9 +374,6 @@ function hasBundleBanner(sourceFile: SourceFile, file: string): boolean {
   );
 }
 
-const advice =
-  ' The failure is hidden from the caller, so the code carries on as if it had succeeded. Rethrow, return an error value, record a failure status, or add a comment saying why ignoring the error is safe.';
-
 function swallowedErrorApplies(sourceFile: SourceFile, file: string, isGenerated?: boolean): boolean {
   return (
     !testPathKind(file) &&
@@ -404,215 +384,150 @@ function swallowedErrorApplies(sourceFile: SourceFile, file: string, isGenerated
   );
 }
 
-function isPromiseTypeNode(type: TypeNode | undefined): boolean {
-  return (
-    type !== undefined &&
-    ts.isTypeReferenceNode(type) &&
-    ts.isIdentifier(type.typeName) &&
-    (type.typeName.text === 'Promise' || type.typeName.text === 'PromiseLike')
-  );
-}
-
-function declaresPromiseParameter(node: Node, name: string): boolean {
-  if (!ts.isFunctionLike(node)) return false;
-  return node.parameters.some(
-    (param) => ts.isIdentifier(param.name) && param.name.text === name && isPromiseTypeNode(param.type),
-  );
-}
-
-function isPromiseTypedName(name: string, scopeNode: Node): boolean {
-  for (let current: Node | undefined = scopeNode; current; current = current.parent) {
-    if (ts.isFunctionLike(current)) {
-      const param = current.parameters.find((entry) => ts.isIdentifier(entry.name) && entry.name.text === name);
-      if (param) return isPromiseTypeNode(param.type);
-    }
-    if (!ts.isBlock(current) && !ts.isSourceFile(current)) continue;
-    for (const statement of current.statements) {
-      if (!ts.isVariableStatement(statement)) continue;
-      const declaration = statement.declarationList.declarations.find(
-        (entry) => ts.isIdentifier(entry.name) && entry.name.text === name,
-      );
-      if (declaration)
-        return (
-          isPromiseTypeNode(declaration.type) ||
-          !!(declaration.initializer && isPromiseReceiver(declaration.initializer, false))
-        );
-    }
-  }
-  return false;
-}
-
-function isRejectionHandler(receiver: Expression, checker?: CheckerAdapter): boolean {
-  if (isPromiseReceiver(receiver)) return true;
-  if (!checker) return false;
-  const type = checker.getTypeAtLocation(receiver);
-  if (!type.getProperty('then')) return false;
-  const awaited = checker.getAwaitedType(type);
-  return !!awaited && awaited !== type;
-}
-
-function isPromiseReceiver(expression: Expression, allowLookup = true): boolean {
-  const receiver = withoutWrappers(expression);
-  if (ts.isNewExpression(receiver) && ts.isIdentifier(receiver.expression) && receiver.expression.text === 'Promise') {
-    return true;
-  }
-  if (ts.isCallExpression(receiver)) {
-    const callee = withoutWrappers(receiver.expression);
-    if (ts.isPropertyAccessExpression(callee)) {
-      const target = withoutWrappers(callee.expression);
-      if (ts.isIdentifier(target) && target.text === 'Promise') return true;
-      if (['then', 'catch', 'finally'].includes(callee.name.text)) return true;
-    }
-    if (ts.isIdentifier(callee) && callee.text === 'fetch') return true;
-  }
-  if (allowLookup && ts.isIdentifier(receiver)) {
-    return isPromiseTypedName(receiver.text, receiver);
-  }
-  return false;
-}
-
-function promiseSwallowKind(sourceFile: SourceFile, body: Block | Expression): 'empty' | 'logs' | undefined {
-  if (!ts.isBlock(body)) {
-    if (
-      ts.getLeadingCommentRanges(sourceFile.text, body.pos)?.length ||
-      ts.getTrailingCommentRanges(sourceFile.text, body.pos)?.length ||
-      ts.getTrailingCommentRanges(sourceFile.text, body.end)?.length
-    )
-      return;
-    const expression = withoutWrappers(body);
-    const call = ts.isAwaitExpression(expression) ? withoutWrappers(expression.expression) : expression;
-    if (ts.isCallExpression(call) && isLoggingCall(call) && !fallbackWording.test(messageText(call))) return 'logs';
-    return;
-  }
-  if (hasComment(sourceFile, body)) return;
-  if (!body.statements.length) return 'empty';
-  if (body.statements.every(isLoggingCall) && !logExplainsFallback(body.statements)) return 'logs';
-}
-
-function returnsCatchResult(call: CallExpression): boolean {
-  const parent = outermostExpression(call).parent;
-  const owner = ts.isAwaitExpression(parent) ? outermostExpression(parent).parent : parent;
-  return ts.isReturnStatement(owner) || ts.isArrowFunction(owner);
-}
-
-function reportsFailure(statement: Statement): boolean {
-  if (ts.isBlock(statement)) return statement.statements.length === 1 && reportsFailure(statement.statements[0]);
-  if (ts.isThrowStatement(statement)) return true;
-  if (!ts.isReturnStatement(statement) || !statement.expression) return false;
-  const result = withoutWrappers(statement.expression);
-  if (result.kind === ts.SyntaxKind.FalseKeyword) return true;
-  if (!ts.isCallExpression(result) || calleeNames(result).join('.') !== 'Response.json') return false;
-  const options = result.arguments[1];
-  if (!options || !ts.isObjectLiteralExpression(options)) return false;
-  const status = options.properties.at(-1);
-  return (
-    !!status &&
-    ts.isPropertyAssignment(status) &&
-    ts.isIdentifier(status.name) &&
-    status.name.text === 'status' &&
-    ts.isNumericLiteral(status.initializer) &&
-    /^[45]\d\d$/.test(status.initializer.text)
-  );
-}
-
-// An empty or log-only block resolves to undefined. The next guard handles precisely that result.
-function guardsMissingResult(call: CallExpression): boolean {
-  const awaited = outermostExpression(call).parent;
-  if (!ts.isAwaitExpression(awaited)) return false;
-  const declaration = outermostExpression(awaited).parent;
-  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
-  const list = declaration.parent;
-  if (!ts.isVariableDeclarationList(list) || list.declarations.length !== 1 || !ts.isVariableStatement(list.parent))
-    return false;
-  const guard = nextStatement(list.parent);
-  if (!guard || !ts.isIfStatement(guard)) return false;
-  const condition = withoutWrappers(guard.expression);
-  if (!ts.isPrefixUnaryExpression(condition) || condition.operator !== ts.SyntaxKind.ExclamationToken) return false;
-  const target = withoutWrappers(condition.operand);
-  return ts.isIdentifier(target) && target.text === declaration.name.text && reportsFailure(guard.thenStatement);
-}
-
-function observesPendingField(call: CallExpression, receiver: Expression, checker?: CheckerAdapter): boolean {
-  if (!checker || !ts.isExpressionStatement(outermostExpression(call).parent)) return false;
+function logsDerivedDisplay(block: Block): boolean {
+  const [setup, output] = block.statements;
   if (
-    !ts.isPropertyAccessExpression(receiver) ||
-    receiver.expression.kind !== ts.SyntaxKind.ThisKeyword ||
-    !ts.isIdentifier(receiver.name)
+    block.statements.length !== 2 ||
+    !ts.isVariableStatement(setup) ||
+    setup.declarationList.declarations.length !== 1 ||
+    !isLoggingCall(output)
   )
     return false;
-  const owner = ts.findAncestor(call, ts.isClassLike);
-  if (!owner || !/\bsuppress unhandled rejection\b/i.test(call.getFullText().slice(0, call.getLeadingTriviaWidth())))
-    return false;
-  return referencesOf(receiver.name, owner, checker).some(
-    ({ parent }) =>
-      ts.isPropertyAccessExpression(parent) &&
-      parent.expression.kind === ts.SyntaxKind.ThisKeyword &&
-      ts.isAwaitExpression(outermostExpression(parent).parent),
-  );
-}
-
-function finalizerCleanup(call: CallExpression, receiver: Expression): boolean {
+  const [{ name, initializer }] = setup.declarationList.declarations;
   if (
-    !ts.isCallExpression(receiver) ||
-    !/^(?:cleanup|dispose|unlink|rm|close)$/.test(calleeNames(receiver).at(-1) ?? '')
+    !ts.isIdentifier(name) ||
+    !initializer ||
+    !ts.isCallExpression(initializer) ||
+    !/^(?:(?:format|render)(?:[A-Z]\w*)?|build\w*(?:Table|Report|Message))$/.test(calleeNames(initializer).at(-1) ?? '')
   )
     return false;
-  const callback = outermostExpression(call).parent;
-  if (!ts.isArrowFunction(callback)) return false;
-  const finalizer = callback.parent;
+  if (initializer.arguments.some((arg) => !ts.isIdentifier(arg) && !ts.isPropertyAccessExpression(arg))) return false;
+  const log = callOf(output);
+  if (!log || log.arguments.length !== 1) return false;
+  const [display] = log.arguments;
+  const value =
+    ts.isCallExpression(display) &&
+    !display.arguments.length &&
+    ts.isPropertyAccessExpression(display.expression) &&
+    display.expression.name.text === 'toString'
+      ? display.expression.expression
+      : display;
+  return ts.isIdentifier(value) && value.text === name.text;
+}
+
+function logsCacheInvalidation(statement: TryStatement, checker?: CheckerAdapter): boolean {
+  if (!checker || !ts.isBlock(statement.parent)) return false;
+  const previous = statement.parent.statements[statement.parent.statements.indexOf(statement) - 1];
+  const next = nextStatement(statement);
+  if (
+    !previous ||
+    !ts.isVariableStatement(previous) ||
+    previous.declarationList.declarations.length !== 1 ||
+    !(previous.declarationList.flags & ts.NodeFlags.Const) ||
+    !next ||
+    !ts.isReturnStatement(next) ||
+    !next.expression ||
+    !ts.isIdentifier(next.expression)
+  )
+    return false;
+  const [{ name, initializer }] = previous.declarationList.declarations;
+  if (
+    !ts.isIdentifier(name) ||
+    name.text !== next.expression.text ||
+    !initializer ||
+    !ts.isAwaitExpression(initializer)
+  )
+    return false;
+  const steps = statement.tryBlock.statements;
+  const last = steps.at(-1);
+  if (
+    !last ||
+    !ts.isExpressionStatement(last) ||
+    !ts.isAwaitExpression(last.expression) ||
+    !steps.slice(0, -1).every(ts.isVariableStatement)
+  )
+    return false;
+  const batch = callOf(last);
+  if (
+    !batch ||
+    !ts.isPropertyAccessExpression(batch.expression) ||
+    batch.expression.name.text !== 'allSettled' ||
+    !isUnshadowedGlobal(batch.expression.expression, 'Promise', checker)
+  )
+    return false;
+  const jobs = batch.arguments[0];
+  if (!jobs || !ts.isCallExpression(jobs) || calleeNames(jobs).at(-1) !== 'map') return false;
+  const mapper = jobs.arguments[0];
+  if (!mapper || !ts.isArrowFunction(mapper) || !ts.isCallExpression(mapper.body)) return false;
+  const chain = calleeNames(mapper.body);
   return (
-    ts.isCallExpression(finalizer) &&
-    finalizer.arguments[0] === callback &&
-    ts.isPropertyAccessExpression(finalizer.expression) &&
-    finalizer.expression.name.text === 'finally'
+    /^(?:del|delete|invalidate|evict)$/.test(chain.at(-1) ?? '') && chain.some((part) => /cache|redis/i.test(part))
   );
 }
 
-// A terminal background task has no success continuation. Require an explicit discard or a
-// timer callback and a logger that actually receives the rejection.
-function observesRejection(
-  call: CallExpression,
-  receiver: Expression,
-  callback: ArrowFunction | FunctionExpression,
-  checker?: CheckerAdapter,
-): boolean {
-  if (!logsRejection(callback)) return false;
-  const parent = outermostExpression(call).parent;
-  const statement = ts.isVoidExpression(parent) ? outermostExpression(parent).parent : parent;
-  if (!ts.isExpressionStatement(statement)) return false;
-  const body = statement.parent;
-  if (!ts.isBlock(body) || body.statements.at(-1) !== statement) return false;
-  const owner = body.parent;
-  if (!ts.isFunctionLike(owner)) return false;
-  if (ts.isVoidExpression(parent)) return true;
-  // Observing a caller-supplied promise leaves the original rejection visible to the caller.
-  if (body.statements.length === 1 && ts.isIdentifier(receiver) && owner.type?.kind === ts.SyntaxKind.VoidKeyword)
-    return declaresPromiseParameter(owner, receiver.text);
-  const timer = owner.parent;
-  return (
-    !!checker &&
-    ts.isCallExpression(timer) &&
-    timer.arguments[0] === owner &&
-    isUnshadowedGlobal(timer.expression, 'setTimeout', checker)
+// Standalone JavaScript scans have no checker. Only accept a directly preceding
+// const destructure so no intervening scope or assignment can change its meaning.
+function adjacentRegisterBinding(block: Block, name: string) {
+  const owner = block.parent;
+  if (!ts.isTryStatement(owner)) return;
+  const scope = owner.parent;
+  if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return;
+  const previous = scope.statements[scope.statements.indexOf(owner) - 1];
+  if (!previous || !ts.isVariableStatement(previous) || !(previous.declarationList.flags & ts.NodeFlags.Const)) return;
+  const [declaration] = previous.declarationList.declarations;
+  if (!declaration || !ts.isObjectBindingPattern(declaration.name)) return;
+  return declaration.name.elements.find(
+    (binding) =>
+      !binding.dotDotDotToken && !binding.initializer && ts.isIdentifier(binding.name) && binding.name.text === name,
   );
 }
 
-function logsRejection(callback: ArrowFunction | FunctionExpression): boolean {
-  const error = callback.parameters[0]?.name;
-  if (!error || !ts.isIdentifier(error) || ts.isBlock(callback.body)) return false;
-  const logger = withoutWrappers(callback.body);
-  if (!ts.isCallExpression(logger)) return false;
-  return logger.arguments.some((argument) => {
-    const value =
-      ts.isPropertyAccessExpression(argument) && argument.name.text === 'stack' ? argument.expression : argument;
-    return ts.isIdentifier(value) && value.text === error.text;
-  });
+function explainsMissingModule(block: Block, message: string, checker?: CheckerAdapter): boolean {
+  const register = block.statements.length === 1 && callOf(block.statements[0]);
+  if (!register || !ts.isIdentifier(register.expression) || !/\bplease install\b/i.test(message)) return false;
+  const binding = checker
+    ? checker.getSymbolAtLocation(register.expression)?.valueDeclaration
+    : adjacentRegisterBinding(block, register.expression.text);
+  if (!binding || !ts.isBindingElement(binding) || (binding.propertyName ?? binding.name).getText() !== 'register')
+    return false;
+  const declaration = binding.parent.parent;
+  if (
+    !ts.isVariableDeclaration(declaration) ||
+    !declaration.initializer ||
+    !ts.isAwaitExpression(declaration.initializer)
+  )
+    return false;
+  const module = declaration.initializer.expression;
+  if (
+    !ts.isCallExpression(module) ||
+    module.expression.kind !== ts.SyntaxKind.ImportKeyword ||
+    !module.arguments[0] ||
+    !ts.isStringLiteralLike(module.arguments[0]) ||
+    module.arguments[0].text !== 'node:module'
+  )
+    return false;
+  const [loader] = register.arguments;
+  if (!loader || !ts.isStringLiteralLike(loader) || !/^(?:@[\w.-]+\/)?[\w-]/.test(loader.text)) return false;
+  const packageName = loader.text
+    .split('/')
+    .slice(0, loader.text.startsWith('@') ? 2 : 1)
+    .join('/');
+  return message.split(/[\s,`'"]+/).includes(packageName);
 }
 
-function rejectionCallback(call: CallExpression, method: string): Expression | undefined {
-  if (method === 'catch') return call.arguments[0];
-  if (method === 'then') return call.arguments[1];
-  return undefined;
+function loggedFailureContext(clause: CatchClause, checker?: CheckerAdapter): string | undefined {
+  const block = clause.parent.tryBlock;
+  if (parsesInput(block))
+    return 'The try block parses input, so the logged failure may just mean no valid value was supplied.';
+  const log = callOf(clause.block.statements[0]);
+  if (!log) return;
+  const message = messageText(log);
+  if (/\b(?:display|displaying|rendering|formatting)\b/i.test(message) && logsDerivedDisplay(block))
+    return 'The failed operation formats diagnostic output. Check whether it affects the underlying operation.';
+  if (/\bcache invalidation\b/i.test(message) && logsCacheInvalidation(clause.parent, checker))
+    return 'This cache cleanup follows a completed operation whose original result is returned. Verify the stale-data policy.';
+  if (explainsMissingModule(block, message, checker))
+    return 'The diagnostic explains how to install the missing registration dependency. Verify that startup can continue without it.';
 }
 
 function checkSwallowedErrors(
@@ -637,48 +552,13 @@ function checkSwallowedErrors(
           (kind === 'empty'
             ? 'This catch block is empty.'
             : 'This catch block only logs the error and the code after it continues.') + advice,
-        ...(kind === 'logs' &&
-          parsesInput(node.parent.tryBlock) && {
-            contextualReason:
-              'The try block parses input, so the logged failure may just mean no valid value was supplied.',
-          }),
+        contextualReason: kind === 'logs' ? loggedFailureContext(node, checker) : undefined,
       });
       return;
     }
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const callback = rejectionCallback(node, node.expression.name.text);
-      if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return;
-      if (insideCleanupPath(node)) return;
-      // A terminal concise callback hands the logger's return value to the caller as a fallback.
-      if (!ts.isBlock(callback.body) && returnsCatchResult(node)) return;
-      const statement = ts.findAncestor(node.parent, (parent) =>
-        ts.isFunctionLike(parent) ? 'quit' : ts.isStatement(parent),
-      );
-      if (hasExplanatoryLeadingComment(sourceFile, statement?.pos ?? node.pos)) return;
-      const kind = promiseSwallowKind(sourceFile, callback.body);
-      if (!kind || (kind === 'logs' && observesRejection(node, node.expression.expression, callback, checker))) return;
-      const receiver = node.expression.expression;
-      if (
-        hasExplanatoryLeadingComment(sourceFile, callback.pos) ||
-        hasExplanatoryLeadingComment(sourceFile, receiver.end)
-      )
-        return;
-      if (!isRejectionHandler(receiver, checker)) return;
-      if (
-        node.expression.name.text === 'catch' &&
-        ts.isBlock(callback.body) &&
-        (guardsMissingResult(node) || observesPendingField(node, receiver, checker) || finalizerCleanup(node, receiver))
-      )
-        return;
-      const position = sourceFile.getLineAndCharacterOfPosition(callback.getStart(sourceFile));
-      findings.push({
-        file,
-        line: position.line + 1,
-        column: position.character + 1,
-        ruleId: 'swallowed-error',
-        message:
-          (kind === 'empty' ? 'This catch callback is empty.' : 'This catch callback only logs the error.') + advice,
-      });
+    if (ts.isCallExpression(node)) {
+      const finding = swallowedRejection(node, sourceFile, file, checker);
+      if (finding) findings.push(finding);
     }
   });
   return findings;
