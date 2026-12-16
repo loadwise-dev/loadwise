@@ -21,6 +21,13 @@ function assertReported(sources: readonly string[], at?: { line: number; column:
   }
 }
 
+function assertDefaultReset(source: string): void {
+  const findings = scan(source);
+  assert.equal(findings.length, 1, source);
+  assert.equal(findings[0].ruleId, 'parse-failure-resets-file', source);
+  assert.equal(findings[0].contextualReason, undefined, source);
+}
+
 test('returning defaults for a named config path can overwrite persistent preferences', () => {
   const source = `
     import { readFileSync, writeFileSync } from 'node:fs';
@@ -31,8 +38,7 @@ test('returning defaults for a named config path can overwrite persistent prefer
     }
     export function saveConfig(value: unknown) { writeFileSync(CONFIG_PATH, JSON.stringify(value)); }
   `;
-  const [finding] = scan(source);
-  assert.equal(finding.contextualReason, undefined);
+  assertDefaultReset(source);
   assertReported([source.replaceAll('CONFIG_PATH', 'file')]);
 });
 
@@ -60,7 +66,7 @@ test('matching config and settings loaders need a fixed path to promote a reset'
     source.replace("join(root, '.app.local.json')", "'config.json'"),
     source.replaceAll('CONFIG_FILE', 'settingsFile').replace('loadConfig', 'readSettings'),
   ])
-    assert.equal(scan(candidate)[0].contextualReason, undefined);
+    assertDefaultReset(candidate);
   assertReported([
     source.replaceAll('CONFIG_FILE', 'configPath').replace("join(root, '.app.local.json')", 'getPath()'),
     source.replace("join(root, '.app.local.json')", 'join(root, name)'),

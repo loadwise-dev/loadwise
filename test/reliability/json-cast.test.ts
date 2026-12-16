@@ -122,6 +122,48 @@ test('a stable boolean guard protects the fallback used by a string call', () =>
   );
 });
 
+test('custom string predicates protect only their checked argument', () => {
+  const source = `function read(raw: string, other: unknown) {
+    const data = JSON.parse(raw) as { message?: string };
+    const message = data.message ?? '';
+    function isString(value: unknown): value is string { return typeof value === 'string'; }
+    if (isString(message)) return message.trim();
+  }`;
+  for (const candidate of [
+    source,
+    source.replace('if (isString(message))', 'if (!isString(message)) return;'),
+    source.replace(': value is string', ''),
+    source.replace(
+      "function isString(value: unknown): value is string { return typeof value === 'string'; }",
+      "const isString = (value: unknown) => typeof value === 'string';",
+    ),
+    source
+      .replace('isString(value:', 'isString(label: string, value:')
+      .replace('isString(message)', 'isString("msg", message)'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+  for (const candidate of [
+    source.replace('isString(message)', 'isString(other)'),
+    source.replace('if (isString(message))', 'if (!isString(message))'),
+    source.replace("value is string { return typeof value === 'string';", 'boolean { return true;'),
+    source.replace(
+      "value is string { return typeof value === 'string';",
+      "value is number { return typeof value === 'number';",
+    ),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'default' }], candidate);
+});
+
+test('sibling fallback names do not share method calls across block scopes', () => {
+  const source = `function read(raw: string) {
+    const data = JSON.parse(raw) as { message?: string };
+    { const message = data.message ?? ''; log(message); }
+    { const message = 'safe'; log(message.trim()); }
+  }`;
+  assert.deepEqual(casts(source), [{ line: 2, level: 'contextual' }]);
+  assert.deepEqual(casts(source.replace("'safe'", "data.message ?? ''")), [{ line: 2, level: 'default' }]);
+});
+
 test('unchecked-json-cast reports request bodies as default and other JSON as contextual', () => {
   const source = `
     interface Order { id: string }

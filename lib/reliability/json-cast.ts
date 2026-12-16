@@ -1,11 +1,13 @@
 import { isBuiltin } from 'node:module';
 import {
+  identifiersByName,
   immediateInvocation,
   memberAccess,
   outermostExpression,
   referencesOf,
 } from '../shared/analysis/ast-semantics.js';
 import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
+import { checkedStringArgument, STRING_METHODS } from './json-string-checks.js';
 import { walkNodes } from './walk.js';
 import { constInitializerOf, findingAt, isAccess, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
 import type {
@@ -449,6 +451,10 @@ function narrows(condition: Expression, target: GuardTarget, positive = true, al
     const alias = constInitializerOf(bindingOf(test, target.checker));
     return !!alias && narrows(alias, target, positive, false);
   }
+  if (ts.isCallExpression(test) && positive && typeof target !== 'string') {
+    const guarded = checkedStringArgument(test, target.checker);
+    if (guarded && matchesGuard(guarded, target)) return true;
+  }
   if (ts.isCallExpression(test) && ts.isPropertyAccessExpression(test.expression))
     return (
       positive &&
@@ -528,7 +534,7 @@ function fieldAccess(reference: Identifier) {
   return { access, key: member?.receiver === root ? member.name : undefined };
 }
 
-function fallbackField(access: Expression): Identifier | undefined {
+function fallbackField(access: Expression) {
   const value = access.parent;
   if (
     !ts.isBinaryExpression(value) ||
@@ -548,37 +554,8 @@ function fallbackField(access: Expression): Identifier | undefined {
     ts.isIdentifier(variable.name) &&
     constInitializerOf(variable)
   )
-    return variable.name;
+    return { variable, name: variable.name, block: variable.parent.parent.parent };
 }
-
-const STRING_METHODS = new Set([
-  'includes',
-  'startsWith',
-  'endsWith',
-  'trim',
-  'trimStart',
-  'trimEnd',
-  'toLowerCase',
-  'toUpperCase',
-  'toLocaleLowerCase',
-  'toLocaleUpperCase',
-  'split',
-  'replace',
-  'replaceAll',
-  'match',
-  'matchAll',
-  'search',
-  'charAt',
-  'charCodeAt',
-  'codePointAt',
-  'substring',
-  'substr',
-  'normalize',
-  'repeat',
-  'padStart',
-  'padEnd',
-  'localeCompare',
-]);
 
 function unguardedStringCall(reference: Identifier, scope: Node, checker: CheckerAdapter): boolean {
   const receiver = outermostExpression(reference);
@@ -631,9 +608,14 @@ function callsStringMethodOnField(cast: AsExpression | TypeAssertion, checker: C
     const field = fallbackField(access);
     if (!field || (writes.size && (key === undefined || writes.has(key))) || isNarrowedBranch(access, checker))
       continue;
+    // Sibling blocks often reuse the same name. Consult only this const's lexical block.
+    const uses = identifiersByName(field.block).get(field.name.text);
     if (
-      referencesOf(field, scope, checker).some(
-        (use) => use.pos >= field.parent.end && unguardedStringCall(use, scope, checker),
+      uses?.some(
+        (use) =>
+          use.pos >= field.variable.end &&
+          bindingOf(use, checker) === field.variable &&
+          unguardedStringCall(use, scope, checker),
       )
     )
       return true;
