@@ -10,20 +10,16 @@ function findings(source: string, file = 'src/module.ts'): { line?: number; leve
     .map((finding) => ({ line: finding.line, level: finding.contextualReason ? 'contextual' : 'default' }));
 }
 
-test('unsafe-wide-type: typeof function mappings do not imply a call signature', () => {
-  const source = [
-    'export type Primitive<T> = T extends "string" ? string : T extends "function" ? Function : unknown;',
-    'export type Callback<T> = T extends "handler" ? Function : never;',
-    'export type Other<T> = T extends "function" ? string : Function;',
-    'export type Mixed<T> = T extends "function" ? Function : Object;',
-  ].join('\n');
-  assert.deepEqual(findings(source), [
-    { line: 1, level: 'contextual' },
-    { line: 2, level: 'default' },
-    { line: 3, level: 'default' },
-    { line: 4, level: 'default' },
-  ]);
-});
+for (const [name, condition, level] of [
+  ['typeof mapping', 'T extends "string" ? string : T extends "function" ? Function : unknown', 'contextual'],
+  ['custom tag', 'T extends "handler" ? Function : never', 'default'],
+  ['fallback branch', 'T extends "function" ? string : Function', 'default'],
+  ['mixed wide types', 'T extends "function" ? Function : Object', 'default'],
+] as const) {
+  test(`unsafe-wide-type: ${name} receives ${level} guidance`, () => {
+    assert.deepEqual(findings(`export type Mapping<T> = ${condition};`), [{ line: 1, level }]);
+  });
+}
 
 test('unsafe-wide-type: reports the positive example at its source location', () => {
   const source = [
