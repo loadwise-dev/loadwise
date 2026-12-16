@@ -534,7 +534,7 @@ function promiseAllMessage(input: Expression, checker: CheckerAdapter, settled: 
   if (settled)
     return 'Promise.allSettled runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.';
   const initial = ts.isIdentifier(input) && constSource(input, checker);
-  if (initial && ts.isArrayLiteralExpression(initial) && !initial.elements.length)
+  if (initial && ts.isArrayLiteralExpression(initial))
     return 'Promise.all waits on a batch with no clear size limit. Check concurrency where work starts. Even a queue that limits concurrency can retain a pending promise per item and exhaust memory.';
   const coverage = sharedSemaphoreCoverage(input, checker);
   if (coverage === 'mapper')

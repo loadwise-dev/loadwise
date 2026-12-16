@@ -177,6 +177,7 @@ test('queued batches retain the pending memory warning regardless of queue imple
   for (const candidate of [
     lookalike,
     source,
+    source.replace('const jobs = [];', 'const jobs = [queue.add(() => send("seed"))];'),
     lookalike.replace('const jobs', 'const options = queue.options; options.concurrency = Infinity; const jobs'),
     source.replace('const jobs', 'const alias = queue; alias.concurrency = Infinity; const jobs'),
     lookalike.replace('concurrency: 2', 'concurrency: Infinity'),
