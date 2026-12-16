@@ -366,5 +366,133 @@
     "line": 26,
     "verdict": "tp",
     "note": "The two-factor setup screen renders an h1 immediately followed by an h3 for the QR instructions in the same unconditional container."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/survey-ui/src/lib/story-helpers.tsx",
+    "line": 417,
+    "verdict": "tp",
+    "note": "createStatefulRender accepts an untyped Component."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/modules/survey/editor/components/survey-menu-bar.tsx",
+    "line": 536,
+    "verdict": "tp",
+    "note": "The draft update object is cast through unknown to TSurveyDraft."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/modules/survey/multi-language-surveys/lib/published-translation-lock.ts",
+    "line": 48,
+    "verdict": "tp",
+    "note": "The translation element passes through unknown to a record before dynamic list access."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/database/src/scripts/seed-contract-fixtures.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "Survey and response fixture seeding exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/database/migration/20250103060634_add_placeholder_to_contact_and_address_question/migration.ts",
+    "line": 93,
+    "verdict": "tp",
+    "note": "run checks question details under both survey and question loops and a question type guard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/types/surveys/types.ts",
+    "line": 2456,
+    "verdict": "tp",
+    "note": "validateSingleCondition contains ninety-two ifs and a ternary."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "charts/formbricks/cube/cube.js",
+    "line": 218,
+    "verdict": "tp",
+    "note": "normalizeCaseInsensitiveFilter has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "apps/web/modules/ee/two-factor-auth/components/display-backup-codes.tsx",
+    "line": 36,
+    "verdict": "tp",
+    "note": "The description immediately follows the authentication step h1 as an h3, skipping h2."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "apps/web/modules/ee/two-factor-auth/components/enter-code.tsx",
+    "line": 57,
+    "verdict": "tp",
+    "note": "The description immediately follows the authentication step h1 as an h3, skipping h2."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/modules/ui/components/search-bar/index.tsx",
+    "line": 25,
+    "verdict": "tp",
+    "note": "The search bar provides a search icon and placeholder with no associated label."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/database/migration/20251014110903_move_html_to_subheader_for_cta_consent_and_welcome_card/migration.ts",
+    "line": 134,
+    "verdict": "fp",
+    "note": "Migration SQL tuples encode distinct questions per survey."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/database/migration/20260204174943_migrate_storage_urls_to_relative/migration.ts",
+    "line": 266,
+    "verdict": "fp",
+    "note": "The SQL update binds each organization's own transformed whitelabel object."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/app/(app)/workspaces/[workspaceId]/settings/workspace/integrations/google-sheets/lib/google.ts",
+    "line": 4,
+    "verdict": "tp",
+    "note": "Google Sheet lookup fetches the workspace API without an abort deadline."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/modules/auth/lib/brevo.ts",
+    "line": 107,
+    "verdict": "tp",
+    "note": "Brevo contact deletion has no deadline on the upstream API call."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/database/migration/20250103060634_add_placeholder_to_contact_and_address_question/migration.ts",
+    "line": 197,
+    "verdict": "tp",
+    "note": "The migration collects raw SQL updates across changed surveys into one unbounded join."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "apps/web/modules/ee/analysis/charts/lib/measure-format.ts",
+    "line": 57,
+    "verdict": "fp",
+    "note": "The chart renderer and matrix chart use the active i18n language and a fixed set of measure formats. Chart data values do not enter the cache key."
   }
 ]

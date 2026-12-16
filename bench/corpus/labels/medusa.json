@@ -566,5 +566,157 @@
     "line": 450,
     "verdict": "fp",
     "note": "The only await is a plain delay that cannot reject, and the executor always ends by calling reject."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/core/types/src/order/common.ts",
+    "line": 3042,
+    "verdict": "tp",
+    "note": "Each shipping_methods element is untyped."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/modules/order/src/services/actions/register-fulfillment.ts",
+    "line": 4,
+    "verdict": "tp",
+    "note": "registerFulfillment explicitly disables checking for its this receiver."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/core/workflows-sdk/src/medusa-workflow.ts",
+    "line": 30,
+    "verdict": "tp",
+    "note": "The workflow registry entry is asserted through unknown to ExportedWorkflow."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/modules/cart/src/services/cart-module.ts",
+    "line": 438,
+    "verdict": "tp",
+    "note": "The shipping method data and returned promise use intermediate unknown casts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/modules/auth/src/services/auth-module.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "AuthModuleService exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/core/core-flows/src/draft-order/steps/update-draft-order-promotions.ts",
+    "line": 89,
+    "verdict": "tp",
+    "note": "The promo code handler checks a link within the action branch, promo loop and input guard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/core/query/src/query/module-data-fetcher.ts",
+    "line": 170,
+    "verdict": "tp",
+    "note": "executeFetchRequest has fourteen ifs, a loop and three ternaries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/modules/providers/search-postgres/src/utils/filters.ts",
+    "line": 182,
+    "verdict": "tp",
+    "note": "fieldPredicate uses four ifs, eight ternaries, a loop and a switch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/admin/dashboard/src/components/data-grid/models/data-grid-matrix.ts",
+    "line": 157,
+    "verdict": "tp",
+    "note": "toggleColumn has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/admin/dashboard/src/dashboard-app/routes/utils.ts",
+    "line": 45,
+    "verdict": "tp",
+    "note": "lazy has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "packages/admin/dashboard/src/routes/products/product-media/components/product-media-gallery/product-media-gallery.tsx",
+    "line": 280,
+    "verdict": "tp",
+    "note": "The thumbnail button contains just an image with empty alt text and no alternate accessible name."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/modules/workflow-engine-inmemory/src/utils/workflow-orchestrator-storage.ts",
+    "line": 133,
+    "verdict": "tp",
+    "note": "Expired execution cleanup can fail on every timer cycle with no signal."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/admin/admin-vite-plugin/src/routes/generate-routes.ts",
+    "line": 299,
+    "verdict": "tp",
+    "note": "Export analysis errors are logged and route generation continues without reporting a failed check to the caller."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/core/core-flows/src/cart/workflows/get-variants-and-items-with-prices.ts",
+    "line": 112,
+    "verdict": "fp",
+    "note": "The fallback inventory key hashes the current cart item only when it lacks an id."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/admin/dashboard/src/routes/orders/order-create-claim/components/claim-create-form/claim-outbound-section.tsx",
+    "line": 221,
+    "verdict": "tp",
+    "note": "Outbound shipping methods are mapped to concurrent delete calls with no per-request limit."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/admin/dashboard/src/components/common/form/form.tsx",
+    "line": 92,
+    "verdict": "tp",
+    "note": "A stable form item id still gets a fresh context object each render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/admin/dashboard/src/routes/products/product-media/components/product-media-view/product-media-view.tsx",
+    "line": 37,
+    "verdict": "tp",
+    "note": "Product media navigation callbacks are created inside a fresh provider object."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/design-system/ui/src/blocks/data-table/context/data-table-context-provider.tsx",
+    "line": 20,
+    "verdict": "tp",
+    "note": "The table provider creates a new value from the instance and its options."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/core/core-flows/src/product/steps/normalize-products-to-chunks.ts",
+    "line": 214,
+    "verdict": "fp",
+    "note": "The executor catches its awaited operations and returns reject on failure. Stream errors also forward to reject."
   }
 ]

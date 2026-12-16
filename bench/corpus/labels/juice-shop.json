@@ -694,5 +694,85 @@
     "line": 16,
     "verdict": "missed",
     "note": "The registration emailControl text input binds registerForm.email and declares Email address field. The component validates and submits that personal email for the new account. There is no autocomplete attribute."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "frontend/src/app/last-login-ip/last-login-ip.component.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "lastLoginIp has an any annotation despite the string initializer."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "frontend/src/hacking-instructor/index.ts",
+    "line": 89,
+    "verdict": "tp",
+    "note": "The missing target branch explicitly returns null as unknown as HTMLElement."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "server.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The server startup and shutdown module exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "frontend/src/assets/private/three.js",
+    "line": 17098,
+    "verdict": "fp",
+    "note": "renderLine belongs to a bundled Three.js asset with third-party authorship in its header."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "frontend/src/assets/private/three.js",
+    "line": 12036,
+    "verdict": "fp",
+    "note": "parseModel belongs to the third-party Three.js asset, outside the application's own control flow."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "frontend/src/assets/private/three.js",
+    "line": 12519,
+    "verdict": "fp",
+    "note": "The identical load methods are part of the bundled third-party Three.js revision 67 asset."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "frontend/src/app/login/login.component.html",
+    "line": 18,
+    "verdict": "tp",
+    "note": "The sign-in form asks for the visitor's email without indicating the input purpose to autofill."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "routes/web3Wallet.ts",
+    "line": 26,
+    "verdict": "tp",
+    "note": "Registration awaits the provider import before setting the shared listener flag. Concurrent requests can each create a lasting subscription with no disposal."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "routes/vulnCodeSnippet.ts",
+    "line": 89,
+    "verdict": "fp",
+    "note": "retrieveCodeSnippet returns null for keys outside the registered challenges map. The handler exits on missing entries and exceptions before the file check."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "server.ts",
+    "line": 281,
+    "verdict": "fp",
+    "note": "The handler normalizes the rooted URL path before converting it to a relative path and checks the resolved infrastructure location before reading."
   }
 ]

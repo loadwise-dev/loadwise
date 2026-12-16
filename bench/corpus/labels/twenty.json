@@ -718,5 +718,141 @@
     "line": 57,
     "verdict": "tp",
     "note": "The registration endpoint uses a default ValidationPipe on OAuthRegisterInput. The handler selects specific fields, but the pipe still accepts undeclared properties."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/twenty-client-sdk/src/generate/genql/runtime/error.ts",
+    "line": 7,
+    "verdict": "tp",
+    "note": "The constructor accepts an unchecked error array and data argument."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/twenty-server/src/engine/metadata-modules/flat-entity/utils/delete-flat-entity-from-flat-entity-and-related-entity-maps-through-mutation-or-throw.util.ts",
+    "line": 130,
+    "verdict": "tp",
+    "note": "A related entity is asserted through unknown to an array-valued string record."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/twenty-server/src/engine/core-modules/auth/auth.resolver.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "AuthResolver exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/twenty-server/src/engine/core-modules/user-workspace/user-workspace.service.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "UserWorkspaceService exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/twenty-server/src/engine/permissions/internal/rls/utils/find-workspace-member-relation-predicates.util.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "findWorkspaceMemberRelationPredicates tests predicates under four nested loops."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/twenty-shared/src/utils/evalFromContext.ts",
+    "line": 131,
+    "verdict": "tp",
+    "note": "evalFromContext has nineteen ifs, two ternaries and a loop."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/twenty-apps/public/slack/src/front-components/utils/build-workspace-member-search-filter.util.ts",
+    "line": 13,
+    "verdict": "tp",
+    "note": "buildWorkspaceMemberSearchFilter has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/twenty-shared/src/utils/removeUndefinedFields.ts",
+    "line": 25,
+    "verdict": "tp",
+    "note": "The recursive helper accepts an arbitrary object, including result data from workspace services. Every retained sibling key copies all previously retained siblings."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/twenty-front/src/modules/ai-chat/tool-calls/components/AiChatFormStatusRenderer.tsx",
+    "line": 58,
+    "verdict": "fp",
+    "note": "The form displays each field's non-string value as distinct text."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/twenty-website/src/partners-marketplace/partners-api-fetch.ts",
+    "line": 13,
+    "verdict": "tp",
+    "note": "Partner marketplace fetch disables caching but has no abort signal."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/twenty-front/src/modules/app/components/App.tsx",
+    "line": 36,
+    "verdict": "tp",
+    "note": "The click outside provider allocates a new object with the same undefined property on each render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/twenty-front/src/modules/ui/layout/dialog/components/DialogInstance.tsx",
+    "line": 75,
+    "verdict": "tp",
+    "note": "The dialog click exclusion constant is wrapped in an inline provider value."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/twenty-front/src/modules/object-record/record-field-list/components/RecordFieldList.tsx",
+    "line": 90,
+    "verdict": "tp",
+    "note": "FieldContext allocates a fresh object on every list render despite stable row keys."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/twenty-ui/src/components/input/CurrencyPicker/internal/CurrencyPickerRoot.tsx",
+    "line": 59,
+    "verdict": "tp",
+    "note": "Picker options and selection state are passed through a new object on every render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/twenty-front/src/modules/inbox/components/InboxTriageCommandMenuItems.tsx",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The command menu provider spreads the previous context and filters items anew on each render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/twenty-front/src/modules/page-layout/widgets/field/components/FieldWidgetRelationTable.tsx",
+    "line": 232,
+    "verdict": "tp",
+    "note": "Record filter context allocates a new object for currentRecord each render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/twenty-front/src/modules/object-metadata/components/PreComputedChipGeneratorsProvider.tsx",
+    "line": 27,
+    "verdict": "tp",
+    "note": "Chip generator maps are nested in a fresh context object even when unchanged."
   }
 ]

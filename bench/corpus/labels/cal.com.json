@@ -1454,5 +1454,277 @@
     "line": 1041,
     "verdict": "tp",
     "note": "The guest signup anchor has a static destination and no negative tabindex inside the same aria-hidden booking panel at line 503. Its guest-only rendering does not remove it from the tab order once shown."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/lib/csvUtils.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "downloadAsCsv accepts records whose cell values are any."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/modules/event-types/components/tabs/advanced/FormBuilder.tsx",
+    "line": 135,
+    "verdict": "tp",
+    "note": "formProp is asserted through unknown to the literal fields."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/api/v2/src/lib/repositories/prisma-features.repository.ts",
+    "line": 10,
+    "verdict": "tp",
+    "note": "The write client passes through unknown to PrismaClient before super."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/trpc/server/routers/viewer/eventTypes/heavy/update.handler.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The event type update handler exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/features/bookings/lib/service/RegularBookingService.ts",
+    "line": 1066,
+    "verdict": "tp",
+    "note": "The booking handler reaches seven levels through seat, booking, group and availability logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/web/modules/embed/components/Embed.tsx",
+    "line": 699,
+    "verdict": "tp",
+    "note": "The embed preview dialog uses eleven ternaries and four ifs."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/app-store/btcpayserver/components/KeyInput.tsx",
+    "line": 93,
+    "verdict": "tp",
+    "note": "getHiddenKey has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-aria-hidden-focus",
+    "file": "apps/web/modules/bookings/views/bookings-single-view.tsx",
+    "line": 740,
+    "verdict": "tp",
+    "note": "The UTM toggle can receive focus inside the booking view's aria-hidden container."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/components/apps/installation/EventTypesStepCard.tsx",
+    "line": 49,
+    "verdict": "tp",
+    "note": "Selecting an event type depends on clicking a div with no keyboard handler."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/components/ui/LimitedBadges.tsx",
+    "line": 93,
+    "verdict": "tp",
+    "note": "Hidden badge items are clickable spans without keyboard access."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/modules/apps/components/AllApps.tsx",
+    "line": 113,
+    "verdict": "tp",
+    "note": "Category selection toggles from a list item click with no keyboard handler."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/components/editable-heading/EditableHeading.tsx",
+    "line": 22,
+    "verdict": "fp",
+    "note": "The nested text input remains tabbable and onFocus sets the same edit state as the wrapper click."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/components/editor/plugins/ToolbarPlugin.tsx",
+    "line": 211,
+    "verdict": "tp",
+    "note": "The edit icon has role=button and tabIndex but no handler for keyboard activation."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "packages/embeds/embed-core/index.html",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The embed playground has visible page content and no root language."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "packages/embeds/embed-react/index.html",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The embed playground has visible page content and no root language."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/web/modules/blocklist/components/PendingReportsTable.tsx",
+    "line": 99,
+    "verdict": "tp",
+    "note": "The empty-state icon carries no alt, including no empty alt for decorative use."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/emails/templates/confirm-email.html",
+    "line": 475,
+    "verdict": "tp",
+    "note": "The email logo image has neither a text alternative nor an empty alt."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/emails/templates/confirm-email.html",
+    "line": 539,
+    "verdict": "tp",
+    "note": "The email logo image has neither a text alternative nor an empty alt."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/features/cache/decorators/Unmemoize.ts",
+    "line": 30,
+    "verdict": "fp",
+    "note": "Cache invalidation is explicitly best effort after the operation already yielded its result."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/app-store/webex/api/callback.ts",
+    "line": 44,
+    "verdict": "fp",
+    "note": "The callback preserves an existing error message and returns HTTP 400 even when parsing the error body fails."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+    "line": 398,
+    "verdict": "tp",
+    "note": "Zoom token exchange posts without a timeout signal."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/app-store/zohocalendar/lib/CalendarService.ts",
+    "line": 106,
+    "verdict": "tp",
+    "note": "Zoho account lookup has bearer headers but no request deadline."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/app-store/office365video/lib/VideoApiAdapter.ts",
+    "line": 195,
+    "verdict": "tp",
+    "note": "Microsoft Graph user lookup does not bound the GET duration."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/app-store/tandemvideo/lib/VideoApiAdapter.ts",
+    "line": 59,
+    "verdict": "tp",
+    "note": "Refresh token POST has no overall time limit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/app-store/feishucalendar/lib/CalendarService.ts",
+    "line": 71,
+    "verdict": "tp",
+    "note": "Lark access token refresh waits on the remote authentication endpoint without a signal."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/embeds/embed-core/src/lib/utils.ts",
+    "line": 153,
+    "verdict": "tp",
+    "note": "Routing form submission to the headless router API has no request timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/lib/holidays/GoogleCalendarClient.ts",
+    "line": 60,
+    "verdict": "tp",
+    "note": "Holiday import requests calendar events by URL alone."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/app-store/intercom/api/callback.ts",
+    "line": 35,
+    "verdict": "tp",
+    "note": "Intercom token exchange passes credentials and headers without a deadline."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/app-store/jelly/api/callback.ts",
+    "line": 21,
+    "verdict": "tp",
+    "note": "JellyJelly token POST waits without a timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/features/bookings/lib/checkBookingLimits.ts",
+    "line": 42,
+    "verdict": "fp",
+    "note": "ascendingLimitKeys comes from intervalLimit.ts and contains exactly four declared periods."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/features/bookings/lib/EventManager.ts",
+    "line": 1211,
+    "verdict": "tp",
+    "note": "Calendar credentials trigger concurrent updateEvent calls without a limit."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-deep-offset",
+    "file": "apps/api/v2/src/modules/oauth-clients/controllers/oauth-clients/oauth-clients.controller.ts",
+    "line": 118,
+    "verdict": "fp",
+    "note": "The Pagination DTO imported from platform-types caps offset at 250 before the controller forwards it to the managed users query."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/app-store/hitpay/components/HitPayDropIn.ts",
+    "line": 168,
+    "verdict": "tp",
+    "note": "The checkout message listener dispatches completion callbacks from the message data without verifying the sender origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "apps/api/v2/src/modules/selected-calendars/services/selected-calendars.service.ts",
+    "line": 62,
+    "verdict": "tp",
+    "note": "The calendar service forwards an unexpected repository error message. The API's HttpExceptionFilter includes the exception message and details in the response."
   }
 ]

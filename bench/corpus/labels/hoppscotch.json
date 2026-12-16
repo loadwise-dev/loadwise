@@ -718,5 +718,69 @@
     "line": 339,
     "verdict": "tp",
     "note": "The OAuth authorization code flow uses Math.random to select each character of its PKCE verifier."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/hoppscotch-common/src/helpers/import-export/import/import-sources/UrlSource.ts",
+    "line": 9,
+    "verdict": "tp",
+    "note": "The URL import callback can return any directly or inside a Promise."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/hoppscotch-common/src/helpers/import-export/import/postman.ts",
+    "line": 282,
+    "verdict": "tp",
+    "note": "hoppAuth is cast through unknown to PMRequestAuthDef."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The AI chat service exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/hoppscotch-common/src/services/persistence/index.ts",
+    "line": 1018,
+    "verdict": "tp",
+    "note": "setupMQTTPersistence checks the result, data, success and result data at successive levels."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/hoppscotch-js-sandbox/src/cage-modules/utils/chai-helpers.ts",
+    "line": 76,
+    "verdict": "tp",
+    "note": "formatValue has thirty-seven ifs, a ternary and a catch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/hoppscotch-js-sandbox/src/bootstrap-code/post-request.js",
+    "line": 2184,
+    "verdict": "tp",
+    "note": "The bootstrap test registration callback has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-deep-offset",
+    "file": "packages/hoppscotch-backend/src/access-token/access-token.controller.ts",
+    "line": 74,
+    "verdict": "missed",
+    "note": "listAllUserPAT passes an integer offset with no upper bound through the access token service to the Prisma skip option."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-deep-offset",
+    "file": "packages/hoppscotch-backend/src/infra-token/infra-token.controller.ts",
+    "line": 109,
+    "verdict": "missed",
+    "note": "OffsetPaginationArgs requires a nonnegative skip without an upper bound. The admin service forwards it to the invitedUsers query."
   }
 ]

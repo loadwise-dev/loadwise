@@ -662,5 +662,285 @@
     "line": 54,
     "verdict": "tp",
     "note": "The EasingScale Storybook control toggles the animation but its only child is a decorative hidden span. The Click to toggle hint outside the button is not associated."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "apps/comments-ui/src/app-context.ts",
+    "line": 78,
+    "verdict": "tp",
+    "note": "The any member of the union erases the member type constraint."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/api-framework/src/serializers/handle.ts",
+    "line": 52,
+    "verdict": "tp",
+    "note": "sharedSerializers.all is cast through unknown to Serializer."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/admin/src/editor/editor-screen.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "EditorScreen exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "koenig/kg-simplemde/debug/simplemde.js",
+    "line": 15306,
+    "verdict": "fp",
+    "note": "toggleCodeBlock belongs to the bundled SimpleMDE 1.11.2 editor identified by the copyright header."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "koenig/koenig-lexical/src/plugins/KoenigBehaviourPlugin.tsx",
+    "line": 919,
+    "verdict": "tp",
+    "note": "The keyboard handler tests for a decorator inside modifier, selection and arrow checks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/admin/src/tags/detail/tag-detail.tsx",
+    "line": 52,
+    "verdict": "tp",
+    "note": "TagDetail has seven ifs and seven ternaries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "koenig/kg-simplemde/debug/simplemde.debug.js",
+    "line": 7878,
+    "verdict": "fp",
+    "note": "rebaseHistArray occurs in two bundled builds of SimpleMDE 1.11.2, both identified by the upstream banner."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "apps/shade/src/docs/showcase/motion-gallery.tsx",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The animation toggle renders only an aria-hidden span. Click to toggle is a sibling outside the button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": ".github/embed-renderer/404.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The renderer error page declares no language for its not-found message."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "ghost/core/server/lib/mail/templates/invite-user-by-api-key.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The HTML root in this user-facing email template lacks a language attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "ghost/core/server/lib/mail/templates/notification.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The HTML root in this user-facing email template lacks a language attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "ghost/core/server/lib/mail/templates/reset-password.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The HTML root in this user-facing email template lacks a language attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "ghost/core/server/lib/mail/templates/welcome.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The HTML root in this user-facing email template lacks a language attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/activitypub/src/components/feed/feed-item.tsx",
+    "line": 437,
+    "verdict": "tp",
+    "note": "The feed attachment is displayed without alternative text."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/activitypub/src/components/feed/feed-item.tsx",
+    "line": 463,
+    "verdict": "tp",
+    "note": "The feed attachment is displayed without alternative text."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/activitypub/src/components/global/ap-avatar.tsx",
+    "line": 184,
+    "verdict": "tp",
+    "note": "The image has an error fallback but no alt for the displayed avatar."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/activitypub/src/views/preferences/components/edit-profile.tsx",
+    "line": 255,
+    "verdict": "tp",
+    "note": "The profile editor renders the selected image preview without alt text."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/activitypub/src/views/preferences/components/edit-profile.tsx",
+    "line": 290,
+    "verdict": "tp",
+    "note": "The profile editor renders the selected image preview without alt text."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/admin/src/settings/advanced/integrations.tsx",
+    "line": 332,
+    "verdict": "tp",
+    "note": "The settings illustration omits alt, including an explicit empty alt if decorative."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/portal/src/components/pages/account-plan-page.jsx",
+    "line": 251,
+    "verdict": "tp",
+    "note": "Cancellation reason is a separate label without a for attribute. The textarea label prop does not name a native textarea."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/admin/src/layout/app-sidebar/sidebar-body-swap.tsx",
+    "line": 188,
+    "verdict": "fp",
+    "note": "The animation completion observer intentionally tolerates cancelled transitions."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/portal/src/data-attributes.js",
+    "line": 560,
+    "verdict": "tp",
+    "note": "Subscription update PUT has no abort deadline while awaiting the members service."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "ghost/core/server/data/importer/handlers/markdown.js",
+    "line": 102,
+    "verdict": "tp",
+    "note": "Each import file starts an fs.readFile before waiting for the full collection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/admin-x-framework/src/hooks/use-koenig-file-upload.ts",
+    "line": 300,
+    "verdict": "tp",
+    "note": "All selected files start uploadFile before awaiting the group."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/shade/src/providers/global-dirty-state-provider.tsx",
+    "line": 24,
+    "verdict": "tp",
+    "note": "Dirty state and setter are wrapped in a fresh object even when the dirty flag is unchanged."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/admin/src/settings/hooks/scroll-section-provider.tsx",
+    "line": 372,
+    "verdict": "tp",
+    "note": "Scroll section updates and current selection are packaged in an inline provider object."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "koenig/koenig-lexical/src/components/KoenigCardWrapper.tsx",
+    "line": 159,
+    "verdict": "tp",
+    "note": "The editor card provider rebuilds its selection and caption state object on render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/shade/src/components/ui/toggle-group.tsx",
+    "line": 33,
+    "verdict": "tp",
+    "note": "Toggle group primitive settings are recreated as an inline context value."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/shade/src/components/patterns/filters.tsx",
+    "line": 3087,
+    "verdict": "tp",
+    "note": "The filters provider allocates its flags and keyboard shortcut wrapper inline."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "ghost/core/shared/settings-cache/cache-manager.js",
+    "line": 297,
+    "verdict": "fp",
+    "note": "reset removes each dependent listener. _getCalculatedFieldHandler caches the callback by field so removal receives the same function."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/admin-x-framework/src/hooks/use-featurebase.ts",
+    "line": 174,
+    "verdict": "fp",
+    "note": "The widget posts an open action and optional board selection to the current window with no confidential payload."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "ghost/core/server/adapters/storage/LocalImagesStorage.ts",
+    "line": 77,
+    "verdict": "fp",
+    "note": "The storage adapter validates the resolved path against the image directory before the metadata lookup, returning early on failure."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "ghost/core/server/services/members/members-api/controllers/member-controller.js",
+    "line": 373,
+    "verdict": "tp",
+    "note": "The offer handler sends the exception message directly. The member repository starts a transaction during the subscription update."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "ghost/test/unit/server/web/api/middleware/update-user-last-seen.test.js",
+    "line": 25,
+    "verdict": "fp",
+    "note": "This is a unit test response stub for the user last-seen middleware."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "ghost/test/unit/server/web/api/middleware/check-version-match.test.ts",
+    "line": 23,
+    "verdict": "fp",
+    "note": "This response comes from a check-version-match test harness."
   }
 ]

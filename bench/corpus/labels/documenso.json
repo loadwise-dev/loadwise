@@ -894,5 +894,157 @@
     "line": 50,
     "verdict": "fp",
     "note": "The installer stage provides a dummy hex placeholder for building Remix. The runner starts from base and does not inherit that build argument or environment."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/lib/server-only/pdf/render-certificate.ts",
+    "line": 587,
+    "verdict": "tp",
+    "note": "The Skia image is cast through unknown to HTMLImageElement."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/prisma/seed/initial-seed.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "Database and alignment document seeding exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/lib/advanced-fields-validation/validate-checkbox.ts",
+    "line": 59,
+    "verdict": "tp",
+    "note": "validateCheckboxField reaches the signing-page branch inside three validation checks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/trpc/server/team-router/update-team-settings.ts",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The team settings update callback contains seven ifs and eight ternaries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/lib/server-only/document/find-documents.ts",
+    "line": 82,
+    "verdict": "tp",
+    "note": "recipientExists has identical body syntax at all 3 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/remix/app/routes/embed+/playground.tsx",
+    "line": 425,
+    "verdict": "tp",
+    "note": "A visible sibling label has no htmlFor and does not contain the field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/remix/app/routes/embed+/playground.tsx",
+    "line": 450,
+    "verdict": "tp",
+    "note": "A visible sibling label has no htmlFor and does not contain the field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/remix/app/routes/embed+/playground.tsx",
+    "line": 462,
+    "verdict": "tp",
+    "note": "A visible sibling label has no htmlFor and does not contain the field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/remix/app/routes/embed+/playground.tsx",
+    "line": 476,
+    "verdict": "tp",
+    "note": "A visible sibling label has no htmlFor and does not contain the field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/remix/app/routes/embed+/playground.tsx",
+    "line": 489,
+    "verdict": "tp",
+    "note": "A visible sibling label has no htmlFor and does not contain the field."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/remix/app/routes/_share+/share.$slug.opengraph.tsx",
+    "line": 33,
+    "verdict": "tp",
+    "note": "OpenGraph generation waits for an external font fetch with no timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/lib/server-only/template/create-document-from-direct-template.ts",
+    "line": 303,
+    "verdict": "tp",
+    "note": "Each direct recipient field starts asynchronous authentication work at once."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx",
+    "line": 144,
+    "verdict": "missed",
+    "note": "The document completion message includes a recipient token inside data. The sender should restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-direct-template-client-page.tsx",
+    "line": 241,
+    "verdict": "missed",
+    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 178,
+    "verdict": "missed",
+    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 224,
+    "verdict": "missed",
+    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 306,
+    "verdict": "missed",
+    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 322,
+    "verdict": "missed",
+    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx",
+    "line": 161,
+    "verdict": "missed",
+    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   }
 ]

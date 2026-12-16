@@ -262,5 +262,125 @@
     "line": 73,
     "verdict": "tp",
     "note": "The AI client stores the entire token response in sessionStorage, including the JWT. The expiry check limits reuse but leaves it readable by page scripts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/plugins/graphql/server/src/services/type-registry.ts",
+    "line": 12,
+    "verdict": "tp",
+    "note": "The registry get signature returns any for a string key."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/core/core/src/services/document-service/transform/relations/transform/default-locale.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "setDefaultLocaleToRelations accepts any for every data property."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/core/upload/admin/src/legacy/components/MediaLibraryInput/Carousel/EmptyStateAsset.tsx",
+    "line": 76,
+    "verdict": "tp",
+    "note": "onClick is cast through unknown to a button mouse event handler."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/core/content-releases/admin/src/pages/ReleaseDetailsPage.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The release details page exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/core/content-type-builder/server/src/services/schema-builder/content-type-builder.ts",
+    "line": 551,
+    "verdict": "tp",
+    "note": "The relation handler checks relation cardinality and target attributes within the relation guard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/core/database/src/query/helpers/populate/process.ts",
+    "line": 44,
+    "verdict": "tp",
+    "note": "processPopulate contains eleven ifs, two loops and a conditional expression."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/core/database/src/schema/builder.ts",
+    "line": 388,
+    "verdict": "tp",
+    "note": "The schema builder callback contains eleven loops and three ifs."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/core/content-type-builder/admin/src/components/FormModal/contentType/createContentTypeSchema.ts",
+    "line": 46,
+    "verdict": "tp",
+    "note": "The snake case key validator has identical body syntax at all 3 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "scripts/open-api/public/index.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The public API reference page renders without a document language."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/content-type-builder/server/src/utils/helpers.ts",
+    "line": 14,
+    "verdict": "tp",
+    "note": "This exported recursive trim accepts any object. Every entry copies all previously trimmed keys at that depth, including arbitrarily wide dictionaries."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/core/strapi/src/cli/commands/import/action.ts",
+    "line": 158,
+    "verdict": "fp",
+    "note": "A failed display table logs an error after the transfer and should not change transfer status."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/plugins/users-permissions/server/src/utils/oauth-connect/oauth1.js",
+    "line": 82,
+    "verdict": "tp",
+    "note": "OAuth request awaits the response body without an abort deadline."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "tests-next/shared/src/app/server.ts",
+    "line": 224,
+    "verdict": "fp",
+    "note": "The fixed loop subscribes once to each newly spawned child's own stdout and stderr. The server also removes the child from its live set on exit."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/plugins/documentation/server/src/services/documentation.ts",
+    "line": 235,
+    "verdict": "fp",
+    "note": "The documentation controller verifies membership in the known version list before calling generateFullDoc. Its default version comes from configuration."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/plugins/documentation/server/src/services/documentation.ts",
+    "line": 236,
+    "verdict": "fp",
+    "note": "The documentation write uses the same version validated against the known versions by the controller before generation."
   }
 ]
