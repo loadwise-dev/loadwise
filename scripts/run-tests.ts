@@ -10,7 +10,7 @@ import path from 'node:path';
 import { userSetHeapLimit } from '../lib/shared/system/heap-limit.js';
 import { testFiles, unitTestFiles } from './test-files.js';
 import { withDefaultTestTimeout } from './test-timeout.js';
-import { slowSuiteWeights } from './test-weights.js';
+import { slowSuiteWeights, timingSuiteWeights } from './test-weights.js';
 
 function currentTests(glob: string, expand: boolean): string[] {
   const sourceGlob = glob.slice('dist/'.length).replace(/\.js$/, '.ts');
@@ -131,7 +131,11 @@ function ciShard(files: readonly string[], option: string): string[] {
       .join('/')
       .replace(/\.test\.js$/, ''),
   }));
-  const slowBuckets = slowSuiteBuckets(count, new Set(suites.map(({ name }) => name)));
+  const selected = new Set(suites.map(({ name }) => name));
+  const slowBuckets = new Map([
+    ...slowSuiteBuckets(count, selected, slowSuiteWeights),
+    ...slowSuiteBuckets(count, selected, timingSuiteWeights),
+  ]);
   return suites
     .filter(({ name }) => {
       const bucket = slowBuckets.get(name) ?? createHash('sha256').update(name).digest().readUInt32BE() % count;
@@ -142,8 +146,12 @@ function ciShard(files: readonly string[], option: string): string[] {
 
 // Longest-processing-time assignment over the weighted suites in the selection, so an explicit subset such as the
 // native-engine files is balanced too. Every shard of one CI job passes the same file list, so they agree on it.
-function slowSuiteBuckets(count: number, selected: ReadonlySet<string>): Map<string, number> {
-  const bySize = Object.entries(slowSuiteWeights)
+function slowSuiteBuckets(
+  count: number,
+  selected: ReadonlySet<string>,
+  weights: Readonly<Record<string, number>>,
+): Map<string, number> {
+  const bySize = Object.entries(weights)
     .filter(([name]) => selected.has(name))
     .sort(([nameA, weightA], [nameB, weightB]) => weightB - weightA || nameA.localeCompare(nameB));
   // More shards than slow suites leave the extra shards with hashed suites only.

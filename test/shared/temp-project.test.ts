@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { boundaryManifest, tempDirectory, tempProject, temporaryRoot } from './temp-project.js';
@@ -18,6 +19,19 @@ test('a project holds its files, nested folders included, under the shared root 
   assert.match(path.basename(directory), /^temp-project-/);
   assert.equal(fs.readFileSync(path.join(directory, 'a.ts'), 'utf8'), 'a();\n');
   assert.equal(fs.readFileSync(path.join(directory, 'src', 'deep', 'b.ts'), 'utf8'), 'b();\n');
+});
+
+test('markerless projects stay under the active temporary directory when it is redirected', (context) => {
+  const redirected = tempDirectory(context, 'redirected-');
+  const previous = process.env.LOCALAPPDATA;
+  context.after(() => {
+    if (previous === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = previous;
+  });
+  process.env.LOCALAPPDATA = redirected;
+  context.mock.method(os, 'tmpdir', () => redirected);
+  const directory = tempProject(context, {}, { isolate: false });
+  assert.equal(path.dirname(directory), fs.realpathSync.native(path.join(redirected, 'AI-Work')));
 });
 
 test('an isolated project gets a boundary package.json that ends the manifest lookup', (context) => {

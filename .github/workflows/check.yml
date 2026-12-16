@@ -605,8 +605,16 @@ jobs:
             macos: outputs.macos === 'false',
             'native-engine': docsOnly || serial,
           };
+          const failures = [];
           for (const [job, { result }] of Object.entries(results)) {
             const expected = skippedWhen[job] ? 'skipped' : 'success';
-            if (result !== expected) throw new Error(`${job}: expected ${expected}, received ${result}`);
+            if (result !== expected) failures.push(`${job}: expected ${expected}, received ${result}`);
+          }
+          if (failures.length) {
+            for (const failure of failures) console.error(`::error::${failure}`);
+            if (Object.values(results).some(({ result }) => result === 'cancelled')) {
+              console.error('Check cancelled job annotations for runner availability before rerunning failed jobs.');
+            }
+            process.exitCode = 1;
           }
           NODE

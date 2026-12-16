@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -14,6 +15,32 @@ const check = workflow('check');
 const editor = workflow('editor-package');
 const release = workflow('release');
 const manifest = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+
+test('CI reports every unexpected job result and permits expected skips', () => {
+  const gate = check.jobs.passed;
+  const script = gate.steps.find(({ name }) => name === 'Verify required job results').run;
+  const source = script.match(/node <<'NODE'\n([\s\S]+)\nNODE/)[1];
+  const results = Object.fromEntries(gate.needs.map((job) => [job, { result: 'success' }]));
+  results['docs-tests'].result = 'skipped';
+  results['check-serial'].result = 'skipped';
+  results['detection-bench'].result = 'skipped';
+  const verify = () =>
+    spawnSync(process.execPath, ['-e', source], {
+      encoding: 'utf8',
+      env: { ...process.env, RESULTS: JSON.stringify(results) },
+    });
+  const passing = verify();
+  assert.equal(passing.status, 0, passing.stderr);
+  results.macos.result = 'cancelled';
+  results['editor-package'].result = 'cancelled';
+  results.check.result = 'failure';
+  const failed = verify();
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /::error::macos: expected success, received cancelled/);
+  assert.match(failed.stderr, /::error::editor-package: expected success, received cancelled/);
+  assert.match(failed.stderr, /::error::check: expected success, received failure/);
+  assert.match(failed.stderr, /runner availability/);
+});
 
 test('Ubuntu compatibility shards cannot use a cached Node release below the engine minimum', () => {
   const job = check.jobs['check-compat'];

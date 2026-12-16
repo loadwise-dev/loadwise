@@ -6,7 +6,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { testFiles } from '../../scripts/test-files.js';
-import { slowSuiteWeights } from '../../scripts/test-weights.js';
+import { slowSuiteWeights, timingSuiteWeights } from '../../scripts/test-weights.js';
 import { createGlobMatcher, globExpression } from '../../lib/shared/system/glob.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
@@ -429,7 +429,9 @@ test('CI shards run every suite exactly once from a compiled-only checkout', (co
 
 test('every weighted slow suite is a test file that a runner glob runs', () => {
   const compiledPaths = new Set(compiledTests.map(({ compiled }) => compiled));
-  const missing = Object.keys(slowSuiteWeights).filter((name) => !compiledPaths.has(`dist/test/${name}.test.js`));
+  const missing = [...Object.keys(slowSuiteWeights), ...Object.keys(timingSuiteWeights)].filter(
+    (name) => !compiledPaths.has(`dist/test/${name}.test.js`),
+  );
   assert.deepEqual(missing, []);
 });
 
@@ -448,7 +450,8 @@ test('CI shards hash the full name of explicit files without a .test.js suffix',
 
 test('weighted CI shards keep each suite in one shard and spread the slow suites', (context) => {
   const { directory, runTests } = runnerFixture(context);
-  const slowNames = Object.keys(slowSuiteWeights);
+  const slowNames = [...Object.keys(slowSuiteWeights), ...Object.keys(timingSuiteWeights)];
+  assert.equal(new Set(slowNames).size, slowNames.length, 'a suite has both parallel and timing weights');
   const lightNames = Array.from({ length: 40 }, (_, index) => `shared/light-${index}`);
   const suites = [...slowNames, ...lightNames].map((name) => {
     const file = `dist/test/${name}.test.js`;
@@ -473,10 +476,12 @@ test('weighted CI shards keep each suite in one shard and spread the slow suites
   }
   assert.deepEqual([...assignments.keys()].sort(), suites.map(({ name }) => name).sort());
 
-  const loads = Array.from({ length: shardCount }, () => 0);
-  for (const name of slowNames) loads[(assignments.get(name) ?? 0) - 1] += slowSuiteWeights[name];
-  const largestWeight = Math.max(...Object.values(slowSuiteWeights));
-  assert.ok(Math.max(...loads) - Math.min(...loads) <= largestWeight, `slow suite loads ${loads.join(', ')}`);
+  for (const weights of [slowSuiteWeights, timingSuiteWeights]) {
+    const loads = Array.from({ length: shardCount }, () => 0);
+    for (const [name, weight] of Object.entries(weights)) loads[(assignments.get(name) ?? 0) - 1] += weight;
+    const largestWeight = Math.max(...Object.values(weights));
+    assert.ok(Math.max(...loads) - Math.min(...loads) <= largestWeight, `slow suite loads ${loads.join(', ')}`);
+  }
 });
 
 test('a comma shard list runs the union of those shards once, in one process', (context) => {
