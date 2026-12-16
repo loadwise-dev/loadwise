@@ -54,6 +54,7 @@ type TaintSummaryEngine = TaintSummaries & {
   incompleteEvents(): number;
   summaryDepth(): number;
   hasNamedCalls(fn: SignatureDeclaration): boolean;
+  uncappedCallSites(fn: SignatureDeclaration): readonly CallExpression[] | undefined;
 };
 
 // Longer helpers are rarely pure transformations; summarising them costs time and invites invented
@@ -368,6 +369,11 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
   return {
     returnSummary,
     callSites,
+    uncappedCallSites(fn) {
+      const name = functionName(fn);
+      const calls = callSites(fn);
+      return name && !cappedNames.has(name) ? calls : undefined;
+    },
     hasNamedCalls,
     localCallee: (call: CallExpression) => localCallee(call, checker),
     incompleteEvents: () => incompleteEvents,

@@ -71,6 +71,7 @@ import type {
   Node,
   ParameterDeclaration,
   PropertyAccessExpression,
+  SignatureDeclaration,
   VariableDeclaration,
 } from 'typescript';
 import type {
@@ -621,6 +622,11 @@ function createTaint(program: ProgramAdapter): TaintApi {
   const api: TaintApi = { trace, isUntracedParameter, urlControl: createUrlControl(checker, trace, strip) };
   taintByProgram.set(program, { api, maxHops });
   return api;
+}
+
+// Review rules must not infer a guard from a partial set of indexed callers.
+export function uncappedCallSites(program: ProgramAdapter, fn: SignatureDeclaration) {
+  return summariesByProgram.get(program)?.summaries.uncappedCallSites(fn);
 }
 
 export { createTaint };

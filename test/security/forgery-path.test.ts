@@ -427,6 +427,51 @@ test('a helper checking its final path before return needs a complete boundary a
   assert.equal(reason(source.replace('await readFile', 'file = req.params.name; await readFile')), undefined);
 });
 
+test('only an unchanged filename checked against entries of the same service directory is advisory', () => {
+  const source = expressRoute(
+    `const { name } = req.body;
+     const service = makeService();
+     const entries = service.list().map(row => row.name);
+     if (!entries.includes(name)) return;
+     await service.store(name);`,
+    `function makeService() {
+       return {
+         root() { return '/srv'; },
+         other() { return '/other'; },
+         list() {
+           return fs.readdirSync(this.root()).map(name => {
+             try { return { name, info: 1 }; } catch { return null; }
+           }).filter(row => row);
+         },
+         async store(input?: string) {
+           const segment = input ?? 'default';
+           const file = path.join(this.root(), segment, 'info.json');
+           await readFile(file);
+         }
+       };
+     }`,
+  );
+  const reason = (code: string) => {
+    const matches = findings(code);
+    assert.equal(matches.length, 1);
+    return matches[0].contextualReason;
+  };
+  assert.match(reason(source) ?? '', /directory names/);
+  for (const changed of [
+    source.replace('readdirSync(this.root())', 'readdirSync(this.other())'),
+    source.replace('return { name,', 'return { name: modify(name),'),
+    source.replace('return { name,', 'name = modify(name); return { name,'),
+    source.replace('filter(row => row)', 'filter(row => row.name = incoming)'),
+    source.replace('const entries', 'service.list = otherListing; const entries'),
+    source.replace('row => row.name', 'row => row.info'),
+    source.replace('if (!entries', 'entries.push(name); if (!entries'),
+    source.replace('if (!entries', 'if (entries'),
+    source.replace('service.list()', 'makeService().list()'),
+    source.replace('await service.store(name);', 'await service.store(name); await service.store(req.body.extra);'),
+  ])
+    assert.equal(reason(changed), undefined);
+});
+
 test('a helper with an unguarded return or a caller without the null check is still reported', () => {
   const unguardedReturn = helperRoute(
     'if (segments.length > 3) return resolve(basePath, ...segments.slice(1));\n  return safePath;',
