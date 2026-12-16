@@ -998,5 +998,53 @@
     "line": 144,
     "verdict": "missed",
     "note": "The document completion message includes a recipient token inside data. The sender should restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-direct-template-client-page.tsx",
+    "line": 241,
+    "verdict": "missed",
+    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 178,
+    "verdict": "missed",
+    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 224,
+    "verdict": "missed",
+    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 306,
+    "verdict": "missed",
+    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
+    "line": 322,
+    "verdict": "missed",
+    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx",
+    "line": 161,
+    "verdict": "missed",
+    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   }
 ]
