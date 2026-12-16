@@ -1,4 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
+import { configuredBatchReason, isSmallLiteralWithFixedPushes, queuedBatchReason } from './promise-batch-bounds.js';
 import { hasPromiseType } from '../async/awaits.js';
 import { declaredTypeNode, smallLiteralLimit, syncCallback } from '../collections/collection-bindings.js';
 import { hasSmallReadonlyTuple } from '../collections/collection-bounds.js';
@@ -243,40 +244,6 @@ function isFreshLiteralAlias(identifier: Identifier, checker: CheckerAdapter): b
     ts.isArrayLiteralExpression(source) &&
     source.elements.every((element) => !ts.isSpreadElement(element))
   );
-}
-
-function fixedPushCount(reference: Identifier, scope: Node, checker: CheckerAdapter): number | undefined {
-  const member = reference.parent;
-  if (!ts.isPropertyAccessExpression(member) || member.expression !== reference || member.name.text !== 'push') return;
-  const call = member.parent;
-  if (!ts.isCallExpression(call) || call.expression !== member || !ts.isExpressionStatement(call.parent)) return;
-  // A direct statement in a block or an if branch runs at most once per entry into the declaring block.
-  for (let owner = call.parent.parent; owner !== scope; owner = owner.parent) {
-    if (!ts.isBlock(owner) && !ts.isIfStatement(owner)) return;
-  }
-  if (call.arguments.some(ts.isSpreadElement) || standardInterface(call, checker) !== 'Array') return;
-  return call.arguments.length;
-}
-
-function isSmallLiteralWithFixedPushes(identifier: Identifier, checker: CheckerAdapter): boolean {
-  const source = constSource(identifier, checker);
-  if (!source || !ts.isArrayLiteralExpression(source) || source.elements.some(ts.isSpreadElement)) return false;
-  const binding = valueSymbol(identifier, checker);
-  const declaration = binding?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
-  const scope = declaration.parent.parent.parent;
-  if (!ts.isBlock(scope)) return false;
-  let count = source.elements.length;
-  // Count every append site, even in exclusive branches, for a conservative upper bound.
-  for (const reference of identifiersByName(scope).get(identifier.text) ?? []) {
-    if (reference === declaration.name || reference === identifier || valueSymbol(reference, checker) !== binding)
-      continue;
-    const appended = fixedPushCount(reference, scope, checker);
-    if (appended === undefined) return false;
-    count += appended;
-    if (count > smallLiteralLimit) return false;
-  }
-  return count <= smallLiteralLimit;
 }
 
 function directlyTruncatedBeforeUse(identifier: Identifier, checker: CheckerAdapter): boolean {
@@ -574,6 +541,47 @@ function promiseAllMessage(input: Expression, checker: CheckerAdapter, settled: 
   return 'Promise.all runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.';
 }
 
+// A guarded join on an existing field can drain work that started elsewhere.
+// Keep a review note because this site alone cannot establish its producer's limit.
+function waitsForExistingBatch(call: CallExpression, arg: Expression): boolean {
+  if (
+    !ts.isPropertyAccessExpression(arg) ||
+    !ts.isIdentifier(arg.expression) ||
+    !ts.isAwaitExpression(call.parent) ||
+    !ts.isExpressionStatement(call.parent.parent)
+  )
+    return false;
+  const statement = call.parent.parent;
+  const branch =
+    ts.isBlock(statement.parent) && statement.parent.statements.length === 1 ? statement.parent : statement;
+  const guard = branch.parent;
+  if (!ts.isIfStatement(guard) || guard.thenStatement !== branch) return false;
+  const owner = ts.findAncestor(call, ts.isFunctionLike);
+  if (
+    !owner ||
+    containsMatchingNode(
+      owner,
+      (node) =>
+        ts.isPropertyAccessExpression(node) &&
+        node.pos < guard.pos &&
+        node.name.text === arg.name.text &&
+        node.expression.getText() === arg.expression.getText(),
+    )
+  )
+    return false;
+  const test = guard.expression;
+  const field =
+    ts.isPropertyAccessExpression(test) && (test.name.text === 'size' || test.name.text === 'length')
+      ? test.expression
+      : test;
+  return (
+    ts.isPropertyAccessExpression(field) &&
+    ts.isIdentifier(field.expression) &&
+    field.expression.text === arg.expression.text &&
+    field.name.text === arg.name.text
+  );
+}
+
 function checkUnboundedPromiseAll(call: CallExpression, context: PerformanceRuleContext, cliReason?: string): void {
   const settled = isGlobalMethodCall(call, 'Promise', 'allSettled', context.checker);
   if ((!settled && !isGlobalMethodCall(call, 'Promise', 'all', context.checker)) || call.arguments.length === 0) return;
@@ -603,7 +611,18 @@ function checkUnboundedPromiseAll(call: CallExpression, context: PerformanceRule
   if (isDbQueryInMap(arg)) return;
   if (ts.isCallExpression(arg) && !isUnboundedCollection(arg, context.checker)) return;
   if (singleUseSource && transformsSmallCollection(singleUseSource, context.checker)) return;
-  context.report(call, 'unbounded-promise-all', promiseAllMessage(schedulerInput, context.checker, settled), cliReason);
+  const queueReason = ts.isIdentifier(schedulerInput) ? queuedBatchReason(schedulerInput, context.checker) : undefined;
+  const reason =
+    cliReason ??
+    queueReason ??
+    configuredBatchReason(schedulerInput, context.checker) ??
+    (waitsForExistingBatch(call, arg)
+      ? 'This waits for a batch already stored on an object. Check concurrency where the work starts.'
+      : undefined);
+  const message = queueReason
+    ? 'The queue receives a task and creates a pending promise for each item. Large batches can still use substantial memory.'
+    : promiseAllMessage(schedulerInput, context.checker, settled);
+  context.report(call, 'unbounded-promise-all', message, reason);
 }
 
 export { checkUnboundedPromiseAll };
