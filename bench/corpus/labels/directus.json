@@ -172,8 +172,8 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "api/src/services/meta.ts",
     "line": 37,
-    "verdict": "fp",
-    "note": "merges at most two requested meta values"
+    "verdict": "tp",
+    "note": "sanitizeMeta accepts arbitrary comma-separated names. Each unknown name still adds an enumerable key with value undefined, so spreading the accumulator copies a growing object. The unknown-key cases in services/meta.test.ts verify this behavior."
   },
   {
     "pillar": "perf",
@@ -558,5 +558,317 @@
     "line": 113,
     "verdict": "tp",
     "note": "Both the div and button variants declare role=checkbox and set aria-pressed. Neither supplies the required aria-checked state."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "api/src/__utils__/items-utils.ts",
+    "line": 22,
+    "verdict": "tp",
+    "note": "sqlFieldList accepts unchecked schema entries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/types/src/items.ts",
+    "line": 37,
+    "verdict": "tp",
+    "note": "The string index signature adds any to the DefaultOverwrite union."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "app/src/interfaces/input-rich-text-html/extensions/raw-html.ts",
+    "line": 82,
+    "verdict": "tp",
+    "note": "The fallback text node is asserted through unknown to the required DOM type."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "api/src/database/migrations/20201029C-remove-system-fields.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "The historical system-field migration is dominated by literal field metadata retained for rollback."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "api/src/database/index.ts",
+    "line": 330,
+    "verdict": "tp",
+    "note": "validateDatabaseCharset enters the column loop inside the table loop and two charset guards."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "api/src/services/users.ts",
+    "line": 284,
+    "verdict": "tp",
+    "note": "updateMany contains fifteen ifs and a catch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "app/src/components/use-datetime.test.ts",
+    "line": 20,
+    "verdict": "tp",
+    "note": "getCurrentTestDate has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/components/v-chip.vue",
+    "line": 94,
+    "verdict": "tp",
+    "note": "A chip's close icon sits in a click-only span."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/components/v-tab.vue",
+    "line": 34,
+    "verdict": "tp",
+    "note": "Horizontal tabs use a div with a click handler and no keyboard semantics."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/displays/formatted-json-value/formatted-json-value.vue",
+    "line": 48,
+    "verdict": "tp",
+    "note": "The display toggle is a span with only a click listener."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/displays/related-values/related-values.vue",
+    "line": 151,
+    "verdict": "tp",
+    "note": "The display toggle is a span with only a click listener."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/interfaces/_system/system-filter/Nodes.vue",
+    "line": 377,
+    "verdict": "tp",
+    "note": "Changing filter logic requires clicking a span without any key handler."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/interfaces/_system/system-filter/input-component.vue",
+    "line": 201,
+    "verdict": "tp",
+    "note": "Clicking a preview div toggles editing without a matching keyboard action."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/modules/settings/routes/system-logs/components/logs-display.vue",
+    "line": 220,
+    "verdict": "tp",
+    "note": "Selecting a log entry is attached to a div with no keyboard activation."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/views/private/components/notifications-drawer.vue",
+    "line": 371,
+    "verdict": "tp",
+    "note": "The header div toggles a notification on click alone."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/views/private/components/user-popover.vue",
+    "line": 93,
+    "verdict": "tp",
+    "note": "A click-only user-box div navigates to the user profile."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/src/ai/components/ai-input.vue",
+    "line": 57,
+    "verdict": "fp",
+    "note": "The wrapper only moves focus to the nested textarea. It has no independent action to activate."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "app/src/interfaces/input-block-editor/input-block-editor.vue",
+    "line": 203,
+    "verdict": "tp",
+    "note": "The preview image binds its source but provides no alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "app/src/views/private/components/collab/CollabIndicatorField.vue",
+    "line": 36,
+    "verdict": "tp",
+    "note": "The collaborator avatar binds its URL without an alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "app/src/views/private/components/collab/CollabIndicatorHeader.vue",
+    "line": 72,
+    "verdict": "tp",
+    "note": "The collaborator avatar binds its URL without an alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "app/src/views/private/components/collab/CollabIndicatorHeader.vue",
+    "line": 116,
+    "verdict": "tp",
+    "note": "The collaborator avatar binds its URL without an alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/ai/components/ai-context-menu.vue",
+    "line": 354,
+    "verdict": "fp",
+    "note": "The file chooser is display:none in the same Vue component's scoped styles and a separate trigger opens it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/components/v-slider.vue",
+    "line": 84,
+    "verdict": "tp",
+    "note": "The range control exposes its bounds and value without a label or accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/interfaces/_system/system-filter/input-component.vue",
+    "line": 147,
+    "verdict": "tp",
+    "note": "The filter editor text field has only a dash placeholder and no label association."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/interfaces/_system/system-filter/input-component.vue",
+    "line": 170,
+    "verdict": "tp",
+    "note": "The filter editor text field has only a dash placeholder and no label association."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/interfaces/_system/system-theme-overrides/system-theme-overrides-rule.vue",
+    "line": 63,
+    "verdict": "tp",
+    "note": "The override key is a sibling paragraph with no explicit reference from the value input."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/interfaces/select-radio/select-radio.vue",
+    "line": 95,
+    "verdict": "tp",
+    "note": "The custom radio option text field supplies only an Other placeholder."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/modules/settings/routes/marketplace/routes/registry/components/inline-filter.vue",
+    "line": 90,
+    "verdict": "tp",
+    "note": "The search icon and placeholder have no label association with the search field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/modules/settings/routes/system-logs/components/inline-filter.vue",
+    "line": 80,
+    "verdict": "tp",
+    "note": "The search icon and placeholder have no label association with the search field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/views/private/components/live-preview.vue",
+    "line": 427,
+    "verdict": "tp",
+    "note": "The live preview dimension input has a class describing its purpose but no associated label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/views/private/components/live-preview.vue",
+    "line": 434,
+    "verdict": "tp",
+    "note": "The live preview dimension input has a class describing its purpose but no associated label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/src/views/private/components/search-input.vue",
+    "line": 156,
+    "verdict": "tp",
+    "note": "The search control has a placeholder and no associated label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "app/src/routes/login/components/sso-links.vue",
+    "line": 180,
+    "verdict": "tp",
+    "note": "The login provider anchor has no href or keyboard action, so clicking is the only way to start this SSO flow."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "api/src/database/migrations/20211007A-update-presets.ts",
+    "line": 113,
+    "verdict": "fp",
+    "note": "Each preset update persists a distinct converted filter array in the migration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "app/src/stores/insights.ts",
+    "line": 232,
+    "verdict": "fp",
+    "note": "The panel key includes each subquery's distinct serialized parameters."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/errors/src/format-zod-error.ts",
+    "line": 13,
+    "verdict": "fp",
+    "note": "Only an individual path segment is escaped for bracket notation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "app/src/interfaces/_system/system-mcp-prompts-collection-validation/system-mcp-prompts-collection-generate-dialog.vue",
+    "line": 114,
+    "verdict": "tp",
+    "note": "Each relation starts a separate concurrent creation POST before the join."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "api/src/database/migrations/20231009B-update-panel-options.ts",
+    "line": 101,
+    "verdict": "tp",
+    "note": "The panel migration collects a database update per changed row and runs them all together."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/src/interfaces/map/map.vue",
+    "line": 222,
+    "verdict": "fp",
+    "note": "Each map owns its layer handlers and the Vue unmount cleanup calls map.remove on that instance."
   }
 ]

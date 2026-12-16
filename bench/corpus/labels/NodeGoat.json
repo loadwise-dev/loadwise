@@ -238,5 +238,53 @@
     "line": 79,
     "verdict": "tp",
     "note": "The tutorial embeds a video with no title or ARIA name. The preceding bold description is outside the frame and has no programmatic association."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/views/tutorial/a1.html",
+    "line": 98,
+    "verdict": "tp",
+    "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/views/tutorial/a10.html",
+    "line": 31,
+    "verdict": "tp",
+    "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/views/tutorial/a3.html",
+    "line": 157,
+    "verdict": "tp",
+    "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/views/tutorial/a5.html",
+    "line": 86,
+    "verdict": "tp",
+    "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/views/tutorial/a7.html",
+    "line": 30,
+    "verdict": "tp",
+    "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "app/views/tutorial/a8.html",
+    "line": 59,
+    "verdict": "tp",
+    "note": "The external example link uses only here as its accessible text."
   }
 ]

@@ -478,5 +478,77 @@
     "line": 156,
     "verdict": "tp",
     "note": "The row drag handler queries all table rows and reads each rectangle per mousemove. Mouseup cleanup does not bound work during dragging."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "server/logging/tracer.ts",
+    "line": 126,
+    "verdict": "tp",
+    "note": "The fallback ddTrace export is cast through unknown to Tracer."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "app/components/Lightbox.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The Lightbox component exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "server/policies/cancan.ts",
+    "line": 343,
+    "verdict": "tp",
+    "note": "getMatchingAbilities nests the ability check under two loops and a specific-ability guard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "server/commands/accountProvisioner.ts",
+    "line": 91,
+    "verdict": "tp",
+    "note": "accountProvisioner has thirteen ifs, a catch and three ternaries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "server/emails/templates/CommentCreatedEmail.tsx",
+    "line": 124,
+    "verdict": "tp",
+    "note": "replyTo has identical body syntax at all 8 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "server/static/error.dev.html",
+    "line": 5,
+    "verdict": "tp",
+    "note": "The development error page explicitly sets both user-scalable=no and maximum-scale=1."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "shared/editor/lib/ExtensionManager.ts",
+    "line": 174,
+    "verdict": "fp",
+    "note": "The editor plugin getter concatenates cached plugin definitions for the registered extensions. Document length and record count do not widen the extension list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "shared/editor/lib/ExtensionManager.ts",
+    "line": 229,
+    "verdict": "fp",
+    "note": "The schema registers input rules from extensions, node definitions and mark definitions. The input list is independent of how many document nodes exist."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "server/utils/indexing.ts",
+    "line": 90,
+    "verdict": "tp",
+    "note": "Every sortable star is saved in parallel without batching database writes."
   }
 ]

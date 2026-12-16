@@ -1126,5 +1126,269 @@
     "line": 91,
     "verdict": "tp",
     "note": "The notification root is an anchor without href. Its controller handles marking items read and navigation in handleClick, so actions are bound only to a click."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "playground/nextjs/src/components/hooks/demo/show.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "Show accepts untyped when, children and fallback props."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "libs/dal/src/repositories/organization/organization.repository.ts",
+    "line": 68,
+    "verdict": "tp",
+    "note": "The repository find method takes any for query, select and options."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "libs/application-generic/src/services/calculate-delay/compute-job-wait-duration.service.ts",
+    "line": 163,
+    "verdict": "tp",
+    "note": "The delay unit is cast through unknown to DigestUnitEnum for includes."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/api/src/app/subscribers-v2/subscribers.controller.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "SubscribersController exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/framework/src/resources/agent/agent.context.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The agent context module exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/agentinbox/src/mascot/drawing.ts",
+    "line": 353,
+    "verdict": "tp",
+    "note": "toCells checks the level under line, cell, dy and dx loops."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/worker/src/app/workflow/usecases/run-job/run-job.usecase.ts",
+    "line": 97,
+    "verdict": "tp",
+    "note": "execute has twenty-one ifs, three ternaries and three catches."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/shared/scripts/generate-fcm-override-schema.ts",
+    "line": 24,
+    "verdict": "tp",
+    "note": "inlineRootNode has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
+    "line": 118,
+    "verdict": "fp",
+    "note": "These fields configure default thread participants used for message simulation with SMTP fallback."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
+    "line": 128,
+    "verdict": "fp",
+    "note": "These fields configure default thread participants used for message simulation with SMTP fallback."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
+    "line": 192,
+    "verdict": "fp",
+    "note": "An editable simulated message destination reverses between replies and is not the visitor's address."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "playground/nextjs/src/pages/send-email/index.tsx",
+    "line": 134,
+    "verdict": "fp",
+    "note": "This field configures the SMTP From address for a test message rather than the current visitor's own address."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "docker/box/src/cloud/box.ts",
+    "line": 177,
+    "verdict": "tp",
+    "note": "Idle state saving failures only reach console.log and the awaited sleep completes as successful."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/novu/src/commands/connect/templates/web-chat/ts/hooks/use-copy-to-clipboard.ts",
+    "line": 24,
+    "verdict": "tp",
+    "note": "Clipboard rejection has an empty handler and gives no failure feedback."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "libs/application-generic/src/utils/liquid-tolerant-validator.ts",
+    "line": 154,
+    "verdict": "fp",
+    "note": "The deduplication key includes each validation error's own parameter values."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/worker/src/app/workflow/usecases/send-message/send-message-push.usecase.ts",
+    "line": 249,
+    "verdict": "fp",
+    "note": "The raw push channel is recorded per delivery and cannot be shared across channels."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/dashboard/src/components/agents/web-chat-panel/assistant-ui/agent-message-to-thread-message.ts",
+    "line": 142,
+    "verdict": "fp",
+    "note": "Tool call records require separate text arguments for each input part."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/agent-inbox-mcp/src/index.ts",
+    "line": 179,
+    "verdict": "tp",
+    "note": "Authorization server discovery awaits remote metadata with no signal."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/novu/src/commands/init/templates/app-react-email/ts/app/api/events/route.ts",
+    "line": 5,
+    "verdict": "tp",
+    "note": "The telemetry route awaits the Novu measurement API without a timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/novu/src/commands/step/api/client.ts",
+    "line": 78,
+    "verdict": "tp",
+    "note": "Workflow step lookup supplies axios headers but no call timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/api/src/app/integrations/usecases/azure-setup-oauth-callback/azure-setup-oauth-callback.usecase.ts",
+    "line": 220,
+    "verdict": "tp",
+    "note": "Azure OAuth token request supplies form headers without a request timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "playground/nextjs/src/lib/slack-dm-endpoint-connect.ts",
+    "line": 60,
+    "verdict": "tp",
+    "note": "The Slack email lookup has no deadline on the authenticated POST."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "enterprise/workers/thalamus-observer/src/session-observer.ts",
+    "line": 558,
+    "verdict": "tp",
+    "note": "The signed webhook POST lacks a deadline for the destination server."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/api/src/app/integrations/usecases/azure-setup-oauth-callback/azure-setup-oauth-callback.usecase.ts",
+    "line": 625,
+    "verdict": "tp",
+    "note": "Azure subscription discovery passes bearer headers without a call timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/js/src/web-chat/web-chat.ts",
+    "line": 330,
+    "verdict": "fp",
+    "note": "Cancellation waits for already pending sends and does not schedule additional work."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "libs/application-generic/src/services/metrics/metrics.service.ts",
+    "line": 31,
+    "verdict": "fp",
+    "note": "The injected telemetry service list is application configuration rather than a variable input batch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "libs/dal/src/repositories/base-repository.ts",
+    "line": 472,
+    "verdict": "tp",
+    "note": "upsertMany issues a findOneAndUpdate for each data entry without batching."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/api/src/app/human/services/human-agent-identity.service.ts",
+    "line": 100,
+    "verdict": "tp",
+    "note": "Matching agent integrations can each trigger a remote profile update in parallel."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "playground/nextjs/src/components/ai-elements/jsx-preview.tsx",
+    "line": 144,
+    "verdict": "tp",
+    "note": "The JSX preview context allocates an inline bindings and components object."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/dashboard/src/components/workflow-editor/steps/http-request/http-request-test-provider.tsx",
+    "line": 23,
+    "verdict": "tp",
+    "note": "HTTP test state and trigger methods are bundled in a new context value."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "playground/nextjs/src/components/ai-elements/snippet.tsx",
+    "line": 41,
+    "verdict": "tp",
+    "note": "SnippetContext gets an inline object containing only the code prop."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/react/src/hooks/useChannelEndpoint.ts",
+    "line": 59,
+    "verdict": "fp",
+    "note": "The effect returns a cleanup that calls cleanupGetPending and the other three unsubscribe functions on dependency changes and unmount."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "apps/api/src/app/inbox/usecases/snooze-notification/snooze-notification.usecase.ts",
+    "line": 117,
+    "verdict": "fp",
+    "note": "The API's global AllExceptionsFilter replaces InternalServerErrorException details with a generic response and an error ID."
   }
 ]

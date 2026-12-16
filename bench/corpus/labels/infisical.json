@@ -134,5 +134,85 @@
     "line": 23,
     "verdict": "tp",
     "note": "The browser must download and execute runtime-ui-env.js in the head before reaching the app root. Any scheduling change must preserve initialization order."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "frontend/src/pages/organization/AuditLogsPage/components/types.tsx",
+    "line": 61,
+    "verdict": "tp",
+    "note": "SetValueType accepts an unchecked value parameter."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "backend/src/ee/services/pki-discovery/pki-discovery-host-scan-fns.ts",
+    "line": 196,
+    "verdict": "tp",
+    "note": "Decrypted credentials are cast through unknown to TCredentials."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "frontend/src/pages/secret-manager/integrations/GitlabConfigurePage/GitlabConfigurePage.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "GitlabConfigurePage exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "backend/src/services/secret-v2-bridge/secret-v2-bridge-fns.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The secret bridge including bulk inserts exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "backend/src/services/secret-sync/laravel-forge/laravel-forge-sync-fns.ts",
+    "line": 72,
+    "verdict": "tp",
+    "note": "parseEnv nests the multiline closing-quote search inside line scanning and quote handling."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "backend/src/services/ai/ai-judge-fns.ts",
+    "line": 186,
+    "verdict": "tp",
+    "note": "runAiJudge nests tool error handling inside round, stream and tool-call processing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "backend/src/services/certificate-policy/certificate-policy-service.ts",
+    "line": 807,
+    "verdict": "tp",
+    "note": "updatePolicy has eleven ifs, two ternaries and a loop."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "backend/src/services/identity-v2/identity-service.ts",
+    "line": 125,
+    "verdict": "tp",
+    "note": "createIdentity has twelve ifs, a loop and a ternary."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "backend/src/lib/validator/password-policy.ts",
+    "line": 120,
+    "verdict": "tp",
+    "note": "hasMoreThanMaxConsecutiveCharacters has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "backend/e2e-test/mocks/keystore.ts",
+    "line": 80,
+    "verdict": "tp",
+    "note": "incrementBy has identical body syntax at all 4 reported sites after excluding comments."
   }
 ]

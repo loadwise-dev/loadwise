@@ -1174,5 +1174,349 @@
     "line": 50,
     "verdict": "fp",
     "note": "The h1 to h4 gap is in a mock Slack provider served by the instance-ai evaluation harness. The fixture is test input for provider simulations."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/nodes-base/nodes/JotForm/GenericFunctions.ts",
+    "line": 15,
+    "verdict": "tp",
+    "note": "jotformApiRequest accepts an any request body and returns Promise<any>."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/nodes-base/nodes/Aws/SES/GenericFunctions.ts",
+    "line": 47,
+    "verdict": "tp",
+    "note": "awsApiRequestREST exposes an untyped asynchronous result."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/nodes-base/nodes/Microsoft/Outlook/v1/MicrosoftOutlookV1.node.ts",
+    "line": 199,
+    "verdict": "tp",
+    "note": "Outlook response data is cast through unknown to IDataObject[] before appending."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/@n8n/codemirror-lang-sql/src/tokens.ts",
+    "line": 230,
+    "verdict": "tp",
+    "note": "The dialect passes through unknown to a string-indexed record before assignment."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/frontend/@n8n/design-system/src/components/N8nSettingsLayout/Examples.stories.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "Settings layout Storybook examples exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/cli/src/modules/agents/integrations/platforms/whatsapp/whatsapp-integration.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "WhatsAppIntegration exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/nodes-base/nodes/Google/Contacts/GoogleContacts.node.ts",
+    "line": 170,
+    "verdict": "tp",
+    "note": "execute nests an additional-field loop below the item loop and resource, operation and option checks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/nodes-base/nodes/Google/Gmail/v2/GmailV2.node.ts",
+    "line": 309,
+    "verdict": "tp",
+    "note": "execute inspects attachments below the item loop and resource, operation and option tests."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/frontend/editor-ui/src/features/shared/editors/components/CodeNodeEditor/linter.ts",
+    "line": 38,
+    "verdict": "tp",
+    "note": "lintSource has fourteen ifs, a catch and a ternary."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/cli/src/modules/source-control.ee/source-control-status.service.ee.ts",
+    "line": 836,
+    "verdict": "tp",
+    "note": "getStatusTagsMappings has five loops, eleven ifs and eight ternaries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/frontend/editor-ui/src/app/composables/useResolvedExpression.test.ts",
+    "line": 50,
+    "verdict": "tp",
+    "note": "mockResolveExpression has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/@n8n/expression-runtime/src/extensions/array-extensions.ts",
+    "line": 201,
+    "verdict": "tp",
+    "note": "chunk has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/nodes-base/nodes/GraphQL/GraphQL.node.ts",
+    "line": 426,
+    "verdict": "fp",
+    "note": "Each configured headerParametersUi entry supplies a header name and value. The list is the node header configuration, separate from GraphQL result rows."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/@n8n/nodes-langchain/nodes/mcp/shared/utils.ts",
+    "line": 216,
+    "verdict": "fp",
+    "note": "Closing the client is best-effort cleanup from the abort listener."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "scripts/instance-seeding/seedInstance.mjs",
+    "line": 1460,
+    "verdict": "tp",
+    "note": "The seed reports a successful row count even when the row insertion fails."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/frontend/editor-ui/src/experiments/quickjsExpressionShadow/init.ts",
+    "line": 116,
+    "verdict": "fp",
+    "note": "The source explicitly documents optional WebAssembly warmup and permits failures."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/@n8n/db/src/connection/db-connection-monitor.ts",
+    "line": 507,
+    "verdict": "fp",
+    "note": "settlesWithin deliberately treats a rejection as settlement and only tests for timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts",
+    "line": 2986,
+    "verdict": "tp",
+    "note": "Webhook removal errors are ignored while workflow state is reset without reporting cleanup failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/nodes-base/nodes/Google/CloudStorage/BucketDescription.ts",
+    "line": 53,
+    "verdict": "tp",
+    "note": "Invalid ACL JSON passes through without reporting the invalid input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/nodes-base/nodes/Webhook/utils.ts",
+    "line": 357,
+    "verdict": "fp",
+    "note": "The next guard throws WebhookAuthorizationError when the missing credential lookup left expectedAuth undefined."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/cli/src/utils/ai-service-retry.ts",
+    "line": 34,
+    "verdict": "fp",
+    "note": "The temporary observer covers late rejection while Promise.race still receives the original promise."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/cli/src/webhooks/webhook.service.ts",
+    "line": 303,
+    "verdict": "fp",
+    "note": "A failed cache cleanup logs a warning and does not invalidate successful webhook removal."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/nodes-base/nodes/FileMaker/FileMaker.node.ts",
+    "line": 717,
+    "verdict": "fp",
+    "note": "Portal options depend on input item i and must be strings in the FileMaker request."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/@n8n/db/src/migrations/common/1784000000047-BackfillPreScopingOAuthGrantScopes.ts",
+    "line": 90,
+    "verdict": "tp",
+    "note": "Every row update repeats serialization of the same PRE_SCOPING_FULL_SCOPES constant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/cli/src/credentials/credentials.service.ts",
+    "line": 1839,
+    "verdict": "fp",
+    "note": "The credential field is reparsed and redacted individually before writing its JSON string."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/nodes-base/nodes/Mocean/Mocean.node.ts",
+    "line": 258,
+    "verdict": "fp",
+    "note": "Voice requests need their own encoded command body for the current input."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/@n8n/db/src/migrations/common/1793353273511-ResetAgentPlansForJobStatus.ts",
+    "line": 63,
+    "verdict": "fp",
+    "note": "The migration updates each agent thread with its own stop value."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/nodes-base/nodes/Google/Sheet/v2/helpers/GoogleSheet.ts",
+    "line": 604,
+    "verdict": "fp",
+    "note": "Object-valued cells require their own text representation for Google Sheets."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/cli/src/modules/source-control.ee/source-control-export.service.ee.ts",
+    "line": 168,
+    "verdict": "fp",
+    "note": "Each exported workflow needs its own formatted JSON file."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/cli/src/telemetry/index.ts",
+    "line": 264,
+    "verdict": "fp",
+    "note": "Each entry's clients are persisted separately as JSON."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/nodes-base/nodes/KoBoToolbox/KoBoToolbox.node.ts",
+    "line": 180,
+    "verdict": "fp",
+    "note": "KoBoToolbox submission fields are parsed from each input item's query options."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/@n8n/nodes-langchain/nodes/agents/Agent/agents/ToolsAgent/V2/execute.ts",
+    "line": 209,
+    "verdict": "fp",
+    "note": "The fallback log formats the individual tool call's own arguments."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/@n8n/db/src/migrations/common/1659888469333-AddJsonKeyPinData.ts",
+    "line": 76,
+    "verdict": "fp",
+    "note": "Each migration update needs the pinned data for its workflow."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/cli/src/modules/agents/integrations/chat-integration.service.ts",
+    "line": 1078,
+    "verdict": "fp",
+    "note": "Disconnect waits for the existing queue consumers to settle without launching new operations."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/@n8n/nodes-langchain/nodes/vendors/GoogleGemini/actions/image/edit.operation.ts",
+    "line": 204,
+    "verdict": "tp",
+    "note": "The response candidates all start binary data preparation together with no chunking."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/@n8n/nodes-langchain/nodes/vendors/Anthropic/actions/text/message.operation.ts",
+    "line": 538,
+    "verdict": "tp",
+    "note": "Every URL starts a download and subsequent upload concurrently."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/cli/src/modules/source-control.ee/source-control-export.service.ee.ts",
+    "line": 585,
+    "verdict": "tp",
+    "note": "Team project export maps the selected project set to simultaneous file operations."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/cli/src/modules/external-secrets.ee/provider-registry.service.ts",
+    "line": 62,
+    "verdict": "fp",
+    "note": "Shutdown disconnects configured providers once each, a lifecycle operation on a registry."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/frontend/editor-ui/src/app/composables/useWorkflowInitialization.ts",
+    "line": 262,
+    "verdict": "fp",
+    "note": "Workflow initialization collects a fixed set of optional store loads."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/frontend/@n8n/chat/src/components/Chat.vue",
+    "line": 122,
+    "verdict": "tp",
+    "note": "The async mount awaits initialize before subscribing to the shared event bus. Unmount can run before the disposer is assigned, leaving a late subscription active."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/frontend/@n8n/design-system/src/components/N8nTabs/Tabs.vue",
+    "line": 45,
+    "verdict": "fp",
+    "note": "The scroll target is this mount's own tabs element. Unmount disconnects the observer and attempts to remove the same scroll callback."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/cli/src/commands/execute-batch.ts",
+    "line": 651,
+    "verdict": "fp",
+    "note": "The awaited runner calls are caught and converted into an error result. Both the timeout and the final path explicitly resolve the outer promise."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/cli/src/webhooks/test-webhooks.ts",
+    "line": 186,
+    "verdict": "tp",
+    "note": "deactivateWebhooks is awaited outside the forwarding catch. A teardown rejection can escape through the ignored executor promise even after the callback has settled."
   }
 ]

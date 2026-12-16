@@ -366,5 +366,77 @@
     "line": 10,
     "verdict": "tp",
     "note": "The PR title check calls a reusable workflow in the organization’s devtools repository at the mutable main branch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "server/src/types.ts",
+    "line": 640,
+    "verdict": "fp",
+    "note": "The variadic any[] fallback lets ClassConstructor<unknown> constrain the tuple in ClassConstructorsToInstances without fixing constructor parameters."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "server/src/services/workflow-execution.service.ts",
+    "line": 405,
+    "verdict": "tp",
+    "note": "targetType is asserted through unknown to arbitrary T."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "server/src/services/sync.service.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "The synchronization service exceeds 600 nonblank source lines even after excluding comment-only lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "server/src/services/library.service.ts",
+    "line": 357,
+    "verdict": "tp",
+    "note": "update checks invalid paths inside the path loop and two import checks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "server/src/services/metadata.service.ts",
+    "line": 229,
+    "verdict": "tp",
+    "note": "handleMetadataExtraction contains six ifs and ten ternaries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "server/src/services/notification-admin.service.ts",
+    "line": 27,
+    "verdict": "tp",
+    "note": "sendTestEmail has identical body syntax at all 2 reported sites after excluding comments."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "web/src/lib/utils/license-utils.ts",
+    "line": 25,
+    "verdict": "tp",
+    "note": "Activation key fetch waits for a remote licensing service without a deadline."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "web/src/lib/utils/file-uploader.ts",
+    "line": 109,
+    "verdict": "fp",
+    "note": "The file upload promises are submitted through an ExecutorQueue configured for two concurrent uploads."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "web/src/lib/components/AssetViewerEvents.svelte",
+    "line": 24,
+    "verdict": "fp",
+    "note": "Svelte onMount returns the disposer from BaseEventManager.on, which invokes every registered cleanup."
   }
 ]
