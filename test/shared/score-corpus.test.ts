@@ -614,6 +614,29 @@ test('saved parse skips exclude only the affected files from scores and baseline
   await assertRejectedPromotion(reports, [...args, '--write-scores', '--allow-partial']);
 });
 
+test('skipped checker reasons survive combined scans and saved placeholders without becoming scoreable', () => {
+  const coverage = {
+    accessibility: { status: 'not-applicable', reason: 'no-frontend-sources' },
+    reliability: { status: 'incomplete', reason: 'no-source-config' },
+  };
+  const report = JSON.stringify({ accessibility: null, reliability: null, _coverage: coverage });
+  const combined = parseCombinedScan(report, 2);
+  assert.equal(combined.a11y?.incompleteReason, 'not applicable (no frontend sources)');
+  assert.equal(combined.rel?.incompleteReason, 'incomplete scan (no source configuration)');
+  assert.match(parseCombinedScan(report, null).a11y?.incompleteReason ?? '', /signal/);
+  const saved = (reason: string) =>
+    JSON.stringify({ reliability: { findings: [] }, _coverage: coverage, _corpusIncompleteReason: reason });
+  for (const reason of ['incomplete scan (invalid checker findings)', 'incomplete scan (exit status 2)'])
+    assert.equal(parseScan(saved(reason), 'rel')?.incompleteReason, combined.rel?.incompleteReason);
+  assert.equal(parseScan(saved('interrupted'), 'rel')?.incompleteReason, 'interrupted');
+  const failed = {
+    performance: { findings: [] },
+    _coverage: { performance: { status: 'incomplete', exitCode: 2 } },
+    _corpusIncompleteReason: 'incomplete scan (exit status 2)',
+  };
+  assert.equal(parseScan(JSON.stringify(failed), 'perf')?.incompleteReason, failed._corpusIncompleteReason);
+});
+
 test('a known parse skip does not make an interrupted scan scoreable', () => {
   const report = {
     reliability: {

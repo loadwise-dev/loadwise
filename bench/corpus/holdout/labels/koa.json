@@ -1,0 +1,10 @@
+[
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/node.js.yml",
+    "line": 41,
+    "verdict": "tp",
+    "note": "The Codecov action uses the movable v7 tag."
+  }
+]

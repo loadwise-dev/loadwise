@@ -1,0 +1,18 @@
+[
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "examples/counter-vanilla/index.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The counter example omits lang on its html root."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "scripts/stripSourcemapFileField.mts",
+    "line": 45,
+    "verdict": "fp",
+    "note": "Each callback writes one different source map after updating it. Serializing once outside the loop cannot preserve these per-file outputs."
+  }
+]

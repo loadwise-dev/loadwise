@@ -27,6 +27,10 @@ test('the preparation CLI only uses a fresh loadwise-corpus in the runner tempor
   assert.match(run('other').stderr, /always prepared in the temporary directory/);
   assert.equal(fs.existsSync(path.join(cwd, 'other')), false);
   assert.match(run().stderr, /EEXIST/);
+  const holdoutRoot = path.join(runnerTemp, 'loadwise-holdout');
+  fs.mkdirSync(holdoutRoot);
+  assert.match(run('--holdout').stderr, /EEXIST.*loadwise-holdout/);
+  assert.match(run('--holdout', 'other').stderr, /always prepared in the temporary directory/);
   assert.equal(fs.existsSync(path.join(cwd, 'loadwise-corpus')), false);
 });
 

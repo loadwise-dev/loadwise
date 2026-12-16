@@ -1,0 +1,114 @@
+[
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "demo/people/index.tsx",
+    "line": 43,
+    "verdict": "tp",
+    "note": "The avatar img element has a class and source but omits alt."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "demo/people/profile.tsx",
+    "line": 26,
+    "verdict": "tp",
+    "note": "The profile image has no alt attribute, even an empty decorative one."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "demo/todo.jsx",
+    "line": 26,
+    "verdict": "tp",
+    "note": "The form has a submit button but no name for its text input."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "demo/zustand.jsx",
+    "line": 33,
+    "verdict": "tp",
+    "note": "Nearby text has no association with this input."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "demo/spiral.jsx",
+    "line": 87,
+    "verdict": "tp",
+    "note": "The main div handles clicks without a keyboard equivalent or focus support."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "compat/server.js",
+    "line": 7,
+    "verdict": "tp",
+    "note": "The string renderer replaces the import failure without retaining the original cause."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "compat/server.js",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The web stream renderer replaces the import failure without retaining the original cause."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "compat/server.js",
+    "line": 26,
+    "verdict": "tp",
+    "note": "The Node stream renderer replaces the import failure without retaining the original cause."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "demo/people/store.ts",
+    "line": 37,
+    "verdict": "tp",
+    "note": "The demo requests user data without an abort signal or deadline."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "demo/people/store.ts",
+    "line": 48,
+    "verdict": "tp",
+    "note": "The demo requests user data without an abort signal or deadline."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "compat/src/Children.js",
+    "line": 17,
+    "verdict": "tp",
+    "note": "Children.only throws a string on an invalid child count."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "scripts/build.mjs",
+    "line": 227,
+    "verdict": "tp",
+    "note": "The rebuild catch logs only the package name and error message."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/diff/props.js",
+    "line": 124,
+    "verdict": "fp",
+    "note": "A failed property assignment intentionally falls through to the DOM attribute fallback."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "test/ts/preact.tsx",
+    "line": 193,
+    "verdict": "tp",
+    "note": "The type example maps an array to spans without keys."
+  }
+]

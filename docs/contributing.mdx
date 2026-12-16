@@ -206,6 +206,10 @@ npm --prefix test/performance/integration/orms run verify -- --native
 
 Earlier integration checks used PostgreSQL 18.0, MongoDB 8.2.3 and Redis 7.2.16: PostgreSQL and MongoDB each reported a scan of 20,000 records for one match, a deep page that walked 15,010 entries to return ten and a disk sort, and the indexed and keyset equivalents passed. Redis reported a real `KEYS` call, a batching finding for eight redacted `GET` reads and a request-local reuse finding for eight reads of a visible key.
 
+### Check accuracy on independent projects
+
+Run the [separate holdout corpus](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/holdout/README.md) after fixing and testing a rule on the main corpus. Keep its results separate from the main scorecard. Record skipped checkers and partial coverage alongside the results. Once a holdout example guides a rule change, treat it as a regression case and reserve fresh examples for independent evaluation.
+
 ### Follow one corpus label
 
 In the pinned Immich checkout, [`session.service.ts:59`](https://github.com/immich-app/immich/blob/08fe0470fa884e1cddd42e9a19539fbe618c44bc/server/src/services/session.service.ts#L59) calls `filter` only to test whether any update field is present. The resulting array never leaves that condition. The reviewer marked the finding as a true positive because an existence check can stop at the first defined value and needs no result array.

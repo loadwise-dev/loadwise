@@ -1,0 +1,42 @@
+[
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "examples/search/public/index.html",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The example search field has a name but no associated label or ARIA name."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/app.request.js",
+    "line": 13,
+    "verdict": "tp",
+    "note": "The test reads a query with the legacy node:url parse method."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/res.location.js",
+    "line": 130,
+    "verdict": "tp",
+    "note": "The test calls the legacy url.parse to obtain host."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/res.location.js",
+    "line": 158,
+    "verdict": "tp",
+    "note": "The test passes inputUrl to the legacy node:url parser."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/res.location.js",
+    "line": 159,
+    "verdict": "tp",
+    "note": "The same test parses the returned location with url.parse."
+  }
+]

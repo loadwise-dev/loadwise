@@ -62,7 +62,8 @@ export async function prepareCorpus(root: string, manifest: unknown, run = git):
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  if (process.argv.length > 2) throw new Error('The corpus is always prepared in the temporary directory.');
-  const root = path.join(tmpdir(), 'loadwise-corpus');
-  await prepareCorpus(root, parseJsonFile(packagePath('bench', 'corpus', 'manifest.json')));
+  const holdout = process.argv.length === 3 && process.argv[2] === '--holdout';
+  if (process.argv.length > 2 && !holdout) throw new Error('The corpus is always prepared in the temporary directory.');
+  const root = path.join(tmpdir(), holdout ? 'loadwise-holdout' : 'loadwise-corpus');
+  await prepareCorpus(root, parseJsonFile(packagePath('bench', 'corpus', holdout ? 'holdout' : '', 'manifest.json')));
 }

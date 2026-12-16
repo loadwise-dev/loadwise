@@ -1,0 +1,74 @@
+{
+  "repos": [
+    {
+      "name": "express",
+      "url": "https://github.com/expressjs/express.git",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6"
+    },
+    {
+      "name": "koa",
+      "url": "https://github.com/koajs/koa.git",
+      "commit": "f01ca56999f09c0a1e1dd2b9be089f39a54a8e33"
+    },
+    {
+      "name": "fastify",
+      "url": "https://github.com/fastify/fastify.git",
+      "commit": "b7b06cf4ff8d1c0d150078640053c7329edfb521"
+    },
+    {
+      "name": "hono",
+      "url": "https://github.com/honojs/hono.git",
+      "commit": "aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6"
+    },
+    {
+      "name": "p-limit",
+      "url": "https://github.com/sindresorhus/p-limit.git",
+      "commit": "a8a6fbec4e0e866d6d779b10889bb4f5567e70eb"
+    },
+    {
+      "name": "json-server",
+      "url": "https://github.com/typicode/json-server.git",
+      "commit": "89a34a44b7a6a5311dc84f3b8a1b8b45c0905aea"
+    },
+    {
+      "name": "preact",
+      "url": "https://github.com/preactjs/preact.git",
+      "commit": "78cec516b1d37f9b67f816d5bff6cd5363156b65"
+    },
+    {
+      "name": "redux",
+      "url": "https://github.com/reduxjs/redux.git",
+      "commit": "82edd722b27385c2a42713d4ce4b30c8cf512b5b"
+    },
+    {
+      "name": "zustand",
+      "url": "https://github.com/pmndrs/zustand.git",
+      "commit": "e76346b36c1e29e4de747996748fda3b22cda6d9"
+    },
+    {
+      "name": "realworld",
+      "url": "https://github.com/sveltejs/realworld.git",
+      "commit": "df796708040f5200ec572b28ab7f88ecee5794dd"
+    },
+    {
+      "name": "flask",
+      "url": "https://github.com/pallets/flask.git",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e"
+    },
+    {
+      "name": "chi",
+      "url": "https://github.com/go-chi/chi.git",
+      "commit": "7a71d40988a63728d8a700c0667325ed29fd3933"
+    },
+    {
+      "name": "jekyll",
+      "url": "https://github.com/jekyll/jekyll.git",
+      "commit": "97c3bdc822df9d5bea4c269b29a28de5a5e29d70"
+    },
+    {
+      "name": "petite-vue",
+      "url": "https://github.com/vuejs/petite-vue.git",
+      "commit": "9ff3b98b844033b935143c221176c81244aae32e"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { parseJsonFile } from '../../lib/shared/system/read-json.js';
 import { auditLabels, auditReports } from '../../scripts/audit-corpus-labels.js';
+import { parseArgs, readLabels, readManifest } from '../../scripts/score-corpus.js';
 import type { Label, ScanUnit } from '../../scripts/score-corpus-metrics.js';
 import { tempDirectory } from './temp-project.js';
 
@@ -69,6 +70,30 @@ test('the audit requires a saved run and rejects flags for scans and writes', as
   await assert.rejects(auditReports(['--from', '   ']), /--from/);
   await assert.rejects(auditReports(['--from', 'reports', '--write-scores']), /--from/);
   await assert.rejects(auditReports(['--from', 'reports', '--corpus', 'repos']), /--from/);
+});
+
+test('holdout reports use separate pins and cannot update or compare the training baseline', async (context) => {
+  const directory = tempDirectory(context);
+  const args = ['--holdout', '--from', directory];
+  const original = readManifest().repos;
+  const independent = readManifest(true).repos;
+  const originalUrls = new Set(original.map(({ url }) => url));
+  for (const repo of independent) assert.ok(!originalUrls.has(repo.url));
+  for (const flag of ['--scorecard', '--write-scores', '--strict'])
+    assert.throws(() => parseArgs([...args, flag]), /--holdout/);
+  assert.throws(() => parseArgs(['--holdout']), /--corpus/);
+  const labels = readLabels(
+    independent.map(({ name }) => name),
+    true,
+  );
+  const repo = independent.find(({ name }) => labels[name].some(({ pillar }) => pillar === 'perf'));
+  assert.ok(repo);
+  const report = { performance: { engine: 'js', scannedFiles: 1, findings: [] } };
+  fs.writeFileSync(path.join(directory, repo.name + '.perf.json'), JSON.stringify(report));
+  const result = await auditReports(args);
+  assert.equal(result.scanned, 1);
+  assert.equal(result.scoredLabels, labels[repo.name].filter(({ pillar }) => pillar === 'perf').length);
+  await assert.rejects(auditReports(['--from', directory]), /No usable saved reports/);
 });
 
 test('saved reports are read without writes and missing coverage remains visible', async (context) => {
