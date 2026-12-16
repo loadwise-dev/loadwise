@@ -1,6 +1,6 @@
 import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import type { CheckerAdapter } from '../../shared/types.js';
-import { isMemberCall } from '../../shared/analysis/ast-helpers.js';
+import { hasBitMask, isMemberCall } from '../../shared/analysis/ast-helpers.js';
 import { enumeratedArgument } from './collection-bounds.js';
 import { mayChange, syncCallback, writtenBindings } from './collection-bindings.js';
 import type { CallExpression, Expression, Identifier, Node, Statement } from 'typescript';
@@ -87,7 +87,8 @@ export function updatesExistingField(
     return false;
   const statements = callback.body.statements;
   const first = statements[0];
-  if (!first || !ts.isVariableStatement(first) || !(first.declarationList.flags & ts.NodeFlags.Const)) return false;
+  if (!first || !ts.isVariableStatement(first)) return false;
+  if (!hasBitMask(first.declarationList.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const)) return false;
   const declaration = first.declarationList.declarations[0];
   if (!declaration?.initializer || !ts.isIdentifier(declaration.name)) return false;
   const read = declaration.initializer;

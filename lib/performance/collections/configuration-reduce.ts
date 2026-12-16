@@ -1,5 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
-import { isMemberCall } from '../../shared/analysis/ast-helpers.js';
+import { isConstDeclaration, isMemberCall } from '../../shared/analysis/ast-helpers.js';
 import {
   constInitializer,
   importedMember,
@@ -245,11 +245,7 @@ function workflowOptions(call: CallExpression, input: Expression, checker: Check
   const binding = checker.getSymbolAtLocation(name)?.valueDeclaration;
   if (!binding || !ts.isBindingElement(binding) || !ts.isObjectBindingPattern(binding.parent)) return false;
   const declaration = binding.parent.parent;
-  if (
-    !ts.isVariableDeclaration(declaration) ||
-    !declaration.initializer ||
-    !(declaration.parent.flags & ts.NodeFlags.Const)
-  )
+  if (!ts.isVariableDeclaration(declaration) || !declaration.initializer || !isConstDeclaration(declaration))
     return false;
   const source = ts.skipOuterExpressions(declaration.initializer);
   const parameter =
