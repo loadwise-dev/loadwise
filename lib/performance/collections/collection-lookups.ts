@@ -1,4 +1,5 @@
 import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
+import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { findRepeatOwner, outerExpression, standardInterface } from './repeated.js';
 import { repeatedReviewContext } from '../analysis/review-context.js';
 import {
@@ -557,6 +558,27 @@ function findDetails(
   return findLookup ? { findLookup } : undefined;
 }
 
+// Comparing previous and next filter state scales with the number of UI fields,
+// even if the filtered data set itself is large.
+function comparesUiFilters(receiver: Expression, iteration: Expression | undefined, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(receiver) || !iteration || !ts.isIdentifier(iteration)) return false;
+  if (!/^(?:prev|previous|old)$/.test(receiver.text) || !/^(?:next|current|new)$/.test(iteration.text)) return false;
+  if (!independentLookupInputs(receiver, iteration, checker)) return false;
+  const filterType = (identifier: Expression) => {
+    const binding = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
+    if (!binding || !ts.isParameter(binding) || !binding.type || !ts.isArrayTypeNode(binding.type)) return;
+    const element = binding.type.elementType;
+    if (ts.isTypeReferenceNode(element) && ts.isIdentifier(element.typeName)) return element.typeName.text;
+  };
+  const previousType = filterType(receiver);
+  return (
+    !!previousType &&
+    previousType.endsWith('Filter') &&
+    previousType === filterType(iteration) &&
+    classifyExecutionContext(receiver.getSourceFile()).runtime === 'browser'
+  );
+}
+
 export function checkFind(call: MethodCall, context: PerformanceRuleContext): void {
   const found = findComparison(call);
   if (!found) return;
@@ -585,10 +607,12 @@ export function checkFind(call: MethodCall, context: PerformanceRuleContext): vo
         ? 'ObjectId string keys require review. Keep the same conversion and first-match behavior when indexing.'
         : isChildListOfOneRecord(call.expression.expression, context.checker)
           ? childListReason
-          : nameSuggestsSmallConfigList(call.expression.expression, context.checker, iterationInput(owner)) ||
-              isRouteStrategyList(call.expression.expression, context.checker)
-            ? smallConfigListReason
-            : undefined,
+          : comparesUiFilters(call.expression.expression, iterationInput(owner), context.checker)
+            ? 'This compares two snapshots of browser filter settings. Review if a single view can have many active filters.'
+            : nameSuggestsSmallConfigList(call.expression.expression, context.checker, iterationInput(owner)) ||
+                isRouteStrategyList(call.expression.expression, context.checker)
+              ? smallConfigListReason
+              : undefined,
       details,
     );
   }

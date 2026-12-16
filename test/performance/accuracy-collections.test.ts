@@ -40,6 +40,18 @@ test('lookups stay visible in server sources and become contextual in tests, see
   }
 });
 
+test('only browser filter snapshots receive UI comparison context', () => {
+  const source = `'use client';
+    interface SelectedFilter { field: string; values: unknown[] }
+    export function changed(previous: SelectedFilter[], next: SelectedFilter[]) {
+      return next.map(filter => previous.find(prior => prior.field === filter.field));
+    }`;
+  const lookup = (code: string) => summary(lintAs('analytics.ts', code), 'array-repeated-find');
+  assert.deepEqual(lookup(source), [[4, true]]);
+  assert.deepEqual(lookup(source.replace("'use client';", '')), [[4, false]]);
+  assert.deepEqual(lookup(source.replaceAll('SelectedFilter', 'Customer')), [[4, false]]);
+});
+
 test('helpers inside test directories without a spec or test suffix are contextual', () => {
   for (const fileName of ['tests/service.ts', 'test/helpers/db.ts', 'src/__tests__/factory.ts']) {
     assert.deepEqual(summary(lintAs(fileName, membershipSource), 'array-repeated-membership'), [[2, true]], fileName);

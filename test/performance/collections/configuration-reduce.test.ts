@@ -8,6 +8,16 @@ function reasons(source: string) {
     .map((finding) => finding.contextualReason);
 }
 
+test('unknown field names still grow an accumulator when their values are undefined', () => {
+  const source = `
+    export function selectedCounts(fields: string[], total: number, filtered: number) {
+      const values = fields.map(field => field === 'total' ? total : field === 'filtered' ? filtered : undefined);
+      return values.reduce((counts, value, index) => ({ ...counts, [fields[index]]: value }), {});
+    }
+  `;
+  assert.deepEqual(reasons(source), [undefined]);
+});
+
 test('schema projections select one external where clause, while row and query batches stay actionable', () => {
   const source = `
     import type { ColumnMetadata as Field, Row } from './schema';
@@ -157,4 +167,130 @@ test('shortcut maps need a short declared option list and a keyboard modifier', 
   `);
   assert.match(results[0] ?? '', /keyboard shortcuts/);
   assert.deepEqual(results.slice(1), [undefined, undefined]);
+});
+
+test('guarded transforms of seed properties do not grow the result with the input', () => {
+  const source = `
+    export function transform(attributes: Record<string, unknown>, contexts: Record<string, boolean>, fields: { name:string }[]) {
+      Object.entries(contexts).reduce((out, [key, enabled]) => {
+        const value = out[key];
+        return typeof value === 'string' && enabled ? { ...out, [key]: value.trim() } : out;
+      }, attributes);
+      fields.reduce((out, {name}) => {
+        const previous = out[name];
+        if (!Array.isArray(previous)) return out;
+        return { ...out, [name]: previous.filter(Boolean) };
+      }, attributes);
+    }
+  `;
+  const results = reasons(source);
+  assert.equal(results.length, 2);
+  for (const result of results) assert.match(result ?? '', /existing string or array/);
+  assert.deepEqual(reasons(source.replace('out[key]', 'attributes[key]').replace('!Array.isArray', 'Array.isArray')), [
+    undefined,
+    undefined,
+  ]);
+  assert.deepEqual(
+    reasons(
+      source
+        .replace('[key]:', '[key + enabled]:')
+        .replace('return { ...out, [name]', 'name += "x"; return { ...out, [name]'),
+    ),
+    [undefined, undefined],
+  );
+});
+
+test('guarded updates still copy a whole runtime dictionary for each of its keys', () => {
+  const source = `
+    export function transform(records: Record<string, unknown>, contexts: Record<string, unknown>) {
+      const alias = records;
+      const keys = Object.keys(records);
+      return Object.keys(records).reduce((out, key) => {
+        const value = out[key];
+        return typeof value === 'string' ? { ...out, [key]: value.trim() } : out;
+      }, records);
+    }
+  `;
+  for (const input of ['Object.keys(records)', 'Object.keys(alias)', 'keys', 'Object.keys(records).filter(Boolean)']) {
+    assert.deepEqual(reasons(source.replace('return Object.keys(records)', 'return ' + input)), [undefined]);
+  }
+  assert.deepEqual(reasons(source.replace('}, records);', '}, alias);')), [undefined]);
+  assert.deepEqual(
+    reasons(source.replace('return Object.keys(records)', 'contexts = records; return Object.keys(contexts)')),
+    [undefined],
+  );
+});
+
+test('relation field maps require a model attribute filter and unchanged key-value pairs', () => {
+  const source = `
+    export function select(attributes: Record<string, any>) {
+      return Object.entries(attributes)
+        .filter(([, attribute]) => attribute.type === 'relation' && attribute.owner)
+        .reduce((out, [key, value]) => ({ ...out, [key]: value }), {});
+    }
+  `;
+  assert.match(reasons(source)[0] ?? '', /relation attributes/);
+  assert.deepEqual(reasons(source.replace("'relation'", "'purchase'")), [undefined]);
+  assert.deepEqual(reasons(source.replace('[key]:', '[value.id]:')), [undefined]);
+});
+
+test('metadata key assertions require values projected with the same key', () => {
+  const source = `
+    import type { MetadataEntity, EntityMaps } from './schema';
+    export function project({fields, entity}: {fields: (keyof MetadataEntity)[]; entity: MetadataEntity}, maps: EntityMaps) {
+      fields.reduce((out, field) => ({ ...out, [field]: serialize(entity[field]) }), {});
+      const names = Object.keys(maps) as (keyof EntityMaps)[];
+      names.reduce((out, name) => ({ ...out, [name]: maps[name].from }), {});
+    }
+  `;
+  const results = reasons(source);
+  assert.equal(results.length, 2);
+  for (const result of results) assert.match(result ?? '', /declared metadata/);
+  assert.deepEqual(reasons(source.replace('entity[field]', 'entity.id').replace('maps[name]', 'entity[name]')), [
+    undefined,
+    undefined,
+  ]);
+  const dictionary = source.replace(
+    "import type { MetadataEntity, EntityMaps } from './schema';",
+    'type MetadataEntity = Record<string, number>; type EntityMaps = Record<string, {from:string}>;',
+  );
+  assert.deepEqual(reasons(dictionary), [undefined, undefined]);
+});
+
+test('workflow options require named option rows from the workflow API', () => {
+  const source = `
+    import type { IExecuteFunctions } from 'n8n-workflow';
+    export function read(ctx: IExecuteFunctions, index: number) {
+      const options = ctx.getNodeParameter('options', index, {});
+      const { items } = options.metadata as {items: {name: string;value: string}[]};
+      return items.reduce((out, {name, value}) => ({...out, [name]: value}), {});
+    }
+  `;
+  assert.match(reasons(source)[0] ?? '', /workflow node/);
+  assert.deepEqual(reasons(source.replace("'options'", "'records'")), [undefined]);
+  assert.deepEqual(reasons(source.replace("'n8n-workflow'", "'other'")), [undefined]);
+});
+
+test('plugin and input rule aggregation follows extension registrations only', () => {
+  const source = `
+    type Extension = {plugins: string[], inputRules(): string[]};
+    export class Manager {
+      extensions: Extension[] = [];
+      get plugins() {
+        return this.extensions.filter(ext => ext.plugins)
+          .reduce((out, ext) => {
+            const plugins = ext.plugins;
+            return [...out,...plugins];
+          }, [] as string[]);
+      }
+      inputRules() {
+        const groups = this.extensions.map(ext => ext.inputRules());
+        return [...groups].reduce((out, rules) => [...out,...rules], []);
+      }
+    }
+  `;
+  const results = reasons(source);
+  assert.equal(results.length, 2);
+  for (const result of results) assert.match(result ?? '', /registered extensions/);
+  assert.deepEqual(reasons(source.replaceAll('Extension', 'Row')), [undefined, undefined]);
 });

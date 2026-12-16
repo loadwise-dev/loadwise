@@ -1,5 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
-import { isMemberCall } from '../../shared/analysis/ast-helpers.js';
+import { isConstDeclaration, isMemberCall } from '../../shared/analysis/ast-helpers.js';
 import {
   constInitializer,
   importedMember,
@@ -174,18 +174,130 @@ function extensionPlugins(call: CallExpression, input: Expression, checker: Chec
   );
 }
 
+function fromRegisteredExtensions(input: Expression, checker: CheckerAdapter): boolean {
+  let source = input;
+  while (
+    isMemberCall(source) &&
+    ['map', 'filter'].includes(source.expression.name.text) &&
+    isStandardArrayCall(source, checker)
+  )
+    source = source.expression.expression;
+  if (
+    !ts.isPropertyAccessExpression(source) ||
+    source.expression.kind !== ts.SyntaxKind.ThisKeyword ||
+    source.name.text !== 'extensions'
+  )
+    return false;
+  const property = checker.getSymbolAtLocation(source.name)?.valueDeclaration;
+  if (!property || !ts.isPropertyDeclaration(property) || !property.type || !ts.isArrayTypeNode(property.type))
+    return false;
+  const element = property.type.elementType;
+  return (
+    ts.isTypeReferenceNode(element) && ts.isIdentifier(element.typeName) && element.typeName.text.endsWith('Extension')
+  );
+}
+
+function editorRegistrations(call: CallExpression, input: Expression, checker: CheckerAdapter): boolean {
+  const owner = ts.findAncestor(call, ts.isFunctionLike);
+  if (!owner || (!ts.isMethodDeclaration(owner) && !ts.isGetAccessorDeclaration(owner)) || !ts.isIdentifier(owner.name))
+    return false;
+  const callback = syncCallback(call.arguments[0]);
+  if (!callback) return false;
+  const result = ts.isBlock(callback.body) ? callback.body.statements.at(-1) : callback.body;
+  const array = result && ts.isReturnStatement(result) ? result.expression : result;
+  if (
+    !array ||
+    !ts.isArrayLiteralExpression(array) ||
+    array.elements.length !== 2 ||
+    !array.elements.every(ts.isSpreadElement)
+  )
+    return false;
+  if (owner.name.text === 'plugins')
+    return ts.isGetAccessorDeclaration(owner) && fromRegisteredExtensions(input, checker);
+  if (owner.name.text !== 'inputRules' || !ts.isArrayLiteralExpression(input)) return false;
+  return (
+    input.elements.length > 0 &&
+    input.elements.every((element) => {
+      if (!ts.isSpreadElement(element) || !ts.isIdentifier(element.expression)) return false;
+      const group = singleUseConstValue(element.expression, checker);
+      return (
+        !!group &&
+        isMemberCall(group) &&
+        group.expression.name.text === 'map' &&
+        fromRegisteredExtensions(group, checker)
+      );
+    })
+  );
+}
+
+// A workflow's named option rows describe one node. The item index passed
+// to getNodeParameter is not the number of rows in its configuration.
+function workflowOptions(call: CallExpression, input: Expression, checker: CheckerAdapter): boolean {
+  const list = ts.skipOuterExpressions(input);
+  const name =
+    ts.isBinaryExpression(list) &&
+    list.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
+    ts.isArrayLiteralExpression(list.right) &&
+    !list.right.elements.length
+      ? list.left
+      : list;
+  if (!ts.isIdentifier(name)) return false;
+  const binding = checker.getSymbolAtLocation(name)?.valueDeclaration;
+  if (!binding || !ts.isBindingElement(binding) || !ts.isObjectBindingPattern(binding.parent)) return false;
+  const declaration = binding.parent.parent;
+  if (!ts.isVariableDeclaration(declaration) || !declaration.initializer || !isConstDeclaration(declaration))
+    return false;
+  const source = ts.skipOuterExpressions(declaration.initializer);
+  const parameter =
+    ts.isPropertyAccessExpression(source) && ts.isIdentifier(source.expression)
+      ? constInitializer(source.expression, checker)
+      : source;
+  if (!parameter || !isMemberCall(parameter) || parameter.expression.name.text !== 'getNodeParameter') return false;
+  const [option, , fallback] = parameter.arguments;
+  if (
+    !option ||
+    !ts.isStringLiteral(option) ||
+    !['options', 'headerParametersUi'].includes(option.text) ||
+    !fallback ||
+    !ts.isObjectLiteralExpression(fallback) ||
+    fallback.properties.length
+  )
+    return false;
+  const callback = syncCallback(call.arguments[0]);
+  const item = callback?.parameters[1];
+  if (
+    !callback ||
+    !item ||
+    ts.isBlock(callback.body) ||
+    !ts.isObjectLiteralExpression(ts.skipOuterExpressions(callback.body))
+  )
+    return false;
+  const row = checker.getTypeAtLocation(item);
+  if (!row.getProperty('name') || !row.getProperty('value')) return false;
+  return input
+    .getSourceFile()
+    .statements.some(
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        statement.moduleSpecifier.text === 'n8n-workflow',
+    );
+}
+
 export function configurationReduceReason(
   call: CallExpression,
   input: Expression,
   checker: CheckerAdapter,
 ): string | undefined {
+  if (workflowOptions(call, input, checker))
+    return 'Builds a map from options on one workflow node. Review large or dynamically generated option lists.';
   if (pathPrefixes(call, input, checker))
     return 'Builds prefixes of one filesystem path. The cost grows with path depth. Review unusually deep or untrusted paths.';
   if (shortcutMap(call, input, checker))
     return 'Registers keyboard shortcuts for a short default option list. Review overrides that supply many bindings.';
   if (menuSeparators(call, checker))
     return 'Filters separators in a menu of shortcut descriptors. Review menus generated from large runtime lists.';
-  if (extensionPlugins(call, input, checker))
+  if (extensionPlugins(call, input, checker) || editorRegistrations(call, input, checker))
     return 'Aggregates plugin lists from registered extensions. Review large or frequently recomputed registries.';
   return metadataProjectionReason(call, input, checker);
 }

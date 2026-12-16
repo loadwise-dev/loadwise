@@ -141,3 +141,52 @@ test('a one-statement bounded copy has the same advice with and without braces',
     [true, true, false],
   );
 });
+
+test('only a prepended ancestor path needs reversal after collecting the labels', () => {
+  function pathCopy(items: string) {
+    const source = `
+      interface Row { id: number; parentId: number; name: string }
+      export function path(rows: Row[], id: number) {
+        let labels: string[] = [];
+        while (id) {
+          const row = rows.find(candidate => candidate.id === id);
+          if (!row) break;
+          labels = [${items}];
+          id = row.parentId;
+        }
+        return labels;
+      }
+    `;
+    const findings = lint(source).filter(({ ruleId }) => ruleId === 'loop-copy-accumulator');
+    assert.equal(findings.length, 1);
+    return findings[0];
+  }
+  const prepended = pathCopy('row.name, ...labels');
+  assert.match(prepended.message, /reverse it once/);
+  assert.match(prepended.contextualReason ?? '', /depth of one path/);
+  const appended = pathCopy('...labels, row.name');
+  assert.match(appended.message, /Append in place/);
+  assert.equal(appended.contextualReason, undefined);
+});
+
+test('ancestor paths are contextual and preserve prepend order in advice', () => {
+  const source = `export function path(nodes: {id:string, parentId:string | null, name:string}[], current: string | null) {
+    let names: string[] = [];
+    while (current) {
+      const node = nodes.find(item => item.id === current);
+      if (!node) break;
+      names = [node.name, ...names];
+      current = node.parentId;
+    }
+    return names;
+  }`;
+  const copy = (code: string) => {
+    const finding = lint(code).find(({ ruleId }) => ruleId === 'loop-copy-accumulator');
+    assert.ok(finding);
+    return finding;
+  };
+  assert.match(copy(source).contextualReason ?? '', /parent links/);
+  assert.match(copy(source).message, /reverse/);
+  assert.equal(copy(source.replaceAll('parentId', 'nextId')).contextualReason, undefined);
+  assert.equal(copy(source.replace('item.id === current', 'item.id === "fixed"')).contextualReason, undefined);
+});
