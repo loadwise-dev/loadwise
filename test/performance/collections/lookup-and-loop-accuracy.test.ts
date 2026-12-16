@@ -141,3 +141,30 @@ test('a one-statement bounded copy has the same advice with and without braces',
     [true, true, false],
   );
 });
+
+test('only a prepended ancestor path needs reversal after collecting the labels', () => {
+  function pathCopy(items: string) {
+    const source = `
+      interface Row { id: number; parentId: number; name: string }
+      export function path(rows: Row[], id: number) {
+        let labels: string[] = [];
+        while (id) {
+          const row = rows.find(candidate => candidate.id === id);
+          if (!row) break;
+          labels = [${items}];
+          id = row.parentId;
+        }
+        return labels;
+      }
+    `;
+    const findings = lint(source).filter(({ ruleId }) => ruleId === 'loop-copy-accumulator');
+    assert.equal(findings.length, 1);
+    return findings[0];
+  }
+  const prepended = pathCopy('row.name, ...labels');
+  assert.match(prepended.message, /reverse it once/);
+  assert.match(prepended.contextualReason ?? '', /depth of one path/);
+  const appended = pathCopy('...labels, row.name');
+  assert.match(appended.message, /Append in place/);
+  assert.equal(appended.contextualReason, undefined);
+});
