@@ -401,6 +401,32 @@ test('a helper that returns null outside the base directory guards a caller that
   assert.equal(findings(guarded).length, 0);
 });
 
+test('a helper checking its final path before return needs a complete boundary and a terminating catch', () => {
+  const source = expressRoute(
+    'let file: string; try { file = storage.resolveName(req.params.name); } catch { return; } await readFile(file);',
+    `class Storage {
+       resolveName(name: string) {
+         const root = path.resolve('/srv');
+         let target = path.resolve(root, name);
+         const relative = path.relative(root, target);
+         if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw Error();
+         return target;
+       }
+     }
+     const storage = new Storage();`,
+  );
+  const reason = (text: string) => findings(text)[0].contextualReason;
+  assert.match(reason(source) ?? '', /resolved root/);
+  assert.equal(reason(source.replace(' || path.isAbsolute(relative)', '')), undefined);
+  assert.equal(reason(source.replace("relative === '..' || ", '')), undefined);
+  assert.equal(reason(source.replace('relative(root, target)', 'relative(root, root)')), undefined);
+  assert.equal(reason(source.replace("path.resolve('/srv')", 'path.resolve(name)')), undefined);
+  assert.equal(reason(source.replace('let target =', 'if (name) return name; let target =')), undefined);
+  assert.equal(reason(source.replace('return target;', 'target = name; return target;')), undefined);
+  assert.equal(reason(source.replace('catch { return; }', 'catch { file = req.params.name; }')), undefined);
+  assert.equal(reason(source.replace('await readFile', 'file = req.params.name; await readFile')), undefined);
+});
+
 test('a helper with an unguarded return or a caller without the null check is still reported', () => {
   const unguardedReturn = helperRoute(
     'if (segments.length > 3) return resolve(basePath, ...segments.slice(1));\n  return safePath;',

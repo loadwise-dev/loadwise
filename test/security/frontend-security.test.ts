@@ -467,6 +467,16 @@ test('postmessage-missing-origin-check: wildcard target origin', () => {
   assert.equal(options.length, 1);
 });
 
+test('wildcard postMessage follows sensitive fields inside nested literal data', () => {
+  const defaults = (payload: string) =>
+    defaultFindingsOf('postmessage-missing-origin-check', `window.parent.postMessage(${payload}, '*');`).length;
+  assert.equal(defaults('{ action: "done", data: { token: data.token } }'), 1);
+  assert.equal(defaults('{ results: [{ token }] }'), 1);
+  assert.equal(defaults('{ get token() { return secret; } }'), 1);
+  assert.equal(defaults('{ data: { token }, ...{ data: { ready: true } } }'), 0);
+  assert.equal(defaults('{ data: { ready: true }, debug() { return { token }; } }'), 0);
+});
+
 test('postmessage-missing-origin-check: a named origin, workers and ports are clean', () => {
   const clean = [
     "window.parent.postMessage('ready', 'https://app.example');",

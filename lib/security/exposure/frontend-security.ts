@@ -527,13 +527,30 @@ function wildcardTargetOrigin(call: CallExpression) {
   return !!value && ts.isStringLiteralLike(value) && value.text === '*';
 }
 
-function carriesSensitiveKey(message: Expression | undefined) {
-  const payload = message && unwrap(message);
-  if (!payload || !ts.isObjectLiteralExpression(payload)) return false;
-  return payload.properties.some((property) => {
-    const key = property.name && propertyKey(property);
-    return key !== undefined && isSensitiveKey(key);
-  });
+function carriesSensitiveKey(message: Expression | undefined): boolean {
+  const pending = message ? [message] : [];
+  for (let value = pending.pop(); value; value = pending.pop()) {
+    const payload = unwrap(value);
+    if (!ts.isObjectLiteralExpression(payload) && !ts.isArrayLiteralExpression(payload)) continue;
+    // Reading the payload can invoke a getter. Its body isn't a serialized value.
+    if (
+      ts.isObjectLiteralExpression(payload) &&
+      payload.properties.some(
+        (property) => ts.isGetAccessorDeclaration(property) && isSensitiveKey(propertyKey(property) ?? ''),
+      )
+    )
+      return true;
+    // Follow only serialized literal values, excluding overwritten fields and method bodies.
+    for (const member of literalValues(payload)) {
+      const property = member.parent;
+      if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
+        const key = propertyKey(property);
+        if (key !== undefined && isSensitiveKey(key)) return true;
+      }
+      pending.push(member);
+    }
+  }
+  return false;
 }
 
 function checkPostMessageSender(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {
