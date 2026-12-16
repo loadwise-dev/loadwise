@@ -23,7 +23,7 @@ import {
 } from './phase5-ast.js';
 import { isSeedSource, relativeToProject, SEED_REASON } from '../analysis/review-context.js';
 import { consoleDiagnosticCall, enclosingText, isPerItemOutput } from './json-stringify-output.js';
-import type { CallExpression, Expression, Identifier, Node } from 'typescript';
+import type { CallExpression, ConditionalExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
 // The names that take a new value on each pass: the item and index parameters of an array callback
@@ -173,12 +173,37 @@ function isDirectIterationValue(value: Expression, loop: Node, checker: CheckerA
   return !!symbol && iterationBindings(loop).some((item) => valueSymbol(item, checker) === symbol);
 }
 
+// Some migrations receive a column as either JSON text or its decoded value.
+// Only a parser of the same guarded field can stand in for that field here.
+function decodesStringColumn(choice: ConditionalExpression, checker: CheckerAdapter): boolean {
+  const condition = unwrapExpression(choice.condition);
+  if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken)
+    return false;
+  if (
+    !ts.isTypeOfExpression(condition.left) ||
+    !ts.isStringLiteral(condition.right) ||
+    condition.right.text !== 'string'
+  )
+    return false;
+  const decoded = unwrapExpression(choice.whenTrue);
+  if (!ts.isCallExpression(decoded) || decoded.arguments.length !== 1 || !ts.isIdentifier(decoded.expression))
+    return false;
+  if (decoded.expression.text !== 'parse' && decoded.expression.text !== 'parseJSON') return false;
+  const declarations = checker.getSymbolAtLocation(decoded.expression)?.declarations;
+  if (declarations?.some((declaration) => !ts.isImportSpecifier(declaration))) return false;
+  const field = unwrapExpression(choice.whenFalse).getText();
+  return (
+    unwrapExpression(condition.left.expression).getText() === field &&
+    unwrapExpression(decoded.arguments[0]).getText() === field
+  );
+}
+
 function dependsOnIteration(
   value: Expression,
   serialize: CallExpression,
   loop: Node,
   checker: CheckerAdapter,
-  evidence: 'output' | 'context' = 'output',
+  evidence: 'output' | 'context' | 'migration' = 'output',
 ): boolean {
   const symbols = new Set(iterationBindings(loop).map((name) => checker.getSymbolAtLocation(name)));
   symbols.delete(undefined);
@@ -193,8 +218,13 @@ function dependsOnIteration(
     const origin = unwrapExpression(expression);
     if (ts.isConditionalExpression(origin))
       return (
-        resolvesToIteration(origin.whenTrue, depth, allowObjectLiteral, evidence === 'context', path) &&
-        resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, evidence === 'context', path)
+        resolvesToIteration(
+          origin.whenTrue,
+          depth,
+          allowObjectLiteral,
+          evidence === 'migration' && decodesStringColumn(origin, checker),
+          path,
+        ) && resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false, path)
       );
     if (
       ts.isBinaryExpression(origin) &&
@@ -204,7 +234,7 @@ function dependsOnIteration(
       // A transformed fallback is weak evidence. It may lower priority for a
       // row-local update, but cannot justify dropping the finding.
       return (
-        (path === 'value' || evidence === 'context') &&
+        (path === 'value' || evidence !== 'output') &&
         isCheapFallback(origin.right) &&
         resolvesToIteration(origin.left, depth, false, false)
       );
@@ -475,7 +505,7 @@ function migrationRecord(call: CallExpression, value: Expression, loop: Node, ch
       !!inner &&
       inner !== loop &&
       ts.isForOfStatement(inner) &&
-      dependsOnIteration(inner.expression, call, loop, checker, 'context')
+      dependsOnIteration(inner.expression, call, loop, checker, 'migration')
     );
   });
 }

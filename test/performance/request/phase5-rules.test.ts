@@ -1382,6 +1382,23 @@ test('json-stringify-in-loop keeps shared inputs firm when rewriting an indexed 
   );
 });
 
+test('json-stringify-in-loop keeps conditional helper results visible for indexed updates', () => {
+  const source = `export function encode(keys: string[], data: Record<string,string>, choose: boolean, shared: string) {
+    const cached = (_key: string) => shared;
+    for (const key of keys) {
+      data[key] = JSON.stringify(choose ? cached(key) : cached(data[key]));
+      const selected = choose ? cached(key) : data[key];
+      data[key] = JSON.stringify(selected);
+      data[key] = JSON.stringify(choose ? data[key] : cached(key));
+      data[key] = JSON.stringify(choose ? data[key] : key);
+    }
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map((finding) => Boolean(finding.contextualReason)),
+    [false, false, false, true],
+  );
+});
+
 test('json-stringify-in-loop checks both branches feeding a nested migration accumulator', () => {
   const source = `export function backfill(rows: any[], shared: any) {
     for (const row of rows) {
@@ -1397,6 +1414,14 @@ test('json-stringify-in-loop checks both branches feeding a nested migration acc
     );
   assert.deepEqual(contexts(source), [true]);
   assert.deepEqual(contexts(source.replace('parse(row.config)', 'parse(shared)')), [false]);
+  assert.deepEqual(contexts(source.replace('parse(row.config)', 'cached(row.config)')), [false]);
+  assert.deepEqual(contexts(source.replace('const config', 'const parse = (_: string) => shared; const config')), [
+    false,
+  ]);
+  assert.deepEqual(
+    contexts(source.replace('parse(row.config) : row.config', 'cached(row.config) : cached(row.config)')),
+    [false],
+  );
   assert.deepEqual(contexts(source.replace(': row.config', ': shared')), [false]);
 });
 
