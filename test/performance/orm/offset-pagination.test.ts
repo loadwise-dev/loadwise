@@ -195,6 +195,49 @@ test('accepts a field capped by a schema declared in the same file', () => {
   );
 });
 
+test('one-hop Nest scalar offsets require direct forwarding and a known integer pipe', () => {
+  const source = `import { ParseIntPipe } from '@nestjs/common';
+    @Injectable() class Service {
+      list(start: number) { return prisma.user.findMany({ skip: start }); }
+    }
+    declare const service: Service;
+    @Controller('users') class ControllerClass {
+      @Get() list(@Query('offset', ParseIntPipe) offset: number) { return service.list(offset); }
+    }`;
+  const contexts = (code: string) => findings(code).map((finding) => Boolean(finding.contextualReason));
+  assert.deepEqual(contexts(source), [false]);
+  assert.deepEqual(contexts(source.replace("offset', ParseIntPipe", "offset', customPipe")), [true]);
+  assert.deepEqual(contexts(source.replace('return service', 'validate(offset); return service')), [true]);
+  assert.deepEqual(contexts(source.replace('@Get()', '@Get() @UsePipes(customPipe)')), [true]);
+  assert.deepEqual(contexts(source.replace('return prisma', 'validate(start); return prisma')), [true]);
+  assert.deepEqual(contexts(source.replace('skip: start', 'skip: start * 2')), [true]);
+});
+
+test('one-hop Nest DTO offsets distinguish lower bounds, caps and unknown validators', () => {
+  const source = `import { Min, Max, IsOptional, IsInt } from 'class-validator';
+    import { Type } from 'class-transformer';
+    import { ApiPropertyOptional } from '@nestjs/swagger';
+    import { Field } from '@nestjs/graphql';
+    class Pager {
+      @Min(0) @IsInt() @Type(() => Number) @IsOptional() @ApiPropertyOptional() @Field({ defaultValue: 0 }) skip: number = 0;
+      take: number = 20;
+    }
+    @Injectable() class Service {
+      list(pager: Pager) { return prisma.user.findMany({ skip: pager.skip, take: pager.take }); }
+    }
+    declare const service: Service;
+    @Controller('users') class ControllerClass {
+      @Get() list(@Query() input: Pager) { return service.list(input); }
+    }`;
+  const contexts = (code: string) => findings(code).map((finding) => Boolean(finding.contextualReason));
+  assert.deepEqual(contexts(source), [false]);
+  assert.deepEqual(contexts(source.replace('@Min(0)', '@Min(0) @Max(250)')), []);
+  assert.deepEqual(contexts(source.replace('@Min(0)', '@Min(0) @ValidateRange()')), [true]);
+  assert.deepEqual(contexts(source.replace('return prisma', 'normalize(pager); return prisma')), [true]);
+  assert.deepEqual(contexts(source.replace('class Pager {', 'class Pager extends Base {')), [true]);
+  assert.deepEqual(contexts(source.replace('class Pager {', 'const Number = customClamp; class Pager {')), [true]);
+});
+
 test('reports a service method one hop away as contextual', () => {
   const [finding] = findings(`@Injectable() class UsersService {
     list(page: number) { return prisma.user.findMany({ skip: page * 20, take: 20 }); }

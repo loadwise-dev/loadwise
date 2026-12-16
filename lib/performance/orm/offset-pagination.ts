@@ -4,8 +4,13 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { prismaModelName } from './prisma.js';
 import { listOptionsArgument } from './orm-owners.js';
-import { initializerOf, declaredInPackage } from '../schema/ts-helpers.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { initializerOf, declaredInPackage, decoratorsOf, decoratorCall } from '../schema/ts-helpers.js';
+import {
+  effectiveProperty,
+  referencesOf,
+  resolveImportedBinding,
+  isUnshadowedGlobal,
+} from '../../shared/analysis/ast-semantics.js';
 import { sqlCode } from './sql-statement-text.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
@@ -203,6 +208,116 @@ function offsetsIn(method: FunctionWithBody, context: PerformanceRuleContext): r
   return found;
 }
 
+// Only known numeric validation and metadata decorators. A custom validator,
+// inherited field or transform may enforce a ceiling outside the visible body.
+function lowerBoundOnly(field: Node, checker: CheckerAdapter): boolean {
+  if (
+    !ts.isPropertyDeclaration(field) ||
+    field.parent.heritageClauses?.length ||
+    field.type?.kind !== ts.SyntaxKind.NumberKeyword
+  )
+    return false;
+  let minimum = false;
+  for (const decorator of decoratorsOf(field)) {
+    const call = decoratorCall(decorator);
+    const binding = call && resolveImportedBinding(call.callee, checker);
+    if (!call || !binding) return false;
+    if (binding.module === 'class-validator') {
+      if (binding.exported === 'Min') minimum = true;
+      else if (binding.exported !== 'IsInt' && binding.exported !== 'IsOptional') return false;
+    } else if (binding.module === 'class-transformer' && binding.exported === 'Type') {
+      const [factory] = call.args;
+      if (
+        call.args.length !== 1 ||
+        !ts.isArrowFunction(factory) ||
+        !isUnshadowedGlobal(factory.body, 'Number', checker)
+      )
+        return false;
+    } else if (
+      !(binding.module === '@nestjs/swagger' && binding.exported === 'ApiPropertyOptional') &&
+      !(binding.module === '@nestjs/graphql' && binding.exported === 'Field')
+    )
+      return false;
+  }
+  return minimum;
+}
+
+function directQueryOffset(
+  argument: Expression,
+  value: Expression,
+  parameter: ParameterDeclaration,
+  handler: FunctionWithBody,
+  method: FunctionWithBody,
+  checker: CheckerAdapter,
+): boolean {
+  if (
+    !ts.isIdentifier(argument) ||
+    !ts.isIdentifier(parameter.name) ||
+    parameter.initializer ||
+    parameter.dotDotDotToken
+  )
+    return false;
+  const input = checker.getSymbolAtLocation(argument)?.valueDeclaration;
+  if (
+    !input ||
+    !ts.isParameter(input) ||
+    input.parent !== handler ||
+    !ts.isIdentifier(input.name) ||
+    referencesOf(input.name, handler.body, checker).length !== 1
+  )
+    return false;
+  const decorators = decoratorsOf(input);
+  const query = decorators.length === 1 && decoratorCall(decorators[0]);
+  const binding = query && resolveImportedBinding(query.callee, checker);
+  if (!query || !binding || binding.module !== '@nestjs/common' || binding.exported !== 'Query') return false;
+  if (
+    [handler, handler.parent].some((owner) =>
+      decoratorsOf(owner).some((decorator) => {
+        const call = decoratorCall(decorator);
+        return (
+          call && (call.name === 'UsePipes' || resolveImportedBinding(call.callee, checker)?.exported === 'UsePipes')
+        );
+      }),
+    )
+  )
+    return false;
+  const uses = referencesOf(parameter.name, method.body, checker);
+  if (query.args.length === 2 && ts.isStringLiteralLike(query.args[0])) {
+    const pipe = resolveImportedBinding(query.args[1], checker);
+    return (
+      pipe?.module === '@nestjs/common' && pipe.exported === 'ParseIntPipe' && uses.length === 1 && uses[0] === value
+    );
+  }
+  if (
+    query.args.length ||
+    !ts.isPropertyAccessExpression(value) ||
+    !ts.isIdentifier(value.expression) ||
+    !uses.includes(value.expression)
+  )
+    return false;
+  const property = checker.getPropertyOfType(checker.getTypeAtLocation(argument), value.name.text)?.valueDeclaration;
+  if (
+    !property ||
+    property !== checker.getSymbolAtLocation(value.name)?.valueDeclaration ||
+    !lowerBoundOnly(property, checker)
+  )
+    return false;
+  // Allow the other pagination field in the same options object, never a call
+  // that could mutate, validate or replace the incoming DTO.
+  return uses.every((ref) => {
+    if (ref === value.expression) return true;
+    const access = ref.parent;
+    return (
+      ts.isPropertyAccessExpression(access) &&
+      access.expression === ref &&
+      access.name.text !== value.name.text &&
+      ts.isPropertyAssignment(access.parent) &&
+      access.parent.initializer === access &&
+      access.parent.parent === value.parent.parent
+    );
+  });
+}
+
 // One hop: a service method that pages by an offset taken from its parameters, called with request
 // input.
 function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: PerformanceRuleContext): void {
@@ -224,6 +339,11 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
         name: source.name,
       }));
       if (!statusesOf(requestSources, handler, context).includes('unbounded')) continue;
+      if (
+        !call.arguments.slice(0, source.parameterIndex).some(ts.isSpreadElement) &&
+        directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, method, context.checker)
+      )
+        return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`));
       const reason =
         'The offset is applied in a service method this request handler calls, so a limit applied inside it or by the caller could not be ruled out.';
       return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`), reason);
