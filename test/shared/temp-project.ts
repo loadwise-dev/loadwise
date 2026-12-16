@@ -22,7 +22,9 @@ export const boundaryManifest = '{ "private": true }\n';
  * the /var -> /private/var link, and Loadwise and Git report the resolved spelling.
  */
 export function temporaryRoot(): string {
-  const base = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Temp', 'AI-Work') : os.tmpdir();
+  // Project discovery stops at os.tmpdir(). Keep markerless fixtures below
+  // that boundary even when a Windows test runner redirects TEMP and TMP.
+  const base = process.env.LOCALAPPDATA ? path.join(os.tmpdir(), 'AI-Work') : os.tmpdir();
   fs.mkdirSync(base, { recursive: true });
   return fs.realpathSync(base);
 }

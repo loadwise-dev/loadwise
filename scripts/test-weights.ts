@@ -1,17 +1,19 @@
 // Relative cost of the slowest suites, keyed by path under dist/test without `.test.js`. `--ci-shard` spreads these
 // across shards first (longest first, onto the lightest shard); every other suite is hashed, which evens out well
 // because those suites are small. Weights are summed top-level test durations in seconds from hosted CI logs (Ubuntu
-// and Windows, Node 24, two runs), each platform scaled to Ubuntu time; only the ratios matter. Refresh the list when
+// and Windows, Node 24, two runs), each platform scaled to Ubuntu time; only the ratios matter. Scan cache, fix,
+// GitHub Action and SEO metadata use median costs from five further Windows runs. Refresh the list when
 // the shard step times drift apart; a missing or stale entry only costs balance, never coverage.
 export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'editor/language-server': 253,
   'performance/engine/native': 220,
+  'shared/analysis/scan-cache': 215,
   'performance/cli': 192,
   'performance/contracts-cli': 187,
+  'shared/fix': 169,
   'shared/check': 147,
   'security/cli': 132,
-  'shared/analysis/scan-cache': 127,
-  'shared/fix': 112,
+  'shared/github-action': 125,
   'maintainability/cli/site-fix': 111,
   'shared/check-watch': 105,
   'shared/workspaces': 101,
@@ -26,7 +28,6 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'performance/agent-mode': 86,
   'shared/agent/agent-verify': 81,
   'shared/check-online': 80,
-  'shared/github-action': 79,
   'security/files-scope': 78,
   'security/frontend-client-exposure': 78,
   'performance/frontend/review-previews': 77,
@@ -48,7 +49,7 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'shared/completion': 55,
   'shared/reporting/baseline': 55,
   'maintainability/unused/unused-bindings': 48,
-  'reliability/boundary-access': 47,
+  'performance/seo-meta-frameworks': 48,
   'performance/cli/fix-cli': 47,
   'shared/self-scan': 47,
   'shared/check-failures': 44,
@@ -64,4 +65,21 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'shared/pre-commit': 33,
   'shared/agent/review-mcp': 32,
   'shared/docs-sync': 32,
+};
+
+// These suites run one at a time after the parallel group. Their seconds cannot be
+// offset one for one by moving a parallel suite. Balance the two groups independently.
+export const timingSuiteWeights: Readonly<Record<string, number>> = {
+  'security/files-github-actions': 15,
+  'reliability/boundary-access': 14,
+  'security/files-jenkinsfile': 13,
+  'security/files-terraform': 9,
+  'security/files-package-scripts': 7,
+  'security/files-nginx': 6,
+  'security/files-hosting-config': 6,
+  'security/files-dockerfile': 5,
+  'security/files-secrets': 5,
+  'accessibility/templates-extra': 5,
+  'shared/agent-prompt-and-report-fp': 4,
+  'shared/system/glob-linear-time': 3,
 };
