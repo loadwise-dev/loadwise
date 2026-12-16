@@ -5,7 +5,7 @@ description: "An *ngFor has no trackBy, so a list replaced with new objects recr
 checker: performance
 group: "Source checks"
 impact: low
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

@@ -5,7 +5,7 @@ description: "A Dockerfile ADD instruction retrieves a resource from a remote UR
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

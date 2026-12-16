@@ -5,7 +5,7 @@ description: "A fetch in an effect has no AbortController or cleanup, so depende
 checker: performance
 group: "Source checks"
 impact: low
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

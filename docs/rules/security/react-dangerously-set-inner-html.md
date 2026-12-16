@@ -5,7 +5,7 @@ description: "dangerouslySetInnerHTML receives HTML that is not a constant or sa
 checker: security
 group: "Rules"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

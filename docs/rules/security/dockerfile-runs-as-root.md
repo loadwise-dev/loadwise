@@ -5,7 +5,7 @@ description: "The final image selects root or inherits an unverified base-image 
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

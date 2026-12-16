@@ -26,6 +26,8 @@ An object a `'use server'` action or an h3 handler returns through local `const`
 
 Left out: values returned through a call that builds the payload, a formatter stack stored in a local variable or passed to a helper, and Hono handler bindings imported from another file or passed through an alias; Apollo Server 3's `debug: true` (Apollo Server 3 is end-of-life), and Hono error handlers whose `err` has no type, since the error is recognized from its type.
 
+A response that uses an imported `IS_PRODUCTION` flag to replace a stack with `undefined` appears with `--include-contextual`. Verify that the deployment sets the flag correctly and that the production response omits the stack.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -5,7 +5,7 @@ description: "An RxJS subscription in a component has no completing operator or 
 checker: performance
 group: "Source checks"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

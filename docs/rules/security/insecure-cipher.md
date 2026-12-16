@@ -5,7 +5,7 @@ description: "A cryptographic operation selects an insecure cipher or mode."
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

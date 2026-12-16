@@ -5,7 +5,7 @@ description: "Request data controls a filesystem path without a recognized conta
 checker: security
 group: "Rules"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

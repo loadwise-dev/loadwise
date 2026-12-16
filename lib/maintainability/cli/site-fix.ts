@@ -22,6 +22,7 @@ import unusedBindings from '../site-fixes/unused-bindings.js';
 import strayConsole from '../site-fixes/stray-console.js';
 import deprecatedApis from '../site-fixes/deprecated-apis.js';
 import focusedTest from '../site-fixes/focused-test.js';
+import varDeclaration from '../site-fixes/var-declaration.js';
 import { strictnessPreview } from '../quality/tsconfig-strict.js';
 import type { Finding, FindingFix, FixChange, LoadedFile, SiteFixBuilder } from '../../shared/types.js';
 import type { ModuleCreatingFix } from '../types/created-module.js';
@@ -59,6 +60,7 @@ const builderRegistries: readonly Record<string, SiteFixBuilder>[] = [
   strayConsole,
   deprecatedApis,
   focusedTest,
+  varDeclaration,
 ];
 // Hunks longer than this stop being a readable inline fix; the rule example is shown instead.
 const maxHunkLines = 14;
@@ -74,6 +76,10 @@ function buildersByRule(): Map<string, SiteFixBuilder> {
     for (const [ruleId, build] of Object.entries(registry)) builders.set(ruleId, build);
   }
   return builders;
+}
+
+export function inlineFixRuleIds(): IterableIterator<string> {
+  return buildersByRule().keys();
 }
 
 const scriptKinds: Record<string, number> = {

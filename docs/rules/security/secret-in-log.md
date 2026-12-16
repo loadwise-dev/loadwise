@@ -5,7 +5,7 @@ description: "A log statement can expose a credential, token, or other secret."
 checker: security
 group: "Rules"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

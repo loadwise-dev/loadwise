@@ -5,7 +5,7 @@ description: "Returning from finally can replace a pending return value or suppr
 checker: reliability
 group: "Source rules"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

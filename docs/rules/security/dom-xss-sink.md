@@ -5,7 +5,7 @@ description: "Untrusted or dynamic HTML reaches an innerHTML-style DOM sink or a
 checker: security
 group: "Rules"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

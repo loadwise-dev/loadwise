@@ -5,7 +5,7 @@ description: "A list query loads large columns or nested relations without a nar
 checker: performance
 group: "Source checks"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags
