@@ -7,7 +7,7 @@ import {
   referencesOf,
 } from '../shared/analysis/ast-semantics.js';
 import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
-import { checkedStringArgument, STRING_METHODS } from './json-string-checks.js';
+import { checkedStringArgument, replacedThroughAlias, STRING_METHODS } from './json-string-checks.js';
 import { walkNodes } from './walk.js';
 import { constInitializerOf, findingAt, isAccess, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
 import type {
@@ -492,6 +492,20 @@ function exits(statement: Statement): boolean {
   );
 }
 
+function assertsString(statement: Statement, target: GuardTarget): boolean {
+  if (typeof target === 'string' || !ts.isIdentifier(target.reference) || !ts.isExpressionStatement(statement))
+    return false;
+  const call = ts.skipOuterExpressions(statement.expression);
+  if (
+    !ts.isCallExpression(call) ||
+    ts.isOptionalChain(call) ||
+    !call.arguments.some((argument) => matchesGuard(argument, target))
+  )
+    return false;
+  const argument = checkedStringArgument(call, target.checker, 'assertion');
+  return !!argument && matchesGuard(argument, target);
+}
+
 // `if (typeof req.body !== 'object') return;` before the cast rejects every value the cast would mistype.
 function hasRejectionGuardBefore(parent: Node, child: Node, target: GuardTarget): boolean {
   if (!ts.isBlock(parent) && !ts.isSourceFile(parent) && !ts.isCaseOrDefaultClause(parent)) return false;
@@ -502,10 +516,11 @@ function hasRejectionGuardBefore(parent: Node, child: Node, target: GuardTarget)
     .slice(0, index)
     .some(
       (statement) =>
-        ts.isIfStatement(statement) &&
-        !statement.elseStatement &&
-        exits(statement.thenStatement) &&
-        narrows(statement.expression, target, false),
+        assertsString(statement, target) ||
+        (ts.isIfStatement(statement) &&
+          !statement.elseStatement &&
+          exits(statement.thenStatement) &&
+          narrows(statement.expression, target, false)),
     );
 }
 
@@ -608,6 +623,7 @@ function callsStringMethodOnField(cast: AsExpression | TypeAssertion, checker: C
     const field = fallbackField(access);
     if (!field || (writes.size && (key === undefined || writes.has(key))) || isNarrowedBranch(access, checker))
       continue;
+    if (replacedThroughAlias(field.variable, access, checker)) continue;
     // Sibling blocks often reuse the same name. Consult only this const's lexical block.
     const uses = identifiersByName(field.block).get(field.name.text);
     if (

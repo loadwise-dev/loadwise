@@ -164,6 +164,59 @@ test('sibling fallback names do not share method calls across block scopes', () 
   assert.deepEqual(casts(source.replace("'safe'", "data.message ?? ''")), [{ line: 2, level: 'default' }]);
 });
 
+test('only an unconditional string assertion on the fallback protects later method calls', () => {
+  const source = `function read(raw: string, other: unknown, active: boolean) {
+    const data = JSON.parse(raw) as {message?: string};
+    const message = data.message ?? '';
+    function check(value: unknown): asserts value is string { if(typeof value !== 'string') throw new Error(); }
+    check(message);
+    return message.trim();
+  }`;
+  const alternate = source.replace('check(value:', 'check(label: unknown, value:');
+  for (const candidate of [
+    source,
+    alternate.replace('check(message)', 'check(other, message)'),
+    source.replace('return message.trim()', 'if (active) return message.trim()'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+  for (const candidate of [
+    source.replace('check(message)', 'check(other)'),
+    source.replace('check(message)', 'if(active) check(message)'),
+    source.replace('check(message)', 'check?.(message)'),
+    source.replace('check(message)', 'try { check(message); } catch {}'),
+    source.replace('check(message)', 'message.trim(); check(message)'),
+    source.replace('asserts value is string', 'asserts value is number'),
+    source.replace('asserts value is string', 'asserts value'),
+    source.replace('asserts value is string', 'void'),
+    source
+      .replace('asserts value is string', 'value is string')
+      .replace("if(typeof value !== 'string') throw new Error();", "return typeof value === 'string';"),
+    alternate.replace('check(message)', 'check(message, other)'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'default' }], candidate);
+});
+
+test('a preceding string write through a direct const alias replaces only that field', () => {
+  const source = `function read(raw: string, active: boolean) {
+    const data = JSON.parse(raw) as { message?: string; other?: string };
+    const alias = data;
+    alias.message = 'safe';
+    const message = data.message ?? '';
+    return message.trim();
+  }`;
+  assert.deepEqual(casts(source), [{ line: 2, level: 'contextual' }]);
+  assert.deepEqual(casts(source.replace('alias.message', "alias['message']")), [{ line: 2, level: 'contextual' }]);
+  for (const candidate of [
+    source.replace('alias.message', 'alias.other'),
+    source.replace('alias.message', 'if (active) alias.message'),
+    source.replace('const alias = data;', 'const alias = { ...data };'),
+    source.replace('const alias = data;', 'let alias = data; alias = {};'),
+    source.replace("'safe'", 'getValue()'),
+    source.replace("alias.message = 'safe';", "alias.message = 'safe'; alias.message = getValue();"),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'default' }], candidate);
+});
+
 test('unchecked-json-cast reports request bodies as default and other JSON as contextual', () => {
   const source = `
     interface Order { id: string }

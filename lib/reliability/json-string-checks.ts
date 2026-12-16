@@ -1,5 +1,6 @@
+import { constInitializer, memberAccess, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { ts } from '../shared/analysis/compiler.js';
-import type { CallExpression, Expression, Identifier, SignatureDeclaration } from 'typescript';
+import type { CallExpression, Expression, Identifier, SignatureDeclaration, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../shared/types.js';
 
 // The shared checker exposes the resolved declaration but not inferred predicates.
@@ -34,12 +35,17 @@ function testedParameter(declaration: SignatureDeclaration): Identifier | undefi
     return operand.expression;
 }
 
-export function checkedStringArgument(call: CallExpression, checker: CheckerAdapter): Expression | undefined {
+export function checkedStringArgument(
+  call: CallExpression,
+  checker: CheckerAdapter,
+  mode: 'predicate' | 'assertion' = 'predicate',
+): Expression | undefined {
   const declaration = checker.getResolvedSignature(call)?.declaration;
   if (!declaration || !ts.isFunctionLike(declaration)) return;
   const annotation = declaration.type;
   const predicate = annotation && ts.isTypePredicateNode(annotation) ? annotation : undefined;
-  if (predicate && (predicate.assertsModifier || predicate.type?.kind !== ts.SyntaxKind.StringKeyword)) return;
+  if (!!predicate?.assertsModifier !== (mode === 'assertion')) return;
+  if (predicate && predicate.type?.kind !== ts.SyntaxKind.StringKeyword) return;
   const name = predicate ? predicate.parameterName : testedParameter(declaration);
   if (!name || !ts.isIdentifier(name)) return;
   const parameters = declaration.parameters.filter(({ name }) => !ts.isIdentifier(name) || name.text !== 'this');
@@ -48,6 +54,39 @@ export function checkedStringArgument(call: CallExpression, checker: CheckerAdap
   );
   if (index < 0 || call.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return;
   return call.arguments[index];
+}
+
+// Restrict the proof to the immediately preceding unconditional statement.
+// A later call or a write on just one branch could leave a different value.
+export function replacedThroughAlias(
+  variable: VariableDeclaration,
+  access: Expression,
+  checker: CheckerAdapter,
+): boolean {
+  const statement = variable.parent.parent;
+  if (
+    !ts.isVariableStatement(statement) ||
+    statement.declarationList.declarations.length !== 1 ||
+    !ts.isBlock(statement.parent)
+  )
+    return false;
+  const statements = statement.parent.statements;
+  const previous = statements[statements.indexOf(statement) - 1];
+  if (!previous || !ts.isExpressionStatement(previous)) return false;
+  const write = unwrapExpression(previous.expression);
+  if (
+    !ts.isBinaryExpression(write) ||
+    write.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    !ts.isStringLiteralLike(unwrapExpression(write.right))
+  )
+    return false;
+  const destination = memberAccess(write.left);
+  const field = memberAccess(unwrapExpression(access));
+  if (!destination || !field || destination.name !== field.name || !ts.isIdentifier(destination.receiver)) return false;
+  const initial = constInitializer(destination.receiver, checker);
+  if (!initial || !ts.isIdentifier(initial) || !ts.isIdentifier(field.receiver)) return false;
+  const source = checker.getSymbolAtLocation(initial);
+  return !!source && source === checker.getSymbolAtLocation(field.receiver);
 }
 
 export const STRING_METHODS = new Set([
