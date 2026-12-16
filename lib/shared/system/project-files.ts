@@ -148,20 +148,18 @@ function visitFiles(
       const ignored = ignoredPath(file);
       const parent = path.posix.dirname(file);
       if ((ignored && ignoredPath(file, true)) || !safeFolder(parent)) continue;
-      if (process.platform === 'win32') {
-        if (parent !== previousParent) {
-          previousParent = parent;
-          const next = entries[index + 1];
-          siblings =
-            next && path.posix.dirname(next) === path.posix.dirname(name)
-              ? regularSiblings(path.join(directory, parent))
-              : undefined;
-        }
-        // Keep the per-path lookup for links, directories and case mismatches.
-        if (siblings?.delete(path.posix.basename(file))) {
-          if (!ignored && stopAt(file)) return true;
-          continue;
-        }
+      if (process.platform === 'win32' && parent !== previousParent) {
+        previousParent = parent;
+        const next = entries[index + 1];
+        siblings =
+          next && path.posix.dirname(next) === path.posix.dirname(name)
+            ? regularSiblings(path.join(directory, parent))
+            : undefined;
+      }
+      // Keep the per-path lookup for links, directories and case mismatches.
+      if (siblings?.delete(path.posix.basename(file))) {
+        if (!ignored && stopAt(file)) return true;
+        continue;
       }
       const absolute = path.join(directory, file);
       const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
