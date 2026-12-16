@@ -3,6 +3,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import ts from 'typescript';
+import { maxComponentSourceBytes } from '../../lib/shared/system/component-source.js';
 import { tempProject } from './temp-project.js';
 import {
   locateDiagnostic,
@@ -70,6 +71,14 @@ test('native syntax hints require the same diagnostic at the same position', () 
   assert.match(describe(1005, text.length), /TS1005.*opening delimiter at 1:16/);
   assert.equal(describe(1005, text.length + 1), formatted);
   assert.equal(describe(1128, text.length), formatted);
+});
+
+test('native syntax hints stop at the byte limit even for a shorter multibyte string', () => {
+  const prefix = 'function run() { //';
+  const text = prefix + 'é'.repeat(maxComponentSourceBytes / 2);
+  const source = ts.createSourceFile('large.ts', text, ts.ScriptTarget.Latest, true);
+  const diagnostic = { code: 1005, startPosition: { line: 0, character: text.length } };
+  assert.equal(nativeSyntaxFailureMessage(source, diagnostic, 'native'), 'native');
 });
 
 test('legacy octal forms are valid in a sloppy-mode script and invalid in strict code', () => {

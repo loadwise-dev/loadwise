@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { maxComponentSourceBytes } from '../system/component-source.js';
 
 /** Where a compiler diagnostic points: an offset, or a zero-based line and character. */
 type DiagnosticPosition = number | { line: number; character: number };
@@ -171,7 +172,7 @@ function nativeSyntaxFailureMessage(
   diagnostic: { code: number; startPosition: ts.LineAndCharacter },
   formatted: string,
 ): string {
-  if (diagnostic.code !== expectedToken) return formatted;
+  if (diagnostic.code !== expectedToken || Buffer.byteLength(source.text) > maxComponentSourceBytes) return formatted;
   const parsed = ts.createSourceFile(source.fileName, source.text, ts.ScriptTarget.Latest, true);
   const match = parsed.parseDiagnostics?.find(({ code, start }) => {
     if (code !== diagnostic.code || start === undefined) return false;
