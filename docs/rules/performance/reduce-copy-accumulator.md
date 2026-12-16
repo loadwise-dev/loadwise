@@ -55,6 +55,8 @@ Check whether another part of the program observes intermediate results. For a f
 
 `reduceRight` visits items from right to left. If the original callback prepends one item with `[item, ...all]`, pushing alone reverses the output. For an initially empty array, push each item and reverse the completed array once. If the callback prepends groups of rows, preserve the order within each group as well.
 
+Some schema projections, editor registrations and updates restricted to existing fields appear only with `--include-contextual`. A small set of recognized values does not bound the number of keys. Even a field assigned `undefined` can add an enumerable property that the next spread must copy.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

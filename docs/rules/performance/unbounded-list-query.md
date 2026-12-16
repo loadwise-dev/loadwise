@@ -5,7 +5,7 @@ description: "A request handler returns query results without an apparent row li
 checker: performance
 group: "Source checks"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

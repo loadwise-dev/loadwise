@@ -5,7 +5,7 @@ description: "A file upload is stored under the original name supplied by the cl
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

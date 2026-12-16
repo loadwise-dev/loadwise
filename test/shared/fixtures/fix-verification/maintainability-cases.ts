@@ -154,6 +154,7 @@ const maintainabilityCases: MaintainabilityVerificationCase[] = [
   }),
   sample('unused-local-function', { 'total.ts': 'function fallback() { return 0; }\nexport const total = 1;\n' }),
   sample('unused-local-variable', { 'total.ts': unusedLocal }),
+  sample('var-declaration', { 'counter.ts': 'export function count() { var total = 0; return ++total; }\n' }),
   sample('stray-console', { 'load.ts': strayConsole, ...nodeModules }),
   sample('deprecated-node-api', { 'buffer.ts': deprecatedBuffer, ...nodeModules }),
   sample('focused-test-committed', {

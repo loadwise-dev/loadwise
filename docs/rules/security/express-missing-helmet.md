@@ -5,7 +5,7 @@ description: "A Node server (Express, NestJS, Fastify, Koa or Hono) starts witho
 checker: security
 group: "Rules"
 impact: low
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

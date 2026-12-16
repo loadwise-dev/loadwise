@@ -5,7 +5,7 @@ description: "Request input supplies a regular expression pattern without recogn
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

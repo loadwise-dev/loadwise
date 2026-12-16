@@ -5,7 +5,7 @@ description: "A credentialed CORS response allows arbitrary origins."
 checker: security
 group: "Rules"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

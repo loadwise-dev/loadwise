@@ -20,6 +20,8 @@ An empty catch at the end of a function is accepted when the `try` ends with a v
 
 The rule is meant for authored source, so it skips copied bundles: static assets, vendored and compiled directories, and JavaScript files with a bundle banner. A bundle banner is a leading `/*! For license information please see <name>.LICENSE.txt */` comment, or a `/*!` or `@license` comment that starts with a name and version number. A plain license comment, or one that only mentions license information, is not enough to skip a file.
 
+Use `--include-contextual` to review lower-priority cases such as a rejection observer that still forwards the original promise, optional warmup, or logged cache cleanup after a successful operation. Check that callers still see the original failure and that stale data is acceptable.
+
 ## Example from the editor
 
 ### Flagged example

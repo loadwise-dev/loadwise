@@ -5,7 +5,7 @@ description: "A Node server (Express, NestJS, Fastify, Koa or Hono) registers no
 checker: performance
 group: "Source checks"
 impact: low
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

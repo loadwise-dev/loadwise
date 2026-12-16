@@ -5,7 +5,7 @@ description: "An XML parser allows processing of external entities."
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

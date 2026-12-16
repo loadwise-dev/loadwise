@@ -5,7 +5,7 @@ description: "postMessage targets '*', or a window message listener reads event.
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

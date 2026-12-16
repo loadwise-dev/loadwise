@@ -5,7 +5,7 @@ description: "A var declaration in a module or TypeScript file, where let or con
 checker: maintainability
 group: "What gets checked"
 impact: low
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags
@@ -14,9 +14,13 @@ A `var` declaration, including `for (var ...)`, in an ES module (a file with `im
 
 It stays quiet for `declare var` and `declare global { var ... }`, which describe globals; for top-level `var` in a TypeScript script that is not a module, where the name is a global other scripts may read; for plain `.js` scripts that are not modules, which may target older runtimes; for a top-level `var` in a test, which `vi.mock` and `jest.mock` factories rely on being hoisted; for lines where ESLint's `no-var` is switched off, including a file-wide `/* eslint-disable */` over copied code; for lines over 300 characters, which are minified or obfuscated; and for declaration files, build output such as `dist-js/`, bundled libraries, generated and vendored code.
 
-## How to review
+## How to review or fix
 
-Use `const`, or `let` when the variable is reassigned. Check that no code reads the name before its declaration or outside the block it now belongs to, since `let` and `const` throw or are out of scope there. There is no automatic fix.
+Loadwise can replace `var` with `let` when a TypeScript function starts with one local variable initialized to a string, number, boolean or `null` literal. The edit preserves later assignments. It skips possible conflicts such as a parameter with the same name, another declaration of the name or a call to `eval`. Calls and property reads in the initializer stay manual because they can trigger a read of the variable before initialization.
+
+For other declarations, use `const` or, when the variable is reassigned, `let`. Check that no code reads the name before its declaration or outside the block it now belongs to.
+
+A `.mjs` file containing just a `var` arrow function and a matching named export can be generated output. When the scan resolves a sibling `.ts` source, use `--include-contextual` to review this pattern and check which file to edit.
 
 ## Configuration
 

@@ -5,7 +5,7 @@ description: "Dynamic SQL text reaches an unsafe Prisma raw-query method."
 checker: security
 group: "Rules"
 impact: critical
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

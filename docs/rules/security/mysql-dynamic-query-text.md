@@ -5,7 +5,7 @@ description: "Dynamic SQL text reaches a MySQL client without parameter binding.
 checker: security
 group: "Rules"
 impact: critical
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

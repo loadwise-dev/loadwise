@@ -5,7 +5,7 @@ description: "A storage call makes a bucket or its objects publicly readable, or
 checker: security
 group: "Rules"
 impact: high
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

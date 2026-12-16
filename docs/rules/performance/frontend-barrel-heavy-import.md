@@ -5,7 +5,7 @@ description: "A client module imports the whole of lodash or moment instead of s
 checker: performance
 group: "Source checks"
 impact: low
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags

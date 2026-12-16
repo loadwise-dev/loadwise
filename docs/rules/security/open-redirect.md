@@ -5,7 +5,7 @@ description: "An HTTP redirect destination is controlled by request data."
 checker: security
 group: "Rules"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags
