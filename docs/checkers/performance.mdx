@@ -77,7 +77,7 @@ Without the optional packages, JavaScript and TypeScript source checks still run
 - [`heavy-media-in-request-handler`](/rules/performance/heavy-media-in-request-handler) (medium): Heavy image (sharp) or PDF rendering runs directly inside an HTTP request handler.
 - [`js-fixed-regexp-in-loop`](/rules/performance/js-fixed-regexp-in-loop) (low): A stateless RegExp is repeatedly constructed from fixed arguments.
 - [`json-roundtrip-clone`](/rules/performance/json-roundtrip-clone) (low): A value is deep-cloned with JSON.parse(JSON.stringify(...)) on a request path.
-- [`json-stringify-in-loop`](/rules/performance/json-stringify-in-loop) (medium): JSON.stringify runs inside a loop instead of serializing once or streaming.
+- [`json-stringify-in-loop`](/rules/performance/json-stringify-in-loop) (medium): JSON.stringify runs in a loop. Serialize an unchanged value once and keep changing values inside the loop.
 - [`list-count-per-request`](/rules/performance/list-count-per-request) (medium): A list endpoint runs a full count query on every request.
 - [`list-query-overfetch`](/rules/performance/list-query-overfetch) (medium): A list query loads large columns or nested relations without a narrow projection.
 - [`lit-missing-cleanup`](/rules/performance/lit-missing-cleanup) (medium): A Lit element starts a socket, observer, subscription or global listener in connectedCallback or firstUpdated that nothing releases.

@@ -1,7 +1,7 @@
 ---
 id: json-stringify-in-loop
 title: json-stringify-in-loop
-description: "JSON.stringify runs inside a loop instead of serializing once or streaming."
+description: "JSON.stringify runs in a loop. Serialize an unchanged value once and keep changing values inside the loop."
 checker: performance
 group: "Source checks"
 impact: medium
