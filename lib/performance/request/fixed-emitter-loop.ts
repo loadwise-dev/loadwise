@@ -1,6 +1,6 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { bindingNames } from '../../shared/analysis/binding-names.js';
-import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { enclosingLoop, valueSymbol } from './phase5-ast.js';
 import type { CallExpression, Expression, Identifier, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
@@ -91,3 +91,28 @@ function isFixedEmitterLoop(loop: Node, call: CallExpression, checker: CheckerAd
 }
 
 export { isFixedEmitterLoop };
+
+// Each spawn creates a new pair of output pipes. Keep loops over a shared
+// child, duplicate pipes, and registrations on a different receiver visible.
+export function visitsChildPipes(loop: Node, call: CallExpression, checker: CheckerAdapter): boolean {
+  if (!ts.isForOfStatement(loop) || !ts.isVariableDeclarationList(loop.initializer)) return false;
+  if (!loopBindings(loop) || !ts.isArrayLiteralExpression(loop.expression)) return false;
+  const [binding] = loop.initializer.declarations;
+  const receiver = receiverBinding(call);
+  if (!receiver || valueSymbol(receiver, checker)?.valueDeclaration !== binding) return false;
+  const pipes = loop.expression.elements;
+  if (pipes.length !== 2) return false;
+  const [first, second] = pipes;
+  if (!ts.isPropertyAccessExpression(first) || !ts.isPropertyAccessExpression(second)) return false;
+  if (!ts.isIdentifier(first.expression) || !ts.isIdentifier(second.expression)) return false;
+  const names = [first.name.text, second.name.text];
+  if (!names.includes('stderr') || !names.includes('stdout')) return false;
+  const child = valueSymbol(first.expression, checker)?.valueDeclaration;
+  if (!child || valueSymbol(second.expression, checker)?.valueDeclaration !== child) return false;
+  if (!ts.isVariableDeclaration(child) || child.parent.parent.parent !== loop.parent || child.end > loop.pos)
+    return false;
+  if (!(child.parent.flags & ts.NodeFlags.Const) || !child.initializer || !ts.isCallExpression(child.initializer))
+    return false;
+  const spawn = resolveImportedBinding(child.initializer.expression, checker);
+  return spawn?.module === 'child_process' && spawn.exported === 'spawn';
+}
