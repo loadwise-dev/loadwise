@@ -14,12 +14,11 @@ import type {
   Statement,
 } from 'typescript';
 import { intrinsicTagPattern, keyboardHandlerNames } from './markup.js';
-import type { MarkupAttribute, MarkupAttributeValue, MarkupDocument, MarkupElement } from './markup.js';
+import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
 import { identifiersByName, importedMember, isUnshadowedGlobal, symbolOf } from '../shared/analysis/ast-semantics.js';
-import { decodeCharacterReferences } from './template-binding-scope.js';
+import { attributeValue, staticExpressionText, unwrapExpression } from './jsx-attribute-value.js';
 import { cancelsDefaultFirst } from './jsx-prevent-default.js';
-import { staticStyleText } from './jsx-style-text.js';
 
 const htmlNameByJsxProp: Readonly<Record<string, string>> = { htmlFor: 'for', className: 'class' };
 // Buttons, and the icon elements whose emptiness decides a button's name.
@@ -40,22 +39,6 @@ function htmlAttributeName(jsxName: string): string {
   return bubbling === 'onclick' || keyboardHandlerNames.has(bubbling) ? bubbling : name;
 }
 
-function unwrapExpression(expression: Expression): Expression {
-  return ts.isParenthesizedExpression(expression) ? unwrapExpression(expression.expression) : expression;
-}
-
-function staticExpressionText(expression: Expression): string | undefined {
-  const inner = unwrapExpression(expression);
-  if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner) || ts.isNumericLiteral(inner)) {
-    return inner.text;
-  }
-  if (ts.isPrefixUnaryExpression(inner) && ts.isNumericLiteral(inner.operand)) {
-    if (inner.operator === ts.SyntaxKind.MinusToken) return `-${inner.operand.text}`;
-    if (inner.operator === ts.SyntaxKind.PlusToken) return inner.operand.text;
-  }
-  return undefined;
-}
-
 const nativeBooleans = new Set(['autoplay', 'controls', 'disabled', 'hidden', 'inert', 'muted', 'open', 'readonly']);
 const omittableProps = new Set([
   ...nativeBooleans,
@@ -66,29 +49,6 @@ const omittableProps = new Set([
   'aria-label',
   'aria-labelledby',
 ]);
-
-function attributeValue(attribute: JsxAttribute, name: string): MarkupAttributeValue {
-  const initializer = attribute.initializer;
-  // A valueless JSX attribute is `true`; React writes an ARIA one out as "true". Native booleans keep the empty
-  // string, which the rules already read as present.
-  if (!initializer) return { kind: 'static', text: name.startsWith('aria-') ? 'true' : '' };
-  if (ts.isStringLiteral(initializer)) {
-    const text =
-      name === 'tabindex' && initializer.text.includes('&')
-        ? decodeCharacterReferences(initializer.text)
-        : initializer.text;
-    return { kind: 'static', text };
-  }
-  if (!ts.isJsxExpression(initializer) || !initializer.expression) return { kind: 'dynamic' };
-  const value = unwrapExpression(initializer.expression);
-  const styleText = name === 'style' && staticStyleText(value, staticExpressionText);
-  if (typeof styleText === 'string') return { kind: 'static', text: styleText };
-  // Native boolean false is omitted below; ARIA booleans are serialized as explicit tokens.
-  if (value.kind === ts.SyntaxKind.TrueKeyword) return { kind: 'static', text: 'true' };
-  if (name.startsWith('aria-') && value.kind === ts.SyntaxKind.FalseKeyword) return { kind: 'static', text: 'false' };
-  const text = staticExpressionText(value);
-  return text === undefined ? { kind: 'dynamic' } : { kind: 'static', text };
-}
 
 // A bare React prop is true, while an explicit empty string or numeric zero switches autoplay off.
 function isFalsyAutoplay(attribute: JsxAttribute): boolean {

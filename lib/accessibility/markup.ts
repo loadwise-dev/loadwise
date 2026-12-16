@@ -8,8 +8,8 @@ export type MarkupAttributeValue =
    * in braces (`tabIndex={1}`, `alt={"Logo"}`) counts as static too.
    */
   | { kind: 'static'; text: string }
-  /** A computed value. For a direct Angular form binding, boundField names the final property in the path. */
-  | { kind: 'dynamic'; boundField?: string };
+  /** Final field of a direct Angular form binding (boundField) or JSX value expression (valueField). */
+  | { kind: 'dynamic'; boundField?: string; valueField?: string; focusTarget?: string };
 
 export interface MarkupAttribute {
   /**
@@ -95,6 +95,8 @@ export interface MarkupDocument {
   /** The template parser identified standalone HTML markup. */
   standaloneHtml?: boolean;
   componentStyles?: boolean;
+  /** Static hiding rules and potential overrides in a flat scoped Vue style block. */
+  scopedDisplay?: { hidden: ReadonlySet<string>; overrides: ReadonlySet<string> };
   /** The top-level elements; each element carries its children. */
   roots: readonly MarkupElement[];
   /** Text for content checks. Escaped Angular literals are decoded here, while positions refer to the original source file. */

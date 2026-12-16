@@ -205,6 +205,24 @@ function canDelegateActivation(child: MarkupElement | undefined, ancestors: read
   return !tabindex || (tabindex.value.kind === 'static' && hasNonnegativeTabindex(tabindex.value.text));
 }
 
+// A Vue field wrapper can forward a click to its nested editor without taking an action of its own.
+function delegatesFocus(element: MarkupElement, ancestors: readonly MarkupElement[]): boolean {
+  const click = attributeNamed(element, 'onclick')?.value;
+  if (click?.kind !== 'dynamic' || !click.focusTarget) return false;
+  return element.children.some((child) => {
+    const ref = staticAttributeText(child, 'ref');
+    return (
+      ref !== undefined &&
+      ref.replaceAll(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()) === click.focusTarget &&
+      !child.hasSpreadAttributes &&
+      !child.isConditional &&
+      attributeNamed(child, 'value')?.twoWayBinding &&
+      child.attributes.some(({ name }) => keyboardHandlerNames.has(name)) &&
+      canDelegateActivation(child, ancestors)
+    );
+  });
+}
+
 const clickableNonInteractive: ElementRule = (element, { document, ancestors }) => {
   if (!element.isIntrinsic || !nonInteractiveTags.has(element.tagName) || element.hasSpreadAttributes) return [];
   if (!element.attributes.some(({ name, nonActivating }) => name === 'onclick' && !nonActivating)) return [];
@@ -233,6 +251,16 @@ const clickableNonInteractive: ElementRule = (element, { document, ancestors }) 
     ];
   }
   if (hasKeyHandler) return [];
+  if (delegatesFocus(element, ancestors)) {
+    const review = finding(
+      document,
+      element,
+      'a11y-clickable-non-interactive',
+      'Verify that the nested editor can receive keyboard focus without clicking the wrapper.',
+    );
+    review.contextualReason = 'The wrapper only calls focus on a matching editor ref with a keyboard handler.';
+    return [review];
+  }
   if (canDelegateActivation(element.repeatedStateChild, ancestors)) {
     const review = finding(
       document,

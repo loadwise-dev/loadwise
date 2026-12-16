@@ -144,6 +144,26 @@ function vuePreventsFirst(modifiers: readonly string[]): boolean {
   );
 }
 
+function vueEventAttribute(eventName: string, rawValue: string | undefined): NormalizedAttribute {
+  const [event, ...modifiers] = eventName.split('.');
+  if (event === 'click' && !modifiers.length && rawValue) {
+    const focusTarget = /^([a-zA-Z_$][\w$]*)\??\.focus\(\);?$/.exec(rawValue.trim())?.[1];
+    if (focusTarget) return { kind: 'attribute', name: 'onclick', value: { kind: 'dynamic', focusTarget } };
+  }
+  const preventsDefault = vuePreventsFirst(modifiers);
+  if (event === 'click' && !rawValue?.trim() && modifiers.includes('stop') && !preventsDefault)
+    return nonActivatingClick;
+  return event.startsWith('[')
+    ? ignored
+    : eventAttribute(
+        event,
+        rawValue,
+        true,
+        preventsDefault,
+        modifiers.every((modifier) => vueNonGuardModifiers.has(modifier)),
+      );
+}
+
 function vueAttribute(
   name: string,
   rawValue: string | undefined,
@@ -156,21 +176,7 @@ function vueAttribute(
     return argument.startsWith('[') ? spread : dynamicAttribute(argument);
   }
   const eventName = name.startsWith('@') ? name.slice(1) : name.startsWith('v-on:') ? name.slice(5) : undefined;
-  if (eventName !== undefined) {
-    const [event, ...modifiers] = eventName.split('.');
-    const preventsDefault = vuePreventsFirst(modifiers);
-    if (event === 'click' && !rawValue?.trim() && modifiers.includes('stop') && !preventsDefault)
-      return nonActivatingClick;
-    return event.startsWith('[')
-      ? ignored
-      : eventAttribute(
-          event,
-          rawValue,
-          true,
-          preventsDefault,
-          modifiers.every((modifier) => vueNonGuardModifiers.has(modifier)),
-        );
-  }
+  if (eventName !== undefined) return vueEventAttribute(eventName, rawValue);
   if (name === 'v-model' || name.startsWith('v-model.')) return twoWayBoundValue;
   if (name.startsWith('v-model:')) return dynamicAttribute(withoutModifiers(name.slice(8)));
   if (name.startsWith('v-') || name.startsWith('#')) return keptDirective(name, rawValue) ?? ignored;

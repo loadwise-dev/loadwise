@@ -66,4 +66,33 @@ function formMayDisableAutocomplete(element: MarkupElement, { ancestors, formsBy
   );
 }
 
-export { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId };
+// In a message editor, the participant address may belong to someone other than the visitor.
+function isMessageAddress(element: MarkupElement): boolean {
+  if (staticAttributeText(element, 'type')?.toLowerCase() !== 'email') return false;
+  const value = attributeNamed(element, 'value')?.value;
+  if (value?.kind !== 'dynamic' || !value.valueField) return false;
+  const placeholder = staticAttributeText(element, 'placeholder')?.trim() ?? '';
+  if (/^(?:(?:global|default)?to|recipient)(?:email)?$/i.test(value.valueField))
+    return /(?:^recipient@)|\bSMTP_TO\b/i.test(placeholder);
+  return (
+    /^(?:(?:global|default)?from|sender)(?:email)?$/i.test(value.valueField) &&
+    /(?:^sender@)|\bSMTP_FROM\b/i.test(placeholder)
+  );
+}
+
+function isHiddenFilePicker(element: MarkupElement, document: MarkupDocument): boolean {
+  const display = document.scopedDisplay;
+  if (
+    !display ||
+    element.tagName !== 'input' ||
+    staticAttributeText(element, 'type')?.toLowerCase() !== 'file' ||
+    !staticAttributeText(element, 'ref') ||
+    attributeNamed(element, 'style') ||
+    element.attributes.filter(({ name }) => name === 'class').length !== 1
+  )
+    return false;
+  const classes = (staticAttributeText(element, 'class') ?? '').split(/[ \t\n\f\r]+/);
+  return classes.some((name) => display.hidden.has(name)) && !classes.some((name) => display.overrides.has(name));
+}
+
+export { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId, isMessageAddress, isHiddenFilePicker };

@@ -10,7 +10,13 @@ import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeT
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';
 
-import { formAndLabelTargets, formMayDisableAutocomplete, labelMayTargetId } from './form-context.js';
+import {
+  formAndLabelTargets,
+  formMayDisableAutocomplete,
+  labelMayTargetId,
+  isMessageAddress,
+  isHiddenFilePicker,
+} from './form-context.js';
 import type { FormContext } from './form-context.js';
 import { buttonMissingName, nestedInteractive } from './native-interactive.js';
 import {
@@ -211,16 +217,27 @@ const buttonMissingType: ElementRule = (element, { document, ancestors }) => {
   if (hasAttribute(element, 'type') || !click || click.preventsDefault) return [];
   // A computed `disabled` may be false, so only a written one means the button cannot be clicked.
   if (staticAttributeText(element, 'disabled') !== undefined) return [];
-  const isInForm = hasAttribute(element, 'form') || ancestors.some((ancestor) => ancestor.tagName === 'form');
-  if (!isInForm) return [];
-  return [
-    finding(
-      document,
-      element,
-      'a11y-button-missing-type',
-      'This <button> has a click handler but no type, so a click also submits its form. Add type="button" when the handler is all it should do, or type="submit" when it should submit.',
-    ),
-  ];
+  const form = ancestors.find((ancestor) => ancestor.tagName === 'form');
+  if (!form && !hasAttribute(element, 'form')) return [];
+  const result = finding(
+    document,
+    element,
+    'a11y-button-missing-type',
+    'This <button> has a click handler but no type, so a click also submits its form. Add type="button" when the handler is all it should do, or type="submit" when it should submit.',
+  );
+  if (
+    form &&
+    hasAttribute(form, 'formgroup') &&
+    !hasAttribute(form, 'action') &&
+    !hasAttribute(element, 'form') &&
+    !hasAttribute(element, 'formaction') &&
+    !hasAttribute(form, 'onsubmit') &&
+    !hasAttribute(form, 'onngsubmit') &&
+    /^submit[-_]?(?:button|btn)$/i.test(staticAttributeText(element, 'id') ?? '')
+  ) {
+    result.contextualReason = 'The button ID suggests it is intended to submit this form. Confirm the default action.';
+  }
+  return [result];
 };
 
 function invalidAttributeFinding(document: MarkupDocument, attribute: MarkupAttribute): Finding {
@@ -326,15 +343,27 @@ const missingFormLabel: ElementRule = (element, context) => {
   const problem = maySupplyName(element, 'placeholder')
     ? 'relies on its placeholder as its only label, which disappears while typing and is not a reliable name'
     : 'has no label, so screen readers announce it without saying what to enter';
-  return [
-    finding(
-      context.document,
-      element,
-      'a11y-missing-form-label',
-      `<${element.tagName}> ${problem}. Wrap it in a <label>, point a <label for> at its id, or add aria-label.`,
-    ),
-  ];
+  const result = finding(
+    context.document,
+    element,
+    'a11y-missing-form-label',
+    `<${element.tagName}> ${problem}. Wrap it in a <label>, point a <label for> at its id, or add aria-label.`,
+  );
+  if (isHiddenFilePicker(element, context.document))
+    result.contextualReason =
+      'Scoped CSS hides this file input. Check that its visible trigger has an accessible name.';
+  return [result];
 };
+
+function markHtmlFixture(document: MarkupDocument, result: Finding): void {
+  if (!plainHtmlFile.test(document.file)) return;
+  const scopedPath = path.isAbsolute(document.file)
+    ? workspaceScopedPath(document.file)
+    : normalizeSlashes(document.file);
+  const kind = testPathKind(scopedPath);
+  if (kind === 'fixture' || kind === 'test-directory')
+    result.contextualReason = 'HTML fixture for tests; verify whether this document is served to users.';
+}
 
 const htmlMissingLang: ElementRule = (element, { document }) => {
   if (element.tagName !== 'html' || !element.isIntrinsic || element.hasSpreadAttributes) return [];
@@ -345,14 +374,7 @@ const htmlMissingLang: ElementRule = (element, { document }) => {
       'a11y-html-missing-lang',
       'The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang="en".',
     );
-    if (plainHtmlFile.test(document.file)) {
-      const scopedPath = path.isAbsolute(document.file)
-        ? workspaceScopedPath(document.file)
-        : normalizeSlashes(document.file);
-      const kind = testPathKind(scopedPath);
-      if (kind === 'fixture' || kind === 'test-directory')
-        result.contextualReason = 'HTML fixture for tests; verify whether this document is served to users.';
-    }
+    markHtmlFixture(document, result);
     return [result];
   }
   return [];
@@ -557,14 +579,16 @@ const inputMissingAutocomplete: ElementRule = (element, context) => {
   // A field that already holds a value edits existing data, such as a settings or admin form, not the visitor's own details.
   if (hasExistingValue(element)) return [];
   if (!isPersonalDataInput(element) || formMayDisableAutocomplete(element, context)) return [];
-  return [
-    finding(
-      context.document,
-      element,
-      'a11y-input-missing-autocomplete',
-      'This input asks for personal data but has no autocomplete, so browsers and assistive technology cannot fill it in for people who find typing hard. Add autocomplete with the matching token, such as autocomplete="email".',
-    ),
-  ];
+  const result = finding(
+    context.document,
+    element,
+    'a11y-input-missing-autocomplete',
+    'This input asks for personal data but has no autocomplete, so browsers and assistive technology cannot fill it in for people who find typing hard. Add autocomplete with the matching token, such as autocomplete="email".',
+  );
+  if (isMessageAddress(element))
+    result.contextualReason =
+      'The field appears to address a message. Check whether it asks for the visitor’s own email.';
+  return [result];
 };
 
 const elementRules: readonly ElementRule[] = [
@@ -646,7 +670,12 @@ function checkMarkup(document: MarkupDocument): Finding[] {
   // Markup in a Svelte `{#if}` / `{#await}` or an Angular `@if` / `@switch` branch is conditional, so the heading walk
   // starts over at it instead of comparing exclusive branches.
   if (!context.includesOtherTemplates) {
-    for (const root of document.roots) findings.push(...skippedHeadingFindings(document, root));
+    for (const root of document.roots) {
+      for (const result of skippedHeadingFindings(document, root)) {
+        markHtmlFixture(document, result);
+        findings.push(result);
+      }
+    }
   }
   return findings;
 }

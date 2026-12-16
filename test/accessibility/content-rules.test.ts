@@ -243,6 +243,103 @@ test('template forms and empty form references do not disable autocomplete', () 
     assert.ok(templateRuleIds('page.html', source).includes('a11y-input-missing-autocomplete'));
 });
 
+test('message address fields need both a matching participant binding and a matching placeholder', () => {
+  for (const [binding, placeholder, contextual] of [
+    ['to', 'recipient@example.com (default: SMTP_TO)', true],
+    ['message.from', 'sender@example.com', true],
+    ['globalTo', 'test@example.com (default: SMTP_TO)', true],
+    ['defaultFrom', 'test@example.com (default: SMTP_FROM)', true],
+    ['defaultFrom', 'test@example.com (default: SMTP_TO)', false],
+    ['email', 'recipient@example.com', false],
+    ['message.from', 'your@email.com', false],
+    ['sender', 'recipient@example.com', false],
+  ] as const) {
+    const input = `<input type="email" value={${binding}} onChange={update} placeholder="${placeholder}" />`;
+    const result = jsxFindings(input).find(({ ruleId }) => ruleId === 'a11y-input-missing-autocomplete');
+    assert.ok(result);
+    assert.equal(!!result.contextualReason, contextual, input);
+  }
+});
+
+test('an apparent submit control is contextual only on a reactive form without a submission handler or action', () => {
+  for (const [id, attributes, contextual] of [
+    ['submitButton', '[formGroup]="model"', true],
+    ['submit-btn', '[formGroup]="model" (ngSubmit)="send()"', false],
+    ['submitButton', '[formGroup]="model" onsubmit="send()"', false],
+    ['submitButton', '[formGroup]="model" action="/save"', false],
+    ['submitButton', '', false],
+    ['saveButton', '[formGroup]="model"', false],
+  ] as const) {
+    const form = `<form ${attributes}><button id="${id}" (click)="save()">Send</button></form>`;
+    const result = checkTemplateFile('form.component.html', form).find(
+      ({ ruleId }) => ruleId === 'a11y-button-missing-type',
+    );
+    assert.ok(result);
+    assert.equal(!!result.contextualReason, contextual, form);
+  }
+});
+
+test('Vue wrappers only delegate a focus-only click to a matching keyboard-enabled editor', () => {
+  for (const [click, attrs, contextual] of [
+    ['textEditor?.focus()', '@keydown.enter="submit"', true],
+    ['textEditor.focus()', '', false],
+    ['other.focus()', '@keydown.enter="submit"', false],
+    ['textEditor.focus(); submit()', '@keydown.enter="submit"', false],
+    ['textEditor.focus()', '@keydown.enter="submit" disabled', false],
+    ['textEditor.focus()', '@keydown.enter="submit" tabindex="-1"', false],
+  ] as const) {
+    const source = `<template><div @click="${click}"><Editor ref="text-editor" v-model="body" ${attrs} /></div></template>`;
+    const result = checkTemplateFile('editor.vue', source).find(
+      ({ ruleId }) => ruleId === 'a11y-clickable-non-interactive',
+    );
+    assert.ok(result);
+    assert.equal(!!result.contextualReason, contextual, source);
+  }
+});
+
+test('a file picker can use several class tokens unless a matching class conflicts with display:none', () => {
+  for (const [classes, css, contextual] of [
+    ['btn upload', '.btn { color: red } .upload { display: none }', true],
+    ['  upload\tbtn  ', '.upload { display: none }', true],
+    ['btn\u00a0upload', '.upload { display: none }', false],
+    ['btn uploader', '.upload { display: none }', false],
+    ['btn upload', '.upload { display: none } .btn { display: block }', false],
+    ['btn upload', '.upload { display: none } .btn { all: unset }', false],
+    ['btn upload', '.upload { display: none } .other { display: block }', true],
+  ] as const) {
+    const source = `<template><input class="${classes}" type="file" ref="picker" /></template><style scoped>${css}</style>`;
+    const result = checkTemplateFile('upload.vue', source).find(({ ruleId }) => ruleId === 'a11y-missing-form-label');
+    assert.ok(result);
+    assert.equal(!!result.contextualReason, contextual, source);
+  }
+});
+
+test('scoped Vue CSS can identify a hidden file picker without inferring visibility from class names alone', () => {
+  for (const [style, attributes, contextual] of [
+    ['.toolbar {display:flex;} .chooser { display: none; }', 'type="file" ref="picker"', true],
+    ['.chooser {display:none}', 'type="text" ref="picker"', false],
+    ['.chooser {display:none}', 'type="file" ref="picker" :style="override"', false],
+    ['.chooser {display:none}', 'type="file" ref="picker" :class="extra"', false],
+    ['.other {display:none}', 'type="file" ref="picker"', false],
+    ['.chooser {display:none} .chooser {display:block}', 'type="file" ref="picker"', false],
+    ['@media print {.chooser {display:none}}', 'type="file" ref="picker"', false],
+    ['/* .chooser {display:none} */', 'type="file" ref="picker"', false],
+  ] as const) {
+    const source = `<template><input class="chooser" ${attributes} /></template><style scoped>${style}</style>`;
+    const result = checkTemplateFile('upload.vue', source).find(({ ruleId }) => ruleId === 'a11y-missing-form-label');
+    assert.ok(result);
+    assert.equal(!!result.contextualReason, contextual, source);
+  }
+});
+
+test('skipped headings in test HTML remain available as contextual advice', () => {
+  for (const file of ['evaluations/fixtures/provider/page.html', 'app/page.html']) {
+    const [result] = checkTemplateFile(file, '<section><h1>Inbox</h1><h4>Message</h4></section>');
+    assert.equal(result.ruleId, 'a11y-heading-level-skipped');
+    assert.equal(!!result.contextualReason, file.includes('fixtures'));
+  }
+});
+
 test('input-missing-autocomplete treats a controlled value as an empty field and other computed values as data', () => {
   const ruleId = 'a11y-input-missing-autocomplete';
   assertJsx(
