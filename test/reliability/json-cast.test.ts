@@ -16,6 +16,217 @@ function casts(source: string): { line?: number; level: string }[] {
     .map(({ line, contextualReason }) => ({ line, level: contextualReason ? 'contextual' : 'default' }));
 }
 
+test('a response field used as a string after only a nullish fallback is unchecked', () => {
+  const source = `async function read(response: Response) {
+    const data = (await response.json()) as { errors?: { message: string }[] };
+    const message = data?.errors?.[0]?.message ?? '';
+    if (message.includes('duplicate')) return true;
+  }`;
+  assert.deepEqual(casts(source), [{ line: 2, level: 'default' }]);
+  assert.deepEqual(casts(source.replace('if (message.', 'if (typeof message === "string" && message.')), [
+    { line: 2, level: 'contextual' },
+  ]);
+});
+
+test('unsafe string calls survive unrelated statements, chained calls and either fallback form', () => {
+  const source = `async function read(response: Response, text: string) {
+    let data = (await response.json()) as { message?: string };
+    audit();
+    const message = data.message ?? '';
+    audit();
+    return message.trim().includes('duplicate');
+  }`;
+  const expected = [{ line: 2, level: 'default' }];
+  for (const input of [source, source.replace('(await response.json())', 'JSON.parse(text)')]) {
+    assert.deepEqual(casts(input), expected);
+    assert.deepEqual(casts(input.replace("?? ''", "|| ''")), expected);
+    assert.deepEqual(casts(input.replace('return message.trim()', 'const match = message')), expected);
+    assert.deepEqual(casts(input.replace('return message.trim()', 'message')), expected);
+    assert.deepEqual(
+      casts(input.replace("return message.trim().includes('duplicate');", 'log(message.trim());')),
+      expected,
+    );
+  }
+});
+
+test('field promotion requires an unguarded call on the original cast value', () => {
+  const source = `async function read(response: Response) {
+    let data = (await response.json()) as { message?: string };
+    const message = data.message ?? '';
+    return message.trim();
+  }`;
+  for (const candidate of [
+    source.replace('const message', 'data = { message: "safe" }; const message'),
+    source.replace('const message', 'const trusted = (data = { message: "safe" }); const message'),
+    source.replace('const message', 'data.message = "safe"; const message'),
+    source.replace('const message', 'let message').replace('return message', 'message = "safe"; return message'),
+    source.replace('return message', 'if (typeof message !== "string") return; return message'),
+    source.replace('return message', 'return typeof message === "string" && message'),
+    source.replace('return message', 'return typeof message !== "string" || message'),
+    source.replace('return message', 'return () => message'),
+    source.replace('return message.trim();', '{ const message = "safe"; return message.trim(); }'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+});
+
+test('direct fallback calls account for static members and writes to distinct fields', () => {
+  const source = `function read(text: string, active: boolean, key: string) {
+    const data = JSON.parse(text) as { message?: string; status?: number };
+    const message = data.message ?? '';
+    return message.trim();
+  }`;
+  for (const candidate of [
+    source.replace('const message', 'data.status = 1; const message'),
+    source.replace('const message', "data['status'] = 1; const message"),
+    source.replace('message.trim()', "message['trim']()"),
+    source.replace('message.trim()', "message.split(',')"),
+    source.replace('message.trim()', "message.replace('a', 'b')"),
+    source.replace('return message', 'return (() => message').replace('trim();', 'trim())();'),
+    source.replace('const message', 'if (active) { const message').replace('trim();', 'trim(); }'),
+    source
+      .replace('const message', 'if (typeof data.message === "number") { const message')
+      .replace('trim();', 'trim(); }'),
+    source.replace('return message', 'const isString = typeof key === "string"; if (isString) return message'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'default' }], candidate);
+  for (const candidate of [
+    source.replace('const message', "data['message'] = 'safe'; const message"),
+    source.replace('const message', "data[key] = 'safe'; const message"),
+    source.replace('message.trim()', 'message[key]()'),
+    source.replace('message.trim()', 'message.toString()'),
+    source.replace('return message', 'return function* () { return message').replace('trim();', 'trim(); }();'),
+    source
+      .replace('const message', 'if (typeof data.message === "string") { const message')
+      .replace('trim();', 'trim(); }'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+});
+
+test('a stable boolean guard protects the fallback used by a string call', () => {
+  const source = `function read(text: string) {
+    const data = JSON.parse(text) as { message?: string };
+    const message = data.message ?? '';
+    const isString = typeof message === 'string';
+    if (isString) return message.trim();
+  }`;
+  for (const candidate of [
+    source,
+    source.replace('if (isString)', 'if (!isString) return;'),
+    source.replace('if (isString) return', 'return isString &&'),
+    source.replace('if (isString) return message.trim();', 'return isString ? message.trim() : "";'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+  assert.deepEqual(
+    casts(source.replace('const isString', 'let isString').replace('if (isString)', 'isString = true; if (isString)')),
+    [{ line: 2, level: 'default' }],
+  );
+});
+
+test('custom string predicates protect only their checked argument', () => {
+  const source = `function read(raw: string, other: unknown) {
+    const data = JSON.parse(raw) as { message?: string };
+    const message = data.message ?? '';
+    function isString(value: unknown): value is string { return typeof value === 'string'; }
+    if (isString(message)) return message.trim();
+  }`;
+  for (const candidate of [
+    source,
+    source.replace('if (isString(message))', 'if (!isString(message)) return;'),
+    source.replace(': value is string', ''),
+    source.replace(': value is string', '').replace('return typeof value', 'return other && typeof value'),
+    source.replace(': value is string', '').replace("=== 'string'", "=== 'string' && value.length > 0"),
+    source.replace(
+      "function isString(value: unknown): value is string { return typeof value === 'string'; }",
+      "const isString = (value: unknown) => typeof value === 'string';",
+    ),
+    source
+      .replace('isString(value:', 'isString(label: string, value:')
+      .replace('isString(message)', 'isString("msg", message)'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+  for (const candidate of [
+    source.replace('isString(message)', 'isString(other)'),
+    source.replace(': value is string', '').replace("=== 'string'", "=== 'string' || value !== null"),
+    source.replace('if (isString(message))', 'if (!isString(message))'),
+    source.replace("value is string { return typeof value === 'string';", 'boolean { return true;'),
+    source.replace(
+      "value is string { return typeof value === 'string';",
+      "value is number { return typeof value === 'number';",
+    ),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'default' }], candidate);
+});
+
+test('sibling fallback names do not share method calls across block scopes', () => {
+  const source = `function read(raw: string) {
+    const data = JSON.parse(raw) as { message?: string };
+    { const message = data.message ?? ''; log(message); }
+    { const message = 'safe'; log(message.trim()); }
+  }`;
+  assert.deepEqual(casts(source), [{ line: 2, level: 'contextual' }]);
+  assert.deepEqual(casts(source.replace("'safe'", "data.message ?? ''")), [{ line: 2, level: 'default' }]);
+});
+
+test('only an unconditional string assertion on the fallback protects later method calls', () => {
+  const source = `function read(raw: string, other: unknown, active: boolean) {
+    const data = JSON.parse(raw) as {message?: string};
+    const message = data.message ?? '';
+    function check(value: unknown): asserts value is string { if(typeof value !== 'string') throw new Error(); }
+    check(message);
+    return message.trim();
+  }`;
+  const property = source
+    .replace('const message =', 'check(data.message); const message =')
+    .replace('check(message);', '');
+  assert.deepEqual(casts(property), [{ line: 2, level: 'contextual' }]);
+  assert.deepEqual(casts(property.replace('check(data.message)', 'check(data.other)')), [
+    { line: 2, level: 'default' },
+  ]);
+  const alternate = source.replace('check(value:', 'check(label: unknown, value:');
+  for (const candidate of [
+    source,
+    alternate.replace('check(message)', 'check(other, message)'),
+    source.replace('return message.trim()', 'if (active) return message.trim()'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+  for (const candidate of [
+    source.replace('check(message)', 'check(other)'),
+    source.replace('check(message)', 'if(active) check(message)'),
+    source.replace('check(message)', 'check?.(message)'),
+    source.replace('check(message)', 'try { check(message); } catch {}'),
+    source.replace('check(message)', 'message.trim(); check(message)'),
+    source.replace('asserts value is string', 'asserts value is number'),
+    source.replace('asserts value is string', 'asserts value'),
+    source.replace('asserts value is string', 'void'),
+    source
+      .replace('asserts value is string', 'value is string')
+      .replace("if(typeof value !== 'string') throw new Error();", "return typeof value === 'string';"),
+    alternate.replace('check(message)', 'check(message, other)'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'default' }], candidate);
+});
+
+test('a preceding string write through a direct const alias replaces only that field', () => {
+  const source = `function read(raw: string, active: boolean) {
+    const data = JSON.parse(raw) as { message?: string; other?: string };
+    const alias = data;
+    alias.message = 'safe';
+    const message = data.message ?? '';
+    return message.trim();
+  }`;
+  assert.deepEqual(casts(source), [{ line: 2, level: 'contextual' }]);
+  assert.deepEqual(casts(source.replace('alias.message', "alias['message']")), [{ line: 2, level: 'contextual' }]);
+  for (const candidate of [
+    source.replace('alias.message', 'alias.other'),
+    source.replace('alias.message', 'if (active) alias.message'),
+    source.replace('const alias = data;', 'const alias = { ...data };'),
+    source.replace('const alias = data;', 'let alias = data; alias = {};'),
+    source.replace("'safe'", 'getValue()'),
+    source.replace("alias.message = 'safe';", "alias.message = 'safe'; alias.message = getValue();"),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'default' }], candidate);
+});
+
 test('unchecked-json-cast reports request bodies as default and other JSON as contextual', () => {
   const source = `
     interface Order { id: string }
