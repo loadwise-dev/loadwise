@@ -1,5 +1,10 @@
 import { isBuiltin } from 'node:module';
-import { memberAccess, outermostExpression, referencesOf } from '../shared/analysis/ast-semantics.js';
+import {
+  immediateInvocation,
+  memberAccess,
+  outermostExpression,
+  referencesOf,
+} from '../shared/analysis/ast-semantics.js';
 import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
 import { constInitializerOf, findingAt, isAccess, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
@@ -428,29 +433,43 @@ function routeValidates(handler: Node): boolean {
   );
 }
 
-function narrows(condition: Expression, castText: string, positive = true): boolean {
+type GuardTarget = string | { reference: Expression; checker: CheckerAdapter };
+
+function matchesGuard(value: Expression, target: GuardTarget): boolean {
+  const checked = ts.skipOuterExpressions(value);
+  if (typeof target === 'string') return checked.getText() === target;
+  return sameInput(checked, target.reference, target.checker);
+}
+
+function narrows(condition: Expression, target: GuardTarget, positive = true, allowAlias = true): boolean {
   const test = ts.skipOuterExpressions(condition);
   if (ts.isPrefixUnaryExpression(test) && test.operator === ts.SyntaxKind.ExclamationToken)
-    return narrows(test.operand, castText, !positive);
-  const matches = (value: Expression) => ts.skipOuterExpressions(value).getText() === castText;
+    return narrows(test.operand, target, !positive, allowAlias);
+  if (allowAlias && typeof target !== 'string' && ts.isIdentifier(test)) {
+    const alias = constInitializerOf(bindingOf(test, target.checker));
+    return !!alias && narrows(alias, target, positive, false);
+  }
   if (ts.isCallExpression(test) && ts.isPropertyAccessExpression(test.expression))
     return (
       positive &&
       ['isArray', 'isBuffer'].includes(test.expression.name.text) &&
       test.arguments.length === 1 &&
-      matches(test.arguments[0])
+      matchesGuard(test.arguments[0], target)
     );
   if (!ts.isBinaryExpression(test)) return false;
   const operator = test.operatorToken.kind;
   if (operator === (positive ? ts.SyntaxKind.AmpersandAmpersandToken : ts.SyntaxKind.BarBarToken))
-    return narrows(test.left, castText, positive) || narrows(test.right, castText, positive);
-  if (operator === ts.SyntaxKind.InstanceOfKeyword) return positive && matches(test.left);
+    return narrows(test.left, target, positive, allowAlias) || narrows(test.right, target, positive, allowAlias);
+  if (operator === ts.SyntaxKind.InstanceOfKeyword) return positive && matchesGuard(test.left, target);
   const expected = positive
     ? [ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken]
     : [ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken];
   if (!expected.includes(operator)) return false;
   const checksType = (operand: Expression, kind: Expression) =>
-    ts.isTypeOfExpression(operand) && matches(operand.expression) && ts.isStringLiteralLike(kind);
+    ts.isTypeOfExpression(operand) &&
+    matchesGuard(operand.expression, target) &&
+    ts.isStringLiteralLike(kind) &&
+    (typeof target === 'string' || kind.text === 'string');
   return checksType(test.left, test.right) || checksType(test.right, test.left);
 }
 
@@ -468,7 +487,7 @@ function exits(statement: Statement): boolean {
 }
 
 // `if (typeof req.body !== 'object') return;` before the cast rejects every value the cast would mistype.
-function hasRejectionGuardBefore(parent: Node, child: Node, castText: string): boolean {
+function hasRejectionGuardBefore(parent: Node, child: Node, target: GuardTarget): boolean {
   if (!ts.isBlock(parent) && !ts.isSourceFile(parent) && !ts.isCaseOrDefaultClause(parent)) return false;
   const statements: readonly Statement[] = parent.statements;
   const index = statements.findIndex((statement) => statement === child);
@@ -480,31 +499,36 @@ function hasRejectionGuardBefore(parent: Node, child: Node, castText: string): b
         ts.isIfStatement(statement) &&
         !statement.elseStatement &&
         exits(statement.thenStatement) &&
-        narrows(statement.expression, castText, false),
+        narrows(statement.expression, target, false),
     );
 }
 
 // `if (typeof req.body === 'string') return req.body as string` casts a value the condition already checked.
-function isNarrowedBranch(cast: AsExpression | TypeAssertion): boolean {
-  const castText = ts.skipOuterExpressions(cast.expression).getText();
+function isNarrowedBranch(cast: Expression, checker?: CheckerAdapter): boolean {
+  const reference = ts.skipOuterExpressions(cast);
+  const target = checker ? { reference, checker } : reference.getText();
   for (let child: Node = cast, parent = cast.parent; parent; child = parent, parent = parent.parent) {
     if (ts.isFunctionLike(parent)) return false;
     const condition =
       (ts.isIfStatement(parent) && parent.thenStatement === child && parent.expression) ||
       (ts.isConditionalExpression(parent) && parent.whenTrue === child && parent.condition);
-    if (condition && narrows(condition, castText)) return true;
-    if (hasRejectionGuardBefore(parent, child, castText)) return true;
+    if (condition && narrows(condition, target)) return true;
+    if (hasRejectionGuardBefore(parent, child, target)) return true;
   }
   return false;
 }
 
-function fieldAccess(reference: Identifier): Expression {
-  let value: Expression = outermostExpression(reference);
-  while (isAccess(value.parent) && value.parent.expression === value) value = outermostExpression(value.parent);
-  return value;
+// A write to a different top-level key leaves the candidate field intact.
+// Computed writes and writes within the same branch are ambiguous.
+function fieldAccess(reference: Identifier) {
+  const root = outermostExpression(reference);
+  let access = root;
+  const member = memberAccess(root.parent);
+  while (isAccess(access.parent) && access.parent.expression === access) access = outermostExpression(access.parent);
+  return { access, key: member?.receiver === root ? member.name : undefined };
 }
 
-function fallbackField(access: Expression, scope: Node): Identifier | undefined {
+function fallbackField(access: Expression): Identifier | undefined {
   const value = access.parent;
   if (
     !ts.isBinaryExpression(value) ||
@@ -520,40 +544,72 @@ function fallbackField(access: Expression, scope: Node): Identifier | undefined 
   const variable = outermostExpression(value).parent;
   if (
     ts.isVariableDeclaration(variable) &&
-    variable.parent.parent.parent === scope &&
+    ts.isBlock(variable.parent.parent.parent) &&
     ts.isIdentifier(variable.name) &&
     constInitializerOf(variable)
   )
     return variable.name;
 }
 
-function unguardedStringCall(reference: Identifier, scope: Node): boolean {
-  const member = outermostExpression(reference).parent;
-  if (
-    !ts.isPropertyAccessExpression(member) ||
-    member.name === reference ||
-    !/^(?:includes|startsWith|endsWith|trim|toLowerCase|toUpperCase)$/.test(member.name.text)
-  )
-    return false;
+const STRING_METHODS = new Set([
+  'includes',
+  'startsWith',
+  'endsWith',
+  'trim',
+  'trimStart',
+  'trimEnd',
+  'toLowerCase',
+  'toUpperCase',
+  'toLocaleLowerCase',
+  'toLocaleUpperCase',
+  'split',
+  'replace',
+  'replaceAll',
+  'match',
+  'matchAll',
+  'search',
+  'charAt',
+  'charCodeAt',
+  'codePointAt',
+  'substring',
+  'substr',
+  'normalize',
+  'repeat',
+  'padStart',
+  'padEnd',
+  'localeCompare',
+]);
+
+function unguardedStringCall(reference: Identifier, scope: Node, checker: CheckerAdapter): boolean {
+  const receiver = outermostExpression(reference);
+  const member = receiver.parent;
+  const method = memberAccess(member);
+  if (!method || method.receiver !== receiver || !STRING_METHODS.has(method.name)) return false;
   const call = member.parent;
   if (!ts.isCallExpression(call) || call.expression !== member || call.questionDotToken) return false;
+  const target = { reference, checker };
   for (let child: Node = call; child !== scope; child = child.parent) {
     const parent = child.parent;
-    if (ts.isFunctionLike(parent) || guardedStringUse(parent, child, reference.text)) return false;
+    if (
+      ts.isFunctionLike(parent) &&
+      (!immediateInvocation(parent) || (ts.isFunctionExpression(parent) && parent.asteriskToken))
+    )
+      return false;
+    if (guardedStringUse(parent, child, target)) return false;
   }
   return true;
 }
 
-function guardedStringUse(parent: Node, child: Node, name: string): boolean {
+function guardedStringUse(parent: Node, child: Node, target: GuardTarget): boolean {
   if (ts.isBinaryExpression(parent) && parent.right === child) {
-    if (parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return narrows(parent.left, name);
-    if (parent.operatorToken.kind === ts.SyntaxKind.BarBarToken) return narrows(parent.left, name, false);
+    if (parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return narrows(parent.left, target);
+    if (parent.operatorToken.kind === ts.SyntaxKind.BarBarToken) return narrows(parent.left, target, false);
   }
   if (ts.isIfStatement(parent) && parent.expression !== child)
-    return narrows(parent.expression, name, parent.thenStatement === child);
+    return narrows(parent.expression, target, parent.thenStatement === child);
   if (ts.isConditionalExpression(parent) && parent.condition !== child)
-    return narrows(parent.condition, name, parent.whenTrue === child);
-  return hasRejectionGuardBefore(parent, child, name);
+    return narrows(parent.condition, target, parent.whenTrue === child);
+  return hasRejectionGuardBefore(parent, child, target);
 }
 
 // A default string cannot make a nonzero numeric field safe to call string methods on.
@@ -563,14 +619,22 @@ function callsStringMethodOnField(cast: AsExpression | TypeAssertion, checker: C
   const statement = binding.parent.parent;
   if (!ts.isVariableStatement(statement) || !ts.isBlock(statement.parent)) return false;
   const scope = statement.parent;
+  const writes = new Set<string>();
   for (const reference of referencesOf(binding.name, scope, checker)) {
     if (reference.pos < binding.end) continue;
-    const access = fieldAccess(reference);
-    if (ts.isAssignmentTarget(access)) return false;
-    const field = fallbackField(access, scope);
-    if (!field) continue;
+    const { access, key } = fieldAccess(reference);
+    if (ts.isAssignmentTarget(access)) {
+      if (key === undefined) return false;
+      writes.add(key);
+      continue;
+    }
+    const field = fallbackField(access);
+    if (!field || (writes.size && (key === undefined || writes.has(key))) || isNarrowedBranch(access, checker))
+      continue;
     if (
-      referencesOf(field, scope, checker).some((use) => use.pos >= field.parent.end && unguardedStringCall(use, scope))
+      referencesOf(field, scope, checker).some(
+        (use) => use.pos >= field.parent.end && unguardedStringCall(use, scope, checker),
+      )
     )
       return true;
   }
@@ -588,7 +652,7 @@ function checkJsonCasts(sourceFile: SourceFile, file: string, checker: CheckerAd
     const value = ts.skipOuterExpressions(node.expression);
     const alias = ts.isIdentifier(value) ? constInitializerOf(bindingOf(value, checker)) : undefined;
     const origin = jsonSourceOf(alias ?? value, node.type);
-    if (!origin || isNarrowedBranch(node)) return;
+    if (!origin || isNarrowedBranch(node.expression)) return;
     const scope = ts.findAncestor(node.parent, ts.isFunctionLike) ?? sourceFile;
     if (routeValidates(scope)) return;
     const inputs = inputsByScope.get(scope) ?? validationArguments(scope, checker);
