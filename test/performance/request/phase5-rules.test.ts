@@ -1312,6 +1312,42 @@ test('json-stringify-in-loop keeps custom replacers and clones visible in row ou
   );
 });
 
+test('json-stringify-in-loop resolves local nullish replacers without trusting mutable or shadowed names', () => {
+  const source = `export function emit(rows: object[], res: {write: (text: string) => void}, replacer: (key: string, value: unknown) => unknown) {
+    const omitted = undefined;
+    const alias = omitted;
+    const absent = null;
+    const custom = replacer;
+    let changed: typeof custom | undefined = omitted;
+    changed = custom;
+    for (const row of rows) {
+      res.write(JSON.stringify(row, omitted));
+      res.write(JSON.stringify(row, alias));
+      res.write(JSON.stringify(row, absent));
+      res.write(JSON.stringify(row, custom)); // report
+      res.write(JSON.stringify(row, changed)); // report
+      { const undefined = custom; res.write(JSON.stringify(row, undefined)); } // report
+    }
+  }`;
+  assertStringifyReports(source);
+});
+
+test('json-stringify-in-loop checks intervening writes before trusting a per-cell initializer', () => {
+  const source = `export function encode(fields: string[], row: Record<string, unknown>, shared: unknown, reset: boolean) {
+    for (const field of fields) {
+      let value = row[field];
+      value = shared;
+      value = JSON.stringify(value);
+    }
+  }`;
+  const reports = (input: string) =>
+    findingsFor(input, 'json-stringify-in-loop').map((finding) => !!finding.contextualReason);
+  assert.deepEqual(reports(source), [false]);
+  assert.deepEqual(reports(source.replace('value = shared;', 'if (reset) value = shared;')), [false]);
+  assert.deepEqual(reports(source.replace('value = shared;', '{ let value; value = shared; }')), [true]);
+  assert.deepEqual(reports(source.replace('value = shared;', 'inspect(value);')), [true]);
+});
+
 test('json-stringify-in-loop recognizes per-cell encoding and per-record commands', () => {
   const source = `export function encode(fields: string[], row: Record<string, unknown>, body: Record<string, string>, shared: string) {
     for (const field of fields) {

@@ -105,7 +105,7 @@ Most source rules skip test files, generated files and copied code in `vendor/`,
 - [`test-cleanup-after-await`](/rules/reliability/test-cleanup-after-await) (medium): A test waits before cleaning up a local resource, so a rejection can leave it running.
 - [`throw-non-error`](/rules/reliability/throw-non-error) (medium): A string, number or object literal is thrown instead of an Error, so there is no stack trace.
 - [`typeorm-transaction-client-escape`](/rules/reliability/typeorm-transaction-client-escape) (critical): A write inside a TypeORM transaction goes through a repository not bound to it.
-- [`unbounded-promise-all`](/rules/reliability/unbounded-promise-all) (high): Promise.all runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.
+- [`unbounded-promise-all`](/rules/reliability/unbounded-promise-all) (high): An unbounded Promise.all batch can overload downstream services or retain too many promises even when a queue limits active work.
 - [`uncaught-exception-continues`](/rules/reliability/uncaught-exception-continues) (high): An uncaughtException handler neither exits nor rethrows, so the process keeps running in an undefined state.
 - [`unchecked-json-cast`](/rules/reliability/unchecked-json-cast) (medium): Parsed JSON, a response body or a request body is cast to a type without a schema check or type guard.
 - [`unguarded-boundary-access`](/rules/reliability/unguarded-boundary-access) (medium): A nested property is read from outside input or a lookup that can be missing, so absent data throws a TypeError.

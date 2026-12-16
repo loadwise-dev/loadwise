@@ -442,7 +442,7 @@ const descriptionByRule: Readonly<Record<string, string>> = {
   'typeorm-transaction-client-escape':
     'A write inside a TypeORM transaction goes through a repository not bound to it.',
   'unbounded-promise-all':
-    'Promise.all runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.',
+    'An unbounded Promise.all batch can overload downstream services or retain too many promises even when a queue limits active work.',
   'uncaught-exception-continues':
     'An uncaughtException handler neither exits nor rethrows, so the process keeps running in an undefined state.',
   'unchecked-json-cast':

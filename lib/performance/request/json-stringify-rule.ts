@@ -2,6 +2,8 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import {
   constInitializer,
+  outermostExpression,
+  referencesOf,
   staticMemberName,
   staticNullish,
   staticPropertyName,
@@ -501,6 +503,16 @@ function encodesField(call: CallExpression, value: Expression, loop: Node, check
     !ts.findAncestor(declaration, (node) => node === loop)
   )
     return false;
+  // The assignment receiving the serialized text happens after its argument is evaluated.
+  if (
+    referencesOf(value, loop, checker).some(
+      (reference) =>
+        reference.pos >= declaration.end &&
+        reference.end <= assignment.pos &&
+        ts.isAssignmentTarget(outermostExpression(reference)),
+    )
+  )
+    return false;
   const initial = unwrapExpression(declaration.initializer);
   if (ts.isIdentifier(assignment.left) && valueSymbol(assignment.left, checker) === valueSymbol(value, checker))
     return ts.isElementAccessExpression(initial) && isDirectIterationValue(initial.argumentExpression, loop, checker);
@@ -528,13 +540,21 @@ function itemEncoding(call: CallExpression, value: Expression, loop: Node, check
   return !!name && /^(?:fsWriteFile|writeFile(?:Sync)?|\$executeRawUnsafe)$/.test(name);
 }
 
+function hasJsonReplacer(argument: Expression, checker: CheckerAdapter, depth = 0): boolean {
+  const value = unwrapExpression(argument);
+  if (staticNullish(value, checker)) return false;
+  if (!ts.isIdentifier(value) || depth >= MAX_SOURCE_DEPTH) return true;
+  const initial = constInitializer(value, checker);
+  return !initial || hasJsonReplacer(initial, checker, depth + 1);
+}
+
 function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRuleContext, cliReason?: string): void {
   if (!isGlobalMethodCall(call, 'JSON', 'stringify', context.checker)) return;
   let loop = enclosingLoop(call);
   while (loop && runsOncePerLoop(call, loop)) loop = enclosingLoop(loop);
   if (!loop || isEscapingThrow(call, loop) || diagnosticPrecedesEscapingThrow(call, loop, context.checker)) return;
   const [value, replacer] = call.arguments;
-  const hasReplacer = !!replacer && !staticNullish(replacer, context.checker);
+  const hasReplacer = !!replacer && hasJsonReplacer(replacer, context.checker);
   if (value && isStreamedItemFrame(call, value, loop, context.checker)) return;
   if (
     value &&
