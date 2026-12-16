@@ -7,7 +7,7 @@
 
 [![npm](https://img.shields.io/npm/v/loadwise)](https://www.npmjs.com/package/loadwise) [![check](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml/badge.svg)](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/loadwise-dev/loadwise/badge)](https://scorecard.dev/viewer/?uri=github.com/loadwise-dev/loadwise) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17450/badge)](https://www.bestpractices.dev/projects/17450) [![license](https://img.shields.io/npm/l/loadwise?cacheSeconds=3600)](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE)
 
-**[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
+**[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
 
 Loadwise checks TypeScript and JavaScript projects for performance, reliability, maintainability, security and accessibility problems. It runs locally without a config file or an API key. Source scans keep your code on your machine by default.
 
@@ -181,7 +181,7 @@ Loadwise is deepest on backend and database code, and also covers React, Next.js
 - **[Security](https://loadwise.mintlify.app/checkers/security)** (`loadwise sec`): request-to-sink injection, auth and crypto flaws, exposed secrets (including client bundles), unsafe HTML and URLs, Docker and Compose checks, row-scope verification, and optional `--online` advisories.
 - **[Accessibility](https://loadwise.mintlify.app/checkers/accessibility)** (`loadwise a11y`): missing alt text, unlabelled controls, non-interactive click handlers, invalid ARIA, and missing page language in JSX, HTML, Vue, Svelte and Angular templates.
 
-Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands; see the [rule reference](#full-rule--checker-reference). The [0.12.2 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md) lists measured precision and recall across 17 pinned open-source repositories, and [docs/rules](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules) documents each rule.
+Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands; see the [rule reference](#full-rule--checker-reference). The [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) lists measured precision and recall across 17 pinned open-source repositories, and [docs/rules](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules) documents each rule.
 
 Every finding has an impact level (`critical`, `high`, `medium` or `low`). Filter with `--min-impact <level>`; the [impact levels](https://loadwise.mintlify.app/configuration#impact-levels) section defines them.
 
@@ -685,7 +685,7 @@ npx loadwise a11y --fix --only <id>   # apply one generated fix
 
 # Verification and development
 
-[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has the scan-time and memory measurements, and the [0.12.2 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md) the measured precision and recall for each checker. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
+[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has the scan-time and memory measurements, and the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) the measured precision and recall for each checker. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
 
 # Sponsors
 

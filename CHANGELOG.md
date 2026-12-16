@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-16
+
+### Changed
+
+- CLI help pairs scoped previews with their apply commands. Editor recommendations distinguish changes that require review.
+- The `var-declaration` rule can now replace a single leading TypeScript local initialized with a simple literal with `let` when scope checks pass. Preview edits with `loadwise fix`.
+- Cache validation avoids repeated configuration probes in source folders. Maintainability scans reuse source lines when checking review comments and assigning finding IDs.
+- Incomplete scans now include TypeScript diagnostic codes and more context for unmatched delimiters and reserved binding names.
+
+### Fixed
+
+- Reliability checks follow more timer cleanup paths and suspension points in reactive effects.
+- Security checks recognize more explicit path containment guards and inspect nested fields in posted messages.
+- Security checks recognize more test-only inputs and production error guards. Use `--include-contextual` to inspect lower-priority advice.
+- Performance checks distinguish more bounded metadata reductions from repeated copies of growing collections.
+- Database analysis recognizes more model initializers, write scopes and manifest synchronization loops.
+- Reliability checks recognize more error handlers and rejection callbacks.
+- Accessibility checks account for more framework-specific event and form behavior.
+- Listener checks recognize more direct framework disposers and child process stream lifetimes.
+- Offset pagination checks follow direct forwarding from uncapped NestJS query parameters.
+- Reliability checks distinguish more JSON fallback values and persistent file recovery paths.
+- Performance and reliability checks recognize per-item JSON output and explain pending promise costs in growing batches.
+- Maintainability checks distinguish more generated declarations and packaged library code from application code.
+
 ## [0.12.2] - 2026-12-15
 
 ### Changed
@@ -1643,7 +1667,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.12.2...main
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.12.3...main
+[0.12.3]: https://github.com/loadwise-dev/loadwise/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/loadwise-dev/loadwise/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/loadwise-dev/loadwise/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/loadwise-dev/loadwise/compare/v0.11.0...v0.12.0

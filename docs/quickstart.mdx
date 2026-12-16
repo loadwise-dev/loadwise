@@ -16,7 +16,7 @@ The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved 
 
 For a smaller installation, `npm install --save-dev --omit=optional loadwise` keeps JavaScript and TypeScript checks but omits the native compiler and ast-grep polyglot checks. See [optional dependencies](/checkers/performance#optional-dependencies).
 
-By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [0.12.2 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.2.md) for measured precision and recall across open-source projects.
+By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) for measured precision and recall across open-source projects.
 
 Run `npx loadwise check --include-contextual` to see lower-priority findings and their reasons. For example, copying an accumulator over a fixed table of settings may have little cost compared with doing the same work on a growing list of orders.
 
