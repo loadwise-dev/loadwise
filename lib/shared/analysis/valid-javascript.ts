@@ -158,7 +158,6 @@ function syntaxFailureMessage(
   if (
     diagnostic.code === expectedToken &&
     diagnostic.start !== undefined &&
-    source.parseDiagnostics?.[0] === diagnostic &&
     missingBindingAlias(source, diagnostic.start)
   )
     return reason + ' Bind the reserved property name to a different local name using a colon.';
@@ -174,11 +173,12 @@ function nativeSyntaxFailureMessage(
 ): string {
   if (diagnostic.code !== expectedToken) return formatted;
   const parsed = ts.createSourceFile(source.fileName, source.text, ts.ScriptTarget.Latest, true);
-  const first = parsed.parseDiagnostics?.[0];
-  if (first?.code !== diagnostic.code || first.start === undefined) return formatted;
-  const { line, character } = parsed.getLineAndCharacterOfPosition(first.start);
-  if (line !== diagnostic.startPosition.line || character !== diagnostic.startPosition.character) return formatted;
-  return syntaxFailureMessage(parsed, first, formatted);
+  const match = parsed.parseDiagnostics?.find(({ code, start }) => {
+    if (code !== diagnostic.code || start === undefined) return false;
+    const { line, character } = parsed.getLineAndCharacterOfPosition(start);
+    return line === diagnostic.startPosition.line && character === diagnostic.startPosition.character;
+  });
+  return match ? syntaxFailureMessage(parsed, match, formatted) : formatted;
 }
 
 export { locateDiagnostic, nativeSyntaxFailureMessage, remainingSyntaxFailures, syntaxFailureMessage };

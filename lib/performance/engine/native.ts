@@ -476,8 +476,10 @@ function scanWithCompiler(
   ): void {
     const file = relativeToWorkingDirectory(component);
     if (syntaxErrors?.length) {
-      const { line, character } = syntaxErrors[0].startPosition;
-      recordSkippedComponent(skippedFiles, component, `${file}(${line + 1},${character + 1}): ${syntaxErrors[0].text}`);
+      const [diagnostic] = syntaxErrors;
+      const { line, character } = diagnostic.startPosition;
+      const message = nativeSyntaxFailureMessage(source, diagnostic, `${diagnostic.text} (TS${diagnostic.code})`);
+      recordSkippedComponent(skippedFiles, component, `${file}(${line + 1},${character + 1}): ${message}`);
       return;
     }
     for (const finding of analyzeWithEach(adapter, source, file) ?? []) {

@@ -43,6 +43,24 @@ test('malformed bindings retain the compiler diagnostic and only suggest aliases
   assert.doesNotMatch(reasons('const invalid = call());')[0], /reserved property name/);
 });
 
+test('a later reserved binding still gets an alias hint and an existing colon does not', () => {
+  const text = 'const broken = ; const { return } = input; const { return: } = input;';
+  const source = ts.createSourceFile('sample.ts', text, ts.ScriptTarget.Latest, true);
+  const diagnostics = source.parseDiagnostics ?? [];
+  assert.deepEqual(
+    diagnostics.map(({ code }) => code),
+    [1109, 1005, 1003],
+  );
+  for (const diagnostic of diagnostics.slice(1)) {
+    const startPosition = source.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
+    const native = nativeSyntaxFailureMessage(source, { code: diagnostic.code, startPosition }, 'native');
+    const bundled = syntaxFailureMessage(source, diagnostic);
+    for (const reason of [native, bundled]) {
+      assert.equal(reason.includes('reserved property name'), diagnostic.code === 1005, reason);
+    }
+  }
+});
+
 test('native syntax hints require the same diagnostic at the same position', () => {
   const text = 'function run() {';
   const source = ts.createSourceFile('fixture.ts', text, ts.ScriptTarget.Latest, true);

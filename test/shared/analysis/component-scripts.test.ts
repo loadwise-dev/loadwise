@@ -193,6 +193,18 @@ test('a component outside the config, or whose script does not parse, adds no fi
   );
 });
 
+test('malformed component scripts keep the component location and syntax hints', (context) => {
+  const { output } = scan(context, {
+    'Binding.vue': '<script setup lang="ts">\nconst { return } = input;\n</script>',
+    'Unclosed.svelte': '<script lang="ts">\nfunction read() {\n</script>',
+    'main.ts': 'export {};',
+  });
+  const reasons = new Map(output.skippedFiles?.map(({ file, reason }) => [path.basename(file), reason]));
+  assert.equal(reasons.size, 2);
+  assert.match(reasons.get('Binding.vue') ?? '', /Binding\.vue\(2,16\).*TS1005.*reserved property name/);
+  assert.match(reasons.get('Unclosed.svelte') ?? '', /TS1005.*opening delimiter at 2:17/);
+});
+
 test('a component script finding gets no automatic fix while the same code in a module does', async (context) => {
   const lookup = `interface Customer { id: string; name: string }
 interface Order { customerId: string }
