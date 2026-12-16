@@ -301,20 +301,20 @@ function hasGlobalQueryTransform({ program, checker }: PerformanceRuleContext): 
     const interceptor = implementation ?? instance;
     return name === 'APP_INTERCEPTOR' && !!interceptor && writesQuery(interceptor, checker);
   }
+  function moduleTransformsQuery(call: CallExpression): boolean {
+    const binding = importedMember(call.expression, checker);
+    if (binding?.module !== '@nestjs/common' || binding.exported !== 'Module') return false;
+    const providers = optionValue(call.arguments[0], 'providers');
+    const list = providers && (initializerOf(providers, checker) ?? providers);
+    return !!list && ts.isArrayLiteralExpression(list) && list.elements.some(transformsQuery);
+  }
   function visit(node: Node): boolean {
     if (ts.isCallExpression(node)) {
       const method = staticMemberName(node.expression);
       if (method === 'useGlobalPipes' && node.arguments.some((pipe) => !validationPipe(pipe))) return true;
       if (method === 'useGlobalInterceptors' && node.arguments.some((value) => writesQuery(value, checker)))
         return true;
-      if (ts.isDecorator(node.parent)) {
-        const binding = importedMember(node.expression, checker);
-        if (binding?.module === '@nestjs/common' && binding.exported === 'Module') {
-          const providers = optionValue(node.arguments[0], 'providers');
-          const list = providers && (initializerOf(providers, checker) ?? providers);
-          if (list && ts.isArrayLiteralExpression(list) && list.elements.some(transformsQuery)) return true;
-        }
-      }
+      if (ts.isDecorator(node.parent) && moduleTransformsQuery(node)) return true;
     }
     return !!ts.forEachChild(node, visit);
   }
