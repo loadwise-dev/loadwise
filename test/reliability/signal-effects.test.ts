@@ -66,6 +66,18 @@ test('angular-async-effect-callback ignores reads before the await and writes af
   assert.deepEqual(ruleIds(source, 'profile.component.ts'), []);
 });
 
+test('Vue effects can compare their output before assigning it after an await', () => {
+  const source = `${vueImport}import isEqual from 'lodash/isEqual';
+    const state = reactive({ options: [], other: [] });
+    watchEffect(async () => {
+      const options = await load();
+      if (!isEqual(state.options, options)) { state.options = options; }
+    });`;
+  assert.deepEqual(ruleIds(source), []);
+  assert.deepEqual(ruleIds(source.replace('state.options =', 'state.other =')), ['vue-async-effect-callback']);
+  assert.deepEqual(ruleIds(source.replace('lodash/isEqual', './local')), ['vue-async-effect-callback']);
+});
+
 test('vue-async-effect-callback reports a ref or reactive read after an await, not watch or writes', () => {
   const reported = `${vueImport}const query = ref('');
     const filters = reactive({ page: 1 });

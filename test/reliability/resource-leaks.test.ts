@@ -39,6 +39,31 @@ function scan(source: string, file = 'main.ts'): Finding[] {
   );
 }
 
+test('a private startup timer for one module-level instance differs from a repeatable start', () => {
+  const source = `
+    class Manager {
+      constructor() { this.#schedule(); }
+      #schedule() { setTimeout(() => { setInterval(() => {}, 100); }, 1000); }
+    }
+    export const manager = new Manager();`;
+  assert.ok(scan(source)[0].contextualReason);
+  assert.equal(scan(source.replace('constructor()', 'start()'))[0].contextualReason, undefined);
+  assert.equal(scan(source + 'new Manager();')[0].contextualReason, undefined);
+});
+
+test('a private cleanup for the same timer property warrants verifying the instance', () => {
+  const source = `
+    interface Entry { timer?: ReturnType<typeof setInterval> }
+    interface Other { timer?: ReturnType<typeof setInterval> }
+    class Registry {
+      start(entry: Entry) { entry.timer = setInterval(() => {}, 100); }
+      stop(entry: Entry) { this.clear(entry); }
+      private clear(record: Entry) { clearInterval(record.timer); }
+    }`;
+  assert.ok(scan(source)[0].contextualReason);
+  assert.equal(scan(source.replace('record: Entry', 'record: Other'))[0].contextualReason, undefined);
+});
+
 function ruleIds(source: string): string[] {
   return scan(source).map(({ ruleId }) => ruleId);
 }

@@ -1,15 +1,18 @@
 // Signal effects that silently stop reacting or never settle: an async effect whose reactive reads come after its
 // first `await` (Solid, Angular, Vue, Svelte 5), and a Solid effect that writes a signal it also reads.
+import {
+  afterSuspension,
+  firstSuspension,
+  isCaughtWithin,
+  runsUnconditionally,
+  walkSkippingFunctions,
+  type Suspension,
+} from './signal-suspensions.js';
 import { staticMemberName } from '../shared/analysis/ast-semantics.js';
 import { isDefaultLibrary, ts } from '../shared/analysis/compiler.js';
-import {
-  ANGULAR_MODULES,
-  importedName,
-  isVueImport,
-  walkSkippingFunctions,
-} from '../performance/frontend/frontend-helpers.js';
+import { ANGULAR_MODULES, importedName, isVueImport } from '../performance/frontend/frontend-helpers.js';
 import { isReassigned } from '../security/taint/guards.js';
-import { isAsyncFunction, isConstDeclaration, isLoopStatement } from '../shared/analysis/ast-helpers.js';
+import { isAsyncFunction, isConstDeclaration } from '../shared/analysis/ast-helpers.js';
 import {
   SOLID_MODULES,
   declarationOf,
@@ -25,7 +28,6 @@ import type { SignalFramework } from './signal-sources.js';
 import { MAX_ALIAS_DEPTH, findingAt } from './source-helpers.js';
 import type {
   ArrowFunction,
-  BreakOrContinueStatement,
   CallExpression,
   Expression,
   FunctionDeclaration,
@@ -126,103 +128,6 @@ function effectOf(call: CallExpression, checker: CheckerAdapter, runes: boolean)
   if (rune && svelteEffects.has(rune)) return { call, framework: 'svelte', name: rune, callback: argument };
 }
 
-// Whether `node` runs every time `root` does: no branch, loop body, `catch`, `case` or right side of `&&`, `||` or `??`
-// lies between them.
-function runsUnconditionally(node: Node, root: Node): boolean {
-  for (let child = node, parent = node.parent; child !== root && parent; child = parent, parent = parent.parent) {
-    if (ts.isIfStatement(parent) && child !== parent.expression) return false;
-    if (ts.isConditionalExpression(parent) && child !== parent.condition) return false;
-    // The receiver runs even when an optional chain skips its computed key or call arguments.
-    if (ts.isOptionalChain(parent) && child !== parent.expression) return false;
-    if (ts.isCaseClause(parent) || ts.isDefaultClause(parent) || ts.isCatchClause(parent)) return false;
-    // A `do` body runs at least once, unless a `break` or `continue` cuts it short.
-    if (isLoopStatement(parent) && child === parent.statement && !(ts.isDoStatement(parent) && !jumps(child)))
-      return false;
-    // The incrementor runs only after a pass of the body, so not at all when the loop runs zero times.
-    if (ts.isForStatement(parent) && child === parent.incrementor) return false;
-    if (ts.isBinaryExpression(parent) && child === parent.right && isShortCircuit(parent.operatorToken.kind))
-      return false;
-  }
-  return true;
-}
-
-function jumps(statement: Node): boolean {
-  let found = false;
-  walkSkippingFunctions(statement, (node) => {
-    if ((ts.isBreakStatement(node) || ts.isContinueStatement(node)) && jumpsOutside(node, statement)) found = true;
-  });
-  return found;
-}
-
-function jumpsOutside(node: BreakOrContinueStatement, scope: Node): boolean {
-  for (let target = node.parent; target && target.pos >= scope.pos; target = target.parent) {
-    if (node.label) {
-      if (ts.isLabeledStatement(target) && target.label.text === node.label.text) return false;
-    } else if (isLoopStatement(target) || (ts.isBreakStatement(node) && ts.isSwitchStatement(target))) {
-      return false;
-    }
-    if (target === scope) break;
-  }
-  return true;
-}
-
-// Both branches must pause. The end of each branch's first pause also applies to reads within that branch.
-function branchSuspensions(node: Node): Suspension[] {
-  if (!ts.isIfStatement(node) || !node.elseStatement) return [];
-  const branches = [node.thenStatement, node.elseStatement];
-  const scopes = branches.map((branch) => (jumps(branch) ? undefined : firstSuspension(branch)));
-  return scopes.every((scope): scope is Suspension[] => scope !== undefined && scope.length > 0) ? scopes.flat() : [];
-}
-
-// A catch can resume the callback without the pause if a preceding explicit throw reaches it.
-function canSkipViaCatch(node: Node, position: number): boolean {
-  for (
-    let child = node, parent = node.parent;
-    parent && !ts.isFunctionLike(parent);
-    child = parent, parent = parent.parent
-  ) {
-    if (!ts.isTryStatement(parent) || parent.tryBlock !== child || !parent.catchClause) continue;
-    let throwsBefore = false;
-    walkSkippingFunctions(child, (candidate) => {
-      if (candidate.end <= position && ts.isThrowStatement(candidate) && !isCaughtWithin(candidate, child))
-        throwsBefore = true;
-    });
-    if (throwsBefore) return true;
-  }
-  return false;
-}
-
-interface Suspension {
-  scope: Node;
-  end: number;
-}
-
-function firstSuspension(body: Node): Suspension[] {
-  const branchScopes: Suspension[] = [];
-  let earliest: number | undefined;
-  walkSkippingFunctions(body, (node) => {
-    if (!runsUnconditionally(node, body)) return;
-    let end: number | undefined;
-    if (ts.isAwaitExpression(node)) end = node.end;
-    else if (ts.isForOfStatement(node) && node.awaitModifier) end = node.expression.end;
-    else {
-      const branches = branchSuspensions(node);
-      if (branches.length > 0) {
-        branchScopes.push(...branches);
-        end = node.end;
-      }
-    }
-    if (end !== undefined && (earliest === undefined || end < earliest) && !canSkipViaCatch(node, end)) earliest = end;
-  });
-  if (earliest === undefined) return [];
-  return [{ scope: body, end: earliest }, ...branchScopes];
-}
-
-function afterSuspension(node: Node, suspensions: readonly Suspension[]): boolean {
-  return suspensions.some(({ scope, end }) => node.pos >= end && node.end <= scope.end);
-}
-
-// What a reactive read depends on: the getter, ref, rune or class field, plus the property of a Vue reactive object.
 function readSource(node: Node, framework: SignalFramework, checker: CheckerAdapter): [Node | undefined, string] {
   const callee = getterCallee(node);
   if (callee) return [declarationOf(callee, checker), ''];
@@ -257,6 +162,40 @@ function sourcesReadBeforePause(
   return sources;
 }
 
+function comparesBeforeWriting(read: Node, checker: CheckerAdapter): boolean {
+  let target = read;
+  while (ts.isPropertyAccessExpression(target.parent) && target.parent.expression === target) target = target.parent;
+  const comparison = target.parent;
+  if (
+    !ts.isCallExpression(comparison) ||
+    comparison.arguments[0] !== target ||
+    comparison.arguments.length !== 2 ||
+    importedName(comparison.expression, checker, ['lodash/isEqual', 'lodash-es/isEqual']) !== 'default'
+  )
+    return false;
+  const guard = comparison.parent;
+  if (
+    !ts.isPrefixUnaryExpression(guard) ||
+    guard.operator !== ts.SyntaxKind.ExclamationToken ||
+    !ts.isIfStatement(guard.parent) ||
+    guard.parent.expression !== guard
+  )
+    return false;
+  const branch = guard.parent.thenStatement;
+  const first = ts.isBlock(branch) ? branch.statements[0] : branch;
+  if (!first || !ts.isExpressionStatement(first) || !ts.isBinaryExpression(first.expression)) return false;
+  const { left, right, operatorToken } = first.expression;
+  const value = comparison.arguments[1];
+  return (
+    operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    left.getText() === target.getText() &&
+    ts.isIdentifier(value) &&
+    ts.isIdentifier(right) &&
+    value.text === right.text &&
+    checker.getSymbolAtLocation(value) === checker.getSymbolAtLocation(right)
+  );
+}
+
 function untrackedRead(effect: Effect, checker: CheckerAdapter): Node | undefined {
   const suspensions = firstSuspension(effect.callback.body);
   if (suspensions.length === 0) return;
@@ -277,17 +216,11 @@ function untrackedRead(effect: Effect, checker: CheckerAdapter): Node | undefine
   let read: Node | undefined;
   walkSkippingFunctions(effect.callback.body, (node) => {
     if (read || !afterSuspension(node, suspensions)) return;
-    if (isReactiveRead(node, effect.framework, checker) && !isTracked(node)) read = node;
+    if (!isReactiveRead(node, effect.framework, checker) || isTracked(node)) return;
+    if (effect.framework === 'vue' && comparesBeforeWriting(node, checker)) return;
+    read = node;
   });
   return read;
-}
-
-function isShortCircuit(kind: number): boolean {
-  return (
-    kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-    kind === ts.SyntaxKind.BarBarToken ||
-    kind === ts.SyntaxKind.QuestionQuestionToken
-  );
 }
 
 function checkAsyncEffect(effect: Effect, sourceFile: SourceFile, file: string, checker: CheckerAdapter) {
@@ -480,13 +413,6 @@ function unconditionalCalls(callback: Effect['callback']): CallExpression[] {
     const call = ts.skipOuterExpressions(expression);
     return ts.isCallExpression(call) ? [call] : [];
   });
-}
-
-// A `throw` inside a `try` block whose `catch` handles it does not leave the effect.
-function isCaughtWithin(exit: Node, root: Node): boolean {
-  for (let child = exit, parent = exit.parent; parent && child !== root; child = parent, parent = parent.parent)
-    if (ts.isTryStatement(parent) && parent.tryBlock === child && parent.catchClause) return true;
-  return false;
 }
 
 // A `return` or `throw` that ends before the write can skip it; one after it, or the `return` that makes the write,
