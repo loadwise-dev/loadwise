@@ -130,6 +130,101 @@ test('unbounded-promise-all leaves a fresh literal alias quiet and reports an al
   );
 });
 
+test('small imported key tables and injected service lists retain a review note', () => {
+  const source = `import { keys, records } from './config';
+    import { Inject } from '@nestjs/common';
+    class Reporter {
+      constructor(@Inject('Reporters') private services: Service[], private input: Service[]) {}
+      start() {
+        const reports = this.services.map(service => service.run());
+        const tasks = this.input.map(item => item.run());
+        const config = keys.map(key => run(key));
+        const results = records.map(row => run(row));
+        Promise.all(reports);
+        Promise.all(tasks);
+        Promise.all(config);
+        Promise.all(results);
+      }
+    }`;
+  const findings = lint(source, {
+    'config.ts': "export const keys = ['day', 'week']; export const records = getRecords();",
+  }).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => !!contextualReason),
+    [true, false, true, false],
+  );
+});
+
+test('queued batches retain the pending memory warning regardless of queue implementation or alias writes', () => {
+  const source = `import PQueue from 'p-queue';
+    function send(_item: string) { return Promise.resolve(); }
+    const queue = new PQueue({concurrency: 2});
+    async function submit(items: string[]) {
+      const jobs = [];
+      for (const item of items) {
+        jobs.push(queue.add(() => send(item)));
+      }
+      await Promise.all(jobs);
+    }`;
+  const lookalike = source
+    .replace(
+      "import PQueue from 'p-queue';",
+      `class PQueue {
+      constructor(public options: { concurrency: number }) {}
+      addTask(task: () => Promise<void>) { return task(); }
+    }`,
+    )
+    .replace('queue.add(', 'queue.addTask(');
+  for (const candidate of [
+    lookalike,
+    source,
+    source.replace('const jobs', 'let jobs'),
+    source.replace('const jobs = [];', 'const jobs = [queue.add(() => send("seed"))];'),
+    lookalike.replace('const jobs', 'const options = queue.options; options.concurrency = Infinity; const jobs'),
+    source.replace('const jobs', 'const alias = queue; alias.concurrency = Infinity; const jobs'),
+    lookalike.replace('concurrency: 2', 'concurrency: Infinity'),
+    lookalike.replace('const jobs', 'queue.options.concurrency = Infinity; const jobs'),
+    lookalike.replace('queue.addTask(() => send(item))', 'send(item)'),
+    lookalike.replace('await Promise.all', 'jobs.push(send("extra")); await Promise.all'),
+    lookalike.replace('jobs.push', 'const queue = new PQueue({concurrency: 2}); jobs.push'),
+  ]) {
+    const warnings = lint(candidate).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].contextualReason, undefined);
+    assert.match(warnings[0].message, /pending promise/);
+  }
+});
+
+test('guarded drains distinguish waiting on a batch from scheduling new tasks', () => {
+  const source = `async function stop(state: { pending: Set<Promise<void>>; workers: Promise<void>[] }) {
+    if (state?.pending?.size) { await Promise.all(state.pending); }
+    if (state.workers) await Promise.all(state.workers);
+    if (state.workers) await Promise.all(state.pending);
+    await Promise.all(state.workers);
+  }`;
+  const findings = lint(source).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => !!contextualReason),
+    [true, true, false, false],
+  );
+});
+
+test('a fixed startup list may have optional pushes inside an immediate factory and try block', () => {
+  const source = `async function start(input: Promise<void>[], skip: boolean) {
+    const jobs = (() => {
+      if (skip) return [];
+      const tasks = [work()];
+      if (enabled) tasks.push(work());
+      return tasks;
+    })();
+    try { if (enabled) jobs.push(work()); await Promise.all(jobs); } catch { throw new Error(); }
+  }`;
+  const findings = (input: string) => lint(input).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+  assert.deepEqual(findings(source), []);
+  assert.equal(findings(source.replace('return [];', 'return input;')).length, 1);
+  assert.equal(findings(source.replace('if (enabled) tasks', 'while (enabled) tasks')).length, 1);
+});
+
 test('unbounded-promise-all accepts fixed local appends and retains potentially growing lists', () => {
   const source = `export function collect(
     condition: boolean,

@@ -1270,6 +1270,181 @@ function assertStringifyReports(source: string) {
   assert.deepEqual(reportedLines, expectedLines);
 }
 
+test('json-stringify-in-loop distinguishes individual records from repeated payloads and clones', () => {
+  const source = `export function encode(rows: { data: object }[], settings: object) {
+    for (const row of rows) {
+      const key = hash(JSON.stringify(row));
+      const summary = "item: " + JSON.stringify(row.data);
+      const output = { payload: JSON.stringify(transform(row.data)) };
+      const repeated = { payload: JSON.stringify(settings) };
+      const copy = JSON.parse(JSON.stringify(row.data));
+      const custom = hash(JSON.stringify(row, replacer));
+      const file = transform(row);
+      fsWriteFile(key, JSON.stringify(file, null, 2));
+    }
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map((finding) => Boolean(finding.contextualReason)),
+    [true, true, true, false, false, false, true],
+  );
+});
+
+test('json-stringify-in-loop keeps custom replacers and clones visible in row output', () => {
+  const source = `export function emit(rows: object[], res: { write: (line: string) => void }) {
+    const replacer = (key: string, value: unknown) => key === 'token' ? null : value;
+    for (const row of rows) {
+      res.write(JSON.stringify(row));
+      res.write(JSON.stringify(row, null, 2));
+      res.write(JSON.stringify(row, undefined, 2));
+      res.write(JSON.stringify(row, replacer));
+      const line = JSON.stringify(row, replacer);
+      res.write(line);
+      res.write(JSON.parse(JSON.stringify(row)));
+    }
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map(({ line, contextualReason }) => [line, !!contextualReason]),
+    [
+      [7, false],
+      [8, false],
+      [10, false],
+    ],
+  );
+});
+
+test('json-stringify-in-loop resolves local nullish replacers without trusting mutable or shadowed names', () => {
+  const source = `export function emit(rows: object[], res: {write: (text: string) => void}, replacer: (key: string, value: unknown) => unknown) {
+    const omitted = undefined;
+    const alias = omitted;
+    const absent = null;
+    const custom = replacer;
+    let changed: typeof custom | undefined = omitted;
+    changed = custom;
+    for (const row of rows) {
+      res.write(JSON.stringify(row, omitted));
+      res.write(JSON.stringify(row, alias));
+      res.write(JSON.stringify(row, absent));
+      res.write(JSON.stringify(row, custom)); // report
+      res.write(JSON.stringify(row, changed)); // report
+      { const undefined = custom; res.write(JSON.stringify(row, undefined)); } // report
+    }
+  }`;
+  assertStringifyReports(source);
+});
+
+test('json-stringify-in-loop checks intervening writes before trusting a per-cell initializer', () => {
+  const source = `export function encode(fields: string[], row: Record<string, unknown>, shared: unknown, reset: boolean) {
+    for (const field of fields) {
+      let value = row[field];
+      value = shared;
+      value = JSON.stringify(value);
+    }
+  }`;
+  const reports = (input: string) =>
+    findingsFor(input, 'json-stringify-in-loop').map((finding) => !!finding.contextualReason);
+  assert.deepEqual(reports(source), [false]);
+  assert.deepEqual(reports(source.replace('value = shared;', 'if (reset) value = shared;')), [false]);
+  assert.deepEqual(reports(source.replace('value = shared;', '{ let value; value = shared; }')), [true]);
+  assert.deepEqual(reports(source.replace('value = shared;', 'inspect(value);')), [true]);
+});
+
+test('json-stringify-in-loop recognizes per-cell encoding and per-record commands', () => {
+  const source = `export function encode(fields: string[], row: Record<string, unknown>, body: Record<string, string>, shared: string) {
+    for (const field of fields) {
+      let value = row[field];
+      value = JSON.stringify(value);
+      const commands = [{ command: "print", language: languageOf(field) }];
+      body['commands'] = JSON.stringify(commands);
+      const constant = [{ command: "print", language: shared }];
+      body['fixed'] = JSON.stringify(constant);
+    }
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map((finding) => Boolean(finding.contextualReason)),
+    [true, true, false],
+  );
+});
+
+test('json-stringify-in-loop keeps shared inputs firm when rewriting an indexed field', () => {
+  const source = `export function redact(fields: string[], data: Record<string,string>, shared: string) {
+    for (const key of fields) {
+      const raw = String(data[key] ?? '');
+      const parsed = parse(raw);
+      data[key] = JSON.stringify(redactLeaves(parsed), null, 2);
+      data[key] = JSON.stringify(redactLeaves(shared));
+      data[key] = JSON.stringify(redactLeaves(data[key] ?? shared));
+      data[key] = JSON.stringify(redactLeaves(parsed), replacer);
+    }
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map((finding) => Boolean(finding.contextualReason)),
+    [true, false, false, false],
+  );
+});
+
+test('json-stringify-in-loop keeps conditional helper results visible for indexed updates', () => {
+  const source = `export function encode(keys: string[], data: Record<string,string>, choose: boolean, shared: string) {
+    const cached = (_key: string) => shared;
+    for (const key of keys) {
+      data[key] = JSON.stringify(choose ? cached(key) : cached(data[key]));
+      const selected = choose ? cached(key) : data[key];
+      data[key] = JSON.stringify(selected);
+      data[key] = JSON.stringify(choose ? data[key] : cached(key));
+      data[key] = JSON.stringify(choose ? data[key] : key);
+    }
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map((finding) => Boolean(finding.contextualReason)),
+    [false, false, false, true],
+  );
+});
+
+test('json-stringify-in-loop checks both branches feeding a nested migration accumulator', () => {
+  const source = `export function backfill(rows: any[], shared: any) {
+    for (const row of rows) {
+      const config = (typeof row.config === 'string' ? parse(row.config) : row.config) ?? {};
+      const entries = [];
+      for (const option of config.options ?? []) entries.push(convert(option));
+      db.update({ options: JSON.stringify(entries) });
+    }
+  }`;
+  const contexts = (code: string) =>
+    findingsFor(code, 'json-stringify-in-loop', {}, 'db/migrations/options.ts').map((finding) =>
+      Boolean(finding.contextualReason),
+    );
+  assert.deepEqual(contexts(source), [true]);
+  assert.deepEqual(contexts(source.replace('parse(row.config)', 'parse(shared)')), [false]);
+  assert.deepEqual(contexts(source.replace('parse(row.config)', 'cached(row.config)')), [false]);
+  assert.deepEqual(contexts(source.replace('const config', 'const parse = (_: string) => shared; const config')), [
+    false,
+  ]);
+  assert.deepEqual(
+    contexts(source.replace('parse(row.config) : row.config', 'cached(row.config) : cached(row.config)')),
+    [false],
+  );
+  assert.deepEqual(contexts(source.replace(': row.config', ': shared')), [false]);
+});
+
+test('json-stringify-in-loop keeps invariant migration updates visible', () => {
+  const source = `export function backfill(rows: object[], settings: object) {
+    for (const row of rows) {
+      const entries = [];
+      entries.push(row);
+      let local;
+      local = settings;
+      db.update({ shared: JSON.stringify(local), replaced: JSON.stringify(entries, replacer) });
+      let parsed;
+      parsed = parseRow(row);
+      db.update({ parsed: JSON.stringify(parsed) });
+      db.update({ payload: JSON.stringify(entries), settings: JSON.stringify(settings) });
+    }
+  }`;
+  const contexts = (path: string) =>
+    findingsFor(source, 'json-stringify-in-loop', {}, path).map((finding) => Boolean(finding.contextualReason));
+  assert.deepEqual(contexts('db/migrations/backfill.ts'), [false, false, true, true, false]);
+  assert.deepEqual(contexts('service.ts'), [false, false, false, false, false]);
+});
+
 test('json-stringify-in-loop flags JSON.stringify inside statement and array loops', () => {
   const forLoop = `export function logAll(items: unknown[], log: (s: string) => void) {
     for (const item of items) {

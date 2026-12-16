@@ -2,7 +2,10 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { standardInterface } from '../collections/repeated.js';
 import {
   constInitializer,
+  outermostExpression,
+  referencesOf,
   staticMemberName,
+  staticNullish,
   staticPropertyName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
@@ -10,6 +13,7 @@ import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import {
   bindingIdentifiers,
   conditionalAssignments,
+  containsMatchingNode,
   constSource,
   enclosingLoop,
   freshSelectedProperty,
@@ -17,9 +21,9 @@ import {
   MAX_SOURCE_DEPTH,
   valueSymbol,
 } from './phase5-ast.js';
-import { isSeedSource, SEED_REASON } from '../analysis/review-context.js';
+import { isSeedSource, relativeToProject, SEED_REASON } from '../analysis/review-context.js';
 import { consoleDiagnosticCall, enclosingText, isPerItemOutput } from './json-stringify-output.js';
-import type { CallExpression, Expression, Identifier, Node } from 'typescript';
+import type { CallExpression, ConditionalExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 
 // The names that take a new value on each pass: the item and index parameters of an array callback
@@ -169,11 +173,37 @@ function isDirectIterationValue(value: Expression, loop: Node, checker: CheckerA
   return !!symbol && iterationBindings(loop).some((item) => valueSymbol(item, checker) === symbol);
 }
 
+// Some migrations receive a column as either JSON text or its decoded value.
+// Only a parser of the same guarded field can stand in for that field here.
+function decodesStringColumn(choice: ConditionalExpression, checker: CheckerAdapter): boolean {
+  const condition = unwrapExpression(choice.condition);
+  if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken)
+    return false;
+  if (
+    !ts.isTypeOfExpression(condition.left) ||
+    !ts.isStringLiteral(condition.right) ||
+    condition.right.text !== 'string'
+  )
+    return false;
+  const decoded = unwrapExpression(choice.whenTrue);
+  if (!ts.isCallExpression(decoded) || decoded.arguments.length !== 1 || !ts.isIdentifier(decoded.expression))
+    return false;
+  if (decoded.expression.text !== 'parse' && decoded.expression.text !== 'parseJSON') return false;
+  const declarations = checker.getSymbolAtLocation(decoded.expression)?.declarations;
+  if (declarations?.some((declaration) => !ts.isImportSpecifier(declaration))) return false;
+  const field = unwrapExpression(choice.whenFalse).getText();
+  return (
+    unwrapExpression(condition.left.expression).getText() === field &&
+    unwrapExpression(decoded.arguments[0]).getText() === field
+  );
+}
+
 function dependsOnIteration(
   value: Expression,
   serialize: CallExpression,
   loop: Node,
   checker: CheckerAdapter,
+  evidence: 'output' | 'context' | 'migration' = 'output',
 ): boolean {
   const symbols = new Set(iterationBindings(loop).map((name) => checker.getSymbolAtLocation(name)));
   symbols.delete(undefined);
@@ -188,15 +218,26 @@ function dependsOnIteration(
     const origin = unwrapExpression(expression);
     if (ts.isConditionalExpression(origin))
       return (
-        resolvesToIteration(origin.whenTrue, depth, allowObjectLiteral, false, path) &&
-        resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false, path)
+        resolvesToIteration(
+          origin.whenTrue,
+          depth,
+          allowObjectLiteral,
+          evidence === 'migration' && decodesStringColumn(origin, checker),
+          path,
+        ) && resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false, path)
       );
     if (
       ts.isBinaryExpression(origin) &&
       (origin.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
         origin.operatorToken.kind === ts.SyntaxKind.BarBarToken)
     )
-      return path === 'value' && isCheapFallback(origin.right) && resolvesToIteration(origin.left, depth, false, false);
+      // A transformed fallback is weak evidence. It may lower priority for a
+      // row-local update, but cannot justify dropping the finding.
+      return (
+        (path === 'value' || evidence !== 'output') &&
+        isCheapFallback(origin.right) &&
+        resolvesToIteration(origin.left, depth, false, false)
+      );
     if (ts.isAwaitExpression(origin))
       return resolvesToIteration(origin.expression, depth, allowObjectLiteral, allowCall, path);
     if (ts.isPropertyAccessExpression(origin))
@@ -401,16 +442,154 @@ function isJsonEquality(call: CallExpression): boolean {
   );
 }
 
+// An update can serialize a fresh row-local accumulator whose mutations defeat
+// immutable alias tracing. Keep shared values and constants at default priority.
+function migrationRecord(call: CallExpression, value: Expression, loop: Node, checker: CheckerAdapter): boolean {
+  if (call.arguments.length !== 1 || !ts.isPropertyAssignment(call.parent) || !ts.isIdentifier(value)) return false;
+  const binding = valueSymbol(value, checker)?.valueDeclaration;
+  if (!binding || !ts.isVariableDeclaration(binding) || !ts.findAncestor(binding, (node) => node === loop))
+    return false;
+  if (!/(?:^|[/\\])migrations?[/\\]/i.test(relativeToProject(call.getSourceFile().fileName, true))) return false;
+  const body = ts.isCallExpression(loop) ? loop.arguments[0] : loop;
+  const readsRow = (input: Node) =>
+    containsMatchingNode(input, (node) => ts.isIdentifier(node) && dependsOnIteration(node, call, loop, checker));
+  const assignedFromRow = (target: Identifier) => {
+    const symbol = valueSymbol(target, checker);
+    if (!symbol) return false;
+    let assigned = false;
+    const unrelated = containsMatchingNode(body, (node) => {
+      if (
+        node.end > call.pos ||
+        !ts.isBinaryExpression(node) ||
+        node.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+        !ts.isIdentifier(node.left) ||
+        valueSymbol(node.left, checker) !== symbol
+      )
+        return false;
+      if (isCheapFallback(node.right)) return false;
+      assigned = true;
+      return !readsRow(node.right);
+    });
+    return assigned && !unrelated;
+  };
+  const source = binding.initializer;
+  if (!source) return assignedFromRow(value);
+  if (
+    ts.isCallExpression(source) &&
+    ts.isPropertyAccessExpression(source.expression) &&
+    source.expression.name.text === 'reduce'
+  ) {
+    const input = source.expression.expression;
+    return (
+      ts.isCallExpression(input) &&
+      isGlobalMethodCall(input, 'Object', 'keys', checker) &&
+      input.arguments.length === 1 &&
+      ts.isIdentifier(input.arguments[0]) &&
+      assignedFromRow(input.arguments[0])
+    );
+  }
+  if (!ts.isArrayLiteralExpression(source) || source.elements.length) return false;
+  return containsMatchingNode(body, (node) => {
+    if (
+      node.end > call.pos ||
+      !ts.isCallExpression(node) ||
+      !ts.isPropertyAccessExpression(node.expression) ||
+      node.expression.name.text !== 'push' ||
+      !ts.isIdentifier(node.expression.expression) ||
+      valueSymbol(node.expression.expression, checker)?.valueDeclaration !== binding
+    )
+      return false;
+    if (node.arguments.some(readsRow)) return true;
+    const inner = enclosingLoop(node);
+    return (
+      !!inner &&
+      inner !== loop &&
+      ts.isForOfStatement(inner) &&
+      dependsOnIteration(inner.expression, call, loop, checker, 'migration')
+    );
+  });
+}
+
+function encodesField(call: CallExpression, value: Expression, loop: Node, checker: CheckerAdapter): boolean {
+  const assignment = call.parent;
+  if (
+    !ts.isBinaryExpression(assignment) ||
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    assignment.right !== call
+  )
+    return false;
+  if (
+    ts.isElementAccessExpression(assignment.left) &&
+    isDirectIterationValue(assignment.left.argumentExpression, loop, checker) &&
+    dependsOnIteration(value, call, loop, checker, 'context')
+  )
+    return true;
+  if (!ts.isIdentifier(value)) return false;
+  const declaration = valueSymbol(value, checker)?.valueDeclaration;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !declaration.initializer ||
+    !ts.findAncestor(declaration, (node) => node === loop)
+  )
+    return false;
+  // The assignment receiving the serialized text happens after its argument is evaluated.
+  if (
+    referencesOf(value, loop, checker).some(
+      (reference) =>
+        reference.pos >= declaration.end &&
+        reference.end <= assignment.pos &&
+        ts.isAssignmentTarget(outermostExpression(reference)),
+    )
+  )
+    return false;
+  const initial = unwrapExpression(declaration.initializer);
+  if (ts.isIdentifier(assignment.left) && valueSymbol(assignment.left, checker) === valueSymbol(value, checker))
+    return ts.isElementAccessExpression(initial) && isDirectIterationValue(initial.argumentExpression, loop, checker);
+  return (
+    ts.isElementAccessExpression(assignment.left) &&
+    ts.isArrayLiteralExpression(initial) &&
+    initial.elements.some(
+      (entry) => ts.isObjectLiteralExpression(entry) && dependsOnIteration(entry, call, loop, checker),
+    )
+  );
+}
+
+// Hoisting the serialization would reuse the first item's data. Keep the cost
+// visible for large payloads and preserve warnings for JSON cloning or a custom
+// replacer, which may do substantial work even on small records.
+function itemEncoding(call: CallExpression, value: Expression, loop: Node, checker: CheckerAdapter): boolean {
+  const parent = call.parent;
+  if (ts.isCallExpression(parent) && isGlobalMethodCall(parent, 'JSON', 'parse', checker)) return false;
+  if (isDirectIterationValue(value, loop, checker) || encodesField(call, value, loop, checker)) return true;
+  if (!dependsOnIteration(value, call, loop, checker)) return false;
+  if (ts.isPropertyAssignment(parent) || ts.isTemplateSpan(parent) || ts.isConditionalExpression(parent)) return true;
+  if (!ts.isCallExpression(parent)) return false;
+  const callee = parent.expression;
+  const name = ts.isIdentifier(callee) ? callee.text : staticMemberName(callee);
+  return !!name && /^(?:fsWriteFile|writeFile(?:Sync)?|\$executeRawUnsafe)$/.test(name);
+}
+
+function hasJsonReplacer(argument: Expression, checker: CheckerAdapter, depth = 0): boolean {
+  const value = unwrapExpression(argument);
+  if (staticNullish(value, checker)) return false;
+  if (!ts.isIdentifier(value) || depth >= MAX_SOURCE_DEPTH) return true;
+  const initial = constInitializer(value, checker);
+  return !initial || hasJsonReplacer(initial, checker, depth + 1);
+}
+
 function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRuleContext, cliReason?: string): void {
   if (!isGlobalMethodCall(call, 'JSON', 'stringify', context.checker)) return;
   let loop = enclosingLoop(call);
   while (loop && runsOncePerLoop(call, loop)) loop = enclosingLoop(loop);
   if (!loop || isEscapingThrow(call, loop) || diagnosticPrecedesEscapingThrow(call, loop, context.checker)) return;
-  const [value] = call.arguments;
+  const [value, replacer] = call.arguments;
+  const hasReplacer = !!replacer && hasJsonReplacer(replacer, context.checker);
   if (value && isStreamedItemFrame(call, value, loop, context.checker)) return;
   if (
     value &&
-    (isPerItemOutput(call, loop, context.checker, () => isDirectIterationValue(value, loop, context.checker)) ||
+    ((!hasReplacer &&
+      isPerItemOutput(call, loop, context.checker, () => isDirectIterationValue(value, loop, context.checker))) ||
       isJsonEquality(call)) &&
     dependsOnIteration(value, call, loop, context.checker)
   )
@@ -426,10 +605,30 @@ function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRule
     );
     return;
   }
+  if (value && migrationRecord(call, value, loop, context.checker)) {
+    context.report(
+      call,
+      'json-stringify-in-loop',
+      'A migration serializes a local value into an output record. Check whether the payload varies by row before moving serialization outside the loop.',
+      'The payload is assembled within a migration loop. Measure backfill cost for large tables.',
+    );
+    return;
+  }
+  if (value && !hasReplacer && itemEncoding(call, value, loop, context.checker)) {
+    context.report(
+      call,
+      'json-stringify-in-loop',
+      'The serialized value depends on the current item. For large payloads, measure encoding cost and avoid serializing the same item twice.',
+      'Each iteration can produce a different JSON value. Moving serialization outside the loop may change the output.',
+    );
+    return;
+  }
   context.report(
     call,
     'json-stringify-in-loop',
-    'JSON.stringify runs inside a loop; serialize once outside the loop or stream the output.',
+    hasReplacer
+      ? 'JSON.stringify uses a replacer inside a loop. Measure the cost of applying it to each item and avoid repeating work that does not depend on the item.'
+      : 'JSON.stringify runs inside a loop; serialize once outside the loop or stream the output.',
     cliReason ?? (isSeedSource(call.getSourceFile().fileName) ? SEED_REASON : undefined),
   );
 }
