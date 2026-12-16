@@ -136,7 +136,7 @@ function missingBindingAlias(source: ts.SourceFile, start: number): boolean {
   let previous = start - 1;
   while (previous >= 0 && /\s/.test(source.text[previous])) previous--;
   if (previous < 0) return false;
-  const element = ancestorsAt(source, previous).findLast(ts.isBindingElement);
+  const element = ancestorsAt(source, previous).findLast((node) => ts.isBindingElement(node));
   if (!element?.propertyName || !ts.isIdentifier(element.propertyName) || element.name.pos !== element.name.end)
     return false;
   const keyword = ts.identifierToKeywordKind(element.propertyName);
