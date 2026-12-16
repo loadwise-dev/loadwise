@@ -3,7 +3,7 @@
 // later, so it stays quiet.
 import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
-import { declaredInPackage } from '../schema/ts-helpers.js';
+import { declaredInPackage, initializerOf } from '../schema/ts-helpers.js';
 import { consumesLazyQuery } from '../query-loops/query-results.js';
 import { hasStrictUndefinedChecks, prismaModelName } from './prisma.js';
 import { prismaClientReceiver } from '../models/client-imports.js';
@@ -381,7 +381,88 @@ function driverWrite(call: CallExpression, access: PropertyAccessExpression, con
   if (operation) return { library: 'SQL', operation, unit: 'row' } satisfies UnfilteredWrite;
 }
 
-function writeContext(node: Node): string | undefined {
+function copiesColumnDuringSchemaChange(call: CallExpression): boolean {
+  const update = call.expression;
+  const reference = call.arguments[1];
+  if (
+    !ts.isPropertyAccessExpression(update) ||
+    !ts.isCallExpression(update.expression) ||
+    !reference ||
+    !ts.isCallExpression(reference) ||
+    !ts.isPropertyAccessExpression(reference.expression) ||
+    reference.expression.name.text !== 'ref'
+  )
+    return false;
+  const table = update.expression.arguments[0];
+  const db = update.expression.expression.getText();
+  if (!table || reference.expression.expression.getText() !== db) return false;
+  const statement = ts.findAncestor(call, ts.isExpressionStatement);
+  if (!statement || !ts.isBlock(statement.parent)) return false;
+  const siblings = statement.parent.statements;
+  const index = siblings.indexOf(statement);
+  return [siblings[index - 1], siblings[index + 1]].every((step) => {
+    if (!step || !ts.isExpressionStatement(step) || !ts.isAwaitExpression(step.expression)) return false;
+    const change = step.expression.expression;
+    return (
+      ts.isCallExpression(change) &&
+      change.expression.getText() === db + '.schema.alterTable' &&
+      change.arguments[0]?.getText() === table.getText()
+    );
+  });
+}
+
+function dropsOwnCollections(node: Node, checker: CheckerAdapter): boolean {
+  const access = node.parent;
+  if (!ts.isPropertyAccessExpression(access)) return false;
+  const collection = ts.isIdentifier(access.expression) ? initializerOf(access.expression, checker) : access.expression;
+  if (
+    !collection ||
+    !ts.isCallExpression(collection) ||
+    !ts.isPropertyAccessExpression(collection.expression) ||
+    collection.expression.expression.kind !== ts.SyntaxKind.ThisKeyword ||
+    collection.expression.name.text !== 'collection'
+  )
+    return false;
+  const callback = ts.findAncestor(node, ts.isFunctionLike);
+  if (!callback || !ts.isArrowFunction(callback) || !ts.isCallExpression(callback.parent)) return false;
+  const map = callback.parent.expression;
+  const name = collection.arguments[0];
+  const parameter = callback.parameters[0];
+  if (
+    !ts.isPropertyAccessExpression(map) ||
+    map.name.text !== 'map' ||
+    !ts.isIdentifier(map.expression) ||
+    !name ||
+    !ts.isPropertyAccessExpression(name) ||
+    name.name.text !== 'name' ||
+    !parameter ||
+    !checker.getSymbolAtLocation(name.expression)?.declarations?.includes(parameter)
+  )
+    return false;
+  const list = initializerOf(map.expression, checker);
+  if (!list || !ts.isAwaitExpression(list) || list.expression.getText() !== 'this.listCollections().toArray()')
+    return false;
+  const owner = ts.findAncestor(callback.parent, ts.isFunctionLike);
+  if (!owner || !ts.isFunctionExpression(owner) || ts.findAncestor(list, ts.isFunctionLike) !== owner) return false;
+  const assignment = owner.parent;
+  return (
+    ts.isBinaryExpression(assignment) &&
+    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isPropertyAccessExpression(assignment.left) &&
+    assignment.left.name.text === 'dropDatabase'
+  );
+}
+
+function writeContext(node: Node, write: UnfilteredWrite, checker: CheckerAdapter): string | undefined {
+  if (
+    write.library === 'Knex' &&
+    write.operation === 'update' &&
+    ts.isCallExpression(node.parent.parent) &&
+    copiesColumnDuringSchemaChange(node.parent.parent)
+  )
+    return 'A column copy between schema changes on this table may need to include every row.';
+  if (write.library === 'MongoDB' && write.operation === 'delete' && dropsOwnCollections(node, checker))
+    return 'This database removal implementation may intentionally erase every document. Verify the target database.';
   if (SEED_OR_MIGRATION_PATH.test(normalizeSlashes(node.getSourceFile().fileName))) {
     return 'Write in a seed or migration source. Verify the table is meant to be cleared or rewritten.';
   }
@@ -394,7 +475,7 @@ function report(node: Node, write: UnfilteredWrite, context: PerformanceRuleCont
     node,
     RULE_ID,
     `This ${write.library} ${write.operation} has no filter, so it ${effect} every ${write.unit} in the ${scope}. Add the missing filter; if the whole ${scope} is meant to change, mark the line as reviewed.`,
-    writeContext(node),
+    writeContext(node, write, context.checker),
   );
 }
 

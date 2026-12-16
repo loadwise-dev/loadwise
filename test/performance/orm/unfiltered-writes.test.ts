@@ -355,6 +355,39 @@ export async function run(tenantId: string) {
   assert.deepEqual(reportedLines(source, files), [10, 11]);
 });
 
+test('whole-table copies between schema changes and database removal stay visible as contextual', () => {
+  const source = `import type { Knex } from 'knex';
+import type { Db } from 'mongodb';
+declare const db: Db & {
+  dropDatabase: () => Promise<void>;
+  listCollections(): {toArray(): Promise<{name: string}[]>};
+};
+declare const other: Db;
+declare const knex: Knex;
+export async function migrate(table: string) {
+  await knex.schema.alterTable(table, () => {});
+  await knex(table).update('copy', knex.ref('original'));
+  await knex.schema.alterTable(table, () => {});
+  await knex(table).update('copy', knex.ref('original'));
+  await db.collection('users').deleteMany({});
+}
+db.dropDatabase = async function() {
+  const collections = await this.listCollections().toArray();
+  await Promise.all(collections.map(async info => {
+    const collection = this.collection(info.name);
+    await collection.deleteMany({});
+    await other.collection(info.name).deleteMany({});
+    await this.collection('users').deleteMany({});
+    await schedule(async () => { await collection.deleteMany({}); });
+  }));
+};`;
+  const results = lint(source, { ...knexFiles, ...mongoFiles }).filter((finding) => finding.ruleId === ruleId);
+  assert.deepEqual(
+    results.map(({ contextualReason }) => !!contextualReason),
+    [true, false, false, true, false, false, false],
+  );
+});
+
 test('Knex chains started by a project factory stay quiet', () => {
   const source = `import type { Knex } from 'knex';
 declare const knex: Knex;

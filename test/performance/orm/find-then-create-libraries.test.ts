@@ -38,6 +38,20 @@ test('Sequelize: findOne then create on a non-unique column is reported, a uniqu
   assert.deepEqual(findings(claim('email'), sequelizeStub), []);
 });
 
+test('Sequelize setup functions only establish a schema for the same model binding', () => {
+  const source =
+    sequelizeHeader.replace('Member.init', 'const setup = () => { Member.init') +
+    `
+  };
+  export async function claim(handle: string) {
+    const found = await Member.findOne({ where: { handle } });
+    if (!found) return Member.create({ handle });
+  }`;
+  assert.equal(findings(source, sequelizeStub)[0].contextualReason, undefined);
+  const shadowed = source.replace('setup = ()', 'setup = (Member: any)');
+  assert.ok(findings(shadowed, sequelizeStub)[0].contextualReason);
+});
+
 const mongooseStub = {
   'node_modules/mongoose/index.d.ts': `export declare class Query<T> extends Promise<T> { lean(): this; exec(): Promise<T> }
 export declare class Model<T> {
@@ -404,4 +418,50 @@ export async function claim(key: string) {
 }`;
   assert.deepEqual(findings(claim("client.set(key, '1', { condition: 'NX' })"), redisStub), []);
   assert.equal(findings(claim("client.set(key, '1', { NX: false })"), redisStub).length, 1);
+});
+
+const initializerForms = [
+  'function setup(flag = true)',
+  'const setup = (flag = true) =>',
+  'const setup = function(flag = true)',
+];
+function initializedMember(setup: string, body: string) {
+  const model = sequelizeHeader.slice(0, sequelizeHeader.indexOf('Member.init'));
+  return findings(
+    `${model}
+    ${setup} { ${body} }
+    setup();
+    export async function claim(handle: string) {
+      const found = await Member.findOne({ where: { handle } });
+      if (!found) return Member.create({ handle });
+    }`,
+    sequelizeStub,
+  );
+}
+
+test('Sequelize keeps alternative conditional initializers unknown in every setup form', () => {
+  const ordinary = 'Member.init({ handle: DataTypes.STRING }, { sequelize });';
+  const unique = 'Member.init({ handle: { type: DataTypes.STRING, unique: true } }, { sequelize });';
+  for (const setup of initializerForms) {
+    assert.ok(initializedMember(setup, `if (flag) { ${unique} return; } ${ordinary}`)[0].contextualReason);
+    assert.ok(initializedMember(setup, `${ordinary} if (flag) { ${unique} }`)[0].contextualReason);
+    assert.equal(
+      initializedMember(setup, `if (flag) { class Member extends Model {} ${unique} } ${ordinary}`)[0].contextualReason,
+      undefined,
+    );
+  }
+});
+
+test('Sequelize preserves uncertainty when unique depends on a setup parameter', () => {
+  for (const form of initializerForms) {
+    const setup = form.replace('flag', 'unique');
+    const claim = (option: string) =>
+      initializedMember(setup, `Member.init({ handle: { type: DataTypes.STRING, ${option} } }, { sequelize });`);
+    for (const option of ['unique', 'unique: unique', 'unique: choose()', '...settings']) {
+      assert.ok(claim(option)[0].contextualReason, option);
+    }
+    assert.deepEqual(claim('unique: true'), []);
+    assert.deepEqual(claim("unique: 'handle_idx'"), []);
+    assert.equal(claim('unique: false')[0].contextualReason, undefined);
+  }
 });

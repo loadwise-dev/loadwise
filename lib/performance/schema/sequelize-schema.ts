@@ -1,3 +1,9 @@
+import {
+  effectiveProperty,
+  outermostExpression,
+  referencesOf,
+  staticMemberName,
+} from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { allDefined, createTable, createColumn, createIndex, mergePrimaryKeys } from './model.js';
 import {
@@ -324,7 +330,15 @@ function readAttributes(table: SchemaTable, attributes: ObjectLiteralExpression 
     if (isTrue(objectProperty(options, 'primaryKey'))) {
       table.indexes.push(createIndex({ keys: [{ column: name }], unique: true, primary: true, line: column.line }));
     }
-    addColumnUnique(groups, column, objectProperty(options, 'unique'));
+    const unique = options && effectiveProperty(options, 'unique', { guardSpreadGetters: true });
+    if (unique) {
+      const option =
+        unique !== 'unknown' && ts.isPropertyAssignment(unique)
+          ? ts.skipOuterExpressions(unique.initializer)
+          : undefined;
+      if (isTrue(option) || stringValue(option)) addColumnUnique(groups, column, option);
+      else if (option?.kind !== ts.SyntaxKind.FalseKeyword) table.complete = false;
+    }
     const references = objectProperty(options, 'references');
     if (references) {
       const model = objectProperty(references, 'model');
@@ -340,21 +354,51 @@ function argumentObject(node: Node | undefined): ObjectLiteralExpression | undef
   return value && ts.isObjectLiteralExpression(value) ? value : undefined;
 }
 
-// `class User extends Model {}` plus a top-level `User.init(attributes, options)` in the same file.
-function initializedTable(declaration: ClassDeclaration, className: Identifier): SchemaTable | undefined {
+function directSetupStatement(call: CallExpression): boolean {
+  const statement = outermostExpression(call).parent;
+  if (!ts.isExpressionStatement(statement)) return false;
+  const scope = statement.parent;
+  if (ts.isSourceFile(scope)) return true;
+  if (!ts.isBlock(scope)) return false;
+  const setup = scope.parent;
+  if (ts.isFunctionDeclaration(setup)) return ts.isSourceFile(setup.parent);
+  if (!ts.isArrowFunction(setup) && !ts.isFunctionExpression(setup)) return false;
+  const variable = setup.parent;
+  return (
+    ts.isVariableDeclaration(variable) &&
+    ts.isVariableDeclarationList(variable.parent) &&
+    ts.isVariableStatement(variable.parent.parent) &&
+    ts.isSourceFile(variable.parent.parent.parent)
+  );
+}
+
+// Models may register their attributes in an exported setup function. Only accept
+// direct statements so a conditional choice of schemas stays unknown.
+function initializedTable(
+  declaration: ClassDeclaration,
+  className: Identifier,
+  checker: CheckerAdapter,
+): SchemaTable | undefined {
   const name = className.text;
-  const init = declaration
-    .getSourceFile()
-    .statements.filter(ts.isExpressionStatement)
-    .map((statement) => ts.skipOuterExpressions(statement.expression))
-    .find(
-      (expression): expression is CallExpression =>
-        ts.isCallExpression(expression) &&
-        ts.isPropertyAccessExpression(expression.expression) &&
-        expression.expression.name.text === 'init' &&
-        ts.isIdentifier(expression.expression.expression) &&
-        expression.expression.expression.text === name,
-    );
+  const source = declaration.getSourceFile();
+  let init: CallExpression | undefined;
+  // An initializer in a branch cannot establish a schema, but can invalidate
+  // a seemingly unconditional initializer on the fall-through path.
+  for (const reference of referencesOf(className, source, checker)) {
+    const receiver = outermostExpression(reference);
+    const access = receiver.parent;
+    if (
+      (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) ||
+      access.expression !== receiver ||
+      staticMemberName(access) !== 'init'
+    )
+      continue;
+    const callee = outermostExpression(access);
+    const call = callee.parent;
+    if (!ts.isCallExpression(call) || call.expression !== callee) continue;
+    if (init || access.questionDotToken || call.questionDotToken || !directSetupStatement(call)) return;
+    init = call;
+  }
   if (!init) return;
   const options = argumentObject(init.arguments[1]);
   const table = newTable(className, stringValue(objectProperty(options, 'modelName')) ?? name);
@@ -377,7 +421,7 @@ function buildTable(declaration: Node, checker: CheckerAdapter): SchemaTable | u
     const decorator = tableDecorator(declaration, checker);
     return decorator
       ? decoratedTable(declaration, declaration.name, decorator, checker)
-      : initializedTable(declaration, declaration.name);
+      : initializedTable(declaration, declaration.name, checker);
   }
   if (
     ts.isCallExpression(declaration) &&
