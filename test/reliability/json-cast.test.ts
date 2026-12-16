@@ -133,6 +133,7 @@ test('custom string predicates protect only their checked argument', () => {
     source,
     source.replace('if (isString(message))', 'if (!isString(message)) return;'),
     source.replace(': value is string', ''),
+    source.replace(': value is string', '').replace("=== 'string'", "=== 'string' && value.length > 0"),
     source.replace(
       "function isString(value: unknown): value is string { return typeof value === 'string'; }",
       "const isString = (value: unknown) => typeof value === 'string';",
@@ -144,6 +145,7 @@ test('custom string predicates protect only their checked argument', () => {
     assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
   for (const candidate of [
     source.replace('isString(message)', 'isString(other)'),
+    source.replace(': value is string', '').replace("=== 'string'", "=== 'string' || value !== null"),
     source.replace('if (isString(message))', 'if (!isString(message))'),
     source.replace("value is string { return typeof value === 'string';", 'boolean { return true;'),
     source.replace(

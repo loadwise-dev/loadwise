@@ -22,7 +22,11 @@ function testedParameter(declaration: SignatureDeclaration): Identifier | undefi
   const value = ts.isBlock(body)
     ? body.statements.length === 1 && ts.isReturnStatement(body.statements[0]) && body.statements[0].expression
     : body;
-  const test = value && ts.skipOuterExpressions(value);
+  // A conjunction can only succeed if its first check succeeded. The same
+  // implication does not hold for a disjunction.
+  let test = value && ts.skipOuterExpressions(value);
+  while (test && ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+    test = ts.skipOuterExpressions(test.left);
   if (!test || !ts.isBinaryExpression(test) || test.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken)
     return;
   const [operand, kind] = ts.isTypeOfExpression(test.left) ? [test.left, test.right] : [test.right, test.left];
