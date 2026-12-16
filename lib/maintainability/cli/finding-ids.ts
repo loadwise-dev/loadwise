@@ -11,8 +11,7 @@ import type { Finding } from '../../shared/types.js';
 // Finding files are relative to the scanned root.
 type LineReader = (file: string, line: number) => string;
 
-function createLineReader(root: string): LineReader {
-  const files = new Map<string, string[]>();
+function createLineReader(root: string, files: Map<string, string[]>): LineReader {
   return function lineText(file, line) {
     const absolute = path.resolve(root, file);
     if (!files.has(absolute)) {
@@ -34,8 +33,8 @@ function baseFindingId(finding: Finding, root: string, lineText: LineReader): st
   return hashParts([finding.ruleId, relative, lineText(file, finding.line ?? 0)]);
 }
 
-function assignFindingIds(findings: Finding[], root: string): Finding[] {
-  const lineText = createLineReader(root);
+function assignFindingIds(findings: Finding[], root: string, sourceLines = new Map<string, string[]>()): Finding[] {
+  const lineText = createLineReader(root, sourceLines);
   const bases = findings.map((finding: Finding) => baseFindingId(finding, root, lineText));
   return disambiguateFindingIds(findings, bases, ({ file }: Finding) =>
     file === undefined ? undefined : path.resolve(root, file),

@@ -276,9 +276,9 @@ async function scanProject(
   );
   if (report.mode === 'source') {
     const { applyReviewDirectives } = await import('./cli/review-directive.js');
-    applyReviewDirectives(report.findings, root);
-  }
-  assignFindingIds(report.findings, root);
+    const sourceLines = applyReviewDirectives(report.findings, root);
+    assignFindingIds(report.findings, root, sourceLines);
+  } else assignFindingIds(report.findings, root);
   // Ids are assigned first, so collision suffixes do not depend on which findings the config drops.
   report.findings = settings.apply(report.findings, root);
   if (changes) report.findings = filterToChangedLines(report.findings, changes);

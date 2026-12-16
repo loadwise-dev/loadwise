@@ -88,6 +88,30 @@ test('ids survive a line inserted above the finding and findings carry fixable',
   }
 });
 
+test('finding IDs use the same source lines as review directives for a single scan', (context) => {
+  const root = tempRoot(context);
+  const findings: Finding[] = [
+    { file: 'plain.ts', line: 1, ruleId: 'large-module', message: 'long' },
+    { file: 'reviewed.ts', line: 2, ruleId: 'large-module', message: 'long' },
+  ];
+  fs.writeFileSync(path.join(root, 'plain.ts'), '\uFEFFconst first = 1;\r\n');
+  fs.writeFileSync(
+    path.join(root, 'reviewed.ts'),
+    '// loadwise-reviewed large-module -- generated\r\nconst next = 2;\r\n',
+  );
+  const originalIds = assignFindingIds(findings, root).map(({ id }) => id);
+  const sourceLines = applyReviewDirectives(findings, root);
+  for (const file of ['plain.ts', 'reviewed.ts']) fs.writeFileSync(path.join(root, file), 'changed\nchanged\n');
+  assert.deepEqual(
+    assignFindingIds(findings, root, sourceLines).map(({ id }) => id),
+    originalIds,
+  );
+  assert.notDeepEqual(
+    assignFindingIds(findings, root).map(({ id }) => id),
+    originalIds,
+  );
+});
+
 test('identical findings on identical lines get numbered suffixes in order', (context) => {
   const root = tempRoot(context);
   fs.writeFileSync(path.join(root, 'same.js'), 'call();\ncall();\ncall();\n');
