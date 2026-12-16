@@ -73,10 +73,10 @@ function isMessageAddress(element: MarkupElement): boolean {
   if (value?.kind !== 'dynamic' || !value.valueField) return false;
   const placeholder = staticAttributeText(element, 'placeholder')?.trim() ?? '';
   if (/^(?:(?:global|default)?to|recipient)(?:email)?$/i.test(value.valueField))
-    return /^recipient@|\bSMTP_TO\b/i.test(placeholder);
+    return /(?:^recipient@)|\bSMTP_TO\b/i.test(placeholder);
   return (
     /^(?:(?:global|default)?from|sender)(?:email)?$/i.test(value.valueField) &&
-    /^sender@|\bSMTP_FROM\b/i.test(placeholder)
+    /(?:^sender@)|\bSMTP_FROM\b/i.test(placeholder)
   );
 }
 
