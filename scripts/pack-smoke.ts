@@ -2,6 +2,7 @@
 // tests, run from the checkout, cannot see.
 // Usage: npm run build && node dist/scripts/pack-smoke.js
 
+import { checkInstalledCommands } from './pack-commands.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,12 +87,6 @@ const POLYGLOT_RULE_FILES = [
   ]),
 ];
 
-const EXPECTED_POLYGLOT_RULES = {
-  perf: 'python-copy-growing-list',
-  rel: 'python-bare-except',
-  sec: 'python-insecure-deserialization',
-} as const;
-
 // The hook scans maintainability through `--changed-since HEAD`, which needs Git history the temp project lacks.
 const EXPECTED_HOOK_RULES: Record<string, readonly string[]> = {
   'src/orders.ts': [EXPECTED_CHECK_RULES.performance, EXPECTED_CHECK_RULES.reliability, EXPECTED_CHECK_RULES.security],
@@ -159,8 +154,9 @@ function windowsNpmCli(): string {
   );
 }
 
-export function runNpm(args: readonly string[], cwd: string): SpawnSyncReturns<string> {
+export function runNpm(args: readonly string[], cwd: string, env = process.env): SpawnSyncReturns<string> {
   const options = {
+    env,
     cwd,
     encoding: 'utf8',
     timeout: COMMAND_TIMEOUT_MS,
@@ -372,18 +368,6 @@ function checkPolyglotFiles(project: string): void {
   if (missing.length) throw new Error(`The installed package lacks polyglot rule files: ${missing.join(', ')}`);
 }
 
-function checkPolyglot(cli: string, project: string): void {
-  for (const [checker, ruleId] of Object.entries(EXPECTED_POLYGLOT_RULES)) {
-    const label = `loadwise ${checker} polyglot`;
-    const scan = runNode([cli, checker, 'polyglot', POLYGLOT_FILE, '--json'], project);
-    if (scan.stderr.includes('@ast-grep/cli is not installed')) {
-      throw new Error(`${label}: the installed package cannot find the ast-grep binary`);
-    }
-    if (scan.status !== 1) throw new Error(`${label} should exit 1 with findings: ${describe(scan)}`);
-    expectRule(findingRules(parseJson(scan.stdout, label), label), ruleId, label);
-  }
-}
-
 // The installed script that `agent init` registers as the Claude Code PostToolUse hook.
 function editHookCommand(project: string): string[] {
   const script = path.join(project, 'node_modules', 'loadwise', 'agent', 'hooks', 'check-edited-file.mjs');
@@ -420,7 +404,33 @@ function checkEditHook(project: string): void {
   }
 }
 
-function main(packagedFile?: string): number {
+function installedCli(project: string) {
+  const home = path.join(path.dirname(project), 'user');
+  fs.mkdirSync(home);
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    APPDATA: home,
+    LOCALAPPDATA: home,
+    XDG_STATE_HOME: home,
+    XDG_CONFIG_HOME: home,
+    XDG_CACHE_HOME: home,
+    XDG_DATA_HOME: home,
+    LOADWISE_AGENT: '0',
+    LOADWISE_CRASH_REPORTS: '0',
+  };
+  // npm exec is npx's launcher. Never fetch a missing executable from the registry.
+  return (args: string[], expected = 0, cwd = project): string => {
+    const result = runNpm(['exec', '--offline', '--no', '--', 'loadwise', ...args], cwd, env);
+    const label = ['npx', 'loadwise', ...args].join(' ');
+    if (result.status !== expected) throw new Error(label + ' expected exit ' + expected + ': ' + describe(result));
+    console.log('ok   ' + label);
+    return result.stdout;
+  };
+}
+
+async function main(packagedFile?: string): Promise<number> {
   const started = performance.now();
   // The real path: Windows runners report an 8.3 short temp path, which the hook would not match with the payload.
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-pack-smoke-')));
@@ -441,8 +451,8 @@ function main(packagedFile?: string): number {
     step('loadwise check --json reports all five pillars', () => checkAllPillars(cli, project));
     step('installed package exposes the read-only Node scan', () => checkNodeScan(project));
     step('polyglot rule files are installed', () => checkPolyglotFiles(project));
-    step('polyglot rules run on Python', () => checkPolyglot(cli, project));
     step('edit hook reports the edited files', () => checkEditHook(project));
+    await checkInstalledCommands(project, installedCli(project), EXPECTED_CHECK_RULES);
     const minimal = path.join(root, 'minimal');
     fs.mkdirSync(minimal);
     step('install without optional dependencies', () => createProject(minimal, tarball, true));
@@ -458,4 +468,5 @@ function main(packagedFile?: string): number {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) process.exitCode = main(process.argv[2]);
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
+  process.exitCode = await main(process.argv[2]);

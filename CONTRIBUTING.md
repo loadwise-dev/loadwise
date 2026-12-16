@@ -29,6 +29,8 @@ npm run build
 node --import ./dist/test/manual-session.js --test dist/test/shared/fix-resilience.test.js
 ```
 
+Run `npm run pack:smoke` after changing CLI commands or packaging. It installs the tarball in a temporary consumer project and uses the npm launcher behind `npx` offline to check command output and exit codes. Add an installed example for every new command in `scripts/pack-commands.ts` or the matching `scripts/pack-*-smoke.ts` module. The smoke test checks the command registry and installed help for missing examples. Keep network calls and editor changes out of the consumer tests.
+
 The property-based fuzz tests use [fast-check](https://fast-check.dev) and live in `test/shared/fuzz-properties.test.ts`. Run them with `node --import ./dist/test/manual-session.js --test dist/test/shared/fuzz-properties.test.js`. A failure prints the seed and a shrunk counterexample; turn the counterexample into a plain regression test.
 
 After the root build, run the language server tests. The desktop extension under `editor/` has a separate lockfile, build and test suite. Install its optional bundler and run its tests from the repository root.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -192,6 +193,18 @@ function codes(diagnostics: readonly unknown[] | undefined): unknown[] {
 // checker process after another, which can outlast the usual polling window on a loaded runner even
 // with the fake CLI.
 const rescanTimeoutMs = 120_000;
+
+test('lsp help succeeds without opening a protocol session and invalid transports still fail', () => {
+  for (const option of ['--help', '-h', '--unknown']) {
+    const result = spawnSync(process.execPath, [packagePath('dist/bin/loadwise.js'), 'lsp', option], {
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    const invalid = option === '--unknown';
+    assert.equal(result.status, invalid ? 2 : 0, result.stderr);
+    assert.match(invalid ? result.stderr : result.stdout, /^Usage: loadwise lsp/);
+  }
+});
 
 test('the editor publishes project rule diagnostics and refreshes after a pack edit', async (context) => {
   const packFile = 'team.loadwise-rules.json';

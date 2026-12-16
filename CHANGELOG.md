@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `loadwise lsp --help` and `loadwise lsp -h` print usage and exit successfully without starting a server.
 - Reliability checks follow more timer cleanup paths and suspension points in reactive effects.
 - Security checks recognize more explicit path containment guards and inspect nested fields in posted messages.
 - Security checks recognize more test-only inputs and production error guards. Use `--include-contextual` to inspect lower-priority advice.
