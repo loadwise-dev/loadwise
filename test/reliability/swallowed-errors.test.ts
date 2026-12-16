@@ -9,6 +9,119 @@ import { checkSwallowedErrors } from '../../lib/reliability/swallowed-errors.js'
 import { withProgram } from '../performance/helpers.js';
 import { tempDirectory } from '../shared/temp-project.js';
 
+test('an observer can forward the original promise directly or through a race', () => {
+  const source = (body: string) => `async function run(work: Promise<string>, other: Promise<string>) {
+    work.catch(() => {});
+    ${body}
+  }`;
+  assert.deepEqual(typedCheck(source('return work;')), []);
+  assert.deepEqual(typedCheck(source('try { return await Promise.race([work, other]); } finally {}')), []);
+  assert.equal(typedCheck(source('return other;')).length, 1);
+  assert.equal(typedCheck(source('return Promise.race([other]);')).length, 1);
+});
+
+test('a thrown missing-result error rejects a failed assignment to an uninitialized variable', () => {
+  const source = `async function read() {
+    let result;
+    try { result = await load(); } catch {}
+    if (result === undefined) { throw new Error('Unavailable'); }
+  }`;
+  assert.deepEqual(typedCheck(source), []);
+  assert.equal(
+    typedCheck(
+      source
+        .replace('let result;', 'let result = oldValue;')
+        .replace('result = await load();', 'save(); result = await load();'),
+    ).length,
+    1,
+  );
+  assert.equal(typedCheck(source.replace('result ===', 'other ===')).length, 1);
+});
+
+test('cache key projection and response detail extraction preserve a meaningful fallback', () => {
+  const cache = `async function remove() {
+    try { await this.cacheService.deleteMany(keys.map(key => key.id)); }
+    catch (error) { console.warn(error); }
+    return this.database.remove(keys);
+  }`;
+  assert.deepEqual(typedCheck(cache), []);
+  assert.equal(typedCheck(cache.replace('key.id', 'save(key)')).length, 1);
+  const response = `async function reject(response: Response) {
+    let reason = 'Unavailable';
+    try { const details = await response.json(); reason = details.message; } catch {}
+    return reason;
+  }`;
+  assert.deepEqual(typedCheck(response), []);
+  assert.equal(typedCheck(response.replace(" = 'Unavailable'", '')).length, 1);
+});
+
+test('cleanup, explained warmups and animation completion observers retain review notes', () => {
+  const source = `async function run(client: {close(): Promise<void>}, element: any, work: () => Promise<void>) {
+    Promise.resolve(client.close()).catch(() => {});
+    try { void work().catch(() => {}); } catch { /* optional warmup */ }
+    const animation = element.animate();
+    void animation.finished.then(() => {}).catch(() => {});
+    Promise.resolve(work()).catch(() => {});
+    void work().catch(() => {});
+  }`;
+  const findings = typedCheck(source);
+  assert.deepEqual(
+    findings.map(({ contextualReason }) => !!contextualReason),
+    [true, true, true, false, false],
+  );
+});
+
+test('logs of secondary failures remain contextual only with a matching operation', () => {
+  const display = `function present(result: unknown) {
+    try { const table = buildReport(result); console.log(table?.toString()); }
+    catch { console.error('Error displaying results'); }
+    cleanup();
+  }`;
+  const invalidation = `async function run(keys: string[]) {
+    const result = await save();
+    try {
+      const cache = getCache();
+      await Promise.allSettled(keys.map(key => cache.del(key)));
+    } catch (error) { console.warn('Cache invalidation failed', error); }
+    return result;
+  }`;
+  const register = `async function start() {
+    const {register} = await import('node:module');
+    try { register('@scope/runtime/esm', url); }
+    catch { console.error('Please install @scope/runtime'); }
+    await boot();
+  }`;
+  for (const source of [display, invalidation, register]) assert.ok(typedCheck(source)[0].contextualReason);
+  assert.ok(check(register, 'bin.js')[0].contextualReason);
+  for (const source of [
+    register.replace('const {register}', 'let {register}'),
+    register.replace('node:module', './custom'),
+    register.replace('try { register', 'prepare(); try { register'),
+  ])
+    assert.equal(check(source, 'bin.js')[0].contextualReason, undefined);
+  for (const source of [
+    display.replace('buildReport', 'persist'),
+    display.replace('buildReport(result)', 'buildReport(save(result))'),
+    display.replace('console.log', 'store.log'),
+    invalidation.replace('cache.del', 'cache.write'),
+    invalidation.replace('cache.del', 'database.delete'),
+    invalidation.replace('return result', 'return true'),
+    register.replace('node:module', './custom'),
+    register.replace('install @scope/runtime', 'install different'),
+  ])
+    assert.equal(typedCheck(source)[0].contextualReason, undefined);
+});
+
+test('a settlement timeout checks completion while other callbacks still report failures', () => {
+  const source = `async function settledBeforeDeadline(work: Promise<void>) {
+    try { await withTimeout(work.catch(() => {}), 100); return true; }
+    catch { return false; }
+  }`;
+  assert.ok(typedCheck(source)[0].contextualReason);
+  assert.equal(typedCheck(source.replace('settledBeforeDeadline', 'processJob'))[0].contextualReason, undefined);
+  assert.equal(typedCheck(source.replace('withTimeout', 'submit'))[0].contextualReason, undefined);
+});
+
 test('promise catches report concise logging but respect cleanup and explained fallbacks', () => {
   const source = (body: string) => `async function run(p: Promise<void>) {\n${body}\n}`;
   assert.equal(check(source('await p.catch(error => console.error(error));')).length, 1);
