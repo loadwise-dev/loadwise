@@ -245,6 +245,16 @@ function lowerBoundOnly(field: Node, checker: CheckerAdapter): boolean {
   return minimum;
 }
 
+function writeTarget(node: Node): Expression | undefined {
+  if (ts.isBinaryExpression(node) && ts.isAssignmentOperator(node.operatorToken.kind))
+    return ts.skipOuterExpressions(node.left);
+  if (
+    (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+    (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+  )
+    return ts.skipOuterExpressions(node.operand);
+}
+
 // Read-only tracing and authentication interceptors must not hide uncapped offsets.
 function writesQuery(interceptor: Expression, checker: CheckerAdapter): boolean {
   const value = initializerOf(interceptor, checker) ?? interceptor;
@@ -260,16 +270,36 @@ function writesQuery(interceptor: Expression, checker: CheckerAdapter): boolean 
     const initializer = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
     return !!initializer && staticMemberName(initializer) === 'query';
   }
+  function requestObject(target: Expression): boolean {
+    const declaration = ts.isIdentifier(target) && checker.getSymbolAtLocation(target)?.valueDeclaration;
+    const value = declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : target;
+    return !!value && ts.isCallExpression(value) && staticMemberName(value.expression) === 'getRequest';
+  }
+  function assignsQuery(call: CallExpression): boolean {
+    const callee = call.expression;
+    if (
+      (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) ||
+      staticMemberName(callee) !== 'assign' ||
+      !isUnshadowedGlobal(callee.expression, 'Object', checker) ||
+      call.arguments.length < 2
+    )
+      return false;
+    const target = ts.skipOuterExpressions(call.arguments[0]);
+    return (
+      queryObject(target) ||
+      (requestObject(target) && call.arguments.slice(1).some((source) => !!optionValue(source, 'query')))
+    );
+  }
   function visit(node: Node): boolean {
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-      const target = ts.skipOuterExpressions(node.left);
-      if (
-        staticMemberName(target) === 'query' ||
+    if (ts.isCallExpression(node) && assignsQuery(node)) return true;
+    const target = writeTarget(node);
+    if (
+      target &&
+      (staticMemberName(target) === 'query' ||
         ((ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) &&
-          queryObject(target.expression))
-      )
-        return true;
-    }
+          queryObject(target.expression)))
+    )
+      return true;
     return !!ts.forEachChild(node, visit);
   }
   return !!implementation && visit(implementation);
@@ -437,15 +467,16 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
         name: source.name,
       }));
       if (!statusesOf(requestSources, handler, context).includes('unbounded')) continue;
+      const message = `The offset applied by ${calleeText(call)}() comes from request input without a visible upper bound along this call path. Check whether upstream middleware, guards or transforms enforce a maximum. Without a cap, ${SKIPPED_ROWS}`;
       if (
         !call.arguments.slice(0, source.parameterIndex).some(ts.isSpreadElement) &&
         directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, context.checker) &&
         !hasGlobalQueryTransform(context)
       )
-        return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`));
+        return context.report(call, RULE_ID, message);
       const reason =
         'The offset is applied in a service method this request handler calls, so a limit applied inside it or by the caller could not be ruled out.';
-      return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`), reason);
+      return context.report(call, RULE_ID, message, reason);
     }
   }
 }

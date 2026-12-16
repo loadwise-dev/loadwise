@@ -252,6 +252,50 @@ test('one-hop Nest scalar offsets require direct forwarding and a known integer 
   assert.deepEqual(contexts(source.replace('skip: start', 'skip: start * 2')), [true]);
 });
 
+test('one-hop Nest offsets retain a caveat for global interceptor writes but not reads', () => {
+  function analyze(operation: string) {
+    return findings(`import { ParseIntPipe } from '@nestjs/common';
+      class Interceptor {
+        intercept(context: any, next: any) {
+          const request = context.switchToHttp().getRequest();
+          const query = request.query;
+          ${operation}
+          return next.handle();
+        }
+      }
+      declare const app: any;
+      app.useGlobalInterceptors(new Interceptor());
+      @Injectable() class Service {
+        list(start: number) { return prisma.user.findMany({ skip: start }); }
+      }
+      declare const service: Service;
+      @Controller('users') class ControllerClass {
+        @Get() list(@Query('offset', ParseIntPipe) offset: number) { return service.list(offset); }
+      }`);
+  }
+  for (const write of [
+    'query.offset %= 250;',
+    'request.query["offset"]++;',
+    '--query.offset;',
+    'Object.assign(query, { offset: 0 });',
+    'Object.assign(request, { query: { offset: 0 } });',
+  ]) {
+    const [finding] = analyze(write);
+    assert.ok(finding.contextualReason, write);
+  }
+  for (const read of [
+    'const value = +query.offset;',
+    'Object.assign({}, query);',
+    'Object.assign({}, { query: request.query });',
+    'const Object = { assign(...args: unknown[]) {} }; Object.assign(query, { offset: 0 });',
+  ]) {
+    const [finding] = analyze(read);
+    assert.equal(Boolean(finding.contextualReason), false, read);
+    assert.match(finding.message, /without a visible upper bound along this call path/);
+    assert.match(finding.message, /middleware, guards or transforms/);
+  }
+});
+
 test('one-hop Nest DTO offsets distinguish lower bounds, caps and unknown validators', () => {
   const source = `import { Min, Max, IsOptional, IsInt } from 'class-validator';
     import { Type } from 'class-transformer';
