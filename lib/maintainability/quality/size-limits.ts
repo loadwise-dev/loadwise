@@ -58,7 +58,7 @@ function migrationTableContext(source: SourceFile, file: string, lines: number, 
     .map((statement) => statement.name?.text);
   if (!exports.includes('up') || !exports.includes('down')) return;
   for (const statement of source.statements) {
-    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    if (!ts.isVariableStatement(statement) || (statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
     for (const declaration of statement.declarationList.declarations) {
       const rows = declaration.initializer && literalRows(declaration.initializer);
       if (!rows) continue;
