@@ -78,6 +78,10 @@ function buildersByRule(): Map<string, SiteFixBuilder> {
   return builders;
 }
 
+export function inlineFixRuleIds(): IterableIterator<string> {
+  return buildersByRule().keys();
+}
+
 const scriptKinds: Record<string, number> = {
   '.ts': 3,
   '.mts': 3,

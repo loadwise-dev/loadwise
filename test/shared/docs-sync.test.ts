@@ -17,7 +17,7 @@ import {
 } from '../../scripts/rule-docs.js';
 import { runNpm } from '../../scripts/pack-smoke.js';
 import { loadBuilders } from '../../lib/performance/site-fix.js';
-import varDeclaration from '../../lib/maintainability/site-fixes/var-declaration.js';
+import { inlineFixRuleIds } from '../../lib/maintainability/cli/site-fix.js';
 import { repositoryUrl, ruleDocUrl } from '../../lib/shared/reporting/rule-docs.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { ruleOptionSchemas } from '../../lib/shared/config.js';
@@ -199,7 +199,8 @@ test('every registered rule id has a page and every page has a registered rule i
 test('the shared fix registry does not leave inline edits documented as manual', async () => {
   const builders = await loadBuilders();
   assert.ok(builders?.size);
-  const ids = [...builders.keys(), ...Object.keys(varDeclaration)];
+  const ids = [...builders.keys(), ...inlineFixRuleIds()];
+  assert.ok(ids.includes('var-declaration'));
   const mismatches = ids.filter((id) => pageById.get(id)?.fixable !== 'inline');
   assert.deepEqual(mismatches, []);
 });
