@@ -76,6 +76,11 @@ export async function dispatch(args: readonly string[], checkUsage: string): Pro
     return await (await import('./check.js')).runCheck(command === 'check' ? rest : args, checkUsage);
   } catch (error) {
     const typed = unknownOptionOf(error);
-    throw typed === undefined ? error : explainUnknownOption(typed, checkOptionNames, 'check');
+    if (typed === undefined) throw error;
+    const { fixUsage } = await import('./fix/fix-usage.js');
+    if (helpOptionNames(fixUsage).includes(typed)) {
+      throw new Error(`Unknown option --${typed} for check. Run loadwise fix --help for preview and edit options.`);
+    }
+    throw explainUnknownOption(typed, checkOptionNames, 'check');
   }
 }

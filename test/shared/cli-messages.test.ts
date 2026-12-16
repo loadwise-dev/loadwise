@@ -52,6 +52,27 @@ test('an unknown check option suggests the nearest option and points to help', (
   assert.match(distant.stderr, /^Unknown option --zzzzzzzz\. Run loadwise check --help/);
 });
 
+test('check directs misplaced fix options to the fix help without running an edit', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-fix-option-');
+  for (const args of [['--apply'], ['check', '--dry-run'], ['check', '--id=123']]) {
+    const result = run(directory, ...args);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^Unknown option --(?:apply|dry-run|id) for check\. Run loadwise fix --help/);
+    assert.doesNotMatch(result.stderr, /Unexpected Loadwise error/);
+  }
+});
+
+test('root and fix help pair the local preview with an equally scoped apply', (context) => {
+  const directory = tempDirectory(context, 'loadwise-cli-help-');
+  for (const args of [['--help'], ['fix', '--help']]) {
+    const result = run(directory, ...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /loadwise fix --uncommitted +Preview.*\n +loadwise fix --uncommitted --apply/);
+    if (args[0] === 'fix') assert.match(result.stdout, /--id applies .* without --apply\. Add --dry-run/);
+  }
+});
+
 test('an unknown option on a checker, a checker subcommand or fix names that command help', (context) => {
   const directory = tempDirectory(context, 'loadwise-cli-checker-option-');
   const cases = [

@@ -5,6 +5,8 @@ description: "Commands, shared flags, exit codes, fixes, dismissals and changed-
 
 ## Everyday commands
 
+Run `npx loadwise --help` for an overview. Use `npx loadwise check --help` for scan filters and `npx loadwise fix --help` for previews and edits. A check leaves source files untouched.
+
 ```sh
 npx loadwise check                             # scan the project
 npx loadwise check --uncommitted               # scan lines changed since HEAD
@@ -213,11 +215,11 @@ If a recorded apply or reversal is interrupted, or fails with files it could not
 
 The Python debugger pilot accepts `loadwise fix --polyglot-preview <sha256> --id <finding-id>`. Save the SHA-256 of the exact UTF-8 file bytes alongside the ID from a maintainability check. The command can preview replacing a lone `breakpoint()` with `pass` in a small module containing just one zero-argument function. It honors workspace and changed-line selections and checks the file and replacement with the same optional ast-grep parser. The pilot only previews the edit. Review whether the debugger or a custom breakpoint hook is intentional before editing.
 
-Use the same directory, project configuration, workspace, and changed-line selection when going from a scan to a fix:
+Use the same directory, project configuration, workspace, and changed-line selection when going from a scan to a fix. Replace `FINDING_ID` with the reported ID. The last command writes the selected edit even without `--apply`.
 
 ```sh
 npx loadwise check ./apps/store --only perf --changed-since origin/main
-npx loadwise fix ./apps/store --only perf --changed-since origin/main
+npx loadwise fix ./apps/store --only perf --changed-since origin/main --id FINDING_ID --dry-run
 npx loadwise fix ./apps/store --only perf --changed-since origin/main --id FINDING_ID
 ```
 

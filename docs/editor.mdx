@@ -260,7 +260,7 @@ The IDE controls where inlay hints wrap. In VS Code and VSCodium, use these work
 
 Other LSP clients may need their inlay hints enabled. In [Zed](https://zed.dev/docs/reference/all-settings#inlay-hints), enable `inlay_hints.enabled` and `inlay_hints.show_other_hints`. In [Helix](https://docs.helix-editor.com/editor.html#editorlsp-section), enable `editor.lsp.display-inlay-hints` and leave `inlay-hints-length-limit` unset to avoid a client-side cap. [Neovim](https://neovim.io/doc/user/lsp/#lsp-inlay_hint) exposes `vim.lsp.inlay_hint.enable(true)`, and [Sublime LSP](https://lsp.sublimetext.io/features/#inlay-hints) uses `show_inlay_hints`. Each client decides how to display the full label.
 
-**Recommendation boxes.** In VS Code and VSCodium, Loadwise shows a box below the flagged line by default. A box shows either a single-line replacement as code or the reason for the finding followed by a list of steps. Boxes refresh while you type. If a request fails, that document falls back to inlay hints until the next successful refresh.
+**Recommendation boxes.** In VS Code and VSCodium, Loadwise shows a box below the flagged line by default. A box shows either a single-line replacement as code or the reason for the finding followed by a list of steps. When a fix requires individual review, the preview asks you to review the replacement before applying it. Editing or hiding the document cancels any pending request for its boxes. If a request fails, that document falls back to inlay hints until the next successful refresh.
 
 Set `loadwise.recommendationBoxes` to `false` to use inlay hints instead. Set `loadwise.inlineRecommendations` to `false` to hide both. Other LSP clients keep the inlay hint.
 

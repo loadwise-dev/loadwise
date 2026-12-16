@@ -10,7 +10,7 @@ function fixture(rows, { visibleFiles = ['a.ts'] } = {}) {
   const listeners = [];
   const listenersByEvent = {};
   const subscriptions = [];
-  const state = { enabled: true, rows, requests: 0, failing: new Set(), fallbackChanges: [] };
+  const state = { enabled: true, rows, requests: 0, tokens: [], failing: new Set(), fallbackChanges: [] };
   const makeEvent = (name) => (listener) => {
     listeners.push(listener);
     listenersByEvent[name] = listener;
@@ -20,6 +20,15 @@ function fixture(rows, { visibleFiles = ['a.ts'] } = {}) {
     document: { uri: { scheme, toString: () => scheme + ':' + name }, languageId: 'typescript' },
   });
   const vscode = {
+    CancellationTokenSource: class {
+      token = { isCancellationRequested: false };
+      cancel() {
+        this.token.isCancellationRequested = true;
+      }
+      dispose() {
+        this.token.disposed = true;
+      }
+    },
     CommentMode: { Preview: 1 },
     CommentThreadCollapsibleState: { Expanded: 1 },
     MarkdownString: class {
@@ -57,8 +66,9 @@ function fixture(rows, { visibleFiles = ['a.ts'] } = {}) {
   const boxes = registerCommentBox(vscode, subscriptions, {
     enabled: () => state.enabled,
     onFallbackChange: (document) => state.fallbackChanges.push(document.uri.toString()),
-    recommendationsFor: async (document) => {
+    recommendationsFor: async (document, token) => {
       state.requests += 1;
+      state.tokens.push(token);
       if (state.failing.has(document.uri.toString())) throw new Error('request failed');
       return typeof state.rows === 'function' ? state.rows(document) : state.rows;
     },
@@ -113,6 +123,14 @@ test('a replacement row shows a code block in the document language', async () =
   const { threads, refresh } = fixture([replacementRow]);
   await refresh();
   assert.equal(threads[0].comments[0].body.value, 'Replace the line with:\n\n```typescript\nONE();\n```');
+});
+
+test('a review-required replacement asks for review with or without the Tab shortcut', async () => {
+  for (const status of ['Review fix', 'Tab to review']) {
+    const { threads, refresh } = fixture([{ ...replacementRow, status }]);
+    await refresh();
+    assert.match(threads[0].comments[0].body.value, /^Review this proposed replacement before applying it\./);
+  }
 });
 
 test('only visible file editors get threads, and unchanged content is not recreated', async () => {
@@ -249,13 +267,34 @@ test('an edit invalidates an outstanding answer immediately, before the debounce
   const { refresh, settle, state, listenersByEvent, vscode, threads } = fixture(pending.promise);
   await refresh();
   listenersByEvent.edit(vscode.window.visibleTextEditors[0]);
+  assert.equal(state.tokens[0].isCancellationRequested, true);
   pending.resolve([replacementRow]);
   await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.tokens[0].disposed, true);
   assert.equal(threads.length, 0);
   state.rows = [proseRow];
   await settle();
   assert.equal(threads.length, 1);
   assert.equal(threads[0].range.startLine, proseRow.line);
+});
+
+test('hiding or disposing an editor cancels pending requests without switching to fallback hints', async () => {
+  for (const event of ['hide', 'dispose']) {
+    const pending = Promise.withResolvers();
+    const { refresh, state, listenersByEvent, vscode, subscriptions } = fixture(pending.promise);
+    await refresh();
+    if (event === 'hide') {
+      vscode.window.visibleTextEditors = [];
+      listenersByEvent.visible();
+    } else {
+      for (const subscription of subscriptions) subscription.dispose();
+    }
+    assert.equal(state.tokens[0].isCancellationRequested, true);
+    pending.reject(new Error('cancelled'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(state.tokens[0].disposed, true);
+    assert.deepEqual(state.fallbackChanges, []);
+  }
 });
 
 test('a rendering failure cleans up partial threads and keeps the other split working', async () => {
