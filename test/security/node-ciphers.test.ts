@@ -13,6 +13,24 @@ function lines(findings: LocatedFinding[]) {
   return findings.map((finding: LocatedFinding) => finding.line);
 }
 
+test('a top-level cipher test vector needs a fixed payload and an assertion against that payload', () => {
+  const source = [
+    "import assert from 'node:assert/strict';",
+    "import { createCipheriv } from 'node:crypto';",
+    "const message = Buffer.from('test');",
+    "const cipher = createCipheriv('aes-256-gcm', Buffer.alloc(32, 1), Buffer.alloc(12, 2));",
+    'const encrypted = Buffer.concat([cipher.update(message), cipher.final()]);',
+    'assert.deepEqual(decrypt(encrypted), message);',
+  ].join('\n');
+  const reason = (text: string) => cipherFindings(text)[0].contextualReason;
+  assert.match(reason(source) ?? '', /test vector/);
+  assert.equal(reason(source.replace("'test'", 'input')), undefined);
+  assert.equal(reason(source.replace('const encrypted', 'message.write(input); const encrypted')), undefined);
+  assert.equal(reason(source.replace('), message);', '), other);')), undefined);
+  assert.equal(reason(source + '\nsend(cipher);'), undefined);
+  assert.equal(reason(source.replace('Buffer.alloc(32, 1)', 'key')), undefined);
+});
+
 test('an IV filled from a random source before use is not a fixed IV', () => {
   const source = [
     "import crypto from 'node:crypto';",

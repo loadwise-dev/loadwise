@@ -82,6 +82,15 @@ test('tests, fixtures, mocks, examples and stories are test or example sources',
   assert.equal(contextOf('src/orders.ts').isTestSource, false);
 });
 
+test('end-to-end helper services need both a test package name and a local fixture dependency', () => {
+  const contextOf = (folder: string, source: string) =>
+    createFileContext(ts.createSourceFile(path.resolve(folder, 'service.ts'), source, ts.ScriptTarget.ES2022));
+  const fixture = "import { credentials } from './test-credentials';";
+  assert.equal(contextOf('packages/e2e-browser', fixture).isTestSource, true);
+  assert.equal(contextOf('packages/browser', fixture).isTestSource, false);
+  assert.equal(contextOf('packages/e2e-browser', "import { key } from './config';").isTestSource, false);
+});
+
 test('a non-production guard covers only its then branch', () => {
   const source = [
     'declare function probe(): void;',

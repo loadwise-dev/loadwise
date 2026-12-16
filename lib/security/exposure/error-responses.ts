@@ -1,5 +1,6 @@
 // error-stack-in-response: the stack of an error, or a whole error object, goes back to the client.
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { typeAnnotationOf } from '../declarations.js';
@@ -181,10 +182,18 @@ function isApplicationDataStack(read: PropertyAccessExpression, checker: Checker
   return !owner.getProperty('message');
 }
 
+function importedProductionGuard(read: PropertyAccessExpression, checker: CheckerAdapter) {
+  const conditional = read.parent;
+  if (!ts.isConditionalExpression(conditional) || conditional.whenFalse !== read) return;
+  if (!isUnshadowedGlobal(conditional.whenTrue, 'undefined', checker)) return;
+  if (importedFrom(conditional.condition, checker)?.exported === 'IS_PRODUCTION')
+    return 'The stack is omitted when the imported production flag is set. Verify that flag in deployed environments.';
+}
+
 function checkStackReads(body: Node, context: SecurityRuleContext) {
   for (const read of findStackReads(body))
     if (!underNonProductionGuard(read) && !isApplicationDataStack(read, context.checker))
-      context.report(read, ruleId, stackMessage);
+      context.report(read, ruleId, stackMessage, importedProductionGuard(read, context.checker));
 }
 
 function checkBody(body: Expression, context: SecurityRuleContext) {
