@@ -4,7 +4,7 @@ import path from 'node:path';
 import { reportNames } from '../lib/shared/reporting/checker-names.js';
 import { recognizedCommands } from '../lib/shared/check-options.js';
 import { agentCommands, checkAgentCommands } from './pack-agent-smoke.js';
-import { checkerCommands, checkCheckerCommands } from './pack-checker-smoke.js';
+import { checkerCommands, checkCheckerCommands, expectRule } from './pack-checker-smoke.js';
 import { editorCommands, checkEditorCommands } from './pack-editor-smoke.js';
 
 type Run = (args: string[], expected?: number, cwd?: string) => string;
@@ -85,11 +85,7 @@ export async function checkInstalledCommands(
   }
   for (const [checker, name] of Object.entries(reportNames)) {
     // The fixture's maintainability findings are below its default failure threshold.
-    const report = JSON.parse(run([checker, '--json'], checker === 'maint' ? 0 : 1));
-    assert(
-      report.findings.some((finding: { ruleId: string }) => finding.ruleId === rules[name]),
-      checker + ' missing ' + rules[name],
-    );
+    expectRule(run([checker, '--json'], checker === 'maint' ? 0 : 1), rules[name]);
   }
   const rule = 'array-repeated-find';
   assert.match(run(['explain', rule]), /array-repeated-find/);

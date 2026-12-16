@@ -29,8 +29,9 @@ export const checkerCommands = [
 
 type Run = (args: string[], expected?: number, cwd?: string) => string;
 
-function expectRule(output: string, rule: string): void {
+export function expectRule(output: string, rule: string): void {
   const { findings } = JSON.parse(output);
+  assert.ok(Array.isArray(findings), 'Expected a findings array for ' + rule);
   assert.ok(
     findings.some((finding: { ruleId: string }) => finding.ruleId === rule),
     'Missing packaged finding ' + rule,
@@ -78,7 +79,9 @@ function checkDatabase(project: string, run: Run): void {
     run(['perf', 'db', '--engine', 'sqlite', '--sqlite-file', 'sample.sqlite', '--queries', 'queries.sql', '--json']),
   );
   assert.equal(report.engine, 'sqlite');
-  assert.equal(report.plans.length, 1);
+  const plans = report.plans;
+  assert.ok(Array.isArray(plans), 'Expected SQLite plans');
+  assert.equal(plans.length, 1);
 }
 
 export function checkCheckerCommands(project: string, run: Run): void {
