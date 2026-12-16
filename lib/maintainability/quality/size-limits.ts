@@ -1,6 +1,7 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import ts from 'typescript';
-import { walkNodes } from '../analysis/walk.js';
+import { searchNodes, walkNodes } from '../analysis/walk.js';
+import { hasModifier } from './modifiers.js';
 import { functionAnchor } from './functions.js';
 import { generatedSource } from './duplicates.js';
 import { isVendoredMinified } from '../../shared/analysis/execution-context.js';
@@ -27,6 +28,47 @@ function linesOfCode(sourceFile: SourceFile, root: Node = sourceFile): number {
     for (let line = first; line <= last; line++) codeLines.add(line);
   }
   return codeLines.size;
+}
+
+function literalRows(initializer: ts.Expression): ts.ArrayLiteralExpression | undefined {
+  const rows =
+    ts.isCallExpression(initializer) &&
+    ts.isPropertyAccessExpression(initializer.expression) &&
+    initializer.expression.name.text === 'map'
+      ? initializer.expression.expression
+      : initializer;
+  if (!ts.isArrayLiteralExpression(rows) || !rows.elements.every(ts.isObjectLiteralExpression)) return;
+  const dynamic = searchNodes(rows, (node) => {
+    if (ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node) || ts.isPropertyAssignment(node))
+      return;
+    if (ts.isIdentifier(node) && ts.isPropertyAssignment(node.parent) && node.parent.name === node) return;
+    if (ts.isNumericLiteral(node) || ts.isStringLiteralLike(node) || node.kind === ts.SyntaxKind.NullKeyword) return;
+    if (node.kind !== ts.SyntaxKind.TrueKeyword && node.kind !== ts.SyntaxKind.FalseKeyword) return 'stop';
+  });
+  if (!dynamic) return rows;
+}
+
+// Keeping a migration's data snapshot beside its rollback can be intentional.
+// Count the mapping callback and all other executable code against the limit.
+function migrationTableContext(source: SourceFile, file: string, lines: number, limit: number): string | undefined {
+  if (limit !== defaultLimits.largeModuleLines || !/(?:^|\/)migrations\//i.test(normalizeSlashes(file))) return;
+  const exports = source.statements
+    .filter(ts.isFunctionDeclaration)
+    .filter((statement) => statement.body && hasModifier(statement, ts.SyntaxKind.ExportKeyword))
+    .map((statement) => statement.name?.text);
+  if (!exports.includes('up') || !exports.includes('down')) return;
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const rows = declaration.initializer && literalRows(declaration.initializer);
+      if (!rows) continue;
+      const tableLines = linesOfCode(source, rows);
+      // The opening and closing brackets can share lines with other statements.
+      const sharedBoundaryLines = 2;
+      if (tableLines > limit && lines - tableLines + sharedBoundaryLines <= limit)
+        return 'A static table accounts for the excess lines in this migration. Keeping historical data with the rollback can be intentional.';
+    }
+  }
 }
 
 // Count implementations. Overload signatures and abstract members have no body. A getter
@@ -93,11 +135,13 @@ function checkSizeLimits(
   if (lineCount > limits.largeModuleLines) {
     const lines = linesOfCode(sourceFile);
     if (lines > limits.largeModuleLines) {
+      const contextualReason = migrationTableContext(sourceFile, file, lines, limits.largeModuleLines);
       findings.push({
         file,
         line: 1,
         column: 1,
         ruleId: 'large-module',
+        ...(contextualReason && { contextualReason }),
         message: `This module has ${lines} lines of code (limit ${limits.largeModuleLines}, comments and blank lines excluded). A file this long mixes responsibilities and is hard to navigate. Split it by responsibility into modules that each have one reason to change, and keep the current file as the entry point that re-exports them if callers depend on it.`,
       });
     }
