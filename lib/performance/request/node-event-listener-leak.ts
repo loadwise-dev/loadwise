@@ -1,13 +1,18 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { isBulkListenerRegistration } from './bulk-listener-registration.js';
 import { hasEffectDestroyedFreshNodeCleanup, isStoredReceiverAlias } from './effect-node-cleanup.js';
-import { isFixedEmitterLoop } from './fixed-emitter-loop.js';
+import { isFixedEmitterLoop, visitsChildPipes } from './fixed-emitter-loop.js';
 import { isFreshLoopSocket } from './fresh-loop-socket.js';
 import { isFreshMappedElement } from './fresh-mapped-elements.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { isRequestLocalEmitter } from './request-local-emitters.js';
 import { frameworkMountHook, isFrameworkUnmountHook, svelteEffectRune } from '../frontend/lifecycle-frameworks.js';
-import { isNonEscapingLocalTarget, removesStoredSubscription } from './framework-listener-cleanup.js';
+import {
+  isNonEscapingLocalTarget,
+  removesStoredSubscription,
+  removesVueRefListener,
+  usesHookDisposer,
+} from './framework-listener-cleanup.js';
 import { propertyName } from '../schema/ts-helpers.js';
 import { resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import {
@@ -635,10 +640,19 @@ function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRu
     const enclosingFn = ts.findAncestor(hook.parent, ts.isFunctionLike);
     if (enclosingFn && hasUnmountCleanup(enclosingFn, call, hook, context.checker)) return;
   }
+  let reason: string | undefined;
+  if (hook && !loop && callee.name.text === 'on' && usesHookDisposer(call, hook, context.checker))
+    reason = 'The hook uses the subscription result for cleanup. Verify that it unsubscribes this listener.';
+  if (hook && !loop && callee.name.text === 'addEventListener' && removesVueRefListener(call, hook, context.checker))
+    reason =
+      'The unmount hook removes the listener through the same ref. Check that it still points at the mounted target.';
+  if (!hook && loop && visitsChildPipes(loop, call, context.checker))
+    reason = 'This loop visits each output pipe of a newly spawned child once. Verify that the pipes remain distinct.';
   context.report(
     call,
     'node-event-listener-leak',
     'Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.',
+    reason,
   );
 }
 

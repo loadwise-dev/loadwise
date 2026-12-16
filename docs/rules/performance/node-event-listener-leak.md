@@ -16,6 +16,12 @@ The lifecycle hooks are `useEffect`, `useLayoutEffect`, `onMounted` and `onBefor
 
 React Native and Expo emitters return a subscription instead of taking a remover: `const subscription = AppState.addEventListener('change', onChange)` is accepted when the same scope calls `subscription.remove()`.
 
+Use `--include-contextual` to review cases where cleanup looks likely but depends on the library or component lifecycle.
+
+- A synchronous React effect or Svelte mount hook uses the result of `.on()` as a disposer. Verify that calling it actually unsubscribes the listener. An ordinary Node emitter that returns itself still needs explicit removal.
+- Vue's `onMounted` reads an element from a ref and `onUnmounted` removes the same event and handler through that ref. Check whether the ref still points to the original element at unmount.
+- A loop visits `stdout` and `stderr` once each on a locally spawned child process. Repeating the same pipe or using a child shared across calls keeps the warning.
+
 For example, calling `sharedSocket.on('close', handler)` on every iteration accumulates handlers on the same socket. The rule recognizes cases where each iteration creates its own Node.js socket. It also recognizes a registry's bulk registration method forwarding caller-supplied listeners to its own registration method with a corresponding removal API.
 
 Inside a request handler, a listener on a local stream is accepted when the handler first arranges to destroy the stream. The stream must be a `const` declared directly in the handler body and set from a call or an `await`ed call, such as `fs.createReadStream(path)`. This stream exception does not apply to listeners inside a loop or lifecycle hook; the hook cases below have their own rules.
