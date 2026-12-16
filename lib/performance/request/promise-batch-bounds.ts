@@ -1,5 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
-import { effectiveProperty, resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { resolveImportedBinding, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
 import { smallLiteralLimit } from '../collections/collection-bindings.js';
 import { standardInterface } from '../collections/repeated.js';
 import { constSource, containsMatchingNode, identifiersByName, valueSymbol } from './phase5-ast.js';
@@ -69,78 +69,6 @@ function fixedListSize(identifier: Identifier, source: Expression, checker: Chec
 export function isSmallLiteralWithFixedPushes(identifier: Identifier, checker: CheckerAdapter): boolean {
   const source = constSource(identifier, checker);
   return !!source && fixedListSize(identifier, source, checker) !== undefined;
-}
-
-function queuedTask(reference: Identifier, checker: CheckerAdapter): Identifier | undefined {
-  const member = reference.parent;
-  if (!ts.isPropertyAccessExpression(member) || member.expression !== reference || member.name.text !== 'push') return;
-  const push = member.parent;
-  if (
-    !ts.isCallExpression(push) ||
-    push.expression !== member ||
-    push.arguments.length !== 1 ||
-    !ts.isExpressionStatement(push.parent)
-  )
-    return;
-  const [task] = push.arguments;
-  if (
-    !ts.isCallExpression(task) ||
-    !ts.isPropertyAccessExpression(task.expression) ||
-    task.expression.name.text !== 'addTask' ||
-    !ts.isIdentifier(task.expression.expression)
-  )
-    return;
-  const [callback] = task.arguments;
-  if (task.arguments.length !== 1 || !ts.isArrowFunction(callback) || callback.parameters.length) return;
-  const queue = task.expression.expression;
-  const initial = constSource(queue, checker);
-  if (
-    !initial ||
-    !ts.isNewExpression(initial) ||
-    !ts.isIdentifier(initial.expression) ||
-    !initial.expression.text.endsWith('Queue')
-  )
-    return;
-  const options = initial.arguments?.[0];
-  if (!options || !ts.isObjectLiteralExpression(options)) return;
-  const limit = effectiveProperty(options, 'concurrency');
-  if (!limit || limit === 'unknown' || !ts.isPropertyAssignment(limit) || !ts.isNumericLiteral(limit.initializer))
-    return;
-  const concurrency = Number(limit.initializer.text);
-  if (Number.isSafeInteger(concurrency) && concurrency > 0) return queue;
-}
-
-// Only an existing, shared queue bounds the running tasks. Enqueuing a callback
-// per item can still grow the waiting list and allocate a promise for each item.
-export function queuedBatchReason(list: Identifier, checker: CheckerAdapter): string | undefined {
-  const initial = constSource(list, checker);
-  if (!initial || !ts.isArrayLiteralExpression(initial) || initial.elements.length) return;
-  const binding = valueSymbol(list, checker);
-  const declaration = binding?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration)) return;
-  const scope = declaration.parent.parent.parent;
-  if (!ts.isBlock(scope)) return;
-  let shared: Identifier | undefined;
-  for (const reference of identifiersByName(scope).get(list.text) ?? []) {
-    if (reference === declaration.name || reference === list || valueSymbol(reference, checker) !== binding) continue;
-    const queue = queuedTask(reference, checker);
-    const owner = queue && valueSymbol(queue, checker)?.valueDeclaration;
-    if (!owner || owner.end > declaration.pos || (shared && owner !== valueSymbol(shared, checker)?.valueDeclaration))
-      return;
-    shared = queue;
-  }
-  if (!shared) return;
-  const scheduler = valueSymbol(shared, checker);
-  for (const reference of identifiersByName(scope).get(shared.text) ?? []) {
-    if (valueSymbol(reference, checker) !== scheduler) continue;
-    const access = reference.parent;
-    if (
-      (ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) &&
-      ts.isAssignmentTarget(access)
-    )
-      return;
-  }
-  return 'The queue has a configured concurrency limit. Verify that it honors the limit and that the pending batch fits in memory.';
 }
 
 export function configuredBatchReason(input: Expression, checker: CheckerAdapter): string | undefined {

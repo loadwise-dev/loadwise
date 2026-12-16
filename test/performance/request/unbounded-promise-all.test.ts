@@ -155,27 +155,41 @@ test('small imported key tables and injected service lists retain a review note'
   );
 });
 
-test('a shared queue must limit deferred work for every task in the batch', () => {
-  const source = `const queue = new ExecutorQueue({concurrency: 2});
+test('queued batches retain the pending memory warning regardless of queue implementation or alias writes', () => {
+  const source = `import PQueue from 'p-queue';
+    const queue = new PQueue({concurrency: 2});
     async function submit(items: string[]) {
       const jobs = [];
       for (const item of items) {
-        jobs.push(queue.addTask(() => send(item)));
+        jobs.push(queue.add(() => send(item)));
       }
       await Promise.all(jobs);
     }`;
-  const report = (input: string) => lint(input).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
-  const [bounded] = report(source);
-  assert.ok(bounded.contextualReason);
-  assert.match(bounded.message, /pending promise/);
+  const lookalike = source
+    .replace(
+      "import PQueue from 'p-queue';",
+      `class PQueue {
+      constructor(public options: { concurrency: number }) {}
+      addTask(task: () => Promise<void>) { return task(); }
+    }`,
+    )
+    .replace('queue.add(', 'queue.addTask(');
   for (const candidate of [
-    source.replace('concurrency: 2', 'concurrency: Infinity'),
-    source.replace('const jobs', 'queue.concurrency = Infinity; const jobs'),
-    source.replace('() => send', 'send'),
-    source.replace('await Promise.all', 'jobs.push(send("extra")); await Promise.all'),
-    source.replace('jobs.push', 'const queue = new ExecutorQueue({concurrency: 2}); jobs.push'),
-  ])
-    assert.equal(report(candidate)[0].contextualReason, undefined);
+    lookalike,
+    source,
+    lookalike.replace('const jobs', 'const options = queue.options; options.concurrency = Infinity; const jobs'),
+    source.replace('const jobs', 'const alias = queue; alias.concurrency = Infinity; const jobs'),
+    lookalike.replace('concurrency: 2', 'concurrency: Infinity'),
+    lookalike.replace('const jobs', 'queue.concurrency = Infinity; const jobs'),
+    lookalike.replace('() => send', 'send'),
+    lookalike.replace('await Promise.all', 'jobs.push(send("extra")); await Promise.all'),
+    lookalike.replace('jobs.push', 'const queue = new PQueue({concurrency: 2}); jobs.push'),
+  ]) {
+    const warnings = lint(candidate).filter(({ ruleId }) => ruleId === 'unbounded-promise-all');
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].contextualReason, undefined);
+    assert.match(warnings[0].message, /pending promise/);
+  }
 });
 
 test('guarded drains distinguish waiting on a batch from scheduling new tasks', () => {

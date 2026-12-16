@@ -1,5 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
-import { configuredBatchReason, isSmallLiteralWithFixedPushes, queuedBatchReason } from './promise-batch-bounds.js';
+import { configuredBatchReason, isSmallLiteralWithFixedPushes } from './promise-batch-bounds.js';
 import { hasPromiseType } from '../async/awaits.js';
 import { declaredTypeNode, smallLiteralLimit, syncCallback } from '../collections/collection-bindings.js';
 import { hasSmallReadonlyTuple } from '../collections/collection-bounds.js';
@@ -533,6 +533,9 @@ function transformsSmallCollection(source: Expression, checker: CheckerAdapter):
 function promiseAllMessage(input: Expression, checker: CheckerAdapter, settled: boolean): string {
   if (settled)
     return 'Promise.allSettled runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.';
+  const initial = ts.isIdentifier(input) && constSource(input, checker);
+  if (initial && ts.isArrayLiteralExpression(initial) && !initial.elements.length)
+    return 'Promise.all waits on a batch with no clear size limit. Check concurrency where work starts. Even a queue that limits concurrency can retain a pending promise per item and exhaust memory.';
   const coverage = sharedSemaphoreCoverage(input, checker);
   if (coverage === 'mapper')
     return 'The semaphore limits concurrent work. Mapping the collection still creates one promise per item before awaiting Promise.all.';
@@ -611,17 +614,13 @@ function checkUnboundedPromiseAll(call: CallExpression, context: PerformanceRule
   if (isDbQueryInMap(arg)) return;
   if (ts.isCallExpression(arg) && !isUnboundedCollection(arg, context.checker)) return;
   if (singleUseSource && transformsSmallCollection(singleUseSource, context.checker)) return;
-  const queueReason = ts.isIdentifier(schedulerInput) ? queuedBatchReason(schedulerInput, context.checker) : undefined;
   const reason =
     cliReason ??
-    queueReason ??
     configuredBatchReason(schedulerInput, context.checker) ??
     (waitsForExistingBatch(call, arg)
       ? 'This waits for a batch already stored on an object. Check concurrency where the work starts.'
       : undefined);
-  const message = queueReason
-    ? 'The queue receives a task and creates a pending promise for each item. Large batches can still use substantial memory.'
-    : promiseAllMessage(schedulerInput, context.checker, settled);
+  const message = promiseAllMessage(schedulerInput, context.checker, settled);
   context.report(call, 'unbounded-promise-all', message, reason);
 }
 
