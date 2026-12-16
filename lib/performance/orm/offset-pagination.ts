@@ -247,10 +247,11 @@ function directQueryOffset(
   value: Expression,
   parameter: ParameterDeclaration,
   handler: FunctionWithBody,
-  method: FunctionWithBody,
   checker: CheckerAdapter,
 ): boolean {
+  const method = parameter.parent;
   if (
+    !hasFunctionBody(method) ||
     !ts.isIdentifier(argument) ||
     !ts.isIdentifier(parameter.name) ||
     parameter.initializer ||
@@ -341,7 +342,7 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
       if (!statusesOf(requestSources, handler, context).includes('unbounded')) continue;
       if (
         !call.arguments.slice(0, source.parameterIndex).some(ts.isSpreadElement) &&
-        directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, method, context.checker)
+        directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, context.checker)
       )
         return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`));
       const reason =
