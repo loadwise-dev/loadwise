@@ -596,14 +596,38 @@ function hasVueStyleBlock(region: string): boolean {
   return blocks.some((block) => block.tagName.toLowerCase() === 'style');
 }
 
+// Only infer visibility from a single scoped block of flat class selectors. Conditional, nested and
+// repeated rules can change the cascade, so leave their visibility unknown.
+function hiddenVueClasses(suffix: string): ReadonlySet<string> | undefined {
+  if (!suffix.includes('display')) return;
+  const block = /^<style\s+scoped\s*>([^<]*)<\/style>$/.exec(suffix.trim());
+  if (!block) return;
+  const css = block[1].trim();
+  if (css.includes('/*') || css.includes('\\')) return;
+  const rule = /\.([a-zA-Z_][\w-]*)\s*\{([^{}]*)\}\s*/y;
+  const seen = new Set<string>();
+  const hidden = new Set<string>();
+  while (rule.lastIndex < css.length) {
+    const match = rule.exec(css);
+    if (!match || seen.has(match[1])) return;
+    seen.add(match[1]);
+    if (/^display\s*:\s*none\s*;?$/.test(match[2].trim())) hidden.add(match[1]);
+  }
+  return hidden.size ? hidden : undefined;
+}
+
 /** Parse the selected SFC block until its matching end tag, using the markup parser's normal token boundaries. */
 function vueBlockDocument(file: string, text: string, start: number, observers?: TemplateObservers): MarkupDocument {
   const parser = new TemplateParser(text, 'vue', start, text.length, undefined, observers);
   const roots = parser.parse(true);
+  const suffix = text.slice(parser.nextOffset);
+  const precedingStyles = hasVueStyleBlock(text.slice(0, start));
+  const hiddenClasses = !precedingStyles && hiddenVueClasses(suffix);
   return {
     file,
     text,
-    componentStyles: hasVueStyleBlock(text.slice(0, start)) || hasVueStyleBlock(text.slice(parser.nextOffset)),
+    componentStyles: precedingStyles || hasVueStyleBlock(suffix),
+    ...(hiddenClasses && { hiddenClasses }),
     roots,
   };
 }

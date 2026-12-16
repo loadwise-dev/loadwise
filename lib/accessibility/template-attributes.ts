@@ -158,6 +158,10 @@ function vueAttribute(
   const eventName = name.startsWith('@') ? name.slice(1) : name.startsWith('v-on:') ? name.slice(5) : undefined;
   if (eventName !== undefined) {
     const [event, ...modifiers] = eventName.split('.');
+    if (event === 'click' && !modifiers.length && rawValue) {
+      const focusTarget = /^([a-zA-Z_$][\w$]*)\??\.focus\(\);?$/.exec(rawValue.trim())?.[1];
+      if (focusTarget) return { kind: 'attribute', name: 'onclick', value: { kind: 'dynamic', focusTarget } };
+    }
     const preventsDefault = vuePreventsFirst(modifiers);
     if (event === 'click' && !rawValue?.trim() && modifiers.includes('stop') && !preventsDefault)
       return nonActivatingClick;
