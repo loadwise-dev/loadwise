@@ -13,8 +13,14 @@ const files = {
   }`,
   'node_modules/@nestjs/common/index.d.ts': `export declare function Controller(path?: string): ClassDecorator;
     export declare function Get(path?: string): MethodDecorator;
-    export declare function Query(name?: string): ParameterDecorator;
-    export declare function Injectable(): ClassDecorator;`,
+    export declare function Query(name?: string, ...pipes: unknown[]): ParameterDecorator;
+    export declare function Injectable(): ClassDecorator;
+    export declare function Module(options: object): ClassDecorator;
+    export declare function UsePipes(...pipes: unknown[]): ClassDecorator & MethodDecorator;
+    export declare function UseInterceptors(...interceptors: unknown[]): ClassDecorator & MethodDecorator;
+    export declare class ParseIntPipe {}
+    export declare class ValidationPipe { constructor(options?: object) }`,
+  'node_modules/@nestjs/core/index.d.ts': 'export declare const APP_PIPE: string, APP_INTERCEPTOR: string;',
   'node_modules/@prisma/client/index.d.ts': "export * from '.prisma/client';",
   'node_modules/.prisma/client/index.d.ts': `export interface UserDelegate {
       findMany(args?: object): Promise<{ id: number }[]>;
@@ -196,7 +202,16 @@ test('accepts a field capped by a schema declared in the same file', () => {
 });
 
 test('one-hop Nest scalar offsets require direct forwarding and a known integer pipe', () => {
-  const source = `import { ParseIntPipe } from '@nestjs/common';
+  const source = `import { ParseIntPipe, UsePipes, UseInterceptors } from '@nestjs/common';
+    import * as nest from '@nestjs/common';
+    const customPipe = { transform(value: number) { return Math.min(value, 250); } };
+    class CapOffset {
+      intercept(ctx: any, next: any) {
+        const query = ctx.switchToHttp().getRequest().query;
+        query.offset = Math.min(query.offset, 250);
+        return next.handle();
+      }
+    }
     @Injectable() class Service {
       list(start: number) { return prisma.user.findMany({ skip: start }); }
     }
@@ -206,6 +221,30 @@ test('one-hop Nest scalar offsets require direct forwarding and a known integer 
     }`;
   const contexts = (code: string) => findings(code).map((finding) => Boolean(finding.contextualReason));
   assert.deepEqual(contexts(source), [false]);
+  assert.deepEqual(contexts(source.replace("offset', ParseIntPipe", "offset', new ParseIntPipe()")), [false]);
+  assert.deepEqual(contexts(source.replace('@Get()', '@Get() @nest.UsePipes(customPipe)')), [true]);
+  assert.deepEqual(contexts(source.replace('@Get()', '@Get() @UseInterceptors(CapOffset)')), [true]);
+  assert.deepEqual(
+    contexts(
+      source
+        .replace('@Get()', '@Get() @UseInterceptors(CapOffset)')
+        .replace('query.offset = Math.min(query.offset, 250);', 'console.log(query.offset);'),
+    ),
+    [false],
+  );
+  assert.deepEqual(contexts(source.replace('@Controller', '@UseInterceptors(CapOffset) @Controller')), [true]);
+  assert.deepEqual(
+    contexts(
+      source +
+        `
+    import { Module } from '@nestjs/common';
+    import { APP_INTERCEPTOR } from '@nestjs/core';
+    @Module({ providers: [{ provide: APP_INTERCEPTOR, useClass: CapOffset }] }) class AppModule {}
+  `,
+    ),
+    [true],
+  );
+  assert.deepEqual(contexts(source + 'declare const app: any; app.useGlobalInterceptors(new CapOffset());'), [true]);
   assert.deepEqual(contexts(source.replace("offset', ParseIntPipe", "offset', customPipe")), [true]);
   assert.deepEqual(contexts(source.replace('return service', 'validate(offset); return service')), [true]);
   assert.deepEqual(contexts(source.replace('@Get()', '@Get() @UsePipes(customPipe)')), [true]);
@@ -232,8 +271,10 @@ test('one-hop Nest DTO offsets distinguish lower bounds, caps and unknown valida
   const contexts = (code: string, setup = 'app.useGlobalPipes(new ValidationPipe({ transform: true }));') =>
     lint(header + code, {
       ...files,
-      'bootstrap.ts': `import { ValidationPipe } from '@nestjs/common';
+      'bootstrap.ts': `import { Module, ValidationPipe } from '@nestjs/common';
+        import * as core from '@nestjs/core';
         import { APP_PIPE as globalPipe } from '@nestjs/core';
+        class CapOffsetPipe { transform(input: any) { input.skip = Math.min(input.skip, 250); return input; } }
         declare const app: any;
         ${setup}`,
     })
@@ -241,8 +282,13 @@ test('one-hop Nest DTO offsets distinguish lower bounds, caps and unknown valida
       .map((finding) => Boolean(finding.contextualReason));
   assert.deepEqual(contexts(source), [false]);
   assert.deepEqual(contexts(source, 'app.useGlobalPipes(new ValidationPipe(), new CapOffsetPipe());'), [true]);
-  assert.deepEqual(contexts(source, 'const provider = { provide: globalPipe, useClass: CapOffsetPipe };'), [true]);
-  assert.deepEqual(contexts(source, 'const provider = { provide: globalPipe, useClass: ValidationPipe };'), [false]);
+  assert.deepEqual(contexts(source, ''), [false]);
+  assert.deepEqual(contexts(source, 'const provider = { provide: globalPipe, useClass: CapOffsetPipe };'), [false]);
+  const registration = (token: string, pipe: string) =>
+    `@Module({ providers: [{ provide: ${token}, useClass: ${pipe} }] }) class AppModule {}`;
+  assert.deepEqual(contexts(source, registration('globalPipe', 'CapOffsetPipe')), [true]);
+  assert.deepEqual(contexts(source, registration('core.APP_PIPE', 'CapOffsetPipe')), [true]);
+  assert.deepEqual(contexts(source, registration('globalPipe', 'ValidationPipe')), [false]);
   assert.deepEqual(contexts(source.replace('@Min(0)', '@Min(0) @Max(250)')), []);
   assert.deepEqual(contexts(source.replace('@Min(0)', '@Min(0) @ValidateRange()')), [true]);
   assert.deepEqual(contexts(source.replace('return prisma', 'normalize(pager); return prisma')), [true]);

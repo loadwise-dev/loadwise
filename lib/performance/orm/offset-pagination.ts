@@ -8,6 +8,7 @@ import { initializerOf, declaredInPackage, decoratorsOf, decoratorCall } from '.
 import {
   effectiveProperty,
   referencesOf,
+  importedMember,
   staticMemberName,
   resolveImportedBinding,
   isUnshadowedGlobal,
@@ -244,32 +245,75 @@ function lowerBoundOnly(field: Node, checker: CheckerAdapter): boolean {
   return minimum;
 }
 
-const customGlobalPipes = new WeakMap<PerformanceRuleContext['program'], boolean>();
+// Read-only tracing and authentication interceptors must not hide uncapped offsets.
+function writesQuery(interceptor: Expression, checker: CheckerAdapter): boolean {
+  const value = initializerOf(interceptor, checker) ?? interceptor;
+  const implementation = ts.isNewExpression(value) ? initializerOf(value.expression, checker) : value;
+  function queryObject(target: Expression): boolean {
+    if (staticMemberName(target) === 'query') return true;
+    if (!ts.isIdentifier(target)) return false;
+    const declaration = checker.getSymbolAtLocation(target)?.valueDeclaration;
+    if (declaration && ts.isBindingElement(declaration)) {
+      const key = declaration.propertyName ?? declaration.name;
+      return ts.isIdentifier(key) && key.text === 'query';
+    }
+    const initializer = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
+    return !!initializer && staticMemberName(initializer) === 'query';
+  }
+  function visit(node: Node): boolean {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const target = ts.skipOuterExpressions(node.left);
+      if (
+        staticMemberName(target) === 'query' ||
+        ((ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) &&
+          queryObject(target.expression))
+      )
+        return true;
+    }
+    return !!ts.forEachChild(node, visit);
+  }
+  return !!implementation && visit(implementation);
+}
+
+const globalQueryTransforms = new WeakMap<PerformanceRuleContext['program'], boolean>();
 
 // A global pipe may clamp or replace the query before it reaches the handler.
-function hasCustomGlobalPipe({ program, checker }: PerformanceRuleContext): boolean {
-  const cached = customGlobalPipes.get(program);
+function hasGlobalQueryTransform({ program, checker }: PerformanceRuleContext): boolean {
+  const cached = globalQueryTransforms.get(program);
   if (cached !== undefined) return cached;
   function validationPipe(pipe: Expression, useClass = false): boolean {
     const value = ts.skipOuterExpressions(pipe);
     const target = useClass ? value : ts.isNewExpression(value) && value.expression;
-    const binding = target && resolveImportedBinding(target, checker);
+    const binding = target && importedMember(target, checker);
     return !!binding && binding.module === '@nestjs/common' && binding.exported === 'ValidationPipe';
   }
+  function transformsQuery(provider: Expression): boolean {
+    const entry = initializerOf(provider, checker) ?? provider;
+    if (!ts.isObjectLiteralExpression(entry)) return false;
+    const token = optionValue(entry, 'provide');
+    if (!token) return false;
+    const binding = importedMember(token, checker);
+    const name = binding?.module === '@nestjs/core' ? binding.exported : ts.isStringLiteralLike(token) && token.text;
+    const implementation = optionValue(entry, 'useClass');
+    const instance = optionValue(entry, 'useValue');
+    if (name === 'APP_PIPE')
+      return implementation ? !validationPipe(implementation, true) : !instance || !validationPipe(instance);
+    const interceptor = implementation ?? instance;
+    return name === 'APP_INTERCEPTOR' && !!interceptor && writesQuery(interceptor, checker);
+  }
   function visit(node: Node): boolean {
-    if (
-      ts.isCallExpression(node) &&
-      staticMemberName(node.expression) === 'useGlobalPipes' &&
-      node.arguments.some((pipe) => !validationPipe(pipe))
-    )
-      return true;
-    if (ts.isObjectLiteralExpression(node)) {
-      const token = optionValue(node, 'provide');
-      const binding = token && resolveImportedBinding(token, checker);
-      if (binding?.module === '@nestjs/core' && binding.exported === 'APP_PIPE') {
-        const provider = optionValue(node, 'useClass');
-        const instance = optionValue(node, 'useValue');
-        return provider ? !validationPipe(provider, true) : !instance || !validationPipe(instance);
+    if (ts.isCallExpression(node)) {
+      const method = staticMemberName(node.expression);
+      if (method === 'useGlobalPipes' && node.arguments.some((pipe) => !validationPipe(pipe))) return true;
+      if (method === 'useGlobalInterceptors' && node.arguments.some((value) => writesQuery(value, checker)))
+        return true;
+      if (ts.isDecorator(node.parent)) {
+        const binding = importedMember(node.expression, checker);
+        if (binding?.module === '@nestjs/common' && binding.exported === 'Module') {
+          const providers = optionValue(node.arguments[0], 'providers');
+          const list = providers && (initializerOf(providers, checker) ?? providers);
+          if (list && ts.isArrayLiteralExpression(list) && list.elements.some(transformsQuery)) return true;
+        }
       }
     }
     return !!ts.forEachChild(node, visit);
@@ -280,10 +324,12 @@ function hasCustomGlobalPipe({ program, checker }: PerformanceRuleContext): bool
       !file.isDeclarationFile &&
       !/[\\/]node_modules[\\/]/i.test(file.fileName) &&
       !hasTestCaseFileName(file.fileName) &&
-      (file.text.includes('useGlobalPipes') || file.text.includes('APP_PIPE')) &&
+      (file.text.includes('useGlobalPipes') ||
+        file.text.includes('useGlobalInterceptors') ||
+        file.text.includes('providers')) &&
       visit(file),
   );
-  customGlobalPipes.set(program, result);
+  globalQueryTransforms.set(program, result);
   return result;
 }
 
@@ -319,9 +365,14 @@ function directQueryOffset(
   if (
     [handler, handler.parent].some((owner) =>
       decoratorsOf(owner).some((decorator) => {
-        const call = decoratorCall(decorator);
+        const call = decorator.expression;
+        if (!ts.isCallExpression(call)) return false;
+        const binding = importedMember(call.expression, checker);
+        if (binding?.module !== '@nestjs/common')
+          return ts.isIdentifier(call.expression) && call.expression.text === 'UsePipes';
         return (
-          call && (call.name === 'UsePipes' || resolveImportedBinding(call.callee, checker)?.exported === 'UsePipes')
+          binding.exported === 'UsePipes' ||
+          (binding.exported === 'UseInterceptors' && call.arguments.some((value) => writesQuery(value, checker)))
         );
       }),
     )
@@ -329,7 +380,8 @@ function directQueryOffset(
     return false;
   const uses = referencesOf(parameter.name, method.body, checker);
   if (query.args.length === 2 && ts.isStringLiteralLike(query.args[0])) {
-    const pipe = resolveImportedBinding(query.args[1], checker);
+    const argumentPipe = ts.skipOuterExpressions(query.args[1]);
+    const pipe = importedMember(ts.isNewExpression(argumentPipe) ? argumentPipe.expression : argumentPipe, checker);
     return (
       pipe?.module === '@nestjs/common' && pipe.exported === 'ParseIntPipe' && uses.length === 1 && uses[0] === value
     );
@@ -388,7 +440,7 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
       if (
         !call.arguments.slice(0, source.parameterIndex).some(ts.isSpreadElement) &&
         directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, context.checker) &&
-        !hasCustomGlobalPipe(context)
+        !hasGlobalQueryTransform(context)
       )
         return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`));
       const reason =
