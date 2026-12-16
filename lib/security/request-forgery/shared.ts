@@ -251,6 +251,11 @@ function isContainedPath(sink: Node, expression: Expression, context: SecurityRu
       isPathSeparator(endsWithSeparator.call.arguments[0], checker);
     return separatorChecked && sameValue(value.whenTrue, root, checker) ? strip(value.whenFalse) : undefined;
   }
+  return isGuardedByCondition(sink, boundedPrefix) || hasRelativeBoundary(sink, relativeToRoot, context);
+}
+
+function hasRelativeBoundary(sink: Node, relativeToRoot: (value: Expression) => boolean, context: SecurityRuleContext) {
+  const { checker } = context;
   const rejectsParent = (condition: Expression, truth: boolean) => {
     const found = methodCall(condition, 'startsWith');
     if (truth || !found) return false;
@@ -284,10 +289,9 @@ function isContainedPath(sink: Node, expression: Expression, context: SecurityRu
     );
   };
   return (
-    isGuardedByCondition(sink, boundedPrefix) ||
-    (isGuardedByCondition(sink, rejectsAbsolute) &&
-      (isGuardedByCondition(sink, rejectsParent) ||
-        (isGuardedByCondition(sink, rejectsParentValue) && isGuardedByCondition(sink, rejectsParentDirectory))))
+    isGuardedByCondition(sink, rejectsAbsolute) &&
+    (isGuardedByCondition(sink, rejectsParent) ||
+      (isGuardedByCondition(sink, rejectsParentValue) && isGuardedByCondition(sink, rejectsParentDirectory)))
   );
 }
 
@@ -658,6 +662,8 @@ export {
   checkedAgainstLiteral,
   urlReferenceEscapes,
   isContainedPath,
+  hasRelativeBoundary,
+  pathCall,
   isAllowedHost,
   isAllowedOriginPrefix,
   isRelativeRedirect,

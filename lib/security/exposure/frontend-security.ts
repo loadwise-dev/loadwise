@@ -14,7 +14,8 @@ import { hasDomPurifyAt, isJsonScript, jsonScriptAdvice } from './react-html.js'
 import { projectDeclares } from './package-manifest.js';
 import { assessMessageListener } from './message-effects.js';
 import { checkHostMessageListener, reportMessageListener } from './message-listeners.js';
-import { isSensitiveKey, storedCredentialKey } from './storage-keys.js';
+import { carriesSensitiveKey, propertyKey, wildcardTargetOrigin } from './message-payload.js';
+import { storedCredentialKey } from './storage-keys.js';
 import {
   isAngularNativeElement,
   isAsyncStorage,
@@ -35,7 +36,6 @@ import type {
   Identifier,
   JsxAttribute,
   Node,
-  ObjectLiteralElementLike,
   ObjectLiteralExpression,
   PropertyAccessExpression,
   PropertyAssignment,
@@ -507,33 +507,6 @@ function checkStorage(call: CallExpression, member: StaticMemberRead, context: S
       ? `Storing a credential under \`${key}\` in AsyncStorage keeps it unencrypted on the device, where device backups and other code with file access can read it. ${DEVICE_STORAGE_ADVICE}`
       : `Storing a credential under \`${key}\` in web storage exposes it to any script running on the page (XSS exfiltration). ${STORAGE_ADVICE}`,
   );
-}
-
-function propertyKey(property: ObjectLiteralElementLike): string | undefined {
-  const name = property.name;
-  return name && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? name.text : undefined;
-}
-
-function wildcardTargetOrigin(call: CallExpression) {
-  const argument = call.arguments[1] && unwrap(call.arguments[1]);
-  if (!argument) return false;
-  if (ts.isStringLiteralLike(argument)) return argument.text === '*';
-  if (!ts.isObjectLiteralExpression(argument)) return false;
-  const targetOrigin = argument.properties.find(
-    (property): property is PropertyAssignment =>
-      ts.isPropertyAssignment(property) && propertyKey(property) === 'targetOrigin',
-  );
-  const value = targetOrigin && unwrap(targetOrigin.initializer);
-  return !!value && ts.isStringLiteralLike(value) && value.text === '*';
-}
-
-function carriesSensitiveKey(message: Expression | undefined) {
-  const payload = message && unwrap(message);
-  if (!payload || !ts.isObjectLiteralExpression(payload)) return false;
-  return payload.properties.some((property) => {
-    const key = property.name && propertyKey(property);
-    return key !== undefined && isSensitiveKey(key);
-  });
 }
 
 function checkPostMessageSender(call: CallExpression, member: StaticMemberRead, context: SecurityRuleContext) {

@@ -2,8 +2,9 @@
 // return is contained, and the caller checks the result before using it.
 import { ts } from '../../shared/analysis/compiler.js';
 import { staticNullish } from '../../shared/analysis/ast-semantics.js';
-import { isGuardedByCondition } from '../taint/guards.js';
-import { isContainedPath, strip } from './shared.js';
+import { isProjectSource } from '../taint/summaries.js';
+import { isGuardedByCondition, isReassigned } from '../taint/guards.js';
+import { constantDeclaration, hasRelativeBoundary, isContainedPath, pathCall, sameValue, strip } from './shared.js';
 import type { CallExpression, Expression, FunctionLikeDeclaration, Node, ReturnStatement } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
@@ -79,4 +80,102 @@ function isContainedByHelper(sink: Node, argument: Expression, context: Security
   return isGuardedByCondition(sink, (condition, truth) => isNullCheckOf(condition, truth, variable, context));
 }
 
-export { isContainedByHelper };
+// A method can normalize a path in several branches and then check the final value.
+// Require the comparison, rejecting guard and sole return to be adjacent.
+function rejectsOutsideRoot(call: CallExpression, context: SecurityRuleContext) {
+  const { checker } = context;
+  const helper = checker.getResolvedSignature(call)?.declaration;
+  if (!helper || !ts.isMethodDeclaration(helper) || !helper.body || !isProjectSource(helper.getSourceFile()))
+    return false;
+  if (
+    ts.getDecorators(helper)?.length ||
+    helper.asteriskToken ||
+    helper.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)
+  )
+    return false;
+  const [comparison, guard, result] = helper.body.statements.slice(-3);
+  if (!comparison || !ts.isVariableStatement(comparison) || !ts.isIfStatement(guard) || !ts.isReturnStatement(result))
+    return false;
+  if (returnStatements(helper.body).length !== 1 || !result.expression || !ts.isIdentifier(result.expression))
+    return false;
+  const target = checker.getSymbolAtLocation(result.expression);
+  if (
+    !target ||
+    !target.valueDeclaration ||
+    !ts.isVariableDeclaration(target.valueDeclaration) ||
+    target.valueDeclaration.parent.parent.parent !== helper.body ||
+    isReassigned(guard, target, checker)
+  )
+    return false;
+  const [relative] = comparison.declarationList.declarations;
+  if (
+    comparison.declarationList.declarations.length !== 1 ||
+    !ts.isIdentifier(relative.name) ||
+    !constantDeclaration(relative.name, checker)
+  )
+    return false;
+  const initializer = relative.initializer;
+  if (!pathCall(initializer, 'relative', context) || !sameValue(initializer.arguments[1], result.expression, checker))
+    return false;
+  const root = initializer.arguments[0];
+  if (!root || !ts.isIdentifier(root)) return false;
+  const resolved = constantDeclaration(root, checker)?.initializer;
+  if (!pathCall(resolved, 'resolve', context) || resolved.arguments.length !== 1) return false;
+  const base = resolved.arguments[0];
+  if (
+    !(ts.isStringLiteralLike(base) && base.text) &&
+    !(ts.isPropertyAccessExpression(base) && base.expression.kind === ts.SyntaxKind.ThisKeyword)
+  )
+    return false;
+  const relativeName = relative.name;
+  return hasRelativeBoundary(result, (value) => sameValue(value, relativeName, checker), context);
+}
+
+// An inherited validator may be overridden, so keep this case available for review.
+function checkedHelperReason(sink: Node, argument: Expression, context: SecurityRuleContext) {
+  const { checker } = context;
+  if (!ts.isIdentifier(argument)) return;
+  const symbol = checker.getSymbolAtLocation(argument);
+  const declaration = symbol?.valueDeclaration;
+  if (
+    !symbol ||
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer ||
+    !ts.isIdentifier(declaration.name)
+  )
+    return;
+  const statement = declaration.parent.parent;
+  if (!ts.isVariableStatement(statement) || !ts.isBlock(statement.parent)) return;
+  const block = statement.parent;
+  const index = block.statements.indexOf(statement);
+  const attempt = block.statements[index + 1];
+  const use = block.statements[index + 2];
+  if (
+    !attempt ||
+    !ts.isTryStatement(attempt) ||
+    !attempt.catchClause ||
+    attempt.finallyBlock ||
+    !use ||
+    sink.pos < use.pos ||
+    sink.end > use.end
+  )
+    return;
+  const exit = attempt.catchClause.block.statements.at(-1);
+  if (!exit || !(ts.isReturnStatement(exit) || ts.isThrowStatement(exit))) return;
+  const [write] = attempt.tryBlock.statements;
+  if (!write || attempt.tryBlock.statements.length !== 1 || !ts.isExpressionStatement(write)) return;
+  const assignment = write.expression;
+  if (
+    !ts.isBinaryExpression(assignment) ||
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    !sameValue(assignment.left, argument, checker) ||
+    !ts.isCallExpression(assignment.right)
+  )
+    return;
+  if (block.statements.some((candidate) => candidate !== attempt && isReassigned(candidate, symbol, checker))) return;
+  if (rejectsOutsideRoot(assignment.right, context))
+    return 'The helper checks the returned path against a resolved root and its caller exits on failure. Confirm the root and active implementation.';
+}
+
+export { checkedHelperReason, isContainedByHelper };

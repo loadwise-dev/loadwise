@@ -9,7 +9,8 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import { isReassigned } from '../taint/guards.js';
 import { strip, isResponseReceiver, hopReason, isContainedPath, isProjectValidated } from './shared.js';
-import { isContainedByHelper } from './contained-helper.js';
+import { checkedHelperReason, isContainedByHelper } from './contained-helper.js';
+import { directoryListingReason } from './directory-listing.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
@@ -226,9 +227,12 @@ function checkFilePath(call: CallExpression, context: SecurityRuleContext) {
   const trace = uncontainedPathTrace(call, context);
   if (!trace) return;
   const runtime = classifyExecutionContext(context.sourceFile).runtime;
+  const paths = pathArguments(call, context);
   const reason =
     (runtime === 'cli-tooling' ? 'Runs in CLI or developer tooling rather than a server request path.' : undefined) ??
     hopReason(trace) ??
+    (paths.length === 1 ? checkedHelperReason(call, paths[0], context) : undefined) ??
+    (paths.length === 1 ? directoryListingReason(call, paths[0], trace, context) : undefined) ??
     (uploadNameLabel.test(trace.label) ? uploadNameReason : undefined);
   context.report(call, ruleId, message(trace.label), reason, { taint: trace });
 }
