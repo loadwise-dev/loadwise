@@ -1289,6 +1289,29 @@ test('json-stringify-in-loop distinguishes individual records from repeated payl
   );
 });
 
+test('json-stringify-in-loop keeps custom replacers and clones visible in row output', () => {
+  const source = `export function emit(rows: object[], res: { write: (line: string) => void }) {
+    const replacer = (key: string, value: unknown) => key === 'token' ? null : value;
+    for (const row of rows) {
+      res.write(JSON.stringify(row));
+      res.write(JSON.stringify(row, null, 2));
+      res.write(JSON.stringify(row, undefined, 2));
+      res.write(JSON.stringify(row, replacer));
+      const line = JSON.stringify(row, replacer);
+      res.write(line);
+      res.write(JSON.parse(JSON.stringify(row)));
+    }
+  }`;
+  assert.deepEqual(
+    findingsFor(source, 'json-stringify-in-loop').map(({ line, contextualReason }) => [line, !!contextualReason]),
+    [
+      [7, false],
+      [8, false],
+      [10, false],
+    ],
+  );
+});
+
 test('json-stringify-in-loop recognizes per-cell encoding and per-record commands', () => {
   const source = `export function encode(fields: string[], row: Record<string, unknown>, body: Record<string, string>, shared: string) {
     for (const field of fields) {

@@ -3,6 +3,7 @@ import { standardInterface } from '../collections/repeated.js';
 import {
   constInitializer,
   staticMemberName,
+  staticNullish,
   staticPropertyName,
   unwrapExpression,
 } from '../../shared/analysis/ast-semantics.js';
@@ -516,7 +517,6 @@ function encodesField(call: CallExpression, value: Expression, loop: Node, check
 // visible for large payloads and preserve warnings for JSON cloning or a custom
 // replacer, which may do substantial work even on small records.
 function itemEncoding(call: CallExpression, value: Expression, loop: Node, checker: CheckerAdapter): boolean {
-  if (call.arguments.length > 1 && call.arguments[1].kind !== ts.SyntaxKind.NullKeyword) return false;
   const parent = call.parent;
   if (ts.isCallExpression(parent) && isGlobalMethodCall(parent, 'JSON', 'parse', checker)) return false;
   if (isDirectIterationValue(value, loop, checker) || encodesField(call, value, loop, checker)) return true;
@@ -533,11 +533,13 @@ function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRule
   let loop = enclosingLoop(call);
   while (loop && runsOncePerLoop(call, loop)) loop = enclosingLoop(loop);
   if (!loop || isEscapingThrow(call, loop) || diagnosticPrecedesEscapingThrow(call, loop, context.checker)) return;
-  const [value] = call.arguments;
+  const [value, replacer] = call.arguments;
+  const hasReplacer = !!replacer && !staticNullish(replacer, context.checker);
   if (value && isStreamedItemFrame(call, value, loop, context.checker)) return;
   if (
     value &&
-    (isPerItemOutput(call, loop, context.checker, () => isDirectIterationValue(value, loop, context.checker)) ||
+    ((!hasReplacer &&
+      isPerItemOutput(call, loop, context.checker, () => isDirectIterationValue(value, loop, context.checker))) ||
       isJsonEquality(call)) &&
     dependsOnIteration(value, call, loop, context.checker)
   )
@@ -562,7 +564,7 @@ function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRule
     );
     return;
   }
-  if (value && itemEncoding(call, value, loop, context.checker)) {
+  if (value && !hasReplacer && itemEncoding(call, value, loop, context.checker)) {
     context.report(
       call,
       'json-stringify-in-loop',
@@ -574,7 +576,9 @@ function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRule
   context.report(
     call,
     'json-stringify-in-loop',
-    'JSON.stringify runs inside a loop; serialize once outside the loop or stream the output.',
+    hasReplacer
+      ? 'JSON.stringify uses a replacer inside a loop. Measure the cost of applying it to each item and avoid repeating work that does not depend on the item.'
+      : 'JSON.stringify runs inside a loop; serialize once outside the loop or stream the output.',
     cliReason ?? (isSeedSource(call.getSourceFile().fileName) ? SEED_REASON : undefined),
   );
 }

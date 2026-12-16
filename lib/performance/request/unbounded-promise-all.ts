@@ -533,7 +533,9 @@ function transformsSmallCollection(source: Expression, checker: CheckerAdapter):
 function promiseAllMessage(input: Expression, checker: CheckerAdapter, settled: boolean): string {
   if (settled)
     return 'Promise.allSettled runs over an unbounded collection without a concurrency limit, risking memory spikes or downstream saturation.';
-  const initial = ts.isIdentifier(input) && constSource(input, checker);
+  // A mutable initializer can guide the message, never establish a batch size or concurrency bound.
+  const declaration = ts.isIdentifier(input) && valueSymbol(input, checker)?.valueDeclaration;
+  const initial = declaration && ts.isVariableDeclaration(declaration) && unwrapExpression(declaration.initializer);
   if (initial && ts.isArrayLiteralExpression(initial))
     return 'Promise.all waits on a batch with no clear size limit. Check concurrency where work starts. Even a queue that limits concurrency can retain a pending promise per item and exhaust memory.';
   const coverage = sharedSemaphoreCoverage(input, checker);

@@ -157,6 +157,7 @@ test('small imported key tables and injected service lists retain a review note'
 
 test('queued batches retain the pending memory warning regardless of queue implementation or alias writes', () => {
   const source = `import PQueue from 'p-queue';
+    function send(_item: string) { return Promise.resolve(); }
     const queue = new PQueue({concurrency: 2});
     async function submit(items: string[]) {
       const jobs = [];
@@ -177,12 +178,13 @@ test('queued batches retain the pending memory warning regardless of queue imple
   for (const candidate of [
     lookalike,
     source,
+    source.replace('const jobs', 'let jobs'),
     source.replace('const jobs = [];', 'const jobs = [queue.add(() => send("seed"))];'),
     lookalike.replace('const jobs', 'const options = queue.options; options.concurrency = Infinity; const jobs'),
     source.replace('const jobs', 'const alias = queue; alias.concurrency = Infinity; const jobs'),
     lookalike.replace('concurrency: 2', 'concurrency: Infinity'),
-    lookalike.replace('const jobs', 'queue.concurrency = Infinity; const jobs'),
-    lookalike.replace('() => send', 'send'),
+    lookalike.replace('const jobs', 'queue.options.concurrency = Infinity; const jobs'),
+    lookalike.replace('queue.addTask(() => send(item))', 'send(item)'),
     lookalike.replace('await Promise.all', 'jobs.push(send("extra")); await Promise.all'),
     lookalike.replace('jobs.push', 'const queue = new PQueue({concurrency: 2}); jobs.push'),
   ]) {
