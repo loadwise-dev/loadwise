@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { gitExecutable } from '../lib/shared/system/git.js';
 
 const polyglotRules = {
   perf: 'python-copy-growing-list',
@@ -49,7 +50,9 @@ function checkComparisonCommands(project: string, run: Run): void {
     GIT_CONFIG_GLOBAL: path.join(cwd, 'empty.gitconfig'),
     GIT_CONFIG_NOSYSTEM: '1',
   };
-  const git = (...args: string[]) => execFileSync('git', args, { cwd, env, stdio: 'pipe' });
+  const executable = gitExecutable(cwd);
+  assert.ok(executable, 'Package smoke requires Git');
+  const git = (...args: string[]) => execFileSync(executable, args, { cwd, env, stdio: 'pipe' });
   git('init', '--quiet');
   git('add', 'openapi.json');
   git('-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', 'commit', '-qm', 'Add API baseline');

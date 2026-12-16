@@ -36,13 +36,8 @@ export function verifyCommandCoverage(command: string, help: string): void {
     assert(covered.has(name), 'Missing installed CLI test for ' + name);
   }
   if (command === 'completion') {
-    assert.deepEqual(
-      help
-        .match(/completion <([^>]+)>/)?.[1]
-        .split('|')
-        .sort(),
-      [...shells].sort(),
-    );
+    const advertised = help.match(/completion <([^>]+)>/)?.[1].split('|');
+    assert.deepEqual(new Set(advertised), new Set(shells));
   }
 }
 
