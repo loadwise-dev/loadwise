@@ -145,9 +145,11 @@ function missingBindingAlias(source: ts.SourceFile, start: number): boolean {
   );
 }
 
-function syntaxFailureMessage(source: ts.SourceFile, diagnostic: ts.Diagnostic): string {
-  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
-  const reason = `${message} (TS${diagnostic.code})`;
+function syntaxFailureMessage(
+  source: ts.SourceFile,
+  diagnostic: ts.Diagnostic,
+  reason = `${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')} (TS${diagnostic.code})`,
+): string {
   const opener = diagnostic.relatedInformation?.find((info) => info.code === matchingDelimiter && info.file === source);
   if (opener?.start !== undefined) {
     const { line, character } = source.getLineAndCharacterOfPosition(opener.start);
@@ -163,4 +165,20 @@ function syntaxFailureMessage(source: ts.SourceFile, diagnostic: ts.Diagnostic):
   return reason;
 }
 
-export { locateDiagnostic, remainingSyntaxFailures, syntaxFailureMessage };
+// Native diagnostics use their own node and token kinds. Keep the native wording
+// and append hints only when the bundled parser agrees on the error and location.
+function nativeSyntaxFailureMessage(
+  source: ts.SourceFile,
+  diagnostic: { code: number; startPosition: ts.LineAndCharacter },
+  formatted: string,
+): string {
+  if (diagnostic.code !== expectedToken) return formatted;
+  const parsed = ts.createSourceFile(source.fileName, source.text, ts.ScriptTarget.Latest, true);
+  const first = parsed.parseDiagnostics?.[0];
+  if (first?.code !== diagnostic.code || first.start === undefined) return formatted;
+  const { line, character } = parsed.getLineAndCharacterOfPosition(first.start);
+  if (line !== diagnostic.startPosition.line || character !== diagnostic.startPosition.character) return formatted;
+  return syntaxFailureMessage(parsed, first, formatted);
+}
+
+export { locateDiagnostic, nativeSyntaxFailureMessage, remainingSyntaxFailures, syntaxFailureMessage };

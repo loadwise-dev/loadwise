@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { tempProject } from './temp-project.js';
 import {
   locateDiagnostic,
+  nativeSyntaxFailureMessage,
   remainingSyntaxFailures,
   syntaxFailureMessage,
 } from '../../lib/shared/analysis/valid-javascript.js';
@@ -40,6 +41,17 @@ test('malformed bindings retain the compiler diagnostic and only suggest aliases
   assert.deepEqual(reasons('request.then(({ return: result }) => use(result));'), []);
   assert.doesNotMatch(reasons('const { value: } = input;')[0], /reserved property name/);
   assert.doesNotMatch(reasons('const invalid = call());')[0], /reserved property name/);
+});
+
+test('native syntax hints require the same diagnostic at the same position', () => {
+  const text = 'function run() {';
+  const source = ts.createSourceFile('fixture.ts', text, ts.ScriptTarget.Latest, true);
+  const formatted = 'fixture.ts(1,17): error TS1005';
+  const describe = (code: number, character: number) =>
+    nativeSyntaxFailureMessage(source, { code, startPosition: { line: 0, character } }, formatted);
+  assert.match(describe(1005, text.length), /TS1005.*opening delimiter at 1:16/);
+  assert.equal(describe(1005, text.length + 1), formatted);
+  assert.equal(describe(1128, text.length), formatted);
 });
 
 test('legacy octal forms are valid in a sloppy-mode script and invalid in strict code', () => {
@@ -83,6 +95,7 @@ test('checkers scan valid JavaScript that strict parsing or a Closure JSDoc type
     'banner.js': octalScript,
     'routing.js': closureJSDoc,
     'broken.mjs': "export const banner = '\\033';\n",
+    'binding.mjs': 'request.then(({ return }) => {});',
   });
   const checks = [['perf', '--engine', 'js'], ['perf', '--engine', 'native'], ['rel'], ['maint']];
   for (const args of checks) {
@@ -94,11 +107,13 @@ test('checkers scan valid JavaScript that strict parsing or a Closure JSDoc type
     });
     const label = args.join(' ');
     assert.equal(result.status, 2, `${label}: ${result.stderr}`);
-    const report: { skippedFiles?: { file: string }[] } = JSON.parse(result.stdout);
+    const report: { skippedFiles?: { file: string; reason: string }[] } = JSON.parse(result.stdout);
     assert.deepEqual(
-      report.skippedFiles?.map(({ file }) => path.basename(file)),
-      ['broken.mjs'],
+      report.skippedFiles?.map(({ file }) => path.basename(file)).sort(),
+      ['binding.mjs', 'broken.mjs'],
       `${label}: ${result.stderr}`,
     );
+    const binding = report.skippedFiles?.find(({ file }) => path.basename(file) === 'binding.mjs');
+    assert.match(binding?.reason ?? '', /TS1005.*reserved property name/, label);
   }
 });
