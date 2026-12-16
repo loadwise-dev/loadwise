@@ -1,4 +1,5 @@
 import { ts } from '../../shared/analysis/compiler.js';
+import { walksManifestMetadata } from './manifest-metadata.js';
 import { breaksOutOf, catchesItemFailure, isBreakTarget, isolatesEachItem } from './query-loop-item-failure.js';
 import { findRepeatOwner, outerExpression, promiseCombinatorOf } from '../collections/repeated.js';
 import { sameBinding } from './query-loop-helpers.js';
@@ -635,6 +636,11 @@ function loopReviewReason(
   ruleId: string,
 ): string | undefined {
   if (!owner) return;
+  if (
+    (ruleId === 'orm-query-in-loop' || ruleId === 'service-query-in-loop') &&
+    walksManifestMetadata(walkedCollection(owner), checker)
+  )
+    return 'This loop syncs display metadata from one package manifest. Review the round trips if the locale or image list can grow large.';
   if (ruleId === 'orm-query-in-loop' && rewritesPositions(call, owner))
     return 'Each row is written to a position derived from its place in the loop or its current position (a renumber or shift). Under a unique index the order of these writes matters, so a set-based rewrite must keep the same phases, for example one `UPDATE ... FROM (VALUES ...)` per phase.';
   if (isolatesEachItem(call, owner))

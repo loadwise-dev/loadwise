@@ -340,22 +340,43 @@ function argumentObject(node: Node | undefined): ObjectLiteralExpression | undef
   return value && ts.isObjectLiteralExpression(value) ? value : undefined;
 }
 
-// `class User extends Model {}` plus a top-level `User.init(attributes, options)` in the same file.
-function initializedTable(declaration: ClassDeclaration, className: Identifier): SchemaTable | undefined {
+// Models may register their attributes in an exported setup function. Only accept
+// direct statements so a conditional choice of schemas stays unknown.
+function initializedTable(
+  declaration: ClassDeclaration,
+  className: Identifier,
+  checker: CheckerAdapter,
+): SchemaTable | undefined {
   const name = className.text;
-  const init = declaration
-    .getSourceFile()
-    .statements.filter(ts.isExpressionStatement)
-    .map((statement) => ts.skipOuterExpressions(statement.expression))
-    .find(
-      (expression): expression is CallExpression =>
-        ts.isCallExpression(expression) &&
-        ts.isPropertyAccessExpression(expression.expression) &&
-        expression.expression.name.text === 'init' &&
-        ts.isIdentifier(expression.expression.expression) &&
-        expression.expression.expression.text === name,
-    );
-  if (!init) return;
+  const candidates: CallExpression[] = [];
+  function collect(statement: Node): void {
+    if (!ts.isExpressionStatement(statement)) return;
+    const expression = ts.skipOuterExpressions(statement.expression);
+    if (
+      ts.isCallExpression(expression) &&
+      ts.isPropertyAccessExpression(expression.expression) &&
+      expression.expression.name.text === 'init' &&
+      ts.isIdentifier(expression.expression.expression) &&
+      expression.expression.expression.text === name &&
+      resolvedSymbol(expression.expression.expression, checker)?.declarations?.includes(declaration)
+    )
+      candidates.push(expression);
+  }
+  for (const statement of declaration.getSourceFile().statements) {
+    collect(statement);
+    if (ts.isFunctionDeclaration(statement)) statement.body?.statements.forEach(collect);
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { initializer } of statement.declarationList.declarations) {
+      if (
+        initializer &&
+        (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) &&
+        ts.isBlock(initializer.body)
+      )
+        initializer.body.statements.forEach(collect);
+    }
+  }
+  if (candidates.length !== 1) return;
+  const [init] = candidates;
   const options = argumentObject(init.arguments[1]);
   const table = newTable(className, stringValue(objectProperty(options, 'modelName')) ?? name);
   readAttributes(table, argumentObject(init.arguments[0]));
@@ -377,7 +398,7 @@ function buildTable(declaration: Node, checker: CheckerAdapter): SchemaTable | u
     const decorator = tableDecorator(declaration, checker);
     return decorator
       ? decoratedTable(declaration, declaration.name, decorator, checker)
-      : initializedTable(declaration, declaration.name);
+      : initializedTable(declaration, declaration.name, checker);
   }
   if (
     ts.isCallExpression(declaration) &&

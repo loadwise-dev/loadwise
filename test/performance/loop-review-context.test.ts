@@ -31,6 +31,52 @@ function contextsByMarker(source: string, ruleId: string) {
   ]);
 }
 
+test('package metadata loops retain warnings for arbitrary inputs and unrelated plan calls', () => {
+  const source = `import { Repository } from 'typeorm';
+    type PluginManifest = { locales: string[] };
+    declare const records: Repository<{ id: string }>;
+    declare function computeTranslationPlan(input: object): { updates: { id: string }[] };
+    declare function getScreenshotPaths(input: object): string[];
+    export async function sync({ translations }: { translations: PluginManifest | undefined }) {
+      if (!translations) return;
+      const { updates } = computeTranslationPlan({ translations });
+      await Promise.all(updates.map(row => records.update(row.id, {})));
+      for (const path of getScreenshotPaths(translations)) await records.update(path, {});
+    }`;
+  const contexts = (code: string) => contextsByMarker(code, 'orm-query-in-loop').map(([, reason]) => reason);
+  assert.deepEqual(contexts(source), ['contextual', 'contextual']);
+  assert.deepEqual(contexts(source.replaceAll('PluginManifest', 'UserData')), ['default', 'default']);
+  assert.deepEqual(contexts(source.replaceAll('TranslationPlan', 'ImportPlan')), ['default', 'contextual']);
+  assert.deepEqual(contexts(source.replaceAll('ScreenshotPaths', 'UserIds')), ['contextual', 'default']);
+  assert.deepEqual(contexts(source.replaceAll('updates', 'unrelatedRows')), ['default', 'contextual']);
+  assert.deepEqual(contexts(source.replace('Plan({ translations })', 'Plan({ translations, records })')), [
+    'default',
+    'contextual',
+  ]);
+});
+
+test('ancestor paths are contextual and preserve prepend order in advice', () => {
+  const source = `export function path(nodes: {id:string, parentId:string | null, name:string}[], current: string | null) {
+    let names: string[] = [];
+    while (current) {
+      const node = nodes.find(item => item.id === current);
+      if (!node) break;
+      names = [node.name, ...names];
+      current = node.parentId;
+    }
+    return names;
+  }`;
+  const copy = (code: string) => {
+    const finding = lint(code).find(({ ruleId }) => ruleId === 'loop-copy-accumulator');
+    assert.ok(finding);
+    return finding;
+  };
+  assert.match(copy(source).contextualReason ?? '', /parent links/);
+  assert.match(copy(source).message, /reverse/);
+  assert.equal(copy(source.replaceAll('parentId', 'nextId')).contextualReason, undefined);
+  assert.equal(copy(source.replace('item.id === current', 'item.id === "fixed"')).contextualReason, undefined);
+});
+
 test('a catch that can handle a failed item adds context; an unconditional rethrow stays default', () => {
   const source = `import { Repository } from 'typeorm';
     declare const users: Repository<{ id: string }>;

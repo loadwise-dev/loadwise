@@ -38,6 +38,20 @@ test('Sequelize: findOne then create on a non-unique column is reported, a uniqu
   assert.deepEqual(findings(claim('email'), sequelizeStub), []);
 });
 
+test('Sequelize setup functions only establish a schema for the same model binding', () => {
+  const source =
+    sequelizeHeader.replace('Member.init', 'const setup = () => { Member.init') +
+    `
+  };
+  export async function claim(handle: string) {
+    const found = await Member.findOne({ where: { handle } });
+    if (!found) return Member.create({ handle });
+  }`;
+  assert.equal(findings(source, sequelizeStub)[0].contextualReason, undefined);
+  const shadowed = source.replace('setup = ()', 'setup = (Member: any)');
+  assert.ok(findings(shadowed, sequelizeStub)[0].contextualReason);
+});
+
 const mongooseStub = {
   'node_modules/mongoose/index.d.ts': `export declare class Query<T> extends Promise<T> { lean(): this; exec(): Promise<T> }
 export declare class Model<T> {
