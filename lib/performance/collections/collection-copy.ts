@@ -292,6 +292,48 @@ function fixedLoopCopy(
   );
 }
 
+// Paths built from a leaf back to its root grow with tree depth. Appending
+// instead of prepending would reverse the path.
+function prependsAncestor(owner: RepeatOwner, result: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isWhileStatement(owner) || !ts.isBlock(owner.statement) || !ts.isArrayLiteralExpression(result)) return false;
+  const [label, previous] = result.elements;
+  if (result.elements.length !== 2 || !ts.isPropertyAccessExpression(label) || !ts.isSpreadElement(previous))
+    return false;
+  const item = label.expression;
+  if (!ts.isIdentifier(item)) return false;
+  const declaration = checker.getSymbolAtLocation(item)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || declaration.parent.parent.parent !== owner.statement)
+    return false;
+  const lookup = declaration.initializer;
+  if (
+    !lookup ||
+    !ts.isCallExpression(lookup) ||
+    !ts.isPropertyAccessExpression(lookup.expression) ||
+    lookup.expression.name.text !== 'find' ||
+    !isStandardArrayCall(lookup, checker)
+  )
+    return false;
+  const step = owner.statement.statements.at(-1);
+  if (!step || !ts.isExpressionStatement(step) || !ts.isBinaryExpression(step.expression)) return false;
+  const { left, operatorToken, right } = step.expression;
+  if (
+    operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    !ts.isIdentifier(left) ||
+    !ts.isPropertyAccessExpression(right) ||
+    !/^parent(?:Id|Key)$/i.test(right.name.text) ||
+    !sameIdentifier(right.expression, item)
+  )
+    return false;
+  const [predicate] = lookup.arguments;
+  if (!predicate || !ts.isArrowFunction(predicate) || !ts.isBinaryExpression(predicate.body)) return false;
+  const test = predicate.body;
+  return (
+    test.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+    ts.isIdentifier(test.right) &&
+    checker.getSymbolAtLocation(test.right)?.valueDeclaration === checker.getSymbolAtLocation(left)?.valueDeclaration
+  );
+}
+
 export function checkCollectionAssignment(assignment: BinaryExpression, context: PerformanceRuleContext): void {
   if (assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isIdentifier(assignment.left)) return;
   const target = assignment.left;
@@ -309,14 +351,19 @@ export function checkCollectionAssignment(assignment: BinaryExpression, context:
   } else if (!growingObjectCopy(result, target, owner, checker)) return;
   const writes = writtenBindings(owner, checker);
   if (writes.mutated.has(symbol) || writes.passed.has(symbol) || writes.reassigned.get(symbol) !== target) return;
+  const ancestorPath = copiesArray && prependsAncestor(owner, result, checker);
   context.report(
     assignment,
     'loop-copy-accumulator',
-    copiesArray
-      ? 'Each iteration copies the whole accumulated array before adding items, which takes quadratic time. Append in place with `result.push(...items)` on one fresh array if earlier versions are unobserved.'
-      : 'Each iteration copies the whole accumulated object before adding keys, which takes quadratic time. Assign in place with `result[key] = value` on one fresh object if earlier versions are unobserved.',
-    copiesArray && fixedLoopCopy(assignment, owner, result, symbol.valueDeclaration)
-      ? 'The loop starts with a short literal array and only copies a proven small number of elements.'
-      : undefined,
+    ancestorPath
+      ? 'Each step copies the accumulated path. For deep trees, append to a fresh array and reverse it once after the walk if intermediate paths are unobserved.'
+      : copiesArray
+        ? 'Each iteration copies the whole accumulated array before adding items, which takes quadratic time. Append in place with `result.push(...items)` on one fresh array if earlier versions are unobserved.'
+        : 'Each iteration copies the whole accumulated object before adding keys, which takes quadratic time. Assign in place with `result[key] = value` on one fresh object if earlier versions are unobserved.',
+    ancestorPath
+      ? 'The loop follows parent links. The number of copies depends on the depth of one path.'
+      : copiesArray && fixedLoopCopy(assignment, owner, result, symbol.valueDeclaration)
+        ? 'The loop starts with a short literal array and only copies a proven small number of elements.'
+        : undefined,
   );
 }

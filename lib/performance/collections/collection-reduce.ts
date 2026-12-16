@@ -24,8 +24,15 @@ import { enumeratesConstantTable, selectsDeclaredFields } from './table-reduce.j
 import { metadataReduceReason } from './metadata-reduce.js';
 import { localProjectionReason } from './local-projection-reduce.js';
 import { configurationReduceReason } from './configuration-reduce.js';
+import { updatesExistingField } from './existing-field-reduce.js';
 import { styleProjection } from './style-projection.js';
-import { fieldRead, projectsKeys, projectsObject, projectsConflictPaths } from './field-projection.js';
+import {
+  fieldRead,
+  projectsKeys,
+  projectsObject,
+  projectsConflictPaths,
+  projectsMetadata,
+} from './field-projection.js';
 import {
   addsAnotherItem,
   addsDynamicKey,
@@ -367,6 +374,10 @@ function fieldProjectionReason(
   const key = field.name.expression;
   if (styleProjection(call, input, key, field.initializer, checker))
     return 'Projects component style options. Review many style dimensions or repeated copies across large variant sets.';
+  if (updatesExistingField(call, input, spread, checker))
+    return 'Transforms existing string or array properties on a seed object. Review wide objects or frequent copies.';
+  if (projectsMetadata(call, input, key, field.initializer, checker))
+    return 'Projects declared metadata properties from one object. Review generated schemas with many fields.';
   const generic = projectsKeys(checker.getTypeAtLocation(key), checker);
   if (!generic && !projectsConflictPaths(call, input, checker)) return;
   const callback = syncCallback(call.arguments[0]);

@@ -223,11 +223,71 @@ function schemaConditions(call: CallExpression, input: Expression, checker: Chec
   return !!source && source !== parameter && ts.isParameter(source) && source.parent === parameter.parent;
 }
 
+function keepsEntries(call: CallExpression): boolean {
+  const callback = syncCallback(call.arguments[0]);
+  const pair = callback?.parameters[1]?.name;
+  if (!callback || !pair || !ts.isArrayBindingPattern(pair) || ts.isBlock(callback.body)) return false;
+  const [name, value] = pair.elements;
+  if (
+    !name ||
+    !value ||
+    !ts.isBindingElement(name) ||
+    !ts.isBindingElement(value) ||
+    !ts.isIdentifier(name.name) ||
+    !ts.isIdentifier(value.name)
+  )
+    return false;
+  const body = ts.skipOuterExpressions(callback.body);
+  if (!ts.isObjectLiteralExpression(body) || body.properties.length !== 2) return false;
+  const field = body.properties[1];
+  return (
+    ts.isPropertyAssignment(field) &&
+    ts.isComputedPropertyName(field.name) &&
+    ts.isIdentifier(field.name.expression) &&
+    field.name.expression.text === name.name.text &&
+    ts.isIdentifier(field.initializer) &&
+    field.initializer.text === value.name.text
+  );
+}
+
+function relationFields(input: Expression, checker: CheckerAdapter): boolean {
+  if (!isMemberCall(input) || input.expression.name.text !== 'filter') return false;
+  const entries = input.expression.expression;
+  if (!isMemberCall(entries) || entries.expression.name.text !== 'entries') return false;
+  const fields = enumeratedArgument(entries, checker);
+  if (!fields || !ts.isIdentifier(fields) || fields.text !== 'attributes') return false;
+  const callback = syncCallback(input.arguments[0]);
+  const pair = callback?.parameters[0]?.name;
+  if (!callback || !pair || !ts.isArrayBindingPattern(pair)) return false;
+  const value = pair.elements[1];
+  if (!value || !ts.isBindingElement(value) || !ts.isIdentifier(value.name)) return false;
+  const body = callback.body;
+  const result = ts.isBlock(body) ? body.statements[0] : body;
+  if (!result) return false;
+  let condition = ts.isReturnStatement(result) ? result.expression : result;
+  while (
+    condition &&
+    ts.isBinaryExpression(condition) &&
+    condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+  )
+    condition = condition.left;
+  return (
+    !!condition &&
+    ts.isBinaryExpression(condition) &&
+    condition.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+    fieldProperty(condition.left, value.name, 'type') &&
+    ts.isStringLiteral(condition.right) &&
+    condition.right.text === 'relation'
+  );
+}
+
 export function metadataProjectionReason(
   call: CallExpression,
   input: Expression,
   checker: CheckerAdapter,
 ): string | undefined {
+  if (relationFields(input, checker) && keepsEntries(call))
+    return 'Selects relation attributes from a model definition. Review generated models with many relations.';
   if (tupleFields(call, input, checker))
     return 'Projects named fields declared as a short tuple on one record. Review if the actual field list can grow.';
   if (moduleGlobs(call, input, checker))

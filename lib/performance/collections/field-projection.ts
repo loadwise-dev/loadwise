@@ -1,7 +1,13 @@
 import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { constInitializer, referencesOf, resolveImportedBinding } from '../../shared/analysis/ast-semantics.js';
-import { listsProperties, maxBoundDepth, mayChangeBefore, unchangedConstant } from './collection-bindings.js';
+import {
+  listsProperties,
+  maxBoundDepth,
+  mayChangeBefore,
+  unchangedConstant,
+  syncCallback,
+} from './collection-bindings.js';
 import { enumeratedArgument } from './collection-bounds.js';
 import type { CheckerAdapter, TypeAdapter } from '../../shared/types.js';
 import type { CallExpression, ConditionalExpression, ElementAccessExpression, Expression, TypeNode } from 'typescript';
@@ -96,6 +102,99 @@ function selectsKeys(type: TypeNode | undefined, checker: CheckerAdapter, depth 
 
 export function projectsKeys(type: TypeAdapter, checker: CheckerAdapter): boolean {
   return hasBitFlag(type.flags, ts.TypeFlags.Index) || filteredKeys(type, checker);
+}
+
+// With unresolved workspace imports, keyof an imported metadata type may
+// collapse to string | number | symbol. Retain the declared key source.
+function declaredKeys(input: Expression, checker: CheckerAdapter) {
+  if (!ts.isIdentifier(input)) return;
+  const declaration = checker.getSymbolAtLocation(input)?.valueDeclaration;
+  if (!declaration) return;
+  if (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer &&
+    ts.isAsExpression(declaration.initializer) &&
+    hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const)
+  ) {
+    const keys = declaration.initializer;
+    const source = enumeratedArgument(keys.expression, checker);
+    if (
+      source &&
+      ts.isCallExpression(keys.expression) &&
+      ts.isPropertyAccessExpression(keys.expression.expression) &&
+      keys.expression.expression.name.text === 'keys'
+    )
+      return { type: keys.type, source };
+  }
+  const type = parameterFieldType(input, checker);
+  if (type) return { type };
+}
+
+function parameterFieldType(input: Expression, checker: CheckerAdapter) {
+  if (!ts.isIdentifier(input)) return;
+  const declaration = checker.getSymbolAtLocation(input)?.valueDeclaration;
+  if (
+    !declaration ||
+    !ts.isBindingElement(declaration) ||
+    declaration.propertyName ||
+    !ts.isObjectBindingPattern(declaration.parent)
+  )
+    return;
+  const parameter = declaration.parent.parent;
+  if (!ts.isParameter(parameter) || !parameter.type || !ts.isTypeLiteralNode(parameter.type)) return;
+  const property = parameter.type.members.find(
+    (member) => member.name && ts.isIdentifier(member.name) && member.name.text === input.text,
+  );
+  if (property && ts.isPropertySignature(property)) return property.type;
+}
+
+export function projectsMetadata(
+  call: CallExpression,
+  input: Expression,
+  key: Expression,
+  value: Expression,
+  checker: CheckerAdapter,
+): boolean {
+  const callback = syncCallback(call.arguments[0]);
+  if (
+    !callback ||
+    !ts.isIdentifier(key) ||
+    checker.getSymbolAtLocation(key)?.valueDeclaration !== callback.parameters[1]
+  )
+    return false;
+  const keys = declaredKeys(input, checker);
+  if (!keys || !ts.isArrayTypeNode(keys.type)) return false;
+  const element = keys.type.elementType;
+  if (
+    !ts.isParenthesizedTypeNode(element) ||
+    !ts.isTypeOperatorNode(element.type) ||
+    element.type.operator !== ts.SyntaxKind.KeyOfKeyword
+  )
+    return false;
+  const owner = element.type.type;
+  if (
+    !ts.isTypeReferenceNode(owner) ||
+    !ts.isIdentifier(owner.typeName) ||
+    !/^(?:Metadata[A-Z]\w*|\w*Metadata|\w*EntityMaps)$/.test(owner.typeName.text)
+  )
+    return false;
+  const field = ts.isPropertyAccessExpression(value) ? value.expression : value;
+  const read = fieldRead(field, checker);
+  if (!read || !ts.isIdentifier(read.argumentExpression) || read.argumentExpression.text !== key.text) return false;
+  if (checker.getIndexInfosOfType(checker.getTypeAtLocation(read.expression)).length) return false;
+  if (keys.source)
+    return (
+      ts.isIdentifier(keys.source) &&
+      ts.isIdentifier(read.expression) &&
+      checker.getSymbolAtLocation(read.expression) === checker.getSymbolAtLocation(keys.source)
+    );
+  const type = parameterFieldType(read.expression, checker);
+  return (
+    !!type &&
+    ts.isTypeReferenceNode(type) &&
+    ts.isIdentifier(type.typeName) &&
+    type.typeName.text === owner.typeName.text
+  );
 }
 
 // Follow the value through local transforms such as serialize(normalize(source[key])).
