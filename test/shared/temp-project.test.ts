@@ -23,9 +23,15 @@ test('a project holds its files, nested folders included, under the shared root 
 
 test('markerless projects stay under the active temporary directory when it is redirected', (context) => {
   const redirected = tempDirectory(context, 'redirected-');
+  const previous = process.env.LOCALAPPDATA;
+  context.after(() => {
+    if (previous === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = previous;
+  });
+  process.env.LOCALAPPDATA = redirected;
   context.mock.method(os, 'tmpdir', () => redirected);
   const directory = tempProject(context, {}, { isolate: false });
-  assert.ok(directory.startsWith(redirected + path.sep));
+  assert.equal(path.dirname(directory), fs.realpathSync.native(path.join(redirected, 'AI-Work')));
 });
 
 test('an isolated project gets a boundary package.json that ends the manifest lookup', (context) => {
