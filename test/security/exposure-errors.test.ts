@@ -6,6 +6,21 @@ const ruleId = 'error-stack-in-response';
 const handler = (body: string) =>
   `declare const isDev: boolean; declare function load(): void;\nexport function route(req: any, res: any, reply: any, ctx: any) { try { load(); } catch (err: any) { ${body} } }`;
 
+test('a stack omitted under an imported production flag remains advisory only in the guarded branch', () => {
+  const guarded = (value: string) =>
+    "import { IS_PRODUCTION as production } from './env';\n" + handler(`res.send({ stack: ${value} });`);
+  const [finding] = findingsOf(ruleId, guarded('production ? undefined : err.cause?.stack'));
+  assert.match(finding.contextualReason ?? '', /production flag/);
+  assert.equal(defaultFindingsOf(ruleId, guarded('production ? err.stack : undefined')).length, 1);
+  assert.equal(defaultFindingsOf(ruleId, guarded('production ? err.stack : err.cause?.stack')).length, 2);
+  const shadowed = guarded('production ? undefined : err.stack').replace(
+    'res.send',
+    'const undefined = req.value; res.send',
+  );
+  assert.equal(defaultFindingsOf(ruleId, shadowed).length, 1);
+  assert.equal(defaultFindingsOf(ruleId, handler('res.send(IS_PRODUCTION ? undefined : err.stack);')).length, 1);
+});
+
 test('an error stack in a response body is reported by default', () => {
   const bodies = [
     'res.status(500).json({ message: err.message, stack: err.stack });',

@@ -86,11 +86,25 @@ function underNonProductionGuard(node: Node) {
   return false;
 }
 
+// A prefixed workspace may also be an application. Require a local test dependency
+// before classifying its supporting services as end-to-end fixtures.
+function isEndToEndHelper(sourceFile: SourceFile) {
+  if (!/(?:^|\/)e2e-[^/]+\//i.test(workspaceScopedPath(sourceFile.fileName))) return false;
+  return sourceFile.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) &&
+      !statement.importClause?.isTypeOnly &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      /^\.\/(?:tests?|mocks?|fixtures?)[-./]/i.test(statement.moduleSpecifier.text),
+  );
+}
+
 function createFileContext(sourceFile: SourceFile) {
   let testSource: boolean | undefined;
   const resolveTestSource = (): boolean =>
     (testSource ??=
       isTestSource(sourceFile.fileName) ||
+      isEndToEndHelper(sourceFile) ||
       (classifyExecutionContext(sourceFile).runtime === 'test-fixture' &&
         !directoryLabelOnly(path.resolve(sourceFile.fileName))));
   return {

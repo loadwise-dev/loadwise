@@ -269,14 +269,22 @@ function copySources(args: string) {
   return words.filter((word) => word && !word.startsWith('--')).slice(0, -1);
 }
 
-function secretBuildFindings({ name, args, line }: DockerInstruction): FileFinding[] {
+const debugSentinel = /^(?:deadbeef|cafebabe|feedface|baadf00d)$/i;
+
+function secretBuildFindings({ name, args, line }: DockerInstruction, isolatedBuildStage: boolean): FileFinding[] {
   if (name === 'ARG' || name === 'ENV') {
     const pairs = name === 'ARG' ? assignments(args) : envAssignments(args);
     return pairs
       .filter(([key, value]) => isSecretKey(key) && !isPlaceholderValue(value, key))
-      .map(([key]) => ({
+      .map(([key, value]) => ({
         ruleId: 'dockerfile-secret-in-build',
         line,
+        ...(isolatedBuildStage &&
+          name === 'ARG' &&
+          debugSentinel.test(value) && {
+            contextualReason:
+              'This build-stage argument resembles a debug placeholder. Verify the deployed secret is supplied separately.',
+          }),
         message: `${name} "${key}" has a secret default baked into the image layers. Pass it at run time or as a build secret mount.`,
       }));
   }
@@ -500,8 +508,18 @@ function checkDockerfile(file: string, text: string, lockfileBeside = hasLockfil
     findings.push(...install.findings);
     if (install.hasLockfile && stage.alias) stagesWithLockfile.add(stage.alias);
   }
+  const baseImages = new Set(stages.map((stage) => stage.image.toLowerCase()));
+  const dynamicBase = stages.some((stage) => stage.image.includes('$'));
+  const isolatedArguments = new Set<DockerInstruction>();
+  for (const stage of stages.slice(0, -1)) {
+    if (dynamicBase || !stage.alias || baseImages.has(stage.alias)) continue;
+    for (const instruction of stage.instructions) if (instruction.name === 'ARG') isolatedArguments.add(instruction);
+  }
   for (const instruction of instructions) {
-    findings.push(...secretBuildFindings(instruction), ...remoteAddFindings(instruction));
+    findings.push(
+      ...secretBuildFindings(instruction, isolatedArguments.has(instruction)),
+      ...remoteAddFindings(instruction),
+    );
   }
   const isDevelopmentFile = developmentName.test(baseNameOf(file)) || isInDevelopmentFolder(file);
   const contextualReason = isDevelopmentFile ? developmentReason : undefined;

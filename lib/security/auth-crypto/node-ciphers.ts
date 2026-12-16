@@ -1,10 +1,10 @@
 // Weak or misused Node `crypto` ciphers: deprecated `createCipher`, broken algorithms, ECB and fixed IVs.
 import { ts } from '../../shared/analysis/compiler.js';
 import { isUnshadowedGlobal } from '../../shared/analysis/ast-semantics.js';
-import { fileMentions, libraryFunction, resolveConstant } from './shared.js';
+import { fileMentions, libraryFunction, referencesOf, resolveConstant } from './shared.js';
 import { importedFrom } from '../bindings.js';
 import { hasRandomFill, mayChangeBeforeUse } from './value-changes.js';
-import type { CallExpression, Expression, Node } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 
 const brokenCipher = /^(?:des|des-ede|rc4|rc2|bf|blowfish|idea|cast5|rc5|seed)|-ecb$/i;
@@ -143,6 +143,70 @@ function upgradesToGcm(name: string, call: CallExpression, context: SecurityRule
   return libraryFunction(iv, context, ['crypto']) === 'randomBytes';
 }
 
+function literalBuffer(input: Expression | undefined, method: 'alloc' | 'from', checker: CheckerAdapter) {
+  if (!input) return false;
+  const value = resolveConstant(input, checker);
+  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
+  if (value.expression.name.text !== method || !isNodeBuffer(value.expression.expression, checker)) return false;
+  return method === 'alloc'
+    ? value.arguments.length > 0 && value.arguments.every(ts.isNumericLiteral)
+    : value.arguments.length === 1 && ts.isStringLiteralLike(value.arguments[0]);
+}
+
+function isVectorRead(reference: Node, context: SecurityRuleContext) {
+  const call = reference.parent;
+  if (!ts.isCallExpression(call)) return false;
+  const method = libraryFunction(call, context, ['assert', 'assert/strict', 'crypto', 'zlib']);
+  return (
+    method === 'deepEqual' ||
+    method === 'deepStrictEqual' ||
+    method === 'sign' ||
+    method === 'verify' ||
+    method === 'deflateSync'
+  );
+}
+
+// Keep the warning actionable if the cipher escapes or processes any nonliteral input.
+function vectorMessage(cipher: Identifier, context: SecurityRuleContext) {
+  const { checker, sourceFile } = context;
+  let message: Expression | undefined;
+  for (const reference of referencesOf(cipher, sourceFile, checker)) {
+    const access = reference.parent;
+    if (!ts.isPropertyAccessExpression(access) || access.expression !== reference) return;
+    const use = access.parent;
+    if (!ts.isCallExpression(use) || use.expression !== access) return;
+    if (access.name.text === 'final' || access.name.text === 'getAuthTag') continue;
+    const input = use.arguments[0];
+    if (message || access.name.text !== 'update' || !literalBuffer(input, 'from', checker)) return;
+    if (mayChangeBeforeUse(input, context, input, use, (reference) => isVectorRead(reference, context))) return;
+    message = resolveConstant(input, checker);
+  }
+  return message;
+}
+
+function testVectorReason(call: CallExpression, context: SecurityRuleContext) {
+  const declaration = call.parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
+  const statement = declaration.parent.parent;
+  if (!ts.isVariableStatement(statement) || statement.modifiers || !ts.isSourceFile(statement.parent)) return;
+  const { checker, sourceFile } = context;
+  const [algorithm, key, iv] = call.arguments;
+  if (!algorithm || !ts.isStringLiteralLike(algorithm) || !/^aes-(128|192|256)-gcm$/i.test(algorithm.text)) return;
+  if (!literalBuffer(key, 'alloc', checker) || !literalBuffer(iv, 'alloc', checker)) return;
+  if (mayChangeBeforeUse(key, context, key, call)) return;
+  const message = vectorMessage(declaration.name, context);
+  if (!message) return;
+  for (const candidate of sourceFile.statements) {
+    if (candidate.pos < statement.end || !ts.isExpressionStatement(candidate)) continue;
+    const assertion = candidate.expression;
+    if (!ts.isCallExpression(assertion) || assertion.arguments.length < 2) continue;
+    if (resolveConstant(assertion.arguments[1], checker) !== message) continue;
+    const method = libraryFunction(assertion, context, ['assert', 'assert/strict']);
+    if (method === 'deepEqual' || method === 'deepStrictEqual')
+      return 'This looks like a fixed cipher test vector. Keep it separate from application data.';
+  }
+}
+
 function checkCipher(call: CallExpression, context: SecurityRuleContext) {
   if (!fileMentions(context.sourceFile, ['crypto'])) return;
   const name = libraryFunction(call, context, ['crypto']);
@@ -153,7 +217,7 @@ function checkCipher(call: CallExpression, context: SecurityRuleContext) {
       call,
       'insecure-cipher',
       `This cipher setup is weak (${reason}). Use \`aes-256-gcm\` with a random 12-byte IV per message.`,
-      undefined,
+      name === 'createCipheriv' ? testVectorReason(call, context) : undefined,
       upgradesToGcm(name, call, context) ? { upgradesToGcm: true } : undefined,
     );
 }

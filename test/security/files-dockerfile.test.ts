@@ -114,6 +114,20 @@ test('base images without a tag or with :latest are reported; tags, digests and 
   assert.deepEqual(rules('FROM --platform=linux/amd64 node:22\nUSER node'), []);
 });
 
+test('debug placeholders are advisory only for build arguments outside the final image ancestry', () => {
+  const reason = (assignment: string, base: string) => {
+    const text = ['FROM node:22 AS build', assignment, 'FROM ' + base, 'USER node'].join('\n');
+    const finding = checkDockerfile('Dockerfile', text).find(({ ruleId }) => ruleId === 'dockerfile-secret-in-build');
+    assert.ok(finding);
+    return finding.contextualReason;
+  };
+  assert.match(reason('ARG SECRET_KEY=cafebabe', 'node:22') ?? '', /debug placeholder/);
+  assert.equal(reason('ARG SECRET_KEY=cafebabe', 'build'), undefined);
+  assert.equal(reason('ARG SECRET_KEY=cafebabe', '${BASE}'), undefined);
+  assert.equal(reason('ARG SECRET_KEY=cafebabe01', 'node:22'), undefined);
+  assert.equal(reason('ENV SECRET_KEY=cafebabe', 'node:22'), undefined);
+});
+
 test('ARG and ENV with a literal secret default are reported without the value', () => {
   const text = [
     'FROM node:22',
