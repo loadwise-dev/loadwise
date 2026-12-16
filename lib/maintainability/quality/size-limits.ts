@@ -1,5 +1,6 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import ts from 'typescript';
+import { hasBitMask } from '../../shared/analysis/ast-helpers.js';
 import { searchNodes, walkNodes } from '../analysis/walk.js';
 import { hasModifier } from './modifiers.js';
 import { functionAnchor } from './functions.js';
@@ -58,7 +59,8 @@ function migrationTableContext(source: SourceFile, file: string, lines: number, 
     .map((statement) => statement.name?.text);
   if (!exports.includes('up') || !exports.includes('down')) return;
   for (const statement of source.statements) {
-    if (!ts.isVariableStatement(statement) || (statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
+    if (!ts.isVariableStatement(statement)) continue;
+    if (!hasBitMask(statement.declarationList.flags, ts.NodeFlags.BlockScoped, ts.NodeFlags.Const)) continue;
     for (const declaration of statement.declarationList.declarations) {
       const rows = declaration.initializer && literalRows(declaration.initializer);
       if (!rows) continue;
