@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { maxComponentSourceBytes } from '../system/component-source.js';
 
 /** Where a compiler diagnostic points: an offset, or a zero-based line and character. */
 type DiagnosticPosition = number | { line: number; character: number };
@@ -126,4 +127,59 @@ function locateDiagnostic({ code, start }: ts.Diagnostic): LocatedFailure {
   return { code, position: start ?? 0 };
 }
 
-export { locateDiagnostic, remainingSyntaxFailures };
+const expectedToken = 1005;
+const matchingDelimiter = 1007;
+
+// In a shorthand binding such as { return }, TypeScript recovers a property
+// with an empty local name and only reports a missing colon at the next token.
+function missingBindingAlias(source: ts.SourceFile, start: number): boolean {
+  if (source.text[start] !== '}' && source.text[start] !== ',') return false;
+  let previous = start - 1;
+  while (previous >= 0 && /\s/.test(source.text[previous])) previous--;
+  if (previous < 0) return false;
+  const element = ancestorsAt(source, previous).findLast((node) => ts.isBindingElement(node));
+  if (!element?.propertyName || !ts.isIdentifier(element.propertyName) || element.name.pos !== element.name.end)
+    return false;
+  const keyword = ts.identifierToKeywordKind(element.propertyName);
+  return (
+    keyword !== undefined && keyword >= ts.SyntaxKind.FirstReservedWord && keyword <= ts.SyntaxKind.LastReservedWord
+  );
+}
+
+function syntaxFailureMessage(
+  source: ts.SourceFile,
+  diagnostic: ts.Diagnostic,
+  reason = `${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')} (TS${diagnostic.code})`,
+): string {
+  const opener = diagnostic.relatedInformation?.find((info) => info.code === matchingDelimiter && info.file === source);
+  if (opener?.start !== undefined) {
+    const { line, character } = source.getLineAndCharacterOfPosition(opener.start);
+    return `${reason} Check the opening delimiter at ${line + 1}:${character + 1}.`;
+  }
+  if (
+    diagnostic.code === expectedToken &&
+    diagnostic.start !== undefined &&
+    missingBindingAlias(source, diagnostic.start)
+  )
+    return reason + ' Bind the reserved property name to a different local name using a colon.';
+  return reason;
+}
+
+// Native diagnostics use their own node and token kinds. Keep the native wording
+// and append hints only when the bundled parser agrees on the error and location.
+function nativeSyntaxFailureMessage(
+  source: ts.SourceFile,
+  diagnostic: { code: number; startPosition: ts.LineAndCharacter },
+  formatted: string,
+): string {
+  if (diagnostic.code !== expectedToken || Buffer.byteLength(source.text) > maxComponentSourceBytes) return formatted;
+  const parsed = ts.createSourceFile(source.fileName, source.text, ts.ScriptTarget.Latest, true);
+  const match = parsed.parseDiagnostics?.find(({ code, start }) => {
+    if (code !== diagnostic.code || start === undefined) return false;
+    const { line, character } = parsed.getLineAndCharacterOfPosition(start);
+    return line === diagnostic.startPosition.line && character === diagnostic.startPosition.character;
+  });
+  return match ? syntaxFailureMessage(parsed, match, formatted) : formatted;
+}
+
+export { locateDiagnostic, nativeSyntaxFailureMessage, remainingSyntaxFailures, syntaxFailureMessage };

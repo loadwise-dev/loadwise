@@ -1,7 +1,7 @@
 // The JS engine's side of the Vue and Svelte script blocks: their virtual scripts do not count as scanned files,
 // since the markup pass counts the component, and a script that does not parse skips only that component's script
 // blocks.
-import ts from 'typescript';
+import { syntaxFailureMessage } from '../../shared/analysis/valid-javascript.js';
 import type { Program, SourceFile } from 'typescript';
 import {
   componentOfScript,
@@ -34,7 +34,7 @@ function addComponentScriptFindings(
   const [syntaxError] = program.getSyntacticDiagnostics(source);
   if (syntaxError) {
     const { line, character } = source.getLineAndCharacterOfPosition(syntaxError.start ?? 0);
-    const message = ts.flattenDiagnosticMessageText(syntaxError.messageText, '\n');
+    const message = syntaxFailureMessage(source, syntaxError);
     recordSkippedComponent(skippedFiles, component, `${file}(${line + 1},${character + 1}): ${message}`);
     return true;
   }

@@ -24,7 +24,7 @@ import { withWorkspaceSources } from './native-workspaces.js';
 import { recordSkippedFile } from '../../shared/reporting/coverage-notes.js';
 import { noteFlowSkips, recordUnparsedFile } from '../../shared/reporting/flow-skips.js';
 import { existingRootFiles } from '../../shared/config-root-files.js';
-import { remainingSyntaxFailures } from '../../shared/analysis/valid-javascript.js';
+import { nativeSyntaxFailureMessage, remainingSyntaxFailures } from '../../shared/analysis/valid-javascript.js';
 import { withCallNameInventory } from '../../shared/analysis/caller-name-inventory.js';
 import {
   ComponentScripts,
@@ -434,7 +434,12 @@ function scanWithCompiler(
         if (syntaxErrors.length) {
           const failures = syntaxErrors.map(({ code, startPosition }) => ({ code, line: startPosition.line }));
           recordUnparsedFile(skippedFiles, source.fileName, failures, (index) => {
-            const reason = binding.formatDiagnostics([syntaxErrors[index]], api).trim();
+            const diagnostic = syntaxErrors[index];
+            const reason = nativeSyntaxFailureMessage(
+              source,
+              diagnostic,
+              binding.formatDiagnostics([diagnostic], api).trim(),
+            );
             return { skipped: { file, reason }, note: `${reason} Skipped that file, which does not parse.` };
           });
           continue;
@@ -471,8 +476,10 @@ function scanWithCompiler(
   ): void {
     const file = relativeToWorkingDirectory(component);
     if (syntaxErrors?.length) {
-      const { line, character } = syntaxErrors[0].startPosition;
-      recordSkippedComponent(skippedFiles, component, `${file}(${line + 1},${character + 1}): ${syntaxErrors[0].text}`);
+      const [diagnostic] = syntaxErrors;
+      const { line, character } = diagnostic.startPosition;
+      const message = nativeSyntaxFailureMessage(source, diagnostic, `${diagnostic.text} (TS${diagnostic.code})`);
+      recordSkippedComponent(skippedFiles, component, `${file}(${line + 1},${character + 1}): ${message}`);
       return;
     }
     for (const finding of analyzeWithEach(adapter, source, file) ?? []) {

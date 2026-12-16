@@ -15,7 +15,11 @@ import { checkStrayConsole } from '../quality/stray-console.js';
 import { checkDeprecatedApis } from '../quality/deprecated-apis.js';
 import { checkTypeSafetyHygiene } from '../quality/type-safety-hygiene.js';
 import { checkModernSyntax } from '../quality/modern-syntax.js';
-import { locateDiagnostic, remainingSyntaxFailures } from '../../shared/analysis/valid-javascript.js';
+import {
+  locateDiagnostic,
+  remainingSyntaxFailures,
+  syntaxFailureMessage,
+} from '../../shared/analysis/valid-javascript.js';
 import type {
   DiskFacts,
   AnalysisOptions,
@@ -71,9 +75,10 @@ function analyzeSource(
     // of the project. Its imports are still read from the recovered tree, so the modules it uses
     // are not reported as unused.
     return {
-      parseErrors: errors.map(({ code, start, messageText }) => {
+      parseErrors: errors.map((diagnostic) => {
+        const { code, start } = diagnostic;
         const { line, character } = source.getLineAndCharacterOfPosition(start ?? 0);
-        const message = ts.flattenDiagnosticMessageText(messageText, '\n');
+        const message = syntaxFailureMessage(source, diagnostic);
         return { parseError: `${file}:${line + 1}:${character + 1} ${message}`, code, line };
       }),
       usage: collectModuleUsage(source, file, resolve),

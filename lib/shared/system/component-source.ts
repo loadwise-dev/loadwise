@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-const maxComponentSourceBytes = 1 << 20;
+export const maxComponentSourceBytes = 1 << 20;
 
 function resolveSourcePath(file: string): string {
   try {

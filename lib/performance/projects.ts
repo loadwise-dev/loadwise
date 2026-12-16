@@ -40,7 +40,11 @@ import * as components from '../shared/analysis/component-scripts.js';
 import { addComponentScriptFindings } from './analysis/component-script-findings.js';
 import { missingPackageBase, workspacePackagesAround } from '../shared/workspaces.js';
 import { existingRootFiles } from '../shared/config-root-files.js';
-import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
+import {
+  locateDiagnostic,
+  remainingSyntaxFailures,
+  syntaxFailureMessage,
+} from '../shared/analysis/valid-javascript.js';
 import { cacheWorkspaceEntries, resolveWorkspaceSources, type WorkspaceEntryFinder } from './workspace-sources.js';
 import { createSharedLibs } from './shared-libs.js';
 import type { SharedLibs } from './shared-libs.js';
@@ -182,11 +186,14 @@ function createHost(
   return host;
 }
 
-function diagnosticText(diagnostic: Diagnostic): string {
-  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
+function withDiagnosticLocation(diagnostic: Diagnostic, message: string): string {
   if (!diagnostic.file || diagnostic.start === undefined) return message;
   const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
   return diagnostic.file.fileName + '(' + (line + 1) + ',' + (character + 1) + ') ' + message;
+}
+
+function diagnosticText(diagnostic: Diagnostic): string {
+  return withDiagnosticLocation(diagnostic, ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
 // Projects written for TypeScript 5 keep options the bundled compiler deprecates; analysis is
@@ -316,13 +323,14 @@ function scanProgram({
     const file = relativeToWorkingDirectory(source.fileName);
     // Without a list to record skips in (watch mode), invalid input still surfaces as an error.
     if (syntaxErrors.length) {
-      if (!skippedFiles) throw new Error(syntaxErrors.map(diagnosticText).join('\n'));
+      const describe = (error: Diagnostic) => withDiagnosticLocation(error, syntaxFailureMessage(source, error));
+      if (!skippedFiles) throw new Error(syntaxErrors.map(describe).join('\n'));
       const failures = syntaxErrors.map(({ code, start }) => ({
         code,
         line: source.getLineAndCharacterOfPosition(start).line,
       }));
       recordUnparsedFile(skippedFiles, source.fileName, failures, (index) => {
-        const reason = diagnosticText(syntaxErrors[index]);
+        const reason = describe(syntaxErrors[index]);
         return { skipped: { file, reason }, note: `${reason} Skipped that file, which does not parse.` };
       });
       continue;
