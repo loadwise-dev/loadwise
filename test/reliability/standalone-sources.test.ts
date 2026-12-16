@@ -50,6 +50,7 @@ test('an incomplete function stays skipped and points to its opening delimiter',
   const findings = standaloneFindings({ roots: [directory], isScanned: () => false, skippedFiles });
   assert.deepEqual(findings, []);
   assert.equal(skippedFiles.length, 1);
+  assert.equal(path.basename(skippedFiles[0].file), 'partial.ts');
   assert.match(skippedFiles[0].reason, /TS1005.*opening delimiter at 2:1/);
 });
 
