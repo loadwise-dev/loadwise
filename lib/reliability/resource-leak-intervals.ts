@@ -164,6 +164,7 @@ function isSingletonInitializer(functionNode: Node): boolean {
 interface HandledNames {
   cleared: Set<string>;
   unreferenced: Set<string>;
+  cleanupOwners: Map<Node, Set<Node>>;
 }
 
 // `this` belongs to the nearest non-arrow function, so an arrow function inside an object literal keeps
@@ -235,8 +236,15 @@ function handleKey(expression: Expression, checker: CheckerAdapter): string | un
   return `prop:${declaration ? declaration.pos : handle.expression.getText()}:${handle.name.text}`;
 }
 
+function propertyCleanup(handle: Node, checker: CheckerAdapter) {
+  if (!ts.isPropertyAccessExpression(handle) || !ts.isIdentifier(handle.expression)) return;
+  const owner = ts.findAncestor(handle, ts.isClassLike);
+  const property = checker.getSymbolAtLocation(handle.name)?.declarations?.[0];
+  if (owner && property && ts.isPropertySignature(property)) return { owner, property };
+}
+
 function collectHandledNames(sourceFile: SourceFile, checker: CheckerAdapter): HandledNames {
-  const handled: HandledNames = { cleared: new Set(), unreferenced: new Set() };
+  const handled: HandledNames = { cleared: new Set(), unreferenced: new Set(), cleanupOwners: new Map() };
   walkNodes(sourceFile, (node: Node) => {
     if (!ts.isCallExpression(node)) return;
     const callee = ts.skipOuterExpressions(node.expression);
@@ -244,6 +252,21 @@ function collectHandledNames(sourceFile: SourceFile, checker: CheckerAdapter): H
     if (calledName === 'clearInterval' || calledName === 'clearTimeout') {
       const key = node.arguments[0] && handleKey(node.arguments[0], checker);
       if (key !== undefined) handled.cleared.add(key);
+      const handle = node.arguments[0];
+      const cleanup = handle && propertyCleanup(handle, checker);
+      const method = cleanup && enclosingFunction(node);
+      if (
+        cleanup &&
+        method &&
+        ts.isMethodDeclaration(method) &&
+        method.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.PrivateKeyword) &&
+        ts.isPropertyAccessExpression(handle) &&
+        checker.getSymbolAtLocation(handle.expression)?.declarations?.some(ts.isParameter)
+      ) {
+        const owners = handled.cleanupOwners.get(cleanup.property) ?? new Set<Node>();
+        owners.add(cleanup.owner);
+        handled.cleanupOwners.set(cleanup.property, owners);
+      }
     } else if (calledName === 'unref' && ts.isPropertyAccessExpression(callee)) {
       const key = handleKey(callee.expression, checker);
       if (key !== undefined) handled.unreferenced.add(key);
@@ -297,6 +320,53 @@ function intervalLeaks(call: CallExpression, checker: CheckerAdapter, handled: H
   return key !== undefined && !handled.cleared.has(key) && !handled.unreferenced.has(key);
 }
 
+// A constructor may defer a private startup task to a one-shot timer.
+function privateStartupTimer(owner: Node, checker: CheckerAdapter): boolean {
+  const call = callbackOwner(owner);
+  if (
+    !call ||
+    !ts.isIdentifier(call.expression) ||
+    call.expression.text !== 'setTimeout' ||
+    !isGlobalIdentifier(call.expression, checker)
+  )
+    return false;
+  const method = enclosingFunction(call);
+  if (!method || !ts.isMethodDeclaration(method) || !ts.isPrivateIdentifier(method.name)) return false;
+  const service = method.parent;
+  if (
+    !ts.isClassDeclaration(service) ||
+    !service.name ||
+    !ts.isSourceFile(service.parent) ||
+    service.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+  )
+    return false;
+  let constructorCalls = 0;
+  let instances = 0;
+  let otherUse = false;
+  walkNodes(service.parent, (node) => {
+    if (ts.isPrivateIdentifier(node) && node !== method.name && node.text === method.name.getText()) {
+      const access = node.parent;
+      if (
+        ts.isPropertyAccessExpression(access) &&
+        ts.isCallExpression(access.parent) &&
+        enclosingFunction(access.parent)?.kind === ts.SyntaxKind.Constructor
+      )
+        constructorCalls++;
+      else otherUse = true;
+    }
+    if (!ts.isIdentifier(node) || node === service.name || node.text !== service.name?.text) return;
+    const creation = node.parent;
+    if (
+      ts.isNewExpression(creation) &&
+      ts.isVariableDeclaration(creation.parent) &&
+      ts.isSourceFile(creation.parent.parent.parent.parent)
+    )
+      instances++;
+    else otherUse = true;
+  });
+  return !otherUse && constructorCalls === 1 && instances === 1;
+}
+
 function checkIntervals(sourceFile: SourceFile, file: string, checker: CheckerAdapter, findings: Finding[]): void {
   if (!sourceFile.text.includes('setInterval')) return;
   if (importsModule(sourceFile, (moduleName) => frontendFramework.test(moduleName))) return;
@@ -308,15 +378,23 @@ function checkIntervals(sourceFile: SourceFile, file: string, checker: CheckerAd
     if (insideAppLifetimeService(node, checker)) return;
     if (isDiscarded(outermostWrapper(node)) && isSingletonInitializer(owner)) return;
     if (!intervalLeaks(node, checker, handled)) return;
-    findings.push(
-      findingAt(
-        sourceFile,
-        file,
-        node,
-        'interval-not-cleared',
-        'This setInterval handle is discarded or never passed to clearInterval, so the timer keeps running after its owner is gone and each call adds another. Keep the handle and clear it when the owner stops.',
-      ),
+    const finding = findingAt(
+      sourceFile,
+      file,
+      node,
+      'interval-not-cleared',
+      'This setInterval handle is discarded or never passed to clearInterval, so the timer keeps running after its owner is gone and each call adds another. Keep the handle and clear it when the owner stops.',
     );
+    const assignment = outermostWrapper(node).parent;
+    const cleanup = ts.isBinaryExpression(assignment) && propertyCleanup(assignment.left, checker);
+    if (cleanup && handled.cleanupOwners.get(cleanup.property)?.has(cleanup.owner)) {
+      finding.contextualReason =
+        'Another method clears this timer field on the same record type. Verify that cleanup receives this instance.';
+    } else if (isDiscarded(outermostWrapper(node)) && privateStartupTimer(owner, checker)) {
+      finding.contextualReason =
+        'This timer starts from the constructor of a module-level instance. Check whether it should run for the lifetime of the application.';
+    }
+    findings.push(finding);
   });
 }
 
