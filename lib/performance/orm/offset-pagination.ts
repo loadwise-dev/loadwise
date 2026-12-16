@@ -4,8 +4,16 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { prismaModelName } from './prisma.js';
 import { listOptionsArgument } from './orm-owners.js';
-import { initializerOf, declaredInPackage } from '../schema/ts-helpers.js';
-import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
+import { initializerOf, declaredInPackage, decoratorsOf, decoratorCall } from '../schema/ts-helpers.js';
+import {
+  effectiveProperty,
+  referencesOf,
+  importedMember,
+  staticMemberName,
+  resolveImportedBinding,
+  isUnshadowedGlobal,
+} from '../../shared/analysis/ast-semantics.js';
+import { hasTestCaseFileName } from '../../shared/analysis/execution-context.js';
 import { sqlCode } from './sql-statement-text.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';
@@ -203,6 +211,241 @@ function offsetsIn(method: FunctionWithBody, context: PerformanceRuleContext): r
   return found;
 }
 
+// Only known numeric validation and metadata decorators. A custom validator,
+// inherited field or transform may enforce a ceiling outside the visible body.
+function lowerBoundOnly(field: Node, checker: CheckerAdapter): boolean {
+  if (
+    !ts.isPropertyDeclaration(field) ||
+    field.parent.heritageClauses?.length ||
+    field.type?.kind !== ts.SyntaxKind.NumberKeyword
+  )
+    return false;
+  let minimum = false;
+  for (const decorator of decoratorsOf(field)) {
+    const call = decoratorCall(decorator);
+    const binding = call && resolveImportedBinding(call.callee, checker);
+    if (!call || !binding) return false;
+    if (binding.module === 'class-validator') {
+      if (binding.exported === 'Min') minimum = true;
+      else if (binding.exported !== 'IsInt' && binding.exported !== 'IsOptional') return false;
+    } else if (binding.module === 'class-transformer' && binding.exported === 'Type') {
+      const [factory] = call.args;
+      if (
+        call.args.length !== 1 ||
+        !ts.isArrowFunction(factory) ||
+        !isUnshadowedGlobal(factory.body, 'Number', checker)
+      )
+        return false;
+    } else if (
+      !(binding.module === '@nestjs/swagger' && binding.exported === 'ApiPropertyOptional') &&
+      !(binding.module === '@nestjs/graphql' && binding.exported === 'Field')
+    )
+      return false;
+  }
+  return minimum;
+}
+
+function writeTarget(node: Node): Expression | undefined {
+  if (ts.isBinaryExpression(node) && ts.isAssignmentOperator(node.operatorToken.kind))
+    return ts.skipOuterExpressions(node.left);
+  if (
+    (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+    (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+  )
+    return ts.skipOuterExpressions(node.operand);
+}
+
+// Read-only tracing and authentication interceptors must not hide uncapped offsets.
+function writesQuery(interceptor: Expression, checker: CheckerAdapter): boolean {
+  const value = initializerOf(interceptor, checker) ?? interceptor;
+  const implementation = ts.isNewExpression(value) ? initializerOf(value.expression, checker) : value;
+  function queryObject(target: Expression): boolean {
+    if (staticMemberName(target) === 'query') return true;
+    if (!ts.isIdentifier(target)) return false;
+    const declaration = checker.getSymbolAtLocation(target)?.valueDeclaration;
+    if (declaration && ts.isBindingElement(declaration)) {
+      const key = declaration.propertyName ?? declaration.name;
+      return ts.isIdentifier(key) && key.text === 'query';
+    }
+    const initializer = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
+    return !!initializer && staticMemberName(initializer) === 'query';
+  }
+  function requestObject(target: Expression): boolean {
+    const declaration = ts.isIdentifier(target) && checker.getSymbolAtLocation(target)?.valueDeclaration;
+    const value = declaration && ts.isVariableDeclaration(declaration) ? declaration.initializer : target;
+    return !!value && ts.isCallExpression(value) && staticMemberName(value.expression) === 'getRequest';
+  }
+  function assignsQuery(call: CallExpression): boolean {
+    const callee = call.expression;
+    if (
+      (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) ||
+      staticMemberName(callee) !== 'assign' ||
+      !isUnshadowedGlobal(callee.expression, 'Object', checker) ||
+      call.arguments.length < 2
+    )
+      return false;
+    const target = ts.skipOuterExpressions(call.arguments[0]);
+    return (
+      queryObject(target) ||
+      (requestObject(target) && call.arguments.slice(1).some((source) => !!optionValue(source, 'query')))
+    );
+  }
+  function visit(node: Node): boolean {
+    if (ts.isCallExpression(node) && assignsQuery(node)) return true;
+    const target = writeTarget(node);
+    if (
+      target &&
+      (staticMemberName(target) === 'query' ||
+        ((ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) &&
+          queryObject(target.expression)))
+    )
+      return true;
+    return !!ts.forEachChild(node, visit);
+  }
+  return !!implementation && visit(implementation);
+}
+
+const globalQueryTransforms = new WeakMap<PerformanceRuleContext['program'], boolean>();
+
+// A global pipe may clamp or replace the query before it reaches the handler.
+function hasGlobalQueryTransform({ program, checker }: PerformanceRuleContext): boolean {
+  const cached = globalQueryTransforms.get(program);
+  if (cached !== undefined) return cached;
+  function validationPipe(pipe: Expression, useClass = false): boolean {
+    const value = ts.skipOuterExpressions(pipe);
+    const target = useClass ? value : ts.isNewExpression(value) && value.expression;
+    const binding = target && importedMember(target, checker);
+    return !!binding && binding.module === '@nestjs/common' && binding.exported === 'ValidationPipe';
+  }
+  function transformsQuery(provider: Expression): boolean {
+    const entry = initializerOf(provider, checker) ?? provider;
+    if (!ts.isObjectLiteralExpression(entry)) return false;
+    const token = optionValue(entry, 'provide');
+    if (!token) return false;
+    const binding = importedMember(token, checker);
+    const name = binding?.module === '@nestjs/core' ? binding.exported : ts.isStringLiteralLike(token) && token.text;
+    const implementation = optionValue(entry, 'useClass');
+    const instance = optionValue(entry, 'useValue');
+    if (name === 'APP_PIPE')
+      return implementation ? !validationPipe(implementation, true) : !instance || !validationPipe(instance);
+    const interceptor = implementation ?? instance;
+    return name === 'APP_INTERCEPTOR' && !!interceptor && writesQuery(interceptor, checker);
+  }
+  function moduleTransformsQuery(call: CallExpression): boolean {
+    const binding = importedMember(call.expression, checker);
+    if (binding?.module !== '@nestjs/common' || binding.exported !== 'Module') return false;
+    const providers = optionValue(call.arguments[0], 'providers');
+    const list = providers && (initializerOf(providers, checker) ?? providers);
+    return !!list && ts.isArrayLiteralExpression(list) && list.elements.some(transformsQuery);
+  }
+  function visit(node: Node): boolean {
+    if (ts.isCallExpression(node)) {
+      const method = staticMemberName(node.expression);
+      if (method === 'useGlobalPipes' && node.arguments.some((pipe) => !validationPipe(pipe))) return true;
+      if (method === 'useGlobalInterceptors' && node.arguments.some((value) => writesQuery(value, checker)))
+        return true;
+      if (ts.isDecorator(node.parent) && moduleTransformsQuery(node)) return true;
+    }
+    return !!ts.forEachChild(node, visit);
+  }
+  const files = program.getToolingSourceFiles?.() ?? program.getSourceFiles?.() ?? [];
+  const result = files.some(
+    (file) =>
+      !file.isDeclarationFile &&
+      !/[\\/]node_modules[\\/]/i.test(file.fileName) &&
+      !hasTestCaseFileName(file.fileName) &&
+      (file.text.includes('useGlobalPipes') ||
+        file.text.includes('useGlobalInterceptors') ||
+        file.text.includes('providers')) &&
+      visit(file),
+  );
+  globalQueryTransforms.set(program, result);
+  return result;
+}
+
+function directQueryOffset(
+  argument: Expression,
+  value: Expression,
+  parameter: ParameterDeclaration,
+  handler: FunctionWithBody,
+  checker: CheckerAdapter,
+): boolean {
+  const method = parameter.parent;
+  if (
+    !hasFunctionBody(method) ||
+    !ts.isIdentifier(argument) ||
+    !ts.isIdentifier(parameter.name) ||
+    parameter.initializer ||
+    parameter.dotDotDotToken
+  )
+    return false;
+  const input = checker.getSymbolAtLocation(argument)?.valueDeclaration;
+  if (
+    !input ||
+    !ts.isParameter(input) ||
+    input.parent !== handler ||
+    !ts.isIdentifier(input.name) ||
+    referencesOf(input.name, handler.body, checker).length !== 1
+  )
+    return false;
+  const decorators = decoratorsOf(input);
+  const query = decorators.length === 1 && decoratorCall(decorators[0]);
+  const binding = query && resolveImportedBinding(query.callee, checker);
+  if (!query || !binding || binding.module !== '@nestjs/common' || binding.exported !== 'Query') return false;
+  if (
+    [handler, handler.parent].some((owner) =>
+      decoratorsOf(owner).some((decorator) => {
+        const call = decorator.expression;
+        if (!ts.isCallExpression(call)) return false;
+        const binding = importedMember(call.expression, checker);
+        if (binding?.module !== '@nestjs/common')
+          return ts.isIdentifier(call.expression) && call.expression.text === 'UsePipes';
+        return (
+          binding.exported === 'UsePipes' ||
+          (binding.exported === 'UseInterceptors' && call.arguments.some((value) => writesQuery(value, checker)))
+        );
+      }),
+    )
+  )
+    return false;
+  const uses = referencesOf(parameter.name, method.body, checker);
+  if (query.args.length === 2 && ts.isStringLiteralLike(query.args[0])) {
+    const argumentPipe = ts.skipOuterExpressions(query.args[1]);
+    const pipe = importedMember(ts.isNewExpression(argumentPipe) ? argumentPipe.expression : argumentPipe, checker);
+    return (
+      pipe?.module === '@nestjs/common' && pipe.exported === 'ParseIntPipe' && uses.length === 1 && uses[0] === value
+    );
+  }
+  if (
+    query.args.length ||
+    !ts.isPropertyAccessExpression(value) ||
+    !ts.isIdentifier(value.expression) ||
+    !uses.includes(value.expression)
+  )
+    return false;
+  const property = checker.getPropertyOfType(checker.getTypeAtLocation(argument), value.name.text)?.valueDeclaration;
+  if (
+    !property ||
+    property !== checker.getSymbolAtLocation(value.name)?.valueDeclaration ||
+    !lowerBoundOnly(property, checker)
+  )
+    return false;
+  // Allow the other pagination field in the same options object, never a call
+  // that could mutate, validate or replace the incoming DTO.
+  return uses.every((ref) => {
+    if (ref === value.expression) return true;
+    const access = ref.parent;
+    return (
+      ts.isPropertyAccessExpression(access) &&
+      access.expression === ref &&
+      access.name.text !== value.name.text &&
+      ts.isPropertyAssignment(access.parent) &&
+      access.parent.initializer === access &&
+      access.parent.parent === value.parent.parent
+    );
+  });
+}
+
 // One hop: a service method that pages by an offset taken from its parameters, called with request
 // input.
 function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: PerformanceRuleContext): void {
@@ -224,9 +467,16 @@ function checkOneHop(call: CallExpression, handler: FunctionWithBody, context: P
         name: source.name,
       }));
       if (!statusesOf(requestSources, handler, context).includes('unbounded')) continue;
+      const message = `The offset applied by ${calleeText(call)}() comes from request input without a visible upper bound along this call path. Check whether upstream middleware, guards or transforms enforce a maximum. Without a cap, ${SKIPPED_ROWS}`;
+      if (
+        !call.arguments.slice(0, source.parameterIndex).some(ts.isSpreadElement) &&
+        directQueryOffset(argument, value, method.parameters[source.parameterIndex], handler, context.checker) &&
+        !hasGlobalQueryTransform(context)
+      )
+        return context.report(call, RULE_ID, message);
       const reason =
         'The offset is applied in a service method this request handler calls, so a limit applied inside it or by the caller could not be ruled out.';
-      return context.report(call, RULE_ID, inputMessage(`The offset applied by ${calleeText(call)}()`), reason);
+      return context.report(call, RULE_ID, message, reason);
     }
   }
 }
