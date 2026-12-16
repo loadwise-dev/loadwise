@@ -478,4 +478,4 @@ function createVerifiedManifestAccess(sourceFile: SourceFile, checker: CheckerAd
   };
 }
 
-export { createVerifiedManifestAccess };
+export { createVerifiedManifestAccess, sourceRelativePath };

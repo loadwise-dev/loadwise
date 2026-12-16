@@ -1,8 +1,8 @@
 import { isBuiltin } from 'node:module';
-import { memberAccess } from '../shared/analysis/ast-semantics.js';
+import { memberAccess, outermostExpression, referencesOf } from '../shared/analysis/ast-semantics.js';
 import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { constInitializerOf, findingAt, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
+import { constInitializerOf, findingAt, isAccess, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
 import type {
   BindingName,
   AsExpression,
@@ -14,7 +14,6 @@ import type {
   Statement,
   TypeAssertion,
   TypeNode,
-  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
@@ -499,46 +498,81 @@ function isNarrowedBranch(cast: AsExpression | TypeAssertion): boolean {
   return false;
 }
 
-function isFallbackField(variable: VariableDeclaration, binding: Node, checker: CheckerAdapter): boolean {
-  const value = variable.initializer;
-  if (
-    !value ||
-    !ts.isBinaryExpression(value) ||
-    value.operatorToken.kind !== ts.SyntaxKind.QuestionQuestionToken ||
-    !ts.isStringLiteral(value.right) ||
-    !constInitializerOf(variable)
-  )
-    return false;
-  let root = value.left;
-  while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) root = root.expression;
-  return ts.isIdentifier(root) && bindingOf(root, checker) === binding;
+function fieldAccess(reference: Identifier): Expression {
+  let value: Expression = outermostExpression(reference);
+  while (isAccess(value.parent) && value.parent.expression === value) value = outermostExpression(value.parent);
+  return value;
 }
 
-// A string fallback handles nullish values but cannot make a numeric response field a string.
+function fallbackField(access: Expression, scope: Node): Identifier | undefined {
+  const value = access.parent;
+  if (
+    !ts.isBinaryExpression(value) ||
+    value.left !== access ||
+    !ts.isStringLiteralLike(ts.skipOuterExpressions(value.right))
+  )
+    return;
+  if (
+    value.operatorToken.kind !== ts.SyntaxKind.QuestionQuestionToken &&
+    value.operatorToken.kind !== ts.SyntaxKind.BarBarToken
+  )
+    return;
+  const variable = outermostExpression(value).parent;
+  if (
+    ts.isVariableDeclaration(variable) &&
+    variable.parent.parent.parent === scope &&
+    ts.isIdentifier(variable.name) &&
+    constInitializerOf(variable)
+  )
+    return variable.name;
+}
+
+function unguardedStringCall(reference: Identifier, scope: Node): boolean {
+  const member = outermostExpression(reference).parent;
+  if (
+    !ts.isPropertyAccessExpression(member) ||
+    member.name === reference ||
+    !/^(?:includes|startsWith|endsWith|trim|toLowerCase|toUpperCase)$/.test(member.name.text)
+  )
+    return false;
+  const call = member.parent;
+  if (!ts.isCallExpression(call) || call.expression !== member || call.questionDotToken) return false;
+  for (let child: Node = call; child !== scope; child = child.parent) {
+    const parent = child.parent;
+    if (ts.isFunctionLike(parent) || guardedStringUse(parent, child, reference.text)) return false;
+  }
+  return true;
+}
+
+function guardedStringUse(parent: Node, child: Node, name: string): boolean {
+  if (ts.isBinaryExpression(parent) && parent.right === child) {
+    if (parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return narrows(parent.left, name);
+    if (parent.operatorToken.kind === ts.SyntaxKind.BarBarToken) return narrows(parent.left, name, false);
+  }
+  if (ts.isIfStatement(parent) && parent.expression !== child)
+    return narrows(parent.expression, name, parent.thenStatement === child);
+  if (ts.isConditionalExpression(parent) && parent.condition !== child)
+    return narrows(parent.condition, name, parent.whenTrue === child);
+  return hasRejectionGuardBefore(parent, child, name);
+}
+
+// A default string cannot make a nonzero numeric field safe to call string methods on.
 function callsStringMethodOnField(cast: AsExpression | TypeAssertion, checker: CheckerAdapter): boolean {
-  const binding = cast.parent;
+  const binding = outermostExpression(cast).parent;
   if (!ts.isVariableDeclaration(binding) || !ts.isIdentifier(binding.name)) return false;
   const statement = binding.parent.parent;
   if (!ts.isVariableStatement(statement) || !ts.isBlock(statement.parent)) return false;
-  for (const next of statement.parent.statements) {
-    if (next.pos < statement.end || ts.isVariableStatement(next)) continue;
-    const condition = ts.isIfStatement(next) || ts.isReturnStatement(next) ? next.expression : undefined;
-    if (!condition || !ts.isCallExpression(condition) || !ts.isPropertyAccessExpression(condition.expression))
-      return false;
-    const { expression, name } = condition.expression;
-    const field = ts.isIdentifier(expression) && bindingOf(expression, checker);
+  const scope = statement.parent;
+  for (const reference of referencesOf(binding.name, scope, checker)) {
+    if (reference.pos < binding.end) continue;
+    const access = fieldAccess(reference);
+    if (ts.isAssignmentTarget(access)) return false;
+    const field = fallbackField(access, scope);
+    if (!field) continue;
     if (
-      !field ||
-      !ts.isVariableDeclaration(field) ||
-      field.parent.parent.parent !== statement.parent ||
-      field.pos < statement.end ||
-      field.end > next.pos
+      referencesOf(field, scope, checker).some((use) => use.pos >= field.parent.end && unguardedStringCall(use, scope))
     )
-      return false;
-    return (
-      /^(?:includes|startsWith|endsWith|trim|toLowerCase|toUpperCase)$/.test(name.text) &&
-      isFallbackField(field, binding, checker)
-    );
+      return true;
   }
   return false;
 }
@@ -569,7 +603,7 @@ function checkJsonCasts(sourceFile: SourceFile, file: string, checker: CheckerAd
     );
     const contextualReason = isTypeParameterTarget(node.type, node)
       ? GENERIC_REASON
-      : origin.fromRequest || (origin.source === 'response body' && callsStringMethodOnField(node, checker))
+      : origin.fromRequest || callsStringMethodOnField(node, checker)
         ? undefined
         : LOCAL_REASON;
     findings.push(contextualReason ? { ...finding, contextualReason } : finding);

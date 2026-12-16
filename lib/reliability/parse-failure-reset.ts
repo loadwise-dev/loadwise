@@ -1,7 +1,8 @@
 import { posix, win32 } from 'node:path';
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from './walk.js';
-import { isAccess, isIgnoredSource } from './source-helpers.js';
+import { sourceRelativePath } from './manifest-boundary.js';
+import { constInitializer, isAccess, isIgnoredSource } from './source-helpers.js';
 import {
   forEachExecutedNode,
   isUnshadowedGlobal,
@@ -478,11 +479,15 @@ function hasTransientName(texts: readonly string[]): boolean {
 
 // A named settings path plus a loader returning defaults signals persistent
 // preferences, unlike a generic read/write helper for rebuildable state.
-function resetsPreferences(site: Site): boolean {
+function resetsPreferences(site: Site, checker: CheckerAdapter): boolean {
   const path = unwrapExpression(site.path);
   if (!site.returnsDefault || !ts.isIdentifier(path)) return false;
   const kind = /^(?:load|read)(config|settings|preferences)$/i.exec(functionName(site.owner))?.[1];
-  return !!kind && path.text.replaceAll('_', '').toLowerCase() === kind.toLowerCase() + 'path';
+  const name = /^(config|settings|preferences)(?:path|file)$/i.exec(path.text.replaceAll('_', ''))?.[1];
+  if (!kind || kind.toLowerCase() !== name?.toLowerCase()) return false;
+  const initial = unwrapExpression(constInitializer(path, checker));
+  if (!initial) return false;
+  return ts.isStringLiteralLike(initial) ? initial.text.length > 0 : sourceRelativePath(initial, checker) !== undefined;
 }
 
 function absolutePathKey(key: string): boolean {
@@ -536,7 +541,7 @@ function checkParseFailureReset(sourceFile: SourceFile, file: string, checker: C
       column: position.character + 1,
       ruleId: 'parse-failure-resets-file',
       message: `After a read or parse failure, line ${writeLine} can write to the same path and replace unreadable contents. Fall back only when the error code is ENOENT, or skip the write when parsing failed.`,
-      contextualReason: resetsPreferences(site)
+      contextualReason: resetsPreferences(site, scan.checker)
         ? undefined
         : 'Resetting is harmless when the file only holds state the program can rebuild; it loses data when the file holds user edits or records that cannot be recreated.',
     });

@@ -28,6 +28,47 @@ test('a response field used as a string after only a nullish fallback is uncheck
   ]);
 });
 
+test('unsafe string calls survive unrelated statements, chained calls and either fallback form', () => {
+  const source = `async function read(response: Response, text: string) {
+    let data = (await response.json()) as { message?: string };
+    audit();
+    const message = data.message ?? '';
+    audit();
+    return message.trim().includes('duplicate');
+  }`;
+  const expected = [{ line: 2, level: 'default' }];
+  for (const input of [source, source.replace('(await response.json())', 'JSON.parse(text)')]) {
+    assert.deepEqual(casts(input), expected);
+    assert.deepEqual(casts(input.replace("?? ''", "|| ''")), expected);
+    assert.deepEqual(casts(input.replace('return message.trim()', 'const match = message')), expected);
+    assert.deepEqual(casts(input.replace('return message.trim()', 'message')), expected);
+    assert.deepEqual(
+      casts(input.replace("return message.trim().includes('duplicate');", 'log(message.trim());')),
+      expected,
+    );
+  }
+});
+
+test('field promotion requires an unguarded call on the original cast value', () => {
+  const source = `async function read(response: Response) {
+    let data = (await response.json()) as { message?: string };
+    const message = data.message ?? '';
+    return message.trim();
+  }`;
+  for (const candidate of [
+    source.replace('const message', 'data = { message: "safe" }; const message'),
+    source.replace('const message', 'const trusted = (data = { message: "safe" }); const message'),
+    source.replace('const message', 'data.message = "safe"; const message'),
+    source.replace('const message', 'let message').replace('return message', 'message = "safe"; return message'),
+    source.replace('return message', 'if (typeof message !== "string") return; return message'),
+    source.replace('return message', 'return typeof message === "string" && message'),
+    source.replace('return message', 'return typeof message !== "string" || message'),
+    source.replace('return message', 'return () => message'),
+    source.replace('return message.trim();', '{ const message = "safe"; return message.trim(); }'),
+  ])
+    assert.deepEqual(casts(candidate), [{ line: 2, level: 'contextual' }], candidate);
+});
+
 test('unchecked-json-cast reports request bodies as default and other JSON as contextual', () => {
   const source = `
     interface Order { id: string }

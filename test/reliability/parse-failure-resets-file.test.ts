@@ -42,6 +42,35 @@ function assertQuiet(sources: readonly string[]): void {
 
 const fsImport = "import fs from 'node:fs';\n";
 
+test('matching config and settings loaders need a fixed path to promote a reset', () => {
+  const source = `
+    import { readFileSync, writeFileSync } from 'node:fs';
+    import { join, dirname } from 'node:path';
+    import { fileURLToPath } from 'node:url';
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const CONFIG_FILE = join(root, '.app.local.json');
+    export function loadConfig() {
+      try { return JSON.parse(readFileSync(CONFIG_FILE, 'utf8')); }
+      catch { return {}; }
+    }
+    export function saveConfig(value: unknown) { writeFileSync(CONFIG_FILE, JSON.stringify(value)); }
+  `;
+  for (const candidate of [
+    source,
+    source.replace("join(root, '.app.local.json')", "'config.json'"),
+    source.replaceAll('CONFIG_FILE', 'settingsFile').replace('loadConfig', 'readSettings'),
+  ])
+    assert.equal(scan(candidate)[0].contextualReason, undefined);
+  assertReported([
+    source.replaceAll('CONFIG_FILE', 'configPath').replace("join(root, '.app.local.json')", 'getPath()'),
+    source.replace("join(root, '.app.local.json')", 'join(root, name)'),
+    `${fsImport}export function loadConfig(configPath: string) {
+      try { return JSON.parse(fs.readFileSync(configPath, 'utf8')); }
+      catch { fs.writeFileSync(configPath, '{}'); return {}; }
+    }`,
+  ]);
+});
+
 test('parse-failure-resets-file reports a parse failure turned into a default that is then written back', () => {
   assertReported([
     `${fsImport}const file = 'settings.json';\nexport function addSetting(key: string, value: string): void {\n  let settings: Record<string, string> = {};\n  try {\n    settings = JSON.parse(fs.readFileSync(file, 'utf8'));\n  } catch {}\n  settings[key] = value;\n  fs.writeFileSync(file, JSON.stringify(settings));\n}`,
