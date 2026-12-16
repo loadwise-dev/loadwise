@@ -16,7 +16,11 @@ import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { readBoundedSourceBytes } from '../shared/system/component-source.js';
 import { compactInlineImages } from './standalone-images.js';
-import { locateDiagnostic, remainingSyntaxFailures } from '../shared/analysis/valid-javascript.js';
+import {
+  locateDiagnostic,
+  remainingSyntaxFailures,
+  syntaxFailureMessage,
+} from '../shared/analysis/valid-javascript.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { normalizeSlashes, relativePosix } from '../shared/system/posix-path.js';
 
@@ -104,9 +108,9 @@ function checkStandaloneFile(absolute: string, skippedFiles: SkippedFile[]): Fin
     const positionOf = (start = 0) => sourceFile.getLineAndCharacterOfPosition(start);
     const failures = diagnostics.map(({ code, start }) => ({ code, line: positionOf(start).line }));
     recordUnparsedFile(skippedFiles, absolute, failures, (index) => {
-      const { start, messageText } = diagnostics[index];
-      const { line, character } = positionOf(start);
-      const message = bundled.flattenDiagnosticMessageText(messageText, '\n');
+      const diagnostic = diagnostics[index];
+      const { line, character } = positionOf(diagnostic.start);
+      const message = syntaxFailureMessage(sourceFile, diagnostic);
       const reason = `${file}(${line + 1},${character + 1}) ${message}`;
       return { skipped: { file, reason }, note: `${reason} Skipped that file, which does not parse.` };
     });

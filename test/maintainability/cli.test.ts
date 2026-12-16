@@ -51,6 +51,18 @@ test('ignore globs that leave no sources return a successful empty report', (con
   assert.deepEqual(report.findings, []);
 });
 
+test('a reserved binding in a JavaScript sample keeps coverage incomplete and explains the alias', (context) => {
+  const result = workspace(context, {
+    'sample.js': 'request.then(({ return }) => {});',
+    'working.js': 'request.then(({ return: result }) => use(result));',
+  })();
+  assert.equal(result.status, 2, result.stderr);
+  const { skippedFiles = [] } = parseReport(result.stdout);
+  assert.equal(skippedFiles.length, 1);
+  assert.equal(skippedFiles[0].file, 'sample.js');
+  assert.match(skippedFiles[0].reason, /TS1005.*reserved property name/);
+});
+
 test('a file that does not parse is skipped, listed in skippedFiles and makes the run exit 2', (context) => {
   const run = workspace(context, {
     'good.ts': 'export const goodValue = 1;',

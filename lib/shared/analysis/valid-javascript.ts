@@ -126,4 +126,41 @@ function locateDiagnostic({ code, start }: ts.Diagnostic): LocatedFailure {
   return { code, position: start ?? 0 };
 }
 
-export { locateDiagnostic, remainingSyntaxFailures };
+const expectedToken = 1005;
+const matchingDelimiter = 1007;
+
+// In a shorthand binding such as { return }, TypeScript recovers a property
+// with an empty local name and only reports a missing colon at the next token.
+function missingBindingAlias(source: ts.SourceFile, start: number): boolean {
+  if (source.text[start] !== '}' && source.text[start] !== ',') return false;
+  let previous = start - 1;
+  while (previous >= 0 && /\s/.test(source.text[previous])) previous--;
+  if (previous < 0) return false;
+  const element = ancestorsAt(source, previous).findLast(ts.isBindingElement);
+  if (!element?.propertyName || !ts.isIdentifier(element.propertyName) || element.name.pos !== element.name.end)
+    return false;
+  const keyword = ts.identifierToKeywordKind(element.propertyName);
+  return (
+    keyword !== undefined && keyword >= ts.SyntaxKind.FirstReservedWord && keyword <= ts.SyntaxKind.LastReservedWord
+  );
+}
+
+function syntaxFailureMessage(source: ts.SourceFile, diagnostic: ts.Diagnostic): string {
+  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
+  const reason = `${message} (TS${diagnostic.code})`;
+  const opener = diagnostic.relatedInformation?.find((info) => info.code === matchingDelimiter && info.file === source);
+  if (opener?.start !== undefined) {
+    const { line, character } = source.getLineAndCharacterOfPosition(opener.start);
+    return `${reason} Check the opening delimiter at ${line + 1}:${character + 1}.`;
+  }
+  if (
+    diagnostic.code === expectedToken &&
+    diagnostic.start !== undefined &&
+    source.parseDiagnostics?.[0] === diagnostic &&
+    missingBindingAlias(source, diagnostic.start)
+  )
+    return reason + ' Bind the reserved property name to a different local name using a colon.';
+  return reason;
+}
+
+export { locateDiagnostic, remainingSyntaxFailures, syntaxFailureMessage };

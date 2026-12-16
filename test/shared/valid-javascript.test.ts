@@ -4,7 +4,11 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import ts from 'typescript';
 import { tempProject } from './temp-project.js';
-import { locateDiagnostic, remainingSyntaxFailures } from '../../lib/shared/analysis/valid-javascript.js';
+import {
+  locateDiagnostic,
+  remainingSyntaxFailures,
+  syntaxFailureMessage,
+} from '../../lib/shared/analysis/valid-javascript.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const octalScript = "const banner = '\\033[1;92mpnpm\\033[0;31m';\nconsole.error(banner, 0777, 08);\n";
@@ -25,6 +29,18 @@ function remainingCodes(filename: string, text: string): number[] {
     ({ code }) => code,
   );
 }
+
+test('malformed bindings retain the compiler diagnostic and only suggest aliases for reserved names', () => {
+  function reasons(text: string) {
+    const source = ts.createSourceFile('sample.js', text, ts.ScriptTarget.Latest, true);
+    return (source.parseDiagnostics ?? []).map((error) => syntaxFailureMessage(source, error));
+  }
+  const [reason] = reasons('request.then(({ return }) => {});');
+  assert.match(reason, /TS1005.*reserved property name/);
+  assert.deepEqual(reasons('request.then(({ return: result }) => use(result));'), []);
+  assert.doesNotMatch(reasons('const { value: } = input;')[0], /reserved property name/);
+  assert.doesNotMatch(reasons('const invalid = call());')[0], /reserved property name/);
+});
 
 test('legacy octal forms are valid in a sloppy-mode script and invalid in strict code', () => {
   assert.deepEqual(remainingCodes('/project/script.js', octalScript), []);

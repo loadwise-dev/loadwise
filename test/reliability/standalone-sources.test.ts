@@ -43,6 +43,16 @@ function repository(context: TestContext, files: Record<string, string>): string
   return directory;
 }
 
+test('an incomplete function stays skipped and points to its opening delimiter', (context) => {
+  const directory = repository(context, { 'partial.ts': 'export function run()\n{\n  work();\n' });
+  const skippedFiles: { file: string; reason: string }[] = [];
+  context.mock.method(console, 'error', () => {});
+  const findings = standaloneFindings({ roots: [directory], isScanned: () => false, skippedFiles });
+  assert.deepEqual(findings, []);
+  assert.equal(skippedFiles.length, 1);
+  assert.match(skippedFiles[0].reason, /TS1005.*opening delimiter at 2:1/);
+});
+
 // The files a sweep reports, given the files the programs analyzed.
 function reported(directory: string, folders: string[], scanned: string[]): string[] {
   const analyzed = new Set(scanned.map((file) => path.join(directory, file)));
