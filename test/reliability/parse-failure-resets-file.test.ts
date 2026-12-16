@@ -21,6 +21,21 @@ function assertReported(sources: readonly string[], at?: { line: number; column:
   }
 }
 
+test('returning defaults for a named config path can overwrite persistent preferences', () => {
+  const source = `
+    import { readFileSync, writeFileSync } from 'node:fs';
+    const CONFIG_PATH = '.local.json';
+    export function loadConfig() {
+      try { return JSON.parse(readFileSync(CONFIG_PATH, 'utf8')); }
+      catch { return {}; }
+    }
+    export function saveConfig(value: unknown) { writeFileSync(CONFIG_PATH, JSON.stringify(value)); }
+  `;
+  const [finding] = scan(source);
+  assert.equal(finding.contextualReason, undefined);
+  assertReported([source.replaceAll('CONFIG_PATH', 'file')]);
+});
+
 function assertQuiet(sources: readonly string[]): void {
   for (const source of sources) assert.deepEqual(scan(source), [], source);
 }

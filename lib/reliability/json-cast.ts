@@ -14,6 +14,7 @@ import type {
   Statement,
   TypeAssertion,
   TypeNode,
+  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, Finding } from '../shared/types.js';
 
@@ -498,6 +499,50 @@ function isNarrowedBranch(cast: AsExpression | TypeAssertion): boolean {
   return false;
 }
 
+function isFallbackField(variable: VariableDeclaration, binding: Node, checker: CheckerAdapter): boolean {
+  const value = variable.initializer;
+  if (
+    !value ||
+    !ts.isBinaryExpression(value) ||
+    value.operatorToken.kind !== ts.SyntaxKind.QuestionQuestionToken ||
+    !ts.isStringLiteral(value.right) ||
+    !constInitializerOf(variable)
+  )
+    return false;
+  let root = value.left;
+  while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) root = root.expression;
+  return ts.isIdentifier(root) && bindingOf(root, checker) === binding;
+}
+
+// A string fallback handles nullish values but cannot make a numeric response field a string.
+function callsStringMethodOnField(cast: AsExpression | TypeAssertion, checker: CheckerAdapter): boolean {
+  const binding = cast.parent;
+  if (!ts.isVariableDeclaration(binding) || !ts.isIdentifier(binding.name)) return false;
+  const statement = binding.parent.parent;
+  if (!ts.isVariableStatement(statement) || !ts.isBlock(statement.parent)) return false;
+  for (const next of statement.parent.statements) {
+    if (next.pos < statement.end || ts.isVariableStatement(next)) continue;
+    const condition = ts.isIfStatement(next) || ts.isReturnStatement(next) ? next.expression : undefined;
+    if (!condition || !ts.isCallExpression(condition) || !ts.isPropertyAccessExpression(condition.expression))
+      return false;
+    const { expression, name } = condition.expression;
+    const field = ts.isIdentifier(expression) && bindingOf(expression, checker);
+    if (
+      !field ||
+      !ts.isVariableDeclaration(field) ||
+      field.parent.parent.parent !== statement.parent ||
+      field.pos < statement.end ||
+      field.end > next.pos
+    )
+      return false;
+    return (
+      /^(?:includes|startsWith|endsWith|trim|toLowerCase|toUpperCase)$/.test(name.text) &&
+      isFallbackField(field, binding, checker)
+    );
+  }
+  return false;
+}
+
 function checkJsonCasts(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   if (!TYPESCRIPT_FILE.test(file) || isIgnoredSource(sourceFile, file)) return [];
   if (!/\bJSON\.parse\b|\.json\(\)|\.body\b/.test(sourceFile.text)) return [];
@@ -524,7 +569,7 @@ function checkJsonCasts(sourceFile: SourceFile, file: string, checker: CheckerAd
     );
     const contextualReason = isTypeParameterTarget(node.type, node)
       ? GENERIC_REASON
-      : origin.fromRequest
+      : origin.fromRequest || (origin.source === 'response body' && callsStringMethodOnField(node, checker))
         ? undefined
         : LOCAL_REASON;
     findings.push(contextualReason ? { ...finding, contextualReason } : finding);

@@ -16,6 +16,18 @@ function casts(source: string): { line?: number; level: string }[] {
     .map(({ line, contextualReason }) => ({ line, level: contextualReason ? 'contextual' : 'default' }));
 }
 
+test('a response field used as a string after only a nullish fallback is unchecked', () => {
+  const source = `async function read(response: Response) {
+    const data = (await response.json()) as { errors?: { message: string }[] };
+    const message = data?.errors?.[0]?.message ?? '';
+    if (message.includes('duplicate')) return true;
+  }`;
+  assert.deepEqual(casts(source), [{ line: 2, level: 'default' }]);
+  assert.deepEqual(casts(source.replace('if (message.', 'if (typeof message === "string" && message.')), [
+    { line: 2, level: 'contextual' },
+  ]);
+});
+
 test('unchecked-json-cast reports request bodies as default and other JSON as contextual', () => {
   const source = `
     interface Order { id: string }
