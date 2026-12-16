@@ -57,8 +57,11 @@ function recommendationsByLine(
       details.example,
       document.isDirty ? undefined : document.lineAt(line).text,
     );
-    const markdown = hoverMarkdown(document.languageId, entry.anchor, entry.diagnostic.codeDescription?.href, details);
-    if (!recommendationText(recommendation) || !markdown) continue;
+    if (!recommendationText(recommendation)) continue;
+    // Only ranged inlay hints need a tooltip. Comment boxes render the structured rows directly.
+    const markdown =
+      visible && hoverMarkdown(document.languageId, entry.anchor, entry.diagnostic.codeDescription?.href, details);
+    if (visible && !markdown) continue;
     const row = existing ?? {
       position,
       recommendation,
@@ -69,7 +72,7 @@ function recommendationsByLine(
     };
     row.findingCount++;
     row.ruleIds.add(entry.anchor.ruleId);
-    row.sections.add(markdown);
+    if (markdown) row.sections.add(markdown);
     if (entry.anchor.fix) {
       // A single Tab action must describe the actual fix, even if a manual finding arrived first.
       if (!row.fixes.length) row.recommendation = recommendation;

@@ -13,10 +13,17 @@ import { respawnWithLargerHeap, shouldRespawnWithLargerHeap } from '../lib/share
 const usage = `Usage: loadwise [command] [options]
 
 Start here
-  loadwise check                    Scan the current project
-  loadwise check --uncommitted      Scan your local changes
+  loadwise check                    Scan the current project without editing it
+  loadwise check --only perf        Run one checker
   loadwise fix                      Preview automatic fixes
   loadwise fix --apply              Apply automatic fixes
+
+For local changes only
+  loadwise check --uncommitted        Check changed lines and untracked files
+  loadwise fix --uncommitted          Preview fixes within those changes
+  loadwise fix --uncommitted --apply  Apply automatic fixes within those changes
+
+Explore findings
   loadwise explain <rule-id>        Read about a finding's rule
   loadwise explain --list           Discover rules by checker or keyword
 
@@ -82,6 +89,7 @@ Checkers: perf, rel, maint, sec, a11y. Full names work too.
 The default baseline path is loadwise-baseline.json.
 
 Exit codes: 0 passed, 1 findings met the threshold, 2 incomplete scan or invalid input.
+Keep the same directory, checker selection and Git filters when previewing fixes.
 Use loadwise fix --help for fix options.`;
 
 // Each command loads only the code it needs, so a quick `--version` or `explain` does not pay for

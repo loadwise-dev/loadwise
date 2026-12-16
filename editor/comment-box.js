@@ -28,8 +28,15 @@ function fenceFor(code) {
 
 export function recommendationMarkdown(row, languageId) {
   const fence = fenceFor(row.replacement ?? '');
+  const review = row.status === 'Review fix' || row.status === 'Tab to review';
   const lines = row.replacement
-    ? ['Replace the line with:', '', fence + languageId, row.replacement, fence]
+    ? [
+        review ? 'Review this proposed replacement before applying it.' : 'Replace the line with:',
+        '',
+        fence + languageId,
+        row.replacement,
+        fence,
+      ]
     : [escapeProse(row.reason), '', ...row.steps.map((step) => '- ' + escapeProse(step))];
   if (row.otherFindings > 0) lines.push('', otherFindingsNote(row.otherFindings));
   return lines.join('\n');
@@ -51,7 +58,7 @@ export function registerCommentBox(
   const controller = vscode.comments.createCommentController(controllerId, authorName);
   const shownByDocument = new Map();
   const failedKeys = new Set();
-  // Each timer also identifies its pending response. Scheduling a new edit invalidates the old answer immediately.
+  // A cancelled request can still resolve if the server finished before receiving the cancellation.
   const scheduled = new Map();
 
   function clear(key) {
@@ -104,38 +111,50 @@ export function registerCommentBox(
   }
 
   async function refresh(key, document, request) {
+    const cancellation = new vscode.CancellationTokenSource();
+    request.cancellation = cancellation;
     try {
-      const rows = await recommendationsFor(document);
-      if (scheduled.get(key)?.timer !== request) return;
+      const rows = await recommendationsFor(document, cancellation.token);
+      if (scheduled.get(key) !== request) return;
       show(
         document,
         rows.map((row) => boxFor(row, document.languageId)),
       );
     } catch {
-      if (scheduled.get(key)?.timer !== request) return;
+      if (scheduled.get(key) !== request) return;
       // Rendering can fail partway through a document. Never show its boxes alongside the fallback.
       clear(key);
       markFailed(key, document, true);
       return;
+    } finally {
+      request.cancellation = undefined;
+      cancellation.dispose();
     }
     markFailed(key, document, false);
   }
 
+  function cancel(request) {
+    clearTimeout(request.timer);
+    request.cancellation?.cancel();
+  }
+
   function schedule(key, document) {
-    clearTimeout(scheduled.get(key)?.timer);
-    const timer = setTimeout(() => {
-      refresh(key, document, timer).catch((error) => {
-        if (scheduled.get(key)?.timer === timer) console.warn('Loadwise could not refresh recommendation boxes', error);
+    const previous = scheduled.get(key);
+    if (previous) cancel(previous);
+    const request = { document };
+    request.timer = setTimeout(() => {
+      refresh(key, document, request).catch((error) => {
+        if (scheduled.get(key) === request) console.warn('Loadwise could not refresh recommendation boxes', error);
       });
     }, refreshDelayMilliseconds);
-    scheduled.set(key, { document, timer });
+    scheduled.set(key, request);
   }
 
   function scheduleVisible() {
     const visible = visibleDocuments();
-    for (const [key, { timer }] of scheduled) {
+    for (const [key, request] of scheduled) {
       if (visible.has(key)) continue;
-      clearTimeout(timer);
+      cancel(request);
       scheduled.delete(key);
       failedKeys.delete(key);
       clear(key);
@@ -171,7 +190,7 @@ export function registerCommentBox(
     vscode.languages.onDidChangeDiagnostics(({ uris }) => scheduleChanges(uris)),
     {
       dispose: () => {
-        for (const { timer } of scheduled.values()) clearTimeout(timer);
+        for (const request of scheduled.values()) cancel(request);
         scheduled.clear();
         for (const key of shownByDocument.keys()) clear(key);
       },

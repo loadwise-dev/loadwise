@@ -62,9 +62,9 @@ function refreshInlayHints(document) {
   client?.getFeature(inlayHintMethod)?.getProvider(document)?.onDidChangeInlayHints?.fire();
 }
 
-async function recommendationsFor(document) {
+async function recommendationsFor(document, token) {
   if (!client) return [];
-  return client.sendRequest('loadwise/recommendations', { textDocument: { uri: document.uri.toString() } });
+  return client.sendRequest('loadwise/recommendations', { textDocument: { uri: document.uri.toString() } }, token);
 }
 
 export function activate(context) {

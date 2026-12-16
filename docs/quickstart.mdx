@@ -20,9 +20,16 @@ By default `loadwise check` selects all five checkers. Check the coverage notes 
 
 Run `npx loadwise check --include-contextual` to see lower-priority findings and their reasons. For example, copying an accumulator over a fixed table of settings may have little cost compared with doing the same work on a growing list of orders.
 
-Use `npx loadwise explain <rule-id>` to understand a finding and `npx loadwise fix` to preview automatic edits. To focus on local changes, pass `--uncommitted` to both `check` and `fix`.
+Use `npx loadwise explain <rule-id>` to understand a finding. To focus on local changes, keep `--uncommitted` on every command. Each command chooses its own scope.
 
-When you are ready to edit, `npx loadwise fix --apply` writes automatic fixes and runs a post-edit typecheck for TypeScript projects. [Fix modes](/commands#fixes) explains how to approve review-marked edits. Here is a typical change.
+```sh
+npx loadwise check --uncommitted
+npx loadwise fix --uncommitted
+```
+
+After reviewing the preview, use `npx loadwise fix --uncommitted --apply` to keep edits within those changes. Run `npx loadwise check --uncommitted` again to verify the result.
+
+For the whole project, `npx loadwise fix --apply` writes automatic fixes and runs a post-edit typecheck for TypeScript projects. [Fix modes](/commands#fixes) explains how to approve review-marked edits. Here is a typical change.
 
 ```diff
 - const names = visible.map((order) => customers.find((c) => c.id === order.customerId)?.name ?? 'Unknown');

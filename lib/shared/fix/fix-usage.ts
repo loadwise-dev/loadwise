@@ -1,11 +1,15 @@
 // The `loadwise fix --help` text.
 const fixUsage = `Usage: loadwise fix [--apply | --all | --id <id> | --interactive | --handoff] [directory] [checkers...]
 
-With no edit mode, preview automatic fixes. Nothing is written until you pass an edit mode.
+Preview automatic fixes by default. Repeat the scan scope on each command.
+--id applies the selected fix even without --apply. Add --dry-run to preview it first.
 
 Examples
   loadwise fix                                Preview every automatic fix
   loadwise fix --uncommitted                  Preview fixes for your local changes
+  loadwise fix --uncommitted --apply          Apply automatic fixes only within those changes
+  loadwise fix --only perf --id <id> --dry-run
+                                              Preview one finding without applying it
   loadwise fix --apply --only perf --id <id>  Apply one previewed finding
   loadwise fix --apply --only perf            Apply the performance checker's automatic fixes
   loadwise fix --all --only perf,sec          Also apply review-marked edits eligible for bulk application
