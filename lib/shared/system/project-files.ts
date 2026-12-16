@@ -75,6 +75,30 @@ export function someProjectFile(
   return visitFiles(root, { isIgnored, coverage }, matches);
 }
 
+// Windows can list a group of siblings faster than it can open each one for
+// lstat. Limit the probe since an ignored subtree can have many untracked files.
+const siblingBatchSize = 256;
+
+function regularSiblings(directory: string): Set<string> {
+  const names = new Set<string>();
+  try {
+    const handle = fs.opendirSync(directory, { bufferSize: siblingBatchSize });
+    try {
+      for (let index = 0; index < siblingBatchSize; index++) {
+        const entry = handle.readSync();
+        if (!entry) break;
+        if (entry.isFile()) names.add(entry.name);
+      }
+    } finally {
+      handle.closeSync();
+    }
+  } catch {
+    // Traversal can be permitted even if listing is denied. Fall back to lstat.
+    names.clear();
+  }
+  return names;
+}
+
 function visitFiles(
   root: string,
   { exclude = [], isIgnored, gitEntries, coverage }: InventoryOptions,
@@ -115,11 +139,30 @@ function visitFiles(
     );
   }
   function addGitEntries(relative: string, entries: readonly string[]): boolean {
-    for (const name of entries) {
+    let previousParent: string | undefined;
+    let siblings: Set<string> | undefined;
+    for (let index = 0; index < entries.length; index++) {
+      const name = entries[index];
       if (!name) continue;
       const file = path.posix.join(relative, name);
       const ignored = ignoredPath(file);
-      if ((ignored && ignoredPath(file, true)) || !safeFolder(path.posix.dirname(file))) continue;
+      const parent = path.posix.dirname(file);
+      if ((ignored && ignoredPath(file, true)) || !safeFolder(parent)) continue;
+      if (process.platform === 'win32') {
+        if (parent !== previousParent) {
+          previousParent = parent;
+          const next = entries[index + 1];
+          siblings =
+            next && path.posix.dirname(next) === path.posix.dirname(name)
+              ? regularSiblings(path.join(directory, parent))
+              : undefined;
+        }
+        // Keep the per-path lookup for links, directories and case mismatches.
+        if (siblings?.delete(path.posix.basename(file))) {
+          if (!ignored && stopAt(file)) return true;
+          continue;
+        }
+      }
       const absolute = path.join(directory, file);
       const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
       noteLink(stat);

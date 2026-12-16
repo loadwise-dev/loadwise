@@ -65,6 +65,19 @@ function hashIgnoredPackageInputs(
   }
 }
 
+const projectMarkers = new Set(['package.json', ...projectConfigNames].map((name) => name.toLowerCase()));
+
+// Most source directories contain no configuration. One listing avoids probing
+// every possible marker individually. Keep the original lookups for ambiguous
+// names and for directories that allow traversal but cannot be listed.
+function mayHaveProjectMarkers(directory: string): boolean {
+  try {
+    return fs.readdirSync(directory).some((name) => /\P{ASCII}/u.test(name) || projectMarkers.has(name.toLowerCase()));
+  } catch {
+    return true;
+  }
+}
+
 // Configless and workspace discovery check source ancestors on disk, including markers Git ignores.
 export function hashIgnoredProjectConfigs(
   hash: Hash,
@@ -79,6 +92,7 @@ export function hashIgnoredProjectConfigs(
     if (projectInputs.test(name)) addAncestorDirectories(directories, path.posix.dirname(name));
   }
   for (const directory of directories) {
+    if (!mayHaveProjectMarkers(path.join(topLevel, directory))) continue;
     hashIgnoredPackageInputs(hash, topLevel, directory, names, fileHash);
     for (const configName of projectConfigNames) {
       const name = path.posix.join(directory, configName);

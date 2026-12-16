@@ -48,6 +48,57 @@ test('Git inventory includes tracked and new files and drops missing, excluded, 
   assert.deepEqual(listFiles(path.join(root, 'src'), ['deep', 'exclude.ts']), ['deeper/other.py', 'new.go', 'user.ts']);
 });
 
+test('Git inventory limits sibling probes to tracked names and falls back when listing fails', (context) => {
+  const root = fixture(context, { 'a.ts': '', 'b.ts': '', 'c.ts': '', 'unlisted.ts': '' });
+  const entries = () => ['a.ts', 'b.ts', 'missing.ts', 'c.ts'];
+  const expected = ['a.ts', 'b.ts', 'c.ts'];
+  const stats = context.mock.method(fs, 'lstatSync');
+  assert.deepEqual(listFiles(root, [], undefined, entries), expected);
+  if (process.platform === 'win32') {
+    const queried = stats.mock.calls.map(({ arguments: args }) => args[0]);
+    assert.ok(!queried.includes(path.join(root, 'b.ts')));
+    const caseVariant = () => ['a.ts', 'B.ts'];
+    const expectedNames = fs.existsSync(path.join(root, 'B.ts')) ? ['B.ts', 'a.ts'] : ['a.ts'];
+    assert.deepEqual(listFiles(root, [], undefined, caseVariant), expectedNames);
+    const listing = context.mock.method(fs, 'opendirSync', () => {
+      throw new Error('Directory listing unavailable');
+    });
+    assert.deepEqual(listFiles(root, [], undefined, entries), expected);
+    assert.equal(listing.mock.callCount(), 1);
+  }
+});
+
+test('Git inventory omits linked sibling files even if a link points to a regular file', (context) => {
+  const root = fixture(context, { 'a.ts': '', 'c.ts': '' });
+  try {
+    fs.symlinkSync(path.join(root, 'a.ts'), path.join(root, 'b.ts'), 'file');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && ['EPERM', 'EACCES', 'ENOSYS'].includes(String(error.code)))
+      return context.skip('File links unavailable');
+    throw error;
+  }
+  const coverage = { skippedLink: false };
+  const files = listFiles(root, [], undefined, () => ['a.ts', 'b.ts', 'c.ts'], coverage);
+  assert.deepEqual(files, ['a.ts', 'c.ts']);
+  assert.equal(coverage.skippedLink, true);
+});
+
+test('Git inventory preserves coverage for links encountered between regular siblings', (context) => {
+  const base = fixture(context, { 'app/a.ts': '', 'app/c.ts': '', 'outside/file.ts': '' });
+  const root = path.join(base, 'app');
+  try {
+    fs.symlinkSync(path.join(base, 'outside'), path.join(root, 'b'), process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && ['EPERM', 'EACCES', 'ENOSYS'].includes(String(error.code)))
+      return context.skip('Directory links unavailable');
+    throw error;
+  }
+  const coverage = { skippedLink: false };
+  const files = listFiles(root, [], undefined, () => ['a.ts', 'b', 'c.ts', 'b/file.ts'], coverage);
+  assert.deepEqual(files, ['a.ts', 'c.ts']);
+  assert.equal(coverage.skippedLink, true);
+});
+
 test('plain working folders discover nested Git repositories while honoring each repository ignore file', (context) => {
   const root = fixture(context, {
     'notes.md': '',

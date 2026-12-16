@@ -69,7 +69,7 @@ function reviewedSource(text: string, scriptKind: ScriptKind): ReviewedSource {
   return { text, lines, lineStarts, scriptKind };
 }
 
-function createSourceLoader(root: string) {
+function createSourceLoader(root: string, sourceLines: Map<string, string[]>) {
   const files = new Map<string, ReviewedSource | undefined>();
   return function load(file: string): ReviewedSource | undefined {
     if (files.has(file)) return files.get(file);
@@ -77,8 +77,11 @@ function createSourceLoader(root: string) {
     const scriptKind = scriptKinds[path.extname(file).toLowerCase()];
     try {
       if (scriptKind !== undefined) {
-        const text = fs.readFileSync(path.resolve(root, file), 'utf8').replace(/^\uFEFF/, '');
+        const absolute = path.resolve(root, file);
+        const text = fs.readFileSync(absolute, 'utf8').replace(/^\uFEFF/, '');
         if (text.includes('-reviewed')) entry = reviewedSource(text, scriptKind);
+        // IDs trim the line, so a trailing CR and the leading BOM do not affect the hash.
+        sourceLines.set(absolute, entry?.lines ?? text.split('\n'));
       }
     } catch (error) {
       if (!(error instanceof Error)) throw error;
@@ -92,8 +95,9 @@ function createSourceLoader(root: string) {
   };
 }
 
-function applyReviewDirectives(findings: Finding[], root: string): void {
-  const load = createSourceLoader(root);
+function applyReviewDirectives(findings: Finding[], root: string): Map<string, string[]> {
+  const sourceLines = new Map<string, string[]>();
+  const load = createSourceLoader(root, sourceLines);
   for (const finding of findings) {
     const { file, line } = finding;
     if (!supportsReviewDirective(finding) || file === undefined || line === undefined || !(line >= 1)) continue;
@@ -110,6 +114,7 @@ function applyReviewDirectives(findings: Finding[], root: string): void {
     if (isLineComment(entry.sourceFile, entry.lineStarts[directiveIndex] + previous.indexOf('//')))
       finding.contextualReason = 'Reviewed in source: ' + match[2];
   }
+  return sourceLines;
 }
 
 export { applyReviewDirectives, supportsReviewDirective };

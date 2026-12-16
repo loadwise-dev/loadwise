@@ -119,6 +119,23 @@ test('an identical rerun replays the stored report byte for byte', async (contex
   assert.deepEqual(second, first);
 });
 
+test('an ignored mixed-case lockfile in a source folder invalidates a cached scan', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  const folder = path.join(root, 'nested');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'entry.ts'), 'export const answer = 42;');
+  fs.writeFileSync(path.join(root, '.gitignore'), 'Cargo.lock\n');
+  const scan = countedMaintainabilityScan(root);
+  const lockfile = path.join(folder, 'Cargo.lock');
+  assert.equal((await scan('--json')).stdout, '1');
+  fs.writeFileSync(lockfile, 'version = 3');
+  assert.equal((await scan('--json')).stdout, '2');
+  assert.equal((await scan('--json')).stdout, '2');
+  fs.writeFileSync(lockfile, 'version = 4');
+  assert.equal((await scan('--json')).stdout, '3');
+});
+
 test('removing an ignored virtual environment marker restores cached-out sources', async (context) => {
   isolateCache(context);
   const root = project(context);
