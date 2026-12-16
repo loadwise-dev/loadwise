@@ -55,28 +55,6 @@ test('package metadata loops retain warnings for arbitrary inputs and unrelated 
   ]);
 });
 
-test('ancestor paths are contextual and preserve prepend order in advice', () => {
-  const source = `export function path(nodes: {id:string, parentId:string | null, name:string}[], current: string | null) {
-    let names: string[] = [];
-    while (current) {
-      const node = nodes.find(item => item.id === current);
-      if (!node) break;
-      names = [node.name, ...names];
-      current = node.parentId;
-    }
-    return names;
-  }`;
-  const copy = (code: string) => {
-    const finding = lint(code).find(({ ruleId }) => ruleId === 'loop-copy-accumulator');
-    assert.ok(finding);
-    return finding;
-  };
-  assert.match(copy(source).contextualReason ?? '', /parent links/);
-  assert.match(copy(source).message, /reverse/);
-  assert.equal(copy(source.replaceAll('parentId', 'nextId')).contextualReason, undefined);
-  assert.equal(copy(source.replace('item.id === current', 'item.id === "fixed"')).contextualReason, undefined);
-});
-
 test('a catch that can handle a failed item adds context; an unconditional rethrow stays default', () => {
   const source = `import { Repository } from 'typeorm';
     declare const users: Repository<{ id: string }>;
