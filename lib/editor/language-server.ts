@@ -26,7 +26,7 @@ import type {
   WorkspaceFolder,
 } from 'vscode-languageserver/node';
 import { codeActions, codeLenses } from './actions.js';
-import { parseArguments, serverCapabilities } from './server-protocol.js';
+import { parseArguments, serverCapabilities, usage } from './server-protocol.js';
 import { hoverFor } from './diagnostics.js';
 import { inlayHints, recommendationRows } from './line-recommendations.js';
 import { inlineFix, suggestFix } from './inline-fix.js';
@@ -629,6 +629,10 @@ function startServer(connection: Connection): void {
 }
 
 function runLanguageServer(args: readonly string[]): number {
+  if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+    console.log(usage);
+    return 0;
+  }
   parseArguments(args);
   startServer(createConnection(process.stdin, process.stdout));
   return 0;

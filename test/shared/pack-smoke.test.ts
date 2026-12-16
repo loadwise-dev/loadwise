@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { SpawnSyncReturns } from 'node:child_process';
+import { verifyCommandCoverage } from '../../scripts/pack-commands.js';
 import { installWithRetry, isNetworkFailure, runNpm } from '../../scripts/pack-smoke.js';
 import { tempProject } from './temp-project.js';
 
@@ -99,4 +100,11 @@ test('the tarball install does not retry a real install error', () => {
   assert.equal(calls, 1);
   assert.equal(result.status, 1);
   assert.equal(isNetworkFailure(npmResult(0)), false);
+});
+
+test('installed smoke coverage rejects unknown commands, subcommands and shells', () => {
+  assert.throws(() => verifyCommandCoverage('new-command', ''), /Missing installed CLI test for new-command/);
+  assert.throws(() => verifyCommandCoverage('perf', 'Usage: loadwise perf new-route [options]'), /perf new-route/);
+  assert.throws(() => verifyCommandCoverage('completion', 'Usage: loadwise completion <bash|another>'));
+  verifyCommandCoverage('perf', '  loadwise perf plan <file>');
 });

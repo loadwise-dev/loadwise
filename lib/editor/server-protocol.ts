@@ -2,7 +2,7 @@ import { CodeActionKind, TextDocumentSyncKind } from 'vscode-languageserver/node
 import type { ClientCapabilities, InitializeResult } from 'vscode-languageserver/node';
 import { commands, fixAllKind } from './actions.js';
 
-const usage = 'Usage: loadwise lsp [--stdio]';
+export const usage = 'Usage: loadwise lsp [--stdio]';
 
 export function parseArguments(args: readonly string[]): void {
   // Editors pass the transport flag; the parent process id is read by the protocol library itself.
