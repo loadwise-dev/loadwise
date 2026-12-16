@@ -139,6 +139,10 @@ function visitFiles(
     );
   }
   function addGitEntries(relative: string, entries: readonly string[]): boolean {
+    // A directory read in a cache-observed child records its membership and
+    // timestamps, including changes to unrelated ignored files.
+    const observed = process.env.LOADWISE_INTERNAL_SCAN_CACHE_TOP_LEVEL && process.send;
+    const batchSiblings = process.platform === 'win32' && !observed;
     let previousParent: string | undefined;
     let siblings: Set<string> | undefined;
     for (let index = 0; index < entries.length; index++) {
@@ -148,7 +152,7 @@ function visitFiles(
       const ignored = ignoredPath(file);
       const parent = path.posix.dirname(file);
       if ((ignored && ignoredPath(file, true)) || !safeFolder(parent)) continue;
-      if (process.platform === 'win32' && parent !== previousParent) {
+      if (batchSiblings && parent !== previousParent) {
         previousParent = parent;
         const next = entries[index + 1];
         siblings =
